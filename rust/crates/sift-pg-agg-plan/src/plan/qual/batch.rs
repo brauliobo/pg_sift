@@ -1,13 +1,13 @@
 use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
 use crate::hooks::{pg_children_iter, pg_fields, pg_list};
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
 use crate::plan::consts::{
     IS_NULL_TEST, OR_EXPR, PARAM_EXTERN_WORD as PARAM_EXTERN, SIFT_AGG_JVIRT_VATT, TAG_BOOLEXPR, TAG_CONST,
-    TAG_NULLTEST, TAG_OPEXPR,
+    TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
 };
-use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::expr::analyze::{expr_collect_vars, expr_plan_ok};
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
 use crate::plan::expr::eval::evaluate;
@@ -27,9 +27,9 @@ use core::{
     ptr,
 };
 use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SIFT_VEC_WORDS,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SIFT_VEC_WORDS, SVEC_BOOL,
+    SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
-use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
@@ -42,7 +42,7 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::Node;
 const SIFT_BQ_VX: i32 = 1;
@@ -214,11 +214,11 @@ pub fn pgqual_filter(q: &RustPgQual, bs: &mut CSiftBatchSel, src: &[*const CSift
     apply_pgqual_bool_mask(bs, &expr.isnull, &expr.vals);
     Ok(())
 }
-pub fn pgqual_plan_ok(root: *mut PgNode, inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftError> {
+pub fn pgqual_plan_ok(root: NodeOpt<'_>, inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftError> {
     if (native_ast::expr_type(clause as *const _)? as u32) != BOOLOID {
         return Ok(false);
     }
-    if !expr_plan_ok(u64_pm(root), clause, true)? {
+    if !expr_plan_ok(u64_pm(root.as_ptr()), clause, true)? {
         return Ok(false);
     }
     let (vars, vok) = expr_collect_vars(clause, SIFT_AGG_BQ_RELID as u32, 0)?;
@@ -284,7 +284,7 @@ pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     }
     Ok(crate::plan::s1::qual::qual_text_qual_of(crate::pg::node_ptr(clause))? as i64)
 }
-pub fn bq_plan_ok(root: *mut PgNode, inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftError> {
+pub fn bq_plan_ok(root: NodeOpt<'_>, inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftError> {
     let mut sc = *inp;
     let has_t = bq_text_slot((&raw mut sc).cast(), clause, ptr::null_mut())? >= 0;
     Ok(has_t || bq_machine_runs(inp, clause)? || pgqual_plan_ok(root, inp, clause)?)
@@ -297,18 +297,18 @@ pub fn bq_clause_stage_impl(inp: &CSiftAggInput, clause: u64) -> Result<c_int, S
     let mach = !has_t && !step_pos && !has_pgx && bq_machine_runs(inp, clause)?;
     Ok(bq_clause_stage(has_t, step_pos, has_pgx, mach))
 }
-fn null_test_arg(n: *const PgNode) -> Result<Option<(u64, *const PgNode)>, SiftError> {
-    if n.is_null() || pg_fields::tag(n) != TAG_NULLTEST {
+fn null_test_arg(n: NodeOpt<'_>) -> Result<Option<(u64, *const PgNode)>, SiftError> {
+    if n.is_none() || pg_fields::tag(n.as_ptr()) != TAG_NULLTEST {
         return Ok(None);
     }
-    let nf = native_ast::null_test(n);
+    let nf = native_ast::null_test(n.as_ptr());
     if ((nf >> 8) & 1) != 0 {
         return Ok(None);
     }
-    let arg = pg_fields::strip(native_ast::null_arg(n) as *const _);
+    let arg = pg_fields::strip(native_ast::null_arg(n.as_ptr()) as *const _);
     Ok(Some((nf & 0xff, arg.cast_const())))
 }
-pub fn eval_null_test(guard: *const PgNode, params: *mut PgNode) -> Result<Option<bool>, SiftError> {
+pub fn eval_null_test(guard: NodeOpt<'_>, params: NodeOpt<'_>) -> Result<Option<bool>, SiftError> {
     let Some((tt, arg)) = null_test_arg(guard)? else {
         return Ok(None);
     };
@@ -318,18 +318,18 @@ pub fn eval_null_test(guard: *const PgNode, params: *mut PgNode) -> Result<Optio
         return Ok(Some(qual_eval_null_test(tt == IS_NULL_TEST, isnull)));
     }
     if tag == TAG_PARAM && (native_ast::param(arg) & 0xff) == PARAM_EXTERN {
-        let res = ast::param_or_const_value(u64_p(arg), 0, u64_pm(params), 0)?;
+        let res = ast::param_or_const_value(u64_p(arg), 0, u64_pm(params.as_ptr()), 0)?;
         if res.0 == 1 {
             return Ok(Some(qual_eval_null_test(tt == IS_NULL_TEST, res.2 != 0)));
         }
     }
     Ok(None)
 }
-pub fn sq_text_clause(clause: *mut PgNode, relid: u64) -> Result<bool, SiftError> {
-    let vars = ast::var_clause(clause.cast(), 0)?.cast::<PgList>();
+pub fn sq_text_clause(clause: NodeOpt<'_>, relid: u64) -> Result<bool, SiftError> {
+    let vars = ast::var_clause(clause.as_ptr().cast(), 0)?.cast::<PgList>();
     if vars.is_null()
-        || (native_ast::volatile(clause.cast_const())? != 0)
-        || crate::plan::s1::qual::node_has_param(clause.cast())? != 0
+        || (native_ast::volatile(clause.as_ptr().cast_const())? != 0)
+        || crate::plan::s1::qual::node_has_param(clause)? != 0
     {
         return Ok(false);
     }
@@ -358,7 +358,7 @@ pub fn bq_uncast(quals: PgListRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
 }
 pub fn pgqual_prepare(
     cx: PgRef<'_, PgNode>,
-    ps: *mut PgNode,
+    ps: NodeOpt<'_>,
     quals: PgListRef<'_, Node>,
     ordered: bool,
 ) -> Result<*mut CSiftAggPgExpr, SiftError> {
@@ -375,11 +375,11 @@ pub fn pgqual_prepare(
     if !xq.is_empty() {
         let target = if ordered { quals.as_ptr().cast() } else { crate::pg::node_ptr(pg_list(&xq)?) };
         let (e, vars) = pgqual_conj(target)?;
-        x = pgqual_open_expr(cx, ps, e.cast(), vars)?;
+        x = pgqual_open_expr(cx, ps.as_ptr(), e.cast(), vars)?;
     }
     Ok(x)
 }
-pub fn bq_plan_stage_rs(root: *mut PgNode, inp: &CSiftAggInput, clause_u: u64) -> Result<c_int, SiftError> {
+pub fn bq_plan_stage_rs(root: NodeOpt<'_>, inp: &CSiftAggInput, clause_u: u64) -> Result<c_int, SiftError> {
     let mut sc = *inp;
     let has_text = bq_text_slot((&raw mut sc).cast(), clause_u, ptr::null_mut())? >= 0;
     let has_pgx = !has_text && pgexpr_exec(clause_u)?;
@@ -429,21 +429,21 @@ pub fn bq_open_rs(
     cx: PgRef<'_, PgNode>,
     quals: u64,
     inp: &CSiftAggInput,
-    col_fn: *const PgNode,
-    arg: *mut PgNode,
+    col_fn: NodeOpt<'_>,
+    arg: NodeOpt<'_>,
     ex: Option<&CSiftAggExec>,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
     // SAFETY: `ex.qual` is a live prepared `CSiftAggPgExpr` (or null) owned by `ex`.
     let prep = ex.and_then(|e| unsafe { PgRef::from_raw(e.qual.cast()) });
-    bq_open(cx, quals, inp, col_fn.cast_mut(), arg, prep, ordered)
+    bq_open(cx, quals, inp, col_fn.as_ptr(), arg.as_ptr(), prep, ordered)
 }
 pub fn bq_open_uncast_rs(
     cx: PgRef<'_, PgNode>,
     quals: PgListRef<'_, Node>,
     inp: &CSiftAggInput,
-    col_fn: *const PgNode,
-    arg: *mut PgNode,
+    col_fn: NodeOpt<'_>,
+    arg: NodeOpt<'_>,
     ex: Option<&CSiftAggExec>,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
@@ -453,7 +453,7 @@ pub fn bq_open_uncast_rs(
     }
     // SAFETY: `ex.qual_uncast` is a live prepared `CSiftAggPgExpr` (or null) owned by `ex`.
     let prep = ex.and_then(|e| unsafe { PgRef::from_raw(e.qual_uncast.cast()) });
-    let bq = bq_open(cx, u64_pm(u), inp, col_fn.cast_mut(), arg, prep, ordered)?;
+    let bq = bq_open(cx, u64_pm(u), inp, col_fn.as_ptr(), arg.as_ptr(), prep, ordered)?;
     let _ = ast::free_list(u)?;
     Ok(bq)
 }
@@ -494,9 +494,9 @@ pub fn qual_like_exact(pattern: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     Ok(qual_like_exact_bytes(bytes))
 }
 pub fn qual_scankeys(
-    ps: *mut PgNode,
+    ps: NodeOpt<'_>,
     jsonqual: *mut PgList,
-    index: *mut PgNode,
+    index: NodeOpt<'_>,
     quals: *mut PgList,
     extra: c_int,
 ) -> Result<(*mut PgNode, c_int, *mut PgNode, c_int), SiftError> {
@@ -519,7 +519,7 @@ pub fn qual_scankeys(
     let built = crate::plan::s1::qual::build_scan_keys(
         ps,
         index,
-        crate::pg::node_ptr(pg_list(&std_l)?),
+        unsafe { PgRef::from_raw(crate::pg::node_ptr(pg_list(&std_l)?)) },
         cap_extra as u64,
         own_l.len() as u64,
     )?;
@@ -530,7 +530,15 @@ pub fn qual_scankeys(
         let _ = crate::plan::s1::qual::set_indexruntimekeyinfo_scan_key(dst_rt, i as u64, dst_keys, old_sk)?;
     }
     for &op in &own_l {
-        let added = crate::plan::s1::qual::op_args(u64_pm(ps), index, op, dst_keys, dst_rt, nrt as u64, i64::from(at))?;
+        let added = crate::plan::s1::qual::op_args(
+            u64_pm(ps.as_ptr()),
+            index,
+            unsafe { PgRef::from_raw(op) },
+            dst_keys,
+            dst_rt,
+            nrt as u64,
+            i64::from(at),
+        )?;
         at += 1;
         if added != 0 {
             nrt += 1;
@@ -541,18 +549,18 @@ pub fn qual_scankeys(
     eval::json_append_scankeys(jsonqual, reloid as u32, false, keys_p, &mut at)?;
     Ok((keys_p, at, crate::pg::node_ptr(dst_rt), nrt))
 }
-pub fn qual_optional_param(cl: *const PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    if pg_fields::tag(cl) != TAG_BOOLEXPR || native_ast::bool_kind(cl) != OR_EXPR {
+pub fn qual_optional_param(cl: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+    if pg_fields::tag(cl.as_ptr()) != TAG_BOOLEXPR || native_ast::bool_kind(cl.as_ptr()) != OR_EXPR {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
-    let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(cl));
+    let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(cl.as_ptr()));
     if pg_fields::length(args.cast_const()) != 2 {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
     let (a, b) = (pg_fields::nth(args.cast_const(), 0), pg_fields::nth(args.cast_const(), 1));
     let is_p = |x: *mut PgNode| -> Result<bool, SiftError> {
         Ok(matches!(
-            null_test_arg(x.cast_const())?,
+            null_test_arg(unsafe { PgRef::from_raw(x.cast_const()) })?,
             Some((_, arg))
                 if pg_fields::tag(arg) == TAG_PARAM
                     && (native_ast::param(arg) & 0xff) == PARAM_EXTERN
@@ -568,16 +576,16 @@ pub fn qual_optional_param(cl: *const PgNode) -> Result<(*mut PgNode, *mut PgNod
 }
 pub fn qual_plan_optional(
     spec: &CSiftAggSpec,
-    index: *mut PgNode,
+    index: NodeOpt<'_>,
 ) -> Result<Option<(*mut PgNode, *mut PgNode, c_int)>, SiftError> {
-    if index.is_null() {
+    if index.is_none() {
         return Ok(None);
     }
     let host = S1QualPipeHost {
         cx: ptr::null_mut(),
         bq: ptr::null_mut(),
         prepared: ptr::null_mut(),
-        index,
+        index: index.as_ptr(),
         spec: ptr::null_mut(),
         allow_ext_where: false,
         root: ptr::null_mut(),
@@ -596,7 +604,7 @@ pub fn qual_plan_optional(
 }
 pub fn qual_specialize_optional(
     spec: &mut CSiftAggSpec,
-    index: *mut PgNode,
+    index: NodeOpt<'_>,
     allow_ext_where: bool,
 ) -> Result<bool, SiftError> {
     let (vqual_u, prune_n) = (u64_pm(spec.vqual), spec.vqual_prune_n);
@@ -604,7 +612,7 @@ pub fn qual_specialize_optional(
         cx: ptr::null_mut(),
         bq: ptr::null_mut(),
         prepared: ptr::null_mut(),
-        index,
+        index: index.as_ptr(),
         spec: spec as *mut CSiftAggSpec,
         allow_ext_where,
         root: ptr::null_mut(),
@@ -613,7 +621,7 @@ pub fn qual_specialize_optional(
         split_in: ptr::null_mut(),
         split_out: ptr::null_mut(),
     };
-    if let Some((out, pn)) = run_specialize_optional(&host, vqual_u, prune_n, !index.is_null())? {
+    if let Some((out, pn)) = run_specialize_optional(&host, vqual_u, prune_n, index.is_some())? {
         spec.vqual = crate::pg::node_ptr(pg_list(&out)?).cast();
         spec.vqual_prune_n = pn;
         return Ok(true);
@@ -621,38 +629,38 @@ pub fn qual_specialize_optional(
     Ok(false)
 }
 pub fn split_quals(
-    cx: *mut PgNode,
-    root: *mut PgNode,
+    cx: NodeOpt<'_>,
+    root: NodeOpt<'_>,
     quals: *const PgList,
     relid: u32,
-    params: *mut PgNode,
-    split_in: *mut PgNode,
-    split_out: *mut PgNode,
+    params: NodeOpt<'_>,
+    split_in: NodeOpt<'_>,
+    split_out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let _ = crate::plan::s1::qual::set_aggsplitquals_text_fields(split_out)?;
     let host = S1QualPipeHost {
-        cx,
+        cx: cx.as_ptr(),
         bq: ptr::null_mut(),
         prepared: ptr::null_mut(),
         index: ptr::null_mut(),
         spec: ptr::null_mut(),
         allow_ext_where: false,
-        root,
+        root: root.as_ptr(),
         relid: u64::from(relid),
-        params,
-        split_in,
-        split_out,
+        params: params.as_ptr(),
+        split_in: split_in.as_ptr(),
+        split_out: split_out.as_ptr(),
     };
     run_split_quals(&host, u64_p(quals))
 }
-pub fn split_quals_columns(in_ptr: *mut PgNode, sq: *const PgNode) -> Result<(), SiftError> {
-    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq))?.cast::<PgList>();
+pub fn split_quals_columns(in_ptr: NodeOpt<'_>, sq: NodeOpt<'_>) -> Result<(), SiftError> {
+    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq.as_ptr()))?.cast::<PgList>();
     for i in 0..(pg_fields::length(txt.cast_const()) as i64) {
         let tq = pg_fields::nth(txt.cast_const(), i);
         let vars = ast::var_clause(tq, 0)?.cast::<PgList>();
         for j in 0..(pg_fields::length(vars.cast_const()) as i64) {
             let v = pg_fields::nth(vars.cast_const(), j);
-            if (crate::plan::s1::qual::input_add_text(in_ptr, v)? as i64 as i32) < 0 {
+            if (crate::plan::s1::qual::input_add_text(in_ptr, unsafe { PgRef::from_raw(v) })? as i64 as i32) < 0 {
                 return Err(SiftError::invalid("the source decodes the text columns of its quals"));
             }
         }
@@ -661,13 +669,13 @@ pub fn split_quals_columns(in_ptr: *mut PgNode, sq: *const PgNode) -> Result<(),
 }
 pub fn source_over_quals(
     cx: PgRef<'_, PgNode>,
-    inner: *mut PgNode,
+    inner: NodeOpt<'_>,
     inp: &CSiftAggInput,
-    sq: *const PgNode,
+    sq: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
-    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq))?;
+    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq.as_ptr()))?;
     if txt.is_null() {
-        return Ok(inner);
+        return Ok(inner.as_ptr());
     }
     let rs_raw = Box::into_raw(Box::new(RustQualSource {
         bq: ptr::null_mut(),
@@ -677,7 +685,7 @@ pub fn source_over_quals(
         mask: [0u64; SIFT_VEC_WORDS],
     }));
     let _ = crate::plan::host::pg::own(cx.as_ptr(), rs_raw.cast(), (drop_qual_source as *const ()).cast())?;
-    let wrapped = crate::plan::s1::qual::wrap_filtered_source(cx.as_ptr(), inner, rs_raw.cast())?;
+    let wrapped = crate::plan::s1::qual::wrap_filtered_source(cx.as_ptr(), inner.as_ptr(), rs_raw.cast())?;
     // SAFETY: `rs_raw` was just allocated by `Box::into_raw` and is uniquely accessible here.
     let rs = unsafe { &mut *rs_raw };
     let bq = bq_open(cx, u64_pm(txt), &rs.inp, wrapped.1, rs_raw.cast(), None, false)?;
@@ -687,7 +695,11 @@ pub fn source_over_quals(
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` pointers are live filtered-source handles passed from the C scan driver.
     unsafe {
-        if crate::plan::s1::qual::join_exec(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.context))? == 0 {
+        if crate::plan::s1::qual::join_exec(
+            PgRef::from_raw(crate::pg::node_ptr(r.subject)),
+            PgRef::from_raw(crate::pg::node_ptr(r.context)),
+        )? == 0
+        {
             r.out[0] = 0;
             return Ok(());
         }

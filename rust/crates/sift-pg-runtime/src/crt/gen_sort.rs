@@ -15,6 +15,7 @@ use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
 use sift_pg_base::guard;
 use sift_pg_base::pg::SpillFile;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT4_LESS_OPERATOR: u32 = 97;
 const SIFT_CUT_RANK_INT: i32 = consts::SIFT_CUT_RANK as i32;
@@ -188,7 +189,9 @@ impl GenSortHost for SortRunHost<'_> {
     fn datum_eq(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
         let eq = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
-            u64::from(unsafe { executor::values_equal(self.s.deq[0].cast(), u64::from(self.s.dcoll[0]), a, b) }?)
+            u64::from(unsafe {
+                executor::values_equal(PgRef::from_raw(self.s.deq[0].cast()), u64::from(self.s.dcoll[0]), a, b)
+            }?)
         };
         let _ = executor::reset_context(self.s.tcx.cast())?;
         Ok(eq != 0)
@@ -221,7 +224,7 @@ impl GenSortHost for SortRunHost<'_> {
     fn finish_group(&mut self, sid: u32) -> Result<(), SiftError> {
         gen_final(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid))?;
         let ga_cx = unsafe { (*self.s.ga).cx };
-        let _ = unsafe { executor::rescan_expression_context(ga_cx.cast()) }?;
+        let _ = unsafe { executor::rescan_expression_context(PgRef::from_raw(ga_cx.cast())) }?;
         Ok(())
     }
     fn same_input(&mut self, same_group: bool) -> Result<bool, SiftError> {
@@ -236,7 +239,7 @@ impl GenSortHost for SortRunHost<'_> {
                         && (n
                             || u64::from(unsafe {
                                 executor::values_equal(
-                                    self.s.deq[i].cast(),
+                                    PgRef::from_raw(self.s.deq[i].cast()),
                                     u64::from(self.s.dcoll[i]),
                                     self.s.prev[i],
                                     val,
@@ -292,7 +295,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
         let ga_ptr: *mut CAggGenAggHead = ptr_from_u64(ga);
         let scx = executor::small_context(ptr_from_u64(cx), crate::ffi_ptr(c"sift agg sort".as_ptr()))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
-        let info = exec::sort_properties(ga_ptr.cast())?;
+        let info = exec::sort_properties(PgRef::from_raw(ga_ptr.cast()))?;
         let flags = info.0 as u32;
         let frac = f64::from_bits(info.1);
         let cut_kind = (info.2 & 0xffff_ffff) as i32;
@@ -366,16 +369,28 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             }
             let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
             let desc = executor::template_desc((base + nv) as u64 as i64)?;
-            let _ = executor::init_attribute(desc, 1, crate::ffi_ptr(c"sid".as_ptr()), u64::from(INT4OID), -1)?;
+            let _ = executor::init_attribute(
+                PgRef::from_raw(desc),
+                1,
+                PgRef::from_raw(crate::ffi_ptr(c"sid".as_ptr())),
+                u64::from(INT4OID),
+                -1,
+            )?;
             if weighted {
-                let _ = executor::init_attribute(desc, 2, crate::ffi_ptr(c"count".as_ptr()), u64::from(INT8OID), -1)?;
+                let _ = executor::init_attribute(
+                    PgRef::from_raw(desc),
+                    2,
+                    PgRef::from_raw(crate::ffi_ptr(c"count".as_ptr())),
+                    u64::from(INT8OID),
+                    -1,
+                )?;
             }
             for k in 0..nargs {
                 if vcol[k] >= 0 {
                     let _ = executor::init_attribute(
-                        desc,
+                        PgRef::from_raw(desc),
                         (base + 1 + vcol[k]) as u64,
-                        crate::ffi_ptr(c"a".as_ptr()),
+                        PgRef::from_raw(crate::ffi_ptr(c"a".as_ptr())),
                         u64::from(typids[k]),
                         -1,
                     )?;
@@ -392,7 +407,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             let rargs: *mut sift_abi::PgList = ptr_from_u64(native_ast::agg_args(aref.cast_const()));
             for si in 0..ns {
                 let sc: *mut c_void = ptr_from_u64(native_ast::nth(sl.cast_const(), si as i64));
-                let sci = exec::sort_key(sc.cast(), rargs.cast())?;
+                let sci = exec::sort_key(PgRef::from_raw(sc.cast()), PgRef::from_raw(rargs.cast()))?;
                 let te_ptr = sci.0;
                 let mut k = 0usize;
                 while native_ast::nth(rargs.cast_const(), k as i64) != te_ptr {
@@ -411,8 +426,8 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 nf[nk] = nulls_first;
                 nk += 1;
                 if weighted || distinct || cut_kind == SIFT_CUT_RANK_INT || cut_kind == SIFT_CUT_DENSE {
-                    let op_proc = exec::operator_info(ptr_from_u64(u64::from(eqop)))?;
-                    let fi = executor::function_info(scx, op_proc)?;
+                    let op_proc = exec::operator_info(PgRef::from_raw(ptr_from_u64(u64::from(eqop))))?;
+                    let fi = executor::function_info(PgRef::from_raw(scx), op_proc)?;
                     let tb = ast::ast_type_layout(u64::from(typids[k]))?;
                     gs.deq.push(fi.cast());
                     gs.dlen.push((tb & 0xffff) as u16 as i16);
@@ -429,13 +444,13 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             gs.put = executor::single_slot(desc, 0)?.cast();
             gs.get = executor::single_slot(desc, 1)?.cast();
             gs.ts = (executor::begin_tuple_sort(
-                scx,
-                desc,
+                PgRef::from_raw(scx),
+                PgRef::from_raw(desc),
                 (nk as i64) | ((mem_bytes as i64) << 16),
-                crate::ffi_ptr(att.as_ptr()),
-                crate::ffi_ptr(ops.as_ptr()),
-                crate::ffi_ptr(coll.as_ptr()),
-                crate::ffi_ptr(nf.as_ptr()),
+                PgRef::from_raw(crate::ffi_ptr(att.as_ptr())),
+                PgRef::from_raw(crate::ffi_ptr(ops.as_ptr())),
+                PgRef::from_raw(crate::ffi_ptr(coll.as_ptr())),
+                PgRef::from_raw(crate::ffi_ptr(nf.as_ptr())),
             )?)
             .cast();
             gs.vcol = vcol;
@@ -482,7 +497,7 @@ pub fn gensort_put_weighted(
             }
         }
         let _ = executor::store_virtual(s.put.cast())?;
-        let _ = executor::sort_put_slot(s.ts.cast(), s.put.cast())?;
+        let _ = executor::sort_put_slot(PgRef::from_raw(s.ts.cast()), PgRef::from_raw(s.put.cast()))?;
         Ok(())
     }
 }
@@ -541,7 +556,7 @@ pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
             sift_pg_base::guard::drop_raw_box(s_ptr);
         }
         if !ts.is_null() {
-            let _ = executor::sort_end(ts.cast())?;
+            let _ = executor::sort_end(PgRef::from_raw(ts.cast()))?;
         }
         if !put.is_null() {
             let _ = executor::drop_slot(put.cast())?;

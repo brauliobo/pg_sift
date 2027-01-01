@@ -1,17 +1,19 @@
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRootOpt};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::common::write_opt;
-use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::col_scan::{ColScanHost, is_index_opfamily_clause};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg::{RowCompareExpr, ScalarArrayOpExpr};
 unsafe extern "C" {
-    fn sift_col_position(ix: *const sift_abi::HostIndexOptInfo, att: i16) -> i32;
+    fn sift_col_position(ix: *const HostIndexOptInfo, att: i16) -> i32;
     fn sift_col_row_args(rc: *const RowCompareExpr, ops: *mut u64) -> u64;
     fn sift_col_array_args(sa: *const ScalarArrayOpExpr, use_or: *mut bool, oid: *mut u32) -> u64;
 }
 sift_pg_base::pg_status! {
-    fn sift_col_member(ix: *const sift_abi::HostIndexOptInfo, k: usize, oid: u32, out: *mut bool);
-    fn sift_col_equality(ix: *const sift_abi::HostIndexOptInfo, k: usize, oid: u32, out: *mut bool);
+    fn sift_col_member(ix: *const HostIndexOptInfo, k: usize, oid: u32, out: *mut bool);
+    fn sift_col_equality(ix: *const HostIndexOptInfo, k: usize, oid: u32, out: *mut bool);
     fn sift_col_commute(oid: u32, out: *mut u32);
     fn sift_col_references(root: *mut HostPlannerInfo, expr: *mut sift_abi::PgNode, relid: u32, out: *mut bool);
 }
@@ -48,14 +50,14 @@ impl ColScanHost for ColScanBridge {
     }
 }
 pub unsafe fn sift_rs_col_scan_opfamily_clause(
-    root: *mut HostPlannerInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
-    clause: *const sift_abi::PgNode,
+    root: PlanRootOpt<'_>,
+    ix: PlanIndexOpt<'_>,
+    clause: NodeOpt<'_>,
     relid: u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut h = ColScanBridge(PgAstBridge);
-    let ok = is_index_opfamily_clause(&mut h, root as u64, ix as u64, clause as u64, relid)?;
+    let ok = is_index_opfamily_clause(&mut h, root.as_ptr() as u64, ix.as_ptr() as u64, clause.as_ptr() as u64, relid)?;
     unsafe { write_opt(out, ok) };
     Ok(())
 }

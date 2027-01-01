@@ -6,10 +6,9 @@ use crate::plan::abi::star::{
 };
 use crate::plan::bridge::support::sift_star_chunks;
 use crate::plan::consts::{
-    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY,
-    SSO_SCAN_WORD as SSO_SCAN,
+    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI,
+    SAGG_J_RIGHT_EQUI, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY, SSO_SCAN_WORD as SSO_SCAN,
 };
-use crate::plan::consts::{SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::star::exec::{sift_star_dim_init, sift_star_min_hash_bytes, sift_star_table_est};
@@ -24,6 +23,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::star_run_plan::{
     StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_dim_none_empty, star_filters_fact, star_guards_ok,
     star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,
@@ -249,8 +249,9 @@ pub fn star_dim_budget_impl(r: &CSiftAggStarRun, d: usize) -> Result<u64, SiftEr
         }
     }
     let sh = crate::plan::scope::scan_shell::star_shape(x, d, 0)?;
-    let dense_shape = star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
-    let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
+    let dense_shape =
+        star_leaves::star_dense_shape(unsafe { PgRef::from_raw((&raw const sh) as *mut sift_abi::PgNode) })? != 0;
+    let room = star_leaves::budget_room(unsafe { PgRef::from_raw(r.exec_budget.cast()) }, r.tracked_dim)?;
     Ok(star_dim_budget(
         r.budget.min(room),
         ndims,

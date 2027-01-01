@@ -176,7 +176,7 @@ pub fn call_short_mutator(a: &mut [*mut PgNode; 5]) -> Result<*mut PgNode, SiftE
     Ok(unsafe {
         pg_try_call(|| {
             (sift_agg_short_mutator((a[0]).cast(), (a[1]).cast(), (a[2]).cast(), (a[3]).cast(), (a[4]).cast()))
-                .cast::<sift_abi::PgNode>()
+                .cast::<PgNode>()
         })
     }?)
 }

@@ -22,11 +22,11 @@ use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::snapshot;
-use crate::plan::host::{fields, invoke, rewrite as nodes};
+use crate::plan::host::{fields, invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
@@ -95,8 +95,8 @@ fn lu_rebuild_node(c: i32, a: PgPtr, b: u64, in_u64: &[u64]) -> Result<PgPtr, Si
                 set::case_results(nd, in_u64[0], in_u64[1]);
                 nd
             };
-            let mut args = ptr::null_mut::<sift_abi::PgNode>();
-            for (idx, w) in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::case_expr(cx)[1])).enumerate() {
+            let mut args = ptr::null_mut::<PgNode>();
+            for (idx, w) in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::case_expr(cx)[1])).enumerate() {
                 let nw = crate::plan::host::pg::make_or_copy(12, w)?;
                 set::when_results(nw, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
                 args = (lappend(args.cast(), nw as usize as u64)?).cast();
@@ -149,13 +149,13 @@ fn lu_ext_dispatch(
     short_ctx: PgPtr,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
-    a_opt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    a_opt: Option<PgRef<'_, PgNode>>,
     b: u64,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
-    let a = a_opt.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    let a = a_opt.map_or(ptr::null_mut(), PgRef::as_ptr);
     let mut out = [0u64; 4];
     match op {
         200 => {
@@ -167,7 +167,7 @@ fn lu_ext_dispatch(
             let bp = crate::pg::node_ptr(b);
             let (s0, s1) = (nodes::set_operation(bp), nodes::set_columns(bp));
             let want_all = ((s0[0] >> 8) & 1) != 0;
-            let mut refs = ptr::null_mut::<sift_abi::PgNode>();
+            let mut refs = ptr::null_mut::<PgNode>();
             let mut ok = collect_union_arms_impl(
                 a,
                 read::query_set_operations(a).cast(),
@@ -209,7 +209,7 @@ fn lu_ext_dispatch(
             let (s0, s1) = (nodes::set_operation(bp), nodes::set_columns(bp));
             let nty = list_len(crate::pg::node_ptr(s0[3]));
             let mut ti = 0i32;
-            let mut cols = ptr::null_mut::<sift_abi::PgNode>();
+            let mut cols = ptr::null_mut::<PgNode>();
             let mut failed = false;
             for te in list_ptrs(read::query_target_list(a).cast()) {
                 let t = nodes::target_entry(u64_p(te));
@@ -249,7 +249,7 @@ fn lu_ext_dispatch(
             1 => out[0] = nodes::sort_group(a as usize as u64)[1],
             _ => {
                 let l = vec_to_list(in_u64)?;
-                let l_ref = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.cast()) };
+                let l_ref = unsafe { PgListRef::from_raw(l.cast()) };
                 out[0] = if c == 2 { (make_orclause(l_ref)?) as usize as u64 } else { make_andclause(l_ref)? };
             }
         },
@@ -257,7 +257,7 @@ fn lu_ext_dispatch(
             let vals = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             let vals_entry = unsafe { live(vals)? };
             set::rte_kind(vals_entry, RTEKind::RTE_VALUES);
-            let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
+            let mut vlists = ptr::null_mut::<PgNode>();
             for k in 1..=in_u64[1] as i32 {
                 vlists =
                     (lappend(vlists.cast(), (list_make1(crate::pg::node_ptr(make_int4_const(k)?))?) as usize as u64)?)
@@ -289,7 +289,7 @@ fn lu_ext_dispatch(
                     }
                 }
             }
-            let mut tl = ptr::null_mut::<sift_abi::PgNode>();
+            let mut tl = ptr::null_mut::<PgNode>();
             for (col, &nm) in names.iter().enumerate() {
                 tl = (lappend(tl.cast(), make_tlist_entry(in_u64[2 + col], (col + 1) as i16, nm, false)?)?).cast();
             }
@@ -330,14 +330,13 @@ fn lu_ext_dispatch(
             }
         }
         207 => {
-            let mut r = ptr::null_mut::<sift_abi::PgNode>();
+            let mut r = ptr::null_mut::<PgNode>();
             for &m in in_i32 {
                 r = bms_add_member(r.cast(), m)?.cast();
             }
             // SAFETY: `r` is a freshly built live `Bitmapset`.
-            out[0] = u64::from(sift_agg_lateral_raising_ok(a_opt, (c as u32 as u64) as u32, unsafe {
-                sift_pg_base::pg::borrow::PgRef::from_raw(r)
-            })?);
+            out[0] =
+                u64::from(sift_agg_lateral_raising_ok(a_opt, (c as u32 as u64) as u32, unsafe { PgRef::from_raw(r) })?);
             bms_free(r.cast())?;
         }
         208 => {
@@ -368,11 +367,9 @@ fn lu_ext_dispatch(
         213 => {
             for ec in list_ptrs(read::planner_classes(a).cast()) {
                 if bms_is_member(b as i32, unsafe {
-                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::class_relids(ec)[0].cast())
+                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::class_relids(PgRef::from_raw(ec))[0].cast())
                 })? {
-                    for em in
-                        list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::equivalence_class(u64_p(ec))[3]))
-                    {
+                    for em in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::equivalence_class(u64_p(ec))[3])) {
                         let e = crate::pg::node_ptr(nodes::member(em)[0]);
                         if tag_of(e) == TAG_VAR && read::var_no(e) == b {
                             out[0] = 1;
@@ -459,7 +456,7 @@ fn lu_ext_dispatch(
 fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
         // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
-        let a_r = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) };
+        let a_r = unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) };
         lu_ext_dispatch(PgPtr::default(), PgPtr::default(), None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];
@@ -493,7 +490,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             let in_short_cell = in_short.as_mut().map(core::cell::Cell::from_mut);
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
-                let a_r = sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a));
+                let a_r = PgRef::from_raw(crate::pg::node_ptr(a));
                 lu_ext_dispatch(PgPtr::new(fn_ptr), PgPtr::new(ctx), in_short_cell, op, a_r, b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);

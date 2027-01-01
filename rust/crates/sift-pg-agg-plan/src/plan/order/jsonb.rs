@@ -6,7 +6,7 @@ use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::{
     EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_ROWCMP, EK_VAR, PgAstHost,
     PgPtr,
@@ -313,15 +313,13 @@ impl JsonOrderHost for OrderBridge<'_> {
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
         Ok(unsafe {
             let args = pg::pg_coalesce_args(n as *const _);
-            pg::pg_list_nth_ptr::<sift_abi::PgNode>(args, 0).map_or(0, |p| u64_p(p))
+            pg::pg_list_nth_ptr::<PgNode>(args, 0).map_or(0, |p| u64_p(p))
         })
     }
     fn rowcompare_firsts(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
         Ok(unsafe {
-            let l =
-                pg::pg_list_nth_ptr::<sift_abi::PgNode>(pg::pg_rowcmp_largs(n as *const _), 0).map_or(0, |p| u64_p(p));
-            let r =
-                pg::pg_list_nth_ptr::<sift_abi::PgNode>(pg::pg_rowcmp_rargs(n as *const _), 0).map_or(0, |p| u64_p(p));
+            let l = pg::pg_list_nth_ptr::<PgNode>(pg::pg_rowcmp_largs(n as *const _), 0).map_or(0, |p| u64_p(p));
+            let r = pg::pg_list_nth_ptr::<PgNode>(pg::pg_rowcmp_rargs(n as *const _), 0).map_or(0, |p| u64_p(p));
             (l, r)
         })
     }

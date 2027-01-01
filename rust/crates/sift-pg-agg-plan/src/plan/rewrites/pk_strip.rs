@@ -5,10 +5,11 @@
 
 use crate::ile::{safety, unique_key};
 use crate::plan::host::fields;
-use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
@@ -31,7 +32,6 @@ use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::set;
 
 impl<'a> QueryLevel<'a> {
     fn new(rtable: PgListRef<'a, sys::RangeTblEntry>, parent: Option<&'a Self>) -> Self {
@@ -51,7 +51,7 @@ fn col_use_walk(
     ok: &mut bool,
 ) -> Result<bool, SiftError> {
     let Some(node) = n else { return Ok(false) };
-    let n = node.as_ptr().cast::<sift_abi::PgNode>();
+    let n = node.as_ptr().cast::<PgNode>();
     if !*ok {
         return Ok(false);
     }
@@ -75,7 +75,7 @@ fn col_use_walk(
         } else if let Some(level) = scope.ancestor(lvl) {
             let rt = level.rtable.as_ptr().cast();
             if varno >= 1 && (varno as i32) <= list_len(rt) {
-                let jr = rt_fetch(varno, rt)?.cast::<sift_abi::PgNode>();
+                let jr = rt_fetch(varno, rt)?.cast::<PgNode>();
                 if read::rte_kind(jr) == 3 {
                     let jvars = read::rte_joinaliasvars(jr).cast();
                     if vatt <= 0 || i32::from(vatt) > list_len(jvars) {
@@ -119,7 +119,7 @@ fn replace_var_mut(
     depth: &mut i32,
 ) -> Result<u64, SiftError> {
     let Some(n) = n else { return Ok(0) };
-    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    let n = n.as_ptr().cast::<PgNode>();
     if throwing::is_const_list(n) {
         return Ok(u64_p(n));
     }
@@ -134,8 +134,7 @@ fn replace_var_mut(
             return Ok(Some(r));
         }
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
-            let jr =
-                rt_fetch(collapsed_jrti, read::query_rtable(super::node_ptr(top_q)).cast())?.cast::<sift_abi::PgNode>();
+            let jr = rt_fetch(collapsed_jrti, read::query_rtable(super::node_ptr(top_q)).cast())?.cast::<PgNode>();
             let jvars = read::rte_joinaliasvars(jr).cast();
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
             let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
@@ -169,13 +168,13 @@ struct CteReadVisitor<'a> {
 
 impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
-    fn visit(&mut self, p: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
+    fn visit(&mut self, p: *mut PgNode) -> Result<WalkCtrl, SiftError> {
         let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
         self.visit_tagged(p, ast)
     }
 
     #[inline(always)]
-    fn visit_tagged(&mut self, p: *mut sift_abi::PgNode, ast: u8) -> Result<WalkCtrl, SiftError> {
+    fn visit_tagged(&mut self, p: *mut PgNode, ast: u8) -> Result<WalkCtrl, SiftError> {
         cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, self.name, self.scope, self.read, self.all)
     }
 }
@@ -219,7 +218,7 @@ fn cte_read_visit(
             return Ok(WalkCtrl::Skip);
         };
         let Some(rte) = level.rtable.get(varno.wrapping_sub(1) as usize) else { return Ok(WalkCtrl::Skip) };
-        let rte = rte.as_ptr().cast::<sift_abi::PgNode>();
+        let rte = rte.as_ptr().cast::<PgNode>();
         let rk = read::rte_kind(rte) as i32;
         let layout = sift_pg_sys::pg_layout();
         if rk == layout.rte_join {
@@ -387,8 +386,8 @@ fn pk_ext_dispatch(
             402 => {
                 let eo = nodes::operator(a_p);
                 let args = crate::pg::node_ptr(eo[3]);
-                let l = list_first(args)?.cast::<sift_abi::PgNode>();
-                let r = list_nth(args, 1)?.cast::<sift_abi::PgNode>();
+                let l = list_first(args)?.cast::<PgNode>();
+                let r = list_nth(args, 1)?.cast::<PgNode>();
                 let strict = catalog::operator_info(eo[0])?[1] != 0;
                 out[0] = u64::from(
                     strict
@@ -429,14 +428,14 @@ fn pk_ext_dispatch(
                 for i in 0..c as usize {
                     nq = lappend(nq.cast(), in_u64[nb + i])?.cast();
                 }
-                set::from_items(a_p, nl.cast());
+                set::from_items(PgRef::from_raw(a_p), PgRef::from_raw(nl.cast()));
                 set::from_quals(a_p, if !nq.is_null() { make_ands_explicit(nq.cast())? } else { 0 });
             }
             406 => {
                 if c == 0 {
                     set::join_args(a_p, b, in_u64[0]);
                 } else if c == 1 {
-                    let mut rem = ptr::null_mut::<sift_abi::PgNode>();
+                    let mut rem = ptr::null_mut::<PgNode>();
                     for &x in in_u64 {
                         rem = lappend(rem.cast(), x)?.cast();
                     }
@@ -466,9 +465,9 @@ fn pk_ext_dispatch(
                     )?);
                 }
                 let _ = query_replace_kids(a_p, &nkids, flags)?;
-                for rte in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(read::query_rtable(a_p).cast()) {
+                for rte in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(read::query_rtable(a_p).cast()) {
                     if read::rte_kind(rte) == 3 {
-                        let jv = read::rte_joinaliasvars(rte).cast::<sift_abi::PgNode>();
+                        let jv = read::rte_joinaliasvars(rte).cast::<PgNode>();
                         if !jv.is_null() {
                             let njv = replace_var_mut(
                                 PgRef::from_raw(jv.cast()),
@@ -504,7 +503,7 @@ fn pk_ext_dispatch(
             }
             408 => {
                 let name = crate::pg::node_ptr(nodes::cte(b)[0]);
-                let (mut read, mut all) = (ptr::null_mut::<sift_abi::PgNode>(), false);
+                let (mut read, mut all) = (ptr::null_mut::<PgNode>(), false);
                 let name = (!name.is_null()).then(|| core::ffi::CStr::from_ptr(name.cast()));
                 cte_read_query(
                     PgRef::from_raw(a_p.cast()),
@@ -530,7 +529,7 @@ fn pk_ext_dispatch(
             }
             410 => {
                 let mut depth = b as u32;
-                let mut pairs = ptr::null_mut::<sift_abi::PgNode>();
+                let mut pairs = ptr::null_mut::<PgNode>();
                 let _ = cte_rte_walk(PgRef::from_raw(a_p.cast()), &mut depth, &mut |node, depth| {
                     pairs = lappend(pairs, node.as_ptr() as u64)?;
                     pairs = lappend(pairs, u64::from(depth))?;
@@ -539,7 +538,7 @@ fn pk_ext_dispatch(
                 out[0] = u64_p(pairs);
             }
             411 => {
-                let expr = read::tle_expr(a_p).cast::<sift_abi::PgNode>();
+                let expr = read::tle_expr(a_p).cast::<PgNode>();
                 if c == 0 {
                     out[0] = u64::from(throwing::returns_set(expr)? == 0);
                 } else {

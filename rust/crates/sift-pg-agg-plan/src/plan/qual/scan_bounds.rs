@@ -3,9 +3,9 @@ use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggXElem;
-use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    agg_plan_seed_fields, const_int_value, sift_agg_class, sift_agg_key_bin, sift_f4_datum_wide, strip_relabel_node,
+    BinaryOperator, agg_plan_seed_fields, binary_operator, const_int_value, sift_agg_class, sift_agg_key_bin,
+    sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::qual::scan_keys::*;
 use crate::plan::qual::time_bounds::{
@@ -17,6 +17,7 @@ use crate::plan::unnest::rules::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::pg::{
     BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
@@ -29,7 +30,7 @@ use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::agg2_time_bounds::TimeInterval;
 fn tb_peel_shift<'a>(
     op_node: PgRef<'a, pg_sys::OpExpr>,
-    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    params: Option<PgRef<'_, PgNode>>,
     ti: &mut TimeInterval,
 ) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
     let Some(op) = binary_operator(op_node) else {
@@ -77,7 +78,7 @@ fn tb_peel_shift<'a>(
 fn tb_peel_to_var(
     mut expr: PgRef<'_, pg_sys::Node>,
     relid: u32,
-    params: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    params: Option<PgRef<'_, PgNode>>,
     ti: &mut TimeInterval,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     for _ in 0..SIFT_TB_MAX_DEPTH {
@@ -135,7 +136,7 @@ fn tb_peel_to_var(
 fn time_bound_of_impl(
     mut clause: PgRef<'_, pg_sys::Node>,
     relid: u32,
-    params: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    params: Option<PgRef<'_, PgNode>>,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     if let Some(rinfo) = clause.cast::<pg_sys::RestrictInfo>() {
         let Some(inner) = rinfo.clause() else {
@@ -290,7 +291,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         }
         let mut vars_u64 = 0;
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_contain_volatile_functions(clause as *mut sift_abi::PgNode, &raw mut vars_u64, e)
+            planner::sift_pg_plan_contain_volatile_functions(clause as *mut PgNode, &raw mut vars_u64, e)
         })?;
         let vars = crate::pg::u64_ptr::<pg_sys::List>(vars_u64);
         if vars.is_null() {

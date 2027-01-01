@@ -5,6 +5,7 @@ use super::native;
 use super::raise::{self, Query, RaiseFlags, RaiseWalk, outputs, refs, rls, support};
 use crate::ile::leaf;
 use crate::ile_pg_entry;
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::consts::AGG_CMP_NE;
 use core::ffi::c_int;
 use core::ptr;
@@ -12,7 +13,7 @@ use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
 use sift_pg_base::pg::tree::finds;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -58,8 +59,8 @@ pub fn query_has_rls_root_impl(root: *mut HostPlannerInfo) -> Found {
 pub(crate) fn query_reads_rls_impl(node: *const PgNode) -> Found {
     borrow(node).map_or(Ok(false), rls::query_is_secured)
 }
-pub fn agg_query_reads_rls(node: *const PgNode) -> bool {
-    ile_pg_entry!(true, { query_reads_rls_impl(node) })
+pub fn agg_query_reads_rls(node: NodeOpt<'_>) -> bool {
+    ile_pg_entry!(true, { query_reads_rls_impl(node.as_ptr()) })
 }
 pub fn rte_has_rls_impl(node: *const PgNode, entry: *const PgNode, invoker_too: bool) -> Found {
     borrow(entry).map_or(Ok(true), |entry| rls::is_secured(query(node)?, entry, invoker_too))
@@ -212,10 +213,10 @@ pub unsafe extern "C" fn agg_node_null_on_null(node: *mut PgNode) -> bool {
 pub fn outer_refs_node_impl(node: *const PgNode, depth: c_int) -> Found {
     expr(node).map_or(Ok(false), |node| refs::has_outer_refs(None, depth.max(0) as u32, node))
 }
-pub(crate) fn query_outer_refs_impl(node: *const PgNode) -> Found {
-    borrow(node).map_or(Ok(false), |query| refs::query_has_outer_refs(None, query))
+pub(crate) fn query_outer_refs_impl(node: NodeOpt<'_>) -> Found {
+    borrow(node.as_ptr()).map_or(Ok(false), |query| refs::query_has_outer_refs(None, query))
 }
-pub unsafe fn agg_query_has_outer_refs(node: *const PgNode) -> bool {
+pub unsafe fn agg_query_has_outer_refs(node: NodeOpt<'_>) -> bool {
     ile_pg_entry!(false, { query_outer_refs_impl(node) })
 }
 pub(crate) fn planned_query_has_outer_refs_impl(planner: *mut HostPlannerInfo) -> Found {
@@ -229,8 +230,8 @@ pub fn initplan_of_impl(planner: *mut HostPlannerInfo, param: *const PgNode) -> 
     let Some(param) = borrow(param) else { return Ok(ptr::null_mut()) };
     Ok(raw(raise::init_plan_of(root(planner)?, param).map(PgRef::node)))
 }
-pub unsafe fn initplan_of(root: *mut HostPlannerInfo, param: *const PgNode) -> *mut PgNode {
-    ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, param) })
+pub unsafe fn initplan_of(root: PlanRootOpt<'_>, param: NodeOpt<'_>) -> *mut PgNode {
+    ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root.as_ptr(), param.as_ptr()) })
 }
 pub fn initplan_ok_impl(planner: *mut HostPlannerInfo, param: *mut PgNode) -> Found {
     let Some(param) = borrow(param) else { return Ok(false) };
@@ -259,8 +260,8 @@ pub(crate) fn lookup_alternative<'a>(
 
 /* What may raise */
 
-pub unsafe fn agg_inner_quals(from: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(raw(raise::inner_quals(expr(from))?))
+pub unsafe fn agg_inner_quals(from: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    Ok(raw(raise::inner_quals(expr(from.as_ptr()))?))
 }
 pub fn rte_raises_itself_impl(entry: *const PgNode) -> Found {
     borrow::<_, sys::RangeTblEntry>(entry).map_or(Ok(false), raise::entry_raises_itself)
@@ -312,9 +313,9 @@ fn expr_raises<'a>(query: Query<'a>, node: Expr<'a>) -> Found {
     RaiseWalk { quals, base_queries: 1, ..RaiseWalk::of_query(query) }.answer(node)
 }
 /// `node` is no longer computed when a plan of ours replaces the query.
-pub unsafe fn agg_query_dropped_may_raise(of: *mut PgNode, node: *mut PgNode) -> Found {
+pub unsafe fn agg_query_dropped_may_raise(of: NodeOpt<'_>, node: NodeOpt<'_>) -> Found {
     let flags = RaiseFlags { unrun: true, unplanned: true, ..RaiseFlags::default() };
-    RaiseWalk { flags, ..RaiseWalk::of_query(query(of)?) }.answer(expr(node))
+    RaiseWalk { flags, ..RaiseWalk::of_query(query(of.as_ptr())?) }.answer(expr(node.as_ptr()))
 }
 pub fn query_aggs_may_raise_impl(of: *mut PgNode) -> Found {
     let query = query(of)?;
@@ -328,11 +329,11 @@ fn cte_walk<'a>(quiet: *const PgList) -> RaiseWalk<'a> {
     let flags = RaiseFlags { outer_ctes: true, ..RaiseFlags::default() };
     RaiseWalk { flags, quiet_ctes: list(quiet).iter().flatten().collect(), ..RaiseWalk::default() }
 }
-pub(crate) fn cte_query_may_raise_impl(node: *mut PgNode) -> Found {
-    cte_walk(ptr::null()).answer(expr(node))
+pub(crate) fn cte_query_may_raise_impl(node: NodeOpt<'_>) -> Found {
+    cte_walk(ptr::null()).answer(expr(node.as_ptr()))
 }
-pub(crate) fn cte_query_may_raise_except_impl(node: *mut PgNode, quiet: *const PgList) -> Found {
-    cte_walk(quiet).answer(expr(node))
+pub(crate) fn cte_query_may_raise_except_impl(node: NodeOpt<'_>, quiet: *const PgList) -> Found {
+    cte_walk(quiet).answer(expr(node.as_ptr()))
 }
 /// `node` is part of the body of a CTE, below the queries `outer`, or that body itself.
 pub(crate) fn cte_body_expr_may_raise_stack_impl(

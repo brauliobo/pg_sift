@@ -14,11 +14,11 @@ use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::catalog;
-use core::ffi::c_char;
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::pg_ast::{
     PG_NODE_AGGREF, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR, PG_NODE_JOIN_EXPR,
     PG_NODE_LIST, PG_NODE_NULL_TEST, PG_NODE_OPER_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_RELABEL,
@@ -151,9 +151,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn rte_info(&self, r: PgPtr) -> PgRteInfo {
-        let Some(entry) =
-            (unsafe { sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::RangeTblEntry>::from_raw(r.cast()) })
-        else {
+        let Some(entry) = (unsafe { PgRef::<sift_pg_sys::RangeTblEntry>::from_raw(r.cast()) }) else {
             return PgRteInfo::default();
         };
         let kind = pg_ast::enc_rte_kind_u8(u64::from(entry.rtekind().0));
@@ -268,7 +266,7 @@ impl PgAstRead for PlIrHost {
         })
     }
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let l = ast_helpers::collect_sublinks_impl(q.cast(), 0)?;
+        let l = ast_helpers::collect_sublinks_impl(unsafe { PgRef::from_raw(q.cast()) }, 0)?;
         let mut out = Vec::new();
         for sl in list_to_vec(l.cast())? {
             let sq = read::sublink_select(crate::pg::node_ptr(sl)).cast::<PgNode>();
@@ -316,7 +314,7 @@ impl PgAstRead for PlIrHost {
     }
 }
 pub fn pg_ptr(u: u64) -> PgPtr {
-    PgPtr::new(u as *mut sift_abi::PgNode)
+    PgPtr::new(u as *mut PgNode)
 }
 pub fn ptr_u(p: PgPtr) -> u64 {
     p.node() as u64

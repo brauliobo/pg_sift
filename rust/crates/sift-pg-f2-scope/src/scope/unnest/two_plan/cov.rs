@@ -185,7 +185,12 @@ pub(crate) unsafe fn ts_cov_inner(
                 if a != bi && !ast_ref.star.is_null() {
                     opened[a] = ast_ref.star;
                     let rok = t_pg_star_open_route(ast, prefer_lazy)?;
-                    if !rok || !sift_agg_scope_routers_equal(b_ast_ref.sources.cast(), ast_ref.sources.cast()) {
+                    if !rok
+                        || !sift_agg_scope_routers_equal(
+                            sift_pg_base::pg::borrow::PgRef::from_raw(b_ast_ref.sources.cast()),
+                            sift_pg_base::pg::borrow::PgRef::from_raw(ast_ref.sources.cast()),
+                        )
+                    {
                         plan.arms.truncate(a);
                         break;
                     }

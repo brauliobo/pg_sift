@@ -1,6 +1,5 @@
 use crate::abi::consts::ARRAY_SUBLINK;
-use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
-use crate::plan::host::client::{fd_set_ptr, field_pointer, list_node};
+use crate::plan::host::client::{fd_get, fd_set, fd_set_batch, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;

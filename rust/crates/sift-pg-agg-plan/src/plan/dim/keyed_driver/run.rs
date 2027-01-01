@@ -6,6 +6,7 @@ use crate::plan::dim::keyed::{
     keyed_shm_note_bytes, keyed_shm_upsert, keyed_stamp, keyed_store_hit,
 };
 use core::ffi::c_char;
+use sift_abi::PgNode;
 use sift_agg_vexpr::dim_cache_keyed::{
     CanPublishShmArgs, KEYED_INLINE_CAP, KeyedLocalCache, can_publish_shm, pack_shm_probe_val, probe_key_hash,
     unpack_shm_probe_val,
@@ -68,9 +69,9 @@ pub fn keyed_shm_open_run(
 
 fn keyed_probe_run<'a>(
     k: &'a RsKeyedDim,
-    outer: PgRef<'_, sift_abi::PgNode>,
+    outer: PgRef<'_, PgNode>,
     local_cache: Option<&mut KeyedLocalCache>,
-) -> Result<Option<PgRef<'a, sift_abi::PgNode>>, SiftError> {
+) -> Result<Option<PgRef<'a, PgNode>>, SiftError> {
     let kbytes = keyed_extract_key(k, outer)?;
     let shm_active = k.shm_active;
     if let Some(cache) = local_cache
@@ -159,12 +160,9 @@ pub fn keyed_close_run(k: &mut RsKeyedDim) -> Result<(), SiftError> {
     keyed_shm_note_bytes()
 }
 
-pub fn keyed_next_run(
-    k: &RsKeyedDim,
-    mut local_cache: Option<&mut KeyedLocalCache>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn keyed_next_run(k: &RsKeyedDim, mut local_cache: Option<&mut KeyedLocalCache>) -> Result<*mut PgNode, SiftError> {
     keyed_next_start(k)?;
-    let mut inner_slot: Option<PgRef<'_, sift_abi::PgNode>> = None;
+    let mut inner_slot: Option<PgRef<'_, PgNode>> = None;
     while let Some((outer, empty_slot)) = keyed_next_outer(k)? {
         if let Some(hit) = keyed_probe_run(k, outer, local_cache.as_deref_mut())? {
             inner_slot = Some(hit);

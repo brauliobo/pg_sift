@@ -1,10 +1,12 @@
 use crate::guard::call_host;
+use crate::pg::NodeOpt;
 use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{externs, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
@@ -70,8 +72,8 @@ pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(arg0.cast(), arg1.cast()).cast()) }
 }
 #[inline]
-pub(super) fn append_int_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
-    unsafe { pg_try_call(|| server::lappend_int(arg0.cast(), arg1.word() as c_int).cast()) }
+pub(super) fn append_int_ptr(arg0: NodeOpt<'_>, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::lappend_int(arg0.as_ptr().cast(), arg1.word() as c_int).cast()) }
 }
 leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_attributes(arg0: Ptr, arg1: u64, arg2: Ptr), err; attributes_ptr -> Ptr = |out| out[0] as Ptr);
@@ -123,12 +125,12 @@ leaf!(
 );
 leaf!(sift_ile_coercion(arg0: Ptr); coercion_raw -> LeafOutput = |out| out);
 #[inline]
-pub(super) fn const_string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+pub(super) fn const_string_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
     unsafe {
-        if sys::pg_const_isnull(arg0.cast()) {
+        if sys::pg_const_isnull(arg0.as_ptr().cast()) {
             return Ok(ptr::null_mut());
         }
-        let value = sys::pg_const_value(arg0.cast());
+        let value = sys::pg_const_value(arg0.as_ptr().cast());
         pg_try_call(|| server::pg_detoast_datum_packed(value as *mut _).cast())
     }
 }
@@ -443,8 +445,8 @@ pub(super) fn cons_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
 pub(super) fn string_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
     host_pg::make_string(arg0.cast_mut(), 1)
 }
-pub(super) fn varnos_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
-    host_pg::ast_varnos(arg1, arg0)
+pub(super) fn varnos_ptr(arg0: NodeOpt<'_>, arg1: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    host_pg::ast_varnos(arg1.as_ptr(), arg0.as_ptr())
 }
 pub(super) fn vars_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_var_clause(arg0, i64::from(sys::pg_layout().pvc_recurse_placeholders))
@@ -455,8 +457,8 @@ pub(super) fn concat_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
 pub(super) fn const_value(arg0: Ptr) -> Result<u64, SiftError> {
     Ok(unsafe { sys::pg_const_value(arg0.cast()) as u64 })
 }
-pub(super) fn copy_list_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
-    unsafe { pg_try_call(|| server::list_copy(arg0.cast()).cast()) }
+pub(super) fn copy_list_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::list_copy(arg0.as_ptr().cast()).cast()) }
 }
 pub(super) fn current() -> Result<Ptr, SiftError> {
     Ok(unsafe { mcxt::mcxt_current().cast() })

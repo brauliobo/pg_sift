@@ -10,6 +10,7 @@ use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_pg_agg_exec::spill::set::SpillPartitions;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::check_interrupts;
 pub use sift_plan_ir::join_grace_abi_types::{
     CSiftGraceStats, GJ_ACT_EMIT, GJ_ACT_EVAL_MATCH, GJ_ACT_NONE, GjRecHdr, GjStep, SGJ_ANTI, SGJ_FULL, SGJ_INNER,
@@ -448,7 +449,7 @@ impl GraceJoin {
             (*r_ptr).matched = 1;
             self.cursor.unmatched = false;
             if !self.cursor.bits.is_null() {
-                sift_agg2_gj_bits_set(self.cursor.bits, self.cursor.ord)?;
+                sift_agg2_gj_bits_set(PgRef::from_raw(self.cursor.bits), self.cursor.ord)?;
                 self.cursor.bits = ptr::null_mut();
             }
             if self.jtype == SGJ_SEMI || self.jtype == SGJ_ANTI {

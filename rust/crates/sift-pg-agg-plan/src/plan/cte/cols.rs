@@ -5,32 +5,9 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::pg_ast::NodePtr;
+use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts;
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
-use crate::plan::host::client::read;
-use crate::plan::host::cte;
-use crate::plan::host::cte::expressions;
-use crate::plan::host::scope::run;
-use crate::plan::host::scope::shape::checks;
-use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, pg};
-use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::PgNode;
-use sift_pg_base::zero::FromZeros;
-use sift_plan_ir::pg_ast::PgPtr;
-
-use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
-use sift_host::SiftError;
-
-use crate::plan::rewrites::planner::add_derive_rs;
-use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-
-use crate::plan::bridge::pg_ast::pg_equal;
-
 use crate::plan::cte::leaf::{
     FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_ORDER, FD_AP_COLREL, FD_AP_ELEM_REL,
     FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_MEMBERS, FD_AP_PG_DERIVE, FD_AP_REL, FD_AP_RELID,
@@ -40,9 +17,28 @@ use crate::plan::cte::leaf::{
     FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN, FD_SPEC_GENREF, FD_SPEC_JMEMBERS,
     FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL,
     PL_IXPR_VATT, PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH, PL_SCALE_DATUM, PL_SVD_NUM_EXPR,
-    arr_get, arr_set, fd_addr, fd_get, fd_set, node_tags, p_bms_members, p_lappend, p_list_len, p_list_nth, p_list_of,
-    with_cstr,
+    arr_get, arr_set, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_members, p_lappend, p_list_len,
+    p_list_nth, p_list_of, with_cstr,
 };
+use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::run;
+use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{cte, inspect, pg, snapshot};
+use crate::plan::join::pg::u64_p;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::zero::FromZeros;
+use sift_plan_ir::pg_ast::PgPtr;
+
+use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
+use sift_host::SiftError;
+
+use crate::plan::rewrites::planner::add_derive_rs;
+use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
+
 use crate::plan::cte::tree::{WalkCtrl, make_var, mutate_expr, walk_expr};
 
 #[inline]
@@ -58,12 +54,12 @@ fn zero_derive() -> CSiftAggDerive {
 }
 
 #[inline]
-pub fn store_att(p: *mut sift_abi::PgNode, att: i32) -> i32 {
+pub fn store_att(p: *mut PgNode, att: i32) -> i32 {
     let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
     if !tab_att.is_null() && att > 0 { arr_get(tab_att, 2, (att - 1) as u64, true) as i32 } else { att }
 }
 
-pub fn host_att(p: *mut sift_abi::PgNode, attno: i16) -> i32 {
+pub fn host_att(p: *mut PgNode, attno: i16) -> i32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
         let natts = fd_get(fd_addr(p, FD_AP_SCH), FD_SCH_NATTS) as i32;
         return if attno > 0 && i32::from(attno) <= natts { i32::from(attno) } else { 0 };
@@ -203,7 +199,7 @@ fn doc_check_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<bool, SiftError> {
     })
 }
 
-pub fn plan_unnest_keys_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn plan_unnest_keys_rs(p: *mut PgNode) -> Result<bool, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);
     Ok(!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && (expressions::json_features(p)? & 1) != 0)
 }
@@ -217,7 +213,7 @@ pub fn load_generated_cols_rs(p: PgPtr) -> Result<PgPtr, SiftError> {
     let res = (|| -> Result<PgPtr, SiftError> {
         let natts = inspect::relation_info(rel.cast_const()).natts as usize;
         let mp = expressions::attrmap(natts as u64)?;
-        let attnums = run::attr_numbers(mp)?;
+        let attnums = run::attr_numbers(unsafe { PgRef::from_raw(mp) })?;
         let tab_att = fd_ptr(p.node(), FD_AP_TAB_ATT);
         for i in 1..=natts {
             arr_set(attnums, 2, (i - 1) as u64, if !tab_att.is_null() { 0 } else { i as u64 })?;
@@ -416,7 +412,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 }
             } else {
                 let jfl = expressions::json_features(p)?;
-                let mut path = ptr::null_mut::<sift_abi::PgNode>();
+                let mut path = ptr::null_mut::<PgNode>();
                 let mut len = false;
                 if c == 1 && (jfl & 4) != 0 {
                     let a0 = p_list_nth(read::func_args(crate::pg::node_ptr(b)).cast(), 0).cast::<c_void>();

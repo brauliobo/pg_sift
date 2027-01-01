@@ -3,6 +3,7 @@ use crate::hooks::{
     sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
     sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises, sift_rs_un_members_cast_type_ok,
 };
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP, OID_ARRAY_OVERLAP_OP, SAGG_SRC_ELEM,
@@ -33,18 +34,17 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
 use sift_abi::pg::{FIRST_NORMAL_OID, TEXTOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
-fn call_sides(
-    e: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, bool)>, SiftError> {
-    let en = node_inspect(e.cast())?;
+fn call_sides(e: NodeOpt<'_>) -> Result<Option<(*mut PgNode, *mut PgNode, bool)>, SiftError> {
+    let en = node_inspect(e.as_ptr().cast())?;
     if en.tag != TAG_OPEXPR && en.tag != TAG_SAOP {
         return Ok(None);
     }
@@ -76,20 +76,24 @@ fn call_sides(
     let (c, arr, cn, an) = if left { (l, r, ln, rn) } else { (r, l, rn, ln) };
     if cn.tag == TAG_CONST && an.tag != TAG_CONST { Ok(Some((c.cast(), arr.cast(), false))) } else { Ok(None) }
 }
-fn collation_ok(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let coll = expr_input_collation(e.cast())?;
+fn collation_ok(e: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let coll = expr_input_collation(e)?;
     if coll == 0 {
         return Ok(true);
     }
     Ok(crate::plan::host::pg::deterministic(coll)? != 0)
 }
-fn const_values(c_ptr: *mut sift_abi::PgNode, scalar: bool, elem: u32) -> Result<*mut sift_abi::PgList, SiftError> {
-    let c = node_inspect(c_ptr.cast())?;
+fn const_values(c_ptr: NodeOpt<'_>, scalar: bool, elem: u32) -> Result<*mut sift_abi::PgList, SiftError> {
+    let c = node_inspect(c_ptr.as_ptr().cast())?;
     if c.i32s[2] != 0 {
         return Ok(ptr::null_mut());
     }
     if scalar {
-        return if c.u32s[0] == elem { list_make1(c_ptr.cast()).map(|p| p.cast()) } else { Ok(ptr::null_mut()) };
+        return if c.u32s[0] == elem {
+            list_make1(c_ptr.as_ptr().cast()).map(|p| p.cast())
+        } else {
+            Ok(ptr::null_mut())
+        };
     }
     let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
@@ -116,32 +120,32 @@ fn const_values(c_ptr: *mut sift_abi::PgNode, scalar: bool, elem: u32) -> Result
     }
     Ok(out.cast())
 }
-fn call_values(e: *const sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let Some((c, arr, scalar)) = call_sides(e.cast())? else {
+fn call_values(e: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+    let Some((c, arr, scalar)) = call_sides(e)? else {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     };
     let elem = get_element_type(expr_type(arr)?)?;
-    if !sift_rs_un_array_elem_type_ok(elem) || !collation_ok(e.cast())? {
+    if !sift_rs_un_array_elem_type_ok(elem) || !collation_ok(e)? {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
-    Ok((const_values(c.cast(), scalar, elem)?.cast(), arr))
+    Ok((const_values(unsafe { PgRef::from_raw(c.cast()) }, scalar, elem)?.cast(), arr))
 }
-pub fn array_test_call_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn array_test_call_inner(e: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(!call_values(e)?.0.is_null())
 }
-pub fn array_test_array_inner(e: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
+pub fn array_test_array_inner(e: NodeOpt<'_>) -> Result<*const PgNode, SiftError> {
     let (vals, arr) = call_values(e)?;
     Ok(if vals.is_null() { ptr::null() } else { arr })
 }
-pub fn array_test_parts_inner(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (vals, _) = call_values(e.cast())?;
+pub fn array_test_parts_inner(e: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let (vals, _) = call_values(e)?;
     let mut preds = ptr::null_mut();
     for item in crate::plan::unnest::host::list_ptrs(vals.cast()) {
         let v = node_inspect(item)?;
         let pr = unnest_cmp_pred_inner(0, v.u32s[0], SCMP_EQ, v.u64s[0])?;
         preds = lappend(preds, pr)?;
     }
-    let en = node_inspect(e.cast())?;
+    let en = node_inspect(e.as_ptr().cast())?;
     let every = en.tag == TAG_OPEXPR && en.u32s[0] != OID_ARRAY_OVERLAP_OP;
     if !every {
         return if preds.is_null() { Ok(ptr::null_mut()) } else { list_make1(list_make1(preds)?) };
@@ -152,12 +156,9 @@ pub fn array_test_parts_inner(e: *const sift_abi::PgNode) -> Result<*mut sift_ab
     }
     Ok(parts)
 }
-pub fn array_test_ops_inner(
-    root: *mut sift_abi::HostPlannerInfo,
-    e: *const sift_abi::PgNode,
-) -> Result<f64, SiftError> {
+pub fn array_test_ops_inner(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> Result<f64, SiftError> {
     let (vals, arr) = call_values(e)?;
-    let n = crate::plan::host::pg::variable_stats(root.cast(), arr, 1, ARRAY_DEFAULT_ELEMS)?.value;
+    let n = crate::plan::host::pg::variable_stats(root.as_ptr().cast(), arr, 1, ARRAY_DEFAULT_ELEMS)?.value;
     Ok(1.0 + n * f64::from(list_len(vals.cast())?))
 }
 pub unsafe fn members_seed_inner(
@@ -179,8 +180,8 @@ pub unsafe fn members_seed_inner(
         true
     }
 }
-fn member_name(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<*mut c_char, SiftError> {
-    let ni = node_inspect(n.cast())?;
+fn member_name(p: &CAggPlan, n: NodeOpt<'_>) -> Result<*mut c_char, SiftError> {
+    let ni = node_inspect(n.as_ptr().cast())?;
     if ni.tag != TAG_OPEXPR || list_len(ni.ptrs[0].cast())? != 2 || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD_TEXT
     {
         return Ok(ptr::null_mut());
@@ -199,7 +200,7 @@ fn member_name(p: &CAggPlan, n: *const sift_abi::PgNode) -> Result<*mut c_char, 
     }
     text_datum_to_cstr(k.u64s[0])
 }
-fn counts_nulls(n: *const sift_abi::PgNode, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn counts_nulls(n: *const PgNode, e: *const PgNode) -> Result<bool, SiftError> {
     let ni = node_inspect(n.cast())?;
     if ni.tag != TAG_AGGREF || ni.u32s[0] != F_COUNT_ANY || !ni.ptrs[3].is_null() || list_len(ni.ptrs[0].cast())? != 1 {
         return Ok(false);
@@ -207,12 +208,7 @@ fn counts_nulls(n: *const sift_abi::PgNode, e: *const sift_abi::PgNode) -> Resul
     let te = node_inspect(list_first(ni.ptrs[0].cast())?)?;
     pg_equal(te.ptrs[0].cast_const().cast(), e.cast())
 }
-fn null_reads_walk(
-    n: *const sift_abi::PgNode,
-    e: *const sift_abi::PgNode,
-    nulls: &mut i32,
-    values: &mut i32,
-) -> Result<bool, SiftError> {
+fn null_reads_walk(n: *const PgNode, e: *const PgNode, nulls: &mut i32, values: &mut i32) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -247,41 +243,41 @@ fn null_reads_walk(
     }
     Ok(false)
 }
-fn reads_nulls_only(root: *mut sift_abi::HostPlannerInfo, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let parse = crate::plan::unnest::host::planner_info(root.cast())?.arg0;
+fn reads_nulls_only(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let parse = crate::plan::unnest::host::planner_info(root.as_ptr().cast())?.arg0;
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
     let mut values = 0;
-    let _ = null_reads_walk(qn.ptrs[2].cast(), e, &mut nulls, &mut values)?;
-    let _ = null_reads_walk(qn.ptrs[3].cast(), e, &mut nulls, &mut values)?;
-    let _ = null_reads_walk(qn.ptrs[0].cast(), e, &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[2].cast(), e.as_ptr(), &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[3].cast(), e.as_ptr(), &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[0].cast(), e.as_ptr(), &mut nulls, &mut values)?;
     Ok(nulls > 0 && values == 0)
 }
-pub unsafe fn members_column_inner(p: &CAggPlan, e: *const sift_abi::PgNode) -> Result<Option<CSiftAggCol>, SiftError> {
+pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     unsafe {
         let x = &mut *p.xseed;
         let stream = p.elem_stream;
-        let en = node_inspect(e.cast())?;
-        let (mut typ, inner_e) = (TEXTOID, e);
+        let en = node_inspect(e.as_ptr().cast())?;
+        let (mut typ, inner_e) = (TEXTOID, e.as_ptr().cast_const());
         let inner_e = if en.tag == TAG_COERCEVIAIO && sift_rs_un_members_cast_type_ok(en.u32s[0]) {
             typ = en.u32s[0];
             en.ptrs[0].cast_const()
         } else {
             inner_e.cast()
         };
-        let name = member_name(p, inner_e.cast())?;
+        let name = member_name(p, PgRef::from_raw(inner_e.cast()))?;
         if name.is_null() {
             return Ok(None);
         }
         let name_bytes = CStr::from_ptr(name).to_bytes();
-        let names_ptr: *mut *mut sift_abi::PgNode = if stream == 0 {
+        let names_ptr: *mut *mut PgNode = if stream == 0 {
             (&raw mut x.elem_names).cast()
         } else {
             list_nth_cell_ptr_addr(x.stream_names.cast(), stream - 1)?
         };
         let el = ext_stream_mut(x, stream);
         let mut at = 0usize;
-        for i_item in list_iter_ptr::<sift_abi::PgNode>((*names_ptr).cast()) {
+        for i_item in list_iter_ptr::<PgNode>((*names_ptr).cast()) {
             let ns = node_inspect(i_item)?.cstr;
             if el.col_leaf[at] != SIFT_AGG_ORD_LEAF
                 && !el.col_kind[at]
@@ -305,7 +301,7 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: *const sift_abi::PgNode) -> 
                 && let Some(col) = column
                 && !is_table
                 && typ == TEXTOID
-                && reads_nulls_only(p.root, e.cast())?
+                && reads_nulls_only(PgRef::from_raw(p.root), e)?
             {
                 sift_agg_leaf_oid(col)
             } else {
@@ -377,13 +373,13 @@ pub unsafe fn col_late(p: &CAggPlan, slot: c_int) -> Result<bool, SiftError> {
 }
 pub unsafe fn elem_var(
     p: &mut CAggPlan,
-    n: *const sift_abi::PgNode,
+    n: NodeOpt<'_>,
     late_ok: bool,
 ) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(ptr::null_mut());
     }
-    let Some(col) = (unsafe { unnest_column_inner(p, n.cast())? }) else {
+    let Some(col) = (unsafe { unnest_column_inner(p, n)? }) else {
         return Ok(ptr::null_mut());
     };
     unsafe {
@@ -394,9 +390,9 @@ pub unsafe fn elem_var(
     make_var(
         INDEX_VAR as u32,
         SIFT_AGG_ELEM_VATT + col.slot,
-        expr_type(n.cast())?,
-        expr_typmod(n.cast())?,
-        expr_collation(n.cast())?,
+        expr_type(n.as_ptr().cast())?,
+        expr_typmod(n)?,
+        expr_collation(n.as_ptr().cast())?,
         0,
     )
     .map(|p| p.cast())
@@ -405,14 +401,11 @@ struct ElemReadsCtx<'a> {
     p: &'a mut CAggPlan,
     in_short: c_int,
 }
-unsafe fn elem_reads_mut_node(
-    n: *mut sift_abi::PgNode,
-    c: &mut ElemReadsCtx<'_>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
-        return Ok(n.cast());
+unsafe fn elem_reads_mut_node(n: NodeOpt<'_>, c: &mut ElemReadsCtx<'_>) -> Result<*mut PgNode, SiftError> {
+    if n.is_none() || node_inspect(n.as_ptr().cast())?.tag == TAG_VAR {
+        return Ok(n.as_ptr().cast());
     }
-    let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(n.cast())?;
+    let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(n.as_ptr().cast())?;
     // SAFETY: `c.p` is a live `CAggPlan` during unnest planning.
     if !skip
         && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }
@@ -422,9 +415,9 @@ unsafe fn elem_reads_mut_node(
         return make_var(
             relid,
             SIFT_AGG_ELEM_VATT + col.slot,
-            expr_type(n.cast())?,
-            expr_typmod(n.cast())?,
-            expr_collation(n.cast())?,
+            expr_type(n.as_ptr().cast())?,
+            expr_typmod(n)?,
+            expr_collation(n.as_ptr().cast())?,
             0,
         );
     }
@@ -432,7 +425,7 @@ unsafe fn elem_reads_mut_node(
     let in_short = &raw mut c.in_short;
     let mut mr = requests::Mutate::default();
     mr.i32s[0] = 2;
-    mr.arg0 = n.cast();
+    mr.arg0 = n.as_ptr().cast();
     mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
     mr.arg2 = ptr::from_mut(c).cast();
     mr.arg3 = root;
@@ -440,7 +433,7 @@ unsafe fn elem_reads_mut_node(
     Ok(mr.execute()?.arg0)
 }
 unsafe extern "C" fn elem_reads_mut_cb(
-    n: *mut sift_abi::PgNode,
+    n: *mut PgNode,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
@@ -448,7 +441,7 @@ unsafe extern "C" fn elem_reads_mut_cb(
     // SAFETY: `elem_reads_mut_node` passes `&mut ElemReadsCtx` as `ctx` for the mutation walk.
     unsafe {
         cb_finish(
-            || elem_reads_mut_node(n.cast(), &mut *ctx.cast::<ElemReadsCtx<'_>>()).map(|p| p.cast()),
+            || elem_reads_mut_node(PgRef::from_raw(n.cast()), &mut *ctx.cast::<ElemReadsCtx<'_>>()).map(|p| p.cast()),
             n.cast(),
             st,
             err,
@@ -466,6 +459,6 @@ pub(crate) unsafe fn elem_reads_as_vars_impl(
             return Ok(e);
         }
         let mut ctx = ElemReadsCtx { p, in_short: 0 };
-        elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
+        elem_reads_mut_node(PgRef::from_raw(e.cast()), &mut ctx).map(|p| p.cast())
     }
 }

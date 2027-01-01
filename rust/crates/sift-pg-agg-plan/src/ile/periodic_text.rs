@@ -8,6 +8,7 @@ use crate::hooks::{
 use crate::ile::leaf;
 use crate::ile::pg::{list_append, list_first, list_len, pg_alloc_in, pg_globals, u64_ptr};
 use crate::ile_pg_entry;
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
     SIFT_BIND_SCORE,
@@ -17,7 +18,7 @@ use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -25,7 +26,7 @@ use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::cstr::cstr_bytes;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, exprs, guard, planner};
@@ -83,7 +84,7 @@ struct PeriodicStep<'p> {
     format: PgRef<'p, Const>,
     ttype: u32,
     operand: sys::Datum,
-    calls: *mut sift_abi::PgNode,
+    calls: *mut PgNode,
 }
 
 impl PeriodicStep<'_> {
@@ -322,7 +323,7 @@ fn text_index(index: Index<'_>, am: u64) -> bool {
     u64::from(index.relam()) == am && !index.hypothetical() && (index.indpred().is_empty() || index.pred_ok())
 }
 
-pub(crate) fn text_index_ok(ix: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub(crate) fn text_index_ok(ix: *const PgNode) -> Result<bool, SiftError> {
     Ok(text_index(unsafe { planner::live(ix)? }, native::catalog_raw()?[0]))
 }
 
@@ -367,10 +368,11 @@ fn text_branches<'p>(rel: Relation<'p>, clause: Expr<'p>) -> Result<Option<(Inde
 }
 
 pub(crate) unsafe fn text_match_impl(
-    rel: *mut sift_abi::PgNode,
-    ri: *mut sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut PgList), SiftError> {
-    let (relation, restriction) = unsafe { (planner::live(rel)?, planner::live::<RestrictInfo, _>(ri)?) };
+    rel: NodeOpt<'_>,
+    ri: NodeOpt<'_>,
+) -> Result<(*mut PgNode, *mut PgList), SiftError> {
+    let (relation, restriction) =
+        unsafe { (planner::live(rel.as_ptr())?, planner::live::<RestrictInfo, _>(ri.as_ptr())?) };
     let empty = (ptr::null_mut(), ptr::null_mut());
     let Some(clause) = restriction.clause() else { return Ok(empty) };
     let Some((index, queries)) = text_branches(relation, clause.node())? else { return Ok(empty) };
@@ -450,35 +452,35 @@ fn search_key_first<'p>(plan: Planning<'p>, rel: Relation<'p>, postings: f64) ->
 }
 
 pub unsafe fn sift_agg_search_key_first(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     rel: *mut c_void,
     postings: f64,
 ) -> Result<bool, SiftError> {
     if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
         return Ok(false);
     }
-    unsafe { planning(root.cast(), |plan| search_key_first(plan, planner::live(rel)?, postings)) }
+    unsafe { planning(root.as_ptr().cast(), |plan| search_key_first(plan, planner::live(rel)?, postings)) }
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {
-    cx: *mut sift_abi::PgNode,
-    tmp: *mut sift_abi::PgNode,
+    cx: *mut PgNode,
+    tmp: *mut PgNode,
     index: *mut HostRel,
     heap: *mut HostRel,
-    ist: *mut sift_abi::PgNode,
-    run: *mut sift_abi::PgNode,
-    plans: Vec<*mut sift_abi::PgNode>,
-    iters: Vec<*mut sift_abi::PgNode>,
+    ist: *mut PgNode,
+    run: *mut PgNode,
+    plans: Vec<*mut PgNode>,
+    iters: Vec<*mut PgNode>,
     arm_has: Vec<bool>,
     arm_pm: Vec<CSiftPageMatch>,
     page: CSiftPageMatch,
     word: c_int,
     scored: bool,
-    rank: *mut sift_abi::PgNode,
-    vis: *mut sift_abi::PgNode,
-    info: *mut sift_abi::PgNode,
+    rank: *mut PgNode,
+    vis: *mut PgNode,
+    info: *mut PgNode,
     estate: *mut sift_abi::PgExecutorState,
-    slot: *mut sift_abi::PgNode,
+    slot: *mut PgNode,
 }
 fn empty_page_match() -> CSiftPageMatch {
     CSiftPageMatch {
@@ -491,7 +493,7 @@ fn empty_page_match() -> CSiftPageMatch {
 }
 struct TextRecheckCtx<'a> {
     t: &'a RsAggText,
-    plan: *mut sift_abi::PgNode,
+    plan: *mut PgNode,
 }
 unsafe fn text_row_cb(arg: *mut c_void, blk: u32, off: c_int, ok_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `text_arm_next` passes `&TextRecheckCtx` live for `sift_rs_text_recheck_page`.
@@ -624,14 +626,14 @@ fn text_heap_begin(
     t: &mut RsAggText,
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    plan: *const sift_abi::PgNode,
+    plan: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     let w = native::visibility_raw(
         0,
         heap,
         t.index.cast(),
         snap.cast(),
-        plan.cast_mut(),
+        plan.as_ptr(),
         core::ptr::null_mut(),
         core::ptr::null_mut(),
         0,
@@ -651,20 +653,20 @@ pub unsafe fn sift_agg_text_open(
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     parent: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::PgNode {
-    let parent: *mut sift_abi::PgNode = parent.cast();
+) -> *mut PgNode {
+    let parent: *mut PgNode = parent.cast();
     // SAFETY: caller provides live `spec`, `heap`, `snap`, and `parent` context.
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let cx = native::reset_ptr(0, parent, 2)?;
             let cx_ref = McxtRef::from_raw(cx.cast());
-            cx_ref.switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            cx_ref.switch(|| -> Result<*mut PgNode, SiftError> {
                 let sp = &*spec;
                 let index = native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
                 leaf::count_scan(index)?;
                 let ist = native::rank_ptr(0, index, cx, 0, 0)?;
                 let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
-                let scored = native::rank_bool(1, spec as *mut sift_abi::PgNode, core::ptr::null_mut(), 0, 0)?;
+                let scored = native::rank_bool(1, spec as *mut PgNode, core::ptr::null_mut(), 0, 0)?;
                 let t = RsAggText {
                     cx,
                     tmp: ptr::null_mut(),
@@ -697,20 +699,19 @@ pub unsafe fn sift_agg_text_open(
                     tr.plans[0] = plan;
                     if !plan.is_null() {
                         if native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
-                            text_heap_begin(tr, heap, snap, plan)?;
+                            text_heap_begin(tr, heap, snap, PgRef::from_raw(plan))?;
                         }
                         tr.rank = native::rank_ptr(
                             4,
                             plan,
-                            (text_rank_verify as *const ()) as *mut sift_abi::PgNode,
+                            (text_rank_verify as *const ()) as *mut PgNode,
                             ptr::from_mut(tr).cast::<c_void>(),
                             0,
                         )?;
                     }
                 } else {
-                    for (i, armi) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp.text_queries.cast())
-                        .take(narms)
-                        .enumerate()
+                    for (i, armi) in
+                        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sp.text_queries.cast()).take(narms).enumerate()
                     {
                         let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
                         tr.plans[i] = plan;
@@ -718,7 +719,7 @@ pub unsafe fn sift_agg_text_open(
                             continue;
                         }
                         if tr.slot.is_null() && native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
-                            text_heap_begin(tr, heap, snap, plan)?;
+                            text_heap_begin(tr, heap, snap, PgRef::from_raw(plan))?;
                         }
                         tr.iters[i] = native::rank_ptr(5, plan, core::ptr::null_mut(), 0, 0)?;
                         text_arm_next(tr, i)?;
@@ -734,17 +735,13 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
     arg: *mut c_void,
     bridge: *mut *const sift_abi::handles::SiftTidBridge,
 ) -> bool {
-    let bridge: *mut *const sift_abi::PgNode = bridge.cast();
+    let bridge: *mut *const PgNode = bridge.cast();
     // SAFETY: `arg` was returned by `sift_agg_text_open` (`PgOwned<RsAggText>`); `bridge` is writable.
     unsafe {
         ile_pg_entry!(false, {
             let mut owned = PgOwned::<RsAggText>::from_opaque(arg)?;
             let t = owned.get().ok_or_else(|| SiftError::invariant("agg text state already closed"))?;
-            let next_fn = if t.scored {
-                text_scored_next as *mut sift_abi::PgNode
-            } else {
-                text_union_next as *mut sift_abi::PgNode
-            };
+            let next_fn = if t.scored { text_scored_next as *mut PgNode } else { text_union_next as *mut PgNode };
             if !native::rank_bool(8, t.run, next_fn, ptr::from_mut(t).cast::<c_void>(), u64::from(t.scored))? {
                 return Ok(false);
             }
@@ -754,7 +751,7 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
         })
     }
 }
-pub unsafe fn sift_agg_text_close(ptr: *mut sift_abi::PgNode) {
+pub unsafe fn sift_agg_text_close(ptr: *mut PgNode) {
     // SAFETY: `ptr` was returned by `sift_agg_text_open` (`PgOwned<RsAggText>`); ownership ends here.
     unsafe {
         ile_pg_entry!((), {

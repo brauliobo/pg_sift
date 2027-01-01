@@ -1,4 +1,5 @@
 use crate::guard::opt_slice;
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{SCOPE_LAYOUT_MEAS, ScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
@@ -8,8 +9,9 @@ use crate::plan::scope::pg_leaf::{expr_eq, lappend, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_scope_plan::map_each::{MapMeasCand, finalize_map_each, prepare_map_slots};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
@@ -22,25 +24,22 @@ pub struct SiftRsMapMeasCand {
     pub has_bin: bool,
     pub matches_group: bool,
 }
-fn find_in_expr_list(
-    list: *const sift_abi::PgNode,
-    target: *const sift_abi::PgNode,
-) -> Result<Option<c_int>, SiftError> {
-    for (i, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(list.cast()) }.enumerate() {
+fn find_in_expr_list(list: *const PgNode, target: *const PgNode) -> Result<Option<c_int>, SiftError> {
+    for (i, item) in crate::plan::host::client::list_ptrs(list.cast()).enumerate() {
         if expr_eq(item, target.cast_mut())? {
             return Ok(Some(i as c_int));
         }
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(plan, g, true)? {
+        if !plan.spec.map_each || !expr_hashable_det(g.as_ptr())? || !map_key_safe(plan, g, true)? {
             return Ok(());
         }
-        if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g)?.is_none() {
-            plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (g) as usize as u64)?);
+        if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g.as_ptr())?.is_none() {
+            plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (g.as_ptr()) as usize as u64)?);
             plan.spec.nmap_groups += 1;
         }
         ok = true;
@@ -48,18 +47,18 @@ pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: *mut si
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: *mut sift_abi::PgNode) -> c_int {
+pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
-        if !plan.spec.map_each || n.is_null() {
+        if !plan.spec.map_each || n.is_none() {
             return Ok(());
         }
-        if let Some(idx) = find_in_expr_list(plan.map_out_exprs.cast_const().cast(), n)? {
+        if let Some(idx) = find_in_expr_list(plan.map_out_exprs.cast_const().cast(), n.as_ptr())? {
             col = idx;
             return Ok(());
         }
         if plan.spec.nmap_active == 1 && map_key_safe(plan, n, true)? {
-            plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (n) as usize as u64)?);
+            plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (n.as_ptr()) as usize as u64)?);
             col = plan.spec.nmap_groups;
             plan.spec.nmap_groups += 1;
         }
@@ -97,10 +96,9 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool
             let mut static_inj = plan.spec.nmap_groups > 0;
             let mut has_map_lookup = false;
             if plan.has_map_distinct_id && nactive > 1 {
-                let rows: Vec<_> =
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.spec.map_slot_vals.cast())
-                        .take(nactive)
-                        .collect();
+                let rows: Vec<_> = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.spec.map_slot_vals.cast())
+                    .take(nactive)
+                    .collect();
                 'outer: for (i, &ri) in rows.iter().enumerate() {
                     for &rj in &rows[..i] {
                         if sift_pg_base::pg::exprs::same_values(

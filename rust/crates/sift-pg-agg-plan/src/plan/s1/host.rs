@@ -6,7 +6,7 @@ use crate::plan::qual::batch;
 use crate::plan::qual::jsonb::eval;
 use crate::plan::s1::ast;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
@@ -23,7 +23,7 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     out
 }
 #[inline]
-pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<*mut sift_abi::PgNode, SiftError>) -> *mut sift_abi::PgNode {
+pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<*mut PgNode, SiftError>) -> *mut PgNode {
     unsafe { s1_pg_call(ptr::null_mut(), f) }
 }
 #[inline]
@@ -45,7 +45,7 @@ pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
 pub struct PgMakeOpArgs {
     pub opno: u32,
     pub restype: u32,
-    pub l: *mut sift_abi::PgNode,
+    pub l: *mut PgNode,
     pub r: u64,
     pub collid: u32,
     pub name: Option<&'static core::ffi::CStr>,
@@ -53,7 +53,7 @@ pub struct PgMakeOpArgs {
     pub rt: u32,
 }
 pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs) -> Result<u64, SiftError> {
-    let nptr = name.map_or(ptr::null_mut::<sift_abi::PgNode>(), |s| s.as_ptr() as *mut sift_abi::PgNode);
+    let nptr = name.map_or(ptr::null_mut::<PgNode>(), |s| s.as_ptr() as *mut PgNode);
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),

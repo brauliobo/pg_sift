@@ -1,19 +1,20 @@
 use crate::c::sift_host_limit_get;
 use crate::hooks::pg_fields;
+use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, Request};
-use crate::plan::node::snapshot;
-use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, pg_list_nth_int, rs_void};
+use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, pg_list_nth_int, rs_void, snapshot};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, Path, PathTarget, PlannerInfo, Query, RelOptInfo, SortGroupClause};
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 pub(crate) struct DistinctOn {
-    pub input: *const sift_abi::PgNode,
+    pub input: *const PgNode,
     pub first: CSiftAggFirstKeys,
     unique: Option<ca::Ordering>,
 }
@@ -32,11 +33,11 @@ impl DistinctOn {
 }
 #[derive(Debug)]
 pub struct FirstExecState {
-    pub child: *mut sift_abi::PgNode,
+    pub child: *mut PgNode,
     pub keys: CSiftAggFirstKeys,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub first: *mut sift_abi::PgNode,
-    pub sorted: *mut sift_abi::PgNode,
+    pub first: *mut PgNode,
+    pub sorted: *mut PgNode,
     pub done: CSiftAggFirstStats,
     pub bound: i32,
     pub emitted: i32,
@@ -107,7 +108,7 @@ fn first_keys(
     }
     Ok(Some(k))
 }
-fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut PgNode, SiftError> {
     let mut l = ptr::null_mut();
     let mut push = |vals: &[i32]| -> Result<(), SiftError> {
         for &v in vals {
@@ -144,7 +145,7 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut sift_abi::PgNode, SiftError> 
     }
     Ok(l.cast())
 }
-pub fn keys_unpack(l: *const sift_abi::PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
+pub fn keys_unpack(l: *const PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut at = 0usize;
     let mut next = || -> Result<i32, SiftError> {
         let v = pg_list_nth_int(l.cast(), at)?;
@@ -167,16 +168,16 @@ pub fn keys_unpack(l: *const sift_abi::PgNode) -> Result<CSiftAggFirstKeys, Sift
     }
     Ok(k)
 }
-pub(crate) fn distinct_on_res(p: *const sift_abi::PgNode) -> Result<Option<DistinctOn>, SiftError> {
-    let unique = snapshot::sort_keys(p.cast_mut(), false)?;
+pub(crate) fn distinct_on_res(p: NodeOpt<'_>) -> Result<Option<DistinctOn>, SiftError> {
+    let unique = snapshot::sort_keys(p, false)?;
     if !unique.collations.is_null() {
         return Ok(Some(DistinctOn {
-            input: snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?.left,
+            input: snapshot::plan_tree(p.as_ptr(), ptr::null_mut())?.left,
             first: CSiftAggFirstKeys::default(),
             unique: Some(unique),
         }));
     }
-    let plan = snapshot::plan_details(p.cast_mut())?;
+    let plan = snapshot::plan_details(p.as_ptr())?;
     if !plan.first {
         return Ok(None);
     }
@@ -194,19 +195,15 @@ fn reads_owned_table(root: PgRef<'_, PlannerInfo>, nrels: i32) -> Result<bool, S
     }
     Ok(false)
 }
-fn worker_bound(
-    q: *mut sift_abi::PgNode,
-    lim_cnt: *mut sift_abi::PgNode,
-    lim_off: *mut sift_abi::PgNode,
-) -> Result<i32, SiftError> {
-    let fl = native_ast::query_flags(q as *const _);
+fn worker_bound(q: NodeOpt<'_>, lim_cnt: NodeOpt<'_>, lim_off: NodeOpt<'_>) -> Result<i32, SiftError> {
+    let fl = native_ast::query_flags(q.as_ptr() as *const _);
     if (fl & 1) == 0
         || (fl & ((1 << 5) | (1 << 7) | (1 << 8) | (1 << 9))) != 0
-        || pg_fields::sort(q as *const _).is_null()
+        || pg_fields::sort(q.as_ptr() as *const _).is_null()
     {
         return Ok(0);
     }
-    let bound = ca::PathTarget { arg3: lim_cnt, arg4: lim_off, ..Default::default() }.run()?.number0;
+    let bound = ca::PathTarget { arg3: lim_cnt.as_ptr(), arg4: lim_off.as_ptr(), ..Default::default() }.run()?.number0;
     Ok(if bound > 0 && bound <= i64::from(i32::MAX / 2) { bound as i32 } else { 0 })
 }
 fn make_first_path<'a>(
@@ -241,8 +238,12 @@ fn make_first_path<'a>(
         let gucs = pg_gucs()?;
         let (hash_budget, work_budget, blcksz) = (gucs.value0 / 2, gucs.value1 / 2, gucs.index1 as f64);
         let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-        let ndv =
-            crate::plan::node::direct::estimate_groups(root.as_ptr().cast(), key_exprs.cast(), ca.cost0)?.max(1.0);
+        let ndv = crate::plan::node::direct::estimate_groups(
+            PgRef::from_raw(root.as_ptr().cast()),
+            PgRef::from_raw(key_exprs.cast()),
+            ca.cost0,
+        )?
+        .max(1.0);
         let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
         let limit = hash_budget as f64;
         let outside = if ndv * width > limit { 1.0 - limit / (ndv * width) } else { 0.0 };
@@ -296,9 +297,9 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if ((native_ast::query_flags(a.arg1 as *const _) >> 6) & 1) == 0 || !reads_owned_table(root_r, a.index0)? {
             return Ok(());
         }
-        let bound = worker_bound(a.arg1, a.arg6, a.arg7)?;
+        let bound = worker_bound(PgRef::from_raw(a.arg1), PgRef::from_raw(a.arg6), PgRef::from_raw(a.arg7))?;
         let max_cols = sift_host_limit_get(c"first_cols".as_ptr(), 32).clamp(0, 32) as usize;
-        let add_final = |raw: *mut sift_abi::PgNode| -> Result<(), SiftError> {
+        let add_final = |raw: *mut PgNode| -> Result<(), SiftError> {
             if let Some(p) = PgRef::<Path>::from_raw(raw.cast()) {
                 let _ = make_first_path(root_r, out_rel, q, p, bound, max_cols, false, true)?;
             }

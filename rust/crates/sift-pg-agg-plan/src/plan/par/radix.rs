@@ -3,7 +3,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE;
+use sift_pg_agg_exec::abi::par::{AGGREC_DIST_FUSED, SIFT_RADIX_CHUNK_SIZE};
 use sift_pg_agg_exec::common::agg_kind_distinct;
 use sift_pg_agg_exec::consts::SIFT_AGG_SCALE_DATUM;
 const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
@@ -12,7 +12,6 @@ const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
 const SIFT_RADIX_STAGE_WORD: u64 = sift_pg_base::abi::consts::SIFT_RADIX_STAGE as u64;
 use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
 const PLEN_BIG: u32 = u16::MAX as u32;
-use sift_pg_agg_exec::abi::par::AGGREC_DIST_FUSED;
 pub use sift_pg_agg_exec::abi::par::CSiftAggDistRec;
 const _: () = assert!(size_of::<CSiftAggDistRec>() == 32);
 #[inline]

@@ -1,33 +1,30 @@
-use super::backend;
 use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, list_first, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
     pg_list_free, pg_list_make1,
 };
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
-    RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV,
+    RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
-use sift_cost::group_spill_cost_exact;
-use sift_cost::lookup_keys_guess;
+use sift_cost::{group_spill_cost_exact, lookup_keys_guess};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
-use sift_plan_ir::PgColStatIr;
-use sift_plan_ir::PgCostParams;
+use sift_plan_ir::{PgColStatIr, PgCostParams};
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
 pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
     match typid {
@@ -35,13 +32,13 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
         _ => None,
     }
 }
-pub fn card_leaf_rs(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
+pub fn card_leaf_rs(ix: *const HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
     let ii = query::index_info(ix.cast());
     let ca = backend::sift_range::index_paths::cardinality_leaf(col as i64, ii.oid)?;
     Ok(ca as i32)
 }
-pub fn card_ndistinct_stats_rs(rel: *const sift_abi::HostRelOptInfo) -> bool {
-    let rli = query::rel_lists(rel.cast());
+pub fn card_ndistinct_stats_rs(rel: PlanRelOpt<'_>) -> bool {
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let statlist = rli.stats;
     for item in crate::plan::host::client::list_ptrs((statlist).cast()) {
         if query::node_fields::stats_kind(item) == STATS_EXT_NDISTINCT {
@@ -51,7 +48,7 @@ pub fn card_ndistinct_stats_rs(rel: *const sift_abi::HostRelOptInfo) -> bool {
     false
 }
 pub fn card_mixed_groups_rs(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     group_exprs: PgListRef<'_, Node>,
     d: &mut [f64],
     rows: f64,
@@ -59,29 +56,29 @@ pub fn card_mixed_groups_rs(
     for (slot, expr) in d.iter_mut().zip(group_exprs.iter().flatten()) {
         if *slot < 0.0 {
             let one = pg_list_make1(expr.as_ptr().cast())?;
-            let res = pg::estimate_groups(root.cast(), one, rows);
+            let res = pg::estimate_groups(root.as_ptr().cast(), one, rows);
             let _ = pg_list_free(one.cast());
             let eg = res?;
             *slot = eg;
         }
     }
-    let eg = pg::estimate_groups(root.cast(), group_exprs.as_ptr().cast(), rows)?;
+    let eg = pg::estimate_groups(root.as_ptr().cast(), group_exprs.as_ptr().cast(), rows)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg))
 }
 pub fn card_group_estimate_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     group_exprs: *mut sift_abi::PgList,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    let view = super::price::index_view(ix)?;
+    let view = super::price::index_view(ix.as_ptr())?;
     let groups =
         card_groups_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(group_exprs.cast()) }, rows.max(1.0))?;
     if groups >= 1.0 {
         return Ok(groups);
     }
-    pg::estimate_groups(root.cast(), group_exprs.cast(), rows)
+    pg::estimate_groups(root.as_ptr().cast(), group_exprs.cast(), rows)
 }
 pub fn group_spill_cost_rs(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -91,7 +88,7 @@ pub fn group_spill_cost_rs(
 ) -> Result<f64, SiftError> {
     unsafe {
         let p = PgCostParams::from(snapshot_cost_params());
-        let sp = backend::sift_range::index_paths::cost_settings(spec as *mut PgNode)?;
+        let sp = backend::sift_range::index_paths::cost_settings(PgRef::from_raw(spec as *mut PgNode))?;
         let (nkeys, naggs) = (sp.keys as i32, sp.aggregates as i32);
         let (slot64_bytes, acc_bytes) = (sp.slot64_bytes as usize, sp.acc_bytes as usize);
         let relid = sp.relid as u32;
@@ -152,51 +149,51 @@ pub fn group_spill_cost_rs(
         Ok(cost)
     }
 }
-fn probe_qual_mut(node: *mut PgNode, relid: u32) -> Result<*mut PgNode, SiftError> {
-    if node.is_null() {
+fn probe_qual_mut(node: NodeOpt<'_>, relid: u32) -> Result<*mut PgNode, SiftError> {
+    if node.is_none() {
         return Ok(ptr::null_mut());
     }
-    let tag = node_tag(node.cast());
+    let tag = node_tag(node.as_ptr().cast());
     if tag == TAG_VAR {
-        let vi = query::var_info(node.cast());
+        let vi = query::var_info(node.as_ptr().cast());
         if vi.varno as u32 == relid && vi.levelsup == 0 {
-            let b = backend::run::copy_base_var(node.cast())?;
+            let b = backend::run::copy_base_var(node)?;
             return Ok(b);
         }
     }
     if tag == crate::plan::consts::TAG_PARAM {
-        let b = backend::run::parameter_value(node.cast())?;
+        let b = backend::run::parameter_value(node)?;
         return Ok(b);
     }
-    pg_expr_mut(node.cast(), &mut |child| probe_qual_mut(child.cast(), relid))
+    pg_expr_mut(node, &mut |child| probe_qual_mut(unsafe { PgRef::from_raw(child.cast()) }, relid))
 }
 pub fn preagg_answered_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<f64, SiftError> {
     let ca = backend::sift_range::index_paths::can_use_index(
-        root.cast(),
-        rel.cast_mut(),
-        ix.cast_mut(),
+        root.as_ptr().cast(),
+        rel.as_ptr(),
+        ix.as_ptr(),
         spec as *mut PgNode,
     )?;
     if ca == 0 {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let mut quals: *mut PgNode = ptr::null_mut();
     for item in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(item.cast());
-        quals = pg_lappend(quals, probe_qual_mut(rii.clause.cast(), relid)?)?;
+        quals = pg_lappend(quals, probe_qual_mut(unsafe { PgRef::from_raw(rii.clause.cast()) }, relid)?)?;
     }
-    let ans = backend::sift_range::index_paths::index_selectivity(ix.cast_mut(), spec as *mut PgNode, quals.cast())?;
+    let ans = backend::sift_range::index_paths::index_selectivity(ix.as_ptr(), spec as *mut PgNode, quals.cast())?;
     Ok(ans)
 }
-pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut PgNode) -> *mut sift_abi::HostPlannerInfo {
+pub fn cte_root_rs(root: *mut HostPlannerInfo, rte: *mut PgNode) -> *mut HostPlannerInfo {
     unsafe {
         let rti = query::rte_info(rte.cast());
         let levelsup = rti.levelsup;
@@ -217,7 +214,7 @@ pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut PgNode) -> *m
         let ql = query::query_lists(pi.parse.cast());
         let ctes = ql.ctes;
         for (ndx, cte) in list_iter_ptr::<PgNode>(ctes.cast()).enumerate() {
-            let ci = query::node_fields::cte(cte);
+            let ci = query::node_fields::cte(PgRef::from_raw(cte));
             let nm = ci.name.cast::<c_char>();
             if !nm.is_null() && CStr::from_ptr(nm).to_bytes() == target {
                 if ci.recursive != 0 {
@@ -229,7 +226,7 @@ pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut PgNode) -> *m
         ptr::null_mut()
     }
 }
-fn filter_counted(root: *mut sift_abi::HostPlannerInfo, ri: *const PgNode) -> Result<bool, SiftError> {
+fn filter_counted(root: *mut HostPlannerInfo, ri: *const PgNode) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let tag = node_tag(cl);
@@ -247,10 +244,7 @@ fn filter_counted(root: *mut sift_abi::HostPlannerInfo, ri: *const PgNode) -> Re
     }
     Ok(sa.has_stats != 0)
 }
-fn lookup_counted(
-    root: *mut sift_abi::HostPlannerInfo,
-    lookup: *const sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+fn lookup_counted(root: *mut HostPlannerInfo, lookup: *const HostRelOptInfo) -> Result<bool, SiftError> {
     let ri = query::rel_info(lookup.cast());
     if ri.kind == RELOPT_JOINREL {
         let mut all = true;
@@ -318,22 +312,18 @@ fn scan_filtered_bases(p: *const PgNode, relids: *const sift_abi::PgBitmapset) -
     let is_corr = nrel >= 2 && nfilt >= 2;
     (is_corr, if is_corr { min_rows } else { 0.0 })
 }
-pub(super) fn relation_subroot(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    relid: u64,
-) -> *mut sift_abi::HostPlannerInfo {
-    let rte = query::planner_rt(root, relid);
+pub(super) fn relation_subroot(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, relid: u64) -> *mut HostPlannerInfo {
+    let rte = query::planner_rt(root.as_ptr(), relid);
     match query::rte_info(rte.cast()).kind {
-        RTE_SUBQUERY => query::rel_lists(rel.cast()).subroot.cast(),
-        RTE_CTE => cte_root_rs(root, rte).cast(),
+        RTE_SUBQUERY => query::rel_lists(rel.as_ptr().cast()).subroot.cast(),
+        RTE_CTE => cte_root_rs(root.as_ptr(), rte).cast(),
         _ => ptr::null_mut(),
     }
 }
-fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const sift_abi::HostRelOptInfo) -> (bool, f64) {
-    let ri = query::rel_info(lookup.cast());
+fn correlated_join_cap(root: PlanRootOpt<'_>, lookup: PlanRelOpt<'_>) -> (bool, f64) {
+    let ri = query::rel_info(lookup.as_ptr().cast());
     if ri.kind == RELOPT_JOINREL {
-        return scan_filtered_bases(root.cast(), ri.relids);
+        return scan_filtered_bases(root.as_ptr().cast(), ri.relids);
     }
     if ri.kind == RELOPT_BASEREL {
         let sub = relation_subroot(root, lookup, ri.relid);
@@ -348,12 +338,12 @@ fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const sift
     (false, 0.0)
 }
 pub fn lookup_keys_guess_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     att: i16,
-    lookup: *const sift_abi::HostRelOptInfo,
+    lookup: *const HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    let (is_corr, corr_cap) = correlated_join_cap(root, lookup);
+    let (is_corr, corr_cap) = unsafe { correlated_join_cap(PgRef::from_raw(root), PgRef::from_raw(lookup)) };
     let counted = lookup_counted(root, lookup)?;
     let lri = query::rel_info(lookup.cast());
     let lrows = lri.rows;
@@ -372,10 +362,10 @@ pub fn lookup_keys_guess_rs(
     Ok(lookup_keys_guess(stat.as_ref(), lrows, counted, is_corr.then_some(corr_cap)))
 }
 pub fn lookups_guess_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     atts: &[i16],
-    lookups: &[*mut sift_abi::HostRelOptInfo],
+    lookups: &[*mut HostRelOptInfo],
     input_rows: f64,
 ) -> Result<f64, SiftError> {
     let n = atts.len().min(lookups.len());

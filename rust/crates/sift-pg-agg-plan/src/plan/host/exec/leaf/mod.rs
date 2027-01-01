@@ -1,7 +1,8 @@
 use crate::plan::host::client::{field_pointer, list_node, read};
-use crate::plan::host::inlines;
-use crate::plan::host::operations;
+use crate::plan::host::{inlines, inspect, invoke, operations, pg};
 use crate::plan::pb::misc::cut_of_rs;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
@@ -9,7 +10,6 @@ use super::p2u;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, node_tags, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::fields::*;
-use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -21,8 +21,8 @@ pub struct ApStrView2 {
     u: u64,
 }
 #[inline]
-pub fn strview_bytes(sv: &ApStrView2) -> *const sift_abi::PgNode {
-    if sv.len <= 12 { sv.prefix.as_ptr().cast() } else { crate::pg::u64_const::<sift_abi::PgNode>(sv.u) }
+pub fn strview_bytes(sv: &ApStrView2) -> *const PgNode {
+    if sv.len <= 12 { sv.prefix.as_ptr().cast() } else { crate::pg::u64_const::<PgNode>(sv.u) }
 }
 use crate::hooks::sift_agg_exec_detach_bypassed;
 use crate::plan::host::externs::{
@@ -79,7 +79,7 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
             Ok(true)
         }
         6 if a.kind == 2 => {
-            let cut = cut_of_rs(a.aggregate.cast());
+            let cut = cut_of_rs(unsafe { PgRef::from_raw(a.aggregate.cast()) });
             a.action = u64::from(cut.kind) | (u64::from(cut.n as u32) << 32);
             Ok(true)
         }
@@ -120,9 +120,7 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
     match sub {
         0 => {
             match a.kind {
-                0 => {
-                    a.state = (unsafe { pg_try_call(|| (BufFileCreateTemp(false)).cast::<sift_abi::PgNode>()) }?).cast()
-                }
+                0 => a.state = (unsafe { pg_try_call(|| (BufFileCreateTemp(false)).cast::<PgNode>()) }?).cast(),
                 1 => {
                     unsafe {
                         pg_try_call(|| {
@@ -174,28 +172,19 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                         })
                     }?;
                 }
-                1 => {
-                    a.state =
-                        (unsafe { pg_try_call(|| (CreateTupleDescCopy(p0.cast())).cast::<sift_abi::PgNode>()) }?).cast()
-                }
-                2 => {
-                    a.state =
-                        (unsafe { pg_try_call(|| (ExecTypeFromTL(p0.cast())).cast::<sift_abi::PgNode>()) }?).cast()
-                }
+                1 => a.state = (unsafe { pg_try_call(|| (CreateTupleDescCopy(p0.cast())).cast::<PgNode>()) }?).cast(),
+                2 => a.state = (unsafe { pg_try_call(|| (ExecTypeFromTL(p0.cast())).cast::<PgNode>()) }?).cast(),
                 3 => {
                     let td = fd_ptr(a.slot.cast_const().cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
                     a.state = (unsafe {
                         pg_try_call(|| {
                             (ExecBuildProjectionInfo(p0.cast(), p1.cast(), p2.cast(), p3.cast(), td.cast()))
-                                .cast::<sift_abi::PgNode>()
+                                .cast::<PgNode>()
                         })
                     }?)
                     .cast();
                 }
-                4 => {
-                    a.state =
-                        (unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<sift_abi::PgNode>()) }?).cast()
-                }
+                4 => a.state = (unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<PgNode>()) }?).cast(),
                 5 => {
                     unsafe {
                         pg_try_call(|| {
@@ -335,7 +324,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     let vo = if !rte.is_null() && fd_get(rte.cast(), FD_RANGETBLENTRY_PERMINFOINDEX) > 0 {
                         let perms = fd_ptr(es.cast_const().cast(), FD_ESTATE_ES_RTEPERMINFOS);
                         let pi = unsafe {
-                            pg_try_call(|| (getRTEPermissionInfo(perms.cast(), rte.cast())).cast::<sift_abi::PgNode>())
+                            pg_try_call(|| (getRTEPermissionInfo(perms.cast(), rte.cast())).cast::<PgNode>())
                         }?;
                         fd_get(pi, FD_RTEPERMISSIONINFO_CHECKASUSER)
                     } else {
@@ -410,10 +399,8 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         ..Default::default()
                     };
                     operations::pg_scope_catalog(&mut r1)?;
-                    let ex =
-                        unsafe { pg_try_call(|| (RelationGetIndexExpressions(p0.cast())).cast::<sift_abi::PgNode>()) }?;
-                    let pr =
-                        unsafe { pg_try_call(|| (RelationGetIndexPredicate(p0.cast())).cast::<sift_abi::PgNode>()) }?;
+                    let ex = unsafe { pg_try_call(|| (RelationGetIndexExpressions(p0.cast())).cast::<PgNode>()) }?;
+                    let pr = unsafe { pg_try_call(|| (RelationGetIndexPredicate(p0.cast())).cast::<PgNode>()) }?;
                     let nblk =
                         unsafe { pg_try_call(|| (RelationGetNumberOfBlocksInFork(p0.cast(), (0) as i32)) as u64) }?;
                     *a = crate::plan::host::operations::ApStarExec::default()
@@ -472,7 +459,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         unsafe {
                             pg_try_call(|| {
                                 (try_index_open(a.value as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))
-                                    .cast::<sift_abi::PgNode>()
+                                    .cast::<PgNode>()
                             })
                         }?
                     } else {
@@ -502,7 +489,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         let snap = unsafe {
                             pg_try_call(|| {
                                 if ActiveSnapshotSet() {
-                                    (GetActiveSnapshot()).cast::<sift_abi::PgNode>()
+                                    (GetActiveSnapshot()).cast::<PgNode>()
                                 } else {
                                     ptr::null_mut()
                                 }

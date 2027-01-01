@@ -1,19 +1,17 @@
 use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
-use crate::plan::bridge::support::pg_call;
-use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    SiftHeapVetStats, SiftScopeShow, bind_relation_leaves, const_int_value, err_internal, heap_vet_stats,
-    scope_show_fields,
+    BinaryOperator, SiftHeapVetStats, SiftScopeShow, binary_operator, bind_relation_leaves, const_int_value,
+    err_internal, heap_vet_stats, pg_call, scope_show_fields,
 };
 use crate::plan::cost::scope::sift_rs_scope_repair_reason;
 use crate::plan::fuse::scope::*;
 use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID};
+use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Explain;
@@ -43,7 +41,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             let rel = crate::pg::node_ptr(rel_w);
             let ord = ord_w as c_int;
             let key_rel = key_rel_w != 0;
-            let key = crate::pg::u64_const::<sift_abi::PgNode>(key_w);
+            let key = crate::pg::u64_const::<PgNode>(key_w);
             let nkeys = nkeys_w as i64;
             let once = once_w != 0;
             let show_grp = show_grp_w != 0;
@@ -170,7 +168,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
 pub(crate) fn json_length_qual(
     rel: &crate::plan::abi::rewrite::CSiftAggRel,
     clause: Option<PgRef<'_, pg_sys::OpExpr>>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let mut out = ptr::null_mut();
     let Some(op) = clause else {
         return Ok(ptr::null_mut());
@@ -259,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
         let (mut n_out, mut ok_out) = (0, 0);
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_memory_context_alloc(
-                payload as *mut sift_abi::PgNode,
+                payload as *mut PgNode,
                 cx.cast(),
                 &raw mut n_out,
                 u64::from(len),
@@ -276,7 +274,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
 pub unsafe extern "C" fn sift_agg_json_array_length_raise(payload: *const c_char, len: u32, cx: *mut c_void) {
     pg_call(|| {
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_direct_function_call1(payload as *mut sift_abi::PgNode, cx.cast(), u64::from(len), e)
+            planner::sift_pg_plan_direct_function_call1(payload as *mut PgNode, cx.cast(), u64::from(len), e)
         })?;
         Err(err_internal("jsonb_array_length of a value that is no array raises"))
     });

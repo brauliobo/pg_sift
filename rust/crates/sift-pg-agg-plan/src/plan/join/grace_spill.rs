@@ -12,6 +12,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::spill::set::SpillPartitions;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 impl GraceJoin {
     pub fn evict(&mut self) -> Result<(), SiftError> {
         unsafe {
@@ -100,7 +101,7 @@ impl GraceJoin {
                 let hcap = (*tab).hcap;
                 if hcap != 0 {
                     let skip_semi = if self.jtype == SGJ_SEMI && !bits.is_null() {
-                        sift_agg2_gj_bits_get(bits.cast(), ord)?
+                        sift_agg2_gj_bits_get(PgRef::from_raw(bits.cast()), ord)?
                     } else {
                         false
                     };
@@ -367,7 +368,7 @@ pub fn sift_rs_gjoin_next_step(handle: &mut GraceJoinHandle, pair_out: &mut CSif
                 }
                 GjStep::Tail => {
                     if let Some((_, hdr, _, pay, bits, ord)) = next_frame_probe(&mut j.frames[f_idx])? {
-                        if !sift_agg2_gj_bits_get(bits, ord)? {
+                        if !sift_agg2_gj_bits_get(PgRef::from_raw(bits), ord)? {
                             j.cursor_start(ptr::null_mut(), 0, ptr::null(), 0, pay, hdr.plen, ptr::null_mut(), 0)?;
                         }
                     } else {

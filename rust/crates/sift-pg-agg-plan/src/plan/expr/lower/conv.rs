@@ -9,7 +9,7 @@ use crate::plan::consts::{SVX_CONST, SVX_NULL};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_BOOL, SVEC_DATUM, SVEC_I64,
@@ -43,10 +43,10 @@ pub struct ConvCtx<'a> {
     pub cxt: PgRef<'a, HostMemCtx>,
     pub keep: PgRef<'a, HostMemCtx>,
     pub relid: u32,
-    pub params: Option<PgRef<'a, sift_abi::PgNode>>,
+    pub params: Option<PgRef<'a, PgNode>>,
     pub input: &'a mut CSiftAggInput,
     pub case_arg: *mut CSiftVexprNode,
-    pub zone: *mut sift_abi::PgNode,
+    pub zone: *mut PgNode,
     pub out: &'a mut CSiftAggVexprFull,
     pub has_insets: bool,
 }
@@ -218,11 +218,7 @@ impl<'a> ConvCtx<'a> {
             Ok(n)
         }
     }
-    fn param_node(
-        &mut self,
-        p: PgRef<'_, sift_abi::PgNode>,
-        info: &VxInspect,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn param_node(&mut self, p: PgRef<'_, PgNode>, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
         // SAFETY: `self.input.estate` is null or a live `EState`.
         let estate = unsafe { PgRef::from_raw(self.input.estate.cast()) };
         let (found, isnull, val) = vx_param_eval(p, self.params, estate)?;
@@ -308,7 +304,7 @@ impl<'a> ConvCtx<'a> {
     }
     pub fn jsonb_exists_node(
         &mut self,
-        args: PgListRef<'_, sift_abi::PgNode>,
+        args: PgListRef<'_, PgNode>,
         nargs: c_int,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         if nargs != 2 {
@@ -331,7 +327,7 @@ impl<'a> ConvCtx<'a> {
         };
         self.mask_node(dinfo.att as i16, Some(tk))
     }
-    pub fn conv(&mut self, e: Option<PgRef<'_, sift_abi::PgNode>>) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn conv(&mut self, e: Option<PgRef<'_, PgNode>>) -> Result<*mut CSiftVexprNode, SiftError> {
         let Some(e_ref) = e else {
             return Ok(ptr::null_mut());
         };
@@ -356,7 +352,7 @@ impl<'a> ConvCtx<'a> {
                 VX_TAG_ANY => self.any_node(e_ref, &info),
                 VX_TAG_FUNC => self.func_node(e_ref, &info),
                 VX_TAG_BOOL => {
-                    let args_l = PgListRef::<sift_abi::PgNode>::from_raw(info.args.cast());
+                    let args_l = PgListRef::<PgNode>::from_raw(info.args.cast());
                     let mut acc: *mut CSiftVexprNode = ptr::null_mut();
                     for i in 0..info.detail.max(0) {
                         let x = self.conv(args_l.get(i as usize))?;
@@ -427,7 +423,7 @@ impl<'a> ConvCtx<'a> {
                     if n < 2 || (n as usize) > self.limit_args()? {
                         return Ok(ptr::null_mut());
                     }
-                    let args_l = PgListRef::<sift_abi::PgNode>::from_raw(info.args.cast());
+                    let args_l = PgListRef::<PgNode>::from_raw(info.args.cast());
                     let mut args = Vec::with_capacity(n as usize);
                     for i in 0..n {
                         args.push(self.conv(args_l.get(i as usize))?);
@@ -449,7 +445,7 @@ impl<'a> ConvCtx<'a> {
 fn start_ctx<'a>(
     keep: PgRef<'a, HostMemCtx>,
     relid: u32,
-    params: Option<PgRef<'a, sift_abi::PgNode>>,
+    params: Option<PgRef<'a, PgNode>>,
     input: &'a mut CSiftAggInput,
     out: &'a mut CSiftAggVexprFull,
 ) -> Result<ConvCtx<'a>, SiftError> {
@@ -477,9 +473,9 @@ fn start_ctx<'a>(
 }
 pub fn compile_single(
     keep: PgRef<'_, HostMemCtx>,
-    expr: Option<PgRef<'_, sift_abi::PgNode>>,
+    expr: Option<PgRef<'_, PgNode>>,
     relid: u32,
-    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    params: Option<PgRef<'_, PgNode>>,
     input: &mut CSiftAggInput,
     out: &mut CSiftAggVexprFull,
 ) -> Result<bool, SiftError> {
@@ -500,7 +496,7 @@ pub fn compile_quals(
     clauses: PgListRef<'_, Node>,
     nclauses: c_int,
     relid: u32,
-    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    params: Option<PgRef<'_, PgNode>>,
     input: &mut CSiftAggInput,
     out: &mut CSiftAggVexprFull,
 ) -> Result<bool, SiftError> {

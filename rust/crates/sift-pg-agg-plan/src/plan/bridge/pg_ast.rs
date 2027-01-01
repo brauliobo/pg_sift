@@ -1,11 +1,10 @@
-use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL,
     FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM,
     NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI,
     PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED,
     PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
-    PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, fd_get, node_tags,
+    PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, fd_get, fd_ptr, node_tags,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
@@ -143,7 +142,7 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
         NK_RTR => out.rti = read::range_index(p) as i32,
         NK_FROM => {
             out.a = read::from_list(p).cast();
-            out.quals = read::from_quals(p).cast::<sift_abi::PgList>();
+            out.quals = read::from_quals(p).cast::<PgList>();
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(read::join_type(p));

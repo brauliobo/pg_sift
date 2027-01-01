@@ -1,8 +1,7 @@
 use super::native;
-use super::safety::node_raises_itself_impl;
 use super::safety::{
-    aggref_raises_impl, node_may_raise_impl, planned_expr_may_raise_impl, query_expr_may_raise_impl,
-    query_qual_may_raise_impl,
+    aggref_raises_impl, node_may_raise_impl, node_raises_itself_impl, planned_expr_may_raise_impl,
+    query_expr_may_raise_impl, query_qual_may_raise_impl,
 };
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID,
@@ -33,14 +32,14 @@ use sift_agg_vexpr::jsonb_exact::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
 const SET_COMBINE_UNION: u64 = 1;
 use super::jsonb::*;
 /* ---- 2. jsonb_exact & jsonb_exact_safe ---- */
-fn has_non_zero_cost(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn has_non_zero_cost(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -55,17 +54,17 @@ fn has_non_zero_cost(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn indpred_checked_before(
-    ir: *mut sift_abi::PgNode,
+    ir: *mut PgNode,
     fact_varno: u32,
-    q: *const sift_abi::PgNode,
-    quals: *const sift_abi::PgNode,
+    q: *const PgNode,
+    quals: *const PgNode,
 ) -> Result<bool, SiftError> {
     if (native::relation_raw(15, ir, 0)?[0] & 64) != 0 {
         return Ok(true);
     }
     let preds = native::relation_ptr(3, ir, 0)?;
-    let qlist = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?);
-    for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
+    let qlist = u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?);
+    for c in crate::plan::host::client::list_ptrs(qlist.cast()) {
         if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
             return Ok(false);
         }
@@ -73,11 +72,11 @@ fn indpred_checked_before(
     if quals.is_null() {
         return Ok(false);
     }
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((preds).cast()) } {
+    for item in crate::plan::host::client::list_ptrs(preds.cast()) {
         let pred = copy_object(item)?;
         leaf::change_vars(pred, 1, u64::from(fact_varno))?;
         let mut matched = false;
-        for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
+        for c in crate::plan::host::client::list_ptrs(qlist.cast()) {
             if matches!(node_tag(c), TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR)
                 && native_ast::volatile(c.cast())? == 0
                 && !query_expr_may_raise_impl(q.cast_mut(), c)?
@@ -94,9 +93,9 @@ fn indpred_checked_before(
     Ok(true)
 }
 pub fn exact_schema_covers_path_impl(
-    ir: *mut sift_abi::PgNode,
-    ops: *const sift_abi::PgNode,
-    cs: *const sift_abi::PgNode,
+    ir: *mut PgNode,
+    ops: *const PgNode,
+    cs: *const PgNode,
     heap_att: i16,
     path: *const PgList,
     is_srf: bool,
@@ -143,13 +142,13 @@ pub fn exact_schema_covers_path_impl(
     Ok(false)
 }
 fn index_exact_and_bounded(
-    ir: *mut sift_abi::PgNode,
+    ir: *mut PgNode,
     ix: u32,
     fact_varno: u32,
-    arm_q: *const sift_abi::PgNode,
+    arm_q: *const PgNode,
     arm_quals: *const PgList,
     relid: u32,
-    top: *const sift_abi::PgNode,
+    top: *const PgNode,
 ) -> Result<bool, SiftError> {
     let ops = super::util::store_ops_for_oid(ix, false)?;
     if (native::relation_raw(15, ir, 0)?[0] & 4) == 0
@@ -164,8 +163,8 @@ fn index_exact_and_bounded(
     }
     let cs = crate::pg::node_ptr(sw[1]);
     let ncols = native::json_raw(8, cs, 0, 0, 0, 0, 0)?[0] as i32;
-    let mut exact: *mut sift_abi::PgNode = ptr::null_mut();
-    let mut f8: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut exact: *mut PgNode = ptr::null_mut();
+    let mut f8: *mut PgNode = ptr::null_mut();
     let mut groups: Vec<i32> = Vec::new();
     for l in 0..ncols {
         let dw = native::json_raw(8, cs, l as u64, 0, 0, 0, 0)?;
@@ -190,7 +189,7 @@ fn index_exact_and_bounded(
         if !ok {
             break;
         }
-        let mut ch: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut ch: *mut PgNode = ptr::null_mut();
         for l in 0..ncols {
             let dw = native::json_raw(8, cs, l as u64, 0, 0, 0, 0)?;
             let par = (dw[2] as i64) >> 24;
@@ -219,7 +218,7 @@ fn index_exact_and_bounded(
     };
     if !arm_q.is_null() && !arm_quals.is_null() {
         cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
-        exact_expr_walk(arm_quals as *mut sift_abi::PgNode, &mut cx)?;
+        exact_expr_walk(arm_quals as *mut PgNode, &mut cx)?;
         crate::plan::host::pg::free_list(cx.stack.cast())?;
         cx.stack = ptr::null_mut();
     }
@@ -232,9 +231,9 @@ fn index_exact_and_bounded(
 pub fn rel_exact_bounded_impl(
     relid: u32,
     fact_varno: u32,
-    arm_q: *const sift_abi::PgNode,
+    arm_q: *const PgNode,
     arm_quals: *const PgList,
-    top: *const sift_abi::PgNode,
+    top: *const PgNode,
 ) -> Result<bool, SiftError> {
     let col_am = native::catalog_raw()?[1] as u32;
     if relid == 0 || col_am == 0 || native::relation_bool(8, u64::from(relid), 0)? {
@@ -245,7 +244,7 @@ pub fn rel_exact_bounded_impl(
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, heap, 0)?;
-        for i_item in unsafe { list_iter_oid(ixs.cast()) } {
+        for i_item in crate::plan::host::client::list_oids(ixs.cast()) {
             let ix = u64::from(i_item) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am || native::relation_bool(10, u64::from(ix), 0)? {
                 continue;
@@ -271,7 +270,7 @@ pub unsafe fn sift_agg_rel_exact_bounded(
     rel_exact_bounded_impl(relid, fact_varno, arm_q.cast(), arm_quals, top.cast())
 }
 struct BodyWalk {
-    top: *const sift_abi::PgNode,
+    top: *const PgNode,
     stack: Vec<u64>,
     seen: Vec<u64>,
     saw_raising: bool,
@@ -290,7 +289,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
         let res = check_cte_body_query(&mut h, n, u64_p(w.top), stk_l)?;
-        crate::plan::host::pg::free_list(stk_l as *mut sift_abi::PgNode)?;
+        crate::plan::host::pg::free_list(stk_l as *mut PgNode)?;
         w.saw_raising |= res.saw_raising;
         if !res.ok {
             w.ok = false;
@@ -303,10 +302,10 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
             }
             if cstk != 0 {
                 let saved = mem::take(&mut w.stack);
-                for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(u64_ptr::<sift_pg_sys::List>(cstk)) } {
+                for item in crate::plan::host::client::list_ptrs(u64_ptr::<sift_pg_sys::List>(cstk).cast()) {
                     w.stack.push(u64_p(item));
                 }
-                crate::plan::host::pg::free_list(cstk as *mut sift_abi::PgNode)?;
+                crate::plan::host::pg::free_list(cstk as *mut PgNode)?;
                 body_raising_walk(cq, w)?;
                 w.stack = saved;
             } else {
@@ -326,7 +325,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
 }
 pub unsafe fn sift_agg_cte_body_exact_bounded(
     top: *const c_void,
-    parents_top_first: *const PgList,
+    parents_top_first: PgListRef<'_, sift_pg_sys::pg::Node>,
     cte: *const c_void,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -338,23 +337,23 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
             return Ok(false);
         }
         let mut w = BodyWalk { top: top.cast(), stack: Vec::new(), seen: Vec::new(), saw_raising: false, ok: true };
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((parents_top_first).cast()) } {
+        for item in crate::plan::host::client::list_ptrs(parents_top_first.as_ptr().cast()) {
             w.stack.insert(0, u64_p(item));
         }
         body_raising_walk(cteq, &mut w)?;
         Ok(w.ok && w.saw_raising)
     })
 }
-fn open_exact_host(p: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn open_exact_host(p: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
     let is_table = (pw[6] & 1) != 0;
     let ix = u64_ptr::<c_void>(pw[4]);
     let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
     if !is_table && !ix.is_null() && fields::index((ix).cast())[1] != 0 {
         let rw = native::rel_info_raw((pw[1]) as *mut _)?;
-        let parse = crate::pg::node_ptr(fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(pw[0]).cast())[1]);
+        let parse = crate::pg::node_ptr(fields::planner(crate::pg::u64_const::<PgNode>(pw[0]).cast())[1]);
         let actual = native::clauses_ptr((rw[6]) as *mut _)?;
-        let quals = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(actual.cast())?);
+        let quals = u64_ptr::<PgNode>(native_ast::explicit(actual.cast())?);
         if !indpred_checked_before(host, rw[0] as u32, parse, quals.cast_const().cast())? {
             leaf::unlock_relation(host, NO_LOCK as u64)?;
             return Ok(ptr::null_mut());
@@ -362,16 +361,12 @@ fn open_exact_host(p: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
     }
     Ok(host)
 }
-fn stream_recordset_exact(
-    p: *const sift_abi::PgNode,
-    host: *mut sift_abi::PgNode,
-    el: &CSiftAggXElem,
-) -> Result<bool, SiftError> {
+fn stream_recordset_exact(p: *const PgNode, host: *mut PgNode, el: &CSiftAggXElem) -> Result<bool, SiftError> {
     if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 {
         return Ok(false);
     }
     let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
-    let mut ch: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut ch: *mut PgNode = ptr::null_mut();
     for c in 0..(el.ncols.clamp(0, el.col_leaf.len() as i32) as usize) {
         if !el.col_kind[c] && el.col_leaf[c] >= 0 && el.col_type[c] != TEXTOID && el.col_type[c] != JSONBOID {
             ch = native::change_ptr(ch, 2, el.col_leaf[c] as u64, 0)?;
@@ -398,8 +393,8 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> Result<bool,
     if !x.unnest || x.ntests == 0 {
         return Ok(false);
     }
-    for tq in unsafe { list_iter_ptr::<sift_abi::PgNode>((x.test_quals).cast()) } {
-        for part in unsafe { list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(3) {
+    for tq in crate::plan::host::client::list_ptrs(x.test_quals.cast()) {
+        for part in crate::plan::host::client::list_ptrs(tq.cast()).take(3) {
             if planned_expr_may_raise_impl(u64_ptr(pw[0]), part)? {
                 return Ok(false);
             }
@@ -460,7 +455,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if sub == 0 {
         return Ok(0);
     }
-    let mut n = crate::pg::node_ptr(fields::query(crate::pg::u64_const::<sift_abi::PgNode>(sub).cast())[4]);
+    let mut n = crate::pg::node_ptr(fields::query(crate::pg::u64_const::<PgNode>(sub).cast())[4]);
     if n.is_null() {
         return Ok(sub);
     }
@@ -482,7 +477,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR || tag == TAG_OPEXPR {
         let copy = copy_object(n)?;
@@ -491,7 +486,7 @@ fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         } else {
             pg_fields::op_args(copy.cast()).cast()
         };
-        for (i, a) in unsafe { list_iter_ptr::<sift_abi::PgNode>(args.cast()) }.enumerate() {
+        for (i, a) in crate::plan::host::client::list_ptrs(args.cast()).enumerate() {
             if node_tag(a) != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
                 client::list_replace(args.cast(), i as i64, prm);
@@ -594,7 +589,7 @@ impl JsonbExactHost for IleExactBridge {
         rel_exact_bounded_impl(relid, varno, u64_ptr(arm_q), u64_ptr(arm_quals), u64_ptr(top))
     }
 }
-fn exact_expr_walk(n: *mut sift_abi::PgNode, cx: &mut CExactQueryCx) -> Result<(), SiftError> {
+fn exact_expr_walk(n: *mut PgNode, cx: &mut CExactQueryCx) -> Result<(), SiftError> {
     if n.is_null() || cx.bad {
         return Ok(());
     }

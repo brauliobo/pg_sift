@@ -2,6 +2,7 @@ use crate::c::sift_host_limit_get;
 use crate::hooks::{
     explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes, sift_agg_sweep_lead_col,
 };
+use crate::pg::NodeOpt;
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
     CSiftBlockSort, bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_slot_impl, sift_bsort_end, sift_bsort_spilled,
@@ -10,7 +11,7 @@ use crate::plan::order::bsort::{
 use crate::plan::order::bsort_cursor::bsort_get_slot_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftStatus};
+use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, PgNode, SiftStatus};
 use sift_col_am::osa::{
     GroupOrderSweepEligibleArgs, group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
     group_order_sweep_eligible,
@@ -22,6 +23,7 @@ use sift_pg_agg_abi::externs::sift_apc_rank_cxt_new;
 use sift_pg_agg_exec::shared::externs::vector as vx;
 pub use sift_pg_agg_exec::shared::plan::group_order::SWEEP_GROUP_BYTES;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
@@ -30,14 +32,14 @@ pub struct SiftAggOrder {
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     desc: *mut sift_abi::PgTupleDesc,
-    sweep: *mut sift_abi::PgNode,
+    sweep: *mut PgNode,
     batches: u32,
     spills: u64,
     sort: *mut CSiftBlockSort,
-    in_slot: *mut sift_abi::PgNode,
-    out_slot: *mut sift_abi::PgNode,
+    in_slot: *mut PgNode,
+    out_slot: *mut PgNode,
     natts: c_int,
-    expr: [*mut sift_abi::PgNode; SIFT_AGG_MAX_TOPK_ITEMS],
+    expr: [*mut PgNode; SIFT_AGG_MAX_TOPK_ITEMS],
     econtext: *mut PgExprContext,
     groups: u64,
 }
@@ -90,7 +92,7 @@ unsafe fn sort_groups(
     o: &mut SiftAggOrder,
     slot: *mut sift_abi::HostSlot,
     next: Option<SiftAggGroupNext>,
-    arg: *mut sift_abi::PgNode,
+    arg: NodeOpt<'_>,
     is_band: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -107,7 +109,7 @@ unsafe fn sort_groups(
                     o.in_slot.cast(),
                     o.econtext.cast(),
                     o.expr.as_mut_ptr().cast(),
-                    arg.cast(),
+                    arg.as_ptr().cast(),
                     i64::from(o.natts),
                     i64::from(nord),
                     is_band,
@@ -178,7 +180,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             if sweep.is_null() {
                 st_try!(crate::guard::result_to_status(
                     eb,
-                    sort_groups(&mut order, slot.cast(), next, arg.cast(), false)
+                    sort_groups(&mut order, slot.cast(), next, PgRef::from_raw(arg.cast()), false)
                 ));
             }
             out = Box::into_raw(order);
@@ -219,7 +221,10 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut si
                     sift_bsort_end(ord.sort);
                     ord.sort = ptr::null_mut();
                 }
-                st_try!(crate::guard::result_to_status(eb, sort_groups(ord, slot.cast(), None, g.cast(), true)));
+                st_try!(crate::guard::result_to_status(
+                    eb,
+                    sort_groups(ord, slot.cast(), None, PgRef::from_raw(g.cast()), true)
+                ));
                 let mut done_spills: u64 = Default::default();
                 st_try!(vx::sift_vx_done(ord.sweep.cast(), g.cast(), &raw mut done_spills, eb));
                 ord.batches += 1;
@@ -256,7 +261,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
     stats: *mut sift_abi::handles::SiftAggScanStats,
     desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut sift_abi::handles::SiftAggSweep {
-    let mut out: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut out: *mut PgNode = ptr::null_mut();
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let sp = &*spec;
@@ -310,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                     return SiftStatus::Ok;
                 }
             }
-            let mut begin_handle: *mut sift_abi::PgNode = spec as *mut sift_abi::PgNode;
+            let mut begin_handle: *mut PgNode = spec as *mut PgNode;
             st_try!(vx::sift_vx_begin(
                 (&raw mut begin_handle).cast(),
                 src as *mut _,

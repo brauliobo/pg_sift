@@ -1,4 +1,5 @@
 use super::*;
+use crate::pg::NodeOpt;
 use crate::plan::cte::scan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::pg;
@@ -10,7 +11,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 pub(crate) struct WalkFlags {

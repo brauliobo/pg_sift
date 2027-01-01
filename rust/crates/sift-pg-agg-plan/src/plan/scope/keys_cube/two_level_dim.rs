@@ -1,5 +1,6 @@
 use super::dim_expr::{DerivedDims, derived_dims, derived_over_scan};
 use super::two_level::{ST_VAR, addr_ptr};
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CScopeDimGroup, ScopePlan};
 use crate::plan::consts::{SIFT_SLDIM_DICT_BYTE, SIFT_SLDIM_INT_BYTE};
 use crate::plan::scope::compile::KIND_DIM;
@@ -94,7 +95,7 @@ pub(super) fn fact_dim_compatible(a: Option<&FactDimMatch>, b: Option<&FactDimMa
 
 pub(super) fn register_outer_fact_dim_opt(
     cand: &mut ScopePlan<'_>,
-    gexpr: *mut sift_abi::PgNode,
+    gexpr: NodeOpt<'_>,
     fd: Option<&FactDimMatch>,
 ) -> Result<bool, SiftError> {
     let Some(fd) = fd else {
@@ -105,7 +106,7 @@ pub(super) fn register_outer_fact_dim_opt(
 
 pub(super) fn register_outer_fact_dim(
     cand: &mut ScopePlan<'_>,
-    gexpr: *mut sift_abi::PgNode,
+    gexpr: NodeOpt<'_>,
     fd: &FactDimMatch,
 ) -> Result<bool, SiftError> {
     if cand.spec.ngroup_dims > 0 {
@@ -113,7 +114,7 @@ pub(super) fn register_outer_fact_dim(
         if existing.dim != fd.dim_idx {
             return Ok(false);
         }
-        add_dim_group_entry(cand, existing, ptr::null_mut(), gexpr, KIND_DIM, true)?;
+        add_dim_group_entry(cand, existing, None, gexpr, KIND_DIM, true)?;
         return Ok(true);
     }
     let (join, derived_node) = if fd.is_derived {
@@ -127,7 +128,7 @@ pub(super) fn register_outer_fact_dim(
     add_dim_group_entry(
         cand,
         CScopeDimGroup { dim: fd.dim_idx, r#type: fd.out_type, coll: fd.coll, join, attr: -1, expr: ptr::null_mut() },
-        derived_node,
+        unsafe { PgRef::from_raw(derived_node) },
         gexpr,
         KIND_DIM,
         false,

@@ -1,10 +1,10 @@
 use crate::c::sift_host_free;
 use crate::guard::call_host;
 use crate::hooks::pg_alloc_in;
+use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::err_internal;
-use crate::plan::bridge::support::output_slots;
+use crate::plan::bridge::support::{err_internal, output_slots};
 use crate::plan::join::asof::{
     CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
@@ -18,11 +18,13 @@ use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
@@ -42,20 +44,22 @@ pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
-pub unsafe fn gj_bits_open(cx: McxtRef<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(cx.as_ptr().cast())) }
+pub unsafe fn gj_bits_open(cx: McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(PgRef::from_raw(cx.as_ptr().cast())))
+    }
 }
-pub unsafe fn gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> Result<bool, SiftError> {
+pub unsafe fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_get(b, ord)) }
 }
-pub unsafe fn gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) -> Result<(), SiftError> {
+pub unsafe fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::ile::util::sift_gj_bits_set(b, ord);
         })
     }
 }
-pub unsafe fn gj_bits_close(b: *mut sift_abi::PgNode) {
+pub unsafe fn gj_bits_close(b: *mut PgNode) {
     let _ = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::ile::util::sift_gj_bits_close(b);
@@ -63,18 +67,18 @@ pub unsafe fn gj_bits_close(b: *mut sift_abi::PgNode) {
     };
 }
 pub unsafe fn probe_numeric_wire(
-    v: *const sift_abi::PgNode,
+    v: NodeOpt<'_>,
     r: u32,
     is_nan: bool,
     p_out: *mut *const c_char,
     len_out: *mut u32,
-    wire_out: *mut *mut sift_abi::PgNode,
+    wire_out: *mut *mut PgNode,
 ) -> bool {
     let (mut a1, mut a2, mut v2) = (ptr::null_mut(), ptr::null_mut(), 0);
     unsafe {
         let ok = call_host(|eb| {
             planner::sift_pg_plan_agg_numeric_nan(
-                v.cast_mut(),
+                v.as_ptr(),
                 &raw mut a1,
                 &raw mut a2,
                 u64::from(r),
@@ -92,13 +96,13 @@ pub unsafe fn probe_numeric_wire(
 }
 /* ---- Hybrid B-Agg drivers ---- */
 pub fn hybrid_b_loop(
-    run: *mut sift_abi::PgNode,
+    run: *mut PgNode,
     chunk_sub: i64,
-    src_fn: *const sift_abi::PgNode,
-    src_arg: *mut sift_abi::PgNode,
+    src_fn: *const PgNode,
+    src_arg: *mut PgNode,
     reads_score: bool,
-    fold: *const sift_abi::PgNode,
-    fold_arg: *mut sift_abi::PgNode,
+    fold: *const PgNode,
+    fold_arg: *mut PgNode,
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
     unsafe {
@@ -176,12 +180,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
                     let (retain, ctx) = (stream.retain, stream.ctx);
                     call_host(|e| {
-                        planner::sift_pg_plan_sift_asof_retain(
-                            retain as *mut sift_abi::PgNode,
-                            ctx.cast(),
-                            retain_tag,
-                            e,
-                        )
+                        planner::sift_pg_plan_sift_asof_retain(retain as *mut PgNode, ctx.cast(), retain_tag, e)
                     })?;
                     continue;
                 }
@@ -189,7 +188,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                 let mut more = 0u64;
                 call_host(|e| {
                     planner::sift_pg_plan_sift_asof_next(
-                        next as *mut sift_abi::PgNode,
+                        next as *mut PgNode,
                         ctx.cast(),
                         batch.cast(),
                         &raw mut more,
@@ -330,13 +329,13 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 if fit {
                     let mut ok_v = 0;
                     planner::call_host(|e| {
-                        let a0 = (xd as *const CSiftAggXDim) as *mut sift_abi::PgNode;
-                        let a1 = dm as *mut sift_abi::PgNode;
+                        let a0 = (xd as *const CSiftAggXDim) as *mut PgNode;
+                        let a1 = dm as *mut PgNode;
                         if item.used {
                             planner::sift_pg_plan_agg_star_fit_raw_push(
                                 a0,
                                 a1,
-                                (&raw const item.push) as *mut sift_abi::PgNode,
+                                (&raw const item.push) as *mut PgNode,
                                 (&raw mut out_p).cast(),
                                 item.key_idx as i64,
                                 &raw mut ok_v,

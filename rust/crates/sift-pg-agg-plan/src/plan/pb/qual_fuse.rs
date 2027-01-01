@@ -1,9 +1,10 @@
 use super::{backend, opt_ptr as ptr_of, pg_expr_walk_ref};
 use crate::abi::consts::USECS_PER_MINUTE;
+use crate::pg::NodeOpt;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
+use sift_abi::HostMemCtx;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
-use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -17,7 +18,6 @@ use sift_plan_ir::{
     StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
 };
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type SysOpt<'a> = Option<PgRef<'a, sys::Node>>;
 
 struct StepCtx<'a> {

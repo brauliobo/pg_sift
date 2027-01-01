@@ -1,6 +1,8 @@
+use crate::pg::NodeOpt;
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
 pub use sift_pg_agg_exec::compat::execution_kernels::gpu_query_api::sift_agg_gpu_end;
 pub use sift_pg_agg_exec::compat::execution_kernels::make_strview;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_agg_par_admit(
     a0: *mut sift_pg_agg_abi::pwt_abi_par::CSiftAggParShape,
     a1: usize,
@@ -39,17 +41,15 @@ pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
 pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };
-pub unsafe fn sift_agg_first_stats(
-    a0: *const sift_abi::PgNode,
-) -> *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_stats(a0.cast()) }
+pub unsafe fn sift_agg_first_stats(a0: NodeOpt<'_>) -> *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats {
+    unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_stats(a0.as_ptr().cast()) }
 }
 pub unsafe fn sift_agg_first_free(a0: *mut sift_abi::PgNode) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_free(a0.cast()) }
 }
-pub unsafe fn sift_agg_rows_end(a0: *mut sift_abi::PgNode) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.cast()) }
+pub unsafe fn sift_agg_rows_end(a0: NodeOpt<'_>) {
+    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.as_ptr().cast()) }
 }
-pub unsafe fn sift_agg_topk_run_end(a0: *mut sift_abi::PgNode) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(a0.cast()) }
+pub unsafe fn sift_agg_topk_run_end(a0: NodeOpt<'_>) {
+    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(a0.as_ptr().cast()) }
 }

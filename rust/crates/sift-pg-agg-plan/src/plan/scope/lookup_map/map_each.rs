@@ -1,16 +1,16 @@
 use super::document::{document_rel, is_isolated};
 use super::*;
 use crate::guard;
+use crate::pg::NodeOpt;
 use crate::plan::scope::columns::column_path;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
-use sift_pg_base::pg::ast::list_iter_oid;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, nodes::OperatorKind};
-use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, Var};
-use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
+use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, PlannerInfo, RelOptInfo, Var};
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 /// The relations of a query over the members of a document: the one that lists them, the one with the periods and the others.
 #[derive(Debug)]
@@ -58,9 +58,9 @@ pub fn map_each_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<MappedRels<'p>>, 
 }
 pub fn map_fact_ji_check(
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *const sift_abi::PgNode,
-    pairs: *const sift_abi::PgNode,
-    period_rel: *const sift_abi::PgNode,
+    fact: *const PgNode,
+    pairs: *const PgNode,
+    period_rel: *const PgNode,
 ) -> Result<bool, SiftError> {
     let all_base = scope_pg::planner_query(root.cast())?.1;
     let f_ji = scope_pg::relation_shape(fact.cast_mut())?.2;
@@ -104,7 +104,7 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
             return Ok(bad);
         }
         16 => {
-            let coll = nodes::casetestexpr_collation(crate::pg::node_ptr(n))?;
+            let coll = nodes::casetestexpr_collation(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
             return Ok(*case_depth <= 0 || nodes::collation_deterministic(coll)? == 0);
         }
         10 | 44 => {
@@ -156,7 +156,7 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
         }
         40 => {
             let colls = nodes::rowcompareexpr_inputcollids(crate::pg::node_ptr(n))?;
-            for i_item in unsafe { list_iter_oid(crate::pg::u64_const(colls)) } {
+            for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(colls)) {
                 if nodes::collation_deterministic(u64::from(i_item))? == 0 {
                     return Ok(true);
                 }
@@ -186,12 +186,12 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
     }
     Ok(false)
 }
-pub fn map_key_safe(pl: &ScopePlan<'_>, n: *mut sift_abi::PgNode, require_var: bool) -> Result<bool, SiftError> {
-    let nd = n;
+pub fn map_key_safe(pl: &ScopePlan<'_>, n: NodeOpt<'_>, require_var: bool) -> Result<bool, SiftError> {
+    let nd = n.as_ptr();
     let t = tag((nd) as usize as u64)?;
     if nd.is_null()
         || matches!(t, 28 | 29 | 11 | 49)
-        || nodes::mutable(nd)? != 0
+        || nodes::mutable(unsafe { PgRef::from_raw(nd) })? != 0
         || nodes::subplans(nd)? != 0
         || nodes::has_param(nd.cast())? != 0
         || nodes::planned_raises(pl.root.as_ptr().cast(), nd.cast())? != 0
@@ -207,7 +207,7 @@ pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> R
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
     let node = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(expr))? };
     let sub = replace_map_key(node, map_relid, kc)?;
-    cat::eval_const(sub.as_ptr().cast(), expr)
+    cat::eval_const(unsafe { PgRef::from_raw(sub.as_ptr().cast()) }, expr)
 }
 pub fn map_prepare_cands(
     pl: &mut ScopePlan<'_>,
@@ -227,7 +227,7 @@ pub fn map_prepare_cands(
         let br = scope_pg::relation_base(raw(pl.map_rel))?.1;
         for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
             let ri = nodes::restrict_info_fields(item)?;
-            if ri.1 != 0 || !map_key_safe(pl, u2p(ri.0), false)? {
+            if ri.1 != 0 || !map_key_safe(pl, PgRef::from_raw(u2p(ri.0)), false)? {
                 return Ok(false);
             }
         }
@@ -269,11 +269,11 @@ pub fn map_slot_passes_quals(pl: &ScopePlan<'_>, slot_m: i32) -> Result<bool, Si
     }
     Ok(true)
 }
-pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut PgNode, SiftError> {
     let m_id = scope_pg::relation_base(raw(p.map_rel))?.0 as u32;
     let key_ptr = p.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
-    for e in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(p.map_out_exprs.cast()) } {
+    for e in crate::plan::host::client::list_ptrs(p.map_out_exprs.cast()) {
         let c = eval_map_key_expr(m_id, key_ptr, e as usize as u64)?;
         row = lappend(row, c)?;
     }
@@ -345,35 +345,35 @@ pub fn match_map_val_extract(p: &ScopePlan<'_>, expr: PgRef<'_, Node>) -> Result
 }
 pub fn map_agg_inspect(
     p: &ScopePlan<'_>,
-    written_raw: *const sift_abi::PgNode,
-    a_raw: *const sift_abi::PgNode,
+    written_raw: NodeOpt<'_>,
+    a_raw: NodeOpt<'_>,
     is_star_out: &mut bool,
     restype_out: &mut u32,
-    filter_out: &mut *const sift_abi::PgNode,
+    filter_out: &mut *const PgNode,
     kind_out: &mut u32,
-    arg_expr_out: &mut *const sift_abi::PgNode,
+    arg_expr_out: &mut *const PgNode,
     arg_is_map_var_out: &mut bool,
     arg_typid_out: &mut u32,
     plain_valid_out: &mut bool,
 ) -> Result<(), SiftError> {
     let pl = p;
-    let wr = nodes::aggref_args_fields(written_raw.cast_mut())?;
+    let wr = nodes::aggref_args_fields(written_raw)?;
     *restype_out = wr.2 as u32;
     *kind_out = 0;
     *arg_expr_out = ptr::null();
     *arg_is_map_var_out = false;
     *arg_typid_out = 0;
     *plain_valid_out = false;
-    if a_raw.is_null() {
+    if a_raw.is_none() {
         *is_star_out = true;
         *filter_out = u2p(wr.1);
         return Ok(());
     }
-    let ar = nodes::aggref_args_fields(a_raw.cast_mut())?;
+    let ar = nodes::aggref_args_fields(a_raw)?;
     *is_star_out = (ar.3 & 4) != 0;
     *filter_out = u2p(ar.1);
     *arg_typid_out = 0;
-    let kr = cat::tail::unfiltered_aggregate_kind(a_raw.cast_mut())?;
+    let kr = cat::tail::unfiltered_aggregate_kind(a_raw.as_ptr())?;
     *plain_valid_out = list_len(ar.0)? == 1 && (ar.3 & 3) == 0 && kr.0 != 0;
     if *plain_valid_out {
         let arg = nodes::target_entry_fields(list_first(ar.0)?)?.0;

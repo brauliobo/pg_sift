@@ -1,26 +1,23 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ir::ptr_u;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::pg_list_from;
-use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
 };
-use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_set, join_origins_new, p_list_free,
+    FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_ptr, fd_set, join_origins_new, p_list_free,
     p_list_slice, with_cstr, with_join_origins, with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
-use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, pg};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::join_pin_driver::{
     CteJoinPinHost, PinOriginSnap, PinRteAliasInfo, PinSublinkInfo, parse_scan_origin_id,
 };
@@ -152,15 +149,13 @@ impl CteJoinPinHost for PgCteHost {
             alias_ptr: PgPtr::new(alias),
             alias_name: if !alias.is_null() {
                 // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
-                cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(alias, FD_ALIAS_NAME).cast()) })
+                cstr_string(unsafe { PgRef::from_raw(fd_ptr(alias, FD_ALIAS_NAME).cast()) })
             } else {
                 String::new()
             },
             eref_aliasname: if !eref.is_null() {
                 // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
-                cstr_string(unsafe {
-                    sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(eref.cast(), FD_ALIAS_NAME).cast())
-                })
+                cstr_string(unsafe { PgRef::from_raw(fd_ptr(eref.cast(), FD_ALIAS_NAME).cast()) })
             } else {
                 String::new()
             },
@@ -197,7 +192,7 @@ impl CteJoinPinHost for PgCteHost {
         run_cte_union_all(self, setops)
     }
 }
-pub fn scan_origin_id_rs(rte: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>) -> i32 {
+pub fn scan_origin_id_rs(rte: Option<PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>) -> i32 {
     let Some(nm) = rte.and_then(|r| r.alias()).and_then(|a| a.aliasname()).and_then(|s| s.to_str().ok()) else {
         return -1;
     };

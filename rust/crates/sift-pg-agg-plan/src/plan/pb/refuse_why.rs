@@ -6,10 +6,8 @@ use super::refuse::{
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
-    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, backend,
-};
-use super::{
-    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_nth, node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, TAG_BITMAP_INDEX_SCAN,
+    TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, list_nth, node_tag, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
@@ -446,7 +444,7 @@ fn emit_arm(
             Some(base_text.to_string())
         };
         if !why_store.is_null() {
-            let natts = query::node_fields::why_desc_natts(why_desc) as i32;
+            let natts = query::node_fields::why_desc_natts(PgRef::from_raw(why_desc)) as i32;
             let (cost_col, index_col) = match natts {
                 6 => (4, -1),
                 7 => (5, -1),

@@ -1,11 +1,14 @@
 use super::backend::query;
 use super::refuse_why::{explain_take_rs, report_arm};
 use super::{backend, cstr_opt};
+use crate::pg::NodeOpt;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ops::{Deref, DerefMut};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub use sift_plan_ir::refusal_tracker::{ArmPrice, ArmTracker, arm_detail, arm_why};
 
 #[derive(Debug)]
@@ -13,10 +16,10 @@ pub struct RefuseState {
     pub notice: bool,
     count: bool,
     pub explaining: bool,
-    pub explained: *mut sift_abi::PgNode,
+    pub explained: *mut PgNode,
     pub explain_cx: *mut sift_abi::HostMemCtx,
-    pub why_store: *mut sift_abi::PgNode,
-    pub why_desc: *mut sift_abi::PgNode,
+    pub why_store: *mut PgNode,
+    pub why_desc: *mut PgNode,
     pub noticing: bool,
     pub arms_cx: *mut sift_abi::HostMemCtx,
     watched_cx: *mut sift_abi::HostMemCtx,
@@ -88,22 +91,22 @@ pub fn on_assign_count(newval: bool) {
     });
 }
 
-pub fn on_forget_cx(arg: *mut sift_abi::PgNode) {
+pub fn on_forget_cx(arg: NodeOpt<'_>) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
-        if arg == st.explain_cx.cast() {
+        if arg.as_ptr() == st.explain_cx.cast() {
             st.explain_cx = ptr::null_mut();
             st.explained = ptr::null_mut();
             st.executed_preagg_oids.clear();
             st.executed_preagg_cx = ptr::null_mut();
             st.explaining = false;
         }
-        if arg == st.arms_cx.cast() {
+        if arg.as_ptr() == st.arms_cx.cast() {
             st.arms_cx = ptr::null_mut();
             reset_arms_state(&mut st);
             st.noticing = false;
         }
-        if arg == st.watched_cx.cast() {
+        if arg.as_ptr() == st.watched_cx.cast() {
             st.watched_cx = ptr::null_mut();
         }
         set_explain_from_state(&st);
@@ -137,7 +140,7 @@ pub fn sift_agg_refuse_leave_level(prev: c_int) {
     REFUSE.with(|r| r.borrow_mut().tracker.leave_level(prev));
 }
 
-fn watched_cx() -> Result<*mut sift_abi::PgNode, SiftError> {
+fn watched_cx() -> Result<*mut PgNode, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
     let cx = backend::run::path_properties::scope_context(cur.cast())?;
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
@@ -165,11 +168,11 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     Ok(())
 }
 
-fn read_cand(cand_ptr: *const sift_abi::PgNode) -> (u32, u32, i32, f64, f64) {
-    if cand_ptr.is_null() {
+fn read_cand(cand_ptr: NodeOpt<'_>) -> (u32, u32, i32, f64, f64) {
+    if cand_ptr.is_none() {
         return (0, 0, -1, -1.0, -1.0);
     }
-    let a = query::node_fields::refuse_cand_info(cand_ptr.cast_mut());
+    let a = query::node_fields::refuse_cand_info(cand_ptr);
     (a.index_oid as u32, a.am_oid as u32, a.ordinal as i32, a.coverage, a.linked_ratio)
 }
 
@@ -225,7 +228,7 @@ pub fn arm_candidate_refused_rs(
     Ok(())
 }
 
-pub fn arms_save_rs() -> *mut sift_abi::PgNode {
+pub fn arms_save_rs() -> *mut PgNode {
     (REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         if !is_noting_arms(&st) {
@@ -237,7 +240,7 @@ pub fn arms_save_rs() -> *mut sift_abi::PgNode {
 }
 
 pub fn arms_restore_rs(
-    saved: *mut sift_abi::PgNode,
+    saved: *mut PgNode,
     cost_arm: Option<&str>,
     propagate_mask: u32,
     scan_cost: f64,
@@ -275,7 +278,7 @@ pub(super) fn arm_priced_spill(
     scan: f64,
     normal: f64,
     spill: f64,
-    detail: *mut sift_abi::PgNode,
+    detail: *mut PgNode,
 ) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
@@ -320,13 +323,7 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn export_agg_refuse(
-    ar: *mut sift_abi::PgNode,
-    dt: *mut sift_abi::PgNode,
-    w: u32,
-    sc: f64,
-    nm: f64,
-) -> Result<(), SiftError> {
+pub(crate) fn export_agg_refuse(ar: *mut PgNode, dt: *mut PgNode, w: u32, sc: f64, nm: f64) -> Result<(), SiftError> {
     unsafe {
         let arm = cstr_opt(ar.cast()).unwrap_or("");
         let detail = cstr_opt(dt.cast());
@@ -334,37 +331,32 @@ pub(crate) fn export_agg_refuse(
     }
 }
 
-pub(super) fn export_arm_cand_priced(
-    ar: *mut sift_abi::PgNode,
-    c: *mut sift_abi::PgNode,
-    sc: f64,
-    nm: f64,
-) -> Result<(), SiftError> {
+pub(super) fn export_arm_cand_priced(ar: NodeOpt<'_>, c: NodeOpt<'_>, sc: f64, nm: f64) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let arm = unsafe { cstr_opt(ar.as_ptr().cast()) }.unwrap_or("");
     let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
     REFUSE.with(|r| r.borrow_mut().tracker.record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm));
     Ok(())
 }
 
 pub(super) fn export_arm_cand_refused(
-    ar: *mut sift_abi::PgNode,
-    c: *mut sift_abi::PgNode,
-    dt: *mut sift_abi::PgNode,
+    ar: *mut PgNode,
+    c: *mut PgNode,
+    dt: *mut PgNode,
     w: u32,
     os: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
+        let (oid, amoid, cube_ord, cov, lr) = read_cand(PgRef::from_raw(c));
         let detail = cstr_opt(dt.cast());
         arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
     }
 }
 
-pub(crate) fn export_arm_used(ar: *mut sift_abi::PgNode, lv: c_int) -> Result<(), SiftError> {
+pub(crate) fn export_arm_used(ar: *mut PgNode, lv: c_int) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
@@ -379,11 +371,7 @@ pub(crate) fn export_arm_used(ar: *mut sift_abi::PgNode, lv: c_int) -> Result<()
     Ok(())
 }
 
-pub(crate) fn export_arm_refused_by(
-    ar: *mut sift_abi::PgNode,
-    dt: *mut sift_abi::PgNode,
-    w: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn export_arm_refused_by(ar: *mut PgNode, dt: *mut PgNode, w: u32) -> Result<(), SiftError> {
     unsafe {
         let arm = cstr_opt(ar.cast()).unwrap_or("");
         let detail = cstr_opt(dt.cast());
@@ -391,15 +379,10 @@ pub(crate) fn export_arm_refused_by(
     }
 }
 
-pub(super) fn export_arm_refused_rows(
-    ar: *mut sift_abi::PgNode,
-    dt: *mut sift_abi::PgNode,
-    w: u32,
-    rw: f64,
-) -> Result<(), SiftError> {
+pub(super) fn export_arm_refused_rows(ar: NodeOpt<'_>, dt: NodeOpt<'_>, w: u32, rw: f64) -> Result<(), SiftError> {
     unsafe {
-        let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let detail = cstr_opt(dt.cast());
+        let arm = cstr_opt(ar.as_ptr().cast()).unwrap_or("");
+        let detail = cstr_opt(dt.as_ptr().cast());
         arm_refused_rs(arm, w, detail, false, rw)
     }
 }
@@ -412,12 +395,7 @@ pub(crate) fn single_refused(why: u32, category: u32, detail: &str) -> Result<()
     Ok(())
 }
 
-pub(crate) fn export_arm_refused_cat(
-    ar: *mut sift_abi::PgNode,
-    dt: *mut sift_abi::PgNode,
-    w: u32,
-    ct: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn export_arm_refused_cat(ar: *mut PgNode, dt: *mut PgNode, w: u32, ct: u32) -> Result<(), SiftError> {
     unsafe {
         if !touch_arms()? {
             return Ok(());
@@ -430,8 +408,8 @@ pub(crate) fn export_arm_refused_cat(
 }
 
 pub(super) fn export_arms_restore(
-    sv: *mut sift_abi::PgNode,
-    ca: *mut sift_abi::PgNode,
+    sv: *mut PgNode,
+    ca: *mut PgNode,
     pm: u32,
     sc: f64,
     nm: f64,
@@ -462,6 +440,6 @@ pub fn arms_noted() -> bool {
     REFUSE.with(|r| is_noting_arms(&r.borrow()))
 }
 
-pub(super) fn export_explain_take() -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn export_explain_take() -> Result<*mut PgNode, SiftError> {
     Ok(explain_take_rs()?)
 }

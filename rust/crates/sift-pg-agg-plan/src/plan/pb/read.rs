@@ -1,4 +1,3 @@
-use super::backend;
 use super::backend::query;
 use super::misc_plan::is_agg_path_rs;
 use super::{
@@ -9,13 +8,13 @@ use super::{
     PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_MEMOIZE_PATH as TAG_MEMOIZE_PATH, PB_TAG_MERGE_PATH as TAG_MERGE_PATH,
     PB_TAG_NEST_PATH as TAG_NEST_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SAOP as TAG_SAOP,
     PB_TAG_SEQ_SCAN as TAG_SEQ_SCAN, PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_GATHER_PATH, TAG_SUBQUERY_PATH,
-    TAG_UNIQUE_PATH, bms_is_empty, list_nth, node_tag, pg_lappend, pg_list_free,
+    TAG_UNIQUE_PATH, backend, bms_is_empty, list_nth, node_tag, pg_lappend, pg_list_free,
 };
 use crate::plan::consts::{BTREE_AM_OID, RTE_RELATION_WORD as RTE_RELATION, SIFT_SUBSELECT_RUN_OPS};
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_cost::{
     cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops, dim_seq_cost_exact as dim_seq_cost,
     dim_size_exceeds_fact, fetch_cost_exact as fetch_cost, native_btree_read_cost_exact as native_btree_read_cost,
@@ -32,7 +31,7 @@ pub fn clamp_row_est(nrows: f64) -> f64 {
 pub extern "C" fn sift_agg_fetch_cost(is_table: bool) -> f64 {
     fetch_cost(is_table, &pg_cost_params())
 }
-pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
+pub fn rel_read_cost_rs(rel: *const HostRelOptInfo) -> Result<f64, SiftError> {
     let p = pg_cost_params();
     let ri = query::rel_info(rel.cast());
     let pages = ri.pages as f64;
@@ -114,10 +113,7 @@ fn btree_scan_of(p: *const PgNode) -> *const PgNode {
     let ii = query::index_info(pe.outer);
     if (ii.am as u32) == BTREE_AM_OID { q } else { ptr::null() }
 }
-pub fn native_read_cost_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-) -> Result<f64, SiftError> {
+pub fn native_read_cost_rs(root: *mut HostPlannerInfo, rel: *const HostRelOptInfo) -> Result<f64, SiftError> {
     let params = pg_cost_params();
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
@@ -236,10 +232,7 @@ fn whole_index_only(ip: *const PgNode) -> bool {
     }
     true
 }
-fn rel_scannable(
-    root: *const sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+fn rel_scannable(root: *const HostPlannerInfo, rel: *const HostRelOptInfo) -> Result<bool, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as i64;
     if !root.is_null() && relid > 0 {
@@ -263,11 +256,11 @@ fn rel_scannable(
     Ok(false)
 }
 pub fn dim_price(
-    root: *const sift_abi::HostPlannerInfo,
+    root: *const HostPlannerInfo,
     child: *const PgNode,
     keyed: bool,
     fact_relid: u32,
-    fact: *const sift_abi::HostRelOptInfo,
+    fact: *const HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let pi = query::tail::path_info(child);
     let rel = pi.parent;

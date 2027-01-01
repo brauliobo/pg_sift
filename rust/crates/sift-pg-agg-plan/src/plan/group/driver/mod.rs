@@ -6,6 +6,7 @@ pub mod fold;
 pub mod lifecycle;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{agg_gen_combine, agg_gen_unbound, sift_rs_group_ext_merge};
+use crate::pg::NodeOpt;
 use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
 use crate::plan::group::genkeys::genkeys_slice_res;
@@ -26,6 +27,7 @@ use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::consts::SIFT_PACK_MAX_KEYS;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_simd::agg::hash1;
 #[inline]
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
@@ -146,12 +148,12 @@ pub unsafe fn group_merge_acc_run(
 pub unsafe fn group_scan_sink_run(
     g: *mut CSiftAggGroup,
     put: SiftAggDistPutFn,
-    arg: *mut sift_abi::PgNode,
+    arg: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let grp = &mut *g;
         grp.dist_put = Some(put);
-        grp.dist_arg = arg.cast();
+        grp.dist_arg = arg.as_ptr().cast();
         for set in grp.sets_mut() {
             set.cmp_off = true;
         }

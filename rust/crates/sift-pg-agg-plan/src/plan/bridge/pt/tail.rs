@@ -211,7 +211,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_key_equality(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        let node = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) };
+        let node = unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) };
         Ok(match run_key_eq(node)? {
             Some((inner, outer)) => [1, u64_p(inner.as_ptr()), u64_p(outer.as_ptr()), 0],
             None => [0; 4],
@@ -227,7 +227,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_one_table_ties(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
-        let Some(query) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) }) else {
+        let Some(query) = (unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }) else {
             return Ok([0; 4]);
         };
         if b == 0 {
@@ -349,12 +349,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn expr_win_isolates_key(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         // SAFETY: `a` and `c` are 0 or live PG nodes.
-        let (a_r, c_r) = unsafe {
-            (
-                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)),
-                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(c)),
-            )
-        };
+        let (a_r, c_r) = unsafe { (PgRef::from_raw(crate::pg::node_ptr(a)), PgRef::from_raw(crate::pg::node_ptr(c))) };
         sift_agg_window_isolates_key(a_r, b as u32, c_r).map(u64::from)
     }
     fn pg_list_set_nth(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {

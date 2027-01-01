@@ -3,15 +3,15 @@ pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 pub use crate::pg::p2u;
-use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
-use crate::plan::host::client::{fd_ptr, field_pointer, list_node};
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer, list_length, list_node, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 use crate::plan::unnest::host::SiftUnPgNode;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
-fn inspect_plan_or_state(n: *const sift_abi::PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
+fn inspect_plan_or_state(n: *const PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
         17 => 1,
@@ -102,7 +102,7 @@ fn inspect_plan_or_state(n: *const sift_abi::PgNode, hint: u32, plan_tag: u8, ou
         out.tag = 44;
     }
 }
-pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUnPgNode, SiftError> {
+pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, SiftError> {
     let mut out = SiftUnPgNode::default();
     if n.is_null() {
         return Ok(out);
@@ -363,7 +363,7 @@ enum NodeField {
     Oid(u16),
     Ptr(u16),
 }
-fn decode<const N: usize>(n: *const sift_abi::PgNode, out: &mut SiftUnPgNode, tag: u16, fields: [NodeField; N]) {
+fn decode<const N: usize>(n: *const PgNode, out: &mut SiftUnPgNode, tag: u16, fields: [NodeField; N]) {
     const {
         assert!(N <= 8);
     }

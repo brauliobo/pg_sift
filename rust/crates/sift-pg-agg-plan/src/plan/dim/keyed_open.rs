@@ -1,8 +1,8 @@
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
-    caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_children_iter, pg_fields,
 };
-use crate::hooks::{pg_children_iter, pg_fields};
+use crate::pg::NodeOpt;
 use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{RsKeyedDim, drop_slot, nestloop_params, shm_attach, shm_epochs};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
@@ -14,15 +14,15 @@ use crate::plan::node::snapshot;
 use crate::plan::node::{INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create};
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, PgNode};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn custom_type_walk(node: *const PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -55,7 +55,7 @@ fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 }
 fn heap_btree_meta(
     heap: *mut HostRel,
-    btree: *mut sift_abi::PgNode,
+    btree: *mut PgNode,
 ) -> Result<(ca::Predicate, CRelFileLocator, CRelFileLocator), SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
     let ha = ca::Predicate {
@@ -69,11 +69,7 @@ fn heap_btree_meta(
     .run()?;
     Ok((ha, loc_h, loc_b))
 }
-fn keyed_is_type_sensitive(
-    inner: *mut sift_abi::PgNode,
-    heap: *mut HostRel,
-    btree: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn keyed_is_type_sensitive(inner: *mut PgNode, heap: *mut HostRel, btree: *mut PgNode) -> Result<bool, SiftError> {
     let ia = snapshot::plan_state(inner, false)?;
     let scan_ps = ia.outer;
     let sa = snapshot::plan_state(scan_ps, false)?;
@@ -102,10 +98,7 @@ fn keyed_is_type_sensitive(
         Ok(true)
     }
 }
-fn keyed_shape(
-    mut ps: *mut sift_abi::PgNode,
-    k: &mut RsKeyedDim,
-) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
+fn keyed_shape(mut ps: *mut PgNode, k: &mut RsKeyedDim) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
     loop {
         let b = snapshot::scan_state(ps, ptr::null_mut())?;
         if b.kind == 3 && b.simple {
@@ -194,12 +187,12 @@ fn keyed_shape(
     let heap = sb.relation;
     let btree = sb.child_or_index;
     let (ha, _, _) = heap_btree_meta(heap.cast(), btree)?;
-    if !ha.flag0 || dimcache_unstable(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ha.arg2.cast()) })? {
+    if !ha.flag0 || dimcache_unstable(unsafe { PgRef::from_raw(ha.arg2.cast()) })? {
         return Ok(None);
     }
     Ok(Some((heap, btree)))
 }
-fn keyed_open_inner(ps: PgRef<'_, sift_abi::PgNode>, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+fn keyed_open_inner(ps: PgRef<'_, PgNode>, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
     let ps_ptr = ps.as_ptr();
     let psa = snapshot::plan_state(ps_ptr, false)?;
     let Some(snap) = (unsafe { psa.snapshot.cast::<sift_abi::HostSnap>().as_ref() }) else { return Ok(false) };
@@ -291,7 +284,7 @@ fn keyed_open_inner(ps: PgRef<'_, sift_abi::PgNode>, k: &mut RsKeyedDim) -> Resu
     Ok(true)
 }
 pub(crate) unsafe fn dimcache_keyed_open(
-    ps: *mut sift_abi::PgNode,
+    ps: NodeOpt<'_>,
     parent: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut RsKeyedDim, SiftError> {
     unsafe {
@@ -299,7 +292,7 @@ pub(crate) unsafe fn dimcache_keyed_open(
         if !gucs.flag1 || sift_cache_limit_bytes() == 0 {
             return Ok(ptr::null_mut());
         }
-        let b = snapshot::scan_state(ps.cast(), ptr::null_mut())?;
+        let b = snapshot::scan_state(ps.as_ptr().cast(), ptr::null_mut())?;
         if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
             return Ok(ptr::null_mut());
         }
@@ -330,7 +323,7 @@ pub(crate) unsafe fn dimcache_keyed_open(
             },
         )?;
         (*k)._owned = owned.cast();
-        let open_res = match PgRef::from_raw(ps) {
+        let open_res = match ps {
             Some(ps_ref) => keyed_open_inner(ps_ref, &mut *k),
             None => Ok(false),
         };
@@ -348,7 +341,7 @@ pub(crate) unsafe fn dimcache_keyed_open(
         }
     }
 }
-pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim) -> Result<*mut PgNode, SiftError> {
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` from `dimcache_keyed_open`.
     let k = unsafe { &mut *k_ptr };
     let mut cache = k.local_cache.take();

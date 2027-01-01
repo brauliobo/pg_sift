@@ -3,6 +3,7 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_where_eq_str,
 };
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod plan;
@@ -754,11 +755,11 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                 let mut cl: sift_pg_agg_exec::filter_eval::CSiftClause = FromZeros::new_zeroed();
                 let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current()?.cast();
                 let clause_bound = sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_make(
-                    cx,
-                    ns.indexqual.cast(),
-                    (ns as *mut CSiftAggSpec).cast(),
-                    ptr::addr_of_mut!(cl).cast(),
-                    ptr::null_mut(),
+                    PgRef::from_raw(cx),
+                    PgRef::from_raw(ns.indexqual.cast()),
+                    PgRef::from_raw((ns as *mut CSiftAggSpec).cast()),
+                    PgRef::from_raw(ptr::addr_of_mut!(cl).cast()),
+                    None,
                 );
                 let cur_nfcols = (ns.nfcols.max(0) as usize).min(ns.fcol.len());
                 let np = (cl.npred.max(0) as usize).min(cl.pred.len());

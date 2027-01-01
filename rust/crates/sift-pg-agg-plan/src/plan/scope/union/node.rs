@@ -1,8 +1,7 @@
 //! "Sift Scope Union Semi-Probe": keeps the rows whose key is in the union of two scope lists of members.
 use super::members::KeyMembers;
 use super::{datum_to_i64, union_open_scope_ix};
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::exec;
+use crate::plan::scope::pg::{cat, exec};
 use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use crate::plan::scope::union_probe::{OpenProbe, close_probe, has_member, has_via_key, open_probe};
 use core::ffi::CStr;

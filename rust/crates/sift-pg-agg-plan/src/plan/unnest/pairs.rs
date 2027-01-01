@@ -3,6 +3,7 @@ use crate::hooks::{
     SiftRsUnPairsGatherArgs, sift_gather_width, sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot,
     sift_rs_un_pairs_gather, sift_rs_un_slot_holds, sift_rs_un_slot_raising, sift_un_derive_clear,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM,
     SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
@@ -20,6 +21,7 @@ use crate::plan::views::UnnestPipeView;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_F64, SVEC_I64};
 use sift_abi::handles::{SiftAggGroup, SiftAggStarRun};
 use sift_abi::pg::{DATEOID, FLOAT8OID};
@@ -30,6 +32,8 @@ use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::exec_unnest_plan::{CSiftUnDeriveIns, CSiftUnEmit};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
 use sift_vec::VEC_LEN;
@@ -238,8 +242,8 @@ pub unsafe extern "C" fn sift_un_setup(
             types[derived as usize + k] = if d.kind == SVD_PG_EXPR {
                 let mut r = requests::VectorExpr::default();
                 r.i32s[0] = 0;
-                r.arg0 = em.spec as *mut sift_abi::PgNode;
-                r.arg1 = (d as *const CSiftAggDerive) as *mut sift_abi::PgNode;
+                r.arg0 = em.spec as *mut PgNode;
+                r.arg1 = (d as *const CSiftAggDerive) as *mut PgNode;
                 r.execute()?.u64s[0] as u32
             } else {
                 SVEC_F64
@@ -252,10 +256,10 @@ pub unsafe extern "C" fn sift_un_setup(
         pr.i32s[0] = 0;
         pr.i32s[1] = nslots;
         pr.arg0 = cur_cx.cast();
-        pr.arg1 = em.spec as *mut sift_abi::PgNode;
+        pr.arg1 = em.spec as *mut PgNode;
         pr.arg2 = group.cast();
         pr.arg3 = em.rows.cast();
-        pr.arg4 = types.as_ptr() as *mut sift_abi::PgNode;
+        pr.arg4 = types.as_ptr() as *mut PgNode;
         em.pipe = pr.execute()?.arg0.cast();
         if em.row_slot >= 0 {
             let mut sr = requests::PipeExec::default();
@@ -267,7 +271,7 @@ pub unsafe extern "C" fn sift_un_setup(
         if !star.is_null() {
             let mut ar = requests::PipeExec::default();
             ar.i32s[0] = 2;
-            ar.arg0 = star as *mut sift_abi::PgNode;
+            ar.arg0 = star as *mut PgNode;
             ar.arg1 = em.pipe.cast();
             ar.execute()?;
         }
@@ -298,7 +302,7 @@ pub unsafe extern "C" fn sift_un_setup(
         if spec.nderive > 0 {
             let nd = spec.nderive as usize;
             em.arith = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftUnArith>(), true)?.cast();
-            em.pg = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut sift_abi::PgNode>(), true)?.cast();
+            em.pg = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut PgNode>(), true)?.cast();
             em.pgslot = mcxt_alloc(ptr::null_mut(), nd * size_of::<*mut c_int>(), true)?.cast();
             em.pgout = mcxt_alloc(ptr::null_mut(), nd * size_of::<CSiftVxOut>(), true)?.cast();
             for k in 0..nd {
@@ -316,10 +320,10 @@ pub unsafe extern "C" fn sift_un_setup(
                     let mut ofr = requests::VectorExpr::default();
                     ofr.i32s[0] = 2;
                     ofr.arg0 = cur_cx.cast();
-                    ofr.arg1 = em.spec as *mut sift_abi::PgNode;
-                    ofr.arg2 = (d as *const CSiftAggDerive) as *mut sift_abi::PgNode;
-                    ofr.arg3 = (&raw const it) as *mut sift_abi::PgNode;
-                    ofr.arg4 = pin.as_ptr() as *mut sift_abi::PgNode;
+                    ofr.arg1 = em.spec as *mut PgNode;
+                    ofr.arg2 = (d as *const CSiftAggDerive) as *mut PgNode;
+                    ofr.arg3 = (&raw const it) as *mut PgNode;
+                    ofr.arg4 = pin.as_ptr() as *mut PgNode;
                     opt_slice_mut(em.pg, nd)[k] = ofr.execute()?.arg0.cast();
                     crate::hooks::sift_vx_out_init(em.pgout.cast::<CSiftVxOut>().add(k), cur_cx);
                 } else {
@@ -354,7 +358,7 @@ pub unsafe extern "C" fn sift_un_setup(
         let ns = nslots as usize;
         em.out = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut CSiftVec>(), true)?.cast();
         em.out_valid = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut u64>(), true)?.cast();
-        em.out_data = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut sift_abi::PgNode>(), true)?.cast();
+        em.out_data = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut PgNode>(), true)?.cast();
         em.outv = mcxt_alloc(ptr::null_mut(), ns * size_of::<CSiftVec>(), true)?.cast();
         for s in 0..ns {
             let w = sift_gather_width(types[s]);
@@ -397,10 +401,10 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     })
 }
 
-pub unsafe fn un_pairs_emit(p: *mut sift_abi::PgNode, fact: *const CSiftVec, elems: *const CSiftVec, m: u32) {
+pub unsafe fn un_pairs_emit(p: NodeOpt<'_>, fact: *const CSiftVec, elems: *const CSiftVec, m: u32) {
     // SAFETY: caller provides a live `SiftUnPairs` and `fact`/`elems` vectors for `m` rows.
     unsafe {
-        let up = &mut *p.cast::<SiftUnPairs>();
+        let up = &mut *p.as_ptr().cast::<SiftUnPairs>();
         sift_rs_un_pairs_gather(SiftRsUnPairsGatherArgs {
             ncols: up.ncols,
             nel: up.nel,
@@ -431,10 +435,10 @@ fn mark_slot(di: &CSiftUnDeriveIns, on: &mut [bool], slot: c_int) {
 unsafe fn vars_raising(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    e: *const sift_abi::PgNode,
-    read: *const *mut sift_abi::PgNode,
+    e: NodeOpt<'_>,
+    read: *const *mut PgNode,
 ) -> Result<c_int, SiftError> {
-    let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+    let vars = pull_var_clause(e.as_ptr().cast(), PVC_RECURSE_PLACEHOLDERS)?;
     for v in crate::plan::unnest::host::list_ptrs(vars.cast()) {
         let vn = node_inspect(v)?;
         let att = (vn.i32s[1] - 1) as usize;
@@ -450,13 +454,13 @@ unsafe fn vars_raising(
 unsafe fn first_read(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    conds: *const sift_abi::PgList,
-    read: *const *mut sift_abi::PgNode,
+    conds: PgListRef<'_, sift_pg_sys::pg::Node>,
+    read: *const *mut PgNode,
     col_out: &mut c_int,
 ) -> Result<u32, SiftError> {
-    for (i, e) in crate::plan::unnest::host::list_ptrs(conds.cast()).enumerate() {
+    for (i, e) in crate::plan::unnest::host::list_ptrs(conds.as_ptr().cast()).enumerate() {
         // SAFETY: `read` covers `di.ncols` slots.
-        let c = unsafe { vars_raising(pipe, di, e, read)? };
+        let c = unsafe { vars_raising(pipe, di, PgRef::from_raw(e), read)? };
         *col_out = c;
         if c >= 0 {
             return Ok((i + 1) as u32);
@@ -482,7 +486,7 @@ unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_i
 pub unsafe fn join_reads(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    read: *const *mut sift_abi::PgNode,
+    read: *const *mut PgNode,
     g: &mut CSiftAggPipeGate,
 ) -> Result<(), SiftError> {
     // SAFETY: `pipe.spec` and `read` are live for the duration of this call.
@@ -496,9 +500,9 @@ pub unsafe fn join_reads(
         if x.series.lo > 0 {
             let pair =
                 list_make2(list_nth(x.kexpr.cast(), x.series.lo - 1)?, list_nth(x.kexpr.cast(), x.series.hi - 1)?)?;
-            let col = vars_raising(pipe, di, pair, read)?;
+            let col = vars_raising(pipe, di, PgRef::from_raw(pair), read)?;
             if col >= 0 {
-                throw_errdata(opt_slice(read, di.ncols as usize + 1)[col as usize])?;
+                throw_errdata(PgRef::from_raw(opt_slice(read, di.ncols as usize + 1)[col as usize]))?;
             }
         }
         for d in 0..x.ndims as usize {
@@ -511,7 +515,7 @@ pub unsafe fn join_reads(
                 kc = if xdim_key_is_col(xd, k) {
                     slot_raising(di, pipe.fslot[d][k], read)
                 } else {
-                    vars_raising(pipe, di, list_nth(x.kexpr.cast(), xd.kx[k] - 1)?, read)?
+                    vars_raising(pipe, di, PgRef::from_raw(list_nth(x.kexpr.cast(), xd.kx[k] - 1)?), read)?
                 };
             }
             g.key_col[d] = kc + 1;
@@ -520,7 +524,7 @@ pub unsafe fn join_reads(
             let conds = if d < 0 { x.resid } else { (x.on[d as usize]).cast() };
             let idx = (d + 1) as usize;
             let mut fc = g.first_col[idx];
-            g.first[idx] = first_read(pipe, di, conds.cast(), read, &mut fc)?;
+            g.first[idx] = first_read(pipe, di, PgListRef::from_raw(conds.cast()), read, &mut fc)?;
             g.first_col[idx] = fc;
         }
         Ok(())
@@ -530,7 +534,7 @@ pub unsafe fn join_reads(
 pub unsafe fn late_row_gate_inner(
     pipe_ptr: *const CSiftAggPipe,
     di_ptr: *const CSiftUnDeriveIns,
-    read: *const *mut sift_abi::PgNode,
+    read: *const *mut PgNode,
     lazy: *const bool,
     on: *mut bool,
     lazy_out: *mut bool,
@@ -626,7 +630,7 @@ pub unsafe fn late_row_gate_inner(
             let mut ctx = PairsRaiseCtx { di: di_ptr, read: read.cast() };
             let mut fr = requests::PipeExec::default();
             fr.i32s[0] = 6;
-            fr.arg0 = pipe_ptr as *mut sift_abi::PgNode;
+            fr.arg0 = pipe_ptr as *mut PgNode;
             fr.arg1 = (pairs_slot_raising_cb as *mut u8).cast();
             fr.arg2 = (&raw mut ctx).cast();
             g.filter_col = fr.execute()?.arg0.cast();
@@ -635,17 +639,17 @@ pub unsafe fn late_row_gate_inner(
     }
 }
 
-pub unsafe fn un_pairs_pidx(p: *mut sift_abi::PgNode) -> *mut u32 {
+pub unsafe fn un_pairs_pidx(p: NodeOpt<'_>) -> *mut u32 {
     // SAFETY: caller provides a live `SiftUnPairs`.
-    unsafe { (*p.cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
+    unsafe { (*p.as_ptr().cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
 }
 
-pub unsafe fn un_pairs_eidx(p: *mut sift_abi::PgNode) -> *mut u32 {
+pub unsafe fn un_pairs_eidx(p: NodeOpt<'_>) -> *mut u32 {
     // SAFETY: caller provides a live `SiftUnPairs`.
-    unsafe { (*p.cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
+    unsafe { (*p.as_ptr().cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
 }
 
-unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut sift_abi::PgNode) -> c_int {
+unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut PgNode) -> c_int {
     // SAFETY: `di.late_elem` (if non-null) and `read` are live.
     unsafe {
         sift_rs_un_slot_raising(
@@ -664,7 +668,7 @@ pub fn slot_holds(e: &CSiftAggXElem, di: &CSiftUnDeriveIns, on: &[bool], slot: c
 pub unsafe fn sift_un_late_row_gate(
     pipe: *const CSiftAggPipe,
     di: *const CSiftUnDeriveIns,
-    read: *const *mut sift_abi::PgNode,
+    read: *const *mut PgNode,
     lazy: *const bool,
     on: *mut bool,
     lazy_out: *mut bool,

@@ -10,6 +10,7 @@ use super::{
     PB_TAG_SAOP as TAG_SAOP, TAG_RINFO, backend, list_first, list_nth, node_tag, pg_copy_object, pg_expr_walk,
     pg_lappend,
 };
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::SiftCostInputs;
 use crate::plan::host::pg;
@@ -17,15 +18,15 @@ use crate::plan::pb::core::{
     AggSpecExt, AggSpecRef, CardStatsExt, CardStatsView, sift_agg_choose_workers, snapshot_cost_params,
 };
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_cost::{
     granule_new_share, image_bytes_exact, in_test_ops_exact, parts_open_cost_exact, pg_qual_rows_cost_exact,
     preagg_scale_exact, scan_inputs_exact,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgCostParams;
 const SIFT_WORD_BYTES: f64 = 8.0;
@@ -59,15 +60,15 @@ pub unsafe extern "C" fn sift_agg_price_cost(
         sift_agg_choose_workers(&raw const inp, pr.selectivity, false, false, pr.open, 0, startup, total);
     }
 }
-fn index_leaf(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
-    if col > 0 && col < SIFT_AGG_ELEM_VATT { card_leaf_rs(ix, col - 1) } else { Ok(-1) }
+fn index_leaf(ix: PlanIndexOpt<'_>, col: i32) -> Result<i32, SiftError> {
+    if col > 0 && col < SIFT_AGG_ELEM_VATT { card_leaf_rs(ix.as_ptr(), col - 1) } else { Ok(-1) }
 }
-fn heap_leaf(ix: *const sift_abi::HostIndexOptInfo, attno: i32) -> Result<i32, SiftError> {
-    if ix.is_null() {
+fn heap_leaf(ix: PlanIndexOpt<'_>, attno: i32) -> Result<i32, SiftError> {
+    if ix.is_none() {
         return Ok(-1);
     }
-    let ca = backend::sift_range::index_column(ix.cast_mut(), attno as i64, 0)?;
-    if ca.column >= 0 { card_leaf_rs(ix, ca.column as i32) } else { Ok(-1) }
+    let ca = backend::sift_range::index_column(ix.as_ptr(), attno as i64, 0)?;
+    if ca.column >= 0 { card_leaf_rs(ix.as_ptr(), ca.column as i32) } else { Ok(-1) }
 }
 fn leaf_stat_bytes(view: Option<CardStatsView<'_>>, leaf: i32, stored: bool, unsized_b: f64) -> f64 {
     let Some(c) = view.and_then(|sv| sv.col(leaf)) else {
@@ -78,9 +79,9 @@ fn leaf_stat_bytes(view: Option<CardStatsView<'_>>, leaf: i32, stored: bool, uns
 }
 fn one_col_bytes(
     view: Option<CardStatsView<'_>>,
-    ix: *const sift_abi::HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     index_cols: bool,
-    rel: *const sift_abi::HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     wide: PgSet<'_>,
     stored: bool,
     unsized_b: f64,
@@ -91,24 +92,24 @@ fn one_col_bytes(
     let b = leaf_stat_bytes(view, leaf, stored, unsized_b);
     let icol = if index_cols {
         col - 1
-    } else if !ix.is_null() {
-        let ca = backend::sift_range::index_column(ix.cast_mut(), col as i64, 0)?;
+    } else if ix.is_some() {
+        let ca = backend::sift_range::index_column(ix.as_ptr(), col as i64, 0)?;
         ca.column as i32
     } else {
         -1
     };
     let mut bytes = b;
-    if !stored && wide.contains(a_bit) && !rel.is_null() && !ix.is_null() {
-        let sw = query::node_fields::string_width(rel.cast_mut(), ix.cast_mut(), icol as i64);
+    if !stored && wide.contains(a_bit) && rel.is_some() && ix.is_some() {
+        let sw = query::node_fields::string_width(rel, ix, icol as i64);
         bytes = bytes.max(sw);
     }
     if !stored
         && leaf >= 0
         && let Some(sv) = view
         && (leaf as u32) < sv.get().ncols
-        && !ix.is_null()
+        && ix.is_some()
     {
-        if let Some(stats) = backend::run::array_column_stats(ix.cast_mut(), icol as i64)? {
+        if let Some(stats) = backend::run::array_column_stats(ix, icol as i64)? {
             bytes += image_bytes_exact(
                 stats.distinct_count,
                 stats.width,
@@ -122,9 +123,9 @@ fn one_col_bytes(
 fn cols_bytes(
     view: Option<CardStatsView<'_>>,
     cols: PgSet<'_>,
-    ix: *const sift_abi::HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     index_cols: bool,
-    rel: *const sift_abi::HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     wide: PgSet<'_>,
     stored: bool,
     unsized_b: f64,
@@ -139,9 +140,9 @@ fn filter_bytes(
     view: Option<CardStatsView<'_>>,
     filter: PgSet<'_>,
     read: PgSet<'_>,
-    ix: *const sift_abi::HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     index_cols: bool,
-    rel: *const sift_abi::HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     wide: PgSet<'_>,
     stored: bool,
     unsized_b: f64,
@@ -171,14 +172,14 @@ fn leaves_bytes(view: Option<CardStatsView<'_>>, leaves: PgSet<'_>, stored: bool
     bytes
 }
 fn image_ops(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     cols: PgSet<'_>,
     index_cols: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast());
-    let rta = query::planner_rt(root, ri.relid);
+    let ri = query::rel_info(rel.as_ptr().cast());
+    let rta = query::planner_rt(root.as_ptr(), ri.relid);
     let rti = query::rte_info(rta.cast());
     let reloid = rti.relid;
     let gc = query::guc_costs();
@@ -186,9 +187,9 @@ fn image_ops(
     let mut ops = 0.0;
     for a in cols {
         let ia = backend::sift_range::index_paths::column_estimate(
-            root.cast(),
-            rel.cast_mut(),
-            ix.cast_mut(),
+            unsafe { PgRef::from_raw(root.as_ptr().cast()) },
+            rel,
+            ix,
             (a as i32 + FIRST_LOW_INVALID_HEAP_ATT) as i64,
             reloid,
             u64::from(index_cols),
@@ -202,21 +203,21 @@ fn image_ops(
     }
     Ok(ops)
 }
-fn pg_qual_cost(root: *mut sift_abi::HostPlannerInfo, pg_vquals: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+fn pg_qual_cost(root: PlanRootOpt<'_>, pg_vquals: PgListRef<'_, Node>) -> Result<f64, SiftError> {
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
     for clause in pg_vquals.iter().flatten() {
         let clause: *mut PgNode = clause.as_ptr().cast();
-        let qc = pg::qual_cost(clause, root.cast(), 0)?;
-        let ex = backend::run::array_column_count(clause)?;
+        let qc = pg::qual_cost(clause, root.as_ptr().cast(), 0)?;
+        let ex = backend::run::array_column_count(unsafe { PgRef::from_raw(clause) })?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
     }
     Ok(per_row)
 }
 pub(super) fn in_lists_cost(
     view: Option<CardStatsView<'_>>,
-    ix: *const sift_abi::HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     index_cols: bool,
     clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
@@ -297,15 +298,15 @@ fn match_walk(node: *mut PgNode, ops: &mut f64) -> Result<bool, SiftError> {
     pg_expr_walk(node.cast(), &mut |child| match_walk(child.cast(), ops))
 }
 fn pg_qual_rows_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     pg_vquals: *const sift_abi::PgList,
     sel: f64,
 ) -> Result<f64, SiftError> {
     if pg_vquals.is_null() {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid as u32;
     let mut pg: *mut PgNode = ptr::null_mut();
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
@@ -324,7 +325,7 @@ fn pg_qual_rows_cost(
         )?;
         ops += ja.weight;
     }
-    let sa = pg::clauselist_selectivity(root.cast(), pg, relid as i64, 0, core::ptr::null_mut())?;
+    let sa = pg::clauselist_selectivity(root.as_ptr().cast(), pg, relid as i64, 0, core::ptr::null_mut())?;
     let gc = query::guc_costs();
     Ok(pg_qual_rows_cost_exact(sel, sa, ops, gc.operator_cost))
 }
@@ -338,9 +339,9 @@ struct ScanBytes<'a> {
     io_col_row: f64,
 }
 fn scan_bytes_init<'a>(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    ix: *const HostIndexOptInfo,
     lead: i16,
 ) -> Result<ScanBytes<'a>, SiftError> {
     let view = index_view(ix)?;
@@ -364,9 +365,9 @@ fn scan_bytes_init<'a>(
     Ok(ScanBytes { view, table_rows, granules, pages, f_prune: fp, surv, io_col_row })
 }
 fn fill_scan_price_inputs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     b: &ScanBytes<'_>,
     filter: PgSet<'_>,
     filter_leaves: PgSet<'_>,
@@ -381,8 +382,8 @@ fn fill_scan_price_inputs(
     in_clauses: PgListRef<'_, Node>,
 ) -> Result<SiftCostInputs, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let addr = if !ix.is_null() {
-        let ii = query::index_info(ix.cast());
+    let addr = if ix.is_some() {
+        let ii = query::index_info(ix.as_ptr().cast());
         let ca = backend::sift_range::index_paths::address_fraction(ii.oid)?;
         ca
     } else {
@@ -395,10 +396,10 @@ fn fill_scan_price_inputs(
     let measure_row = cols_bytes(b.view, measure, ix, index_cols, rel, measure_wide, false, SIFT_WORD_BYTES)?
         + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
     let filter_io_row =
-        filter_bytes(b.view, filter, read, ix, index_cols, ptr::null(), PgSet::EMPTY, true, b.io_col_row, keep)?
+        filter_bytes(b.view, filter, read, ix, index_cols, None, PgSet::EMPTY, true, b.io_col_row, keep)?
             + leaves_bytes(b.view, filter_leaves, true, b.io_col_row)
             + addr * b.io_col_row;
-    let measure_io_row = cols_bytes(b.view, measure, ix, index_cols, ptr::null(), PgSet::EMPTY, true, b.io_col_row)?
+    let measure_io_row = cols_bytes(b.view, measure, ix, index_cols, None, PgSet::EMPTY, true, b.io_col_row)?
         + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);
     let ci = scan_inputs_exact(
         b.table_rows,
@@ -429,16 +430,16 @@ fn fill_scan_price_inputs(
     })
 }
 pub(super) fn agg_price_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     spec: AggSpecRef<'_>,
 ) -> Result<CSiftAggAggPrice, SiftError> {
     let sp = spec.get();
     let (filter, filter_leaves, read, measure_leaves_all, keys, derive_row) =
         super::cost_scan::spec_cols_keys_derive_rs(root, ix, spec)?;
     let (vqual, indexqual) = (sp.vqual, sp.indexqual);
-    let bq = backend::sift_range::index_paths::base_clauses(ix.cast_mut(), vqual.cast())?;
+    let bq = backend::sift_range::index_paths::base_clauses(ix, unsafe { PgRef::from_raw(vqual.cast()) })?;
     let pg_vquals = bq;
     let key_share = sp.key_share;
     let nparts = i64::from(sp.parts.count());
@@ -452,11 +453,11 @@ pub(super) fn agg_price_rs(
     }
     let has_route = !sp.route.is_null();
     let bare_scan = indexqual.is_null() && sp.jsonqual.is_null() && sp.ext.is_null();
-    let lead = lead_heap_att_rs(ix)?;
-    let mut b = scan_bytes_init(root, rel, ix, lead)?;
-    let ii = query::index_info(ix.cast());
+    let lead = lead_heap_att_rs(ix.as_ptr())?;
+    let mut b = scan_bytes_init(root.as_ptr(), rel.as_ptr(), ix.as_ptr(), lead)?;
+    let ii = query::index_info(ix.as_ptr().cast());
     let ix_oid = ii.oid as u32;
-    let base = open_cost_rs(root, rel, spec.as_ptr().cast(), ix_oid, false)?;
+    let base = open_cost_rs(root.as_ptr(), rel.as_ptr(), spec.as_ptr().cast(), ix_oid, false)?;
     let range_share = if nparts == 0 { range_prune_rs(ix_oid, vqual.cast())? } else { 1.0 };
     let join_range_share = range_join_prune_rs(
         root,
@@ -469,15 +470,15 @@ pub(super) fn agg_price_rs(
     b.f_prune = b.f_prune.min(range_share.min(join_range_share));
     let range_prune = b.f_prune;
     let mut open_prune = b.f_prune;
-    let keep = card_undecided_rs(root, rel, ix, b.view)?;
-    let ri = query::rel_info(rel.cast());
-    let rli = query::rel_lists(rel.cast());
+    let keep = card_undecided_rs(root.as_ptr(), rel.as_ptr(), ix.as_ptr(), b.view)?;
+    let ri = query::rel_info(rel.as_ptr().cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     if nparts > 0 {
         let sel = if ri.tuples > 0.0 {
             ri.rows / ri.tuples
         } else {
             let sa = pg::clauselist_selectivity(
-                root.cast(),
+                root.as_ptr().cast(),
                 rli.restrictions.cast(),
                 ri.relid as i64,
                 0,
@@ -506,7 +507,7 @@ pub(super) fn agg_price_rs(
             sift_pg_base::pg::pg_try_call(|| {
                 crate::hooks::sift_agg_preagg_granule_cells(
                     b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast(),
-                    (ix.cast_mut()).cast(),
+                    (ix.as_ptr()).cast(),
                     spec.as_ptr().cast(),
                     g_rows,
                 )
@@ -571,9 +572,9 @@ pub(super) fn agg_price_rs(
     })
 }
 pub fn agg_cost_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     spec: *const sift_abi::handles::SiftAggSpec,
     groups: f64,
 ) -> Result<(f64, f64), SiftError> {
@@ -586,9 +587,9 @@ pub fn agg_cost_rs(
     Ok((st, tot))
 }
 pub(crate) fn scan_price_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    ix: *const HostIndexOptInfo,
     key: i16,
     vqual: *const PgNode,
 ) -> Result<(f64, f64), SiftError> {
@@ -609,9 +610,9 @@ pub(crate) fn scan_price_rs(
         )
     };
     let inp = fill_scan_price_inputs(
-        root,
-        rel,
-        ix,
+        unsafe { PgRef::from_raw(root) },
+        unsafe { PgRef::from_raw(rel) },
+        unsafe { PgRef::from_raw(ix) },
         &b,
         filter_s,
         PgSet::EMPTY,
@@ -644,6 +645,6 @@ pub(crate) fn scan_price_rs(
     }
     Ok((open, total))
 }
-pub(crate) fn export_in_lists_cost(ix: *mut sift_abi::HostIndexOptInfo, cl: *mut PgNode) -> Result<f64, SiftError> {
-    Ok(in_lists_cost(index_view(ix)?, ix, false, unsafe { PgListRef::from_raw(cl.cast()) })?)
+pub(crate) fn export_in_lists_cost(ix: PlanIndexOpt<'_>, cl: NodeOpt<'_>) -> Result<f64, SiftError> {
+    Ok(in_lists_cost(index_view(ix.as_ptr())?, ix, false, unsafe { PgListRef::from_raw(cl.as_ptr().cast()) })?)
 }

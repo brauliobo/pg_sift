@@ -1,6 +1,6 @@
-use crate::plan::node::ca;
+use crate::pg::NodeOpt;
 use crate::plan::node::{
-    BITOID, CASHOID, VARBITOID, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
+    BITOID, CASHOID, VARBITOID, ca, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
 };
 use crate::plan::spill::iter::RsGroupSpillIter;
 use crate::plan::spill::set::RsGroupSpill;
@@ -15,7 +15,7 @@ use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 /* ---- 2. SiftGenKey (offset 0 MUST stay `*mut GenKeyTable` for ht_generic direct exports) ---- */
 #[repr(C)]
@@ -382,9 +382,9 @@ pub unsafe fn sift_genkey_new(cx: *mut HostMemCtx, typid: u32, collid: u32) -> *
         Ok(RsGenKey::new(cx_r, typid, collid)?.cast())
     })
 }
-pub unsafe fn sift_genkey_intern(k: *mut sift_abi::PgNode, value: usize) -> u32 {
+pub unsafe fn sift_genkey_intern(k: NodeOpt<'_>, value: usize) -> u32 {
     // SAFETY: caller passes a live `RsGenKey` pointer.
-    rs_out(|| unsafe { &mut *k.cast::<RsGenKey>() }.intern(value))
+    rs_out(|| unsafe { &mut *k.as_ptr().cast::<RsGenKey>() }.intern(value))
 }
 pub unsafe fn sift_genkey_free(k: *mut sift_abi::PgNode) {
     // SAFETY: caller transfers ownership of `k`.

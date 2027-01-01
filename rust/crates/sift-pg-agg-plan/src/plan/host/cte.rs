@@ -9,7 +9,7 @@ use sift_host::SiftError;
 
 use crate::plan::host::join::u2p;
 pub(crate) mod expressions;
-pub fn is_true(node: *mut sift_abi::PgNode) -> bool {
+pub fn is_true(node: *mut PgNode) -> bool {
     use ap_host::read;
     read::const_isnull(node) == 0
         && read::const_type(node) as u32 == sift_abi::pg::BOOLOID

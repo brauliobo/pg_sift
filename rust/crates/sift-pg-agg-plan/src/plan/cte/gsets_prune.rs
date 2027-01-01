@@ -12,17 +12,14 @@ use crate::plan::cte::leaf::{
     FD_VAR_LVLSUP, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START, NK_BOOL, NK_BOOLTEST, NK_FUNC, NK_GF,
     NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL, NK_SAOP, NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR,
     PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE, PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE,
-    PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len,
-    p_list_slice, pg_is_18_plus,
+    PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_member,
+    p_lappend, p_list_len, p_list_slice, pg_is_18_plus,
 };
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{WalkCtrl, borrowed_children, postagg_raises};
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, cte, pg};
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
@@ -51,7 +48,7 @@ pub fn window_isolates_key_rs(
         return Ok(false);
     };
     let q = q.as_ptr();
-    let key_ungrouped = key_ungrouped.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    let key_ungrouped = key_ungrouped.map_or(core::ptr::null_mut(), PgRef::as_ptr);
     let wcs = p_list_slice(fd_ptr(q, FD_Q_WCLAUSE));
     if wcs.is_empty() {
         return Ok(false);
@@ -206,7 +203,7 @@ impl GsetHost for PlannerTree<'_> {
             fd_set_ptr(
                 chk,
                 FD_Q_HAVING,
-                expressions::copy_node(PgPtr::new(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()))?.cast::<sift_abi::PgNode>(),
+                expressions::copy_node(PgPtr::new(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()))?.cast::<PgNode>(),
             );
             pe = !postagg_raises(PgPtr::new(chk), false, false, true)?;
             pg::free(chk)?;
@@ -308,7 +305,7 @@ impl GsetHost for PlannerTree<'_> {
         if resjunk {
             return Ok(out);
         }
-        let expr = read::tle_expr(t).cast::<sift_abi::PgNode>();
+        let expr = read::tle_expr(t).cast::<PgNode>();
         if want_plain {
             let v = crate::pg::node_ptr(checks::plain_var(expr)?);
             if !v.is_null() {
@@ -356,7 +353,7 @@ impl GsetHost for PlannerTree<'_> {
     fn window_plain_var(&mut self, q: Self::Node, sgc: Self::Node) -> Result<(u32, i16), SiftError> {
         let ex =
             expressions::sort_expression(PgPtr::new(sgc.as_ptr()), PgPtr::new(read::query_target_list(q.as_ptr())))?
-                .cast::<sift_abi::PgNode>();
+                .cast::<PgNode>();
         let v = crate::pg::node_ptr(checks::plain_var(ex)?);
         if !v.is_null() {
             let att = read::var_attno(v) as i16;

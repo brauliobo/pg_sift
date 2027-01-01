@@ -4,18 +4,17 @@ use crate::plan::abi::unnest::{
     F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
 };
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use crate::plan::unnest::host::requests;
-use crate::plan::unnest::host::{UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_VAR as TAG_VAR};
 use crate::plan::unnest::host::{
-    cb_finish, check_stack_and_interrupts, contain_volatile, get_base_type, get_commutator, get_opcode, lappend,
-    list_concat, list_copy, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
-    node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
+    UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_VAR as TAG_VAR, cb_finish,
+    check_stack_and_interrupts, contain_volatile, get_base_type, get_commutator, get_opcode, lappend, list_concat,
+    list_copy, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_inspect,
+    pg_copy, pull_varnos_of_level, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::tree;
 use sift_pg_base::pg::{
@@ -39,7 +38,7 @@ pub(super) fn query_has_tablesample(
     Ok(walk.execute()?.u64s[0] != 0)
 }
 unsafe extern "C" fn tablesample_walk_cb(
-    node: *mut sift_abi::PgNode,
+    node: *mut PgNode,
     root: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
@@ -127,7 +126,7 @@ pub fn fn_rte_ok(rte: PgRef<'_, pg::RangeTblEntry>) -> Result<bool, SiftError> {
     if crate::plan::host::pg::ast_sublink(arg)? != 0 || safety_flag(4, arg, ptr::null(), 1)? {
         return Ok(false);
     }
-    Ok(pull_varnos_of_level(ptr::null_mut(), arg.cast(), 0)?.is_null())
+    Ok(pull_varnos_of_level(None, unsafe { PgRef::from_raw(arg.cast()) }, 0)?.is_null())
 }
 pub fn lk_rte_ok(sub: PgRef<'_, pg::Query>, rte: PgRef<'_, pg::RangeTblEntry>) -> Result<bool, SiftError> {
     Ok(rte.rtekind() == pg::RTEKind::RTE_RELATION
@@ -142,7 +141,7 @@ struct StripNullingCtx {
     join_rti: u32,
     depth: i32,
 }
-fn run_strip_nulling(n: *mut sift_abi::PgNode, c: &mut StripNullingCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -182,7 +181,7 @@ fn run_strip_nulling(n: *mut sift_abi::PgNode, c: &mut StripNullingCtx) -> Resul
     mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ptr::from_mut(c).cast())
 }
 unsafe extern "C" fn strip_nulling_cb(
-    n: *mut sift_abi::PgNode,
+    n: *mut PgNode,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
@@ -284,15 +283,11 @@ pub fn make_array_saop(
     r.i32s[1] = location;
     r.u32s[0] = eq_opno;
     r.u32s[1] = inputcollid;
-    r.arg0 = e_var as *mut sift_abi::PgNode;
+    r.arg0 = e_var as *mut PgNode;
     r.arg1 = arr_q.cast();
     Ok(r.execute(35)?.arg0.cast())
 }
-fn remap_lk_node(
-    node: *mut sift_abi::PgNode,
-    lk_rti: u32,
-    sn: &mut StripNullingCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn remap_lk_node(node: *mut PgNode, lk_rti: u32, sn: &mut StripNullingCtx) -> Result<*mut PgNode, SiftError> {
     crate::plan::host::pg::ast_change_vars(node.cast(), u64::from(lk_rti), 1, 0)?;
     run_strip_nulling(node.cast(), sn)
 }
@@ -300,7 +295,7 @@ fn build_array_saop(
     e_var: *const sift_pg_sys::pg::Var,
     eq_opno: u32,
     inputcollid: u32,
-    lk_expr: *const sift_abi::PgNode,
+    lk_expr: *const PgNode,
     lk_rte: PgRef<'_, pg::RangeTblEntry>,
     sub_rteperminfos: *mut sift_pg_sys::pg::Query,
     lk_rti: u32,
@@ -330,7 +325,7 @@ fn build_array_saop(
     } else {
         list_make1(pg_copy(crate::plan::host::pg::ast_permissions(sub_rteperminfos.cast(), lk_rte.as_ptr().cast())?)?)?
     };
-    let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr() as *mut sift_abi::PgNode, 0, 0)?;
+    let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr() as *mut PgNode, 0, 0)?;
     let arr_q = requests::PlanAction {
         arg0: lk_copy,
         arg1: perms,

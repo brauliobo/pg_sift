@@ -1,6 +1,7 @@
 pub use crate::abi::consts::{F_INT2EQ, F_INT4EQ, F_INT8EQ};
 use crate::guard::call_host;
 use crate::hooks::sift_distinct_f64_bits;
+use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftGraceJoin;
@@ -24,11 +25,12 @@ use crate::plan::star::row::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{FLOAT4OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_sys;
@@ -39,7 +41,7 @@ pub use sift_scope_plan::scope_scan_shell_wire_types::{
 /* ---- 1. Parallel Hash Join DSM IPC ---- */
 #[derive(Copy, Clone, Debug)]
 pub struct JparGuard {
-    pub dsm: *mut sift_abi::PgNode,
+    pub dsm: *mut PgNode,
     pub attached: *mut bool,
     pub is_builder: bool,
 }
@@ -99,35 +101,36 @@ pub unsafe fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> u
     let budget = sift_hash_budget();
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
-pub unsafe fn sift_jpar_dsm_init(coordinate: *mut sift_abi::PgNode, est_build_bytes: u64, nworkers: c_int) {
+pub unsafe fn sift_jpar_dsm_init(coordinate: NodeOpt<'_>, est_build_bytes: u64, nworkers: c_int) {
     let npart = (nworkers + 1).max(1) as u32;
     let cap = sift_rs_jpar_buf_cap(est_build_bytes, sift_hash_budget(), npart);
-    if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.cast()) } {
+    if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.as_ptr().cast()) } {
         join_dsm_init(dsm, cap, npart);
     }
 }
-pub unsafe fn sift_jpar_dsm_reinit(coordinate: *mut sift_abi::PgNode) {
-    if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.cast()) } {
+pub unsafe fn sift_jpar_dsm_reinit(coordinate: NodeOpt<'_>) {
+    if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.as_ptr().cast()) } {
         let info = join_dsm_fields(dsm);
         join_dsm_init(dsm, info[1], info[0] as u32);
     }
 }
-pub unsafe fn sift_jpar_worker_work_mem(dsm: *const sift_abi::PgNode) -> u64 {
-    let npart = unsafe { PgRef::<SiftJoinParDsm>::from_raw(dsm.cast()) }.map_or(1, |d| join_dsm_fields(d)[0] as u32);
+pub unsafe fn sift_jpar_worker_work_mem(dsm: NodeOpt<'_>) -> u64 {
+    let npart =
+        unsafe { PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) }.map_or(1, |d| join_dsm_fields(d)[0] as u32);
     sift_rs_jpar_worker_budget(sift_hash_budget(), npart)
 }
-pub unsafe fn sift_jpar_attach(dsm: *mut sift_abi::PgNode, attached: &mut bool) -> c_int {
+pub unsafe fn sift_jpar_attach(dsm: NodeOpt<'_>, attached: &mut bool) -> c_int {
     *attached = true;
     let mut phase = 0;
     crate::plan::bridge::support::pg_call(|| {
         let mut p = 0i64;
-        call_host(|e| unsafe { planner::sift_pg_plan_barrier_attach(dsm, &raw mut p, e) })?;
+        call_host(|e| unsafe { planner::sift_pg_plan_barrier_attach(dsm.as_ptr(), &raw mut p, e) })?;
         phase = p as i32;
         Ok(())
     });
     phase
 }
-pub unsafe fn sift_jpar_detach(dsm: *mut sift_abi::PgNode, attached: *mut bool) {
+pub unsafe fn sift_jpar_detach(dsm: *mut PgNode, attached: *mut bool) {
     let Some(dsm) = (unsafe {
         if dsm.is_null() || !*attached {
             return;
@@ -139,7 +142,7 @@ pub unsafe fn sift_jpar_detach(dsm: *mut sift_abi::PgNode, attached: *mut bool) 
     };
     crate::plan::bridge::support::pg_call(|| planner::barrier_detach(dsm));
 }
-pub unsafe fn sift_jpar_guard_push(dsm: *mut sift_abi::PgNode, attached: *mut bool, is_builder: bool) {
+pub unsafe fn sift_jpar_guard_push(dsm: NodeOpt<'_>, attached: *mut bool, is_builder: bool) {
     let need_hook = JPAR_GUARDS.with(|g| !g.borrow().hooked);
     if need_hook {
         unsafe {
@@ -151,7 +154,7 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut sift_abi::PgNode, attached: *mut bo
         let mut g = g.borrow_mut();
         if g.depth < g.stack.len() {
             let idx = g.depth;
-            g.stack[idx] = JparGuard { dsm, attached, is_builder };
+            g.stack[idx] = JparGuard { dsm: dsm.as_ptr(), attached, is_builder };
             g.depth += 1;
         }
     });
@@ -168,11 +171,11 @@ pub fn sift_jpar_mark_error(dsm: PgRef<'_, SiftJoinParDsm>) {
     join_dsm_set_error(dsm);
 }
 pub unsafe fn sift_jpar_buf_append(
-    dsm: *mut sift_abi::PgNode,
-    key: *const sift_abi::PgNode,
+    dsm: *mut PgNode,
+    key: *const PgNode,
     klen: u32,
     key_null: bool,
-    payload: *const sift_abi::PgNode,
+    payload: *const PgNode,
     plen: u32,
 ) -> bool {
     unsafe {
@@ -194,20 +197,21 @@ pub fn sift_jpar_publish(dsm: PgRef<'_, SiftJoinParDsm>, shared_ok: bool) {
     join_dsm_publish(dsm, shared_ok);
 }
 pub unsafe fn sift_jpar_run_build(
-    dsm: *mut sift_abi::PgNode,
+    dsm: NodeOpt<'_>,
     gj: *mut CSiftGraceJoin,
-    cx: *mut sift_abi::PgNode,
-    build_fn: *const sift_abi::PgNode,
-    arg: *mut sift_abi::PgNode,
+    cx: NodeOpt<'_>,
+    build_fn: NodeOpt<'_>,
+    arg: NodeOpt<'_>,
     is_builder: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.cast()) else {
+        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
             return Ok(());
         };
-        let (Some(fn_ref), Some(arg_ref)) =
-            (PgRef::<pg_sys::Node>::from_raw(build_fn.cast()), PgRef::<pg_sys::Node>::from_raw(arg.cast()))
-        else {
+        let (Some(fn_ref), Some(arg_ref)) = (
+            PgRef::<pg_sys::Node>::from_raw(build_fn.as_ptr().cast()),
+            PgRef::<pg_sys::Node>::from_raw(arg.as_ptr().cast()),
+        ) else {
             return Ok(());
         };
         let mut attached = false;
@@ -226,7 +230,7 @@ pub unsafe fn sift_jpar_run_build(
             }
             if phase == 0 {
                 let ev = jpar_barrier_event()?;
-                call_host(|e| planner::sift_pg_plan_barrier_arrive_and_wait(dsm, u64::from(ev), e))?;
+                call_host(|e| planner::sift_pg_plan_barrier_arrive_and_wait(dsm.as_ptr(), u64::from(ev), e))?;
             }
             let ready = join_dsm_is_shared(dsm_ref);
             if join_dsm_has_error(dsm_ref) {
@@ -260,7 +264,7 @@ pub unsafe fn sift_jpar_run_build(
                 }
                 if !claimed {
                     if pstate == SJPAR_SHARED_READY {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
                         replay_into_impl(dsm_ref, &*gj)?;
                     } else {
                         let is_pw = in_parallel_worker() != 0;
@@ -294,9 +298,9 @@ pub fn replay_into_impl(dsm: PgRef<'_, SiftJoinParDsm>, gj: &CSiftGraceJoin) -> 
         Ok(())
     }
 }
-pub unsafe fn sift_jpar_record_stats(dsm: *mut sift_abi::PgNode, st: *const CSiftGraceStats, is_builder: bool) {
+pub unsafe fn sift_jpar_record_stats(dsm: NodeOpt<'_>, st: *const CSiftGraceStats, is_builder: bool) {
     unsafe {
-        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.cast()) else {
+        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
             return;
         };
         let s = &*st;
@@ -309,22 +313,22 @@ pub unsafe fn sift_jpar_record_stats(dsm: *mut sift_abi::PgNode, st: *const CSif
         sift_rs_jpar_atomic_max_u32(&*crate::pg::u64_ptr(info[8]), s.partitions);
     }
 }
-pub unsafe fn sift_jpar_read_stats(dsm: *const sift_abi::PgNode, out: *mut CSiftGraceStats) {
+pub unsafe fn sift_jpar_read_stats(dsm: NodeOpt<'_>, out: *mut CSiftGraceStats) {
     unsafe {
-        if let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.cast()) {
+        if let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) {
             *out = join_dsm_read_stats(dsm_ref).1;
         }
     }
 }
-pub unsafe fn sift_jpar_worker_attach(coordinate: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    if let Some(dsm_ref) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.cast()) } {
+pub unsafe fn sift_jpar_worker_attach(coordinate: NodeOpt<'_>) -> *mut PgNode {
+    if let Some(dsm_ref) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.as_ptr().cast()) } {
         join_dsm_add_worker(dsm_ref);
     }
-    coordinate
+    coordinate.as_ptr()
 }
-pub unsafe fn sift_jpar_finish_stats(dsm: *const sift_abi::PgNode, out: *mut CSiftGraceStats) {
+pub unsafe fn sift_jpar_finish_stats(dsm: NodeOpt<'_>, out: *mut CSiftGraceStats) {
     let workers = unsafe {
-        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.cast()) else {
+        let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
             return;
         };
         let (workers, stats) = join_dsm_read_stats(dsm_ref);

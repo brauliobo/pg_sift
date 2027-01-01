@@ -1,17 +1,13 @@
 use super::SIFT_PACK_MAX_KEYS;
 use super::fold::{plain_batch_inner, vec_valid_at};
-use crate::hooks::agg_hash_bytes;
 use crate::hooks::{
-    GroupHashes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap,
-    group_presize_room as sift_rs_group_presize_room, sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
+    GroupHashes, agg_hash_bytes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_dist_tiers,
+    group_filter_use, group_presize_room as sift_rs_group_presize_room, sift_ht_presize, sift_ht_reserve_batch,
+    sift_ht_upsert_batch, sift_ht_upsert_wide_lazy, sift_lock_compact, sift_lock_set_build, sift_lock_set_rows,
+    sift_pack_batch, sift_pack_plan, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
+    sift_rs_group_rows_if_over, sift_rs_group_rows_split, sift_rs_group_wide_row_bytes, sift_str_batch_upsert,
+    sift_tlht_bytes, sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
 };
-use crate::hooks::{
-    group_dist_tiers, group_filter_use, sift_ht_presize, sift_ht_reserve_batch, sift_ht_upsert_batch,
-    sift_ht_upsert_wide_lazy, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows, sift_rs_group_rows_split,
-    sift_str_batch_upsert, sift_tlht_bytes, sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
-};
-use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
-use crate::hooks::{sift_pack_batch, sift_pack_plan};
 use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::group::genkeys::genkeys_apply_res;
 use crate::plan::node::{ca, pg_alloc_cx, pg_realloc, reset_expr};
@@ -26,12 +22,12 @@ use sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
-use sift_pg_agg_abi::vector::CSiftTwoLevelHT;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftTwoLevelHT, CSiftVec};
 use sift_pg_agg_exec::group::fast::{sift_rs_wide_batch_upsert, wide_batch_build, wide_dict_upsert};
 use sift_pg_agg_exec::leaf::grp_compact::{sift_rs_group_compact_batch_run, sift_rs_group_gid_fold_slice_run};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_simd::agg::hash1;
 use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -384,7 +380,7 @@ pub unsafe fn update_slice_inner(
             }
             if !grp.r#gen.is_null() {
                 let info = ca::gen_info(ca::GenInfoOp::Gen(&*grp.r#gen.cast()))?;
-                reset_expr(info.arg2)?;
+                reset_expr(PgRef::from_raw(info.arg2))?;
             }
             grp.codes_in_flight = false;
             sift_rs_group_rows_if_over(grp, arena_cap)

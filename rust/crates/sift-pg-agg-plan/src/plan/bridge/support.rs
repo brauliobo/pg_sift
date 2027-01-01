@@ -1,5 +1,6 @@
 use crate::c::{sift_host_free, sift_host_realloc};
 use crate::ile::util;
+use crate::pg::NodeOpt;
 use crate::plan::abi::ir;
 use crate::plan::bridge::pg::planner_reads;
 pub use crate::plan::cte::exports::{
@@ -8,9 +9,10 @@ pub use crate::plan::cte::exports::{
 pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
-use core::ffi::c_void;
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a T {
@@ -58,12 +60,10 @@ pub unsafe fn host_free_ptr<T>(p: *mut T) {
 use crate::plan::abi::star::{
     SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact, star_period,
 };
-use core::ffi::{CStr, c_int};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as pg_sys;
 unsafe extern "C" {
     /* Non-throwing exported PG helpers and C runtime queries */
@@ -234,18 +234,13 @@ pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> Si
 pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
     unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()
 }
-pub unsafe fn sift_agg_scope_route_same(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> bool {
-    unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
+pub unsafe fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
+    unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast()) }
 }
 pub use super::host_alloc_in;
 pub unsafe fn host_realloc_ptr(p: *mut sift_abi::PgNode, new_bytes: usize) -> *mut sift_abi::PgNode {
     unsafe { sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast() }
 }
-pub unsafe fn sift_agg_param_value(
-    params: *const sift_abi::PgNode,
-    p: *const sift_abi::PgNode,
-    val: *mut usize,
-    isnull: *mut bool,
-) -> bool {
-    unsafe { granule_bounds::sift_agg_param_value(params as *mut _, p.cast(), val, isnull) }
+pub unsafe fn sift_agg_param_value(params: NodeOpt<'_>, p: NodeOpt<'_>, val: *mut usize, isnull: *mut bool) -> bool {
+    unsafe { granule_bounds::sift_agg_param_value(params.as_ptr() as *mut _, p.as_ptr().cast(), val, isnull) }
 }

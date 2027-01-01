@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::*;
 use crate::ile::safety;
+use crate::pg::NodeOpt;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, pull_vars};
@@ -14,7 +15,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 type RelOpt<'a> = Option<PgRef<'a, sys::RelOptInfo>>;
 
@@ -233,8 +233,14 @@ pub(crate) fn compile_path<'a>(
 ) -> Result<(NodeOpt<'a>, u64), SiftError> {
     let p_ref = new_plan(group, members, FD_AGGPLAN_BATCH_OK, FD_AGGPLAN_NUMERIC_PATHS)?;
     let p = ptr_of(p_ref);
-    if unsafe { sift_agg_plan_bind(p.cast(), ptr_of(source).cast_const().cast(), ptr_of(relation).cast()) }
-        .map(u64::from)?
+    if unsafe {
+        sift_agg_plan_bind(
+            PgRef::from_raw(p.cast()),
+            ptr_of(source).cast_const().cast(),
+            PgRef::from_raw(ptr_of(relation).cast()),
+        )
+    }
+    .map(u64::from)?
         == 0
     {
         return Ok((p_ref, 0));
@@ -280,8 +286,14 @@ pub(crate) fn add_path(
         fd_set(pp, FD_AGGPLAN_NUMERIC_PATHS, 1);
         fd_set(pp, FD_AGGPLAN_NO_REWRITE, 1);
         fd_set(pp, FD_AGGPLAN_PAR_ONLY, 1);
-        if unsafe { sift_agg_plan_bind(pp.cast(), ptr_of(source).cast_const().cast(), ptr_of(relation).cast()) }
-            .map(u64::from)?
+        if unsafe {
+            sift_agg_plan_bind(
+                PgRef::from_raw(pp.cast()),
+                ptr_of(source).cast_const().cast(),
+                PgRef::from_raw(ptr_of(relation).cast()),
+            )
+        }
+        .map(u64::from)?
             != 0
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
@@ -318,7 +330,7 @@ pub(crate) fn compile_head<'a>(
     if !schema_p.is_null() {
         let ra = pg::planner_rte(ptr_of(group.root).cast(), fd_get(ptr_of(group.input).cast(), FD_RELOPTINFO_RELID))?;
         let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-        let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<sift_abi::PgNode>();
+        let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>();
         fd_set(p, FD_AGGPLAN_RELID, rid);
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);
         fd_set(p, FD_AGGPLAN_IS_TABLE, 1);
@@ -365,7 +377,7 @@ pub(crate) fn text_qual(p: NodeOpt<'_>, restriction: NodeOpt<'_>, limit: i64) ->
     let tqs = fd_ptr(p, FD_AGGPLAN_TEXT_QUERIES);
     let tql = fd_ptr(p, FD_AGGPLAN_TEXT_QUALS);
     let (ix, br) = if fd_get(rl, FD_RELOPTINFO_RELOPTKIND) == 0 {
-        unsafe { text_match_impl(rl.cast(), restriction.cast())? }
+        unsafe { text_match_impl(PgRef::from_raw(rl.cast()), PgRef::from_raw(restriction.cast()))? }
     } else {
         (ptr::null_mut(), ptr::null_mut())
     };

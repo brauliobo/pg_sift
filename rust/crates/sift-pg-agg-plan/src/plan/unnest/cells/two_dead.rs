@@ -1,6 +1,7 @@
 use crate::hooks::{
     agg_class_of_oid, sift_agg_two_fact_probe, sift_rs_two_is_mapped_pres_rcol, sift_rs_two_mapping_entity_dim,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE, NOT_EXPR,
     SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
@@ -12,15 +13,14 @@ pub use crate::plan::unnest::cells::two_bind::{elem_single_eq_slot_inner, jexpr_
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
-};
-use crate::plan::unnest::host::{
-    ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nth, make_var,
-    mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, ast_set_lhs,
+    contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nth, make_var, mcxt_alloc,
+    node_inspect, pg_copy, requests, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::TEXTOID;
 use sift_agg_exec::unnest::dead::{
     TwoFilterDimMeta, classify_two_filter_dims, find_dead_left_dim, find_unused_left_dim,
@@ -29,8 +29,9 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
-fn strip_bool_is_true(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut cur = strip_relabel_const(n.cast())?;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+fn strip_bool_is_true(n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let mut cur = strip_relabel_const(n.as_ptr().cast())?;
     while !cur.is_null() {
         let ni = node_inspect(cur.cast())?;
         if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_TRUE {
@@ -42,7 +43,7 @@ fn strip_bool_is_true(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
     Ok(cur.cast())
 }
 unsafe fn expr_true_when_mapped(
-    n: *const sift_abi::PgNode,
+    n: NodeOpt<'_>,
     x: &CSiftAggExt,
     mapped_rcol_io: &mut c_int,
 ) -> Result<bool, SiftError> {
@@ -70,7 +71,7 @@ unsafe fn expr_true_when_mapped(
         let args = crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast());
         let alen = args.len();
         for arg in args {
-            if !unsafe { expr_true_when_mapped(arg.cast(), x, mapped_rcol_io)? } {
+            if !unsafe { expr_true_when_mapped(PgRef::from_raw(arg.cast()), x, mapped_rcol_io)? } {
                 return Ok(false);
             }
         }
@@ -79,7 +80,7 @@ unsafe fn expr_true_when_mapped(
     Ok(false)
 }
 unsafe fn expr_false_when_mapped(
-    n: *const sift_abi::PgNode,
+    n: NodeOpt<'_>,
     x: &CSiftAggExt,
     mapped_rcol_io: &mut c_int,
     exact: bool,
@@ -91,17 +92,17 @@ unsafe fn expr_false_when_mapped(
         }
         let ni = node_inspect(s.cast())?;
         if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.ptrs[0].cast())? > 0 {
-            return expr_true_when_mapped(list_first(ni.ptrs[0].cast())?.cast(), x, mapped_rcol_io);
+            return expr_true_when_mapped(PgRef::from_raw(list_first(ni.ptrs[0].cast())?.cast()), x, mapped_rcol_io);
         }
         if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
-            return expr_true_when_mapped(ni.ptrs[0].cast(), x, mapped_rcol_io);
+            return expr_true_when_mapped(PgRef::from_raw(ni.ptrs[0].cast()), x, mapped_rcol_io);
         }
         if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
             if agg_node_may_raise(s.cast())? || contain_volatile(s.cast())? {
                 return Ok(false);
             }
             for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
-                if expr_false_when_mapped(item.cast(), x, mapped_rcol_io, false)? {
+                if expr_false_when_mapped(PgRef::from_raw(item.cast()), x, mapped_rcol_io, false)? {
                     return Ok(true);
                 }
             }
@@ -109,7 +110,7 @@ unsafe fn expr_false_when_mapped(
         Ok(false)
     }
 }
-fn direct_col<'a>(x: &'a CSiftAggExt, expr: *const sift_abi::PgNode) -> Result<Option<&'a CSiftAggCol>, SiftError> {
+fn direct_col<'a>(x: &'a CSiftAggExt, expr: *const PgNode) -> Result<Option<&'a CSiftAggCol>, SiftError> {
     let vn = node_inspect(strip_relabel_const(expr.cast())?.cast())?;
     if vn.tag != TAG_VAR
         || vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
@@ -123,12 +124,12 @@ fn direct_col<'a>(x: &'a CSiftAggExt, expr: *const sift_abi::PgNode) -> Result<O
     if rc.derive != 0 { Ok(None) } else { Ok(Some(rc)) }
 }
 unsafe fn gated_key(
-    expr: *const sift_abi::PgNode,
+    expr: NodeOpt<'_>,
     x: &CSiftAggExt,
     mapped_rcol: &mut c_int,
     exact: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ce = node_inspect(strip_relabel_const(expr.cast())?.cast())?;
+) -> Result<*mut PgNode, SiftError> {
+    let ce = node_inspect(strip_relabel_const(expr.as_ptr().cast())?.cast())?;
     if ce.tag != TAG_CASEEXPR || !ce.ptrs[0].is_null() || list_len(ce.ptrs[1].cast())? != 1 {
         return Ok(ptr::null_mut());
     }
@@ -137,7 +138,7 @@ unsafe fn gated_key(
         return Ok(ptr::null_mut());
     }
     let w = node_inspect(list_first(ce.ptrs[1].cast())?)?;
-    if unsafe { expr_false_when_mapped(w.ptrs[0].cast(), x, mapped_rcol, exact)? } {
+    if unsafe { expr_false_when_mapped(PgRef::from_raw(w.ptrs[0].cast()), x, mapped_rcol, exact)? } {
         Ok(w.ptrs[1].cast())
     } else {
         Ok(ptr::null_mut())
@@ -161,14 +162,14 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result
         }
     }
     for item in crate::plan::unnest::host::list_ptrs(x.on[d].cast()) {
-        if unsafe { expr_false_when_mapped(item.cast(), x, mapped_rcol_io, false)? } {
+        if unsafe { expr_false_when_mapped(PgRef::from_raw(item.cast()), x, mapped_rcol_io, false)? } {
             return Ok(true);
         }
     }
     for k in 0..xd.nkeys as usize {
         if ((xd.null_safe >> k) & 1) == 0 && xd.kx[k] > 0 && xd.kx[k] <= klen {
             let ke = list_nth(x.kexpr.cast(), xd.kx[k] - 1)?;
-            if !unsafe { gated_key(ke.cast(), x, mapped_rcol_io, false)? }.is_null() {
+            if !unsafe { gated_key(PgRef::from_raw(ke.cast()), x, mapped_rcol_io, false)? }.is_null() {
                 return Ok(true);
             }
         }
@@ -234,21 +235,21 @@ pub unsafe extern "C" fn sift_agg_two_classify_mapping_dim(ext: *mut CSiftTwoExt
 unsafe fn mapped_elem<'a>(
     x: &'a CSiftAggExt,
     mapped_rcol: c_int,
-    expr: *const sift_abi::PgNode,
-    other: &mut *mut sift_abi::PgNode,
+    expr: NodeOpt<'_>,
+    other: &mut *mut PgNode,
     exact: bool,
 ) -> Result<Option<&'a CSiftAggCol>, SiftError> {
-    let ce = node_inspect(strip_relabel_const(expr.cast())?.cast())?;
+    let ce = node_inspect(strip_relabel_const(expr.as_ptr().cast())?.cast())?;
     if ce.tag != TAG_CASEEXPR || !ce.ptrs[0].is_null() || list_len(ce.ptrs[1].cast())? != 1 {
         return Ok(None);
     }
     let w = node_inspect(list_first(ce.ptrs[1].cast())?)?;
     let mut mr1 = mapped_rcol;
     let mut mr2 = mapped_rcol;
-    let branch = if unsafe { expr_true_when_mapped(w.ptrs[0].cast(), x, &mut mr1)? } {
+    let branch = if unsafe { expr_true_when_mapped(PgRef::from_raw(w.ptrs[0].cast()), x, &mut mr1)? } {
         *other = ce.ptrs[2].cast();
         w.ptrs[1]
-    } else if unsafe { expr_false_when_mapped(w.ptrs[0].cast(), x, &mut mr2, exact)? } {
+    } else if unsafe { expr_false_when_mapped(PgRef::from_raw(w.ptrs[0].cast()), x, &mut mr2, exact)? } {
         *other = w.ptrs[1].cast();
         ce.ptrs[2]
     } else {
@@ -260,7 +261,7 @@ unsafe fn mapped_elem<'a>(
 pub unsafe fn dead_jexpr_elem_inner(
     x_ptr: &CSiftAggExt,
     mapped_rcol: c_int,
-    expr: *const sift_abi::PgNode,
+    expr: NodeOpt<'_>,
 ) -> Result<Option<c_int>, SiftError> {
     let mut other = ptr::null_mut();
     Ok(unsafe { mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)? }.map(|col| col.slot))
@@ -271,7 +272,7 @@ pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     }
     Ok(crate::plan::host::pg::deterministic(collid)? != 0)
 }
-fn resid_arg(q_raw: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn resid_arg(q_raw: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let q = strip_relabel_const(q_raw.cast())?;
     let qn = node_inspect(q.cast())?;
     if qn.tag == TAG_NULLTEST && qn.i32s[1] == 0 && (qn.i32s[0] == IS_NOT_NULL || qn.i32s[0] == IS_NULL) {
@@ -315,8 +316,8 @@ fn build_dead_lookup(
         if d < 0 || mapped_rcol < 0 {
             return Ok(());
         }
-        for i_item in list_iter_ptr::<sift_abi::PgNode>((x.on[d as usize]).cast()) {
-            if !expr_false_when_mapped((i_item).cast(), x, &mut mapped_rcol, true)? {
+        for i_item in list_iter_ptr::<PgNode>((x.on[d as usize]).cast()) {
+            if !expr_false_when_mapped(PgRef::from_raw((i_item).cast()), x, &mut mapped_rcol, true)? {
                 return Ok(());
             }
         }
@@ -329,7 +330,7 @@ fn build_dead_lookup(
             }
             let expr = list_nth(x.kexpr.cast(), dim.kx[k] - 1)?;
             let mut mr = mapped_rcol;
-            let key = gated_key(expr.cast(), x, &mut mr, true)?;
+            let key = gated_key(PgRef::from_raw(expr.cast()), x, &mut mr, true)?;
             if let Some(col) = direct_col(x, if !key.is_null() { key.cast() } else { expr.cast() })? {
                 out.key[k] = *col;
                 out.key_mask |= 1u32 << (k as u32);
@@ -337,7 +338,7 @@ fn build_dead_lookup(
         }
         for (s, expr) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast()).take(njexpr.max(0) as usize).enumerate() {
             let mut other = ptr::null_mut();
-            if mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?.is_none() {
+            if mapped_elem(x, mapped_rcol, PgRef::from_raw(expr.cast()), &mut other, true)?.is_none() {
                 continue;
             }
             if let Some(col) = direct_col(x, other.cast())?
@@ -350,7 +351,7 @@ fn build_dead_lookup(
         for q in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
             let expr = resid_arg(q.cast())?;
             let mut other = ptr::null_mut();
-            let raw_opt = mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?;
+            let raw_opt = mapped_elem(x, mapped_rcol, PgRef::from_raw(expr.cast()), &mut other, true)?;
             let mapped_opt = if raw_opt.is_some() { direct_col(x, other.cast())? } else { None };
             if let (Some(raw), Some(mapped)) = (raw_opt, mapped_opt)
                 && mapped.src == SAGG_SRC_DIM
@@ -380,7 +381,7 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
             return Ok(false);
         }
         let qn = node_inspect(q.cast())?;
-        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg.cast())? } {
+        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, PgRef::from_raw(arg.cast()))? } {
             slot
         } else {
             let Some(col) = direct_col(x, arg.cast())? else {
@@ -494,7 +495,7 @@ pub unsafe fn filter_dims_ok_inner(
 pub unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const CSiftAggExt,
     mapped_rcol: c_int,
-    expr: *const sift_abi::PgNode,
+    expr: NodeOpt<'_>,
     elem_slot_out: *mut c_int,
 ) -> bool {
     pg_call_ret(false, || unsafe {

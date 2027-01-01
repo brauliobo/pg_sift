@@ -1,4 +1,5 @@
 use super::pg_ast::{self, from_ptr};
+use crate::pg::NodeOpt;
 use crate::plan::cte::leaf::{FD_SGC_REF, FD_WC_PART, fd_get, fd_ptr};
 use crate::plan::host::client::read;
 use crate::plan::host::pg;
@@ -10,11 +11,11 @@ use sift_plan_ir::pg_ast::{PgCteInfo, PgJoinInfo, PgQueryInfo, PgRteInfo, QueryT
 #[derive(Default)]
 pub(crate) struct PlannerTree<'p>(core::marker::PhantomData<&'p PgNode>);
 
-pub(crate) unsafe fn with_query<R>(
-    q: *mut PgNode,
-    visit: impl for<'p> FnOnce(&mut PlannerTree<'p>, Option<PgRef<'p, PgNode>>) -> Result<R, SiftError>,
+pub(crate) fn with_query<R>(
+    q: NodeOpt<'_>,
+    visit: impl for<'p> FnOnce(&mut PlannerTree<'p>, NodeOpt<'p>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    visit(&mut PlannerTree::default(), unsafe { PgRef::from_raw(q) })
+    visit(&mut PlannerTree::default(), q)
 }
 
 impl<'p> QueryTree for PlannerTree<'p> {

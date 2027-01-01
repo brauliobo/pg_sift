@@ -1,10 +1,10 @@
 #![cfg(feature = "host-pg")]
 use crate::abi::consts::INDEX_MAX_KEYS;
-use crate::hooks::sift_agg_forced;
-use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
+use crate::hooks::{sift_agg_forced, sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
 use crate::ile::safety::query_aggs_may_raise_impl;
 use crate::ile::unique_key::unique_index_on;
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
@@ -22,18 +22,18 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::snapshot;
-use crate::plan::host::{fields, rewrite as nodes};
+use crate::plan::host::{fields, rewrite as nodes, snapshot};
 use crate::plan::tail::order_paths::OwnedAggSpec;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_cost::plan_cost::{topk_limit_plus_offset, topk_path_force_skip};
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_plan_ir::pg_ast::PgPtr;
 fn limit_plus_offset(q: PgPtr, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
@@ -105,14 +105,23 @@ pub(crate) fn rows_k_of_impl(q: PgPtr) -> Result<u32, SiftError> {
     let k = if ((f >> 13) & 1) == 0 { 0 } else { limit_plus_offset(q, i64::from(SIFT_AGG_ROWS_ALL - 1), true)? };
     Ok(if k == 0 && !rows_count_of_impl(q)?.is_null() { SIFT_AGG_PARAM_ROWS } else { k })
 }
-pub fn limit_of_impl(q: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    let f = nodes::query(q)[0];
+pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
+    let f = nodes::query(q.as_ptr())[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
-    if b(13) || b(3) || !b(9) || b(10) || b(11) || b(5) || b(8) || b(17) || query_aggs_may_raise_impl(q.cast())? {
+    if b(13)
+        || b(3)
+        || !b(9)
+        || b(10)
+        || b(11)
+        || b(5)
+        || b(8)
+        || b(17)
+        || query_aggs_may_raise_impl(q.as_ptr().cast())?
+    {
         return Ok(0);
     }
     let lim = snapshot::expression_limits().lock_k as i64;
-    limit_plus_offset(PgPtr::new(q), lim, false)
+    limit_plus_offset(PgPtr::new(q.as_ptr()), lim, false)
 }
 pub(crate) fn order_items_impl(
     q: PgPtr,
@@ -164,8 +173,8 @@ pub fn topk_paths_impl(
     input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
-    let root = root.as_ptr().cast::<sift_abi::PgNode>();
-    let input_rel = input_rel.as_ptr().cast::<sift_abi::PgNode>();
+    let root = root.as_ptr().cast::<PgNode>();
+    let input_rel = input_rel.as_ptr().cast::<PgNode>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let k = topk_of_impl(PgPtr::new(parse))?;
     let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
@@ -212,7 +221,7 @@ pub fn topk_paths_impl(
         let par_aware = ((p0[0] >> 16) & 1) != 0;
         // SAFETY: `sp` owns a live unpacked `CSiftAggSpec`.
         let (pavgs, hnum) = (sift_agg_spec_path_avgs(&sp), unsafe { sift_agg_has_numeric_paths(sp.as_ptr()) });
-        let mut top = ptr::null_mut::<sift_abi::PgNode>();
+        let mut top = ptr::null_mut::<PgNode>();
         if sp.sets.count() == 0
             && sp.topk == 0
             && sp.nord == 0
@@ -248,7 +257,7 @@ pub fn topk_paths_impl(
 }
 fn constant_for(rel: PgPtr, pk: PgPtr, rti: u32) -> Result<bool, SiftError> {
     let ec = crate::pg::node_ptr(nodes::pathkey(pk.node())[3]);
-    let members = catalog::equivalent_members(ec, u64::from(rti))?;
+    let members = catalog::equivalent_members(unsafe { PgRef::from_raw(ec) }, u64::from(rti))?;
     let subroot = read::relopt_subroot(rel.node());
     let sub_tl = read::query_target_list(read::planner_parse(subroot)).cast::<c_void>();
     let sub_tl_len = list_len(sub_tl.cast());
@@ -439,25 +448,24 @@ fn pg_hooks_ext(
     Ok(out)
 }
 pub unsafe fn sift_agg_rows_count_of(q: *const sift_pg_sys::pg::Query) -> *mut sift_abi::PgList {
-    let q: *const sift_abi::PgNode = q.cast();
+    let q: *const PgNode = q.cast();
     unsafe {
-        run_pg(ptr::null_mut::<sift_abi::PgNode>(), || rows_count_of_impl(PgPtr::new(q.cast_mut())).map(|p| p.node()))
-            .cast()
+        run_pg(ptr::null_mut::<PgNode>(), || rows_count_of_impl(PgPtr::new(q.cast_mut())).map(|p| p.node())).cast()
     }
 }
 pub unsafe fn sift_agg_topk_of(q: *const sift_pg_sys::pg::Query) -> u32 {
-    let q: *const sift_abi::PgNode = q.cast();
+    let q: *const PgNode = q.cast();
     unsafe { run_pg(0, || topk_of_impl(PgPtr::new(q.cast_mut()))) }
 }
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
-    unsafe { run_pg(0, || limit_of_impl(q.cast())) }
+    unsafe { run_pg(0, || limit_of_impl(PgRef::from_raw(q.cast()))) }
 }
 pub unsafe fn sift_agg_topk_items(
     q: *const sift_pg_sys::pg::Query,
     scan_tlist: *const sift_abi::PgList,
     s: *mut CSiftAggSpec,
 ) -> bool {
-    let q: *const sift_abi::PgNode = q.cast();
+    let q: *const PgNode = q.cast();
     unsafe {
         run_pg(false, || {
             let sc = read::query_sort_clause(q.cast_mut()).cast::<c_void>();

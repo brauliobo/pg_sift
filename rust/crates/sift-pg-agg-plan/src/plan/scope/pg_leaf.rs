@@ -1,4 +1,5 @@
 use crate::guard::run_ffi;
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
@@ -6,7 +7,7 @@ use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::planning::Planning;
 use sift_pg_sys::pg::RelOptInfo;
@@ -287,14 +288,14 @@ pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut si
 }
 pub unsafe fn walk_plan_outs(
     plan: &mut ScopePlan<'_>,
-    out: *mut sift_abi::PgNode,
+    out: NodeOpt<'_>,
     extra: *mut sift_abi::PgGroupPathExtra,
     count: impl FnOnce(&ScopePlan<'_>) -> c_int,
     walk: impl FnOnce(&mut ScopePlan<'_>, *mut sift_abi::PgNode, *mut sift_abi::PgGroupPathExtra) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        ok = count(plan) == 0 || walk(plan, out, extra)?;
+        ok = count(plan) == 0 || walk(plan, out.as_ptr(), extra)?;
         Ok(())
     })();
     ok
@@ -327,12 +328,12 @@ pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
 #[inline]
 pub(crate) fn list_nodes(l: *mut sift_abi::PgNode) -> impl ExactSizeIterator<Item = *mut sift_abi::PgNode> {
     // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(l.cast()) }
+    crate::plan::host::client::list_ptrs(l.cast())
 }
 #[inline]
 pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
     // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `IntList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_int(crate::pg::u64_const::<sift_pg_sys::List>(l)) }
+    crate::plan::host::client::list_ints(crate::pg::u64_const::<sift_pg_sys::List>(l).cast())
 }
 #[inline]
 pub(crate) fn list_oids(l: u64) -> sift_pg_base::pg::ast::PgListOidIter {

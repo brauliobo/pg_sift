@@ -23,9 +23,9 @@ use crate::plan::rewrites::path_build::{collect_params_impl, make_path_impl};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::Ordering;
 use core::{mem, ptr};
-use sift_abi::PgList;
 use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
+use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_cost::model::SIFT_TABLE_VET_OPS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_enable_agg;
@@ -68,7 +68,7 @@ fn has_subplans(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
 fn is_single(set: PgSet<'_>) -> bool {
     set.iter().take(2).count() == 1
 }
-fn sip_scan_expr(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn sip_scan_expr(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -80,19 +80,19 @@ fn sip_scan_expr(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
         Ok(MutAction::Recurse)
     })
 }
-fn sip_to_fact(n: *mut sift_abi::PgNode, j: &SipJoin<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn sip_to_fact(n: *mut PgNode, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
     tree_mutate(n, false, 0, |cur| {
         if nodes_equal(cur, raw(j.dim_key))? {
-            return Ok(MutAction::Replace(copy_object(raw::<_, sift_abi::PgNode>(j.fact_key))?));
+            return Ok(MutAction::Replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
         }
         Ok(MutAction::Recurse)
     })
 }
 fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &SipJoin<'_>) -> Result<bool, SiftError> {
-    let (root, rel) = (raw::<_, sift_abi::HostPlannerInfo>(planner), raw::<_, sift_abi::PgNode>(fact));
+    let (root, rel) = (raw::<_, HostPlannerInfo>(planner), raw::<_, PgNode>(fact));
     let CSiftAggRelSource { reloid, heapoid, is_table, ix, .. } = *source;
     let lead_att = crate::plan::pb::price::lead_heap_att_rs(ix)?;
     let mut inp = source.input;
@@ -164,7 +164,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
             let mut io = 0.0f64;
             if !cover && !rt_ptr.is_null() && heapoid != 0 {
                 let vars = native::vars_ptr(rt_exprs as *mut _)?;
-                for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+                for v in crate::plan::host::client::list_ptrs(vars.cast()) {
                     let vv = pg_fields::var_info(v.cast());
                     let vno = (vv & 0xffff) as u32;
                     let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -201,7 +201,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let dim_rte = native::rte_ptr(root as *mut _, u64::from(dim_rti))?;
     let dim_relid = pg_fields::relid(dim_rte.cast()) as u32;
     let dk_att = j.dim_key.varattno();
-    let mut ints: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut ints: *mut PgNode = ptr::null_mut();
     for v in [
         reloid as i32,
         rel_relid as i32,
@@ -307,7 +307,7 @@ fn sip_try_join(
     if dim.reloptkind() != sys::RelOptKind::RELOPT_BASEREL || !joins_allow(planner, fact.relid(), dim_relid, pushed) {
         return Ok(false);
     }
-    let (root, rel) = (raw::<_, sift_abi::HostPlannerInfo>(planner), raw::<_, sift_abi::PgNode>(fact));
+    let (root, rel) = (raw::<_, HostPlannerInfo>(planner), raw::<_, PgNode>(fact));
     let rte = native::rte_ptr(root as *mut _, u64::from(dim_relid))?;
     let rfl = native_ast::rte_flags(rte.cast())?;
     let rtekind = (rfl & 0xff) as u32;
@@ -373,7 +373,7 @@ fn sip_std_merge<'a>(
     (shipped && args.len() == 2).then_some((args.get(0)?, args.get(1)?, call))
 }
 pub(crate) fn sip_rel_paths_impl(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     rel: *mut c_void,
     rte: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -398,10 +398,10 @@ pub(crate) fn sip_rel_paths_impl(
 }
 
 pub unsafe extern "C" fn sift_agg_sip_rel_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     _rti: u32,
-    rte: *mut sift_abi::PgNode,
+    rte: *mut PgNode,
 ) {
     ile_pg_entry!((), { sip_rel_paths_impl(root, rel.cast(), rte.cast()) })
 }
@@ -485,7 +485,7 @@ unsafe fn sip_scan(
             planner::custom_scan(planner::live(rel)?, planner::live(best)?, targets, clauses, planner::live(methods)?)?;
         let private = (*scan).custom_private.cast();
         if list_len(private) as usize > quals[0].max(quals[1]) {
-            let mut params = ptr::null_mut::<sift_abi::PgNode>();
+            let mut params = ptr::null_mut::<PgNode>();
             for item in quals {
                 collect_params_impl(PgRef::from_raw((list_nth(private, item as i32)).cast()), &mut |v| {
                     params = crate::plan::bridge::pg::lappend(params, v.as_ptr() as u64)?;
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_agg_sip_plan_init(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_plan_path(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut PgList,
@@ -549,7 +549,7 @@ pub(super) fn sip_read_attrs_vec(
     Ok(out)
 }
 pub(super) fn sip_begin_attrs_vec(rel: *mut c_void, cs: *const c_void) -> Result<Vec<i16>, SiftError> {
-    let csw = native::custom_state_raw(cs as *mut sift_abi::PgNode, 2, ptr::null_mut())?;
+    let csw = native::custom_state_raw(cs as *mut PgNode, 2, ptr::null_mut())?;
     let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
     exprs = list_append(exprs, u64_ptr(csw[1]))?;
     sip_read_attrs_vec(rel.cast(), exprs, csw[2] as u32)
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         Ok(())
     })
 }
-pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
+pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const PgNode) -> Result<c_int, SiftError> {
     let vt = pg_fields::var_type(v.cast()) as u32;
     let t = get_base_type(vt)?;
     let sub = if t == TEXTOID || t == VARCHAROID {

@@ -94,6 +94,11 @@ pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn join_fact_probe_quals(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_agg_join_fact_probe_quals(crate::pg::node_ptr(a).cast(), crate::pg::node_ptr(b).cast()) }
-        .map(|p| p.cast::<sift_abi::PgNode>())?)
+    Ok(unsafe {
+        sift_agg_join_fact_probe_quals(
+            PgRef::from_raw(crate::pg::node_ptr(a).cast()),
+            PgRef::from_raw(crate::pg::node_ptr(b).cast()),
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }

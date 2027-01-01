@@ -1,11 +1,14 @@
 use super::*;
+use crate::pg::NodeOpt;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
-pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn query(a: *mut PgNode) -> [u64; 4] {
     let p = a.cast_const();
     let [cmd, ha, hsl, hw, hs, hdo, hmc, hrs] = [
         read::query_command_type(a),
@@ -64,7 +67,7 @@ pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [f, rt as usize as u64, (jt) as usize as u64, (tl) as usize as u64]
 }
 
-pub(crate) fn dependencies(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn dependencies(a: *mut PgNode) -> [u64; 4] {
     let p = a.cast_const();
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_CTELIST),
@@ -74,12 +77,11 @@ pub(crate) fn dependencies(a: *mut sift_abi::PgNode) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn statement(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn statement(a: *mut PgNode) -> [u64; 4] {
     let [qs, loc, len] = [read::query_query_source(a), read::query_stmt_location(a), read::query_stmt_len(a)];
     [qs, loc, len, 0]
 }
 
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::RangeTblEntry;
 type Entry<'a> = Option<PgRef<'a, RangeTblEntry>>;
 
@@ -190,8 +192,8 @@ pub(crate) fn planner_global(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] 
     [(sz & 0xFFFF_FFFF) | ((noa & 0xFFFF_FFFF) << 32), (hpc & 1) | (ql << 8), sp, ro]
 }
 
-pub(crate) fn planner_limits(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
-    let p = node.cast();
+pub(crate) fn planner_limits(node: Option<PgRef<'_, sift_pg_sys::PlannerInfo>>) -> [u64; 4] {
+    let p = node.as_ptr().cast_const().cast();
     let lt = fd_get(p, FD_PLANNERINFO_LIMIT_TUPLES);
     let tf = fd_get(p, FD_PLANNERINFO_TUPLE_FRACTION);
     let arl = fd_get(p, FD_PLANNERINFO_APPEND_REL_LIST);
@@ -217,7 +219,7 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
     [rid | (rok << 16) | (rk << 24) | ((ma & 0xFFFF) << 32) | ((ds & 1) << 48) | (((ds >> 1) & 1) << 49), rids, nn, bri]
 }
 
-pub(crate) fn relation_target(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn relation_target(a: *mut PgNode) -> [u64; 4] {
     let [rt, ts, pg] = [
         crate::plan::host::client::fd_get(a, fields::FD_RELOPTINFO_RELTARGET),
         read::relopt_reltablespace(a),
@@ -227,7 +229,7 @@ pub(crate) fn relation_target(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [rt, ex, (w & 0xFFFF_FFFF) | (ts << 32), pg]
 }
 
-pub(crate) fn relation_cost(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn relation_cost(a: *mut PgNode) -> [u64; 4] {
     let [rw, tp, rt] = [
         read::relopt_rows(a),
         read::relopt_tuples(a),
@@ -243,9 +245,9 @@ pub(crate) fn partitions(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
     fd_batch(p, [FD_RELOPTINFO_PART_RELS, FD_RELOPTINFO_LIVE_PARTS, FD_RELOPTINFO_PART_SCHEME, FD_RELOPTINFO_SUBROOT])
 }
 
-pub(crate) fn lateral_relations(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
-    let p = a.cast_const();
-    let [lr, tpr] = [read::relopt_lateral_relids(a), read::relopt_top_parent_relids(a)];
+pub(crate) fn lateral_relations(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
+    let p = a.as_ptr().cast_const();
+    let [lr, tpr] = [read::relopt_lateral_relids(a.as_ptr()), read::relopt_top_parent_relids(a.as_ptr())];
     [lr.cast(), tpr.cast(), inspect::part_count(p.cast_mut()), ptr::null_mut()]
 }
 
@@ -314,16 +316,16 @@ pub(crate) fn path_children(node: *const sift_pg_sys::Path) -> [u64; 4] {
     }
 }
 
-pub(crate) fn partition_key(root: *mut sift_abi::PgNode, index: u64) -> [u64; 4] {
+pub(crate) fn partition_key(root: NodeOpt<'_>, index: u64) -> [u64; 4] {
     let key = inspect::part_key(root, index as i64);
     [key.exprs, key.family, key.collation, 0]
 }
 
-pub(crate) fn attribute(root: *mut sift_abi::PgNode, index: u64) -> u64 {
-    let attr = inspect::relation_attr(root, index as i64);
+pub(crate) fn attribute(root: NodeOpt<'_>, index: u64) -> u64 {
+    let attr = inspect::relation_attr(root.as_ptr(), index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
 }
-pub(crate) fn grouping(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn grouping(a: *mut PgNode) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPCLAUSE),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPINGSETS),
@@ -331,7 +333,7 @@ pub(crate) fn grouping(a: *mut sift_abi::PgNode) -> [u64; 4] {
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_SETOPERATIONS),
     ]
 }
-pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
+pub(crate) fn ordering(a: *mut PgNode) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_DISTINCTCLAUSE),
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
@@ -339,7 +341,7 @@ pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
         crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITOFFSET),
     ]
 }
-pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+pub(crate) fn relation_paths(a: *mut PgNode) -> [*mut PgNode; 4] {
     [
         (read::relopt_indexlist(a)).cast(),
         (read::relopt_joininfo(a)).cast(),
@@ -347,12 +349,12 @@ pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode
         read::relopt_cheapest_total_path(a).cast(),
     ]
 }
-pub(crate) fn simple_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
+pub(crate) fn simple_rel(root: *mut PgNode, index: u64) -> *mut PgNode {
     inspect::simple_rel(root, index as i64)
 }
 pub(crate) use inspect::append_rel;
 pub(crate) use inspect::partition_rel;
 pub(crate) use inspect::upper_target;
-pub(crate) fn source_at(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
+pub(crate) fn source_at(root: *mut PgNode, index: u64) -> *mut PgNode {
     inspect::source(root, index as i64)
 }

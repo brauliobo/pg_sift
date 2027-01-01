@@ -1,19 +1,20 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::join::search::exports::join_key_types_agree;
+use sift_abi::PgNode;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 impl IleLatHost<'_> {
     pub(super) fn pack_side(
         &self,
-        inner: *mut sift_abi::PgNode,
-        outer: *mut sift_abi::PgNode,
+        inner: *mut PgNode,
+        outer: *mut PgNode,
         icoll: u32,
-    ) -> Result<(LatSideIr, *const sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+    ) -> Result<(LatSideIr, *const PgNode, *mut PgNode), SiftError> {
         let key = native::plain_var_ptr(inner as *mut _)?;
         let r = lat_levels_of_impl(outer)?;
         let vol = native_ast::volatile(outer.cast())? != 0;
         let (mut lok, mut agr) = (false, false);
-        let mut probe: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut probe: *mut PgNode = ptr::null_mut();
         let (kno, katt, kty) = if !key.is_null() {
             let vv = pg_fields::var_info(key.cast());
             ((vv & 0xffff) as u32, ((vv >> 16) & 0xffff) as i16, pg_fields::var_type(key.cast()) as u32)

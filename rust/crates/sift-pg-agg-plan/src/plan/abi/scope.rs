@@ -1,7 +1,7 @@
 use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSnap};
+use sift_abi::{HostRel, HostSnap, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
@@ -57,12 +57,12 @@ pub struct CSiftScopeLeg {
     pub member: i16,
     pub key: i16,
     pub btree: u32,
-    pub pred: *mut sift_abi::PgList,
+    pub pred: *mut PgList,
     pub via_rel: u32,
     pub via_join: i16,
     pub via_member: i16,
     pub via_btree: u32,
-    pub via_pred: *mut sift_abi::PgList,
+    pub via_pred: *mut PgList,
 }
 sift_pg_base::from_zeros!(CSiftScopeLeg);
 /// C-ABI mirror of `ScopeDimGroup` (`src/agg/star/ffi.h`).
@@ -85,8 +85,8 @@ pub struct CScopeDimJoin {
     pub nfilters: c_int,
     pub left: bool,
     pub check_dup: bool,
-    pub out_exprs: *mut sift_abi::PgList,
-    pub filter_exprs: *mut sift_abi::PgList,
+    pub out_exprs: *mut PgList,
+    pub filter_exprs: *mut PgList,
 }
 /// C-ABI mirror of `ScopeLookupKey` (`src/agg/star/ffi.h`).
 #[repr(C)]
@@ -109,7 +109,7 @@ pub struct CScopeLookupJoin {
     pub nkeys: c_int,
     pub keys: [CScopeLookupKey; SCOPE_LOOKUP_MAX_KEYS_C],
     pub nout: c_int,
-    pub out_exprs: *mut sift_abi::PgList,
+    pub out_exprs: *mut PgList,
 }
 sift_pg_base::from_zeros!(CScopeLookupJoin);
 /// C-ABI mirror of `ScopeLookupGroup` (`src/agg/star/ffi.h`).
@@ -193,7 +193,7 @@ pub struct CScopeSpec {
     pub tie_desc: bool,
     pub ncols: c_int,
     pub col: *mut c_int,
-    pub map_meas: *mut sift_abi::PgList,
+    pub map_meas: *mut PgList,
     pub naggs: c_int,
     pub agg: *mut CSiftAggCall,
     pub group_dim: c_int,
@@ -206,19 +206,19 @@ pub struct CScopeSpec {
     pub dim_filters: *mut CScopeDimFilter,
     pub ndim_joins: c_int,
     pub dim_joins: *mut CScopeDimJoin,
-    pub join_filter_refs: *mut sift_abi::PgList,
+    pub join_filter_refs: *mut PgList,
     pub dim_mask: u32,
     pub has_dim_usage: bool,
-    pub dim_strs: *mut sift_abi::PgList,
+    pub dim_strs: *mut PgList,
     pub nkey_rel_groups: c_int,
     pub nkey_rel_key_groups: c_int,
     pub key_rel_groups: *mut CScopeKeyGroup,
     pub ntopk_dims: c_int,
     pub topk_dims: *mut CScopeTopkDim,
-    pub topk_dim_exprs: *mut sift_abi::PgList,
+    pub topk_dim_exprs: *mut PgList,
     pub nperiods: c_int,
     pub nlabels: c_int,
-    pub period_labels: *mut sift_abi::PgList,
+    pub period_labels: *mut PgList,
     pub fetch_index: u32,
     pub fetch_col: c_int,
     pub map_each: bool,
@@ -227,7 +227,7 @@ pub struct CScopeSpec {
     pub nmap_active: c_int,
     pub map_slots: [u8; SCOPE_LAYOUT_MEAS],
     pub map_agg_mask: u32,
-    pub map_slot_vals: *mut sift_abi::PgList,
+    pub map_slot_vals: *mut PgList,
     pub has_member_cover: bool,
     pub has_member_rel: bool,
     pub has_member_subset: bool,
@@ -244,14 +244,14 @@ pub struct CScopeSpec {
     pub nbin_bands: c_int,
     pub bin_band_meas: c_int,
     pub bin_band_masks: [u8; SCOPE_MAX_BIN_BANDS_C],
-    pub bin_band_vals: *mut sift_abi::PgList,
+    pub bin_band_vals: *mut PgList,
     pub list_cube: bool,
     pub lc_group_idx: u8,
     pub lc_ngroup_strs: u8,
     pub lc_group_str: [u8; SCOPE_LAYOUT_LC_STR],
     pub lc_nfilters: u8,
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
-    pub lc_filter_vals: *mut sift_abi::PgList,
+    pub lc_filter_vals: *mut PgList,
 }
 impl ScopePlan<'_> {
     pub fn dim_rels(&self) -> &[CScopeDimRel] {
@@ -347,14 +347,14 @@ pub struct ScopePlan<'p> {
     pub pairs_raw: Option<PgRef<'p, pg::Query>>,
     pub key_expr: Option<PgRef<'p, pg::Node>>,
     pub scan_key_var: Option<PgRef<'p, pg::Var>>,
-    pub lo_exprs: *mut sift_abi::PgList,
-    pub hi_exprs: *mut sift_abi::PgList,
+    pub lo_exprs: *mut PgList,
+    pub hi_exprs: *mut PgList,
     pub month_expr: Option<PgRef<'p, pg::Node>>,
-    pub scan_tlist: *mut sift_abi::PgList,
+    pub scan_tlist: *mut PgList,
     pub spec: CScopeSpec,
     pub scan_spec: CSiftAggSpec,
     pub scan_top: CSiftAggSpec,
-    pub fact_tlist: *mut sift_abi::PgList,
+    pub fact_tlist: *mut PgList,
     pub cap_aggs: c_int,
     pub cap_groups: c_int,
     pub cap_filters: c_int,
@@ -369,17 +369,17 @@ pub struct ScopePlan<'p> {
     pub folded: u32,
     pub folded_member_att: i16,
     pub dim_group_expr: *mut sift_pg_sys::pg::Expr,
-    pub dim_null_exprs: *mut sift_abi::PgList,
-    pub dim_flt_null_exprs: *mut sift_abi::PgList,
+    pub dim_null_exprs: *mut PgList,
+    pub dim_flt_null_exprs: *mut PgList,
     pub ndim_rels: c_int,
     pub dim_rels: *mut CScopeDimRel,
-    pub dim_set_exprs: *mut sift_abi::PgList,
-    pub key_rel_group_exprs: *mut sift_abi::PgList,
+    pub dim_set_exprs: *mut PgList,
+    pub key_rel_group_exprs: *mut PgList,
     pub key_path: *mut sift_pg_sys::pg::Path,
     pub period_rel: Option<PgRef<'p, pg::RelOptInfo>>,
-    pub period_exprs: *mut sift_abi::PgList,
+    pub period_exprs: *mut PgList,
     pub map_rel: Option<PgRef<'p, pg::RelOptInfo>>,
-    pub map_out_exprs: *mut sift_abi::PgList,
+    pub map_out_exprs: *mut PgList,
     pub map_col: c_int,
     pub map_is_text: bool,
     pub map_has_cuts: bool,
@@ -391,7 +391,7 @@ pub struct ScopePlan<'p> {
     pub pairs_member_att: i16,
     pub nlookup_rels: c_int,
     pub lookup_rels: *mut CScopeLookupRel,
-    pub lookup_null_exprs: *mut sift_abi::PgList,
+    pub lookup_null_exprs: *mut PgList,
     pub cap_lookup_groups: c_int,
     pub has_distinct_agg: bool,
     pub bin_band_expr: *mut sift_pg_sys::pg::Expr,

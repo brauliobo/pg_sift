@@ -1,10 +1,10 @@
 #![cfg(feature = "host-pg")]
 use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
-use crate::plan::host::inlines;
 use crate::plan::host::operations::ApScopeExec;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::{inlines, invoke, pg};
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 pub(super) fn scope_in_p(ctx: *const sift_abi::HostMemCtx, i: usize) -> *mut PgNode {
     u2p(scope_in_u(ctx, i))
@@ -542,8 +542,15 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                 a.action = match b {
                     0 => {
                         let (cx, desc) = (scope_in_p(ctx, 0).cast(), scope_in_p(ctx, 1).cast());
-                        (unsafe { crate::plan::group::driver::lifecycle::group_new_run(p0.cast(), cx, desc, 0, true) }?)
-                            as usize as u64
+                        (unsafe {
+                            crate::plan::group::driver::lifecycle::group_new_run(
+                                p0.cast(),
+                                cx,
+                                PgRef::from_raw(desc),
+                                0,
+                                true,
+                            )
+                        }?) as usize as u64
                     }
                     1 => {
                         unsafe { crate::plan::group::driver::lifecycle::group_finish_run(p0.cast()) }?;

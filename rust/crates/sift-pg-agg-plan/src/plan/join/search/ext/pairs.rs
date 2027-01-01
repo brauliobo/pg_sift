@@ -3,15 +3,15 @@ use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
 use crate::plan::join::batch_agg;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftAggExistsSplit, ExprCbHeader, ExprMutate, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
     list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
-    pg_node_tag, pg_pull_varnos, pg_var_info,
+    pg_node_tag, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
 use sift_col_api::agg_join::{pairs, rels};
 use sift_host::SiftError;
@@ -33,7 +33,7 @@ struct PairCtx {
     ok: bool,
 }
 fn pair_source(p_r: PgRef<'_, sys::Node>, n_r: PgRef<'_, sys::Node>, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
-    let (p, n): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) = (p_r.as_ptr().cast(), n_r.as_ptr().cast());
+    let (p, n): (*mut PgNode, *mut PgNode) = (p_r.as_ptr().cast(), n_r.as_ptr().cast());
     if crate::plan::tail::rows_out::ph_below_join(n) {
         return Ok(crate::plan::cte::cols_api::pg_derived_col_rs(p, n, false, out)?);
     }
@@ -51,7 +51,8 @@ fn pair_source(p_r: PgRef<'_, sys::Node>, n_r: PgRef<'_, sys::Node>, out: &mut C
     if !p1.relation.is_null() {
         let erelids = p_u64::<u8>(join_host::structs::relation(p1.relation)?[1]);
         if bms_equal(pg_pull_varnos(p_u64(p0[0]), n)?, erelids.cast())? {
-            let Some(col) = (unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(&mut *p.cast(), n)? })
+            let Some(col) =
+                (unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(&mut *p.cast(), PgRef::from_raw(n))? })
             else {
                 return Ok(false);
             };
@@ -88,12 +89,12 @@ fn pair_make_var(
     n_r: PgRef<'_, sys::Node>,
     src_r: PgRef<'_, sys::Node>,
 ) -> Result<*mut u8, SiftError> {
-    let p: *mut sift_abi::PgNode = p_r.as_ptr().cast();
+    let p: *mut PgNode = p_r.as_ptr().cast();
     let x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(p)?[3]);
     let x = unsafe { &mut *x_ptr.cast::<CSiftAggExt>() };
     let mut found = -1i32;
     for j in 0..x.nrcol {
-        let ps = join_host::structs::tail::aggplan_pair_src(p, j as u64)?;
+        let ps = join_host::structs::tail::aggplan_pair_src(unsafe { PgRef::from_raw(p) }, j as u64)?;
         if pg_equal(ps, src_r.as_ptr().cast())? {
             found = j;
             break;
@@ -161,7 +162,7 @@ impl ExprMutate for PairCtx {
     }
 }
 pub(crate) fn pair_expr(p_r: PgRef<'_, sys::Node>, e_r: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
-    let (p, e): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) = (p_r.as_ptr().cast(), e_r.as_ptr().cast());
+    let (p, e): (*mut PgNode, *mut PgNode) = (p_r.as_ptr().cast(), e_r.as_ptr().cast());
     let root = join_host::structs::tail::aggregate_plan(p)?[0];
     let mut ctx =
         PairCtx { hdr: ExprCbHeader::for_mutate::<PairCtx>(), p: p.cast(), root, in_sub: 0, in_short: 0, ok: true };
@@ -193,10 +194,11 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                 } else {
                     let src = cb_mutate_unnulled(u64_p(b))?;
                     out[0] = src;
-                    out[1] =
-                        u64::from(crate::plan::unnest::jsonb_seed::each_value_read_impl(&mut *a.cast(), p_u64(src))?)
-                            | (u64::from(crate::plan::tail::rows_out::ph_below_join(p_u64(src))) << 1)
-                            | (u64::from(crate::ile::safety::node_may_raise_impl(p_u64(src))?) << 2);
+                    out[1] = u64::from(crate::plan::unnest::jsonb_seed::each_value_read_impl(
+                        &mut *a.cast(),
+                        PgRef::from_raw(p_u64(src)),
+                    )?) | (u64::from(crate::plan::tail::rows_out::ph_below_join(p_u64(src))) << 1)
+                        | (u64::from(crate::ile::safety::node_may_raise_impl(p_u64(src))?) << 2);
                 }
             }
             181 => {
@@ -205,11 +207,17 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                 } else if c == 1 {
                     out[0] = u64::from(crate::plan::tail::rows_out::ph_below_join(b.cast()));
                 } else {
-                    let nt = join_host::structs::parameter(0, b.cast())?;
+                    let nt = join_host::structs::parameter(0, PgRef::from_raw(b.cast()))?;
                     if nt[3] == 0 {
-                        let present = join_host::complex::tail::doc_present_var(a.cast(), p_u64(nt[2]))?;
+                        let present = join_host::complex::tail::doc_present_var(
+                            PgRef::from_raw(a.cast()),
+                            PgRef::from_raw(p_u64(nt[2])),
+                        )?;
                         if !present.is_null() {
-                            out[0] = u64_p(join_host::complex::ast_copy_8(b.cast(), present)?);
+                            out[0] = u64_p(join_host::complex::ast_copy_8(
+                                PgRef::from_raw(b.cast()),
+                                PgRef::from_raw(present),
+                            )?);
                         }
                     }
                 }
@@ -221,12 +229,12 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     crate::ile::safety::node_null_on_null_impl(a.cast())?
                 })
             }
-            183 => return join_host::structs::placeholder(b.cast(), a.cast()),
+            183 => return join_host::structs::placeholder(PgRef::from_raw(b.cast()), PgRef::from_raw(a.cast())),
             184 => {
                 let phl = join_host::structs::planner_costs(a.cast())?[1];
                 let mut ems = 0u64;
                 if phl != 0 {
-                    let ecs = p_u64::<u8>(join_host::structs::planner_relids(a.cast())?[3]);
+                    let ecs = p_u64::<u8>(join_host::structs::planner_relids(PgRef::from_raw(a.cast()))?[3]);
                     for ec in client::list_ptrs(ecs.cast()) {
                         let eci = join_host::structs::equivalence(ec.cast())?;
                         if eci[3] != 0 {
@@ -258,15 +266,18 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest);
                 } else {
                     let sx = &*b.cast::<CSiftAggExistsSplit>();
-                    let cx = join_host::complex::build_expr_copy(crate::plan::join::search::ptr_cast(sx.cx), 0)?;
+                    let cx = join_host::complex::build_expr_copy(
+                        PgRef::from_raw(crate::plan::join::search::ptr_cast(sx.cx)),
+                        0,
+                    )?;
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
                     let mut ok = true;
                     for w in client::list_ptrs(args.cast()) {
                         let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), ptr::null_mut())?[1]);
                         let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
                             &*a.cast(),
-                            sx.sp.cast(),
-                            wres.cast(),
+                            PgRef::from_raw(sx.sp.cast()),
+                            PgRef::from_raw(wres.cast()),
                         )?;
                         if flag < 0 {
                             ok = false;
@@ -288,8 +299,8 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                         let els = crate::ile::exists_split::split_else_impl(&*b.cast())?.cast_mut();
                         let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
                             &*a.cast(),
-                            sx.sp.cast(),
-                            els.cast(),
+                            PgRef::from_raw(sx.sp.cast()),
+                            PgRef::from_raw(els.cast()),
                         )?;
                         if flag < 0 {
                             ok = false;
@@ -301,7 +312,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                                 (-1i32) as u32 as u64,
                                 0,
                             )?[0];
-                            let cx2 = join_host::complex::build_expr_copy(cx, fv)?;
+                            let cx2 = join_host::complex::build_expr_copy(PgRef::from_raw(cx), fv)?;
                             e = match (PgRef::from_raw(a.cast()), PgRef::from_raw(cx2.cast())) {
                                 (Some(ar), Some(er)) => pair_expr(ar, er)?,
                                 _ => 0,
@@ -383,7 +394,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     out[2] = join_host::structs::tail::path_keys(b.cast())?[0];
                     out[3] = join_host::complex::tail::path_children(b.cast())?[0];
                 } else if c == 101 {
-                    let lp = join_host::structs::tail::limitpath_limitoffset_fields(b.cast())?;
+                    let lp = join_host::structs::tail::limitpath_limitoffset_fields(PgRef::from_raw(b.cast()))?;
                     out[0] = u64::from(
                         crate::ile::safety::planned_expr_may_raise_impl(a.cast(), p_u64(lp.0))?
                             || crate::ile::safety::planned_expr_may_raise_impl(a.cast(), p_u64(lp.1))?,
@@ -409,7 +420,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     }
                     let nkeys = join_host::structs::tail::index(ix.cast())?[2] & 0xffff;
                     for k in 0..nkeys {
-                        if join_host::index_operand(ix.cast(), e.cast(), k)? != 0 {
+                        if join_host::index_operand(PgRef::from_raw(ix.cast()), PgRef::from_raw(e.cast()), k)? != 0 {
                             key = true;
                             break;
                         }
@@ -667,7 +678,10 @@ pub(crate) fn handle_jp_ext(
                 let pip = if ip_ps {
                     ip
                 } else {
-                    (join_host::parallel_inner(p_u64(join_host::structs::relation_paths(p_u64(b))?[0]))?).cast()
+                    (join_host::parallel_inner(unsafe {
+                        PgRef::from_raw(p_u64(join_host::structs::relation_paths(p_u64(b))?[0]))
+                    })?)
+                    .cast()
                 };
                 if !pop.is_null() && !pip.is_null() {
                     let pop0 = join_host::complex::tail::path_info(pop.cast())?;

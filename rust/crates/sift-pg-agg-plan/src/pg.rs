@@ -20,3 +20,12 @@ pub fn u64_const<T>(word: u64) -> *const T {
 pub fn node_ptr(word: u64) -> *mut sift_abi::PgNode {
     u64_ptr(word)
 }
+
+#[cfg(feature = "host-pg")]
+pub(crate) type NodeOpt<'a> = Option<borrow::PgRef<'a, sift_abi::PgNode>>;
+#[cfg(feature = "host-pg")]
+pub(crate) type PlanRootOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostPlannerInfo>>;
+#[cfg(feature = "host-pg")]
+pub(crate) type PlanRelOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostRelOptInfo>>;
+#[cfg(feature = "host-pg")]
+pub(crate) type PlanIndexOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostIndexOptInfo>>;

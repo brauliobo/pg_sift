@@ -1,9 +1,13 @@
 use sift_pg_agg_exec::host::PlanSpillHooks;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
     sift_genkey_free: |a0| unsafe { crate::agg::plan::spill::ht::sift_genkey_free(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_genkey_intern: |a0, a1| unsafe { crate::agg::plan::spill::ht::sift_genkey_intern(a0.cast(), a1) },
+    sift_genkey_intern: |a0, a1| unsafe {
+        crate::agg::plan::spill::ht::sift_genkey_intern(PgRef::from_raw(a0.cast()), a1)
+    },
     #[cfg(feature = "host-pg")]
     sift_genkey_new: |a0, a1, a2| unsafe { crate::agg::plan::spill::ht::sift_genkey_new(a0, a1, a2).cast() },
     #[cfg(feature = "host-pg")]

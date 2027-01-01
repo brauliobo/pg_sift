@@ -1,6 +1,7 @@
 use super::*;
 use crate::ile::safety;
 use crate::ile::safety::rinfos_may_raise_impl;
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
@@ -10,7 +11,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 
 pub(crate) enum BlockingStep<'a> {
@@ -146,7 +146,7 @@ pub(crate) fn join_passes<'a>(
         *rs = None;
         return Ok(None);
     }
-    let dc = unnest_path_doc_impl(c)?.cast_mut().cast();
+    let dc = unnest_path_doc_impl(unsafe { PgRef::from_raw(c) })?.cast_mut().cast();
     let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);

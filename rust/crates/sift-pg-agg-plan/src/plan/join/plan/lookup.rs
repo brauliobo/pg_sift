@@ -26,6 +26,7 @@ use crate::plan::rewrites::partition::{FactPaths, fact_paths};
 use crate::plan::star::payload::project_payload;
 use crate::plan::unnest::exists::plan::unnest_exists_cost_inner;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_cost::join_plan::{ROLE_FACT, join_int_key, join_key_prune_eligible, validate_join_shape};
 use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
@@ -45,7 +46,7 @@ fn has_preagg(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
 }
 /// One plain semi-join on a small table: its keys are pushed into the scan, which needs no lookup.
 fn pushes_semi_keys(root_r: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, rows: bool) -> Result<bool, SiftError> {
-    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let root: *mut PgNode = root_r.as_ptr().cast();
     let d = &sh.dim[0];
     let beside = [sh.elem.is_null(), sh.resid.is_null(), sh.splits.is_null(), sh.test_dims.is_null(), d.on.is_null()];
     if rows || sh.nd != 1 || d.mode != SAGG_J_SEMI_EQUI || d.nkeys != 1 || beside.contains(&false) {
@@ -80,10 +81,11 @@ fn shape_ok(
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
-    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let root: *mut PgNode = root_r.as_ptr().cast();
     if !dim_rels_ok(root_r, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
-        || (!sh.series.is_null() && !unsafe { join_host::ext::sift_agg_series_quals(ptr::from_mut(sh).cast())? })
+        || (!sh.series.is_null()
+            && !unsafe { join_host::ext::sift_agg_series_quals(PgRef::from_raw(ptr::from_mut(sh).cast()))? })
     {
         return Ok(None);
     }
@@ -130,7 +132,7 @@ fn shape_ok(
     }
     let mut rvars = Vec::new();
     unsafe {
-        let resid_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast());
+        let resid_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sh.resid.cast());
         rvars.reserve(resid_iter.len());
         for ri in resid_iter {
             let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
@@ -167,7 +169,7 @@ fn shape_of(
     if join_one_dim(root, in_relids, sh)? { shape_ok(root, base_set, output_rel, extra, sh, rows) } else { Ok(None) }
 }
 fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
-    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let root: *mut PgNode = root_r.as_ptr().cast();
     let frelid = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
     let nd = sh.nd.max(0) as usize;
     for d in 0..nd {
@@ -187,9 +189,9 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
         if bms_num_members(jd.rels)? == 1 && !jd.lateral {
             jd.path = unsafe {
                 crate::ile::dim_keys::sift_agg_dim_path(
-                    root.cast(),
+                    PgRef::from_raw(root.cast()),
                     sh.fact.cast(),
-                    jd.rel,
+                    PgRef::from_raw(jd.rel),
                     jd.mode,
                     jd.nkeys,
                     probe_attno.as_ptr(),
@@ -207,14 +209,14 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
                 if !jd.kexpr[k].is_null() {
                     let exprs = crate::pg::node_ptr(join_host::pathtarget_exprs(target)?);
                     jd.kpos[k] = (list_len(exprs.cast())? + 1) as i32;
-                    join_host::add_column(target, jd.kexpr[k] as *mut sift_abi::PgNode)?;
+                    join_host::add_column(target, jd.kexpr[k] as *mut PgNode)?;
                 }
             }
             join_host::cost_target(root, target)?;
             jd.path = join_host::project_path(root, jd.rel.cast(), jd.path.cast(), target)?.cast();
         }
     }
-    unsafe { join_host::ext::sift_agg_dim_keys_join(root.cast(), sh) }
+    unsafe { join_host::ext::sift_agg_dim_keys_join(PgRef::from_raw(root.cast()), sh) }
 }
 #[derive(Copy, Clone)]
 struct JoinStmt<'a> {
@@ -252,12 +254,12 @@ fn fact_column(
     probe: Option<PgRef<'_, sys::Node>>,
     fact: u32,
     through: Option<&CSiftAggJoinDim>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let is_fact = |var: *mut sift_abi::PgNode| Ok::<_, SiftError>(!var.is_null() && pg_var_info(var)?.0 == fact);
+) -> Result<*mut PgNode, SiftError> {
+    let is_fact = |var: *mut PgNode| Ok::<_, SiftError>(!var.is_null() && pg_var_info(var)?.0 == fact);
     let Some(probe_r) = probe else {
         return Ok(ptr::null_mut());
     };
-    let probe_p: *mut sift_abi::PgNode = probe_r.as_ptr().cast();
+    let probe_p: *mut PgNode = probe_r.as_ptr().cast();
     if is_fact(probe_p)? {
         return Ok(probe_p);
     }
@@ -345,7 +347,7 @@ impl JoinFact<'_> {
             let unnest = x.unnest;
             if has_join_conds(x)
                 && !crate::plan::order::jsonb::json_cast_order_ok_impl(p)?
-                && !crate::plan::host::inlines::agg_refused_at(ptr::from_mut(p).cast(), 12, ptr::null_mut())
+                && !crate::plan::host::inlines::agg_refused_at(PgRef::from_raw(ptr::from_mut(p).cast()), 12, None)
             {
                 return Ok(false);
             }
@@ -375,7 +377,7 @@ impl FactPaths for JoinFact<'_> {
         unsafe {
             let js = &self.stmt;
             let sh = self.sh;
-            let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
+            let p = ptr::from_mut(p).cast::<PgNode>();
             let p0 = join_host::structs::tail::aggregate_plan(p)?;
             let root = crate::pg::node_ptr(p0[0]);
             let ap = p.cast::<CAggPlan>();
@@ -388,15 +390,20 @@ impl FactPaths for JoinFact<'_> {
             (*ap).spec.key_runs = 0.0;
             for d in 0..nd {
                 let jd = &sh.dim[d];
-                let child = project_payload(&mut *p.cast(), d, jd.rel.cast(), jd.path.cast())?;
+                let child = project_payload(
+                    &mut *p.cast(),
+                    d,
+                    PgRef::from_raw(jd.rel.cast()),
+                    PgRef::from_raw(jd.path.cast()),
+                )?;
                 children = list_append(children, u64_p(child))?;
                 let x = (*ap).spec.ext;
                 let found = !(*ap).is_table
                     && match (
-                        sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
-                        sift_pg_base::pg::borrow::PgRef::from_raw((*ap).ops),
+                        PgRef::from_raw(root.cast()),
+                        PgRef::from_raw((*ap).ops),
                         x.as_ref(),
-                        sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()),
+                        PgRef::from_raw(child.cast()),
                     ) {
                         (Some(rr), Some(ops_r), Some(xr), Some(cr)) => {
                             sift_agg_found_planned(rr, ops_r, (*ap).relid, xr, d as i32, cr)?
@@ -422,15 +429,18 @@ impl FactPaths for JoinFact<'_> {
             }
             let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel.as_ptr().cast())?[0]);
             if js.topk == 0 {
-                crate::plan::scope::route_plan::plan::route_price_impl(p, in_rows)?;
+                crate::plan::scope::route_plan::plan::route_price_impl(PgRef::from_raw(p), in_rows)?;
             } else {
-                crate::plan::scope::route_plan::plan::route_attach_impl(p)?;
+                crate::plan::scope::route_plan::plan::route_attach_impl(PgRef::from_raw(p))?;
             }
             let elem_cost = if !sh.elem.is_null() {
                 if !sh.series.is_null() {
                     f64::from_bits(join_host::ext::series_cost(in_rows.to_bits())?)
                 } else {
-                    crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(&mut *ap, js.input_rel.as_ptr().cast())?
+                    crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(
+                        &mut *ap,
+                        PgRef::from_raw(js.input_rel.as_ptr().cast()),
+                    )?
                 }
             } else {
                 0.0
@@ -487,10 +497,10 @@ fn try_fact(
     js: &JoinStmt<'_>,
     charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
-    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
-    let output_rel: *mut sift_abi::PgNode = output_rel_r.as_ptr().cast();
-    let fact: *mut sift_abi::PgNode = fact_r.as_ptr().cast();
-    let elem: *mut sift_abi::PgNode = elem_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
+    let root: *mut PgNode = root_r.as_ptr().cast();
+    let output_rel: *mut PgNode = output_rel_r.as_ptr().cast();
+    let fact: *mut PgNode = fact_r.as_ptr().cast();
+    let elem: *mut PgNode = elem_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
     let mut sh: CSiftAggJoinShape = FromZeros::new_zeroed();
     sh.fact = fact.cast();
     sh.elem = elem.cast();
@@ -557,7 +567,7 @@ fn try_facts(
     js: &JoinStmt<'_>,
     mut charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
-    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let root: *mut PgNode = root_r.as_ptr().cast();
     let base = crate::plan::pb::core::plan_base_relids_rs(root.cast(), js.input_rel.as_ptr().cast())?;
     let base_set = unsafe { PgSet::from_raw(base.cast()) };
     let nrels = bms_num_members(base_set.as_ptr().cast())?;
@@ -624,9 +634,9 @@ pub(crate) fn lookup_paths_impl(
     extra: Option<PgRef<'_, sys::Node>>,
     group_exprs: PgListRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
-    let r: *mut sift_abi::PgNode = root.as_ptr().cast();
-    let in_r: *mut sift_abi::PgNode = input_rel.as_ptr().cast();
-    let out_r: *mut sift_abi::PgNode = output_rel.as_ptr().cast();
+    let r: *mut PgNode = root.as_ptr().cast();
+    let in_r: *mut PgNode = input_rel.as_ptr().cast();
+    let out_r: *mut PgNode = output_rel.as_ptr().cast();
     let is_jrel = (join_host::structs::relation(in_r)?[0] & 0xff) == 1;
     if !is_jrel && !join_host::ext::exists_in_stmt(input_rel.node(), Some(output_rel.node()), extra)? {
         return Ok(());

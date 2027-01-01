@@ -1,5 +1,6 @@
 //! A summarized table whose scope key is joined to other tables on their unique columns.
 
+use crate::pg::PlanRootOpt;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
@@ -19,6 +20,7 @@ use crate::plan::scope::plan_path::fact_ok;
 use core::slice;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};
 
@@ -69,7 +71,12 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
             let mut plan = ScopePlan::new(tc.scope, tc.query.root(), fact_rel);
             plan.pairs = Some(pairs_rel);
             if joined_pairs(&mut plan)?
-                && let Some(side) = key_side(root, others(rels, [fact_rti, pairs_rti])?, pairs_rti, &outputs)?
+                && let Some(side) = key_side(
+                    unsafe { PgRef::from_raw(root) },
+                    others(rels, [fact_rti, pairs_rti])?,
+                    pairs_rti,
+                    &outputs,
+                )?
                 && compile(&mut plan, &side, extra, out_rel)?
             {
                 add_path_parts(slice::from_mut(&mut plan), input_rel, out_rel, extra)?;
@@ -81,12 +88,7 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
 }
 
 /// `rels` when they are tables that give each scope key once and `outputs` read nothing else of them.
-fn key_side(
-    root: *mut HostPlannerInfo,
-    rels: u64,
-    pairs_rti: i32,
-    outputs: &[u64],
-) -> Result<Option<KeySide>, SiftError> {
+fn key_side(root: PlanRootOpt<'_>, rels: u64, pairs_rti: i32, outputs: &[u64]) -> Result<Option<KeySide>, SiftError> {
     for rti in bms_members(rels) {
         if !is_quiet_table(root, rti)? {
             return Ok(None);
@@ -94,13 +96,13 @@ fn key_side(
     }
     let mut edges = Vec::new();
     let mut joined = None;
-    for class in list_ptrs(scope_pg::planner_join_info(root.cast())?.0) {
+    for class in list_ptrs(scope_pg::planner_join_info(root.as_ptr().cast())?.0) {
         let [flags, members, _, _] = scope_pg::equivalence(class, 0)?;
         let mut exprs = Vec::new();
         let mut read = 0;
         for member in list_ptrs(members) {
             let expr = scope_pg::equivalence(member, 2)?[0];
-            read = bms_union(read, nodes::varnos(root.cast(), expr)?)?;
+            read = bms_union(read, nodes::varnos(root.as_ptr().cast(), expr)?)?;
             exprs.push(expr);
         }
         if !bms_overlap(read, rels)? {
@@ -120,7 +122,11 @@ fn key_side(
             return Ok(None);
         }
         let edge = |column: &KeyColumn| -> Result<KeyEdge, SiftError> {
-            let unique = scope_unique_col(rel_at(root.cast(), column.rel)?, column.att, class)?;
+            let unique = scope_unique_col(
+                unsafe { PgRef::from_raw(rel_at(root.as_ptr().cast(), column.rel)?) },
+                column.att,
+                class,
+            )?;
             Ok(KeyEdge { rel: column.rel, unique })
         };
         let (a, b) = if a.rel == pairs_rti { (b, a) } else { (a, b) };
@@ -159,11 +165,11 @@ fn others(rels: u64, [a, b]: [i32; 2]) -> Result<u64, SiftError> {
 }
 
 /// A readable table whose filters have no volatile function and no subplan.
-fn is_quiet_table(root: *mut HostPlannerInfo, rti: i32) -> Result<bool, SiftError> {
-    let rel = rel_at(root.cast(), rti)?;
+fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
+    let rel = rel_at(root.as_ptr().cast(), rti)?;
     if !plain_relation(root, rel.cast())?
         || scope_pg::relation_shape(rel)?.3 == 0
-        || nodes::rel_security_ok(root.cast(), rel)? == 0
+        || nodes::rel_security_ok(root.as_ptr().cast(), rel)? == 0
     {
         return Ok(false);
     }
@@ -186,13 +192,13 @@ fn column(expr: u64) -> Result<Option<KeyColumn>, SiftError> {
 }
 
 /// The `GROUP BY` expressions on `rels`. `None` when one of them cannot be a key of the plan.
-fn key_groups(root: *mut HostPlannerInfo, rels: u64) -> Result<Option<u64>, SiftError> {
-    let (query, _, clauses, _) = scope_pg::planner_query(root.cast())?;
+fn key_groups(root: PlanRootOpt<'_>, rels: u64) -> Result<Option<u64>, SiftError> {
+    let (query, _, clauses, _) = scope_pg::planner_query(root.as_ptr().cast())?;
     let targets = scope_pg::query_shape(query)?[3];
     let mut groups = 0;
     for clause in list_ptrs(p2u(clauses)) {
         let expr = cat::sort_expression(clause, targets)?;
-        let read = nodes::varnos(root.cast(), p2u(expr))?;
+        let read = nodes::varnos(root.as_ptr().cast(), p2u(expr))?;
         if !bms_overlap(read, rels)? {
             continue;
         }
@@ -207,8 +213,8 @@ fn key_groups(root: *mut HostPlannerInfo, rels: u64) -> Result<Option<u64>, Sift
 }
 
 /// `expr` reads a column of `rels` outside the expressions of `groups`.
-fn reads_ungrouped(root: *mut HostPlannerInfo, rels: u64, groups: u64, expr: u64) -> Result<bool, SiftError> {
-    let read = nodes::varnos(root.cast(), expr)?;
+fn reads_ungrouped(root: PlanRootOpt<'_>, rels: u64, groups: u64, expr: u64) -> Result<bool, SiftError> {
+    let read = nodes::varnos(root.as_ptr().cast(), expr)?;
     if !bms_overlap(read, rels)? {
         return Ok(false);
     }

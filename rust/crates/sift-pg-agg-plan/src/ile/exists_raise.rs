@@ -52,7 +52,10 @@ fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Re
 /// The last test of a join that is not a semijoin.
 fn last_test(shape: &CSiftAggJoinShape) -> Option<*mut CSiftAggExistsTestDim> {
     // SAFETY: the shape keeps the list of its tests.
-    unsafe { list_iter_ptr::<CSiftAggExistsTestDim>(shape.test_dims.cast()) }.last().filter(|_| !shape.semi)
+    crate::plan::host::client::list_ptrs(shape.test_dims.cast())
+        .map(|p| p.cast::<CSiftAggExistsTestDim>())
+        .last()
+        .filter(|_| !shape.semi)
 }
 /// Whether the last test reads the elements that the join itself reads.
 fn repeats_elements(root: Root<'_>, shape: &CSiftAggJoinShape, own: &KeyShape<'_>) -> Result<bool, SiftError> {

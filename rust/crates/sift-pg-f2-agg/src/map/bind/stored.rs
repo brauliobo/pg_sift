@@ -30,6 +30,7 @@ use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -70,7 +71,7 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
         sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_dead_jexpr_elem(
             x.cast(),
             mapped_rcol,
-            je.cast(),
+            PgRef::from_raw(je.cast()),
             eslot_out,
         )
     }

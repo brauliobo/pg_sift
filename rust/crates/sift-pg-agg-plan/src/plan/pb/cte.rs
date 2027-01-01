@@ -1,19 +1,18 @@
-use super::backend;
 use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
-use super::{opt_abi, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
+use super::{backend, opt_abi, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
+use crate::pg::NodeOpt;
 use crate::plan::host::{invoke, pg};
 use core::ffi::CStr;
 use core::ptr;
-use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 pub(super) fn save_arms_ref<'a>() -> NodeOpt<'a> {

@@ -1,11 +1,12 @@
 use super::*;
-use crate::plan::host::client::list_oids;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
+use crate::pg::NodeOpt;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, list_oids};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub(crate) fn periods(s: *mut PgNode, keys: *mut PgNode, extra: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut ex = ptr::null_mut();
     if !extra.is_null() {
@@ -44,20 +45,21 @@ pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut PgNode, SiftErr
     unsafe { unpack_dimensions(PgListRef::from_raw(d.cast()), &mut *sp.cast())? };
     Ok(sp)
 }
-pub(crate) fn set_periods(s: *mut PgNode, ex: *mut PgNode) -> i64 {
-    let n = list_length(ex.cast());
-    fd_set_ptr(s, FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.cast(), 2).cast::<c_void>());
+pub(crate) fn set_periods(s: NodeOpt<'_>, ex: NodeOpt<'_>) -> i64 {
+    let n = list_length(ex.as_ptr().cast());
+    fd_set_ptr(s.as_ptr(), FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.as_ptr().cast(), 2).cast::<c_void>());
     for (index, field) in
         [(3, FD_SCOPESPEC_MAP_SLOT_VALS), (4, FD_SCOPESPEC_BIN_BAND_VALS), (5, FD_SCOPESPEC_LC_FILTER_VALS)]
     {
-        let values = if n > index { list_ptr(ex.cast(), index as i64).cast::<c_void>() } else { core::ptr::null_mut() };
-        fd_set_ptr(s, field, values);
+        let values =
+            if n > index { list_ptr(ex.as_ptr().cast(), index as i64).cast::<c_void>() } else { core::ptr::null_mut() };
+        fd_set_ptr(s.as_ptr(), field, values);
     }
-    fd_get(s, FD_SCOPESPEC_NPERIODS) as i64
+    fd_get(s.as_ptr(), FD_SCOPESPEC_NPERIODS) as i64
 }
-pub(crate) fn window_dimension_quals(spec: *mut PgNode, quals: *mut PgNode, count: i64) {
-    for (k, qual) in crate::plan::host::client::list_ptrs(quals).take(count as usize).enumerate() {
-        fd_set_ptr(bridge::topk_dimension(spec, k as i64), FD_SCOPETOPKDIM_QUALS, qual);
+pub(crate) fn window_dimension_quals(spec: NodeOpt<'_>, quals: NodeOpt<'_>, count: i64) {
+    for (k, qual) in crate::plan::host::client::list_ptrs(quals.as_ptr()).take(count as usize).enumerate() {
+        fd_set_ptr(bridge::topk_dimension(spec.as_ptr(), k as i64), FD_SCOPETOPKDIM_QUALS, qual);
     }
 }
 pub(crate) fn find_indexes(relation: *mut PgNode, first_am: u64, second_am: u64) -> Result<*mut PgNode, SiftError> {

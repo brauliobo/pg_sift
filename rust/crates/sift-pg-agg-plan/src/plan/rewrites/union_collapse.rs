@@ -2,6 +2,7 @@
 use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
 use crate::ile::keys_src;
 use crate::ile::safety::query_aggs_may_raise_impl;
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR,
@@ -63,7 +64,7 @@ pub fn with_shift(
     wrapper: PgRef<'_, sys::Node>,
     base: PgRef<'_, sys::Node>,
     shift: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let cast = crate::pg::node_ptr(copy_object(wrapper.as_ptr().cast())?);
     let op = list_first((read::func_args(cast)).cast())?.cast::<c_void>();
     set::operator_args(op as usize as u64, list_make2(base.as_ptr() as usize as u64, shift)?, 0);
@@ -82,7 +83,7 @@ fn jt_has_var(n_r: Option<PgRef<'_, sys::Node>>, rti: u32, attno: i16) -> Result
     let Some(n_r) = n_r else {
         return Ok(false);
     };
-    let n: *mut sift_abi::PgNode = n_r.as_ptr().cast();
+    let n: *mut PgNode = n_r.as_ptr().cast();
     let t = tag_of(n);
     if t == TAG_VAR {
         let v = nodes::var(n);
@@ -102,7 +103,7 @@ impl UnionCollapseHost for PlIrHost {
     fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, SiftError> {
         let qu = q.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
-        let mut refs = ptr::null_mut::<sift_abi::PgNode>();
+        let mut refs = ptr::null_mut::<PgNode>();
         if !collect_union_arms_impl(
             qu.cast(),
             setops.cast(),
@@ -176,8 +177,8 @@ impl UnionCollapseHost for PlIrHost {
         if list_len(crate::pg::node_ptr(eo[3])) != 2 || !coll_det((eo[2] >> 32) as u32)? {
             return Ok((out_q, PgPtr::default()));
         }
-        let mut left = list_first(crate::pg::node_ptr(eo[3]))?.cast::<sift_abi::PgNode>();
-        let mut right = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<sift_abi::PgNode>();
+        let mut left = list_first(crate::pg::node_ptr(eo[3]))?.cast::<PgNode>();
+        let mut right = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<PgNode>();
         let mut opno = eo[0] as u32;
         if matches!(tag_of(left.cast()), TAG_CONST | TAG_PARAM) {
             mem::swap(&mut left, &mut right);
@@ -394,7 +395,7 @@ impl UnionCollapseHost for PlIrHost {
     ) -> Result<(Vec<MergeArmColFlags>, bool, bool), SiftError> {
         let plist = self.list_from_ptrs(parents_with_q)?;
         let mut raw = vec![MergeArmColFlags::default(); arms.len()];
-        let mut exprs = vec![ptr::null_mut::<sift_abi::PgNode>(); arms.len()];
+        let mut exprs = vec![ptr::null_mut::<PgNode>(); arms.len()];
         let (mut all_eq, mut ok) = (true, true);
         let su = setop.cast::<c_void>();
         unsafe {
@@ -421,7 +422,7 @@ impl UnionCollapseHost for PlIrHost {
                     && et != TAG_PARAM
                     && throwing::has_vars(e)? == 0
                     && throwing::sublink(e)? == 0
-                    && throwing::mutable(e)? == 0
+                    && throwing::mutable(PgRef::from_raw(e))? == 0
                     && !crate::ile::safety::query_qual_may_raise_impl(arm.cast(), e)?
                 {
                     e = throwing::eval_const(ptr::null_mut(), e)?;
@@ -451,17 +452,16 @@ impl UnionCollapseHost for PlIrHost {
                     )?;
                 }
                 if is_date {
-                    let mut eptrs: Vec<*mut sift_abi::PgNode> = exprs.iter().map(|&e| e).collect();
-                    let mut tmp: Vec<*mut sift_abi::PgNode> = vec![ptr::null_mut(); arms.len()];
-                    let mut base_p: *mut sift_abi::PgNode = ptr::null_mut();
+                    let mut eptrs: Vec<*mut PgNode> = exprs.iter().map(|&e| e).collect();
+                    let mut tmp: Vec<*mut PgNode> = vec![ptr::null_mut(); arms.len()];
+                    let mut base_p: *mut PgNode = ptr::null_mut();
                     day_shift = sift_agg_union_day_shifts(
-                        eptrs.as_mut_ptr().cast(),
+                        PgRef::from_raw(eptrs.as_mut_ptr().cast()),
                         arms.len() as i32,
-                        tmp.as_mut_ptr().cast(),
-                        (&raw mut base_p).cast(),
+                        PgRef::from_raw(tmp.as_mut_ptr().cast()),
+                        PgRef::from_raw((&raw mut base_p).cast()),
                     )?;
-                    let (mut wrap, mut base) =
-                        (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
+                    let (mut wrap, mut base) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
                     if !day_shift {
                         for (i, &e) in exprs.iter().enumerate() {
                             let op = PgRef::from_raw(e.cast()).map_or(Ok(ptr::null_mut()), date_shift_op)?;
@@ -563,7 +563,7 @@ fn check_unsafe_union_scan(
     let Some(p_r) = p_r else {
         return Ok(false);
     };
-    let p: *mut sift_abi::PgNode = p_r.as_ptr().cast();
+    let p: *mut PgNode = p_r.as_ptr().cast();
     let _ = catalog::check_stack()?;
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
@@ -613,7 +613,7 @@ fn check_unsafe_union_scan(
 }
 /// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
 pub fn union_cte_collapse(
-    parse: Option<PgRef<'_, sift_abi::PgNode>>,
+    parse: NodeOpt<'_>,
 ) -> Result<(bool, sift_pg_base::pg::borrow::PgOidList<'_>, bool), SiftError> {
     let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(super::node_ptr(parse)))?;
     // The driver collects relation OIDs in the query context.

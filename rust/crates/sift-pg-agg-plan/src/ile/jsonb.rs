@@ -12,14 +12,15 @@ use crate::ile::pg::{
     nodes_equal, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::bridge::ast::PgAstBridge;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
+use sift_abi::{PgList, PgNode};
 use sift_agg_vexpr::jsonb_check::{
     StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf, rte_numeric_path_checked,
     strip_checked_srfs_query,
@@ -29,7 +30,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -135,11 +136,7 @@ pub fn jp_const_numeric_impl(
     Ok((type_cmp(&left, op, b"number")? && type_cmp(&right, op, b"null")?)
         || (type_cmp(&left, op, b"null")? && type_cmp(&right, op, b"number")?))
 }
-fn numeric_cast_path(
-    p: *mut sift_abi::PgNode,
-    n: *mut sift_abi::PgNode,
-    col: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+fn numeric_cast_path(p: *mut PgNode, n: *mut PgNode, col: &mut CSiftAggCol) -> Result<bool, SiftError> {
     if !matches!(node_tag(n), TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
         return Ok(false);
     }
@@ -150,8 +147,8 @@ fn numeric_cast_path(
     native::json_bool(2, p, n, ptr::from_mut(col).cast::<c_void>(), 0, 0, 0)
 }
 fn walk_fact_numeric_paths(
-    p: *mut sift_abi::PgNode,
-    n: *mut sift_abi::PgNode,
+    p: *mut PgNode,
+    n: *mut PgNode,
     leaves: &mut *mut sift_abi::PgBitmapset,
     found: &mut bool,
 ) -> Result<(), SiftError> {
@@ -169,8 +166,8 @@ fn walk_fact_numeric_paths(
     Ok(())
 }
 fn clause_cost(
-    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    clause: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::Node>,
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    clause: PgRef<'_, sift_pg_sys::Node>,
 ) -> Result<f64, SiftError> {
     let (once, each_row) = planner::eval_cost(root, clause)?;
     Ok(once + each_row)
@@ -190,7 +187,7 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
     let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+    for item in crate::plan::host::client::list_ptrs(br.cast()) {
         let riw = native::restriction_raw(item)?;
         if (riw[6] & 1) != 0 {
             continue;
@@ -214,11 +211,11 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
                 bms_free(leaves_bms.cast())?;
                 return Ok(ptr::null_mut());
             }
-            for elem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indpred).cast()) } {
+            for elem in crate::plan::host::client::list_ptrs(indpred.cast()) {
                 let pred = copy_object(elem)?;
                 leaf::change_vars(pred, 1, rw[0])?;
                 let mut matched = false;
-                for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+                for item in crate::plan::host::client::list_ptrs(br.cast()) {
                     let riw = native::restriction_raw(item)?;
                     if (riw[6] & 1) != 0
                         || native_ast::volatile((riw[0]) as *const _)? != 0
@@ -243,7 +240,7 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
         }
     }
     let host = native::relation_ptr(12, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
-    let mut out_l: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut out_l: *mut PgNode = ptr::null_mut();
     if native::json_bool(3, ops, 0, host, u64::from(is_table), leaves_bms, 0)? {
         let mut leaf = bitmap(leaves_bms).next(-1);
         while leaf >= 0 {
@@ -261,7 +258,7 @@ fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, Si
     }
     native::expression_bool(spec.exact_numeric_paths.cast(), 9, i64::from(c.jleaf - 1) as u64)
 }
-pub fn json_check_safe_impl(p: *const sift_abi::PgNode, col: &CSiftAggCol) -> Result<bool, SiftError> {
+pub fn json_check_safe_impl(p: *const PgNode, col: &CSiftAggCol) -> Result<bool, SiftError> {
     unsafe {
         if p.is_null() {
             return Ok(false);
@@ -340,7 +337,7 @@ pub unsafe extern "C" fn sift_agg_json_check_safe(p: *const c_void, c: *const CS
     // SAFETY: C caller provides null or a live `CSiftAggCol`.
     ile_pg_entry!(false, { unsafe { c.as_ref() }.map_or(Ok(false), |col| json_check_safe_impl(p.cast(), col)) })
 }
-fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<bool, SiftError> {
+fn json_check_vatt_safe_impl(p: *const PgNode, attno: i32) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
     }
@@ -368,7 +365,7 @@ fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<b
 pub unsafe extern "C" fn sift_agg_json_check_vatt_safe(p: *const c_void, attno: c_int) -> bool {
     ile_pg_entry!(false, { json_check_vatt_safe_impl(p.cast(), attno) })
 }
-pub fn quiet_param_impl(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn quiet_param_impl(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     native::parameter_ptr(
         0,
         1,
@@ -388,10 +385,7 @@ const fn vatt_raises(attno: i32) -> bool {
 pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(p: *mut c_void, node: *mut c_void) -> *mut c_void {
     ile_pg_entry!(node, { strip_safe_json_casts(p.cast(), node.cast()).map(|n| n.cast()) })
 }
-pub(crate) fn strip_safe_json_casts(
-    p: *mut sift_abi::PgNode,
-    node: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     // SAFETY: a non-null `p` is the live plan being built.
     unsafe {
         if p.is_null() || node.is_null() {
@@ -433,14 +427,14 @@ pub(crate) fn strip_safe_json_casts(
     }
 }
 pub(crate) fn planned_expr_typeof_checked(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
+    root: PlanRootOpt<'_>,
+    fact: NodeOpt<'_>,
     fact_varno: u32,
     expr: u64,
     want: &str,
 ) -> Result<bool, SiftError> {
-    let fact_relid = native::rel_info_raw(fact)?[0] as u32;
-    expr_typeof_checked(&mut PgAstBridge, u64_p(root), fact_relid, fact_varno, expr, want)
+    let fact_relid = native::rel_info_raw(fact.as_ptr())?[0] as u32;
+    expr_typeof_checked(&mut PgAstBridge, u64_p(root.as_ptr()), fact_relid, fact_varno, expr, want)
 }
 pub unsafe fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
@@ -449,11 +443,11 @@ pub unsafe fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     })
 }
 pub(crate) fn strip_srfs(
-    q: *mut sift_abi::PgNode,
-    stack: *mut sift_abi::PgNode,
-    owner: *mut sift_abi::PgNode,
-    body: *mut sift_abi::PgNode,
-    cte_name: *mut sift_abi::PgNode,
+    q: *mut PgNode,
+    stack: *mut PgNode,
+    owner: *mut PgNode,
+    body: *mut PgNode,
+    cte_name: *mut PgNode,
 ) -> Result<(), sift_host::SiftError> {
     let cx = StripCheckedCtx { owner: u64_p(owner), body: u64_p(body), cte_name: u64_p(cte_name) };
     strip_checked_srfs_query(&mut PgAstBridge, u64_p(q), u64_p(stack), &cx)

@@ -1,6 +1,7 @@
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::ile::bounds::Facts;
 use crate::ile::pg::list_append;
+use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
@@ -10,11 +11,9 @@ use sift_abi::PgNode;
 use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::guard;
-use sift_pg_base::pg::{exprs, pg_try_call};
-use sift_pg_sys::pg::PlannedStmt;
-use sift_pg_sys::pg::{get_am_name, pnstrdup};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{exprs, guard, pg_try_call};
+use sift_pg_sys::pg::{PlannedStmt, get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
     pub(crate) store: *mut PgNode,
     pub(crate) desc: *mut PgNode,
@@ -174,8 +173,9 @@ pub(crate) fn clear_memo(context: sift_pg_base::pg::McxtRef<'_>, slot: &mut [u8]
     slot.fill(0);
     Ok(())
 }
-pub(crate) fn cached_specs(rel: u32, text: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((text,)).with_u(&[0, 0, u64::from(rel)]);
+pub(crate) fn cached_specs(rel: u32, text: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let ap =
+        crate::plan::host::operations::ApPlanHooks::default().ptrs((text.as_ptr(),)).with_u(&[0, 0, u64::from(rel)]);
     let result = op_d(2, 2, ap)?;
     Ok(result.query.cast())
 }
@@ -198,12 +198,11 @@ pub(crate) fn publish_specs(
     op_d(2, 4, ap)?;
     Ok(())
 }
-pub(crate) fn cached_legs(rel: u32, scope: i32, legs: *mut PgNode) -> Result<(Option<i32>, u64), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((legs,)).with_i(&[scope as i64]).with_u(&[
-        0,
-        0,
-        u64::from(rel),
-    ]);
+pub(crate) fn cached_legs(rel: u32, scope: i32, legs: NodeOpt<'_>) -> Result<(Option<i32>, u64), SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default()
+        .ptrs((legs.as_ptr(),))
+        .with_i(&[scope as i64])
+        .with_u(&[0, 0, u64::from(rel)]);
     let result = op_d(2, 5, ap)?;
     Ok(((result.action != 0).then_some(result.kind as i32), result.hook))
 }
@@ -276,8 +275,8 @@ pub(crate) fn memo_matches(slot: *mut PgNode, context: *mut PgNode) -> Result<bo
     Ok(op_d(2, 8, ap)?.action != 0)
 }
 pub(crate) fn parallel_workers(
-    rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    index: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::IndexOptInfo>,
+    rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    index: PgRef<'_, sift_pg_sys::pg::IndexOptInfo>,
     limit: i32,
 ) -> Result<i32, SiftError> {
     let p0 = fd_get(rel.as_ptr().cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
@@ -289,21 +288,21 @@ pub(crate) fn parallel_workers(
     }? as i32)
 }
 pub(crate) fn partial_path(
-    rel: *mut sift_abi::HostRelOptInfo,
-    serial: *mut PgNode,
+    rel: PlanRelOpt<'_>,
+    serial: NodeOpt<'_>,
     workers: i32,
     rows: f64,
     startup: f64,
     total: f64,
 ) -> Result<(), SiftError> {
-    let par = pg::make_or_copy(21, serial)?;
+    let par = pg::make_or_copy(21, serial.as_ptr())?;
     crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_AWARE, 1);
     crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_SAFE, 1);
     crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_WORKERS, workers as u64);
     crate::plan::host::client::fd_set(par, FD_PATH_ROWS, rows.to_bits());
     crate::plan::host::client::fd_set(par, FD_PATH_STARTUP_COST, startup.to_bits());
     crate::plan::host::client::fd_set(par, FD_PATH_TOTAL_COST, total.to_bits());
-    pg::add_partial_path(rel.cast(), par)?;
+    pg::add_partial_path(rel.as_ptr().cast(), par)?;
     Ok(())
 }
 pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
@@ -348,8 +347,8 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     };
     Ok(changed != 0)
 }
-pub(crate) fn window_vars(node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(pull_vars(node, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
+pub(crate) fn window_vars(node: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    Ok(pull_vars(node.as_ptr(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
 }
 pub(crate) fn inlined(cte: *mut PgNode) -> Result<bool, SiftError> {
     sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
@@ -358,7 +357,7 @@ pub(crate) fn inlined(cte: *mut PgNode) -> Result<bool, SiftError> {
     )
 }
 pub(crate) fn window_target<'p>(
-    list: sift_pg_base::pg::borrow::PgListRef<'p, PgNode>,
+    list: PgListRef<'p, PgNode>,
     resno: i16,
 ) -> Option<sift_plan_ir::cte::window_driver::WinTleInfo<PgRef<'p, PgNode>>> {
     use sift_plan_ir::cte::window_driver::WinTleInfo;
@@ -411,9 +410,9 @@ pub(crate) fn place_keys(context: *mut PgNode, base: *mut PgNode, shift: *mut Pg
     }
     Ok(placed.is_some())
 }
-pub(crate) fn shift_date(base: *mut PgNode, shift: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn shift_date(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr() as *mut PgNode)?;
-    pg::make_op(op, 1082, 0, base, shift, 0, 0, 1)
+    pg::make_op(op, 1082, 0, base.as_ptr(), shift.as_ptr(), 0, 0, 1)
 }
 pub(crate) fn freg_own(
     context: *mut PgNode,
@@ -423,8 +422,8 @@ pub(crate) fn freg_own(
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context, registry, drop_fn));
     Ok(op_d(1, 8, ap)?.query.cast())
 }
-pub(crate) fn card_ensure_col(stats: *mut PgNode, col: u64) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stats,)).with_u(&[0, 0, col]);
+pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stats.as_ptr(),)).with_u(&[0, 0, col]);
     op_d(4, 6, ap)?;
     Ok(())
 }
@@ -476,22 +475,22 @@ pub(crate) fn scope_text(index: &sift_abi::HostRel, from: ScopeText) -> Result<O
         Ok((!text.is_null()).then(|| core::ffi::CStr::from_ptr(text)))
     }
 }
-pub(crate) fn register_cache(kind: *mut PgNode) -> Result<(), SiftError> {
+pub(crate) fn register_cache(kind: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
-            sift_cache_register(kind.cast());
+            sift_cache_register(kind.as_ptr().cast());
         })
     }?;
     Ok(())
 }
 pub(crate) fn secured(
-    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(rel_secured(root.as_ptr().cast(), rel.as_ptr().cast()))) }? != 0)
 }
-pub(crate) fn has_score(root: *mut PgNode, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
-    Ok(!unsafe { pg_try_call(|| (score_exprs(root.cast(), rel.cast())).cast::<PgNode>()) }?.is_null())
+pub(crate) fn has_score(root: NodeOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
+    Ok(!unsafe { pg_try_call(|| (score_exprs(root.as_ptr().cast(), rel.as_ptr().cast())).cast::<PgNode>()) }?.is_null())
 }
 pub(crate) fn in_date_range(
     value: *mut PgNode,

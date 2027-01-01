@@ -3,11 +3,12 @@ use crate::plan::consts;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::scope::run::*;
-use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, invoke, operations, pg};
+use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use crate::plan::order::osa::osa_shippable;
 use core::ffi::c_void;
 use core::mem;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{GetDefaultOpClass, func_parallel, func_volatile, get_func_name};
 pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bool, SiftError> {
@@ -53,10 +54,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let vol = is_vol(tfn_id)? || is_vol(ffn)?;
             let par = is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
             let (pgcat, osa_node) = unsafe {
-                (
-                    pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64)? == 11,
-                    sift_pg_base::pg::borrow::PgRef::from_raw(a.plan.cast()),
-                )
+                (pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64)? == 11, PgRef::from_raw(a.plan.cast()))
             };
             let osa = osa_node.map_or(Ok(false), osa_shippable)?;
             a.action = u64::from(vol)
@@ -70,7 +68,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 | (u64::from(!bv && tl <= 0) << 8)
                 | (u64::from(osa) << 9);
             a.plan = if pgcat {
-                (unsafe { pg_try_call(|| (get_func_name((agg_oid) as u32)).cast::<sift_abi::PgNode>()) }?).cast()
+                (unsafe { pg_try_call(|| (get_func_name((agg_oid) as u32)).cast::<PgNode>()) }?).cast()
             } else {
                 ptr::null_mut()
             };
@@ -96,7 +94,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 invoke::int_u32_bool_int_ptr(kl, oid, u64::from(!tbl.is_null()), a.kind as u64, a.input.cast())? as i64
             };
             let d = if leaf >= 0 {
-                let lvs = unsafe { pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<sift_abi::PgNode>()) }?;
+                let lvs = unsafe { pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<PgNode>()) }?;
                 u2p(fd_get(lvs, FD_SIFTCOLSCHEMA_COLS) + (leaf as u64) * struct_size(SZ_SIFTCOLDEF))
             } else {
                 ptr::null_mut()
@@ -153,9 +151,8 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let q = a.plan;
             let kind = int_val(q.cast(), 0);
             let att = int_val(q.cast(), 1);
-            let ops = unsafe {
-                pg_try_call(|| (sift_store_ops_require((a.value) as u32, a.flags != 0)).cast::<sift_abi::PgNode>())
-            }?;
+            let ops =
+                unsafe { pg_try_call(|| (sift_store_ops_require((a.value) as u32, a.flags != 0)).cast::<PgNode>()) }?;
             let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
             let kl = field_pointer(jb, FD_SIFTJSONBOPS_KEY_LEAF);
             let key = if kind == 3 { ptr::null_mut() } else { field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL) };
@@ -182,7 +179,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 let nn = u64::from(int_val(q.cast(), 4) as u32);
                 (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
             } else if kind == 1 {
-                (30u64, (cstr_to_text(key.cast())?) as usize as u64)
+                (30u64, (cstr_to_text(unsafe { PgRef::from_raw(key.cast()) })?) as usize as u64)
             } else {
                 let mask = int_val(q.cast(), 3) as u32 as u64;
                 (32u64, ((leaf as u64) << 16) | mask)
@@ -226,9 +223,9 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 return Ok(true);
             }
             let _ = (
-                sift_col_rel as *const sift_abi::PgNode,
-                sift_col_numeric_key_fits as *const sift_abi::PgNode,
-                sift_store_ops_require as *const sift_abi::PgNode,
+                sift_col_rel as *const PgNode,
+                sift_col_numeric_key_fits as *const PgNode,
+                sift_store_ops_require as *const PgNode,
             );
             Ok(false)
         }
@@ -252,19 +249,19 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     true,
                 ];
                 v[0] = (pg_try_call(|| {
-                    (cstring_to_text_with_len(a.statement.cast(), (a.count) as i32)).cast::<sift_abi::PgNode>()
+                    (cstring_to_text_with_len(a.statement.cast(), (a.count) as i32)).cast::<PgNode>()
                 })?) as usize as u64;
                 v[1] = u64::from(a.flags != 0);
                 if !a.store.is_null() {
-                    v[2] = (cstr_to_text(a.store.cast())?) as usize as u64;
+                    v[2] = (cstr_to_text(PgRef::from_raw(a.store.cast()))?) as usize as u64;
                 }
                 if !a.descriptor.is_null() {
                     v[3] = (pg_try_call(|| {
-                        (cstring_to_text_with_len(a.descriptor.cast(), (a.hash) as i32)).cast::<sift_abi::PgNode>()
+                        (cstring_to_text_with_len(a.descriptor.cast(), (a.hash) as i32)).cast::<PgNode>()
                     })?) as usize as u64;
                 }
                 if cc > 4 && !a.context.is_null() {
-                    v[4] = (cstr_to_text(a.context.cast())?) as usize as u64;
+                    v[4] = (cstr_to_text(PgRef::from_raw(a.context.cast()))?) as usize as u64;
                 }
                 if a.cost > 0.0 && a.cost.is_finite() {
                     v[cc] = a.cost.to_bits();
@@ -275,7 +272,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     n[cc + 1] = false;
                 }
                 if ic >= 0 && !a.parameters.is_null() {
-                    v[ic as usize] = (cstr_to_text(a.parameters.cast())?) as usize as u64;
+                    v[ic as usize] = (cstr_to_text(PgRef::from_raw(a.parameters.cast()))?) as usize as u64;
                     n[ic as usize] = false;
                 }
                 put_values(a, &v, &n)?;
@@ -299,10 +296,10 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (1, 4) => {
                 let cat = if a.flags != 0 { c"limit".as_ptr() } else { c"semantic".as_ptr() };
                 let v = [
-                    (cstr_to_text(a.statement.cast())?) as usize as u64,
-                    (cstr_to_text(cat as *mut sift_abi::PgNode)?) as usize as u64,
-                    (cstr_to_text(a.store.cast())?) as usize as u64,
-                    (cstr_to_text(a.descriptor.cast())?) as usize as u64,
+                    (cstr_to_text(PgRef::from_raw(a.statement.cast()))?) as usize as u64,
+                    (cstr_to_text(PgRef::from_raw(cat as *mut PgNode))?) as usize as u64,
+                    (cstr_to_text(PgRef::from_raw(a.store.cast()))?) as usize as u64,
+                    (cstr_to_text(PgRef::from_raw(a.descriptor.cast()))?) as usize as u64,
                 ];
                 let n = [false; 4];
                 put_values(a, &v, &n)?;
@@ -311,18 +308,18 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (1, 8) => {
                 let r = pg::context_zero(a.query.cast(), 16)?;
                 let own = crate::plan::host::invoke::ptr_ptr_ptr_ptr(
-                    sift_rs_own as *mut sift_abi::PgNode,
+                    sift_rs_own as *mut PgNode,
                     a.query.cast(),
                     a.sql.cast(),
                     a.statement.cast(),
                 )?;
-                *r.cast::<*mut sift_abi::PgNode>() = own;
-                *r.cast::<*mut sift_abi::PgNode>().add(1) = a.sql.cast();
+                *r.cast::<*mut PgNode>() = own;
+                *r.cast::<*mut PgNode>().add(1) = a.sql.cast();
                 a.query = r.cast();
                 Ok(true)
             }
             (2, 8) => {
-                a.action = u64::from(memo_publish(a.query.cast(), a.sql.cast())?);
+                a.action = u64::from(memo_publish(PgRef::from_raw(a.query.cast()), PgRef::from_raw(a.sql.cast()))?);
                 Ok(true)
             }
             (2, 2) => {
@@ -351,7 +348,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                         g0.current_context.cast(),
                         c"sift cache scope specs".as_ptr().cast_mut(),
                     ))
-                    .cast::<sift_abi::PgNode>()
+                    .cast::<PgNode>()
                 })?)
                 .cast();
                 Ok(true)
@@ -360,7 +357,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let ra = plan_hook(97)?;
                 let slot = ra.action as usize;
                 let s = &mut *ra.query.cast::<SpecsMemoSlot>().add(slot);
-                if memo_publish(core::ptr::from_mut(s).cast(), a.query.cast())? {
+                if memo_publish(PgRef::from_raw(core::ptr::from_mut(s).cast()), PgRef::from_raw(a.query.cast()))? {
                     s.index = a.flags as u32;
                     s.text = a.sql.cast();
                     s.specs = a.statement;
@@ -393,7 +390,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (2, 6) => {
                 sift_pg_base::guard::opt_slice_mut(a.sql.cast::<u8>(), 2 * mem::size_of::<SiftScopeLeg>()).fill(0);
                 let n = crate::plan::host::invoke::int_ptr_int_ptr(
-                    sift_scope_legs_find as *mut sift_abi::PgNode,
+                    sift_scope_legs_find as *mut PgNode,
                     a.query.cast(),
                     a.kind as u64,
                     a.sql.cast(),
@@ -418,7 +415,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                         g0.current_context.cast(),
                         c"sift cache scope legs".as_ptr().cast_mut(),
                     ))
-                    .cast::<sift_abi::PgNode>()
+                    .cast::<PgNode>()
                 })?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let mut cp = [*a.query.cast::<SiftScopeLeg>(), *a.query.cast::<SiftScopeLeg>().add(1)];
@@ -427,7 +424,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
                 }
                 drop(_mcxt);
-                if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
+                if memo_publish(PgRef::from_raw(core::ptr::from_mut(s).cast()), PgRef::from_raw(cx))? {
                     s.index = a.flags as u32;
                     s.scope = a.kind as c_int;
                     s.gen_id = a.count;
@@ -447,7 +444,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 a.action = u64::from(
                     !pg_try_call(|| {
                         (hash_search(ctes.cast(), (&raw const k).cast(), (0) as i32, core::ptr::null_mut()))
-                            .cast::<sift_abi::PgNode>()
+                            .cast::<PgNode>()
                     })?
                     .is_null(),
                 );
@@ -522,7 +519,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
         }
     }
 }
-fn int_val(q: *mut sift_abi::PgNode, i: i64) -> i64 {
+fn int_val(q: *mut PgNode, i: i64) -> i64 {
     inspect::integer_value(list_node(q.cast(), i).cast()) as i64
 }
 fn put_values(a: &crate::plan::host::operations::ApPlanHooks, v: &[u64], n: &[bool]) -> Result<(), SiftError> {

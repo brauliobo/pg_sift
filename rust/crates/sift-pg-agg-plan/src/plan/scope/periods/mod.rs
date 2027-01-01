@@ -180,7 +180,7 @@ impl<'a> Periods<'a> {
             Some(position) => position,
             None if self.scope.label(&self.exprs, &mut self.host, id)?.is_none() => return Ok(None),
             None => {
-                plan.period_exprs = u2p(lappend(p2u(plan.period_exprs), p2u(raw::<_, sift_abi::PgNode>(expr)))?);
+                plan.period_exprs = u2p(lappend(p2u(plan.period_exprs), p2u(raw::<_, PgNode>(expr)))?);
                 labels.push(id);
                 labels.len() - 1
             }

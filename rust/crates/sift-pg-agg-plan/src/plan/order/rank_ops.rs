@@ -1,12 +1,14 @@
 use super::host::{sift_apc_rank_clear_slot, sift_apc_rank_store_tuple};
 use super::rank::{CRankKeyInit, RankKeyState, RankState, kind_from_u32, rank_fill, rank_free};
 use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
+use crate::pg::NodeOpt;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostSlot, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, PgExecutorState, PgExplainState, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::RANK_MAX_KEYS;
@@ -33,23 +35,23 @@ unsafe extern "C" {
         release: unsafe extern "C" fn(*mut c_void),
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_rank_scan(node: *mut sift_abi::PgNode, slot: *mut *mut HostSlot) -> bool;
-    fn sift_rank_state(node: *mut sift_abi::PgNode) -> *mut c_void;
+    fn sift_rank_scan(node: *mut PgNode, slot: *mut *mut HostSlot) -> bool;
+    fn sift_rank_state(node: *mut PgNode) -> *mut c_void;
 }
 
 sift_pg_base::pg_status! {
     fn sift_rank_begin_pg(
-        node: *mut sift_abi::PgNode,
+        node: *mut PgNode,
         estate: *mut PgExecutorState,
         flags: c_int,
         keys: *mut CRankKeyInit,
         out: *mut RankInputs,
     );
-    fn sift_rank_end_pg(node: *mut sift_abi::PgNode);
-    fn sift_rank_rescan_pg(node: *mut sift_abi::PgNode, reuse: *mut bool);
-    fn sift_rank_rescan_child(node: *mut sift_abi::PgNode);
+    fn sift_rank_end_pg(node: *mut PgNode);
+    fn sift_rank_rescan_pg(node: *mut PgNode, reuse: *mut bool);
+    fn sift_rank_rescan_child(node: *mut PgNode);
     fn sift_rank_explain_keys(
-        node: *mut sift_abi::PgNode,
+        node: *mut PgNode,
         ancestors: *mut sift_abi::PgList,
         es: *mut PgExplainState,
         analyze: *mut bool,
@@ -59,13 +61,13 @@ sift_pg_base::pg_status! {
 
 #[allow(clippy::too_many_arguments)]
 fn rank_new(
-    pcxt: *mut sift_abi::PgNode,
+    pcxt: NodeOpt<'_>,
     cxt: *mut sift_abi::HostMemCtx,
-    tupcxt: *mut sift_abi::PgNode,
-    rowcxt: *mut sift_abi::PgNode,
+    tupcxt: NodeOpt<'_>,
+    rowcxt: NodeOpt<'_>,
     desc: *mut sift_abi::PgTupleDesc,
-    child: *mut sift_abi::PgNode,
-    scan_slot: *mut sift_abi::PgNode,
+    child: NodeOpt<'_>,
+    scan_slot: NodeOpt<'_>,
     random: bool,
     keys_init: &[CRankKeyInit],
 ) -> RankState {
@@ -107,13 +109,13 @@ fn rank_new(
         .collect();
     RankState {
         keys,
-        pcxt,
+        pcxt: pcxt.as_ptr(),
         cxt,
-        tupcxt,
-        rowcxt,
+        tupcxt: tupcxt.as_ptr(),
+        rowcxt: rowcxt.as_ptr(),
         desc,
-        child,
-        scan_slot,
+        child: child.as_ptr(),
+        scan_slot: scan_slot.as_ptr(),
         tups: Vec::new(),
         nrows: 0,
         cap: 0,
@@ -258,7 +260,7 @@ fn rank_explain_info(ex: &RankState) -> CRankExplainInfo {
     info
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut sift_abi::PgNode, estate: *mut PgExecutorState, eflags: c_int) {
+pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut PgNode, estate: *mut PgExecutorState, eflags: c_int) {
     // SAFETY: PostgreSQL CustomScan begin callback; `node` and `estate` are valid.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -277,13 +279,13 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut sift_abi::PgNode, estate
             st_try!(sift_rank_begin_pg(node, estate, eflags, init.as_mut_ptr(), &mut inputs, eb));
             let nkeys = (inputs.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
             let rs = Box::into_raw(Box::new(rank_new(
-                inputs.parent.cast(),
+                PgRef::from_raw(inputs.parent.cast()),
                 inputs.context,
-                inputs.tuples.cast(),
-                inputs.row.cast(),
+                PgRef::from_raw(inputs.tuples.cast()),
+                PgRef::from_raw(inputs.row.cast()),
                 inputs.desc,
-                inputs.child.cast(),
-                inputs.slot.cast(),
+                PgRef::from_raw(inputs.child.cast()),
+                PgRef::from_raw(inputs.slot.cast()),
                 inputs.random,
                 &init[..nkeys],
             )));
@@ -292,7 +294,7 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut sift_abi::PgNode, estate
     }
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut sift_abi::PgNode) -> *mut HostSlot {
+pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut PgNode) -> *mut HostSlot {
     let mut slot = ptr::null_mut();
     // SAFETY: PostgreSQL CustomScan exec callback; `node` holds an initialized `RankState`.
     unsafe {
@@ -308,7 +310,7 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut sift_abi::PgNode) -> *mut
     slot.cast()
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut sift_abi::PgNode) {
+pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan end callback; `node` holds an optional `RankState`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -320,7 +322,7 @@ pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut sift_abi::PgNode) {
     }
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut sift_abi::PgNode) {
+pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan rescan callback; `node` holds an initialized `RankState`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -339,26 +341,32 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut sift_abi::PgNode) {
     }
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut sift_abi::PgNode) {
+pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan mark callback; `node` holds an initialized `RankState`.
     rank_mark(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState>() });
 }
 
-pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut sift_abi::PgNode) {
+pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut PgNode) {
     // SAFETY: PostgreSQL CustomScan restore callback; `node` holds an initialized `RankState`.
     rank_restore(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState>() });
 }
 
 unsafe fn rank_explain_inner(
-    node: *mut sift_abi::PgNode,
-    ancestors: *mut sift_abi::PgNode,
+    node: NodeOpt<'_>,
+    ancestors: NodeOpt<'_>,
     es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
     // SAFETY: `node`, `ancestors`, and `es` are valid PostgreSQL EXPLAIN handles.
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);
-        host_result!(sift_rank_explain_keys(node, ancestors.cast(), es, &mut analyze, &mut text_fmt))?;
-        let info = rank_explain_info(&*sift_rank_state(node.cast()).cast::<RankState>());
+        host_result!(sift_rank_explain_keys(
+            node.as_ptr(),
+            ancestors.as_ptr().cast(),
+            es,
+            &mut analyze,
+            &mut text_fmt
+        ))?;
+        let info = rank_explain_info(&*sift_rank_state(node.as_ptr().cast()).cast::<RankState>());
         if !analyze || !info.done {
             return Ok(());
         }
@@ -414,10 +422,12 @@ unsafe fn rank_explain_inner(
 }
 
 pub unsafe extern "C" fn sift_tgv_rank_explain(
-    node: *mut sift_abi::PgNode,
+    node: *mut PgNode,
     ancestors: *mut sift_abi::PgList,
     es: *mut PgExplainState,
 ) {
     // SAFETY: PostgreSQL CustomScan explain callback; forwards valid EXPLAIN pointers.
-    unsafe { crate::plan::node::rs_void(|| rank_explain_inner(node, ancestors.cast(), es)) };
+    unsafe {
+        crate::plan::node::rs_void(|| rank_explain_inner(PgRef::from_raw(node), PgRef::from_raw(ancestors.cast()), es))
+    };
 }

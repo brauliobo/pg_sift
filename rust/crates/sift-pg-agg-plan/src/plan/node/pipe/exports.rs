@@ -1,5 +1,4 @@
-use super::CSiftStarDim;
-use super::{PipeBridge, SAGG_ARG_MAX, SAGG_ARG_MIN, agg_is_gen, agg_kind_reads_col, stop_dim_of};
+use super::{CSiftStarDim, PipeBridge, SAGG_ARG_MAX, SAGG_ARG_MIN, agg_is_gen, agg_kind_reads_col, stop_dim_of};
 use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
 use core::ffi::{c_int, c_void};
 use core::ptr;

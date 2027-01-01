@@ -1,4 +1,5 @@
 use crate::guard::opt_slice;
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::bins::{Binned, bin_filter};
@@ -26,7 +27,7 @@ use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 use sift_scope_plan::dim::make_arr_fclause;
 use sift_scope_plan::map_each::map_val_type_ok;
@@ -190,7 +191,7 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
 }
 pub unsafe fn sift_agg_scope_compile_arr_filter(
     plan: &mut ScopePlan<'_>,
-    filter: *const sift_abi::PgNode,
+    filter: NodeOpt<'_>,
     fclause_out: *mut c_int,
 ) -> bool {
     unsafe {
@@ -212,8 +213,8 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
 }
 pub unsafe fn sift_agg_scope_map_each_agg(
     plan: &mut ScopePlan<'_>,
-    written: *mut sift_abi::PgNode,
-    a: *mut sift_abi::PgNode,
+    written: NodeOpt<'_>,
+    a: NodeOpt<'_>,
     g: *mut CSiftAggCall,
 ) -> bool {
     unsafe {
@@ -250,8 +251,8 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             )?;
             if is_star {
                 if !filter.is_null() {
-                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
-                        || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
+                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, PgRef::from_raw(filter), &mut call.fclause)
+                        || sift_agg_scope_compile_dim_filter(plan, PgRef::from_raw(filter), &mut call.fclause);
                     if dim_ok {
                         call.kind = SAGG_COUNT_STAR;
                     } else {
@@ -267,12 +268,12 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 call.arg = plain_agg_col(rep, OID_INT8, 0);
                 call.restype = restype;
                 plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
-                if written != a {
+                if written.as_ptr() != a.as_ptr() {
                     plan.has_map_distinct_id = true;
                 }
                 return Ok(true);
             }
-            let Some(count) = PgRef::from_raw(a.cast()) else { return Ok(false) };
+            let Some(count) = PgRef::from_raw(a.as_ptr().cast()) else { return Ok(false) };
             if let Some(distinct) = distinct_count(plan, count)? {
                 *call = distinct;
                 if call.fclause != 0 {
@@ -305,8 +306,8 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 return Ok(false);
             };
             if !filter.is_null() {
-                let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
-                    || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
+                let dim_ok = sift_agg_scope_compile_arr_filter(plan, PgRef::from_raw(filter), &mut call.fclause)
+                    || sift_agg_scope_compile_dim_filter(plan, PgRef::from_raw(filter), &mut call.fclause);
                 if !dim_ok {
                     if kind == SAGG_COUNT
                         && let Some(test) = PgRef::from_raw(filter.cast())
@@ -334,7 +335,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
 }
 pub unsafe fn sift_agg_scope_compile_lookup_group(
     plan: &mut ScopePlan<'_>,
-    g: *mut sift_abi::PgNode,
+    g: NodeOpt<'_>,
     slot_out: *mut c_int,
 ) -> bool {
     unsafe {
@@ -342,7 +343,7 @@ pub unsafe fn sift_agg_scope_compile_lookup_group(
             let Some(slot_ref) = slot_out.as_mut() else {
                 return Ok(false);
             };
-            if plan.nlookup_rels == 0 || g.is_null() {
+            if plan.nlookup_rels == 0 || g.is_none() {
                 return Ok(false);
             }
             let existing = sift_agg_scope_lookup_out_col(plan, g);

@@ -1,4 +1,5 @@
 use super::is_int_type;
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::scope::summary;
@@ -15,10 +16,10 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::union::find_union_scope;
 use core::cmp::Ordering;
+use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_host::pg_consts::JOIN_SEMI;
-use sift_pg_base::pg::ast::list_iter_oid;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::tree::{QueryWalk, any_child, any_query_child};
 use sift_pg_base::zero::FromZeros;
@@ -32,7 +33,7 @@ pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(relid))?;
     let ixlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut found = false;
-    for i_item in unsafe { list_iter_oid(crate::pg::u64_const(ixlist)) } {
+    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(ixlist)) {
         let ixoid = i_item;
         let r = cat::tail::lookup_index(u64::from(ixoid))?;
         if r.0 != 0 && r.1 as i16 == attno {
@@ -43,11 +44,7 @@ pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let _ = cat::table_close(rel, PG_LOCK_NO_LOCK)?;
     Ok(found)
 }
-pub fn rel_has_scope_pairs_index(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: u64,
-    cand_varno: i32,
-) -> Result<bool, SiftError> {
+pub fn rel_has_scope_pairs_index(root: *mut HostPlannerInfo, rels: u64, cand_varno: i32) -> Result<bool, SiftError> {
     let scope_am = cat::tail::catalog_state()?.0 as u32;
     if scope_am == 0 {
         return Ok(false);
@@ -93,19 +90,19 @@ pub fn rel_has_scope_pairs_index(
     }
     Ok(false)
 }
-pub fn cover_semi_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if plain_relation(root, rel.cast())? {
-        return Ok(nodes::rel_security_ok(root.cast(), rel)? != 0);
+pub fn cover_semi_rel_ok(root: PlanRootOpt<'_>, rel: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if plain_relation(root, rel.as_ptr().cast())? {
+        return Ok(nodes::rel_security_ok(root.as_ptr().cast(), rel.as_ptr())? != 0);
     }
-    let relid = scope_pg::relation_base(rel)?.0 as u32;
-    let rte = rte_fetch(root.cast(), relid)?;
+    let relid = scope_pg::relation_base(rel.as_ptr())?.0 as u32;
+    let rte = rte_fetch(root.as_ptr().cast(), relid)?;
     let r0 = scope_pg::range_entry(rte)?;
-    let r3 = scope_pg::relation_shape(rel)?;
-    let r0_info = scope_pg::relation_base(rel)?;
+    let r3 = scope_pg::relation_shape(rel.as_ptr())?;
+    let r0_info = scope_pg::relation_base(rel.as_ptr())?;
     if (r0.0 & 0xF) != 2 || (r0.0 & (256 | 32)) != 0 || (r3.0 & 1) == 0 || r0_info.2 != 0 || r3.2 != 0 || r0.1 == 0 {
         return Ok(false);
     }
-    let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel)?[3]);
+    let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel.as_ptr())?[3]);
     let sub = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(r0.1) };
     if sub.is_null() {
         return Ok(false);
@@ -115,7 +112,7 @@ pub fn cover_semi_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_ab
         && nodes::query_reads_rls(sub)? == 0
         && nodes::volatile(sub)? == 0
         && nodes::vars_at_level(sub)? == 0
-        && nodes::rel_security_ok(root.cast(), rel)? != 0
+        && nodes::rel_security_ok(root.as_ptr().cast(), rel.as_ptr())? != 0
         && nodes::volatile(crate::pg::node_ptr(r0_info.1))? == 0)
 }
 fn scope_key_op(p: &ScopePlan<'_>, op: u64, keys: &[i64], extra: [u64; 2]) -> Result<[u64; 4], SiftError> {
@@ -239,14 +236,14 @@ impl Cover {
     }
 }
 struct Joins {
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     rels: u64,
     used: u64,
     classes: u64,
     special: u64,
 }
 impl Joins {
-    fn new(root: *mut sift_abi::HostPlannerInfo, rels: u64) -> Result<Self, SiftError> {
+    fn new(root: *mut HostPlannerInfo, rels: u64) -> Result<Self, SiftError> {
         let parse = scope_pg::planner_query(root.cast())?.0;
         let outputs = nodes::varnos(root.cast(), scope_pg::query_shape(parse)?[3])?;
         let used = bms_union(outputs, nodes::varnos(root.cast(), p2u(scope_pg::query_clauses(parse)?.2))?)?;
@@ -300,9 +297,9 @@ impl Joins {
         }
         let rel = rel_at(self.root.cast(), varno)?;
         if rel.is_null()
-            || !cover_semi_rel_ok(self.root, rel)?
+            || !unsafe { cover_semi_rel_ok(PgRef::from_raw(self.root), PgRef::from_raw(rel)) }?
             || scope_pg::relation_shape(rel)?.3 == 0
-            || !match_is_semi_or_written(self.root.cast(), varno as u32)?
+            || !match_is_semi_or_written(unsafe { PgRef::from_raw(self.root.cast()) }, varno as u32)?
             || !member_equality(class, typid)?
         {
             return Ok(None);
@@ -324,16 +321,12 @@ impl Joins {
     }
 }
 /// The relation among `base` that only filters the members, and its member column when the join repeats it.
-pub fn folded_rel(
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    base: u64,
-) -> Result<(u32, i16), SiftError> {
-    let folded = folded_semi(root, u2p(base))?;
-    if folded != 0 || exec::host_operation(exec::HostOperation::Scope, scope.cast_mut(), 4, [])?[0] == 0 {
+pub fn folded_rel(scope: NodeOpt<'_>, root: PlanRootOpt<'_>, base: u64) -> Result<(u32, i16), SiftError> {
+    let folded = folded_semi(root, unsafe { PgRef::from_raw(u2p(base)) })?;
+    if folded != 0 || exec::host_operation(exec::HostOperation::Scope, scope.as_ptr(), 4, [])?[0] == 0 {
         return Ok((folded, 0));
     }
-    let joins = Joins::new(root, base)?;
+    let joins = Joins::new(root.as_ptr(), base)?;
     let cover = joins.cover()?;
     bms_free(joins.used)?;
     Ok(cover.map_or((0, 0), |cover| (cover.varno, cover.att)))
@@ -360,13 +353,13 @@ pub fn key_state(
     Ok(r[0] != 0)
 }
 pub fn resolve_semi(
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *const sift_abi::HostRelOptInfo,
+    scope: NodeOpt<'_>,
+    root: PlanRootOpt<'_>,
+    input_rel: PlanRelOpt<'_>,
 ) -> Result<CSiftScopeSemi, SiftError> {
     let base = bms_intersect(
-        scope_pg::relation_shape(input_rel as *mut sift_abi::PgNode)?.1,
-        scope_pg::planner_query(root.cast())?.1,
+        scope_pg::relation_shape(input_rel.as_ptr() as *mut sift_abi::PgNode)?.1,
+        scope_pg::planner_query(root.as_ptr().cast())?.1,
     )?;
     let (folded, folded_att) = folded_rel(scope, root, base)?;
     let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
@@ -431,7 +424,7 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     pl.spec.has_member_subset = true;
     Ok(true)
 }
-pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
+pub fn outer_join(root: *const HostPlannerInfo) -> Result<bool, SiftError> {
     for join in list_ptrs(scope_pg::planner_join_info(root as *mut sift_abi::PgNode)?.1) {
         if !matches!(nodes::specialjoininfo_jointype_fields(join)?.0, JOIN_INNER | JOIN_SEMI) {
             return Ok(true);

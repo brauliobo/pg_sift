@@ -5,11 +5,9 @@ use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::{inspect, pg};
+use crate::plan::host::{client, cte, inspect, pg};
 use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};

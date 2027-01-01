@@ -1,3 +1,4 @@
+use crate::pg::NodeOpt;
 use crate::plan::pb::opt_ptr as ptr_of;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
@@ -6,8 +7,7 @@ pub mod range_win;
 pub mod scope_summary;
 use super::{bridge, u2p};
 use crate::guard;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::node::explain::sift_agg_deparse_planning;
@@ -20,8 +20,6 @@ use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
-
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
 pub fn is_marker(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     let Some(n) = n else {

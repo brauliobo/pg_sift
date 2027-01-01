@@ -1,11 +1,13 @@
 pub use self::{
     qual_promote_op_ok as sift_rs_qual_promote_op_ok, qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
 };
+use crate::pg::NodeOpt;
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::pb::misc::sift_text_qual_holds;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub use sift_plan_ir::scan_quals::{
     bq_apply_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, bq_propagate_step_mask, qual_eval_null_test,
     qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy, qual_promote_op_ok, qual_promote_saop_ok,
@@ -34,7 +36,7 @@ pub fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: &[bool], vals: &[
     let left = if n == 0 { 0 } else { bq_apply_bool_mask(&mut sel.mask, sel.n_raw, &isnull[..n], &vals[..n]) };
     finish_batch_sel(sel, left);
 }
-pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
+pub unsafe fn apply_bq_text_qual(q: NodeOpt<'_>, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
     // SAFETY: `q` is a live `SiftTextQual`, and `vec_r` covers all active rows in `sel`.
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
@@ -54,11 +56,11 @@ pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, s
                     let d = &*vec_r.dict_ptr().cast::<CSiftGranuleDict>();
                     let c = core::ptr::read_unaligned(vec_r.data_mut_ptr().cast::<u32>().add(row)) as usize;
                     let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
-                    sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
+                    sift_text_qual_holds(q.as_ptr().cast(), bytes.as_ptr(), bytes.len() as u32)
                 } else {
                     let sv = initialized_slot(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row);
                     let bytes = sv.as_bytes();
-                    sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
+                    sift_text_qual_holds(q.as_ptr().cast(), bytes.as_ptr(), bytes.len() as u32)
                 };
                 if holds {
                     keep |= 1u64 << bit;

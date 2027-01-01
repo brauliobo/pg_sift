@@ -1,5 +1,6 @@
 //! Relations of the query that list constant rows.
 
+use crate::pg::PlanRootOpt;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::scope::keys_cube::query_plain_select_shape;
 use crate::plan::scope::matching::pairs::cte_query;
@@ -9,7 +10,7 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, rel_at, rte_fetch, strip_relabel, tag, u2p};
 use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::{ST_CONST, ST_RTREF, ST_VAR};
 
@@ -97,13 +98,13 @@ impl PlannedRel {
 
 /// The one relation of `rels` that lists rows and is joined by nothing but conditions on the summarized table.
 pub fn find_period_rel(
-    root: *mut HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     rels: impl IntoIterator<Item = i32>,
 ) -> Result<Option<(*mut PgNode, ConstRows)>, SiftError> {
     let mut found = None;
     for rti in rels {
-        let rel = rel_at(root.cast(), rti)?;
-        let listed = PlannedRel { root, rel };
+        let rel = rel_at(root.as_ptr().cast(), rti)?;
+        let listed = PlannedRel { root: root.as_ptr(), rel };
         if !rel.is_null()
             && listed.is_unfiltered()?
             && let Some(rows) = listed.const_rows()?

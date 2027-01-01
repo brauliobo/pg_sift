@@ -6,14 +6,16 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
-use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::PgNode;
+use sift_abi::agg::{
+    SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
+    SVEC_UUID,
+};
 use sift_abi::pg::NUMERICOID;
+use sift_pg_base::pg::borrow::PgRef;
 
 use crate::hooks::sift_distinct_f64_bits;
-use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID,
-};
-use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftStrView, CSiftUuid16, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 use crate::plan::abi::star::{
@@ -35,10 +37,10 @@ unsafe fn sift_agg2_probe_numeric_wire(
     is_nan: bool,
     p_out: *mut *const c_char,
     len_out: *mut u32,
-    wire_out: *mut *mut sift_abi::PgNode,
+    wire_out: *mut *mut PgNode,
 ) -> bool {
     // SAFETY: delegates to `SIFT_HOST_TRY`-guarded leaf op in `agg::plan`.
-    unsafe { shells::probe_numeric_wire(v.cast(), r, is_nan, p_out, len_out, wire_out) }
+    unsafe { shells::probe_numeric_wire(PgRef::from_raw(v.cast()), r, is_nan, p_out, len_out, wire_out) }
 }
 
 static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -193,7 +195,7 @@ pub struct ProbeCell {
     pub len: u32,
     pub isnull: bool,
     pub uuid: [u8; 16],
-    pub wire: *mut sift_abi::PgNode,
+    pub wire: *mut PgNode,
 }
 
 impl Default for ProbeCell {
@@ -203,7 +205,7 @@ impl Default for ProbeCell {
 }
 
 #[inline]
-unsafe fn free_if_nonnull(p: *mut sift_abi::PgNode) {
+unsafe fn free_if_nonnull(p: *mut PgNode) {
     if !p.is_null() {
         // SAFETY: `p` was allocated by `sift_distinct_numeric_wire`.
         unsafe { host_free_ptr(p) };
@@ -218,8 +220,6 @@ pub unsafe fn free_cells(cells: &mut [ProbeCell], n: usize) {
         c.wire = ptr::null_mut();
     }
 }
-
-use sift_pg_agg_abi::vector::CSiftUuid16;
 
 pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &mut ProbeCell) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.

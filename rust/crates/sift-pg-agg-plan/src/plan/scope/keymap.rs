@@ -1,6 +1,5 @@
 use crate::guard::call_host;
-use crate::hooks::sift_cc_policy_default;
-use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
+use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset, sift_cc_policy_default};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{column_is_keymap_type, cur_mcxt, err_internal, err_sqlstate, sift_agg_class};
 use crate::plan::node::datum::sift_agg_type_native;
@@ -9,9 +8,9 @@ use crate::plan::scope::scan_shell::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::handles::SiftKeyStore;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID};
+use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -459,7 +458,7 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
         let specs = planner::scope_specs(unsafe { &*index })?.cast::<c_int>();
         let n = if specs.is_null() { 0 } else { unsafe { *specs } };
         let mut keys: *mut sift_abi::PgList = ptr::null_mut();
-        let mut opened: Vec<*mut sift_abi::PgNode> = Vec::with_capacity(n.max(0) as usize);
+        let mut opened: Vec<*mut PgNode> = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
             let (mut rel, mut member, mut key) = (ptr::null_mut(), 0i64, 0i64);
             call_host(|e| unsafe {
@@ -501,13 +500,13 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    (sift_member_hash as *const sift_abi::PgNode).cast(),
-    (sift_keymap_open as *const sift_abi::PgNode).cast(),
-    (sift_keymap_collation as *const sift_abi::PgNode).cast(),
-    (sift_keymap_typid as *const sift_abi::PgNode).cast(),
-    (sift_keymap_collect_begin as *const sift_abi::PgNode).cast(),
-    (sift_keymap_collect_end as *const sift_abi::PgNode).cast(),
-    (sift_keymap_code as *const sift_abi::PgNode).cast(),
-    (sift_keymap_datum as *const sift_abi::PgNode).cast(),
-    (sift_keymap_batch_codes as *const sift_abi::PgNode).cast(),
+    (sift_member_hash as *const PgNode).cast(),
+    (sift_keymap_open as *const PgNode).cast(),
+    (sift_keymap_collation as *const PgNode).cast(),
+    (sift_keymap_typid as *const PgNode).cast(),
+    (sift_keymap_collect_begin as *const PgNode).cast(),
+    (sift_keymap_collect_end as *const PgNode).cast(),
+    (sift_keymap_code as *const PgNode).cast(),
+    (sift_keymap_datum as *const PgNode).cast(),
+    (sift_keymap_batch_codes as *const PgNode).cast(),
 ]);

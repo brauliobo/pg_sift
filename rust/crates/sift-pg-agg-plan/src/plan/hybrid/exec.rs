@@ -7,8 +7,8 @@ use crate::plan::hybrid::store::{
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
+use sift_abi::PgNode;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::pg::{
@@ -16,6 +16,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::hybrid_scan::{hybrid_fold_partition_masks, hybrid_row_cmp};
 pub const POINT_BATCH: usize = 256;
 pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFoldCol]) -> Result<bool, SiftError> {
@@ -202,7 +203,7 @@ pub fn hyb_fold_sink_impl(sh: HybShell, b: &CSiftHybridBatch, is_or: bool) -> Re
             ops,
             fold,
             crate::plan::join::pg::u64_p(b as *const CSiftHybridBatch as *mut CSiftHybridBatch),
-            lo.as_ptr() as *mut sift_abi::PgNode,
+            PgRef::from_raw(lo.as_ptr() as *mut PgNode),
             mo.as_ptr() as usize as i64,
             &mut io_f,
         )?;
@@ -339,8 +340,8 @@ fn flush_point_batch(
         sh.as_ptr(),
         ops,
         fold,
-        keys.as_ptr() as *mut sift_abi::PgNode,
-        live.as_ptr() as *mut sift_abi::PgNode,
+        keys.as_ptr() as *mut PgNode,
+        live.as_ptr() as *mut PgNode,
         views_p,
         scores.as_ptr() as usize as i64,
         &mut io_f,

@@ -4,17 +4,15 @@ use crate::pg::externs::hash_destroy;
 use crate::plan::cte::cols_api;
 use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, invoke, operations, pg};
+use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::scope::col_keys::sift_keymap_type;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::InitMaterializedSRF;
-use sift_pg_agg_abi::externs::{FunctionCall1Coll, FunctionCall2Coll};
+use sift_pg_agg_abi::externs::{FunctionCall1Coll, FunctionCall2Coll, InitMaterializedSRF};
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {}
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
@@ -23,8 +21,8 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     let v0 = a.lookup;
     let v1 = a.flags;
     let [p0, p1] = [a.object, a.descriptor.cast()];
-    let in_u = |i: usize| -> *mut sift_abi::PgNode {
-        if a.context.is_null() { ptr::null_mut() } else { unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) } }
+    let in_u = |i: usize| -> *mut PgNode {
+        if a.context.is_null() { ptr::null_mut() } else { unsafe { *a.context.cast::<*mut PgNode>().add(i) } }
     };
     if sub == 3 && (a.kind == 7 || a.kind == 8) {
         a.action = if a.kind == 7 {
@@ -147,8 +145,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 })
             }?;
             loop {
-                let rd =
-                    unsafe { pg_try_call(|| (hash_seq_search(sq.as_mut_ptr().cast())).cast::<sift_abi::PgNode>()) }?;
+                let rd = unsafe { pg_try_call(|| (hash_seq_search(sq.as_mut_ptr().cast())).cast::<PgNode>()) }?;
                 if rd.is_null() {
                     break;
                 }
@@ -173,14 +170,14 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     hash_destroy(names.cast());
                 })
             }?;
-            fd_set_ptr(m.cast(), FD_SCANMEMO_CTES, ptr::null_mut::<sift_abi::PgNode>());
-            fd_set_ptr(m.cast(), FD_SCANMEMO_NAMES, ptr::null_mut::<sift_abi::PgNode>());
+            fd_set_ptr(m.cast(), FD_SCANMEMO_CTES, ptr::null_mut::<PgNode>());
+            fd_set_ptr(m.cast(), FD_SCANMEMO_NAMES, ptr::null_mut::<PgNode>());
         }
         return Ok(true);
     }
     if sub == 4 && k == 0 && a.flags != 2 {
         let [p, has_var, add_var] = unsafe {
-            let q = a.query.cast::<*mut sift_abi::PgNode>();
+            let q = a.query.cast::<*mut PgNode>();
             [*q, *q.add(1), *q.add(2)]
         };
         if a.flags == 3 {
@@ -216,6 +213,6 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
         }
         return Ok(true);
     }
-    let _ = sift_agg_rel_leaves as *const sift_abi::PgNode;
+    let _ = sift_agg_rel_leaves as *const PgNode;
     Ok(false)
 }

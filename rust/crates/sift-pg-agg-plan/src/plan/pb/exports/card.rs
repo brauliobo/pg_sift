@@ -1,85 +1,91 @@
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::pb::backend::jstar_fuse;
 use crate::plan::pb::exports::*;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
-pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut sift_abi::HostIndexOptInfo) -> i16 {
+pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut HostIndexOptInfo) -> i16 {
     planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, ix))
 }
 pub unsafe fn sift_agg_join_key_share(
-    r: *mut PgNode,
-    f: *mut sift_abi::HostRelOptInfo,
+    r: NodeOpt<'_>,
+    f: PlanRelOpt<'_>,
     ld: i16,
-    fv: *mut PgNode,
-    dm: *mut sift_abi::HostRelOptInfo,
-    dv: *mut PgNode,
-    ks: *mut PgNode,
+    fv: NodeOpt<'_>,
+    dm: PlanRelOpt<'_>,
+    dv: NodeOpt<'_>,
+    ks: NodeOpt<'_>,
 ) -> f64 {
-    let (share, keys) = planner_entry(|| crate::plan::pb::cost_share::join_key_share_rs(r.cast(), f, ld, fv, dm, dv));
-    if !ks.is_null() {
-        unsafe { core::ptr::write_unaligned(ks.cast::<f64>(), keys) }
+    let (share, keys) = planner_entry(|| {
+        crate::plan::pb::cost_share::join_key_share_rs(unsafe { PgRef::from_raw(r.as_ptr().cast()) }, f, ld, fv, dm, dv)
+    });
+    if ks.is_some() {
+        unsafe { core::ptr::write_unaligned(ks.as_ptr().cast::<f64>(), keys) }
     }
     share
 }
-pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> c_int {
+pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut HostIndexOptInfo, c: c_int) -> c_int {
     planner_entry(|| crate::plan::pb::cost::card_leaf_rs(ix, c))
 }
-pub unsafe extern "C" fn sift_agg_quals_sel(r: *mut sift_abi::HostPlannerInfo, q: *mut PgList, vr: c_int) -> f64 {
+pub unsafe extern "C" fn sift_agg_quals_sel(r: *mut HostPlannerInfo, q: *mut PgList, vr: c_int) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::quals_sel_rs(r, q.cast(), vr))
 }
 pub fn sift_agg_distinct_sort_cost(r: *mut PgNode, g: f64) -> Result<f64, SiftError> {
-    crate::plan::pb::cost_scan::distinct_sort_cost_rs(r.cast(), g)
+    crate::plan::pb::cost_scan::distinct_sort_cost_rs(unsafe { PgRef::from_raw(r.cast()) }, g)
 }
 pub unsafe extern "C" fn sift_agg_open_cost(
     r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
+    l: *mut HostRelOptInfo,
     s: *mut PgNode,
     ri: u32,
     tb: bool,
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s.cast_const().cast(), ri, tb))
 }
-pub unsafe extern "C" fn sift_agg_clause_prune(r: *mut sift_abi::HostPlannerInfo, cl: *mut PgList, ld: i16) -> f64 {
+pub unsafe extern "C" fn sift_agg_clause_prune(r: *mut HostPlannerInfo, cl: *mut PgList, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::clause_prune_rs(r, cl.cast(), ld))
 }
-pub unsafe extern "C" fn sift_agg_table_prune(
-    r: *mut sift_abi::HostPlannerInfo,
-    ri: u32,
-    cl: *mut PgList,
-    ld: i16,
-) -> f64 {
+pub unsafe extern "C" fn sift_agg_table_prune(r: *mut HostPlannerInfo, ri: u32, cl: *mut PgList, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::table_prune_rs(r, ri, cl.cast(), ld))
 }
-pub unsafe extern "C" fn sift_agg_in_lists_cost(ix: *mut sift_abi::HostIndexOptInfo, cl: *mut PgNode) -> f64 {
-    planner_entry(|| crate::plan::pb::price_bytes::export_in_lists_cost(ix, cl))
+pub unsafe extern "C" fn sift_agg_in_lists_cost(ix: *mut HostIndexOptInfo, cl: *mut PgNode) -> f64 {
+    planner_entry(|| unsafe {
+        crate::plan::pb::price_bytes::export_in_lists_cost(PgRef::from_raw(ix), PgRef::from_raw(cl))
+    })
 }
 pub unsafe fn sift_agg_agg_cost(
-    r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    s: *mut PgNode,
+    r: NodeOpt<'_>,
+    l: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
+    s: NodeOpt<'_>,
     g: f64,
-    st: *mut PgNode,
-    tt: *mut PgNode,
+    st: NodeOpt<'_>,
+    tt: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let (start, total) = (|| crate::plan::pb::price_bytes::agg_cost_rs(r.cast(), l, ix, s.cast_const().cast(), g))()?;
+    let (start, total) = (|| {
+        crate::plan::pb::price_bytes::agg_cost_rs(
+            unsafe { PgRef::from_raw(r.as_ptr().cast()) },
+            l,
+            ix,
+            s.as_ptr().cast_const().cast(),
+            g,
+        )
+    })()?;
     unsafe {
-        if !st.is_null() {
-            core::ptr::write_unaligned(st.cast::<f64>(), start);
+        if st.is_some() {
+            core::ptr::write_unaligned(st.as_ptr().cast::<f64>(), start);
         }
-        if !tt.is_null() {
-            core::ptr::write_unaligned(tt.cast::<f64>(), total);
+        if tt.is_some() {
+            core::ptr::write_unaligned(tt.as_ptr().cast::<f64>(), total);
         }
     }
     Ok(())
 }
 pub unsafe extern "C" fn sift_agg_scan_price(
     r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
+    l: *mut HostRelOptInfo,
+    ix: *mut HostIndexOptInfo,
     k: i16,
     vq: *mut PgNode,
     op: *mut PgNode,
@@ -98,7 +104,7 @@ pub unsafe extern "C" fn sift_agg_scan_price(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_dim_cost(r: *mut PgNode, c: *mut PgNode, f: *mut sift_abi::HostRelOptInfo) -> f64 {
+pub unsafe extern "C" fn sift_agg_dim_cost(r: *mut PgNode, c: *mut PgNode, f: *mut HostRelOptInfo) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_dim_cost(r, c, f))
 }
 pub unsafe extern "C" fn cte_runs_agg_scan(s: *mut PgNode) -> bool {
@@ -181,14 +187,14 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
         Ok(out.map_or(core::ptr::null_mut(), PgRef::as_ptr))
     })
 }
-pub unsafe fn sift_agg_series_quals(sh: *mut PgNode) -> Result<bool, SiftError> {
-    jstar_fuse::join_inputs::element_column(unsafe { PgRef::from_raw(sh) })
+pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
+    jstar_fuse::join_inputs::element_column(sh)
 }
 pub unsafe extern "C" fn sift_agg_semi_paths(
-    r: *mut sift_abi::HostPlannerInfo,
-    j: *mut sift_abi::HostRelOptInfo,
-    o: *mut sift_abi::HostRelOptInfo,
-    i: *mut sift_abi::HostRelOptInfo,
+    r: *mut HostPlannerInfo,
+    j: *mut HostRelOptInfo,
+    o: *mut HostRelOptInfo,
+    i: *mut HostRelOptInfo,
     jt: u32,
     ex: *mut sys::JoinPathExtraData,
 ) {
@@ -203,20 +209,26 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
         )
     })
 }
-pub unsafe fn sift_agg_cte_root(r: *mut PgNode, t: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    crate::plan::pb::cost_share::export_cte_root(r, t)
+pub unsafe fn sift_agg_cte_root(r: NodeOpt<'_>, t: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    crate::plan::pb::cost_share::export_cte_root(r.as_ptr(), t.as_ptr())
 }
 pub unsafe fn sift_agg_card_group_estimate(
-    r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    g: *mut PgNode,
+    r: NodeOpt<'_>,
+    l: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
+    g: NodeOpt<'_>,
     rw: f64,
 ) -> Result<f64, SiftError> {
-    crate::plan::pb::cost::card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)
+    crate::plan::pb::cost::card_group_estimate_rs(
+        unsafe { PgRef::from_raw(r.as_ptr().cast()) },
+        l,
+        ix,
+        g.as_ptr().cast(),
+        rw,
+    )
 }
-pub unsafe fn sift_agg_aggs_row_cost(r: *mut PgNode, s: *mut PgNode) -> Result<f64, SiftError> {
-    crate::plan::pb::cost_scan::aggs_row_cost_rs(r.cast(), s.cast_const().cast())
+pub unsafe fn sift_agg_aggs_row_cost(r: NodeOpt<'_>, s: NodeOpt<'_>) -> Result<f64, SiftError> {
+    crate::plan::pb::cost_scan::aggs_row_cost_rs(r.as_ptr().cast(), s.as_ptr().cast_const().cast())
 }
 pub unsafe fn sift_agg_two_shared_savings(ap: *mut PgList) -> f64 {
     planner_entry(|| Ok(crate::plan::pb::cost_scan::two_shared_savings_rs(ap.cast())))
@@ -224,95 +236,96 @@ pub unsafe fn sift_agg_two_shared_savings(ap: *mut PgList) -> f64 {
 pub unsafe fn sift_agg_two_dim_cost(ap: *mut PgList) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::two_dim_cost_rs(unsafe { PgListRef::from_raw(ap.cast()) }))
 }
-pub unsafe fn sift_agg_var_clustered(r: *mut sift_abi::HostPlannerInfo, v: *mut PgNode, ld: i16) -> f64 {
+pub unsafe fn sift_agg_var_clustered(r: *mut HostPlannerInfo, v: *mut PgNode, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::export_var_clustered(r.cast(), v, ld))
 }
-pub unsafe fn sift_agg_key_skew(r: *mut PgNode, l: *mut sift_abi::HostRelOptInfo, at: i16) -> f64 {
-    planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
+pub unsafe fn sift_agg_key_skew(r: NodeOpt<'_>, l: PlanRelOpt<'_>, at: i16) -> f64 {
+    planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.as_ptr().cast(), l.as_ptr(), at, None))
 }
-pub unsafe fn sift_agg_reported_groups(p: *mut PgNode, g: *mut PgNode, gp: f64) -> Result<f64, SiftError> {
-    crate::plan::pb::price::reported_groups_rs(p, g.cast(), gp)
+pub unsafe fn sift_agg_reported_groups(p: NodeOpt<'_>, g: NodeOpt<'_>, gp: f64) -> Result<f64, SiftError> {
+    crate::plan::pb::price::reported_groups_rs(p, g.as_ptr().cast(), gp)
 }
-pub unsafe fn sift_agg_lead_heap_att(ix: *mut sift_abi::HostIndexOptInfo) -> Result<i16, SiftError> {
-    Ok(((crate::plan::pb::price::lead_heap_att_rs(ix).map(i64::from))?) as i16)
+pub unsafe fn sift_agg_lead_heap_att(ix: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
+    Ok(((crate::plan::pb::price::lead_heap_att_rs(ix.as_ptr()).map(i64::from))?) as i16)
 }
 pub unsafe fn sift_agg_index_prune(
-    r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    cl: *mut PgNode,
+    r: NodeOpt<'_>,
+    l: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
+    cl: NodeOpt<'_>,
 ) -> Result<f64, SiftError> {
-    crate::plan::pb::price::index_prune_rs(r.cast(), l, ix, cl.cast())
+    crate::plan::pb::price::index_prune_rs(r.as_ptr().cast(), l.as_ptr(), ix.as_ptr(), cl.as_ptr().cast())
 }
-pub unsafe fn sift_agg_index_parts(ix: *mut sift_abi::HostIndexOptInfo) -> Result<f64, SiftError> {
-    crate::plan::pb::price::index_view(ix).map(crate::plan::pb::price::stats_parts)
+pub unsafe fn sift_agg_index_parts(ix: PlanIndexOpt<'_>) -> Result<f64, SiftError> {
+    crate::plan::pb::price::index_view(ix.as_ptr()).map(crate::plan::pb::price::stats_parts)
 }
-pub unsafe fn sift_agg_scope_join_cost(c: *mut PgNode, f: u32) -> Result<f64, SiftError> {
+pub unsafe fn sift_agg_scope_join_cost(c: NodeOpt<'_>, f: u32) -> Result<f64, SiftError> {
     crate::plan::pb::read_plan::export_scope_join_cost(c, f)
 }
-pub unsafe fn sift_cte_resolve_values_rtes(q: *mut PgNode, oq: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub unsafe fn sift_cte_resolve_values_rtes(q: NodeOpt<'_>, oq: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let out = unsafe {
-        crate::plan::pb::cte::resolve_values_rtes_rs(PgRef::from_raw(q.cast()), PgListRef::from_raw(oq.cast()))?
+        crate::plan::pb::cte::resolve_values_rtes_rs(
+            PgRef::from_raw(q.as_ptr().cast()),
+            PgListRef::from_raw(oq.as_ptr().cast()),
+        )?
     };
     Ok(out.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
 }
-pub unsafe fn sift_gset_having_safe(q: *mut PgNode) -> Result<bool, SiftError> {
-    crate::plan::pb::gsets::gset_having_safe_rs(unsafe { PgRef::from_raw(q.cast()) })
+pub unsafe fn sift_gset_having_safe(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+    crate::plan::pb::gsets::gset_having_safe_rs(unsafe { PgRef::from_raw(q.as_ptr().cast()) })
 }
-pub unsafe fn sift_gset_strip_bounded_arith(q: *mut PgNode, n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let out =
-        unsafe { crate::plan::pb::gsets::strip_bounded_arith_mut(PgRef::from_raw(n.cast()), PgRef::from_raw(q))? };
+pub unsafe fn sift_gset_strip_bounded_arith(q: NodeOpt<'_>, n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let out = unsafe { crate::plan::pb::gsets::strip_bounded_arith_mut(PgRef::from_raw(n.as_ptr().cast()), q)? };
     Ok(out.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
 }
-pub unsafe fn sift_agg_scope_index_advice(p: *mut PgNode, d: *mut PgNode, f: i16, m: i16) -> Result<(), SiftError> {
-    unsafe { crate::plan::pb::gsets::scope_index_advice_rs(PgRef::from_raw(p), PgRef::from_raw(d.cast()), f, m) }
+pub unsafe fn sift_agg_scope_index_advice(p: NodeOpt<'_>, d: NodeOpt<'_>, f: i16, m: i16) -> Result<(), SiftError> {
+    unsafe { crate::plan::pb::gsets::scope_index_advice_rs(p, PgRef::from_raw(d.as_ptr().cast()), f, m) }
 }
-pub unsafe fn sift_agg_score_col(p: *mut PgNode, e: *mut PgNode, o: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(unsafe { crate::plan::pb::gsets::export_score_col(PgRef::from_raw(p), PgRef::from_raw(e), PgRef::from_raw(o))? }
-        != 0)
+pub unsafe fn sift_agg_score_col(p: NodeOpt<'_>, e: NodeOpt<'_>, o: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(crate::plan::pb::gsets::export_score_col(p, e, o)? != 0)
 }
-pub unsafe fn sift_agg_reads_other_score(r: *mut PgNode, ri: u32) -> Result<bool, SiftError> {
-    crate::plan::pb::gsets::reads_other_score_rs(unsafe { PgRef::from_raw(r.cast()) }, ri)
+pub unsafe fn sift_agg_reads_other_score(r: NodeOpt<'_>, ri: u32) -> Result<bool, SiftError> {
+    crate::plan::pb::gsets::reads_other_score_rs(unsafe { PgRef::from_raw(r.as_ptr().cast()) }, ri)
 }
 pub unsafe fn sift_agg_source_group_path(
-    r: *mut PgNode,
-    ir: *mut PgNode,
-    or_: *mut PgNode,
-    s: *mut PgNode,
-    ex: *mut PgNode,
-    ge: *mut PgNode,
+    r: NodeOpt<'_>,
+    ir: NodeOpt<'_>,
+    or_: NodeOpt<'_>,
+    s: NodeOpt<'_>,
+    ex: NodeOpt<'_>,
+    ge: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         crate::plan::pb::gsets::source_group_path_rs(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(ir.cast()),
-            PgRef::from_raw(or_.cast()),
-            PgRef::from_raw(s),
-            PgRef::from_raw(ex),
-            PgListRef::from_raw(ge.cast()),
+            PgRef::from_raw(r.as_ptr().cast()),
+            PgRef::from_raw(ir.as_ptr().cast()),
+            PgRef::from_raw(or_.as_ptr().cast()),
+            s,
+            ex,
+            PgListRef::from_raw(ge.as_ptr().cast()),
         )
     }
 }
-pub unsafe fn sift_agg_text_qual(p: *mut PgNode, ri: *mut PgNode) -> Result<bool, SiftError> {
-    unsafe { crate::plan::pb::gsets::text_qual_rs(PgRef::from_raw(p), PgRef::from_raw(ri)) }
+pub unsafe fn sift_agg_text_qual(p: NodeOpt<'_>, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
+    crate::plan::pb::gsets::text_qual_rs(p, ri)
 }
-pub unsafe fn sift_agg_compile_text(p: *mut PgNode) -> Result<bool, SiftError> {
-    crate::plan::pb::gsets::compile_text_rs(unsafe { PgRef::from_raw(p) })
+pub unsafe fn sift_agg_compile_text(p: NodeOpt<'_>) -> Result<bool, SiftError> {
+    crate::plan::pb::gsets::compile_text_rs(p)
 }
 pub unsafe fn sift_agg_series_rte(
-    r: *mut PgNode,
-    f: *mut sift_abi::HostRelOptInfo,
-    l: *mut sift_abi::HostRelOptInfo,
-    fn_: *mut PgNode,
+    r: NodeOpt<'_>,
+    f: PlanRelOpt<'_>,
+    l: PlanRelOpt<'_>,
+    fn_: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         match crate::plan::pb::join_star::series_rte_rs(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(f.cast()),
-            PgRef::from_raw(l.cast()),
+            PgRef::from_raw(r.as_ptr().cast()),
+            PgRef::from_raw(f.as_ptr().cast()),
+            PgRef::from_raw(l.as_ptr().cast()),
         )? {
             Some(node) => {
-                *fn_.cast::<*const PgNode>() = node.as_ptr().cast_const().cast();
+                *fn_.as_ptr().cast::<*const PgNode>() = node.as_ptr().cast_const().cast();
                 Ok(true)
             }
             None => Ok(false),
@@ -320,37 +333,37 @@ pub unsafe fn sift_agg_series_rte(
     }
 }
 pub unsafe fn sift_agg_series_seed(
-    p: *mut PgNode,
-    l: *mut PgNode,
-    fn_: *mut PgNode,
+    p: NodeOpt<'_>,
+    l: NodeOpt<'_>,
+    fn_: NodeOpt<'_>,
     lf: bool,
 ) -> Result<bool, SiftError> {
-    unsafe { jstar_fuse::series_plan(PgRef::from_raw(p), PgRef::from_raw(l), PgRef::from_raw(fn_), lf) }
+    jstar_fuse::series_plan(p, l, fn_, lf)
 }
 pub unsafe fn sift_agg_join_path_always_read_first(
-    r: *mut PgNode,
-    p: *mut PgNode,
+    r: NodeOpt<'_>,
+    p: NodeOpt<'_>,
     dr: *mut sift_abi::PgBitmapset,
     nb: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         crate::plan::pb::join_star::join_path_always_read_first_rs(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(p.cast()),
+            PgRef::from_raw(r.as_ptr().cast()),
+            PgRef::from_raw(p.as_ptr().cast()),
             sift_pg_base::pg::borrow::PgSet::from_raw(dr.cast()),
             nb,
         )
     }
 }
 pub unsafe fn sift_agg_join_dim_always_read(
-    r: *mut PgNode,
-    o: *mut PgNode,
+    r: NodeOpt<'_>,
+    o: NodeOpt<'_>,
     dr: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     unsafe {
         crate::plan::pb::join_star::join_dim_always_read_rs(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(o),
+            PgRef::from_raw(r.as_ptr().cast()),
+            o,
             sift_pg_base::pg::borrow::PgSet::from_raw(dr.cast()),
         )
     }

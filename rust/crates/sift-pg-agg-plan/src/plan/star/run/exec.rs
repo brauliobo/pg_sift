@@ -12,6 +12,7 @@ use crate::plan::join::shared_dim::{
 use crate::plan::s1::exec::{star_lazy, star_leaves};
 use crate::plan::scope::scan_shell::{star_read, star_take_row};
 use crate::plan::star::exec::star_dim_add_key;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<(), SiftError> {
     let x_ptr = r.ext_ptr();
@@ -33,12 +34,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         return Ok(());
     }
     if pass == 0 && !r.fact.ops.is_null() && !(x.ntests > 0 && !x.quals_first) && (gm_all & (1u32 << d)) == 0 {
-        if let (Some(ps), Some(cx)) = unsafe {
-            (
-                sift_pg_base::pg::borrow::PgRef::from_raw(r.ps[d].cast()),
-                sift_pg_base::pg::borrow::PgRef::from_raw(r.cx.cast()),
-            )
-        } {
+        if let (Some(ps), Some(cx)) = unsafe { (PgRef::from_raw(r.ps[d].cast()), PgRef::from_raw(r.cx.cast())) } {
             r.found[d] = sift_agg_found_open(&r.fact, x, d as i32, ps, cx, &mut r.fstats)?.cast();
         }
     }
@@ -56,21 +52,22 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     }
     let prefer_lazy = r.deferred == crate::plan::star::run_exports::STAR_DEFERRED_PREFER_LAZY;
     if pass == 0 && !prefer_lazy && r.leaves[d].is_null() {
-        r.keyed_read = unsafe { keyed_open::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast()) }?.cast();
+        r.keyed_read =
+            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), r.qcx.cast()) }?.cast();
     }
     if pass == 0
         && r.keyed_read.is_null()
         && (gm_any & (1u32 << d)) == 0
         && unsafe {
             star_lazy_try(
-                r.ps[d].cast(),
-                x_ptr.cast(),
+                PgRef::from_raw(r.ps[d].cast()),
+                PgRef::from_raw(x_ptr.cast()),
                 d as i32,
                 budget,
                 r.unfiltered_fact_rows,
-                r.fact_src.cast(),
-                r.cx.cast(),
-                (&raw mut r.dim[d]).cast(),
+                PgRef::from_raw(r.fact_src.cast()),
+                PgRef::from_raw(r.cx.cast()),
+                PgRef::from_raw((&raw mut r.dim[d]).cast()),
                 prefer_lazy,
             )
         }?
@@ -103,7 +100,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     let mut hit = false;
     if pass == 0 && (gm_any & (1u32 << d)) == 0 {
         let sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;
-        if let Some(ps) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.ps[d].cast()) } {
+        if let Some(ps) = unsafe { PgRef::from_raw(r.ps[d].cast()) } {
             share = sift_agg_shared_dim_open(ps, &x.dim[d], &sh, &mut r.dim[d], &mut hit)?;
         }
         if keep && !hit && !share.is_null() {
@@ -126,7 +123,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     r.pass[d].any_row = false;
     r.nulls[d] = 0;
     if r.leaves[d].is_null() && r.keyed_read.is_null() {
-        r.keyed_read = unsafe { keyed_open::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast()) }?.cast();
+        r.keyed_read =
+            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), r.qcx.cast()) }?.cast();
     }
     let mut rd_buf = [0u64; 256];
     // SAFETY: the buffer is larger than the record, and zero bytes are a valid one.
@@ -186,7 +184,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             let mut nparts = 1u32;
             dim_mcxt = None;
             if star_parts_split(rd_shape) && unsafe { sift_star_dim_splits(&r.dim[d], 2) } {
-                let pm = star_leaves::aggstarrun_ps_fields(r.as_node_ptr(), d as u64)?;
+                let pm = star_leaves::aggstarrun_ps_fields(unsafe { PgRef::from_raw(r.as_node_ptr()) }, d as u64)?;
                 let er = f64::from_bits(pm.0).max(f64::from(r.dim[d].nrows));
                 let avs =
                     if r.dim[d].nrows > 0 { (r.dim[d].bytes as f64) / f64::from(r.dim[d].nrows) } else { pm.1 as f64 };
@@ -243,7 +241,9 @@ pub fn star_record_and_pair(r: &mut CSiftAggStarRun) -> Result<(), SiftError> {
     for d in 0..ndims {
         if r.have[d] {
             live += r.dim[d].bytes;
-            peak = peak.max(star_leaves::star_dim_peak_extra((&raw const r.dim[d]) as *mut sift_abi::PgNode)?);
+            peak = peak.max(star_leaves::star_dim_peak_extra(unsafe {
+                PgRef::from_raw((&raw const r.dim[d]) as *mut sift_abi::PgNode)
+            })?);
         }
     }
     r.bytes = r.bytes.max(live + peak);
@@ -288,7 +288,7 @@ pub fn star_open_impl(r: &mut CSiftAggStarRun, pass: u32, scans: u32) -> Result<
         if (d as i32) != r.deferred
             && x.dim[d].guard_dims == 0
             && r.pass[d].dirty
-            && star_leaves::subplan_is_quiet(r.as_node_ptr(), d as u64)? != 0
+            && star_leaves::subplan_is_quiet(unsafe { PgRef::from_raw(r.as_node_ptr()) }, d as u64)? != 0
         {
             any_raises = true;
         }
@@ -308,7 +308,10 @@ pub fn star_open_impl(r: &mut CSiftAggStarRun, pass: u32, scans: u32) -> Result<
         dt[d] = r.pass[d].dirty;
         hs[d] = x.dim[d].scope_summary_oid != 0;
         md[d] = x.dim[d].mode;
-        pc[d] = f64::from_bits(star_leaves::star_run_aggstarrun_ps_fields(r.as_node_ptr(), d as u64)?);
+        pc[d] = f64::from_bits(star_leaves::star_run_aggstarrun_ps_fields(
+            unsafe { PgRef::from_raw(r.as_node_ptr()) },
+            d as u64,
+        )?);
     }
     let mut order: [c_int; SIFT_STAR_MAX_DIMS] = [0; SIFT_STAR_MAX_DIMS];
     let norder = star_order_build_dims(

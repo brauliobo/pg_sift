@@ -11,6 +11,7 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::check_interrupts;
@@ -44,7 +45,7 @@ pub struct RankKeyState {
     pub reverse: bool,
     pub typlen: i16,
     pub byval: bool,
-    pub ssup: *mut sift_abi::PgNode,
+    pub ssup: *mut PgNode,
     pub init_kind: RankKeyKind,
     pub kind: RankKeyKind,
     pub slot: Vec<u32>,
@@ -83,13 +84,13 @@ impl RankKeyState {
 #[derive(Debug)]
 pub struct RankState {
     pub keys: Vec<RankKeyState>,
-    pub pcxt: *mut sift_abi::PgNode,
+    pub pcxt: *mut PgNode,
     pub cxt: *mut sift_abi::HostMemCtx,
-    pub tupcxt: *mut sift_abi::PgNode,
-    pub rowcxt: *mut sift_abi::PgNode,
+    pub tupcxt: *mut PgNode,
+    pub rowcxt: *mut PgNode,
     pub desc: *mut sift_abi::PgTupleDesc,
-    pub child: *mut sift_abi::PgNode,
-    pub scan_slot: *mut sift_abi::PgNode,
+    pub child: *mut PgNode,
+    pub scan_slot: *mut PgNode,
     pub tups: Vec<*mut u8>,
     pub nrows: u64,
     pub cap: usize,

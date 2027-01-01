@@ -1,24 +1,26 @@
 use super::*;
+use crate::pg::NodeOpt;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::costs::{SourcePrice, cold_share};
 use crate::plan::scope::facts::compile_facts;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::raw;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::{Param, ParamKind};
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn scan_price(
     pl: &mut ScopePlan<'_>,
     kept: f64,
-    input_rel: *mut sift_abi::PgNode,
+    input_rel: NodeOpt<'_>,
     groups: f64,
     first: bool,
     fallback: u64,
 ) -> Result<(f64, f64, u64), SiftError> {
     let rel = pl.table();
     let ix = pl.leaf_index;
-    let in_ch = scope_pg::relation_shape(input_rel)?.3;
-    let in_rows = f64::from_bits(scope_pg::relation_size(input_rel)?[0]);
+    let in_ch = scope_pg::relation_shape(input_rel.as_ptr())?.3;
+    let in_rows = f64::from_bits(scope_pg::relation_size(input_rel.as_ptr())?[0]);
     let SourcePrice { open: base_open, scan: base_scan, fold: fold_cost, parts } =
         pl.source_price(groups, in_rows, first)?;
     let opened = if ix.is_none() { 0.0 } else { (if pl.spec.by_key { parts } else { parts * kept }).max(1.0) };
@@ -131,8 +133,8 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
         let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
         sift_pg_base::guard::copy_opt(&pa.scan_top, sa.as_mut_ptr(), 1);
         sift_pg_base::guard::copy_opt(&pb.scan_top, sb.as_mut_ptr(), 1);
-        let _ = exec::clear_spec_relation(sa.as_mut_ptr().cast())?;
-        let _ = exec::clear_spec_relation(sb.as_mut_ptr().cast())?;
+        let _ = exec::clear_spec_relation(PgRef::from_raw(sa.as_mut_ptr().cast()))?;
+        let _ = exec::clear_spec_relation(PgRef::from_raw(sb.as_mut_ptr().cast()))?;
         Ok(expr_eq(pa.fact_tlist.cast(), pb.fact_tlist.cast())?
             && expr_eq(
                 crate::pg::node_ptr(summary::spec_pack(sa.as_ptr().cast())? as usize as u64),
@@ -143,7 +145,7 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
 pub fn compile_scan_fact(
     pl: &mut ScopePlan<'_>,
     extra: *mut sift_abi::PgGroupPathExtra,
-    out_rel: *mut sift_abi::PgNode,
+    out_rel: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let fbr = scope_pg::relation_base(pl.fact.as_ptr().cast())?.1;
     if nodes::rinfos_may_raise(fbr)? != 0 {
@@ -152,7 +154,7 @@ pub fn compile_scan_fact(
     let root = pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     let parse = scope_pg::planner_query(root.cast())?.0;
     let saved_tlist = scope_pg::query_shape(parse)?[3];
-    let saved_target = crate::pg::node_ptr(scope_pg::relation_paths(out_rel)?.0);
+    let saved_target = crate::pg::node_ptr(scope_pg::relation_paths(out_rel.as_ptr())?.0);
     let saved_upper = scope_pg::upper_targets(root.cast())?.0;
     let saved_having = nodes::grouppathextradata_havingqual(extra.cast())?;
     let masked = pl.scan_key_var.filter(|_| pl.spec.by_key);
@@ -173,7 +175,7 @@ pub fn compile_scan_fact(
         let mt = cat::copy_target(saved_target)?;
         let mt_exprs = mut_mask(nodes::pathtarget_exprs(saved_target as usize as u64)?)?;
         let _ = cat::tail::set_pathtarget_exprs(mt, mt_exprs)?;
-        let _ = cat::tail::set_reloptinfo_reltarget(out_rel, mt)?;
+        let _ = cat::tail::set_reloptinfo_reltarget(out_rel.as_ptr(), mt)?;
         if !saved_upper.is_null() {
             let um = cat::copy_target(saved_upper)?;
             let um_exprs = mut_mask(nodes::pathtarget_exprs(saved_upper as usize as u64)?)?;
@@ -185,7 +187,7 @@ pub fn compile_scan_fact(
     let ok = compile_facts(pl, extra.cast(), out_rel)?;
     if masked.is_some() {
         let _ = cat::tail::planner_parse(root.cast(), saved_tlist)?;
-        let _ = cat::tail::set_reloptinfo_reltarget(out_rel, saved_target)?;
+        let _ = cat::tail::set_reloptinfo_reltarget(out_rel.as_ptr(), saved_target)?;
         let _ = cat::tail::set_plannerinfo_upper_targets_upperrel_group_agg(root.cast(), saved_upper)?;
         let _ = cat::tail::set_grouppathextradata_havingqual(extra.cast(), saved_having)?;
     }
@@ -390,7 +392,7 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
         && !p.spec.topk
         && let Some(index) = index
     {
-        unsafe { crate::plan::pb::exports::card::sift_agg_index_parts(index.as_ptr().cast())? }
+        unsafe { crate::plan::pb::exports::card::sift_agg_index_parts(PgRef::from_raw(index.as_ptr().cast()))? }
     } else {
         0.0
     };

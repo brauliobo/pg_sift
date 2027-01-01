@@ -1,19 +1,18 @@
-use super::backend;
 use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
-use super::is_widening_int_cast;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
-    PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, list_first, list_len, list_nth,
-    node_tag, opt_abi, opt_ptr as ptr_of, pg_check_interrupts, pg_expr_mut_ref, pg_expr_walk_ref, pg_list_make3,
+    PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, backend, is_widening_int_cast,
+    list_first, list_len, list_nth, node_tag, opt_abi, opt_ptr as ptr_of, pg_check_interrupts, pg_expr_mut_ref,
+    pg_expr_walk_ref, pg_list_make3,
 };
+use crate::pg::NodeOpt;
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
-    F_NUMERIC_INT8, PARAM_EXTERN_WORD as PARAM_EXTERN,
+    F_NUMERIC_INT8, PARAM_EXTERN_WORD as PARAM_EXTERN, TAG_CONST, TAG_PARAM, TAG_SUBLINK, TAG_WINDOWFUNC,
 };
-use crate::plan::consts::{TAG_CONST, TAG_PARAM, TAG_SUBLINK, TAG_WINDOWFUNC};
 use crate::plan::host::pg;
 use crate::plan::pb::core::group_exprs_of_rs;
 use core::ptr;
@@ -28,7 +27,6 @@ use sift_planner::{
     int_width_max_abs,
 };
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 type RelOpt<'a> = Option<PgRef<'a, sys::RelOptInfo>>;
 
@@ -642,7 +640,13 @@ pub(super) fn source_group_path_rs<'a>(
                 continue;
             }
             if ok {
-                group::add_path(&group, plan, source, rel, max_par > 0 && const_keys_as_written_rs(ptr_of(plan))?)?;
+                group::add_path(
+                    &group,
+                    plan,
+                    source,
+                    rel,
+                    max_par > 0 && const_keys_as_written_rs(unsafe { PgRef::from_raw(ptr_of(plan)) })?,
+                )?;
             }
             break;
         }

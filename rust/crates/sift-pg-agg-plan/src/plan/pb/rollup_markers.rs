@@ -1,17 +1,15 @@
 use super::backend;
 use super::backend::query;
+use crate::pg::NodeOpt;
 use crate::plan::consts::{RELKIND_FOREIGN_TABLE, RELKIND_VIEW};
 use crate::plan::consts::{RELKIND_MATVIEW_WORD as RELKIND_MATVIEW, RELKIND_RELATION_WORD as RELKIND_RELATION};
 use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
 use crate::plan::host::pg;
 use core::ffi::CStr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 use std::borrow::Cow;
-
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
 fn read_through_view(root: PgRef<'_, sys::PlannerInfo>, relid: u32) -> bool {
     let Some(parse) = root.parse() else {

@@ -1,13 +1,13 @@
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
+use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64, u64_p};
 use crate::plan::join::search::{HOST, JoinExtCtx, exports};
 use core::ffi::c_void;
 use core::ptr;
 use sift_col_api::agg_join::{dim_guard, empty_reads, pairs};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::join::order_plan::join_side_whole;
 fn bt_commute(s: i32) -> i32 {
     match s {
@@ -61,7 +61,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
     unsafe {
         let mut out = [0u64; 4];
         match op {
-            1 => return join_host::complex::window(p_u64(a), c as u64),
+            1 => return join_host::complex::window(PgRef::from_raw(p_u64(a)), c as u64),
             3 => out[0] = sift_pg_sys::pg_list_len(a as *const _) as u64,
             4 => {
                 out[0] =
@@ -115,7 +115,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             23 => out[0] = u64_p(join_host::structs::planner_relation(p_u64(a), c as u64)?[0]),
             24 => {
                 let r0 = join_host::structs::planner(p_u64(a))?;
-                let r1 = join_host::structs::planner_relids(p_u64(a))?;
+                let r1 = join_host::structs::planner_relids(PgRef::from_raw(p_u64(a)))?;
                 out[0] = if b == 1 {
                     r0[3] & 1
                 } else if b == 2 {
@@ -245,13 +245,13 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     out[0] = join_host::structs::relation_size(p_u64(a))?[3];
                 }
             }
-            37 => out[0] = join_host::structs::parameter(a, ptr::null_mut())?[0] & 0xffff_ffff,
-            38 => out[0] = u64_p(join_host::boolean_argument(p_u64(a))?),
+            37 => out[0] = join_host::structs::parameter(a, None)?[0] & 0xffff_ffff,
+            38 => out[0] = u64_p(join_host::boolean_argument(PgRef::from_raw(p_u64(a)))?),
             40 => {
                 out[0] = if b == 1 {
                     join_host::relabeltype_arg(p_u64(a))?
                 } else {
-                    u64_p(join_host::complex::walk_expr_children(p_u64(a))?)
+                    u64_p(join_host::complex::walk_expr_children(PgRef::from_raw(p_u64(a)))?)
                 };
             }
             41 => out[0] = join_host::ext::aggregate_class(a, 0)?[0],
@@ -271,9 +271,9 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
                 out[0] = u64::from(crate::plan::pb::exports::join::sift_agg_join_dim_raises(
-                    p_u64(a),
-                    crate::plan::join::search::ptr_cast(ptr::from_ref(dim_ptr)),
-                    pq,
+                    PgRef::from_raw(p_u64(a)),
+                    PgRef::from_raw(crate::plan::join::search::ptr_cast(ptr::from_ref(dim_ptr))),
+                    PgRef::from_raw(pq),
                 )?);
             }
             53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
@@ -350,7 +350,7 @@ pub(crate) fn handle_shared_ext(
         102 => {
             let relid = (join_host::structs::relation(b.cast())?[0] >> 32) as u32;
             if matches!(c, 3 | 5) {
-                let root = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) };
+                let root = unsafe { PgRef::from_raw(a.cast()) };
                 let entry = join_host::complex::tail::planner_entry(root, u64::from(relid));
                 let list = entry.map(|r| if c == 3 { r.functions() } else { r.values_lists() }).unwrap_or_default();
                 out[0] = join_host::volatile(u64_p(list.as_ptr()))?;

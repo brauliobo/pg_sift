@@ -2,6 +2,7 @@ use super::planner::{fuse_union_keys_rs, fuse_union_time_rs};
 pub use crate::abi::consts::COL_STRAT_NE;
 use crate::c::sift_host_free;
 use crate::hooks::pg_alloc_in;
+use crate::pg::NodeOpt;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
     arm_has_marker, bms_member, fuse_cohort_arms_offset, list_len, sift_agg_scope_route_same, sift_agg_spec_part_info,
@@ -14,8 +15,8 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
@@ -23,7 +24,7 @@ pub use sift_pg_agg_abi::fuse_scope::SIFT_SCAN_TIME_COLS;
 pub use sift_pg_agg_abi::fuse_scope::{
     CSiftAggFuseArm, CSiftAggFuseCohort, CSiftF2TimeWin, CSiftScanSpan, CSiftScanSpans,
 };
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_sys;
 use sift_planner::{FuseArm, arms_may_fuse};
 use std::collections::HashMap;
@@ -53,7 +54,7 @@ pub struct CScopeSpecHead {
 }
 sift_pg_base::pg_backend_local! {
     static FUSE_ACTIVE_RUNS: Cell<*mut CSiftAggFuseRunScope> = const { Cell::new(ptr::null_mut()) };
-    static FUSE_REGS: RefCell<Vec<(*mut sift_abi::PgNode, *mut CSiftAggFuseReg)>> = const { RefCell::new(Vec::new()) };
+    static FUSE_REGS: RefCell<Vec<(*mut PgNode, *mut CSiftAggFuseReg)>> = const { RefCell::new(Vec::new()) };
 }
 /* ---- 1. Cohort Fusion Registry & Eligibility ---- */
 pub fn sift_agg_fuse_parts_sig(spec: &CSiftAggSpec, nsources: c_int) -> u64 {
@@ -165,10 +166,10 @@ impl FuseDepsCtx {
 unsafe extern "C" {
     fn sift_pg_plan_query_state(qd: *const c_void, plan: *mut *mut c_void) -> *mut sift_abi::PgExecutorState;
 }
-pub unsafe fn fuse_dependencies(qd: *mut sift_abi::PgNode) {
+pub unsafe fn fuse_dependencies(qd: NodeOpt<'_>) {
     unsafe {
         let mut plan = ptr::null_mut();
-        let estate = sift_pg_plan_query_state(qd.cast_const().cast(), &raw mut plan);
+        let estate = sift_pg_plan_query_state(qd.as_ptr().cast_const().cast(), &raw mut plan);
         let Some(reg) = estate.as_ref().and_then(fuse_find_reg) else {
             return;
         };
@@ -261,7 +262,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             let arms_list = (&*r).arms;
             let nlist = list_len(sift_pg_base::pg::borrow::PgListRef::from_raw(arms_list.cast())) as usize;
             let hdr_off = fuse_cohort_arms_offset() as usize;
-            let qcxt = sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::EState>::from_raw(estate.cast())
+            let qcxt = PgRef::<sift_pg_sys::pg::EState>::from_raw(estate.cast())
                 .map_or(ptr::null_mut(), |es| es.es_query_cxt());
             let c = pg_alloc_in(qcxt.cast(), hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(), true)?
                 .cast::<CSiftAggFuseCohort>();
@@ -299,7 +300,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                         plan.as_ref().map_or(ptr::null(), |plan| plan.route)
                     };
                     let (lr, br) = (route(spec.cast()), route(b.spec.cast()));
-                    sift_agg_scope_route_same(lr.cast(), br.cast())
+                    sift_agg_scope_route_same(PgRef::from_raw(lr.cast()), PgRef::from_raw(br.cast()))
                 };
                 if !route_ok || !eq_ok {
                     continue;
@@ -455,9 +456,9 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
             let mut n_u64 = 0;
             planner::call_host(|e| unsafe {
                 planner::sift_pg_plan_arm_mask(
-                    ops as *mut sift_abi::PgNode,
+                    ops as *mut PgNode,
                     ctx.cast(),
-                    live as *mut sift_abi::PgNode,
+                    live as *mut PgNode,
                     mask.as_mut_ptr().cast(),
                     i64::from(i),
                     &raw mut n_u64,
@@ -470,7 +471,7 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
             }
             planner::call_host(|e| unsafe {
                 planner::sift_pg_plan_consume(
-                    ops as *mut sift_abi::PgNode,
+                    ops as *mut PgNode,
                     ctx.cast(),
                     mask.as_mut_ptr().cast(),
                     i64::from(i),

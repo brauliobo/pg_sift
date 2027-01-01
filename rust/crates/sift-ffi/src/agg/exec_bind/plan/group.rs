@@ -1,4 +1,6 @@
 use sift_pg_agg_exec::host::PlanGroupHooks;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_tiered_add_slow: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_add_slow,
     sift_rs_tiered_bytes: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_bytes,
@@ -39,7 +41,9 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_du64g_pairs_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_prepare,
     sift_rs_du64g_set_budget: crate::agg::plan::group::du64_grouped::sift_rs_du64g_set_budget,
     #[cfg(feature = "host-pg")]
-    sift_genkey_bytes: |a0| unsafe { crate::agg::plan::group::generic_keys::sift_genkey_bytes(a0.cast()) },
+    sift_genkey_bytes: |a0| unsafe {
+        crate::agg::plan::group::generic_keys::sift_genkey_bytes(PgRef::from_raw(a0.cast()))
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_bytes: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(&*a0.cast()) },
     #[cfg(feature = "host-pg")]
@@ -95,7 +99,7 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_agg_group_next: crate::agg::plan::group::node::sift_agg_group_next,
     #[cfg(feature = "host-pg")]
     sift_agg_group_scan_sink: |a0, a1, a2| unsafe {
-        crate::agg::plan::group::node::sift_agg_group_scan_sink(a0, a1, a2.cast())
+        crate::agg::plan::group::node::sift_agg_group_scan_sink(a0, a1, PgRef::from_raw(a2.cast()))
     },
     #[cfg(feature = "host-pg")]
     sift_agg_group_update: crate::agg::plan::group::node::sift_agg_group_update,

@@ -1,26 +1,24 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::{keys_src, safety};
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
-use crate::plan::cte::leaf::fd_ptr;
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::{
     FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE,
     FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL, NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN,
     NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF, NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION,
     PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, node_tags, p_list_free, p_list_vec,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, fd_ptr, node_tags, p_list_free, p_list_vec,
 };
 use crate::plan::cte::read::{ReadersRaiseOut, run_cte_readers_raise_alike_rs};
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
-use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, pg};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all};
 use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
@@ -194,7 +192,7 @@ impl CteScopeHost for PgCteHost {
         keys_src::rel_scannable_impl(relid)
     }
     fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_outer_refs(q.cast())? != 0)
+        Ok(checks::query_outer_refs(unsafe { PgRef::from_raw(q.cast()) })? != 0)
     }
     fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::query_expr_raises(owner, node)? != 0)

@@ -120,8 +120,8 @@ pub fn join_make_dims(
     }
     for st in &res.left_func_steps {
         let dim_ids = st.pre_rels.as_slice();
-        let dim = bms_from_u32s(dim_ids)?.cast::<sift_abi::PgNode>();
-        let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<sift_abi::PgNode>();
+        let dim = bms_from_u32s(dim_ids)?.cast::<PgNode>();
+        let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<PgNode>();
         let s0 = join_host::structs::tail::special_join(sj.cast())?;
         let outer = if dim_ids.len() == 1 {
             join_host::structs::planner_relation(root, u64::from(dim_ids[0]))?[0]
@@ -237,8 +237,8 @@ pub fn join_guessed_keys(
     crate::plan::pb::cost_share::export_lookups_guess(
         root.as_ptr().cast(),
         sh.fact.cast(),
-        atts.as_ptr() as *mut sift_abi::PgNode,
-        rels.as_ptr() as *mut sift_abi::PgNode,
+        atts.as_ptr() as *mut PgNode,
+        rels.as_ptr() as *mut PgNode,
         sh.nd as i32,
         input_rows,
     )
@@ -490,8 +490,8 @@ pub fn join_chain_dims(
                 let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
                 let cands = unsafe {
                     crate::ile::dim_keys::sift_agg_dim_join_paths(
-                        root.cast(),
-                        rel.cast(),
+                        PgRef::from_raw(root.cast()),
+                        PgRef::from_raw(rel.cast()),
                         pe.cast(),
                         pd.cast(),
                         !is_semi_pure,
@@ -532,7 +532,7 @@ pub fn join_chain_dims(
                 if !is_semi_pure {
                     sh.dim[d].key_relid = 0;
                 }
-                let chosen = list_nth(cands.cast(), pick as usize)?.cast::<sift_abi::PgNode>();
+                let chosen = list_nth(cands.cast(), pick as usize)?.cast::<PgNode>();
                 let parent = crate::pg::node_ptr(join_host::complex::tail::path_info(chosen.cast())?[2]);
                 sh.dim[d].path = chosen.cast();
                 sh.dim[d].rel = parent.cast();
@@ -571,8 +571,8 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {
         let mut non_elem = false;
-        let lists = [sh.dim[i].on.cast::<sift_abi::PgNode>(), sh.resid.cast::<sift_abi::PgNode>()];
-        let drels = sh.dim[i].rels.cast::<sift_abi::PgNode>();
+        let lists = [sh.dim[i].on.cast::<PgNode>(), sh.resid.cast::<PgNode>()];
+        let drels = sh.dim[i].rels.cast::<PgNode>();
         for &lst in &lists {
             if non_elem {
                 break;
@@ -587,10 +587,7 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
         let mut ek = 0u32;
         for k in 0..nkeys {
             if bms_is_member(
-                crate::pg::u64_ptr::<sift_abi::PgBitmapset>(pg_pull_varnos(
-                    root,
-                    sh.dim[i].probe[k] as *mut sift_abi::PgNode,
-                )?),
+                crate::pg::u64_ptr::<sift_abi::PgBitmapset>(pg_pull_varnos(root, sh.dim[i].probe[k] as *mut PgNode)?),
                 erelid,
             )? {
                 ek |= 1u32 << k;
@@ -604,7 +601,7 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
         let mut n = 0usize;
         for k in 0..nkeys {
             if (demote & (1u32 << k)) != 0 {
-                let pr = crate::pg::node_ptr(pg_copy_object(sh.dim[i].probe[k] as *mut sift_abi::PgNode)?);
+                let pr = crate::pg::node_ptr(pg_copy_object(sh.dim[i].probe[k] as *mut PgNode)?);
                 let rhs_src = if !sh.dim[i].kexpr[k].is_null() {
                     sh.dim[i].kexpr[k].cast_mut()
                 } else {

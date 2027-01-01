@@ -8,7 +8,7 @@
 use crate::ile::{keys_src, safety};
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::{leaf, tree};
-use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -48,7 +48,6 @@ use crate::plan::bridge::pg::{
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::set;
 use crate::plan::order::latest::{grouped_topk_impl, topk_limit_impl};
 
 pub use crate::plan::bridge::ir::{PlIrHost, cstr_str, pg_ptr, ptr_u};
@@ -100,10 +99,10 @@ fn empty_agg_mutator(n: Option<PgRef<'_, sys::Node>>, ok: &mut bool) -> Result<*
     })
 }
 
-fn lateral_empty_defaults(s: Option<PgRef<'_, sys::Query>>) -> Result<(*mut sift_abi::PgNode, bool, bool), SiftError> {
+fn lateral_empty_defaults(s: Option<PgRef<'_, sys::Query>>) -> Result<(*mut PgNode, bool, bool), SiftError> {
     let s = super::node_ptr(s);
 
-    let mut defs = ptr::null_mut::<sift_abi::PgNode>();
+    let mut defs = ptr::null_mut::<PgNode>();
     let mut ok = true;
     let mut any_nonnull = false;
     for &te in leaf::p_list_slice(read::query_target_list(s).cast()) {
@@ -116,7 +115,7 @@ fn lateral_empty_defaults(s: Option<PgRef<'_, sys::Query>>) -> Result<(*mut sift
         if !ok {
             return Ok((ptr::null_mut(), false, false));
         }
-        let c = throwing::eval_const(ptr::null_mut::<sift_abi::PgNode>(), rep)?;
+        let c = throwing::eval_const(ptr::null_mut::<PgNode>(), rep)?;
         if tag_of(c) != TAG_CONST {
             return Ok((ptr::null_mut(), false, false));
         }
@@ -129,7 +128,7 @@ fn lateral_empty_defaults(s: Option<PgRef<'_, sys::Query>>) -> Result<(*mut sift
 
 fn whole_row_walk(n: Option<PgRef<'_, sys::Node>>, rti: u32, jrti: u32, depth: &mut i32) -> Result<bool, SiftError> {
     let Some(node) = n else { return Ok(false) };
-    let n = node.as_ptr().cast::<sift_abi::PgNode>();
+    let n = node.as_ptr().cast::<PgNode>();
     let t = tag_of(n);
     if t == TAG_VAR {
         let v = nodes::var(n);
@@ -156,7 +155,7 @@ pub fn make_join_expr(
     jtype_code: u64,
     larg: Option<PgRef<'_, sys::Node>>,
     rarg: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let q = super::node_ptr(q);
     let larg = super::node_ptr(larg);
 
@@ -193,19 +192,19 @@ fn group_by_ties(
     eqs: PgListRef<'_, sys::Node>,
     rest: PgListRef<'_, sys::Node>,
     group: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let g = super::node_ptr(g);
     let rte = rte_entry.as_ptr().cast();
-    let eqs = eqs.as_ptr().cast::<sift_abi::PgNode>();
-    let rest = rest.as_ptr().cast::<sift_abi::PgNode>();
+    let eqs = eqs.as_ptr().cast::<PgNode>();
+    let rest = rest.as_ptr().cast::<PgNode>();
 
-    let mut names = ptr::null_mut::<sift_abi::PgNode>();
-    let mut on = ptr::null_mut::<sift_abi::PgNode>();
-    let mut junk = ptr::null_mut::<sift_abi::PgNode>();
+    let mut names = ptr::null_mut::<PgNode>();
+    let mut on = ptr::null_mut::<PgNode>();
+    let mut junk = ptr::null_mut::<PgNode>();
     let (k, unique_opt) = topk_limit_impl(g)?;
     let unique = unique_opt.unwrap_or(false);
     if k > 0 {
-        let mut out_tl = ptr::null_mut::<sift_abi::PgNode>();
+        let mut out_tl = ptr::null_mut::<PgNode>();
         for &te in leaf::p_list_slice(read::query_target_list(g).cast()) {
             if read::tle_resjunk(te) != 0 {
                 junk = leaf::p_lappend(junk, te)?;
@@ -276,12 +275,12 @@ fn group_by_ties(
 
 fn lookup_col_mut(
     n: Option<PgRef<'_, sys::Node>>,
-    vars: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    vars: PgListRef<'_, sift_pg_sys::pg::Node>,
     rti: u32,
     nulled: PgSet<'_>,
 ) -> Result<u64, SiftError> {
     let Some(node) = n else { return Ok(0) };
-    let n = node.as_ptr().cast::<sift_abi::PgNode>();
+    let n = node.as_ptr().cast::<PgNode>();
     if tag_of(n) == TAG_VAR {
         let mut at = 0i32;
         for (idx, v) in vars.iter().flatten().enumerate() {
@@ -331,7 +330,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
             if let Some((kind, eqs, rest)) = run_decor_subselect(&mut host, PgPtr::new(n))? {
                 let lookup = kind == SubselectDecorKind::UniqueLookup;
                 let zero = kind == SubselectDecorKind::CountZeroAgg;
-                let q = d.q.as_ptr().cast::<sift_abi::PgNode>();
+                let q = d.q.as_ptr().cast::<PgNode>();
                 let g = read::sublink_select(n);
                 let rte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
                 let rti = (list_len(read::query_rtable(q).cast()) + 1) as u32;
@@ -344,7 +343,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                 if slt == 0 {
                     set::target_list(g.cast(), ptr::null_mut());
                 }
-                let mut vars = ptr::null_mut::<sift_abi::PgNode>();
+                let mut vars = ptr::null_mut::<PgNode>();
                 if lookup {
                     let pvc = throwing::var_clause(read::query_target_list(g).cast(), 0)?;
                     for &v in leaf::p_list_slice(pvc) {
@@ -433,7 +432,7 @@ fn wrap_lateral_mut(
     depth: &mut i32,
 ) -> Result<u64, SiftError> {
     let Some(node) = n else { return Ok(0) };
-    let n = node.as_ptr().cast::<sift_abi::PgNode>();
+    let n = node.as_ptr().cast::<PgNode>();
     let t = tag_of(n);
     if t == TAG_VAR {
         let v0 = nodes::var(n);
@@ -483,7 +482,7 @@ impl FlatRewriteHost for PlIrHost {
     fn inspect_key_eq(&mut self, c: PgPtr) -> Result<(KeyEqInput, PgPtr, PgPtr), SiftError> {
         let u = (c.node()).cast::<c_void>();
         let mut inp = KeyEqInput::default();
-        let (mut lv, mut rv) = (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
+        let (mut lv, mut rv) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
         if tag_of(u.cast()) == TAG_OPER_EXPR {
             let eo = nodes::operator(u.cast());
             if list_len(crate::pg::node_ptr(eo[3])) == 2 {

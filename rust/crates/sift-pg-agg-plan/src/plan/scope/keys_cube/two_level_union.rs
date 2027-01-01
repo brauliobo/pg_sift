@@ -6,6 +6,7 @@ use super::two_level::{
 use super::two_level_ad::{OuterAd, ad_col_label_vals, detect_outer_ad_shape, is_ad_date_var, is_plain_subquery_rel};
 use super::two_level_arm::compile_direct_arm;
 use super::two_level_outer::walk_outer_expr_ex;
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C, ScopePlan};
 use crate::plan::scope::compile::{KIND_LC_STR, KIND_LOOKUP, scope_col_slot};
 use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs};
@@ -17,8 +18,10 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
+use sift_abi::HostPlannerInfo;
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{borrow::PgRef, exprs};
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
@@ -26,7 +29,7 @@ use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
 pub(super) fn add_scope_col(cand: &mut ScopePlan<'_>, expr: *mut sift_abi::PgNode, slot: i32) -> Result<(), SiftError> {
-    unsafe { sift_rs_scope_plan_add_col(cand, expr, slot) }
+    unsafe { sift_rs_scope_plan_add_col(cand, PgRef::from_raw(expr), slot) }
 }
 
 pub(super) fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
@@ -35,7 +38,7 @@ pub(super) fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
 
 pub(super) fn add_lc_group_str(
     cand: &mut ScopePlan<'_>,
-    gexpr: *mut sift_abi::PgNode,
+    gexpr: NodeOpt<'_>,
     sidx: u8,
     outer_mask: &mut u8,
 ) -> Result<bool, SiftError> {
@@ -44,7 +47,7 @@ pub(super) fn add_lc_group_str(
     else {
         return Ok(false);
     };
-    add_scope_col(cand, gexpr, scope_col_slot(KIND_LC_STR, slot))?;
+    add_scope_col(cand, gexpr.as_ptr(), scope_col_slot(KIND_LC_STR, slot))?;
     *outer_mask |= 1u8 << sidx;
     Ok(true)
 }
@@ -62,7 +65,7 @@ fn map_col_expr(e: u64, child_rti: i32) -> Result<Option<(i16, Option<u64>)>, Si
 }
 
 pub(super) struct MappedArm {
-    pub(super) root: *mut sift_abi::HostPlannerInfo,
+    pub(super) root: *mut HostPlannerInfo,
     pub(super) outer_rti: i32,
     pub(super) col_map: Vec<i16>,
     pub(super) const_cols: Vec<Option<u64>>,
@@ -125,10 +128,10 @@ pub(super) fn non_resjunk_tlist(tlist: u64) -> Result<Vec<u64>, SiftError> {
 }
 
 fn try_unwrap_select_star(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     col_map: &[i16],
     const_cols: &[Option<u64>],
-) -> Result<Option<(*mut sift_abi::HostPlannerInfo, Vec<i16>, Vec<Option<u64>>)>, SiftError> {
+) -> Result<Option<(*mut HostPlannerInfo, Vec<i16>, Vec<Option<u64>>)>, SiftError> {
     let parse = scope_pg::planner_query(root.cast())?.0;
     if !query_plain_select_shape(parse, false)? {
         return Ok(None);
@@ -146,7 +149,7 @@ fn try_unwrap_select_star(
     if (scope_pg::range_entry(child_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
         return Ok(None);
     }
-    let child_subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(child_rel)?[3]);
+    let child_subroot: *mut HostPlannerInfo = addr_ptr(scope_pg::relation_size(child_rel)?[3]);
     if child_subroot.is_null() {
         return Ok(None);
     }
@@ -172,7 +175,7 @@ fn try_unwrap_select_star(
 }
 
 fn collect_setop_leaves(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     node: PgRef<'_, sys::Node>,
     col_map: &[i16],
     const_cols: &[Option<u64>],
@@ -182,11 +185,11 @@ fn collect_setop_leaves(
         if out.len() >= 8 {
             return Ok(false);
         }
-        let rel = rel_at(root.cast(), rti)?;
+        let rel = rel_at(root.as_ptr().cast(), rti)?;
         if rel.is_null() {
             return Ok(false);
         }
-        let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(rel)?[3]);
+        let subroot: *mut HostPlannerInfo = addr_ptr(scope_pg::relation_size(rel)?[3]);
         if subroot.is_null() {
             return Ok(false);
         }
@@ -195,7 +198,7 @@ fn collect_setop_leaves(
 }
 
 fn collect_arms_rec(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     outer_rti: i32,
     col_map: &[i16],
     const_cols: &[Option<u64>],
@@ -210,7 +213,7 @@ fn collect_arms_rec(
     }
     let query = unsafe { sift_pg_base::pg::planner::live::<sys::Query, _>(parse)? };
     if let Some(setop) = query.set_operations() {
-        return collect_setop_leaves(root, setop, col_map, const_cols, out);
+        return collect_setop_leaves(unsafe { PgRef::from_raw(root) }, setop, col_map, const_cols, out);
     }
     if let Some((child_root, child_map, child_consts)) = try_unwrap_select_star(root, col_map, const_cols)? {
         return collect_arms_rec(child_root, 0, &child_map, &child_consts, out);
@@ -223,7 +226,7 @@ fn collect_arms_rec(
 }
 
 fn collect_pulled_up_union_arms(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     parent_rti: i32,
     col_map: &[i16],
     const_cols: &[Option<u64>],
@@ -232,11 +235,11 @@ fn collect_pulled_up_union_arms(
     if out.len() >= 8 {
         return Ok(false);
     }
-    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[1];
+    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.as_ptr().cast())?.0)?[1];
     let nrt = list_len(rtable)?;
     let mut found = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(root.cast(), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(root.as_ptr().cast(), rti as u64);
         if app.is_null() {
             continue;
         }
@@ -244,7 +247,7 @@ fn collect_pulled_up_union_arms(
         if a0[0] != parent_rti as u64 {
             continue;
         }
-        let child_rel = rel_at(root.cast(), rti)?;
+        let child_rel = rel_at(root.as_ptr().cast(), rti)?;
         if child_rel.is_null() {
             return Ok(false);
         }
@@ -267,7 +270,7 @@ fn collect_pulled_up_union_arms(
             child_map.push(mapped);
             child_consts.push(cst);
         }
-        let child_subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(child_rel)?[3]);
+        let child_subroot: *mut HostPlannerInfo = addr_ptr(scope_pg::relation_size(child_rel)?[3]);
         if !child_subroot.is_null() {
             if !collect_arms_rec(child_subroot, rti, &child_map, &child_consts, out)? {
                 return Ok(false);
@@ -280,7 +283,7 @@ fn collect_pulled_up_union_arms(
     Ok(found > 0)
 }
 
-fn subquery_output_ncols(root: *mut sift_abi::HostPlannerInfo) -> Result<usize, SiftError> {
+fn subquery_output_ncols(root: *mut HostPlannerInfo) -> Result<usize, SiftError> {
     let mut cur = root;
     for _ in 0..16 {
         let parse = scope_pg::planner_query(cur.cast())?.0;
@@ -306,11 +309,11 @@ fn subquery_output_ncols(root: *mut sift_abi::HostPlannerInfo) -> Result<usize, 
 }
 
 pub(super) fn collect_outer_union_arms(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     sub_rti: i32,
 ) -> Result<Option<(usize, Vec<MappedArm>)>, SiftError> {
-    let sub_rel = rel_at(root.cast(), sub_rti)?;
-    let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
+    let sub_rel = rel_at(root.as_ptr().cast(), sub_rti)?;
+    let subroot: *mut HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
     if !subroot.is_null() {
         let nc = subquery_output_ncols(subroot)?;
         if nc == 0 {
@@ -324,11 +327,11 @@ pub(super) fn collect_outer_union_arms(
         }
         return Ok(Some((nc, a)));
     }
-    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[1];
+    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.as_ptr().cast())?.0)?[1];
     let nrt = list_len(rtable)?;
     let mut nc = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(root.cast(), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(root.as_ptr().cast(), rti as u64);
         if !app.is_null() {
             let a0 = crate::plan::host::rewrite::append_relation(app);
             if a0[0] == sub_rti as u64 {
@@ -496,7 +499,9 @@ fn prepare_outer_union(tc: &TryAuxCtx<'_>) -> Result<Option<OuterUnionCtx>, Sift
         if !is_plain_subquery_rel(tc, sub_rti)? {
             return Ok(None);
         }
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.query.root().as_ptr().cast(), sub_rti)? else {
+        let Some((sub_ncols, arms)) =
+            collect_outer_union_arms(unsafe { PgRef::from_raw(tc.query.root().as_ptr().cast()) }, sub_rti)?
+        else {
             return Ok(None);
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -515,7 +520,9 @@ fn prepare_outer_union(tc: &TryAuxCtx<'_>) -> Result<Option<OuterUnionCtx>, Sift
         let Some(shape) = detect_outer_ad_shape(tc, ad_rti, sub_rti)? else {
             continue;
         };
-        let Some((sub_ncols, arms)) = collect_outer_union_arms(tc.query.root().as_ptr().cast(), sub_rti)? else {
+        let Some((sub_ncols, arms)) =
+            collect_outer_union_arms(unsafe { PgRef::from_raw(tc.query.root().as_ptr().cast()) }, sub_rti)?
+        else {
             continue;
         };
         if !arm_has_list_cube_index(tc, &arms[0])? {
@@ -636,9 +643,7 @@ fn try_two_level_union_list_cube_ex(
     let member_subq_path: *mut sift_abi::PgNode = if let Some(ref meta) = compiled[0].member_meta {
         let scan_rti = arms[0].outer_rti;
         let scan_rel = if scan_rti > 0 { rel_at(tc.query.root().as_ptr().cast(), scan_rti)? } else { ptr::null_mut() };
-        if scan_rel.is_null()
-            || addr_ptr::<sift_abi::HostPlannerInfo>(scope_pg::relation_size(scan_rel)?[3]) != meta.subroot
-        {
+        if scan_rel.is_null() || addr_ptr::<HostPlannerInfo>(scope_pg::relation_size(scan_rel)?[3]) != meta.subroot {
             compiled[0].cand.close()?;
             return Ok(false);
         }
@@ -676,7 +681,7 @@ fn try_two_level_union_list_cube_ex(
         if let Some(ic) = resolve_sub_var(gaddr, sub_rti as u64, &merged_cols)? {
             match ic {
                 InnerCol::LcStr(sidx) => {
-                    if !add_lc_group_str(&mut cand, gexpr, sidx, &mut outer_mask)? {
+                    if !add_lc_group_str(&mut cand, unsafe { PgRef::from_raw(gexpr) }, sidx, &mut outer_mask)? {
                         grp_ok = false;
                         break;
                     }
@@ -715,7 +720,11 @@ fn try_two_level_union_list_cube_ex(
                     }
                 }
                 InnerCol::FactDim(_) => {
-                    if !super::two_level_dim::register_outer_fact_dim_opt(&mut cand, gexpr, arm0_fact_dim.as_ref())? {
+                    if !super::two_level_dim::register_outer_fact_dim_opt(
+                        &mut cand,
+                        unsafe { PgRef::from_raw(gexpr) },
+                        arm0_fact_dim.as_ref(),
+                    )? {
                         grp_ok = false;
                         break;
                     }

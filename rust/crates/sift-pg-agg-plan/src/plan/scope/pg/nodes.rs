@@ -3,6 +3,7 @@ mod plan_fields;
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::ile::safety;
+use crate::pg::NodeOpt;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set};
 use crate::plan::host::inlines::host_op;
@@ -13,6 +14,7 @@ use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 pub use plan_fields::*;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_plan_ir::pg_ast::PgPtr;
 pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -93,8 +95,8 @@ pub fn ands_explicit(a: u64) -> Result<*mut PgNode, SiftError> {
 
     pg::ast_ands_explicit(pa.cast())
 }
-pub fn agg(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
+pub fn agg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let pa = a.as_ptr();
 
     let ca = pg::ast_agg(pa)?;
     if ca != 0 { Ok(1) } else { pg::ast_window(pa) }
@@ -111,13 +113,13 @@ pub fn refuted(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     let pb = b;
     pg::ast_refuted(a, pb, 0)
 }
-pub fn ands_implicit(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if a.is_null() {
+pub fn ands_implicit(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    if a.is_none() {
         Ok(core::ptr::null_mut())
-    } else if node_tags(a, false).1 == 20 {
-        Ok(a)
+    } else if node_tags(a.as_ptr(), false).1 == 20 {
+        Ok(a.as_ptr())
     } else {
-        pg::ast_ands_implicit(a)
+        pg::ast_ands_implicit(a.as_ptr())
     }
 }
 pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
@@ -129,9 +131,9 @@ pub fn pathkeys_contained(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftErr
     let pb = b;
     pg::pathkeys_contained(a, pb)
 }
-pub fn parallel_safe(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
+pub fn parallel_safe(a: NodeOpt<'_>, b: u64) -> Result<u64, SiftError> {
     let pb = p_u64::<c_void>(b);
-    pg::parallel_safe(a, pb.cast())
+    pg::parallel_safe(a.as_ptr(), pb.cast())
 }
 pub fn type_len(a: u64) -> Result<u64, SiftError> {
     let ap = pg::type_len(a as u32)?;
@@ -240,20 +242,20 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn coerce_via_io_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let arg = fd_get(n.cast(), FD_COERCEVIAIO_ARG);
     let rt = fd_get(n.cast(), FD_COERCEVIAIO_RESULTTYPE);
     let rc = fd_get(n.cast(), FD_COERCEVIAIO_RESULTCOLLID);
     Ok((arg, rt, rc))
 }
 pub fn func_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let fields = FUNC_EXPR_FIELDS;
     let [args, id, detail, coll, input] = fd_batch(n.cast(), fields);
     Ok((args, id, detail, coll | (input << 32)))
 }
-pub fn aggref_args_fields(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a as *const PgNode;
+pub fn aggref_args_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = a.as_ptr() as *const PgNode;
     let args = fd_get(n, FD_AGGREF_ARGS);
     let flt = fd_get(n, FD_AGGREF_AGGFILTER);
     let ty = fd_get(n, FD_AGGREF_AGGTYPE);
@@ -269,24 +271,24 @@ pub fn aggref_args_fields(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftEr
     ))
 }
 pub fn rangetblref_rtindex(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_RANGETBLREF_RTINDEX))
 }
-pub fn appendrelinfo_parent_relid_fields(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let n = a as *const PgNode;
+pub fn appendrelinfo_parent_relid_fields(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+    let n = a.as_ptr() as *const PgNode;
     let pr = fd_get(n, FD_APPENDRELINFO_PARENT_RELID);
     let cr = fd_get(n, FD_APPENDRELINFO_CHILD_RELID);
     Ok((pr, cr))
 }
 pub fn commontableexpr_ctename_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let nm = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTENAME);
     let rc = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE);
     let q = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTEQUERY);
     Ok((nm, u64::from(rc != 0), q))
 }
 pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let cl = fd_get(n.cast(), FD_RESTRICTINFO_CLAUSE);
     let pc = fd_get(n.cast(), FD_RESTRICTINFO_PSEUDOCONSTANT);
     let rr = fd_get(n.cast(), FD_RESTRICTINFO_REQUIRED_RELIDS);
@@ -294,17 +296,17 @@ pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     Ok((cl, u64::from(pc != 0), rr, sl))
 }
 pub fn string_value(a: u64) -> Result<*mut PgNode, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     Ok(inspect::string_value(n.cast()))
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let fields = OPER_EXPR_FIELDS;
     let [args, id, detail, coll, input] = fd_batch(n.cast(), fields);
     Ok((args, id, detail, coll | (input << 32)))
 }
 pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let args = fd_get(n.cast(), FD_BOOLEXPR_ARGS);
     let bop = fd_get(n.cast(), FD_BOOLEXPR_BOOLOP);
     Ok((
@@ -319,24 +321,24 @@ pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
     ))
 }
 pub fn nulltest_arg_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let arg = fd_get(n.cast(), FD_NULLTEST_ARG);
     let nt = fd_get(n.cast(), FD_NULLTEST_NULLTESTTYPE);
     let ir = fd_get(n.cast(), FD_NULLTEST_ARGISROW);
     Ok((arg, u64::from(nt != 0), u64::from(ir != 0)))
 }
 pub fn target_entry_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let ex = fd_get(n.cast(), FD_TARGETENTRY_EXPR);
     let rj = fd_get(n.cast(), FD_TARGETENTRY_RESJUNK);
     Ok((ex, u64::from(rj != 0)))
 }
-pub fn casetestexpr_collation(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a as *const PgNode;
+pub fn casetestexpr_collation(a: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let n = a.as_ptr() as *const PgNode;
     Ok(fd_get(n, FD_CASETESTEXPR_COLLATION))
 }
 pub fn scalar_array_op_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let args = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_ARGS);
     let on = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_OPNO);
     let uo = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_USEOR);
@@ -354,13 +356,13 @@ pub fn rowcompareexpr_inputcollids(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(n, FD_ROWCOMPAREEXPR_INPUTCOLLIDS))
 }
 pub fn fromexpr_fromlist_fields(a: u64) -> Result<(u64, *mut PgNode), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let fl = fd_get(n.cast(), FD_FROMEXPR_FROMLIST);
     let ql = fd_ptr(n.cast(), FD_FROMEXPR_QUALS);
     Ok((fl, ql))
 }
 pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, *mut PgNode), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let jt = fd_get(n.cast(), FD_JOINEXPR_JOINTYPE);
     let al = fd_get(n.cast(), FD_JOINEXPR_ALIAS);
     let rti = fd_get(n.cast(), FD_JOINEXPR_RTINDEX);
@@ -377,7 +379,7 @@ pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, *mut PgNode), 
     Ok((jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16), l, r, q))
 }
 pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let ec = fd_get(n.cast(), FD_PATHKEY_PK_ECLASS);
     let opf = fd_get(n.cast(), FD_PATHKEY_PK_OPFAMILY);
     let nf = fd_get(n.cast(), FD_PATHKEY_PK_NULLS_FIRST);
@@ -390,24 +392,24 @@ pub fn param_paramkind_fields(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(if pk <= 2 { pk } else { 99 })
 }
 pub fn sortgroupclause_sortop_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     let so = fd_get(n.cast(), FD_SORTGROUPCLAUSE_SORTOP);
     let nf = fd_get(n.cast(), FD_SORTGROUPCLAUSE_NULLS_FIRST);
     Ok((so, u64::from(nf != 0)))
 }
 pub fn integer_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     Ok(inspect::integer_value(n.cast()))
 }
 pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     Ok(inspect::boolean_value(n.cast()))
 }
-pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
+pub fn scope_node(n: NodeOpt<'_>, kind: i32) -> Result<[u64; 4], SiftError> {
     Ok(match kind {
         1 | 2 => {
             let fields = if kind == 1 { OPER_EXPR_FIELDS } else { FUNC_EXPR_FIELDS };
-            let [args, id, detail, collation, input] = fd_batch(n, fields);
+            let [args, id, detail, collation, input] = fd_batch(n.as_ptr(), fields);
             [args, id, detail, collation | (input << 32)]
         }
         3 => {
@@ -417,7 +419,7 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
                 FD_COERCEVIAIO_COERCEFORMAT,
                 FD_COERCEVIAIO_RESULTCOLLID,
             ];
-            let [arg, typid, format, collation] = fd_batch(n, fields);
+            let [arg, typid, format, collation] = fd_batch(n.as_ptr(), fields);
             let format = match format {
                 0 => 1,
                 2 => 2,
@@ -434,24 +436,24 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
                 FD_CASEEXPR_CASETYPE,
                 FD_CASEEXPR_CASECOLLID,
             ];
-            let [arg, arms, default, typid, collation] = fd_batch(n, fields);
+            let [arg, arms, default, typid, collation] = fd_batch(n.as_ptr(), fields);
             [arg, arms, default, typid | (collation << 32)]
         }
-        5 => fields(n, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]),
+        5 => fields(n.as_ptr(), [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]),
         6 => {
-            let [args, operator] = fd_batch(n, [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
+            let [args, operator] = fd_batch(n.as_ptr(), [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
             [args, operator.min(2), 0, 0]
         }
-        7 => fields(n, [FD_NULLTEST_ARG, FD_NULLTEST_NULLTESTTYPE, FD_NULLTEST_ARGISROW]),
-        8 => fields(n, [FD_BOOLEANTEST_ARG]),
-        9 => fields(n, [FD_COALESCEEXPR_ARGS]),
-        10 => fields(n, [FD_RELABELTYPE_ARG]),
+        7 => fields(n.as_ptr(), [FD_NULLTEST_ARG, FD_NULLTEST_NULLTESTTYPE, FD_NULLTEST_ARGISROW]),
+        8 => fields(n.as_ptr(), [FD_BOOLEANTEST_ARG]),
+        9 => fields(n.as_ptr(), [FD_COALESCEEXPR_ARGS]),
+        10 => fields(n.as_ptr(), [FD_RELABELTYPE_ARG]),
         11 => fields(
-            n,
+            n.as_ptr(),
             [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO, FD_TARGETENTRY_RESJUNK, FD_TARGETENTRY_RESSORTGROUPREF],
         ),
         12 => fields(
-            n,
+            n.as_ptr(),
             [
                 FD_RESTRICTINFO_CLAUSE,
                 FD_RESTRICTINFO_PSEUDOCONSTANT,
@@ -459,10 +461,10 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
                 FD_RESTRICTINFO_SECURITY_LEVEL,
             ],
         ),
-        13 => fields(n, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]),
-        14 => fields(n, [FD_RANGETBLREF_RTINDEX]),
+        13 => fields(n.as_ptr(), [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]),
+        14 => fields(n.as_ptr(), [FD_RANGETBLREF_RTINDEX]),
         15 => fields(
-            n,
+            n.as_ptr(),
             [
                 FD_SCALARARRAYOPEXPR_ARGS,
                 FD_SCALARARRAYOPEXPR_OPNO,
@@ -471,7 +473,7 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
             ],
         ),
         16 => {
-            let (kind, test, select) = sublink(u64_p(n));
+            let (kind, test, select) = sublink(u64_p(n.as_ptr()));
             [kind, u64_p(select), test, u64::from(!select.is_null())]
         }
         17 => {
@@ -479,18 +481,18 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
             [args, filter, types, flags]
         }
         19 => {
-            let (kind, left, right, quals) = joinexpr_jointype_fields(u64_p(n))?;
+            let (kind, left, right, quals) = joinexpr_jointype_fields(u64_p(n.as_ptr()))?;
             [kind, left, right, u64_p(quals)]
         }
         20 => {
-            let [kind, id, typid] = fd_batch(n, [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE]);
+            let [kind, id, typid] = fd_batch(n.as_ptr(), [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE]);
             [if kind <= 2 { kind } else { 99 }, id, typid, 0]
         }
         21 => {
-            let (kind, left, right) = specialjoininfo_jointype_fields(u64_p(n))?;
-            [kind, left, right, fd_get(n, FD_SPECIALJOININFO_OJRELID)]
+            let (kind, left, right) = specialjoininfo_jointype_fields(u64_p(n.as_ptr()))?;
+            [kind, left, right, fd_get(n.as_ptr(), FD_SPECIALJOININFO_OJRELID)]
         }
-        _ => fields(n, [FD_ARRAYEXPR_ELEMENTS]),
+        _ => fields(n.as_ptr(), [FD_ARRAYEXPR_ELEMENTS]),
     })
 }
 /// The kind, the test and the sub-select of a `SubLink`; no sub-select when it is not a query.
@@ -508,7 +510,7 @@ pub fn fields<const N: usize>(node: *mut PgNode, ids: [u16; N]) -> [u64; 4] {
     out
 }
 pub fn pathtarget_exprs(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let n = p_u64::<PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_PATHTARGET_EXPRS))
 }
 const OPER_EXPR_FIELDS: [u16; 5] =
@@ -517,13 +519,7 @@ const FUNC_EXPR_FIELDS: [u16; 5] =
     [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCID, FD_FUNCEXPR_FUNCRESULTTYPE, FD_FUNCEXPR_FUNCCOLLID, FD_FUNCEXPR_INPUTCOLLID];
 fn expression_operation(node: *mut PgNode, other: u64, operation: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, u64_p(node), operation],
-        i = [6],
-        p = [node, p_u64::<sift_abi::PgNode>(other).cast()]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, u64_p(node), operation], i = [6], p = [node, p_u64::<PgNode>(other).cast()])?;
     Ok(ap.action)
 }
 pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
@@ -586,13 +582,13 @@ pub fn subplans(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     expression_operation(a, b, 40)
 }
-pub fn pull_vars(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(ap_host::pull_vars(a, PVC_RECURSE_PLACEHOLDERS)?)
+pub fn pull_vars(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    Ok(ap_host::pull_vars(a.as_ptr(), PVC_RECURSE_PLACEHOLDERS)?)
 }
 pub fn has_vars(a: *mut PgNode) -> Result<u64, SiftError> {
     pg::ast_has_vars(a)
 }
-pub fn mutable(a: *mut PgNode) -> Result<u64, SiftError> {
+pub fn mutable(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::ast_mutable(a)
 }
 pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
@@ -607,14 +603,14 @@ pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 pub fn eval_const(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::ast_eval_const(a, ptr::null_mut())
 }
-pub fn strip_coercions(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn strip_coercions(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::ast_strip_coercions(a)
 }
 pub fn check_stack() -> Result<(), SiftError> {
     pg::ast_check_stack()?;
     Ok(())
 }
-pub fn set_targetentry_resno(a: *mut PgNode, b: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_TARGETENTRY_RESNO, b);
+pub fn set_targetentry_resno(a: NodeOpt<'_>, b: u64) -> Result<(), SiftError> {
+    fd_set(a.as_ptr(), FD_TARGETENTRY_RESNO, b);
     Ok(())
 }

@@ -1,13 +1,11 @@
 use super::u2p;
-use crate::plan::host::client::{fd_batch, fd_get, fd_set};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
-use crate::plan::host::exec;
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, operations, pg};
+use crate::plan::host::{exec, inspect, operations, pg, snapshot};
 use crate::plan::unnest::host::requests;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 impl requests::AllocatePlan {
     pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -317,7 +315,7 @@ impl requests::Datum {
                 r.u32s[0] = a.len as u32;
             }
             6 => {
-                let a = pg::bytea_const(r.u64s[0], r.arg0)?;
+                let a = pg::bytea_const(r.u64s[0], unsafe { PgRef::from_raw(r.arg0) })?;
                 r.arg0 = a;
             }
             7 => {
@@ -403,7 +401,7 @@ impl requests::JsonValue {
         let k = r.i32s[0];
         match k {
             0 => {
-                let v = pg::json_root(r.u64s[0], ptr::null_mut())?;
+                let v = pg::json_root(r.u64s[0], None)?;
                 r = Self::default();
                 [r.arg0, r.arg1] = [v.root, v.numeric];
                 r.i32s[..2].copy_from_slice(&[v.count as i32, v.kind as i32]);

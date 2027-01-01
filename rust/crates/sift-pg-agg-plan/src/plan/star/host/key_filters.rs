@@ -1,7 +1,10 @@
 use super::*;
 use crate::hooks::pg_fields;
+use crate::pg::NodeOpt;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::views::StarDimView;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Result<bool, SiftError> {
     let x_ptr = r.ext_ptr();
@@ -39,7 +42,7 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     if src < 0 {
         return Ok(false);
     }
-    let kexpr = pg_fields::strip(xd.scope_keys as *const _).cast::<sift_abi::PgNode>();
+    let kexpr = pg_fields::strip(xd.scope_keys as *const _).cast::<PgNode>();
     if kexpr.is_null()
         || pg_fields::tag(kexpr.cast_const()) != TAG_CONST
         || (pg_fields::const_info(kexpr.cast_const()) >> 32) != 0
@@ -50,10 +53,10 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     let nm = members.len();
     let mut keep = vec![false; nm];
     let ok = star_leaves::scope_probe_members(
-        r.fact_src() as *mut sift_abi::PgNode,
+        r.fact_src() as *mut PgNode,
         u64::from(xd.scope_summary_oid),
         kexpr.cast(),
-        members.as_ptr() as *mut sift_abi::PgNode,
+        members.as_ptr() as *mut PgNode,
         nm as u64,
         keep.as_mut_ptr().cast(),
         i64::from(xd.scope_ord),
@@ -92,19 +95,19 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: u64) -> Result<(), Sif
                 if !(r.have[d] && !r.dim[d].lazy.is_null()) {
                     star_free_dim(r, d)?;
                     if r.ps(d).is_null() && !r.css().is_null() {
-                        let p = star_leaves::list_ptr(r.as_node_ptr(), d as u64)?;
+                        let p = star_leaves::list_ptr(PgRef::from_raw(r.as_node_ptr()), d as u64)?;
                         r.set_ps(d, p.cast());
                     }
                     let budget = star_dim_budget_impl(r, d)?;
                     if !star_lazy_try(
-                        r.ps(d).cast(),
-                        r.ext_ptr().cast(),
+                        PgRef::from_raw(r.ps(d).cast()),
+                        PgRef::from_raw(r.ext_ptr().cast()),
                         d as i32,
                         budget,
                         0.0,
-                        r.fact_src().cast(),
-                        r.cx().cast(),
-                        (&raw mut r.dim[d]).cast(),
+                        PgRef::from_raw(r.fact_src().cast()),
+                        PgRef::from_raw(r.cx().cast()),
+                        PgRef::from_raw((&raw mut r.dim[d]).cast()),
                         false,
                     )? {
                         return Err(SiftError::invalid("parallel lazy lookup initialization failed"));
@@ -180,6 +183,6 @@ pub unsafe fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
 pub unsafe fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     unsafe { (*r).key_filters += columns };
 }
-pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut sift_abi::PgNode) {
-    unsafe { (&mut *r).set_exec_budget(b.cast()) };
+pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: NodeOpt<'_>) {
+    unsafe { (&mut *r).set_exec_budget(b.as_ptr().cast()) };
 }

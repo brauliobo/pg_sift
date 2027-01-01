@@ -1,14 +1,13 @@
 use super::*;
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
-use crate::plan::host::inlines;
-use crate::plan::host::{inspect, operations, pg};
+use crate::plan::host::{inlines, inspect, operations, pg};
 use crate::plan::pb::opt_ptr as ptr_of;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 pub(crate) struct FuseArmInfo<'a> {

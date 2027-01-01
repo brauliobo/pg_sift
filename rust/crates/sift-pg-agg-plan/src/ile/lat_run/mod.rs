@@ -80,7 +80,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let q = pg_fields::subquery(self.lrte.cast());
         let qfl = native_ast::query_flags(q.cast());
         let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
-        let flist = u64_ptr::<sift_abi::PgNode>(native_ast::fromlist(q.cast()));
+        let flist = u64_ptr::<PgNode>(native_ast::fromlist(q.cast()));
         let jquals = native_ast::quals(q.cast());
         let rte =
             if list_len(rt.cast_const().cast()) == 1 { list_first(rt.cast_const().cast()) } else { ptr::null_mut() };
@@ -105,7 +105,7 @@ impl LatPlanHost for IleLatHost<'_> {
             && jquals != 0
             && node_tag(list_first(flist.cast_const().cast())) == TAG_RANGETBLREF;
         let lim_c = count_of(pg_fields::limit(q.cast()).cast())?;
-        let loff = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[6]);
+        let loff = u64_ptr::<PgNode>(fields::query((q).cast())[6]);
         let off_c = if loff.is_null() { 0 } else { count_of(loff.cast())? };
         let has_sort = !pg_fields::sort(q.cast()).is_null();
         let safe_src = if basic {
@@ -135,7 +135,7 @@ impl LatPlanHost for IleLatHost<'_> {
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError> {
         let q = pg_fields::subquery(self.lrte.cast()).cast::<PgNode>();
         let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(q.cast_const())) as *const _)?);
-        let conjs_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(conjs.cast()) };
+        let conjs_iter = crate::plan::host::client::list_ptrs(conjs.cast());
         let mut out = Vec::with_capacity(conjs_iter.len());
         for qual in conjs_iter {
             let ns = native::operand_bool(14, qual, 0, 0, ptr::null_mut())?
@@ -270,14 +270,14 @@ impl LatPlanHost for IleLatHost<'_> {
         let lexprs = crate::pg::node_ptr(native::rel_paths_raw(self.lateral as *mut _)?[1]);
         self.attrs = native::attributes_ptr(lexprs, lw[0], self.attrs as *mut _)?;
         let lbr = u64_ptr::<c_void>(lw[6]);
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lbr).cast()) } {
+        for item in crate::plan::host::client::list_ptrs(lbr.cast()) {
             let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
             self.attrs = native::attributes_ptr(cl, lw[0], self.attrs as *mut _)?;
         }
         let subq = pg_fields::subquery(self.lrte.cast());
         let stl = pg_fields::targets(subq.cast());
         let mut any_v = false;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) } {
+        for item in crate::plan::host::client::list_ptrs(stl.cast()) {
             let meta = pg_fields::target_info((item) as *const _);
             if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)? {
                 any_v = true;
@@ -285,11 +285,11 @@ impl LatPlanHost for IleLatHost<'_> {
         }
         let lji = u64_ptr::<c_void>(lw[7]);
         let mut jb = false;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lji).cast()) } {
+        for item in crate::plan::host::client::list_ptrs(lji.cast()) {
             let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
             jb |= node_may_raise_impl(cl.cast())? || native_ast::volatile(cl.cast_const())? != 0;
         }
-        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((self.lateral).cast())[2]);
+        let subroot = u64_ptr::<PgNode>(fields::relation((self.lateral).cast())[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             native_ast::volatile(subq.cast())? != 0
                 || agg_planned_dim_may_raise(self.home.cast(), subq)
@@ -340,8 +340,8 @@ impl LatPlanHost for IleLatHost<'_> {
         if !uniq && !scl.is_null() && self.t.keys.len() <= 32 {
             let mut ok_o = true;
             let mut no = 0usize;
-            for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((scl).cast()) } {
-                let v = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
+            for sgc in crate::plan::host::client::list_ptrs(scl.cast()) {
+                let v = u64_ptr::<PgNode>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
                 if node_tag(v.cast_const().cast()) != TAG_VAR || ks.len() == 32 {
                     ok_o = false;
                     break;
@@ -361,7 +361,7 @@ impl LatPlanHost for IleLatHost<'_> {
             }
         }
         let mut rr = false;
-        for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) } {
+        for te in crate::plan::host::client::list_ptrs(stl.cast()) {
             let meta = pg_fields::target_info(te.cast());
             if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)? {
                 rr |= native::operand_bool(2, pg_fields::target_expr(te.cast()), 0, 0, ptr::null_mut())?;
@@ -489,7 +489,7 @@ impl LatPlanHost for IleLatHost<'_> {
                     let nk = self.t.keys.len();
                     let cheap_rows = f64::from_bits(native::path_facts_raw(cheap)?[5]);
                     let f_ut = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
-                    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((bplist).cast()) } {
+                    for p in crate::plan::host::client::list_ptrs(bplist.cast()) {
                         let sp = scan_of(p)?;
                         if node_tag(sp) != TAG_INDEX_PATH {
                             continue;
@@ -581,7 +581,7 @@ impl LatPlanHost for IleLatHost<'_> {
             kquals = list_append(kquals, tie.as_ptr().cast())?;
         }
         kquals = list_concat(kquals, self.t.gates.as_ptr().cast())?;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.sh.resid.cast()) } {
+        for item in crate::plan::host::client::list_ptrs(self.sh.resid.cast()) {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
                 && !node_may_raise_impl(u64_ptr(riw[0]))?
@@ -644,7 +644,7 @@ impl LatPlanHost for IleLatHost<'_> {
     }
     fn keyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(true).rel;
-        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation(rel.cast())[2]);
+        let subroot = u64_ptr::<PgNode>(fields::relation(rel.cast())[2]);
         // SAFETY: the planner keeps its states and the test.
         let (root, subroot, test) =
             unsafe { (planner::live(self.root)?, planner::live(subroot)?, PgRef::from_raw(self.sp.cast())) };
@@ -653,7 +653,7 @@ impl LatPlanHost for IleLatHost<'_> {
     }
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
-        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((rel).cast())[2]);
+        let subroot = u64_ptr::<PgNode>(fields::relation((rel).cast())[2]);
         Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
     }
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {

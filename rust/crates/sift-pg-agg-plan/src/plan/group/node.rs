@@ -1,4 +1,5 @@
 use crate::hooks::GroupHashes;
+use crate::pg::NodeOpt;
 use crate::plan::group::driver::fold::fold_row_inner;
 use crate::plan::group::driver::lifecycle::{
     group_finish_run, group_free_run, group_may_overflow_run, group_new_run, group_next_run,
@@ -7,11 +8,11 @@ use crate::plan::group::driver::{group_merge_acc_run, group_scan_sink_run, group
 use crate::plan::node::{rs_out, rs_void};
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_pg_base::pg::borrow::PgRef;
 
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
-use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftBatchSel, CSiftRadixShape, CSiftVec};
 pub unsafe extern "C" fn sift_ca_shape_merge(
     sh: *const CSiftRadixShape,
     _dst: *mut CSiftAggSlot64,
@@ -47,7 +48,7 @@ pub unsafe extern "C" fn sift_agg_group_new(
     desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggGroup {
     let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
+    rs_out(|| unsafe { group_new_run(spec, cx, PgRef::from_raw(desc), 0, true) })
 }
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,
@@ -56,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_group_new_within(
     budget: u64,
 ) -> *mut CSiftAggGroup {
     let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, desc, budget, false) })
+    rs_out(|| unsafe { group_new_run(spec, cx, PgRef::from_raw(desc), budget, false) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_finish(g: *mut CSiftAggGroup) {
@@ -104,7 +105,7 @@ pub unsafe fn group_merge_acc(g: *mut CSiftAggGroup, a: *const CSiftAggCall, d: 
 pub unsafe fn group_presize_set(g: *mut CSiftAggGroup, set: *mut CAggSet) {
     rs_void(|| unsafe { crate::plan::group::driver::batch::presize_set_inner(g, set) });
 }
-pub unsafe fn sift_agg_group_scan_sink(g: *mut CSiftAggGroup, put: SiftAggDistPutFn, arg: *mut sift_abi::PgNode) {
+pub unsafe fn sift_agg_group_scan_sink(g: *mut CSiftAggGroup, put: SiftAggDistPutFn, arg: NodeOpt<'_>) {
     rs_void(|| unsafe { group_scan_sink_run(g, put, arg) });
 }
 pub unsafe fn sift_agg_group_may_overflow(g: *const CSiftAggGroup) -> bool {

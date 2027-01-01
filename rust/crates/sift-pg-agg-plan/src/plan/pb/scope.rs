@@ -2,17 +2,15 @@ use super::backend::query;
 pub use super::rollup_markers::scope_shape_why_rs;
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{list_first, list_len, node_tag, opt_ptr as ptr_of, pg_expr_walk_ref};
+use crate::pg::NodeOpt;
 use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8};
 use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_VAR};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
 use crate::plan::host::pg;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
-
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
 fn scope_float_nan_walk(
     node: Option<PgRef<'_, sys::Node>>,
@@ -68,7 +66,7 @@ pub(super) fn scope_out_float_sum_has_nan_rs(
 pub(super) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
-    let api = query::node_fields::aggplan_info(ptr_of(p));
+    let api = query::node_fields::aggplan_info(unsafe { PgRef::from_raw(ptr_of(p)) });
     // SAFETY: `api.rel` is null or a live `RelOptInfo`, and its join clauses are live nodes.
     unsafe {
         let Some(rel) = PgRef::<sys::RelOptInfo>::from_raw(api.rel.cast()) else {

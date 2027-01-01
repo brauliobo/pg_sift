@@ -1,17 +1,19 @@
+use crate::pg::NodeOpt;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys as pg;
-pub(crate) fn path_outer(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub(crate) fn path_outer(p: *const PgNode) -> *mut PgNode {
     unsafe {
         let param = pg::pg_path_param(p.cast());
         if param.is_null() { ptr::null_mut() } else { pg::pg_param_outer(param).cast() }
     }
 }
-pub(crate) fn simple_rel(p: *const sift_abi::PgNode, i: i64) -> *mut sift_abi::PgNode {
+pub(crate) fn simple_rel(p: *const PgNode, i: i64) -> *mut PgNode {
     if p.is_null() || i <= 0 {
         return ptr::null_mut();
     }
@@ -24,7 +26,7 @@ pub(crate) fn simple_rel(p: *const sift_abi::PgNode, i: i64) -> *mut sift_abi::P
         }
     }
 }
-pub(crate) fn parent_members(p: *const sift_abi::PgNode) -> Result<u64, SiftError> {
+pub(crate) fn parent_members(p: *const PgNode) -> Result<u64, SiftError> {
     let mut result = 0;
     unsafe { host_result!(sift_ap_parent_members(p.cast(), &raw mut result)) }?;
     Ok(result)
@@ -84,7 +86,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn sift_ap_scan_order(p: *const c_void) -> u64;
 }
-pub(crate) fn tuple_attr(desc: *const sift_abi::PgNode, idx: i64) -> Attribute {
+pub(crate) fn tuple_attr(desc: *const PgNode, idx: i64) -> Attribute {
     unsafe {
         let n = pg::pg_tupdesc_natts(desc.cast()) as u64;
         if idx as u64 >= n {
@@ -99,7 +101,7 @@ pub(crate) fn tuple_attr(desc: *const sift_abi::PgNode, idx: i64) -> Attribute {
         }
     }
 }
-pub(crate) fn relation_attr(p: *const sift_abi::PgNode, idx: i64) -> Attribute {
+pub(crate) fn relation_attr(p: *const PgNode, idx: i64) -> Attribute {
     let desc = relation_desc(p);
     unsafe {
         let attr = pg::pg_tupdesc_full_attr(desc.cast(), (idx - 1) as usize);
@@ -117,78 +119,76 @@ pub(crate) fn relation_attr(p: *const sift_abi::PgNode, idx: i64) -> Attribute {
 unsafe extern "C" {
     fn sift_ap_struct_size(id: u64) -> u64;
 }
-pub(crate) fn upper_target(p: *const sift_abi::PgNode, i: u64) -> u64 {
-    unsafe { u64_p(p.byte_add(pg::pg_layout().planner_upper).cast::<*mut sift_abi::PgNode>().add(i as usize).read()) }
+pub(crate) fn upper_target(p: *const PgNode, i: u64) -> u64 {
+    unsafe { u64_p(p.byte_add(pg::pg_layout().planner_upper).cast::<*mut PgNode>().add(i as usize).read()) }
 }
-pub(crate) fn append_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::PgNode {
-    unsafe {
-        p.byte_add(pg::pg_layout().planner_append).cast::<*mut *mut sift_abi::PgNode>().read().add(i as usize).read()
-    }
+pub(crate) fn append_rel(p: *const PgNode, i: u64) -> *mut PgNode {
+    unsafe { p.byte_add(pg::pg_layout().planner_append).cast::<*mut *mut PgNode>().read().add(i as usize).read() }
 }
-pub(crate) fn partition_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::PgNode {
-    unsafe { (pg::pg_relopt_parts(p.cast()).add(i as usize).read().cast::<c_void>()).cast() }
+pub(crate) fn partition_rel(p: NodeOpt<'_>, i: u64) -> *mut PgNode {
+    unsafe { (pg::pg_relopt_parts(p.as_ptr().cast()).add(i as usize).read().cast::<c_void>()).cast() }
 }
-pub(crate) fn string_value(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub(crate) fn string_value(p: *const PgNode) -> *mut PgNode {
     unsafe { pg::pg_str_value(p.cast()).cast() }
 }
-pub(crate) fn integer_value(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn integer_value(p: *const PgNode) -> u64 {
     unsafe { pg::pg_int_value(p.cast()) as u64 }
 }
-pub(crate) fn boolean_value(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn boolean_value(p: *const PgNode) -> u64 {
     unsafe { u64::from(pg::pg_bool_value(p.cast())) }
 }
-pub(crate) fn rel_flags(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn rel_flags(p: *const PgNode) -> u64 {
     unsafe { sift_ap_rel_flags(p.cast()) }
 }
-pub(crate) fn row_kind(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn row_kind(p: *const PgNode) -> u64 {
     unsafe { sift_ap_row_kind(p.cast()) }
 }
-pub(crate) fn disabled(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn disabled(p: *const PgNode) -> u64 {
     unsafe { sift_ap_disabled(p.cast()) }
 }
-pub(crate) fn descending(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn descending(p: *const PgNode) -> u64 {
     unsafe { sift_ap_descending(p.cast()) }
 }
-pub(crate) fn scan_flags(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn scan_flags(p: *const PgNode) -> u64 {
     unsafe { sift_ap_scan_flags(p.cast()) }
 }
-pub(crate) fn part_count(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub(crate) fn part_count(p: *const PgNode) -> *mut PgNode {
     unsafe { crate::pg::node_ptr(sift_ap_part_count(p.cast())) }
 }
-pub(crate) fn part_key(p: *const sift_abi::PgNode, idx: i64) -> ApPartKey {
-    unsafe { sift_ap_part_key(p.cast(), idx) }
+pub(crate) fn part_key(p: NodeOpt<'_>, idx: i64) -> ApPartKey {
+    unsafe { sift_ap_part_key(p.as_ptr().cast(), idx) }
 }
-pub(crate) fn index_relation(rel: *const sift_abi::PgNode) -> ApIndexRelation {
+pub(crate) fn index_relation(rel: *const PgNode) -> ApIndexRelation {
     unsafe { sift_ap_index_metadata(rel.cast()) }
 }
-pub(crate) fn relation_info(p: *const sift_abi::PgNode) -> ApRelation {
+pub(crate) fn relation_info(p: *const PgNode) -> ApRelation {
     unsafe { sift_ap_relation_info(p.cast()) }
 }
-pub(crate) fn features(p: *const sift_abi::PgNode) -> ApStoreFeatures {
+pub(crate) fn features(p: *const PgNode) -> ApStoreFeatures {
     unsafe { sift_ap_features(p.cast()) }
 }
-pub(crate) fn interval(p: *const sift_abi::PgNode) -> ApInterval {
+pub(crate) fn interval(p: *const PgNode) -> ApInterval {
     unsafe { sift_ap_interval(p.cast()) }
 }
-pub(crate) fn source(p: *const sift_abi::PgNode, idx: i64) -> *mut sift_abi::PgNode {
+pub(crate) fn source(p: *const PgNode, idx: i64) -> *mut PgNode {
     unsafe { crate::pg::node_ptr(sift_ap_source(p.cast(), idx)) }
 }
-pub(crate) fn tid(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn tid(p: *const PgNode) -> u64 {
     unsafe { sift_ap_tid(p.cast()) }
 }
-pub(crate) fn group_path(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn group_path(p: *const PgNode) -> u64 {
     unsafe { sift_ap_group_path(p.cast()) }
 }
-pub(crate) fn agg_path(p: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_ap_agg_path(p.cast()) }
+pub(crate) fn agg_path(p: NodeOpt<'_>) -> u64 {
+    unsafe { sift_ap_agg_path(p.as_ptr().cast()) }
 }
-pub(crate) fn method_flags(p: *const sift_abi::PgNode) -> u64 {
+pub(crate) fn method_flags(p: *const PgNode) -> u64 {
     unsafe { sift_ap_method_flags(p.cast()) }
 }
-pub(crate) fn scan_order(p: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_ap_scan_order(p.cast()) }
+pub(crate) fn scan_order(p: NodeOpt<'_>) -> u64 {
+    unsafe { sift_ap_scan_order(p.as_ptr().cast()) }
 }
-pub(crate) fn relation_desc(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub(crate) fn relation_desc(p: *const PgNode) -> *mut PgNode {
     unsafe { pg::pg_relation_desc(p.cast()).cast() }
 }
 pub fn struct_size(id: u64) -> u64 {

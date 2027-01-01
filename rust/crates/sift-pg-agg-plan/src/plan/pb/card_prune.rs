@@ -7,6 +7,7 @@ use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, backend};
 use super::{bms_membership, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE, TAG_OPEXPR, TAG_VAR,
 };
@@ -14,33 +15,33 @@ use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, card_estimate_buf, card_sample_kept_buf};
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 fn pg_counted(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     cq: &CardQueryBuf,
     est: &SiftCardEst,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid;
     for i in 0..cq.npreds {
         if !est.shared[i] || cq.eq[i].is_null() {
             continue;
         }
-        if pg::mcv_hit(root.cast(), cq.eq[i].cast_mut(), relid as i64)? != 0 {
+        if pg::mcv_hit(root.as_ptr().cast(), cq.eq[i].cast_mut(), relid as i64)? != 0 {
             return Ok(true);
         }
     }
     Ok(false)
 }
 fn card_rel_apply(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     sv: CardStatsView<'_>,
     cq: &mut CardQueryBuf,
 ) -> Result<bool, SiftError> {
@@ -52,7 +53,7 @@ fn card_rel_apply(
         return Ok(false);
     }
     let rest_sel = if !cq.rest.is_null() {
-        let sa = pg::clauselist_selectivity(root.cast(), cq.rest, 0, 0, core::ptr::null_mut())?;
+        let sa = pg::clauselist_selectivity(root.as_ptr().cast(), cq.rest, 0, 0, core::ptr::null_mut())?;
         sa
     } else {
         1.0
@@ -62,34 +63,34 @@ fn card_rel_apply(
     if ub.bounded != 0 {
         est_rows = est_rows.min((ub.rows as f64).round().max(1.0));
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     if !card_rel_should_apply(est.confidence, est.exact_zero, ri.tuples, cq.npreds as u32, ri.rows, est_rows) {
         return Ok(false);
     }
-    query::node_fields::set_rows(rel.cast(), est_rows);
+    query::node_fields::set_rows(rel.as_ptr().cast(), est_rows);
     Ok(true)
 }
 pub(super) fn card_rel_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
 ) -> Result<bool, SiftError> {
     let Some(sv) = view else {
         return Ok(false);
     };
-    if sv.get().rows_from_pg || may_leak(root, rel)? {
+    if sv.get().rows_from_pg || may_leak(root.as_ptr(), rel.as_ptr())? {
         return Ok(false);
     }
-    let ri = query::rel_info(rel.cast());
-    let rli = query::rel_lists(rel.cast());
-    let clauses = if !ix.is_null() {
-        let ii = query::index_info(ix.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
+    let clauses = if ix.is_some() {
+        let ii = query::index_info(ix.as_ptr().cast());
         if !ii.predicate.is_null() && (ii.flags & 2) != 0 { ii.restrictions } else { rli.restrictions }
     } else {
         rli.restrictions
     };
-    let mut cq = build_card_query(clauses, ri.relid as u32, ix)?;
+    let mut cq = build_card_query(clauses, ri.relid as u32, ix.as_ptr())?;
     let applied = card_rel_apply(root, rel, sv, &mut cq);
     let _ = pg_list_free(cq.rest.cast());
     applied
@@ -97,7 +98,7 @@ pub(super) fn card_rel_rs(
 fn or_clause_kept(
     or_expr: *const sift_pg_sys::pg::BoolExpr,
     relid: u32,
-    ix: *const sift_abi::HostIndexOptInfo,
+    ix: *const HostIndexOptInfo,
     sv: CardStatsView<'_>,
     out_kept: &mut [bool],
 ) -> Result<bool, SiftError> {
@@ -133,9 +134,9 @@ fn or_clause_kept(
     Ok(true)
 }
 pub fn card_prune_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    ix: *const HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     clauses: PgListRef<'_, Node>,
 ) -> Result<(f64, *mut PgNode), SiftError> {
@@ -204,9 +205,9 @@ pub fn card_prune_rs(
     Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
 }
 pub fn card_shape_prune_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    ix: *const HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     clauses: PgListRef<'_, Node>,
 ) -> Result<(f64, *mut PgNode), SiftError> {
@@ -253,9 +254,9 @@ pub fn card_shape_prune_rs(
     Ok((share, others))
 }
 pub fn card_undecided_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    ix: *const HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
 ) -> Result<Option<Vec<f64>>, SiftError> {
     let Some(sv) = view else {
@@ -298,12 +299,12 @@ pub fn card_undecided_rs(
     let _ = pg_list_free(cq.rest.cast());
     Ok(Some(keep))
 }
-fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> Result<(), SiftError> {
+fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let enable_agg = (gf.flags & (1 << 0)) != 0;
     let enable_col = (gf.flags & (1 << 6)) != 0;
-    let ri = query::rel_info(rel.cast());
-    if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root, rel)? {
+    let ri = query::rel_info(rel.as_ptr().cast());
+    if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root.as_ptr(), rel.as_ptr())? {
         return Ok(());
     }
     let ub = backend::sift_range::unique_relation(root, rel, ri.tuples)?;
@@ -312,7 +313,7 @@ fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::Host
     }
     let cat = query::catalog_oids();
     let col_am = cat.col_am as u32;
-    let rli = query::rel_lists(rel.cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let baserestrict = rli.restrictions;
     let relid = ri.relid as u32;
     let tuples = ri.tuples;
@@ -341,21 +342,26 @@ fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::Host
     Ok(())
 }
 pub(super) unsafe fn rel_paths_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     rti: u32,
-    rte: *mut PgNode,
+    rte: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let rti_info = query::rte_info(rte.cast());
+    let rti_info = query::rte_info(rte.as_ptr().cast());
     if (rti_info.flags & 1) != 0 {
         return Ok(());
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte.cast())?;
+    crate::ile::sip_plan::sip_rel_paths_impl(root.as_ptr().cast(), rel.as_ptr().cast(), rte.as_ptr().cast())?;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::hooks::sift_agg_col_scan_rel_paths(root.cast(), rel.cast(), rti as u32, rte.cast())
+            crate::hooks::sift_agg_col_scan_rel_paths(
+                root.as_ptr().cast(),
+                rel.as_ptr().cast(),
+                rti as u32,
+                rte.as_ptr().cast(),
+            )
         })
     }?;
     Ok(())
@@ -365,7 +371,7 @@ pub(crate) fn export_const_array_len(e: *mut PgNode) -> Result<u64, SiftError> {
 }
 pub(super) fn export_card_query(
     cl: *mut PgNode,
-    ix: *mut sift_abi::HostIndexOptInfo,
+    ix: *mut HostIndexOptInfo,
     o: *mut PgNode,
     ri: u32,
 ) -> Result<(), SiftError> {

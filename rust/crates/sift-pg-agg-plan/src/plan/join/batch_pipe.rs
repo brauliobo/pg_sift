@@ -1,18 +1,16 @@
 use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftBatchFilter, ExprCbHeader, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag,
-    pg_var_info,
+    pg_var_info, u64_p,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::{HostMemCtx, PgNode};
 use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
@@ -206,7 +204,7 @@ pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>
 }
 fn unwrap_passthrough<'a>(mut ps: PgRef<'a, sys::Node>) -> Result<PgRef<'a, sys::Node>, SiftError> {
     loop {
-        let p: *mut sift_abi::PgNode = ps.as_ptr().cast();
+        let p: *mut PgNode = ps.as_ptr().cast();
         let ps0 = join_host::structs::tail::plan_state(p)?;
         if ((ps0.0 >> 16) & 1) == 0 {
             break;
@@ -235,8 +233,8 @@ pub fn pipe_batch_init(
     cx_r: PgRef<'_, HostMemCtx>,
     desc_r: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
-    let cx: *mut sift_abi::PgNode = cx_r.as_ptr().cast();
-    let desc: *mut sift_abi::PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
+    let cx: *mut PgNode = cx_r.as_ptr().cast();
+    let desc: *mut PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
     let natts = if !desc.is_null() { (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
@@ -281,16 +279,16 @@ pub fn pipe_batch_init(
 #[allow(clippy::too_many_arguments)]
 pub fn batch_put_value(
     vtype: u32,
-    data_r: sift_pg_base::pg::borrow::PgRef<'_, u8>,
+    data_r: PgRef<'_, u8>,
     r: u16,
     d: u64,
     typid: u32,
     typbyval: bool,
     typlen: i16,
-    cx_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
+    cx_r: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> Result<(), SiftError> {
-    let data = data_r.as_ptr().cast::<sift_abi::PgNode>();
-    let cx = cx_r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    let data = data_r.as_ptr().cast::<PgNode>();
+    let cx = cx_r.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         let idx = usize::from(r);
         if vtype == SVEC_DATUM {
@@ -331,9 +329,9 @@ pub fn batch_put_value(
 }
 pub fn pipe_batch_append_slot(
     b: &mut CSiftPipeBatch,
-    slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), SiftError> {
-    let slot = slot_r.as_ptr().cast::<sift_abi::PgNode>();
+    let slot = slot_r.as_ptr().cast::<PgNode>();
     unsafe {
         let r = b.nrows;
         if usize::from(r) >= SIFT_VEC_LEN {
@@ -348,7 +346,7 @@ pub fn pipe_batch_append_slot(
             let (is_null, val) = (nulls[c], vals[c] as u64);
             if !is_null {
                 crate::guard::opt_slice_mut(b.col[c].valid_mut_ptr(), SIFT_VEC_WORDS)[ri >> 6] |= 1u64 << (ri & 63);
-                if let Some(data_r) = sift_pg_base::pg::borrow::PgRef::from_raw(b.col[c].data_mut_ptr().cast()) {
+                if let Some(data_r) = PgRef::from_raw(b.col[c].data_mut_ptr().cast()) {
                     batch_put_value(
                         b.col[c].ty(),
                         data_r,
@@ -357,7 +355,7 @@ pub fn pipe_batch_append_slot(
                         b.typid[c],
                         b.typbyval[c],
                         b.typlen[c],
-                        sift_pg_base::pg::borrow::PgRef::from_raw(b.batch_cx),
+                        PgRef::from_raw(b.batch_cx),
                     )?;
                 }
             }
@@ -369,9 +367,7 @@ pub fn pipe_batch_append_slot(
 }
 pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut sift_abi::HostSlot) {
     pg_call(|| {
-        if let (Some(br), Some(sr)) =
-            (unsafe { b.as_mut() }, unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(slot.cast()) })
-        {
+        if let (Some(br), Some(sr)) = (unsafe { b.as_mut() }, unsafe { PgRef::from_raw(slot.cast()) }) {
             pipe_batch_append_slot(br, sr)?;
         }
         Ok(())
@@ -396,7 +392,7 @@ fn write_slot(
     cols: impl Iterator<Item = usize>,
     clear: bool,
 ) -> Result<(), SiftError> {
-    let slot: *mut sift_abi::PgNode = slot_r.as_ptr().cast();
+    let slot: *mut PgNode = slot_r.as_ptr().cast();
     join_host::clear_slot(slot)?;
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     let len = b.ncols.max(0) as usize;
@@ -427,7 +423,7 @@ struct OuterColsCtx {
 }
 impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
     fn step(&mut self, n: u64) -> Result<bool, SiftError> {
-        let node: *mut sift_abi::PgNode = p_u64(n);
+        let node: *mut PgNode = p_u64(n);
         if node.is_null() {
             return Ok(false);
         }
@@ -441,7 +437,7 @@ impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
         Ok(join_host::mutate(n, core::ptr::from_mut(self).cast(), 1, &[])?[0] != 0)
     }
 }
-pub fn batch_outer_cols(expr: Option<PgRef<'_, sys::Node>>) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn batch_outer_cols(expr: Option<PgRef<'_, sys::Node>>) -> Result<*mut PgNode, SiftError> {
     let mut ctx = OuterColsCtx { hdr: ExprCbHeader::for_walk::<OuterColsCtx>(), cols: 0 };
     if let Some(e) = expr {
         crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(e.as_ptr()))?;
@@ -492,11 +488,11 @@ pub fn batch_puller_init(
 ) -> Result<(), SiftError> {
     let (estate, ps, cx) = (
         estate_r.as_ptr(),
-        ps_r.as_ptr().cast::<sift_abi::PgNode>(),
-        cx_r.map_or(ptr::null_mut(), |c| c.as_ptr().cast::<sift_abi::PgNode>()),
+        ps_r.as_ptr().cast::<PgNode>(),
+        cx_r.map_or(ptr::null_mut(), |c| c.as_ptr().cast::<PgNode>()),
     );
     unsafe {
-        let unwrapped: *mut sift_abi::PgNode = unwrap_passthrough(ps_r)?.as_ptr().cast();
+        let unwrapped: *mut PgNode = unwrap_passthrough(ps_r)?.as_ptr().cast();
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.estate = estate;
         p.ps = ps.cast();
@@ -505,7 +501,7 @@ pub fn batch_puller_init(
             return Ok(());
         }
         if ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0 {
-            let a = join_host::structs::tail::append_state(unwrapped)?;
+            let a = join_host::structs::tail::append_state(PgRef::from_raw(unwrapped))?;
             let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
             let nplans = a[0] as usize;
             if nplans > 0 && a[1] == 0 && a[2] == 0 && qual.is_null() {
@@ -518,7 +514,7 @@ pub fn batch_puller_init(
                         join_host::context_zero(cx, size_of::<CSiftBatchPuller>() as u64)?.cast();
                     crate::guard::opt_slice_mut(p.arm_pullers, nplans)[i] = ap;
                     let arm_ps = crate::guard::opt_slice(p.union_arms, nplans)[i];
-                    if let Some(arm_r) = sift_pg_base::pg::borrow::PgRef::from_raw(arm_ps.cast()) {
+                    if let Some(arm_r) = PgRef::from_raw(arm_ps.cast()) {
                         batch_puller_init(&mut *ap, estate_r, arm_r, cx_r)?;
                     }
                 }
@@ -570,7 +566,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
                 p.eof = true;
                 break;
             }
-            if let Some(sr) = sift_pg_base::pg::borrow::PgRef::from_raw(s.0.cast()) {
+            if let Some(sr) = PgRef::from_raw(s.0.cast()) {
                 pipe_batch_append_slot(out, sr)?;
             }
         }
@@ -619,14 +615,14 @@ pub fn sift_pipe_batch_reset(batch: &mut CSiftPipeBatch) {
                 batch.col[c].dense = true;
                 batch.col[c].clear_sel();
             }
-            mcxt_reset(sift_pg_base::pg::borrow::PgRef::from_raw(batch.batch_cx))?;
+            mcxt_reset(PgRef::from_raw(batch.batch_cx))?;
             Ok(())
         });
     }
 }
 pub fn pipe_batch_free(batch: &mut CSiftPipeBatch) -> Result<(), SiftError> {
     unsafe {
-        mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(batch.batch_cx))?;
+        mcxt_delete(PgRef::from_raw(batch.batch_cx))?;
         for c in 0..batch.ncols as usize {
             host_free_ptr(batch.data[c]);
         }

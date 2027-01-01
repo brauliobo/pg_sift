@@ -16,9 +16,11 @@ use crate::plan::star::run::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
 pub unsafe fn sift_agg_star_budget(ndims: c_int) -> u64 {
     unsafe { s1_pg_call(0u64, || star_budget_for(ndims)) }
@@ -46,7 +48,7 @@ pub unsafe extern "C" fn sift_agg_star_begin(
             for d in 0..(ndims as usize) {
                 let ps = *ch.add(d);
                 let lv = if (*x).dim[d].prow_ref == 0 && !ps.is_null() {
-                    dim_leaves_open(ps.cast(), cx.cast())?
+                    dim_leaves_open(PgRef::from_raw(ps.cast()), PgRef::from_raw(cx.cast()))?
                 } else {
                     ptr::null_mut()
                 };
@@ -81,7 +83,8 @@ pub unsafe extern "C" fn sift_agg_star_fact(
                     && sp.route.is_null()
                     && sp.text_indexoid == 0
                 {
-                    r.unfiltered_fact_rows = f64::from_bits(star_leaves::heap_live_rows((f.heap).cast())?);
+                    r.unfiltered_fact_rows =
+                        f64::from_bits(star_leaves::heap_live_rows(PgRef::from_raw((f.heap).cast()))?);
                 }
             }
             Ok(())
@@ -98,7 +101,7 @@ pub unsafe fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
             let x = (&*r).ext();
             for d in 0..(x.ndims as usize) {
                 if star_shape_preserves_dim(x.dim[d].mode)
-                    || star_leaves::star_run_aggstarrun_ps_fields_2_2(r as *mut sift_abi::PgNode, d as u64)? != 0
+                    || star_leaves::star_run_aggstarrun_ps_fields_2_2(PgRef::from_raw(r as *mut PgNode), d as u64)? != 0
                 {
                     return Ok(false);
                 }
@@ -206,7 +209,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
     }
     unsafe {
         s1_pg_call(ptr::null(), || {
-            Ok(star_leaves::aggstarrun_css_fields(r as *mut sift_abi::PgNode)?.cast_const().cast())
+            Ok(star_leaves::aggstarrun_css_fields(PgRef::from_raw(r as *mut PgNode))?.cast_const().cast())
         })
     }
 }
@@ -224,7 +227,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
             }
             let ndims = r.ext().ndims as usize;
             let (last, held) = star_scan_end_masks(&r.pass[..ndims]);
-            let _ = star_leaves::set_aggpipe_held(p.cast(), u64::from(held))?;
+            let _ = star_leaves::set_aggpipe_held(PgRef::from_raw(p.cast()), u64::from(held))?;
             for d in 0..ndims {
                 if (last || star_dim_split(r, d)) && star_streams_nulls(r, d)? {
                     let b = star_dim_budget_impl(r, d)?;
@@ -236,8 +239,8 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                             <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
                             &sh,
                             d as i32,
-                            sift_ap_s1_cb(4),
-                            p.cast(),
+                            PgRef::from_raw(sift_ap_s1_cb(4)),
+                            PgRef::from_raw(p.cast()),
                         )?;
                     }
                 }
@@ -254,10 +257,10 @@ pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut
             let ndims = r.ext().ndims as usize;
             for d in 0..ndims {
                 let _ = star_leaves::bind_pipe(
-                    p.cast(),
+                    PgRef::from_raw(p.cast()),
                     d as u64,
-                    (&raw const r.dim[d]) as *mut sift_abi::PgNode,
-                    r.found(d).cast(),
+                    PgRef::from_raw((&raw const r.dim[d]) as *mut PgNode),
+                    PgRef::from_raw(r.found(d).cast()),
                     u64::from(r.pass[d].nparts),
                     u64::from(r.pass[d].part),
                 )?;
@@ -321,7 +324,7 @@ unsafe fn build_intersect_in(
         dim: rr.dim.as_ptr(),
         have: rr.have.as_ptr(),
         pushes: pushes.as_ptr(),
-        found: (rr.found_ptr() as *const *const sift_abi::PgNode).cast(),
+        found: (rr.found_ptr() as *const *const PgNode).cast(),
         budget: rr.budget,
     })
 }
@@ -339,12 +342,12 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
             let isin = build_intersect_in(r, &mut pushes)?;
 
             Ok(star_leaves::intersect_pushes(
-                (&raw const isin) as *mut sift_abi::PgNode,
-                1 as *mut sift_abi::PgNode,
-                att.cast(),
-                xdim.cast(),
-                dim.cast(),
-                key.cast(),
+                PgRef::from_raw((&raw const isin) as *mut PgNode),
+                PgRef::from_raw(1 as *mut PgNode),
+                PgRef::from_raw(att.cast()),
+                PgRef::from_raw(xdim.cast()),
+                PgRef::from_raw(dim.cast()),
+                PgRef::from_raw(key.cast()),
                 push as usize as i64,
             )? as c_int)
         })
@@ -362,11 +365,11 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
             let mut pushes = [false; SIFT_STAR_MAX_DIMS];
             let isin = build_intersect_in(r, &mut pushes)?;
             Ok(star_leaves::star_intersect_pushes(
-                (&raw const isin) as *mut sift_abi::PgNode,
-                elem.cast(),
-                dim.cast(),
-                key.cast(),
-                push.cast(),
+                PgRef::from_raw((&raw const isin) as *mut PgNode),
+                PgRef::from_raw(elem.cast()),
+                PgRef::from_raw(dim.cast()),
+                PgRef::from_raw(key.cast()),
+                PgRef::from_raw(push.cast()),
             )? as c_int)
         })
     }

@@ -1,34 +1,33 @@
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
+    pg_children_iter, pg_fields, sift_cache_register, sift_syscache_register,
 };
-use crate::hooks::{pg_children_iter, pg_fields};
-use crate::hooks::{sift_cache_register, sift_syscache_register};
+use crate::pg::NodeOpt;
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
     bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner, dimcache_inval_inner,
     dimcache_oldest_inner, dimcache_pin_inner, dimcache_unpin_inner, expr_epoch, type_epoch,
 };
 use crate::plan::node::ca::{self, LocatorOp, RewriteSrc};
-use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth,
-    pg_mcxt_create, pg_mcxt_register,
+    pg_mcxt_create, pg_mcxt_register, snapshot,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgNode, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::Node;
 sift_pg_base::pg_backend_local! {
-    pub static CACHE_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
+    pub static CACHE_CX: Cell<*mut PgNode> = const { Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     dimcache_oldest_inner()
@@ -105,7 +104,7 @@ pub struct DimEnt {
     pub stamp: CSiftConnStamp,
     pub stamps: Vec<DimStamp>,
     pub dim: *mut plan_star::CSiftStarDim,
-    pub probes: *mut sift_abi::PgNode,
+    pub probes: *mut PgNode,
     pub expr_epoch: u64,
     pub type_epoch: u64,
     pub cx: *mut HostMemCtx,
@@ -234,10 +233,10 @@ pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<*m
     unsafe {
         let pin = pg_alloc_cx(mcx.as_ptr(), size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
         let tick = sift_cache_tick();
-        e.pins = dimcache_pin_inner(e_ptr.cast(), tick);
+        e.pins = dimcache_pin_inner(PgRef::from_raw(e_ptr.cast()), tick);
         e.used = tick;
         (*pin).ent = e_ptr;
-        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, pin.cast())?;
+        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, PgRef::from_raw(pin.cast()))?;
         Ok(pin)
     }
 }
@@ -282,13 +281,13 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         Ok(ids)
     }
 }
-fn node_tag_code(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
+fn node_tag_code(n: *const PgNode) -> Result<u32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::tag(n as *const _) as u32)
 }
-fn has_unstable_node(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn has_unstable_node(node: *const PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -316,11 +315,11 @@ pub fn dimcache_unstable(filters: Option<PgRef<'_, Node>>) -> Result<bool, SiftE
     }
     Ok(ca::session_flags(0, Some(f))?.0)
 }
-pub fn dimcache_type_sensitive(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
+pub fn dimcache_type_sensitive(node: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if node.is_none() {
         return Ok(false);
     }
-    let mut stack = vec![(node.cast_mut()) as usize as u64];
+    let mut stack = vec![(node.as_ptr()) as usize as u64];
     while let Some(cur) = stack.pop() {
         if cur == 0 {
             continue;
@@ -361,7 +360,7 @@ pub fn dimcache_type_sensitive(node: *const sift_abi::PgNode) -> Result<bool, Si
 pub fn journal_index(heap: &HostRel) -> Result<u32, SiftError> {
     let oids = ca::indexes(heap)?;
     let mut found = 0u32;
-    for ioid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
+    for ioid in crate::plan::host::client::list_oids(oids.cast()) {
         if ca::covers(heap, ioid)? {
             found = ioid;
             break;
@@ -416,11 +415,11 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
 #[derive(Debug)]
 pub struct PlainScan {
     pub heap: *mut HostRel,
-    pub scan: *mut sift_abi::PgNode,
+    pub scan: *mut PgNode,
     pub indexid: u32,
-    pub filters: *mut sift_abi::PgNode,
+    pub filters: *mut PgNode,
 }
-pub fn plain_scan(mut ps: *mut sift_abi::PgNode) -> Result<Option<PlainScan>, SiftError> {
+pub fn plain_scan(mut ps: *mut PgNode) -> Result<Option<PlainScan>, SiftError> {
     loop {
         let a = snapshot::plan_state(ps, true)?;
         if a.has_subplans {
@@ -437,7 +436,7 @@ pub fn plain_scan(mut ps: *mut sift_abi::PgNode) -> Result<Option<PlainScan>, Si
         return Ok(Some(PlainScan { heap: a.relation.cast(), scan: ps, indexid: p1.index_id, filters: a.quals }));
     }
 }
-pub fn scan_expr(ps: *mut sift_abi::PgNode, col: i16) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scan_expr(ps: *mut PgNode, col: i16) -> Result<*mut PgNode, SiftError> {
     let a = snapshot::plan_state(ps, false)?;
     let (plan, outer) = (a.plan, a.outer);
     let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
@@ -472,17 +471,14 @@ pub fn node_to_string(n: Option<PgRef<'_, Node>>, renumber_scanrelid: Option<u32
     }
     Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }.to_string_lossy().into_owned())
 }
-pub(crate) fn dimcache_whole_table(
-    ps: *mut sift_abi::PgNode,
-    col: i16,
-) -> Result<(*mut sift_abi::PgNode, i16), SiftError> {
-    let Some(s) = plain_scan(ps)? else {
+pub(crate) fn dimcache_whole_table(ps: NodeOpt<'_>, col: i16) -> Result<(*mut PgNode, i16), SiftError> {
+    let Some(s) = plain_scan(ps.as_ptr())? else {
         return Ok((ptr::null_mut(), 0));
     };
     if !s.filters.is_null() {
         return Ok((ptr::null_mut(), 0));
     }
-    let e = scan_expr(ps, col)?;
+    let e = scan_expr(ps.as_ptr(), col)?;
     let mut attno = 0i16;
     if node_tag_code(e)? == 1 {
         let vpacked = pg_fields::var_info(e as *const _);

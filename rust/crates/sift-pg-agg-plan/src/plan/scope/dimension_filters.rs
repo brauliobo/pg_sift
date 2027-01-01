@@ -1,4 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CScopeDimRel, ScopePlan};
 use crate::plan::scope::columns::DocumentLeaf;
 use crate::plan::scope::dim_compose::dimension_groups::{
@@ -12,12 +13,13 @@ use crate::plan::scope::pg_leaf::{
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
 pub unsafe fn sift_agg_scope_measure_json(
     plan: &mut ScopePlan<'_>,
-    arg: *const sift_abi::PgNode,
+    arg: *const PgNode,
     is_f8_leaf: &mut bool,
 ) -> c_int {
     unsafe {
@@ -51,27 +53,27 @@ pub unsafe fn sift_agg_scope_measure_json(
         res
     }
 }
-pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: *mut sift_abi::PgNode) -> c_int {
+pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'_>) -> c_int {
     let mut slot = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
-        if plan.ndim_rels == 0 || n.is_null() {
+        if plan.ndim_rels == 0 || n.is_none() {
             return Ok(());
         }
         for (i, dg) in plan.spec.dim_groups().iter().enumerate() {
-            if dg.join >= 0 && expr_eq(dg.expr.cast(), n)? {
+            if dg.join >= 0 && expr_eq(dg.expr.cast(), n.as_ptr())? {
                 slot = i as c_int;
                 return Ok(());
             }
         }
         let mut rid = 0u32;
-        if !pext_expr_single_rel(plan.root.as_ptr().cast(), n, false, true, &mut rid)? {
+        if !pext_expr_single_rel(unsafe { PgRef::from_raw(plan.root.as_ptr().cast()) }, n, false, true, &mut rid)? {
             return Ok(());
         }
         for (k, dr) in plan.dim_rels().iter().enumerate() {
             if scope_pg::relation_base(dr.rel.cast())?.0 as u32 == rid {
                 let d = dim_rel_layout_dim(plan, k as c_int)?;
                 if d >= 0 {
-                    slot = register_dim_out_expr(plan, k as c_int, d, n.cast(), true)?;
+                    slot = register_dim_out_expr(plan, k as c_int, d, n.as_ptr().cast(), true)?;
                 }
                 break;
             }
@@ -82,13 +84,13 @@ pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: *mut sift
 }
 pub unsafe fn sift_agg_scope_topk_find_dims(
     plan: &mut ScopePlan<'_>,
-    brels: *mut sift_abi::PgNode,
-    _target: *const sift_abi::PgNode,
+    brels: NodeOpt<'_>,
+    _target: NodeOpt<'_>,
 ) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
-            let nbrels = bms_count((brels) as usize as u64)?;
+            let nbrels = bms_count((brels.as_ptr()) as usize as u64)?;
             if nbrels <= 2 {
                 return Ok(());
             }
@@ -97,10 +99,10 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
             let fact_rid = scope_pg::relation_base(plan.fact.as_ptr().cast())?.0 as u32;
             let pairs_rid = scope_pg::relation_base(raw(plan.pairs))?.0 as u32;
             let mut dim_relids = 0u64;
-            for r in crate::plan::scope::pg_leaf::bms_members((brels) as usize as u64) {
+            for r in crate::plan::scope::pg_leaf::bms_members((brels.as_ptr()) as usize as u64) {
                 if (r as u32) != fact_rid && (r as u32) != pairs_rid {
                     let dr = rel_at(plan.root.as_ptr().cast(), r)?;
-                    if !pext_topk_dim_rel_ok(plan.root.as_ptr().cast(), dr)? {
+                    if !pext_topk_dim_rel_ok(PgRef::from_raw(plan.root.as_ptr().cast()), PgRef::from_raw(dr))? {
                         bms_free(dim_relids)?;
                         return Ok(());
                     }
@@ -109,7 +111,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     if !dim_join_edge(
                         plan.root,
                         plan.fact,
-                        dr,
+                        PgRef::from_raw(dr),
                         &mut is_left,
                         &mut pk_att,
                         &mut fk_att,
@@ -145,7 +147,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
 }
 pub unsafe fn sift_agg_scope_compile_dim_join_filter(
     plan: &mut ScopePlan<'_>,
-    filter: *const sift_abi::PgNode,
+    filter: NodeOpt<'_>,
     fclause_out: *mut c_int,
 ) -> bool {
     unsafe {
@@ -154,11 +156,11 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             let Some(fc_slot) = fclause_out.as_mut() else {
                 return Ok(());
             };
-            if plan.ndim_rels == 0 || filter.is_null() {
+            if plan.ndim_rels == 0 || filter.is_none() {
                 return Ok(());
             }
             let mut rid = 0u32;
-            if !pext_expr_single_rel(plan.root.as_ptr().cast(), filter.cast_mut(), true, false, &mut rid)? {
+            if !pext_expr_single_rel(PgRef::from_raw(plan.root.as_ptr().cast()), filter, true, false, &mut rid)? {
                 return Ok(());
             }
             let nd = plan.ndim_rels.max(0) as usize;
@@ -168,25 +170,25 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                     continue;
                 }
                 let d = dim_rel_layout_dim(plan, k as c_int)?;
-                let refs_iter = list_iter_ptr::<sift_abi::PgNode>(plan.spec.join_filter_refs.cast());
+                let refs_iter = list_iter_ptr::<PgNode>(plan.spec.join_filter_refs.cast());
                 let nrefs = refs_iter.len();
                 if d < 0 || nrefs >= 0x7FFF {
                     return Ok(());
                 }
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, nd)[k];
                 let mut slot = 0i32;
-                for e in list_iter_ptr::<sift_abi::PgNode>(dj.filter_exprs.cast()) {
-                    if expr_eq(e, filter.cast_mut())? {
+                for e in list_iter_ptr::<PgNode>(dj.filter_exprs.cast()) {
+                    if expr_eq(e, filter.as_ptr())? {
                         break;
                     }
                     slot += 1;
                 }
                 if slot == dj.nfilters {
-                    let cp = copy_obj((filter.cast_mut()) as usize as u64)?;
+                    let cp = copy_obj((filter.as_ptr()) as usize as u64)?;
                     dj.filter_exprs = u2p(lappend((dj.filter_exprs) as usize as u64, cp)?);
                     dj.nfilters += 1;
                     if dr.left {
-                        let ne = null_expr(rid, filter.cast_mut())?;
+                        let ne = null_expr(rid, filter)?;
                         plan.dim_flt_null_exprs = u2p(lappend((plan.dim_flt_null_exprs) as usize as u64, ne)?);
                     }
                 }
@@ -196,7 +198,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 let mut rk = Vec::with_capacity(nrefs);
                 let mut rs = Vec::with_capacity(nrefs);
                 for rf in refs_iter {
-                    let (k_i, s_i) = pext_ref_pair(rf)?;
+                    let (k_i, s_i) = pext_ref_pair(PgRef::from_raw(rf))?;
                     rk.push(k_i);
                     rs.push(s_i);
                 }
@@ -217,7 +219,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
 }
 pub unsafe fn sift_agg_scope_add_dim_out_exprs(
     p: &mut ScopePlan<'_>,
-    out: *mut sift_abi::PgNode,
+    out: NodeOpt<'_>,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     unsafe { crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.ndim_rels, pext_walk_dim_outs) }

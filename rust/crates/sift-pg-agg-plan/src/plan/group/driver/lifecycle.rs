@@ -2,20 +2,16 @@ use super::batch::{pack_plan_set, presize_set_inner};
 use super::exact_float;
 use crate::c::sift_host_free;
 use crate::guard::{call_host, opt_slice_mut};
-use crate::hooks::{agg_gen_finish, agg_gen_free, agg_gen_new, group_filter_init, group_sets_settle, sift_hbytes_init};
 use crate::hooks::{
-    group_bulk_free, group_call_may_overflow, group_compact_eligible, group_compact_free, group_filter_free,
-    group_note_peak, sift_agg_spec_fold_set, sift_mem_end, sift_tlht_destroy, sift_wide_batch_free,
-};
-use crate::hooks::{group_dist_free, sift_rs_group_dist_finish};
-use crate::hooks::{
-    group_spill_own as sift_rs_group_spill_own, sift_rs_group_mem_begin, sift_rs_group_mem_check,
+    agg_gen_finish, agg_gen_free, agg_gen_new, group_bulk_free, group_call_may_overflow, group_compact_eligible,
+    group_compact_free, group_dist_free, group_filter_free, group_filter_init, group_note_peak, group_sets_settle,
+    group_spill_own as sift_rs_group_spill_own, sift_agg_spec_fold_set, sift_hbytes_init, sift_mem_end,
+    sift_rs_group_dist_finish, sift_rs_group_mem_begin, sift_rs_group_mem_check, sift_rs_group_rows_drain,
+    sift_rs_group_rows_free, sift_rs_group_rows_held_next, sift_rs_group_rows_hold, sift_rs_group_rows_replay,
     sift_rs_group_spill_all, sift_rs_group_spill_if_over, sift_rs_group_spill_next, sift_rs_group_spill_open,
+    sift_tlht_destroy, sift_wide_batch_free,
 };
-use crate::hooks::{
-    sift_rs_group_rows_drain, sift_rs_group_rows_free, sift_rs_group_rows_held_next, sift_rs_group_rows_hold,
-    sift_rs_group_rows_replay,
-};
+use crate::pg::NodeOpt;
 use crate::plan::consts::{SIFT_AMEM_DIST_ID, SIFT_AMEM_GROUP_ID};
 use crate::plan::group::genkeys::{genkeys_free_res, genkeys_new_res, genkeys_presize_res, sift_agg_genkeys_spec};
 use crate::plan::node::{ca, direct, pg_alloc_cx, pg_gucs};
@@ -28,23 +24,23 @@ use sift_agg_vexpr::group::{all_keys_mask, is_text_oid, merge_may_raise};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
-use sift_pg_agg_abi::group::CAggSet;
-use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
 use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_agg_exec::common::budget_update;
 use sift_pg_agg_exec::group::dist::sift_rs_group_dist_init;
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
-use sift_pg_agg_exec::leaf::grp_rec_out::sift_rs_group_bulk_settle;
 use sift_pg_agg_exec::leaf::grp_rec_out::{
-    sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_key_datums, sift_rs_group_tlht_next,
+    sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_key_datums,
+    sift_rs_group_tlht_next,
 };
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
-    desc: *mut sift_abi::PgNode,
+    desc: NodeOpt<'_>,
     mut budget: u64,
     use_default_budget: bool,
 ) -> Result<*mut CSiftAggGroup, SiftError> {
@@ -60,7 +56,7 @@ pub unsafe fn group_new_run(
         grp.gkeys = gk.cast();
         grp.spec = if gk.is_null() { spec } else { sift_agg_genkeys_spec(&*gk) };
         grp.cx = cx;
-        grp.desc = desc.cast();
+        grp.desc = desc.as_ptr().cast();
         grp.budget = budget;
         direct::budget_reset(&mut grp.local_budget, budget);
         grp.exec_budget = &raw mut grp.local_budget;

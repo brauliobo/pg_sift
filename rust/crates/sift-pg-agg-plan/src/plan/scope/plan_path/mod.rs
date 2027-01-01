@@ -1,3 +1,6 @@
+use crate::pg::NodeOpt;
+use sift_abi::{HostPlannerInfo, PgNode, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::Planning;
 use sift_pg_base::pg::{McxtOps, exprs};
@@ -34,9 +37,8 @@ use crate::plan::scope::matching::pairs::{joined_pairs, plain_table};
 use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
 use crate::plan::scope::periods::{Periods, is_int_type, period_slot};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{exec, nodes};
+use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, collect_rtis, copy_obj, cost_snapshot,
     cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail,
@@ -49,10 +51,8 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::plan_core::{rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie};
 use sift_scope_plan::spec;
 use sift_vec::scope_plan::path_engine::{
@@ -87,7 +87,7 @@ pub struct CSiftScopeInputLayout {
     pub n_exprs: c_int,
 }
 /* ---- Column / measure / fact helpers (`agg_plan_scope_path.c`) ---- */
-pub fn index_col(pl: &ScopePlan<'_>, v: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+pub fn index_col(pl: &ScopePlan<'_>, v: *const PgNode) -> Result<i32, SiftError> {
     let v0 = scope_pg::variable((v.cast_mut()) as usize as u64, 0)?;
     let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
     if v0[0] != fid || v0[2] != 0 {
@@ -129,11 +129,7 @@ pub fn opfamily(pl: &ScopePlan<'_>, col: i32) -> Result<u32, SiftError> {
         .get((col - 1) as usize)
         .ok_or_else(|| SiftError::invariant("scope key has an operator family"))
 }
-pub fn measure_col(
-    pl: &mut ScopePlan<'_>,
-    arg: *const sift_abi::PgNode,
-    is_f8_leaf: &mut bool,
-) -> Result<i32, SiftError> {
+pub fn measure_col(pl: &mut ScopePlan<'_>, arg: *const PgNode, is_f8_leaf: &mut bool) -> Result<i32, SiftError> {
     unsafe {
         *is_f8_leaf = false;
         if tag((arg.cast_mut()) as usize as u64)? == 1 {
@@ -150,7 +146,7 @@ pub fn measure_col(
         Ok(sift_agg_scope_measure_json(pl, arg.cast(), is_f8_leaf))
     }
 }
-pub fn measure_of(p: &mut ScopePlan<'_>, arg: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+pub fn measure_of(p: &mut ScopePlan<'_>, arg: *const PgNode) -> Result<i32, SiftError> {
     measure_col(p, arg, &mut false)
 }
 pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
@@ -162,11 +158,11 @@ pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRel) -> Resul
     Ok((r3.0 & 1) != 0 && plain_table(rte_fetch(root.cast(), r0.0 as u32)?)? && r0.2 == 0)
 }
 /* ---- Plan compile helpers (`agg_plan_scope_plan.c`) ---- */
-pub fn member_var(p: &ScopePlan<'_>, n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let (t, bare) = strip_relabel((n) as usize as u64)?;
+pub fn member_var(p: &ScopePlan<'_>, n: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let (t, bare) = strip_relabel((n.as_ptr()) as usize as u64)?;
     Ok(t == 1 && index_col(p, u2p(bare))? == p.layout.member_col)
 }
-fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
+fn compile_walk(n: *mut PgNode, pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     unsafe {
         if n.is_null() {
             return Ok(false);
@@ -179,53 +175,51 @@ fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool
             return Ok(!compile_agg(pl, n)?);
         }
         if (pl.spec.by_key || pl.spec.key_given) && PgRef::from_raw(n.cast()).is_some_and(|expr| is_key(pl, expr)) {
-            sift_rs_scope_plan_add_col(pl, n, -1)?;
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -1)?;
             return Ok(false);
         }
-        if pl.spec.by_member && member_var(pl, n)? {
-            sift_rs_scope_plan_add_col(pl, n, -5)?;
+        if pl.spec.by_member && member_var(pl, PgRef::from_raw(n))? {
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -5)?;
             return Ok(false);
         }
         if pl.month_expr.is_some() && expr_eq(n, raw(pl.month_expr))? {
-            sift_rs_scope_plan_add_col(pl, n, -2)?;
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -2)?;
             return Ok(false);
         }
         for (i, dg) in pl.spec.dim_groups().iter().enumerate() {
             if expr_eq(n, dg.expr.cast())? {
-                sift_rs_scope_plan_add_col(pl, n, -6 - (i as i32) * 8)?;
+                sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -6 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
-        for (i, item) in
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.key_rel_group_exprs.cast()).enumerate()
-        {
+        for (i, item) in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(pl.key_rel_group_exprs.cast()).enumerate() {
             if expr_eq(n, item)? {
-                sift_rs_scope_plan_add_col(pl, n, -6 - 1 - (i as i32) * 8)?;
+                sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -6 - 1 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
         if let Some(pc) = period_slot(pl, n)? {
-            sift_rs_scope_plan_add_col(pl, n, pc)?;
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), pc)?;
             return Ok(false);
         }
         if pl.spec.gset_flags != 0 {
             let n_base = crate::plan::scope::compile::unwrap_phv(n);
             let sn = crate::plan::scope::compile::strip_nulling_ptr(n_base)?;
             if let Some(pc2) = period_slot(pl, sn)? {
-                sift_rs_scope_plan_add_col(pl, n, pc2)?;
+                sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), pc2)?;
                 return Ok(false);
             }
             if !pl.bin_band_expr.is_null() {
                 let sb = crate::plan::scope::compile::strip_nulling_ptr(pl.bin_band_expr.cast())?;
                 if expr_eq(sn, sb)? {
-                    sift_rs_scope_plan_add_col(pl, n, -6 - 6)?;
+                    sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -6 - 6)?;
                     return Ok(false);
                 }
             }
         }
         let (mut slot, mut kind) = (-1i32, 3i32);
         if pl.spec.map_each {
-            let s = sift_agg_scope_map_each_out_col(pl, n);
+            let s = sift_agg_scope_map_each_out_col(pl, PgRef::from_raw(n));
             if s >= 0 {
                 slot = s;
                 kind = 3;
@@ -238,18 +232,18 @@ fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool
             }
         }
         if slot < 0 && pl.spec.nlookup_groups > 0 {
-            let s = sift_agg_scope_lookup_out_col(pl, n);
+            let s = sift_agg_scope_lookup_out_col(pl, PgRef::from_raw(n));
             if s >= 0 {
                 slot = s;
                 kind = 5;
             }
         }
         if slot >= 0 {
-            sift_rs_scope_plan_add_col(pl, n, -6 - kind - slot * 8)?;
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -6 - kind - slot * 8)?;
             return Ok(false);
         }
         if !pl.bin_band_expr.is_null() && expr_eq(n, pl.bin_band_expr.cast())? {
-            sift_rs_scope_plan_add_col(pl, n, -6 - 6)?;
+            sift_rs_scope_plan_add_col(pl, PgRef::from_raw(n), -6 - 6)?;
             return Ok(false);
         }
         if t == 1 {
@@ -264,7 +258,7 @@ fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut ScopePlan<'_>) -> Result<bool
         Ok(false)
     }
 }
-pub fn plan_fact_rinfo_clause(pl: &ScopePlan<'_>, idx: i32) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
+pub fn plan_fact_rinfo_clause(pl: &ScopePlan<'_>, idx: i32) -> Result<(*mut PgNode, bool), SiftError> {
     let br = scope_pg::relation_base(pl.fact.as_ptr().cast())?.1;
     let ri = nodes::restrict_info_fields(list_nth(br, idx)?)?;
     if ri.1 != 0 {
@@ -300,19 +294,19 @@ pub fn plan_inspect_qual(p: &ScopePlan<'_>, clause: u64) -> Result<(bool, bool, 
 }
 pub fn plan_out_walk_and_exprs(
     p: &mut ScopePlan<'_>,
-    out: *mut sift_abi::PgNode,
+    out: NodeOpt<'_>,
     extra: *mut sift_abi::PgGroupPathExtra,
-) -> Result<(bool, *const sift_abi::PgNode), SiftError> {
-    let exprs = crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(out)?.0)?);
+) -> Result<(bool, *const PgNode), SiftError> {
+    let exprs = crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(out.as_ptr())?.0)?);
     let hv = crate::pg::node_ptr(nodes::grouppathextradata_havingqual(extra.cast())?);
     let ok = !compile_walk(exprs, p)? && (hv.is_null() || !compile_walk(hv, p)?);
     Ok((ok, exprs))
 }
 pub fn plan_agg_prep(
     p: &ScopePlan<'_>,
-    written: *mut sift_abi::PgNode,
+    written: NodeOpt<'_>,
     star_buf: *mut u64,
-) -> Result<(*mut sift_abi::PgNode, u32, bool, *const sift_abi::PgNode, *const sift_abi::PgNode), SiftError> {
+) -> Result<(*mut PgNode, u32, bool, *const PgNode, *const PgNode), SiftError> {
     let pl = &*p;
     let wr = nodes::aggref_args_fields(written)?;
     let restype = wr.2 as u32;
@@ -329,10 +323,11 @@ pub fn plan_agg_prep(
             && att > 0
             && (bms_is_member(i32::from(att), fnn)? || index_col(p, u2p(single_arg))? == pl.layout.member_col)
         {
-            let kr = tail::unfiltered_aggregate_kind(written)?;
+            let kr = tail::unfiltered_aggregate_kind(written.as_ptr())?;
             if kr.0 != 0 {
                 let kind = kr.1 as u32;
-                let dist_row = kind == 6 && tail::distinct_key_of_row(written, pl.fact.as_ptr().cast())? != 0;
+                let dist_row = kind == 6
+                    && tail::distinct_key_of_row(written, unsafe { PgRef::from_raw(pl.fact.as_ptr().cast()) })? != 0;
                 if rows_counted_ok(kind, pl.spec.by_key, pl.spec.key_given, pl.spec.key_array, pl.once, dist_row) {
                     is_rows_counted = true;
                 }
@@ -343,7 +338,7 @@ pub fn plan_agg_prep(
     if is_rows_counted {
         return Ok((ptr::null_mut(), restype, has_distinct, u2p(wr.1), ptr::null()));
     }
-    Ok((written, restype, has_distinct, u2p(wr.1), u2p(single_arg)))
+    Ok((written.as_ptr(), restype, has_distinct, u2p(wr.1), u2p(single_arg)))
 }
 pub fn plan_pairs_groups_ok(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     unsafe {
@@ -355,7 +350,7 @@ pub fn plan_pairs_groups_ok(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         }
         let r6 = scope_pg::planner_query(pl.root.as_ptr().cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
-        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
+        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.cast()) {
             let g = cat::sort_expression(sgc as usize as u64, tlist)?;
             if !PgRef::from_raw(g.cast()).is_some_and(|group| is_key(pl, group))
                 && bms_is_member(pid, nodes::varnos(pl.root.as_ptr().cast(), g as usize as u64)?)?
@@ -375,8 +370,8 @@ pub fn plan_pairs_groups_ok(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
 }
 pub fn plan_upper_precheck(
     root: *mut HostPlannerInfo,
-    in_rel: *mut sift_abi::PgNode,
-    out_rel: *mut sift_abi::PgNode,
+    in_rel: *mut PgNode,
+    out_rel: *mut PgNode,
 ) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
     let q = scope_pg::planner_query(root.cast())?.0;
@@ -405,12 +400,12 @@ pub fn plan_refuse_derived(p: &ScopePlan<'_>) -> Result<(), SiftError> {
     let _ = tail::report_candidate(oid, am, 1, name, 0)?;
     Ok(())
 }
-pub fn plan_route_fact_ok(root: *mut HostPlannerInfo, fact: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn plan_route_fact_ok(root: *mut HostPlannerInfo, fact: *mut PgNode) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
     let fid = scope_pg::relation_base(fact)?.0 as u32;
     Ok((guc & 1) != 0 && (scope_pg::relation_shape(fact)?.0 & 1) != 0 && plain_table(rte_fetch(root.cast(), fid)?)?)
 }
-pub fn plan_int_keys_expr(keys: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn plan_int_keys_expr(keys: *const PgNode) -> Result<bool, SiftError> {
     let t = expr_type_mod_coll((keys.cast_mut()) as usize as u64)?.0;
     let base = if nodes::type_is_array(u64::from(t))? != 0 { nodes::type_element(u64::from(t))? as u32 } else { t };
     Ok(is_int_type(base))
@@ -419,13 +414,13 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     if limit == 0 {
         return Ok(false);
     }
-    let b = nodes::strip_coercions(crate::pg::node_ptr(limit))?;
+    let b = nodes::strip_coercions(unsafe { PgRef::from_raw(crate::pg::node_ptr(limit)) })?;
     Ok(!b.is_null() && tag((b) as usize as u64)? == 9 && nodes::param_paramkind_fields(b)? == 0)
 }
 pub fn plan_topk_precheck(
     root: *mut HostPlannerInfo,
-    in_rel: *mut sift_abi::PgNode,
-) -> Result<Option<(Vec<i32>, *mut sift_abi::PgNode, *mut sift_abi::PgNode, i32, i32)>, SiftError> {
+    in_rel: *mut PgNode,
+) -> Result<Option<(Vec<i32>, *mut PgNode, *mut PgNode, i32, i32)>, SiftError> {
     let guc = guc_snapshot()?.0;
     let r6 = scope_pg::planner_query(root.cast())?;
     let r7 = scope_pg::upper_targets(root.cast())?;
@@ -474,8 +469,8 @@ pub fn plan_topk_precheck(
 }
 pub fn plan_topk_pair_ok(
     pl: &mut ScopePlan<'_>,
-    brels: *mut sift_abi::PgNode,
-    target: *mut sift_abi::PgNode,
+    brels: *mut PgNode,
+    target: *mut PgNode,
     nr: i32,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -484,7 +479,7 @@ pub fn plan_topk_pair_ok(
             && joined_pairs(pl)?
             && !pl.outer
             && scope_pg::relation_shape(raw(pl.pairs))?.2 == 0
-            && (nr <= 2 || { sift_agg_scope_topk_find_dims(pl, brels, target) }))
+            && (nr <= 2 || { sift_agg_scope_topk_find_dims(pl, PgRef::from_raw(brels), PgRef::from_raw(target)) }))
     }
 }
 fn topk_order(pl: &mut ScopePlan<'_>, sgc: u64) -> Result<bool, SiftError> {
@@ -566,17 +561,17 @@ fn topk_fetch_key(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn topk_output(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, SiftError> {
     unsafe {
         let relid = tail::relation_info(pl.irel.cast())?[0];
         let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0 as u32;
         let fact_oid = scope_pg::range_relation(rte_fetch(pl.root.as_ptr().cast(), fid)?)?.0;
-        let exprs = nodes::pathtarget_exprs((target) as usize as u64)?;
+        let exprs = nodes::pathtarget_exprs((target.as_ptr()) as usize as u64)?;
         let exprs_iter = crate::plan::scope::pg_leaf::list_ptrs(exprs);
         let mut fetch = false;
         let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
         pl.scan_spec = FromZeros::new_zeroed();
-        let _ = exec::set_aggspec_relid((&raw mut pl.scan_spec).cast(), relid)?;
+        let _ = exec::set_aggspec_relid(PgRef::from_raw((&raw mut pl.scan_spec).cast()), relid)?;
         pl.scan_spec.is_table = pl.index.is_none();
         let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         for e in exprs_iter {
@@ -650,7 +645,7 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode) -> Result<
         Ok(!fetch || topk_fetch_key(pl)?)
     }
 }
-pub fn plan_topk_step(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode, step: u8) -> Result<bool, SiftError> {
+pub fn plan_topk_step(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>, step: u8) -> Result<bool, SiftError> {
     unsafe {
         let sort_cl = scope_pg::query_clauses(scope_pg::planner_query(pl.root.as_ptr().cast())?.0)?.3 as usize as u64;
         Ok(match step {
@@ -671,7 +666,7 @@ pub fn plan_topk_emit<'p>(
     pl: &mut ScopePlan<'p>,
     plan: Planning<'p>,
     out: PgRef<'p, sys::RelOptInfo>,
-    target: *mut sift_abi::PgNode,
+    target: *mut PgNode,
 ) -> Result<bool, SiftError> {
     if !topk_in_reach(pl)? {
         return Ok(false);

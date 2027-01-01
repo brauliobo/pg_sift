@@ -4,26 +4,8 @@
 #![cfg(feature = "host-pg")]
 
 use crate::ile::jsonb;
-use crate::plan::bridge::pg_ast::NodePtr;
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
 use crate::plan::cte::fold;
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
-pub use crate::plan::cte::tree_walk::WalkCtrl;
-use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_with};
-use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
-use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{client, cte};
-use core::ptr;
-use sift_abi::PgNode;
-use sift_pg_core::sys::crt::host_cb;
-use sift_plan_ir::pg_ast::PgPtr;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::body_driver::CteBodyHost;
-use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::consts::{F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL};
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_TIMESTAMPTZ, F_TIMESTAMPTZ_DATE,
     F_TIMESTAMPTZ_TIMESTAMP, FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_AGG_TYPE, FD_PLAN_LEFT,
@@ -33,9 +15,25 @@ use crate::plan::cte::leaf::{
     FD_SUBQ_SUBPLAN, FD_TE_SGREF, NK_AGGREF, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST,
     NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL, NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE,
     PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend, p_list_free,
-    p_list_len, p_list_nth, p_list_of, p_list_slice, with_cstr,
+    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_add, p_bms_member, p_lappend,
+    p_list_free, p_list_len, p_list_nth, p_list_of, p_list_slice, with_cstr,
 };
+pub use crate::plan::cte::tree_walk::WalkCtrl;
+use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_with};
+use crate::plan::host::cte::expressions;
+use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, cte, pg};
+use core::ptr;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_core::sys::crt::host_cb;
+use sift_plan_ir::pg_ast::PgPtr;
+
+use sift_host::SiftError;
+use sift_plan_ir::cte::body_driver::CteBodyHost;
+use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
+
+use crate::plan::consts::{F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL};
 use crate::plan::host::client::read;
 
 #[derive(Debug)]
@@ -122,12 +120,11 @@ pub(crate) fn tree_children(
 }
 
 pub(super) fn borrowed_children<'p>(
-    node: sift_pg_base::pg::borrow::PgRef<'p, PgNode>,
+    node: PgRef<'p, PgNode>,
     query: bool,
     flags: u64,
-) -> Result<impl Iterator<Item = sift_pg_base::pg::borrow::PgRef<'p, PgNode>>, SiftError> {
-    Ok(walk_children(node.as_ptr(), query, flags)?
-        .filter_map(|c| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c) }))
+) -> Result<impl Iterator<Item = PgRef<'p, PgNode>>, SiftError> {
+    Ok(walk_children(node.as_ptr(), query, flags)?.filter_map(|c| unsafe { PgRef::from_raw(c) }))
 }
 
 pub fn walk_children(
@@ -215,7 +212,7 @@ pub enum PlanWalkAct {
 
 fn plan_walk_rec<F>(p: PgPtr, in_nl_inner: bool, visit: &mut F) -> Result<bool, SiftError>
 where
-    F: FnMut(*mut sift_abi::PgNode, bool) -> Result<PlanWalkAct, SiftError>,
+    F: FnMut(*mut PgNode, bool) -> Result<PlanWalkAct, SiftError>,
 {
     if p.is_null() {
         return Ok(false);
@@ -252,9 +249,9 @@ where
     plan_walk_rec(PgPtr::new(fd_ptr(p.node(), FD_PLAN_RIGHT)), in_nl_inner || pk == 3, visit)
 }
 
-pub fn stmt_walk<F>(stmt: *mut sift_abi::PgNode, visit: &mut F) -> Result<bool, SiftError>
+pub fn stmt_walk<F>(stmt: *mut PgNode, visit: &mut F) -> Result<bool, SiftError>
 where
-    F: FnMut(*mut sift_abi::PgNode, bool) -> Result<PlanWalkAct, SiftError>,
+    F: FnMut(*mut PgNode, bool) -> Result<PlanWalkAct, SiftError>,
 {
     if stmt.is_null() {
         return Ok(false);
@@ -447,10 +444,10 @@ fn col_refs_var(n: PgPtr, st: &mut ColRefsState) -> Result<(), SiftError> {
     }
     if (vlvl as usize) < st.qstack.len() {
         let vq = st.qstack[vlvl as usize];
-        let rt = read::query_rtable(vq.node()).cast::<sift_abi::PgNode>();
+        let rt = read::query_rtable(vq.node()).cast::<PgNode>();
         let rlen = p_list_len(rt);
         if vno >= 1 && (vno as usize) <= rlen {
-            let rte = p_list_nth(rt, (vno - 1) as usize).cast::<sift_abi::PgNode>();
+            let rte = p_list_nth(rt, (vno - 1) as usize).cast::<PgNode>();
             if read::rte_kind(rte) == PG_RTE_JOIN {
                 let javs = fd_ptr(rte, FD_RTE_JOINALIASVARS);
                 let jlen = p_list_len(javs) as i32;
@@ -462,8 +459,7 @@ fn col_refs_var(n: PgPtr, st: &mut ColRefsState) -> Result<(), SiftError> {
                 let saved_stack = core::mem::take(&mut st.qstack);
                 st.qstack = sift_host::StackVec::from_slice(&saved_stack[vlvl as usize..]);
                 st.depth -= vlvl;
-                let target =
-                    if vatt == 0 { javs } else { p_list_nth(javs, (vatt - 1) as usize).cast::<sift_abi::PgNode>() };
+                let target = if vatt == 0 { javs } else { p_list_nth(javs, (vatt - 1) as usize).cast::<PgNode>() };
                 let res = col_refs_walk(PgPtr::new(target), st);
                 st.qstack = saved_stack;
                 st.depth = saved_depth;

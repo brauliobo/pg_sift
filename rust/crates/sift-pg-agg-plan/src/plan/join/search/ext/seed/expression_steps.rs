@@ -1,5 +1,6 @@
 use super::*;
 use crate::plan::join::pg::{ExprMutate, ExprWalk, p_u64, u64_p};
+use sift_pg_base::pg::borrow::PgRef;
 impl ExprWalk for RescanWalk {
     fn step(&mut self, n: u64) -> Result<bool, SiftError> {
         if n == 0 {
@@ -12,12 +13,15 @@ impl ExprWalk for RescanWalk {
         }
         let w = self;
         if tag == 3 {
-            let pkind = (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) as u32;
+            let pkind = (join_host::structs::parameter(n, None)?[0] & 0xffff_ffff) as u32;
             if pkind == 1
                 && (w.depth == 0
                     || unsafe {
                         sift_pg_base::pg::pg_try_call(|| {
-                            crate::ile::safety::initplan_of(w.root.cast(), p_u64::<sift_abi::PgNode>(n).cast())
+                            crate::ile::safety::initplan_of(
+                                PgRef::from_raw(w.root.cast()),
+                                PgRef::from_raw(p_u64::<sift_abi::PgNode>(n).cast()),
+                            )
                         })
                     }?
                     .is_null())

@@ -1,4 +1,5 @@
 use super::{SIFT_VEC_LEN, rs_out, rs_void};
+use crate::pg::NodeOpt;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::join::batch_pipe::{CSiftPipeBatch, sift_pipe_batch_finalize, sift_pipe_batch_reset};
 use crate::plan::node::ca::{self, NodeOp, ScanSlotOp};
@@ -13,12 +14,12 @@ use sift_abi::handles::SiftAggState;
 use sift_abi::{HostMemCtx, HostSlot, PgExecutorState};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::{ParallelContext, ScanState};
 
 /* ---- Public & CustomExec callbacks ---- */
-pub unsafe fn exec_agg_bind_params(st: *mut sift_abi::PgNode) {
-    rs_void(|| exec_bind_params_run(unsafe { &*st.cast::<SiftAggState>() }));
+pub unsafe fn exec_agg_bind_params(st: NodeOpt<'_>) {
+    rs_void(|| exec_bind_params_run(unsafe { &*st.as_ptr().cast::<SiftAggState>() }));
 }
 
 pub unsafe extern "C" fn sift_ca_agg_begin(

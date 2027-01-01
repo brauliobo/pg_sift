@@ -4,6 +4,7 @@ use crate::hooks::{
     sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_push,
     sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     CSiftUnArith, CSiftUnPairBuf, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE,
     SIFT_AGG_MAX_COLS, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN, SVD_PG_EXPR, batch_sel_zero, col_is_flag,
@@ -28,6 +29,7 @@ use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     let view = UnnestPipeView::new(em);
@@ -84,7 +86,7 @@ pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), Sift
             inp[c] = opt_slice(em.out, nslots)[slots[c] as usize].cast_const();
         }
         let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
-        pgexpr_derive(pg.cast(), inp.as_ptr(), em.obs, pgout)?;
+        pgexpr_derive(PgRef::from_raw(pg.cast()), inp.as_ptr(), em.obs, pgout)?;
         crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut (*pgout).vec;
         Ok(())
     }
@@ -183,7 +185,7 @@ pub unsafe extern "C" fn sift_un_emit_cells(
             r.arg0 = em.pipe.cast();
             r.arg1 = em.out.cast();
             r.arg2 = bs.cast();
-            r.arg3 = acc as *mut sift_abi::PgNode;
+            r.arg3 = acc as *mut PgNode;
             r.execute()?;
         }
         Ok(())
@@ -260,7 +262,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         *em.pidx = row;
         *em.eidx = SIFT_GATHER_NONE;
         let mut gp = GatedPair { em: em_ptr, fact, ev };
-        pipe_gated(em.pipe.cast(), &g, gated_pair_cb, (&raw mut gp).cast())
+        pipe_gated(em.pipe.cast(), &g, gated_pair_cb, PgRef::from_raw((&raw mut gp).cast()))
     });
 }
 pub unsafe extern "C" fn sift_un_emit_late_row(
@@ -292,24 +294,29 @@ unsafe extern "C" fn reach_late_cb(
             return Ok(());
         }
         let em = &*lp.em;
-        late_probe_check_inner(em.probe.cast(), em.econtext, lp.member, lp.err.cast())?;
+        late_probe_check_inner(
+            PgRef::from_raw(em.probe.cast()),
+            em.econtext,
+            lp.member,
+            PgRef::from_raw(lp.err.cast()),
+        )?;
         let Some(pipe) = UnnestPipeView::new(em).pipe() else {
             return Ok(());
         };
         let mut r = requests::PipeExec::default();
         if !pipe.sink.is_null() {
             r.i32s[0] = 8;
-            r.arg0 = pipe.sink as *mut sift_abi::PgNode;
+            r.arg0 = pipe.sink as *mut PgNode;
             r.arg1 = pipe.sink_arg.cast();
-            r.arg2 = bs as *mut sift_abi::PgNode;
-            r.arg3 = keyvec as *mut sift_abi::PgNode;
-            r.arg4 = argvec as *mut sift_abi::PgNode;
+            r.arg2 = bs as *mut PgNode;
+            r.arg3 = keyvec as *mut PgNode;
+            r.arg4 = argvec as *mut PgNode;
         } else {
             r.i32s[0] = 7;
             r.arg0 = pipe.group.cast();
-            r.arg1 = bs as *mut sift_abi::PgNode;
-            r.arg2 = keyvec as *mut sift_abi::PgNode;
-            r.arg3 = argvec as *mut sift_abi::PgNode;
+            r.arg1 = bs as *mut PgNode;
+            r.arg2 = keyvec as *mut PgNode;
+            r.arg3 = argvec as *mut PgNode;
         }
         r.execute()?;
         Ok(())
@@ -321,7 +328,7 @@ unsafe fn emit_late_pair_inner(
     ev: *const CSiftVec,
     row: u32,
     k: u32,
-    err: *mut PgNode,
+    err: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let em = &*em_ptr;
@@ -331,7 +338,7 @@ unsafe fn emit_late_pair_inner(
         };
         let outer = &*pipe.gate;
         let mut di = sift_un_emit_derive_ins(em_ptr);
-        let mut lp = LatePair { em: em_ptr, member: k, err: err.cast() };
+        let mut lp = LatePair { em: em_ptr, member: k, err: err.as_ptr().cast() };
         let mut read = [ptr::null_mut(); SIFT_AGG_MAX_COLS + 1];
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let mut off = vec![false; pipe.njoined.max(1) as usize];
@@ -369,7 +376,7 @@ unsafe fn emit_late_pair_inner(
             let mut raise_req = requests::PipeExec::default();
             raise_req.i32s[0] = 11;
             let raise_fn = raise_req.execute()?.arg0;
-            read[di.ncols as usize] = err;
+            read[di.ncols as usize] = err.as_ptr();
             di.late_elem = &x.elem;
             g.raise = raise_fn.cast_const().cast();
             g.raise_arg = read.as_ptr().cast();
@@ -378,7 +385,7 @@ unsafe fn emit_late_pair_inner(
         *em.pidx = row;
         *em.eidx = k;
         let mut gp = GatedPair { em: em_ptr, fact, ev };
-        pipe_gated(em.pipe.cast(), &g, gated_pair_cb, (&raw mut gp).cast())
+        pipe_gated(em.pipe.cast(), &g, gated_pair_cb, PgRef::from_raw((&raw mut gp).cast()))
     }
 }
 pub unsafe extern "C" fn sift_un_emit_chunk(
@@ -405,7 +412,9 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
                     crate::guard::copy_opt(elements.as_ptr(), (*em).eidx, elements.len());
                     emit_pairs_inner(em, fact, ev, parents.len() as u32)
                 }
-                ChunkStep::LatePair(k) => emit_late_pair_inner(em, fact, ev, row, k, late[k as usize].cast()),
+                ChunkStep::LatePair(k) => {
+                    emit_late_pair_inner(em, fact, ev, row, k, PgRef::from_raw(late[k as usize].cast()))
+                }
             },
         )
     })
@@ -420,7 +429,7 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
         r.i32s[0] = 14;
         r.arg0 = buffer.own.cast();
         r.execute()?;
-        crate::plan::join::pg::mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(buffer.str_cx.cast()))?;
+        crate::plan::join::pg::mcxt_delete(PgRef::from_raw(buffer.str_cx.cast()))?;
         *buf = CSiftUnPairBuf {
             rs: ptr::null_mut(),
             own: ptr::null_mut(),
@@ -453,7 +462,7 @@ unsafe fn emit_buffered(
             let mut cr = requests::Allocate::default();
             cr.i32s[0] = 6;
             cr.arg0 = parent;
-            cr.arg1 = c"sift unnest pair buf strings".as_ptr() as *mut sift_abi::PgNode;
+            cr.arg1 = c"sift unnest pair buf strings".as_ptr() as *mut PgNode;
             buffer.str_cx = cr.execute()?.arg0.cast();
             let mut types = [0u32; SIFT_AGG_XELEM_COLS];
             let mut widths = [0usize; SIFT_AGG_XELEM_COLS];
@@ -482,7 +491,7 @@ unsafe fn emit_buffered(
                 &typbyval[..n],
             )))
             .cast();
-            buffer.own = rs_own(parent.cast(), buffer.rs.cast(), sift_rs_un_pair_buf_drop)?.cast();
+            buffer.own = rs_own(parent.cast(), PgRef::from_raw(buffer.rs.cast()), sift_rs_un_pair_buf_drop)?.cast();
         }
         let pairs = &mut *buffer.rs.cast::<UnnestPairBuf>();
         let cx = buffer.str_cx;
@@ -490,7 +499,7 @@ unsafe fn emit_buffered(
             crate::guard::copy_opt(parents.as_ptr(), em.pidx, parents.len());
             crate::guard::copy_opt(elements.as_ptr(), em.eidx, elements.len());
             emit_pairs_inner(em, fact, vecs.as_ptr(), parents.len() as u32)?;
-            crate::plan::join::pg::mcxt_reset(sift_pg_base::pg::borrow::PgRef::from_raw(cx.cast()))
+            crate::plan::join::pg::mcxt_reset(PgRef::from_raw(cx.cast()))
         };
         let copy = |typlen: i16, orig: u64| {
             McxtRef::from_raw(cx).switch(|| {
@@ -510,7 +519,7 @@ unsafe fn emit_buffered(
                 for k in 0..count {
                     if let Some(&error) = late.get(k).filter(|e| !e.is_null()) {
                         sift_rs_un_pair_buf_flush(pairs, flush)?;
-                        emit_late_pair_inner(em, fact, ev, row, k as u32, error.cast())?;
+                        emit_late_pair_inner(em, fact, ev, row, k as u32, PgRef::from_raw(error.cast()))?;
                     } else if keep.is_none_or(|bits| (bits[k >> 6] >> (k & 63)) & 1 != 0) {
                         sift_rs_un_pair_buf_push(pairs, opt_slice(ev, pairs.nel), row, k as u32, flush, copy)?;
                     }

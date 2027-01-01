@@ -1,4 +1,6 @@
+use crate::pg::NodeOpt;
 use sift_abi::handles::SiftAggRows;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_window_step(a0: *mut core::ffi::c_void) -> bool {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_window_step(a0.cast()) }
 }
@@ -17,21 +19,30 @@ pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{sift_str_batch_upse
 pub use sift_pg_agg_exec::compat::execution_kernels::c_bridges::sift_rs_win_validate_rolling_frame;
 pub unsafe fn sift_agg_first_new(
     a0: sift_pg_base::pg::McxtRef<'_>,
-    a1: *mut sift_abi::PgNode,
+    a1: NodeOpt<'_>,
     a2: &sift_pg_agg_abi::exec_first_exec::CSiftAggFirstKeys,
     a3: u64,
 ) -> *mut sift_abi::PgNode {
     unsafe {
-        sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_new(a0.as_ptr().cast(), a1.cast(), a2, a3)
-            .cast()
+        sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_new(
+            a0.as_ptr().cast(),
+            a1.as_ptr().cast(),
+            a2,
+            a3,
+        )
+        .cast()
     }
 }
-pub unsafe fn sift_agg_first_next(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> bool {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_next(a0.cast(), a1.cast()) }
+pub unsafe fn sift_agg_first_next(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> bool {
+    unsafe {
+        sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_next(a0.as_ptr().cast(), a1.as_ptr().cast())
+    }
 }
-pub unsafe fn sift_agg_first_offer(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_offer(a0.cast(), a1.cast()) }
+pub unsafe fn sift_agg_first_offer(a0: NodeOpt<'_>, a1: NodeOpt<'_>) {
+    unsafe {
+        sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_first_offer(a0.as_ptr().cast(), a1.as_ptr().cast())
+    }
 }
-pub unsafe fn sift_agg_rows_skip(a0: *mut sift_abi::PgNode, a1: i64) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_rows_skip(a0.cast(), a1) }
+pub unsafe fn sift_agg_rows_skip(a0: NodeOpt<'_>, a1: i64) {
+    unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_rows_skip(a0.as_ptr().cast(), a1) }
 }

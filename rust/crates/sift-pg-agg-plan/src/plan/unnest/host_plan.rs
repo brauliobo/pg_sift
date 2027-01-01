@@ -1,3 +1,4 @@
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
@@ -6,6 +7,7 @@ use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
 use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
@@ -13,6 +15,8 @@ use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 impl CAggPlan {
     fn store_ops(&self) -> Option<&CSiftStoreOps> {
         // SAFETY: a plan has no store or the operations of its store, which are static.
@@ -46,38 +50,42 @@ impl CAggPlan {
         self.store_ops().is_some_and(|ops| !ops.zone.is_null()) && self.json_feature(13)
     }
 }
-pub(crate) fn root_info(root: *mut sift_abi::HostPlannerInfo) -> Result<requests::PlannerInfo, SiftError> {
-    super::host::planner_info(root.cast())
+pub(crate) fn root_info(root: PlanRootOpt<'_>) -> Result<requests::PlannerInfo, SiftError> {
+    super::host::planner_info(root.as_ptr().cast())
 }
 pub(crate) fn rel_info(rel: *mut sift_abi::HostRel) -> Result<requests::RelationPaths, SiftError> {
     super::host::rel_paths(rel.cast())
 }
-pub fn simple_rel(root: *mut sift_abi::HostPlannerInfo, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn simple_rel(root: PlanRootOpt<'_>, rti: i32) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::PlannerRelation::default();
-    r.arg0 = root.cast();
+    r.arg0 = root.as_ptr().cast();
     r.i32s[0] = 0;
     r.i32s[1] = rti;
     Ok(r.execute()?.arg0)
 }
-pub fn extra_having(extra: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn extra_having(extra: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::PathTarget::default();
-    r.arg0 = extra;
+    r.arg0 = extra.as_ptr();
     Ok(r.execute()?.arg0)
 }
-pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, fact: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let r = requests::PlanAction { arg0: root.cast(), arg1: fact, ..Default::default() };
+pub fn fact_ok(root: PlanRootOpt<'_>, fact: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let r = requests::PlanAction { arg0: root.as_ptr().cast(), arg1: fact.as_ptr(), ..Default::default() };
     Ok(r.execute(20)?.u64s[0] != 0)
 }
 pub fn plan_add_path(
     p: &mut CAggPlan,
-    group_exprs: *mut sift_abi::PgNode,
-    having: *mut sift_abi::PgNode,
+    group_exprs: NodeOpt<'_>,
+    having: NodeOpt<'_>,
     startup: f64,
     total: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
-    let mut r =
-        requests::JoinPath { arg0: ptr::from_mut(p).cast(), arg1: group_exprs, arg2: having, ..Default::default() };
+    let mut r = requests::JoinPath {
+        arg0: ptr::from_mut(p).cast(),
+        arg1: group_exprs.as_ptr(),
+        arg2: having.as_ptr(),
+        ..Default::default()
+    };
     r.f64s[0] = startup;
     r.f64s[1] = total;
     r.f64s[2] = rows;
@@ -85,15 +93,15 @@ pub fn plan_add_path(
     Ok(())
 }
 pub(crate) fn for_each_source_plan<F>(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
+    root: *mut HostPlannerInfo,
+    fact: *mut PgNode,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out_rel: *mut sift_abi::PgNode,
+    out_rel: *mut PgNode,
     mut precheck: impl FnMut(&requests::SourceInfo) -> Result<bool, SiftError>,
     mut f: F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(&mut CAggPlan, &requests::SourceInfo, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
+    F: FnMut(&mut CAggPlan, &requests::SourceInfo, *mut PgNode) -> Result<bool, SiftError>,
 {
     let so = requests::Sources { arg0: root.cast(), arg1: fact, ..Default::default() }.execute()?;
     let srcs = so.arg0;
@@ -138,12 +146,7 @@ where
     }
     Ok(())
 }
-pub fn safety_flag(
-    k: i32,
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-    i1: i32,
-) -> Result<bool, SiftError> {
+pub fn safety_flag(k: i32, p0: *const PgNode, p1: *const PgNode, i1: i32) -> Result<bool, SiftError> {
     let mut r = requests::PlanInput::default();
     r.i32s[0] = k;
     r.i32s[1] = i1;
@@ -151,11 +154,11 @@ pub fn safety_flag(
     r.arg1 = p1.cast_mut();
     Ok(r.execute()?.u64s[0] != 0)
 }
-pub fn agg_node_may_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn agg_node_may_raise(n: *const PgNode) -> Result<bool, SiftError> {
     safety_flag(0, n.cast(), ptr::null(), 0)
 }
-pub fn elem_where_may_raise(ew: *const sift_abi::PgList) -> Result<bool, SiftError> {
-    for q in crate::plan::unnest::host::list_ptrs(ew.cast()) {
+pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<bool, SiftError> {
+    for q in crate::plan::unnest::host::list_ptrs(ew.as_ptr().cast()) {
         let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q.cast())? } else { q };
         if agg_node_may_raise(target.cast())? {
             return Ok(true);
@@ -187,10 +190,10 @@ pub unsafe fn load_derive_pgexpr(
         Ok(Some(it))
     }
 }
-pub fn throw_errdata(ed: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn throw_errdata(ed: NodeOpt<'_>) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 12;
-    r.arg0 = ed;
+    r.arg0 = ed.as_ptr();
     r.execute()?;
     Ok(())
 }
@@ -198,88 +201,79 @@ pub fn pgexpr_item(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Resul
     let mut item = pgexpr_item_zero();
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 1;
-    r.arg0 = spec as *mut sift_abi::PgNode;
-    r.arg1 = d as *mut sift_abi::PgNode;
+    r.arg0 = spec as *mut PgNode;
+    r.arg1 = d as *mut PgNode;
     r.arg2 = (&raw mut item).cast();
     r.execute()?;
     Ok(item)
 }
-pub fn pgexpr_vars(
-    e: *const sift_abi::PgNode,
-    relid: u32,
-    level: i32,
-) -> Result<(bool, *mut sift_abi::PgNode), SiftError> {
+pub fn pgexpr_vars(e: NodeOpt<'_>, relid: u32, level: i32) -> Result<(bool, *mut PgNode), SiftError> {
     let mut vars: *mut u8 = core::ptr::null_mut();
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 8;
     r.i32s[1] = level;
     r.u32s[0] = relid;
-    r.arg0 = e.cast_mut();
+    r.arg0 = e.as_ptr();
     r.arg1 = (&raw mut vars).cast();
     let ok = r.execute()?.u64s[0] != 0;
     Ok((ok, vars.cast()))
 }
-pub fn pgexpr_renumber(
-    e: *const sift_abi::PgNode,
-    relid: u32,
-    level: i32,
-    vars: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn pgexpr_renumber(e: NodeOpt<'_>, relid: u32, level: i32, vars: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 9;
     r.i32s[1] = level;
     r.u32s[0] = relid;
-    r.arg0 = e.cast_mut();
-    r.arg1 = vars.cast_mut();
+    r.arg0 = e.as_ptr();
+    r.arg1 = vars.as_ptr();
     Ok(r.execute()?.arg0)
 }
 pub fn pgexpr_open(
     cx: *mut sift_abi::HostMemCtx,
     ps: *mut sift_pg_sys::pg::PlanState,
-    e: *mut sift_abi::PgNode,
+    e: *mut PgNode,
     nin: i32,
     pin: *const CSiftAggPgIn,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 3;
     r.i32s[1] = nin;
     r.arg0 = cx.cast();
     r.arg1 = ps.cast();
     r.arg2 = e;
-    r.arg3 = pin as *mut sift_abi::PgNode;
+    r.arg3 = pin as *mut PgNode;
     Ok(r.execute()?.arg0)
 }
 pub fn pgexpr_eval(
-    pg: *mut sift_abi::PgNode,
+    pg: NodeOpt<'_>,
     in_vecs: *const *const CSiftVec,
     bs: *const CSiftBatchSel,
 ) -> Result<(), SiftError> {
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 4;
-    r.arg0 = pg;
-    r.arg1 = in_vecs as *mut sift_abi::PgNode;
-    r.arg2 = bs as *mut sift_abi::PgNode;
+    r.arg0 = pg.as_ptr();
+    r.arg1 = in_vecs as *mut PgNode;
+    r.arg2 = bs as *mut PgNode;
     r.execute()?;
     Ok(())
 }
 pub fn pgexpr_derive(
-    pg: *mut sift_abi::PgNode,
+    pg: NodeOpt<'_>,
     in_vecs: *const *const CSiftVec,
     bs: *const CSiftBatchSel,
     out: *mut CSiftVxOut,
 ) -> Result<(), SiftError> {
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 5;
-    r.arg0 = pg;
-    r.arg1 = in_vecs as *mut sift_abi::PgNode;
-    r.arg2 = bs as *mut sift_abi::PgNode;
+    r.arg0 = pg.as_ptr();
+    r.arg1 = in_vecs as *mut PgNode;
+    r.arg2 = bs as *mut PgNode;
     r.arg3 = out.cast();
     r.execute()?;
     Ok(())
 }
 pub fn pgexpr_info(
-    pg: *mut sift_abi::PgNode,
-    set_params: *mut sift_abi::PgNode,
+    pg: *mut PgNode,
+    set_params: *mut PgNode,
     set_restype: u32,
 ) -> Result<(i32, *const bool, *const u64), SiftError> {
     let mut r = requests::VectorExpr::default();
@@ -299,8 +293,8 @@ pub fn clause_bind(
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
     r.arg0 = cx.cast();
-    r.arg1 = quals as *mut sift_abi::PgNode;
-    r.arg2 = spec as *mut sift_abi::PgNode;
+    r.arg1 = quals as *mut PgNode;
+    r.arg2 = spec as *mut PgNode;
     r.arg3 = (&raw mut clause).cast();
     Ok((r.execute()?.u64s[0] != 0).then_some(clause))
 }
@@ -309,7 +303,7 @@ pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftE
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 12;
     r.i32s[1] = k;
-    r.arg0 = d as *mut sift_abi::PgNode;
+    r.arg0 = d as *mut PgNode;
     r.arg1 = (&raw mut col).cast();
     r.execute()?;
     Ok(col)
@@ -321,18 +315,18 @@ pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsV
     r.i32s[1] = i32::from(is_table);
     Ok(r.execute()?.arg0.cast())
 }
-pub fn star_dim(star: *const sift_abi::PgNode, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
+pub fn star_dim(star: NodeOpt<'_>, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 9;
     r.i32s[1] = dim_idx;
-    r.arg0 = star.cast_mut();
+    r.arg0 = star.as_ptr();
     Ok(r.execute()?.arg0.cast())
 }
 pub fn star_probe(dim: *const CSiftStarDim, pr: *const CSiftStarProbe, out: *mut u32) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 10;
-    r.arg0 = dim as *mut sift_abi::PgNode;
-    r.arg1 = pr as *mut sift_abi::PgNode;
+    r.arg0 = dim as *mut PgNode;
+    r.arg1 = pr as *mut PgNode;
     r.arg2 = out.cast();
     r.execute()?;
     Ok(())
@@ -341,7 +335,7 @@ pub fn pipe_run(pipe: *mut CSiftAggPipe, out: *const *mut CSiftVec, bs: *mut CSi
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 3;
     r.arg0 = pipe.cast();
-    r.arg1 = out as *mut sift_abi::PgNode;
+    r.arg1 = out as *mut PgNode;
     r.arg2 = bs.cast();
     r.execute()?;
     Ok(())
@@ -350,14 +344,14 @@ pub fn pipe_gated(
     pipe: *mut CSiftAggPipe,
     g: *const CSiftAggPipeGate,
     cb: unsafe extern "C" fn(*mut c_void),
-    arg: *mut sift_abi::PgNode,
+    arg: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 5;
     r.arg0 = pipe.cast();
-    r.arg1 = g as *mut sift_abi::PgNode;
+    r.arg1 = g as *mut PgNode;
     r.arg2 = (cb as *mut u8).cast();
-    r.arg3 = arg;
+    r.arg3 = arg.as_ptr();
     r.execute()?;
     Ok(())
 }
@@ -365,6 +359,6 @@ pub fn agg_key_unique_on(rel: *mut sift_abi::HostRel, keys: &[CSiftAggKey]) -> R
     let mut r = requests::PlanAction::default();
     r.arg0 = rel.cast();
     r.i32s[0] = keys.len() as i32;
-    r.arg1 = keys.as_ptr() as *mut sift_abi::PgNode;
+    r.arg1 = keys.as_ptr() as *mut PgNode;
     Ok(r.execute(30)?.u64s[0] != 0)
 }

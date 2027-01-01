@@ -206,7 +206,10 @@ unsafe fn bind_dim(
         let (a, b) = (&*a_p, &*b_p);
         if a_p != b_p {
             let ok = if !a.lazy.is_null() || !b.lazy.is_null() {
-                sift_star_lazy_same(a.lazy.cast(), b.lazy.cast())
+                sift_star_lazy_same(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.lazy.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(b.lazy.cast()),
+                )
             } else {
                 same_dim_keys(a, b)
             };
@@ -233,7 +236,12 @@ unsafe fn bind_dim(
             let Some(q) = (0..(yd.npay.max(0) as usize)).find(|&q| {
                 xd.ptype[p] == yd.ptype[q]
                     && if !a.lazy.is_null() {
-                        sift_star_lazy_same_pay(a.lazy.cast(), p as c_int, b.lazy.cast(), q as c_int)
+                        sift_star_lazy_same_pay(
+                            sift_pg_base::pg::borrow::PgRef::from_raw(a.lazy.cast()),
+                            p as c_int,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(b.lazy.cast()),
+                            q as c_int,
+                        )
                     } else {
                         same_pay(a, p, b, q)
                     }

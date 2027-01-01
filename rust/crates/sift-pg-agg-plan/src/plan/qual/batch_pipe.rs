@@ -1,5 +1,6 @@
 use crate::guard;
 use crate::hooks::{pg_fields, pg_list};
+use crate::pg::NodeOpt;
 use crate::plan::consts::SIFT_VEC_PAD;
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
@@ -15,33 +16,33 @@ use crate::plan::s1::ast;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::agg::{SVEC_DICT32, SVEC_I32};
+use sift_abi::PgNode;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DICT32, SVEC_I32};
 use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
 pub struct RustBqText {
     pub slot: c_int,
     pub clause_index: c_int,
-    pub q_ptr: *mut sift_abi::PgNode,
+    pub q_ptr: *mut PgNode,
 }
 #[derive(Debug)]
 pub struct RustBqStep {
-    pub vx_ptr: *mut sift_abi::PgNode,
+    pub vx_ptr: *mut PgNode,
     pub pg: *mut RustPgQual,
     pub slot: c_int,
-    pub step_ptr: *mut sift_abi::PgNode,
+    pub step_ptr: *mut PgNode,
 }
 #[derive(Debug)]
 pub struct RustBq {
-    pub vx_ptr: *mut sift_abi::PgNode,
+    pub vx_ptr: *mut PgNode,
     pub has_vx: bool,
     pub steps: Vec<RustBqStep>,
     pub pg: *mut RustPgQual,
@@ -49,7 +50,7 @@ pub struct RustBq {
     pub texts: Vec<RustBqText>,
     pub first_unsafe: c_int,
     pub end_unsafe: c_int,
-    pub vexpr_ctx: *mut sift_abi::PgNode,
+    pub vexpr_ctx: *mut PgNode,
     pub in_ptr: *mut CSiftAggInput,
     pub src: Vec<*const CSiftVec>,
     pub col: Vec<CSiftVec>,
@@ -60,17 +61,17 @@ unsafe extern "C" fn drop_bq(p: *mut c_void) {
 }
 #[derive(Debug)]
 pub struct S1QualPipeHost {
-    pub cx: *mut sift_abi::PgNode,
+    pub cx: *mut PgNode,
     pub bq: *mut RustBq,
     pub prepared: *mut CSiftAggPgExpr,
-    pub index: *mut sift_abi::PgNode,
+    pub index: *mut PgNode,
     pub spec: *mut CSiftAggSpec,
     pub allow_ext_where: bool,
-    pub root: *mut sift_abi::PgNode,
+    pub root: *mut PgNode,
     pub relid: u64,
-    pub params: *mut sift_abi::PgNode,
-    pub split_in: *mut sift_abi::PgNode,
-    pub split_out: *mut sift_abi::PgNode,
+    pub params: *mut PgNode,
+    pub split_in: *mut PgNode,
+    pub split_out: *mut PgNode,
 }
 impl QualPipeHost for S1QualPipeHost {
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
@@ -204,7 +205,7 @@ impl QualPipeHost for S1QualPipeHost {
                     if !crate::plan::qual::clause::bind_clause(
                         crate::plan::qual::clause::ParamSource::None,
                         cur_cx,
-                        crate::pg::u64_const::<sift_abi::PgNode>(ql),
+                        crate::pg::u64_const::<PgNode>(ql),
                         spec,
                         &mut sc,
                         ptr::null_mut(),
@@ -224,7 +225,7 @@ impl QualPipeHost for S1QualPipeHost {
         }
     }
     fn split_check_clause(&self, clause: u64) -> Result<i32, SiftError> {
-        let is_txt = sq_text_clause(crate::pg::node_ptr(clause), self.relid)?;
+        let is_txt = sq_text_clause(unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) }, self.relid)?;
         if !is_txt {
             let ql = crate::pg::node_ptr(ast::single_item_list(clause)?);
             if crate::plan::s1::qual::split_machine_clause(self.cx, ql, self.split_in, self.params, self.relid)? != 0 {
@@ -236,7 +237,9 @@ impl QualPipeHost for S1QualPipeHost {
             let batch_p = crate::pg::node_ptr(batch);
             let _ = crate::plan::s1::qual::change_vars(batch_p, self.relid, SIFT_AGG_BQ_RELID)?;
             // SAFETY: `self.split_in` points to live `CSiftAggInput` during `run_split_quals`.
-            if self.root.is_null() || bq_plan_ok(self.root, unsafe { &*self.split_in.cast() }, batch)? {
+            if self.root.is_null()
+                || bq_plan_ok(unsafe { PgRef::from_raw(self.root) }, unsafe { &*self.split_in.cast() }, batch)?
+            {
                 let _ = crate::plan::s1::qual::append(self.split_out, batch_p)?;
                 return Ok(2);
             }
@@ -307,7 +310,7 @@ impl QualPipeHost for S1QualPipeHost {
         bq_machine_eligible(clause)
     }
     fn eval_const_nulltest(&self, nt: u64) -> Result<Option<bool>, SiftError> {
-        eval_null_test(crate::pg::node_ptr(nt), ptr::null_mut())
+        eval_null_test(unsafe { PgRef::from_raw(crate::pg::node_ptr(nt)) }, None)
     }
     fn promote_op_ok(&self, strat: i32, ct: u32, cls: i32, teq: bool) -> bool {
         sift_rs_qual_promote_op_ok(strat, ct, cls as u32, teq)
@@ -343,28 +346,28 @@ impl QualPipeHost for S1QualPipeHost {
     }
 }
 fn vexpr_filter_call(
-    ctx: *mut sift_abi::PgNode,
-    vx_ptr: *mut sift_abi::PgNode,
+    ctx: NodeOpt<'_>,
+    vx_ptr: NodeOpt<'_>,
     cols: &[CSiftVec],
     in_mask: &[u64; SIFT_VEC_WORDS],
     out_mask: &mut [u64; SIFT_VEC_WORDS],
     n_raw: u16,
 ) -> Result<u16, SiftError> {
     Ok(crate::plan::s1::qual::filter_batch(
-        ctx,
-        vx_ptr,
-        cols.as_ptr() as *mut sift_abi::PgNode,
-        in_mask.as_ptr() as *mut sift_abi::PgNode,
+        ctx.as_ptr(),
+        vx_ptr.as_ptr(),
+        cols.as_ptr() as *mut PgNode,
+        in_mask.as_ptr() as *mut PgNode,
         out_mask.as_mut_ptr().cast(),
         u64::from(n_raw),
     )? as u16)
 }
 pub fn bq_open(
-    cx: PgRef<'_, sift_abi::PgNode>,
+    cx: PgRef<'_, PgNode>,
     quals: u64,
     inp: &CSiftAggInput,
-    col_fn: *mut sift_abi::PgNode,
-    arg: *mut sift_abi::PgNode,
+    col_fn: *mut PgNode,
+    arg: *mut PgNode,
     prepared: Option<PgRef<'_, CSiftAggPgExpr>>,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
@@ -458,7 +461,14 @@ pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftErro
                 }
                 bq.col[i] = CSiftVec::from_parts(parts)?;
             }
-            let left = vexpr_filter_call(bq.vexpr_ctx, bq.vx_ptr, &bq.col, &bs.mask, &mut out, bs.n_raw)?;
+            let left = vexpr_filter_call(
+                PgRef::from_raw(bq.vexpr_ctx),
+                PgRef::from_raw(bq.vx_ptr),
+                &bq.col,
+                &bs.mask,
+                &mut out,
+                bs.n_raw,
+            )?;
             let words = usize::from(bs.n_raw).div_ceil(64);
             bs.mask[..words].copy_from_slice(&out[..words]);
             finish_batch_sel(bs, left);
@@ -472,8 +482,8 @@ pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftErro
             let mut pass = [0u64; SIFT_VEC_WORDS];
             let _ = crate::plan::s1::exec::executor::step_runs(
                 st.step_ptr,
-                bq.src[st.slot as usize] as *mut sift_abi::PgNode,
-                (bs as *const CSiftBatchSel) as *mut sift_abi::PgNode,
+                bq.src[st.slot as usize] as *mut PgNode,
+                (bs as *const CSiftBatchSel) as *mut PgNode,
                 (&raw mut heads.mask).cast(),
                 head_of.as_mut_ptr().cast(),
             )?;
@@ -488,7 +498,14 @@ pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftErro
                 let sl = st.slot as usize;
                 let ctype = (&*bq.in_ptr).col[sl].r#type;
                 bq.col[sl] = CSiftVec::from_parts(CSiftVecParts { r#type: ctype, ..(*bq.src[sl]).parts() })?;
-                let _ = vexpr_filter_call(bq.vexpr_ctx, st.vx_ptr, &bq.col, &heads.mask, &mut pass, bs.n_raw)?;
+                let _ = vexpr_filter_call(
+                    PgRef::from_raw(bq.vexpr_ctx),
+                    PgRef::from_raw(st.vx_ptr),
+                    &bq.col,
+                    &heads.mask,
+                    &mut pass,
+                    bs.n_raw,
+                )?;
             }
             let n = usize::from(bs.n_raw);
             let left =
@@ -499,7 +516,7 @@ pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftErro
             if bs.n_active == 0 {
                 break;
             }
-            apply_bq_text_qual(t.q_ptr.cast_const(), &*bq.src[t.slot as usize], bs);
+            apply_bq_text_qual(PgRef::from_raw(t.q_ptr.cast_const()), &*bq.src[t.slot as usize], bs);
         }
         if !bq.pg.is_null() {
             pgqual_filter(&*bq.pg, bs, &bq.src)?;

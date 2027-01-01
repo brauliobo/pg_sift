@@ -7,10 +7,11 @@ use sift_abi::handles::{SiftAggFuseCohort, SiftAggState};
 use sift_host::SiftError;
 use sift_pg_agg_abi::CSiftAggScanArm;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::build::PgSetBuf;
 
 pub(crate) fn cohort_owner<'a>(cohort: &'a SiftAggFuseCohort, idx: i32) -> Result<&'a SiftAggState, SiftError> {
-    let raw = direct::cohort_arm_owner(cohort.as_ptr().cast(), idx).cast::<SiftAggState>();
+    let raw = direct::cohort_arm_owner(unsafe { PgRef::from_raw(cohort.as_ptr().cast()) }, idx).cast::<SiftAggState>();
     // SAFETY: each arm owner in a live cohort is a live `SiftAggState`.
     unsafe { raw.as_ref() }.ok_or_else(|| SiftError::invariant("missing cohort arm owner"))
 }
@@ -118,12 +119,12 @@ fn begin_arms<'a>(
             };
             let os = ca::execution(owner)?;
             if os.star.is_some() {
-                snapshot::star_budget_one_pass(owner, sift_pg_base::pg::borrow::PgRef::from_raw(shared_budget))?;
+                snapshot::star_budget_one_pass(owner, PgRef::from_raw(shared_budget))?;
             }
             let n0 = snapshot::scan_node(owner.as_ptr().cast())?;
             let (_, desc, _) = exec_slot_meta(estate, &*n0.slot.cast(), &*n0.context.cast())?;
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
-            let grp = group_new_run(spec_p.cast(), gcx, desc.cast(), share, false)?;
+            let grp = group_new_run(spec_p.cast(), gcx, PgRef::from_raw(desc.cast()), share, false)?;
             crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), shared_budget.cast(), grp.cast());
             let (_, stats) = ca::run_done(owner)?;

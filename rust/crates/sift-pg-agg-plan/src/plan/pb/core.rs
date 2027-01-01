@@ -9,18 +9,16 @@ use crate::plan::ir::shape_refuse::{
     SiftRsFilterReg, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
     sift_rs_freg_truncate,
 };
-use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, node_tag, pg_lappend, pg_list_make3,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, backend, node_tag, pg_lappend, pg_list_make3,
     pg_pstrdup,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
@@ -150,7 +148,12 @@ pub(crate) fn card_ensure_query_cols(
         return Ok(());
     }
     let ncols = raw.ncols;
-    let call_ensure = |col: u32| backend::run::path_properties::card_ensure_col(sv.as_ptr() as *mut PgNode, col as u64);
+    let call_ensure = |col: u32| {
+        backend::run::path_properties::card_ensure_col(
+            unsafe { PgRef::from_raw(sv.as_ptr() as *mut PgNode) },
+            col as u64,
+        )
+    };
     for pred in &preds[..preds.len().min(CARD_MAX_PREDS)] {
         if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < ncols {
             call_ensure(pred.col as u32)?;
@@ -234,10 +237,7 @@ pub(crate) unsafe fn freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
         }
     }
 }
-pub fn plan_query_ok_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+pub fn plan_query_ok_rs(root: *mut HostPlannerInfo, output_rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
     let g = query::guc_flags();
     let enable_agg = (g.flags & (1 << 0)) != 0;
     let without_sift_agg = (g.flags & (1 << 1)) != 0;
@@ -267,13 +267,10 @@ pub fn plan_query_ok_rs(
         return Ok(false);
     }
     let triple = pg_list_make3(tlist.cast(), having_qual, jointree)?;
-    let ca = backend::sift_range::nulled_placeholder(triple, root)?;
+    let ca = unsafe { backend::sift_range::nulled_placeholder(PgRef::from_raw(triple), PgRef::from_raw(root)) }?;
     Ok(ca == 0)
 }
-pub fn plan_fact_ok_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+pub fn plan_fact_ok_rs(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
     let ri = query::rel_info(rel.cast());
     let reloptkind = ri.kind;
     let relid = ri.relid;
@@ -294,10 +291,7 @@ pub fn plan_fact_ok_rs(
     Ok(crate::plan::host::inlines::stored_relation(rti.kind, rti.relkind)
         && crate::ile::keys_src::rel_has_source_impl(root, rel)?)
 }
-pub fn plan_base_relids_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut PgNode, SiftError> {
+pub fn plan_base_relids_rs(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<*mut PgNode, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relids = ri.relids;
     let pi = query::planner_info(root);
@@ -319,9 +313,9 @@ pub fn plan_base_relids_rs(
     Ok(base.cast())
 }
 pub fn plan_shape_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    input_rel: *mut HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     if !plan_query_ok_rs(root, output_rel)? {
         return Ok(false);
@@ -403,7 +397,7 @@ fn dependent_cols_walk(node: *mut PgNode, keys: &mut *mut PgList, grouped: *mut 
         Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
     })
 }
-pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut PgNode, SiftError> {
+pub fn group_exprs_of_rs(root: *mut HostPlannerInfo) -> Result<*mut PgNode, SiftError> {
     let pi = query::planner_info(root);
     let parse = pi.parse;
     let proc_gc = pi.group_clause;
@@ -488,7 +482,8 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftErro
     if text_str.is_empty() || text_str == "off" {
         return Ok(ptr::null_mut());
     }
-    let cached = backend::run::path_properties::cached_specs(relid, text_ptr as *mut PgNode)?;
+    let cached =
+        backend::run::path_properties::cached_specs(relid, unsafe { PgRef::from_raw(text_ptr as *mut PgNode) })?;
     if !cached.is_null() {
         return Ok(cached);
     }
@@ -519,7 +514,8 @@ pub fn scope_legs_rs(index: &sift_abi::HostRel, scope: c_int, legs: *mut PgNode)
     query::node_fields::count_legs();
     let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
     let relid = rmeta.oid;
-    let (cached, memo_gen) = backend::run::path_properties::cached_legs(relid, scope, legs)?;
+    let (cached, memo_gen) =
+        backend::run::path_properties::cached_legs(relid, scope, unsafe { PgRef::from_raw(legs) })?;
     if let Some(n) = cached {
         return Ok(n);
     }

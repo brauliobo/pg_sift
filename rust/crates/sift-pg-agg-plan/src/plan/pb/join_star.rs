@@ -1,9 +1,9 @@
-use super::backend;
 use super::backend::query;
-use super::{opt_ptr as ptr_of, pg_copy_object, pg_equal, pg_expr_mut_ref};
+use super::{backend, opt_ptr as ptr_of, pg_copy_object, pg_equal, pg_expr_mut_ref};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
 };
@@ -19,7 +19,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::nodes::OperatorKind;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
@@ -27,7 +27,6 @@ use sift_planner::{
     semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op, truth_passes_mask,
 };
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 
 const F_GEN_SERIES_I4_2: u64 = 1067;
@@ -255,12 +254,9 @@ pub(super) use super::join_safety::join_rel_raises_impl as join_rel_raises_rs;
 pub(super) fn join_eclasses_raise_typed(root: RootOpt<'_>, rels: PgSet<'_>) -> Result<bool, SiftError> {
     backend::jstar_fuse::equivalences(root, rels)
 }
-pub fn join_eclasses_raise_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgBitmapset,
-) -> Result<bool, SiftError> {
+pub fn join_eclasses_raise_rs(root: PlanRootOpt<'_>, rels: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
     // SAFETY: `root` and `rels` are live planner objects.
-    unsafe { join_eclasses_raise_typed(PgRef::from_raw(root.cast()), PgSet::from_raw(rels.cast())) }
+    unsafe { join_eclasses_raise_typed(PgRef::from_raw(root.as_ptr().cast()), PgSet::from_raw(rels.cast())) }
 }
 pub(crate) fn join_dim_quals_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,

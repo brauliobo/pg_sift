@@ -1,4 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{
     CScopeDimJoin, CScopeLookupJoin, CScopeLookupRel, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan,
     pg_regrow_array,
@@ -30,23 +31,23 @@ use core::{iter, mem, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::plan_core::validate_summary_target;
 pub unsafe fn sift_rs_scope_plan_add_col(
     plan: &mut ScopePlan<'_>,
-    e: *mut sift_abi::PgNode,
+    e: NodeOpt<'_>,
     what: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        for te in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()) {
+        for te in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.scan_tlist.cast()) {
             let te_expr = crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
-            if expr_eq(te_expr, e)? {
+            if expr_eq(te_expr, e.as_ptr())? {
                 return Ok(());
             }
         }
-        let _ = tail::target_list_add((&raw mut plan.scan_tlist).cast(), copy_obj((e) as usize as u64)?)?;
+        let _ = tail::target_list_add((&raw mut plan.scan_tlist).cast(), copy_obj((e.as_ptr()) as usize as u64)?)?;
         {
             pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
             let idx = plan.spec.ncols as usize;
@@ -58,18 +59,18 @@ pub unsafe fn sift_rs_scope_plan_add_col(
 }
 pub unsafe fn sift_rs_scope_plan_order_target_plan(
     plan: &mut ScopePlan<'_>,
-    target_exprs: *const sift_abi::PgList,
+    target_exprs: PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ncols = plan.spec.ncols.max(0) as usize;
         if ncols == 0 {
             return Ok(());
         }
-        let target_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(target_exprs.cast());
+        let target_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(target_exprs.as_ptr().cast());
         let mut tmatches = vec![-1i32; target_iter.len()];
         for (tm, e) in tmatches.iter_mut().zip(target_iter) {
             for (i, te) in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()).take(ncols).enumerate()
+                sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.scan_tlist.cast()).take(ncols).enumerate()
             {
                 if expr_eq(crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0), e)? {
                     *tm = i as i32;
@@ -84,7 +85,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         let mut sorted = 0u64;
         for (i, &pi) in perm.iter().enumerate().take(n) {
             let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
-            let _ = nodes::set_targetentry_resno(crate::pg::node_ptr(te), (i + 1) as u64)?;
+            let _ = nodes::set_targetentry_resno(PgRef::from_raw(crate::pg::node_ptr(te)), (i + 1) as u64)?;
             sorted = lappend(sorted, te)?;
         }
         opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
@@ -211,7 +212,7 @@ fn compile_scope(
     ord: c_int,
     source: Source,
     extra: *mut PgGroupPathExtra,
-    out: *mut PgNode,
+    out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let reset = |plan: &mut ScopePlan<'_>| {
         (plan.nlookup_rels, plan.lookup_rels) = lookups;
@@ -237,7 +238,7 @@ fn compile_index(
     like: Option<&ScopePlan<'_>>,
     source: Source,
     extra: *mut PgGroupPathExtra,
-    out: *mut PgNode,
+    out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let lookups = (plan.nlookup_rels, plan.lookup_rels);
     plan.open()?;
@@ -280,7 +281,7 @@ fn compile_relation<'p>(
             candidate.bind_as(plan);
             continue;
         }
-        if compile_index(&mut candidate, like, source, extra, out)? {
+        if compile_index(&mut candidate, like, source, extra, unsafe { PgRef::from_raw(out) })? {
             let cost = candidate_cost(&candidate)?;
             if best.as_ref().is_none_or(|(least, _)| cost < *least) {
                 best = Some((cost, mem::replace(&mut candidate, plan.boxed_copy())));
@@ -364,13 +365,13 @@ fn add_upper_paths(
     ops: &'static CSiftScopeOpsPrefix,
     query: Planning<'_>,
     input: PgRef<'_, RelOptInfo>,
-    out: *mut PgNode,
+    out: NodeOpt<'_>,
     extra: *mut PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     let (scope, root) = (ptr::from_ref(ops).cast(), query.root().as_ptr().cast::<HostPlannerInfo>());
     let input_rel = input.as_ptr().cast::<HostRelOptInfo>();
-    let semi = resolve_semi(scope, root, input_rel)?;
-    let tc = TryAuxCtx { scope: ops, query, input_rel: input, out, extra, semi: &semi };
+    let semi = unsafe { resolve_semi(PgRef::from_raw(scope), PgRef::from_raw(root), PgRef::from_raw(input_rel)) }?;
+    let tc = TryAuxCtx { scope: ops, query, input_rel: input, out: out.as_ptr(), extra, semi: &semi };
     let joins = scope_pg::join_summary(root.cast())?[0] as c_int;
     let rels: Vec<c_int> = relids(semi.rels.cast()).collect();
     let &[first, second] = rels.as_slice() else {
@@ -425,7 +426,9 @@ pub unsafe fn scope_upper_paths(
     unsafe {
         let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
         planning(root.cast(), |query| {
-            query.given(input_rel.cast()).map_or(Ok(()), |input| add_upper_paths(ops, query, input, out, extra))
+            query
+                .given(input_rel.cast())
+                .map_or(Ok(()), |input| add_upper_paths(ops, query, input, PgRef::from_raw(out), extra))
         })
     }
 }

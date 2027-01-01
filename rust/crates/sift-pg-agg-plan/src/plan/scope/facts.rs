@@ -1,4 +1,5 @@
 //! Reads the query of a scope plan as a scan of its facts, for the periods that no summary answers.
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::cte::cols_api;
@@ -10,18 +11,19 @@ use crate::plan::scope::pg_leaf::pg_alloc_typed;
 use crate::plan::unnest::exists::plan::{unnest_exists_compile_inner, unnest_exists_seed_inner};
 use crate::plan::unnest::plan::unnest_match_type_impl;
 use core::ptr;
-use sift_abi::{PgGroupPathExtra, PgNode};
+use sift_abi::PgGroupPathExtra;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 
 pub fn compile_facts(
     plan: &mut ScopePlan<'_>,
     extra: *mut PgGroupPathExtra,
-    out: *mut PgNode,
+    out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let part = plan.leaf.filter(|_| plan.spec.is_table);
     let columns = part.map(|leaf| table_attnos(plan.root, leaf, plan.fact)).transpose()?.flatten();
@@ -32,7 +34,7 @@ pub fn compile_facts(
             facts.write(CAggPlan::new_zeroed());
             (*facts).root = plan.root.as_ptr().cast();
             (*facts).rel = plan.fact.as_ptr().cast();
-            (*facts).out = out.cast();
+            (*facts).out = out.as_ptr().cast();
             (*facts).relid = plan.spec.relid;
             (*facts).index = plan.index.map_or(ptr::null_mut(), |index| index.as_ptr().cast());
             (*facts).tab_att = columns.map_or(ptr::null(), <[i16]>::as_ptr);
@@ -52,11 +54,11 @@ pub fn compile_facts(
             let documents = (*facts).ops.cast::<CSiftStoreOps>().as_ref().and_then(|ops| ops.jsonb.as_ref());
             found = bound
                 && documents.is_some_and(|documents| documents.unnest_run.is_some())
-                && unnest_exists_seed_inner(&mut *facts, extra.cast())?
+                && unnest_exists_seed_inner(&mut *facts, PgRef::from_raw(extra.cast()))?
                 && (*facts).spec.ext.as_ref().is_none_or(|ext| ext.test_inits.is_null())
                 && {
                     let groups = group_exprs_of_rs(plan.root.as_ptr().cast())?;
-                    unnest_exists_compile_inner(&mut *facts, extra.cast(), groups)?
+                    unnest_exists_compile_inner(&mut *facts, PgRef::from_raw(extra.cast()), PgRef::from_raw(groups))?
                 };
         }
         let spec = &mut (*facts).spec;

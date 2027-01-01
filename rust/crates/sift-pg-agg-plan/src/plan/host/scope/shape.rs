@@ -16,8 +16,7 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
-use crate::plan::expr::compile::vn_rewrite_target_opts_impl;
-use crate::plan::expr::compile::{case_count_pred, vn_rewrite_aggs_opts_impl};
+use crate::plan::expr::compile::{case_count_pred, vn_rewrite_aggs_opts_impl, vn_rewrite_target_opts_impl};
 use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, read, struct_size};
 use crate::plan::host::fields::*;
@@ -52,7 +51,7 @@ use safety::{agg_query_dropped_may_raise, agg_query_has_outer_refs};
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::IndexGetRelation;
 pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
@@ -84,9 +83,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             let (ap, rel, inp, out) = unsafe {
                 (
                     a.root.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(a.relation.cast()),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(a.input.cast()),
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(a.output.cast()),
+                    PgListRef::from_raw(a.relation.cast()),
+                    PgRef::from_raw(a.input.cast()),
+                    PgListRef::from_raw(a.output.cast()),
                 )
             };
             if let Some(ap) = ap {
@@ -111,7 +110,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         9 => match a.kind {
             0 => a.action = u64::from(refuse::arms_noted()),
             1 => {
-                unsafe { sift_agg_arm_refused_rows(a.relation.cast(), (a.expression) as u32, a.root.cast(), a.rows) }?;
+                unsafe {
+                    sift_agg_arm_refused_rows(
+                        PgRef::from_raw(a.relation.cast()),
+                        (a.expression) as u32,
+                        PgRef::from_raw(a.root.cast()),
+                        a.rows,
+                    )
+                }?;
             }
             2 => {
                 crate::plan::cte::cols_api::single_refused_rs(a.root.cast())?;
@@ -141,7 +147,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     8 => u64::from(safety::planned_virtual_opt_impl(p0, p1.cast(), false)?),
                     9 => u64::from(safety::query_expr_may_raise_impl(p0.cast(), p1.cast())?),
                     10 => u64::from(safety::query_qual_may_raise_impl(p0.cast(), p1.cast())?),
-                    11 => unsafe { pg_try_call(|| u64::from(agg_query_has_outer_refs(p0.cast()))) }?,
+                    11 => unsafe { pg_try_call(|| u64::from(agg_query_has_outer_refs(PgRef::from_raw(p0.cast())))) }?,
                     12 => u64::from(crate::ile::safety::query_reads_rls_impl(p0.cast_const().cast())?),
                     13 => u64::from(crate::ile::safety::rte_has_rls_impl(
                         p0.cast_const().cast(),
@@ -170,11 +176,10 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             }
             2 => {
                 a.root =
-                    (unsafe { pg_try_call(|| sift_agg_cells_vqual_dict_var(a.root.cast()) as *mut sift_abi::PgNode) }?)
-                        .cast()
+                    (unsafe { pg_try_call(|| sift_agg_cells_vqual_dict_var(a.root.cast()) as *mut PgNode) }?).cast()
             }
             3 => {
-                let value = two_const_double(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.root.cast()) })?;
+                let value = two_const_double(unsafe { PgRef::from_raw(a.root.cast()) })?;
                 a.action = u64::from(value.is_some());
                 a.rows = value.unwrap_or_default();
             }
@@ -206,7 +211,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             match a.expression {
                 11 => {
                     a.root = (unsafe { sift_agg_exists_split_values((p0).cast_const().cast()) }
-                        .map(|p| p.cast::<sift_abi::PgNode>())?)
+                        .map(|p| p.cast::<PgNode>())?)
                     .cast()
                 }
                 12 => {
@@ -216,15 +221,21 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }
                 15 => a.root = u2p(invoke::source_open(a.type_id, u64::from(a.kind != 0))?).cast(),
                 17 => {
-                    a.action =
-                        unsafe { sift_agg_plan_bind(p0.cast(), (p1).cast_const().cast(), p2.cast()) }.map(u64::from)?
+                    a.action = unsafe {
+                        sift_agg_plan_bind(
+                            PgRef::from_raw(p0.cast()),
+                            (p1).cast_const().cast(),
+                            PgRef::from_raw(p2.cast()),
+                        )
+                    }
+                    .map(u64::from)?
                 }
                 18 => {
                     let (ap, extra, gexprs) = unsafe {
                         (
                             p0.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
-                            sift_pg_base::pg::borrow::PgRef::from_raw(p1.cast()),
-                            sift_pg_base::pg::borrow::PgListRef::from_raw(p2.cast()),
+                            PgRef::from_raw(p1.cast()),
+                            PgListRef::from_raw(p2.cast()),
                         )
                     };
                     a.action = u64::from(match ap {
@@ -236,7 +247,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.action = u64::from(crate::plan::pb::core::plan_fact_ok_rs(p0.cast(), p1.cast())?);
                 }
                 21 => {
-                    a.action = u64::from(unsafe { sift_agg_plan_query_ok(p0.cast(), p1.cast()) }?);
+                    a.action = u64::from(unsafe {
+                        sift_agg_plan_query_ok(PgRef::from_raw(p0.cast()), PgRef::from_raw(p1.cast()))
+                    }?);
                 }
                 22 => a.root = crate::plan::pb::core::plan_base_relids_rs(p0.cast(), p1.cast())?.cast(),
                 23 => a.root = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?.cast(),
@@ -286,7 +299,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 36 => a.root = crate::plan::tail::rows_out::placeholder_unwrap_impl(p0.cast(), p1.cast())?.cast(),
                 37 => a.action = u64::from(placeholder_is_expr(p0.cast(), p1.cast())?),
                 38 => {
-                    let target = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p0.cast()) };
+                    let target = unsafe { PgRef::from_raw(p0.cast()) };
                     a.root = vn_rewrite_target_opts_impl(target, true)?.cast();
                 }
                 39 => a.root = vn_rewrite_aggs_opts_impl(p0.cast(), true)?.cast(),
@@ -312,7 +325,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     }?;
                 }
                 51 => a.action = u64::from(unsafe { table_elems_seed(p0.cast(), p1.cast(), p2.cast(), p3.cast()) }?),
-                52 => a.root = (sift_agg_distinct_tests(p0.cast())?.cast::<sift_abi::PgNode>()).cast(),
+                52 => a.root = (sift_agg_distinct_tests(p0.cast())?.cast::<PgNode>()).cast(),
                 54 => a.root = single_rel_query_impl(p0.cast(), p1.cast(), u64_p(p2), p3.cast())?.cast(),
                 58 => a.action = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((a.type_id) as u32))) }?,
                 59 => a.action = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)?),
@@ -343,29 +356,32 @@ pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Resul
     a.kind = match a.kind {
         1 => u64::from(
             put_column(columns::column(plan_mut(p.cast()), e.cast())?, co.cast())
-                || put_column(unsafe { unnest_column_inner(plan_mut(p.cast()), e.cast())? }, co.cast()),
+                || put_column(
+                    unsafe { unnest_column_inner(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? },
+                    co.cast(),
+                ),
         ),
         3 => u64::from(put_column(
-            columns::joined_column(plan_mut(p.cast()), e.cast(), a.numeric_paths != 0)?,
+            columns::joined_column(plan_mut(p.cast()), unsafe { PgRef::from_raw(e.cast()) }, a.numeric_paths != 0)?,
             co.cast(),
         )),
         8 => {
             let mut path = ptr::null_mut::<PgNode>();
-            let dc = unsafe {
-                pg_try_call(|| (sift_agg_doc_chain(e.cast(), (&raw mut path).cast())).cast::<sift_abi::PgNode>())
-            }?;
+            let dc =
+                unsafe { pg_try_call(|| (sift_agg_doc_chain(e.cast(), (&raw mut path).cast())).cast::<PgNode>()) }?;
             a.numeric_paths = (path) as usize as u64;
             (dc) as usize as u64
         }
         9 => {
             let mut at: c_int = 0;
             (unsafe {
-                pg_try_call(|| {
-                    (sift_agg_doc_present_var(p.cast(), e.cast(), (&raw mut at).cast())).cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (sift_agg_doc_present_var(p.cast(), e.cast(), (&raw mut at).cast())).cast::<PgNode>())
             }?) as usize as u64
         }
-        10 => u64::from(put_column(unsafe { unnest_column_inner(plan_mut(p.cast()), e.cast())? }, co.cast())),
+        10 => u64::from(put_column(
+            unsafe { unnest_column_inner(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? },
+            co.cast(),
+        )),
         12 => (unsafe { unnest_test_vatt_impl(plan_mut(p.cast()), e.cast())? }) as i64 as u64,
         _ => return Ok(false),
     };
@@ -389,9 +405,9 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 super::summary::free_spec(sp)?;
             } else if is_sc && !cp.is_null() {
                 let scs = list_node(cp.cast(), 0);
-                for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(scs.cast()) } {
+                for i_item in crate::plan::host::client::list_ptrs(scs.cast()) {
                     let us = (crate::plan::pb::range_win::scope_spec_unpack_rs(i_item.cast_const().cast())?)
-                        .cast::<sift_abi::PgNode>();
+                        .cast::<PgNode>();
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
                         let h = unsafe { pg_try_call(|| (IndexGetRelation((rid) as u32, false)) as u64) }?;
@@ -423,9 +439,9 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let tup = fd_get(rl, FD_RELOPTINFO_TUPLES);
                 unsafe {
                     sift_agg_arm_refused_rows(
-                        (c"single".as_ptr().cast_mut()).cast(),
+                        PgRef::from_raw((c"single".as_ptr().cast_mut()).cast()),
                         (why) as u32,
-                        a.input.cast(),
+                        PgRef::from_raw(a.input.cast()),
                         f64::from_bits(tup),
                     )
                 }?;

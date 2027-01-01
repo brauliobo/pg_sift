@@ -12,7 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::pg::INT4OID as PG_INT4OID;
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::{HostMemCtx, PgNode, SiftStatus};
 use sift_col_am::vexpr_eval::{ExtFuncKind, ExtOpKind, classify_ext_func, classify_ext_op};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
@@ -22,11 +22,10 @@ use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::shred::SiftLikeNeedle;
 const PG_UNKNOWNOID: u32 = 705;
-use crate::plan::consts::{SVX_CONST, SVX_NULL, VEXPR_FLAG_NEGATE};
+use crate::plan::consts::{SIFT_LIKE_OTHER, SVX_CONST, SVX_NULL, VEXPR_FLAG_NEGATE};
 use sift_pg_agg_exec::vexpr::types::{SVX_JSONB_TEXT, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY};
 const VEXPR_FLAG_ICASE: u16 = 128;
 const VEXPR_FLAG_REGEX: u16 = 256;
-use crate::plan::consts::SIFT_LIKE_OTHER;
 use sift_agg_vexpr::vexpr_plan::SPK_NUM;
 const SIFT_VEXPR_MAX_IN_ELEMS: i64 = 4096;
 use crate::abi::consts::MAX_ALLOC_SIZE;
@@ -82,10 +81,10 @@ struct Literal {
     typid: u64,
     len: u64,
     found: bool,
-    arg: *mut sift_abi::PgNode,
-    value: *mut sift_abi::PgNode,
+    arg: *mut PgNode,
+    value: *mut PgNode,
 }
-fn inspect_literal(expr: PgRef<'_, sift_abi::PgNode>, mode: i64) -> Result<Literal, SiftError> {
+fn inspect_literal(expr: PgRef<'_, PgNode>, mode: i64) -> Result<Literal, SiftError> {
     let mut literal = Literal::default();
     // SAFETY: `expr` is a live PostgreSQL expression node.
     unsafe {
@@ -103,7 +102,7 @@ fn inspect_literal(expr: PgRef<'_, sift_abi::PgNode>, mode: i64) -> Result<Liter
     Ok(literal)
 }
 impl ConvCtx<'_> {
-    fn node_base_type(&self, e: PgRef<'_, sift_abi::PgNode>) -> Result<u32, SiftError> {
+    fn node_base_type(&self, e: PgRef<'_, PgNode>) -> Result<u32, SiftError> {
         let mut type_typid: u64 = Default::default();
         // SAFETY: `e` is a live PostgreSQL expression node.
         unsafe {
@@ -113,7 +112,7 @@ impl ConvCtx<'_> {
     }
     fn pair_n(
         &mut self,
-        args: PgListRef<'_, sift_abi::PgNode>,
+        args: PgListRef<'_, PgNode>,
         kind: u32,
         lt: u32,
         rt: u32,
@@ -136,7 +135,7 @@ impl ConvCtx<'_> {
         }
         Ok(n)
     }
-    fn tcat_n(&mut self, args: PgListRef<'_, sift_abi::PgNode>) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn tcat_n(&mut self, args: PgListRef<'_, PgNode>) -> Result<*mut CSiftVexprNode, SiftError> {
         let (Some(l), Some(r)) = (args.get(0), args.get(1)) else {
             return Ok(ptr::null_mut());
         };
@@ -152,7 +151,7 @@ impl ConvCtx<'_> {
     }
     fn match_node(
         &mut self,
-        args: PgListRef<'_, sift_abi::PgNode>,
+        args: PgListRef<'_, PgNode>,
         collid: u32,
         rx: bool,
         ic: bool,
@@ -254,7 +253,7 @@ impl ConvCtx<'_> {
     }
     pub fn ext_op_node(
         &mut self,
-        args: PgListRef<'_, sift_abi::PgNode>,
+        args: PgListRef<'_, PgNode>,
         nargs: c_int,
         collid: u32,
         name: &str,
@@ -280,8 +279,8 @@ impl ConvCtx<'_> {
     }
     pub fn ext_func_node(
         &mut self,
-        func_expr: PgRef<'_, sift_abi::PgNode>,
-        args: PgListRef<'_, sift_abi::PgNode>,
+        func_expr: PgRef<'_, PgNode>,
+        args: PgListRef<'_, PgNode>,
         nargs: c_int,
         name: &str,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
@@ -363,7 +362,7 @@ impl ConvCtx<'_> {
                 vx::sift_vx_elements(args.as_ptr().cast(), i64::from(nargs), &raw mut elements_items)
             })?;
             // SAFETY: `elements_items` is NIL or a live PG `List` returned by `sift_vx_elements`.
-            let el_list = unsafe { PgListRef::<sift_abi::PgNode>::from_raw(elements_items.cast()) };
+            let el_list = unsafe { PgListRef::<PgNode>::from_raw(elements_items.cast()) };
             if el_list.is_empty() {
                 return Ok(ptr::null_mut());
             }
@@ -436,12 +435,12 @@ impl ConvCtx<'_> {
     }
     pub fn build_in_set(
         &mut self,
-        sa_expr: PgRef<'_, sift_abi::PgNode>,
+        sa_expr: PgRef<'_, PgNode>,
         set_kind: u32,
         scale: c_int,
         is_num: bool,
         is_f64: bool,
-    ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    ) -> Result<*mut PgNode, SiftError> {
         // SAFETY: reads host integer limit.
         let max_elems = unsafe { sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS) };
         let max_by_alloc = (MAX_ALLOC_SIZE / size_of::<CSiftPredValue>()) as i64;
@@ -539,7 +538,7 @@ const _: () = assert!(size_of::<CSiftAggVexprFull>() == 41616);
 pub fn finish_vexpr_out(
     out: &mut CSiftAggVexprFull,
     root: Option<&CSiftVexprNode>,
-    zone: *mut sift_abi::PgNode,
+    zone: *mut PgNode,
     has_insets: bool,
     require_bool: bool,
 ) -> bool {

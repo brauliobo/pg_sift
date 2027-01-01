@@ -1,9 +1,9 @@
 use crate::hooks::{
     caches_sift_cache_commit as sift_cache_commit, caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
-    caches_sift_cache_room as sift_cache_room, sift_cache_cx_bytes,
+    caches_sift_cache_room as sift_cache_room, note_mapped_bytes, sift_cache_cx_bytes, sift_cache_resync_context,
+    sift_shm_dhash_insert_capped, sift_shm_dhash_visit, sift_shm_mem_pressure,
 };
-use crate::hooks::{note_mapped_bytes, sift_cache_resync_context, sift_shm_mem_pressure};
-use crate::hooks::{sift_shm_dhash_insert_capped, sift_shm_dhash_visit};
+use crate::pg::NodeOpt;
 use crate::plan::dim::cache::{
     DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
     dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
@@ -16,7 +16,7 @@ use crate::plan::node::{OwnedSlot, SIFT_FIB64, pg_mcxt_register};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
     ConnStamp, KEYED_SCOPE_WAYS, KeyedLocalCache, ScopeKey, ScopeSlot, ScopeUpsertPlan, apply_scope_install,
     find_scope, plan_scope_upsert,
@@ -31,15 +31,15 @@ use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
 
 pub struct RsKeyedDim {
     pub t: SiftDimTry,
-    pub loop_ps: *mut sift_abi::PgNode,
-    pub wrappers: Vec<*mut sift_abi::PgNode>,
-    pub inner: *mut sift_abi::PgNode,
+    pub loop_ps: *mut PgNode,
+    pub wrappers: Vec<*mut PgNode>,
+    pub inner: *mut PgNode,
     pub ent: *mut DimEnt,
     pub pin: *mut DimPin,
     pub local_cache: Option<Box<KeyedLocalCache>>,
     pub scratch: *mut sift_abi::HostMemCtx,
-    pub key_slot: *mut sift_abi::PgNode,
-    pub hit_slot: *mut sift_abi::PgNode,
+    pub key_slot: *mut PgNode,
+    pub hit_slot: *mut PgNode,
     pub shm_gen: u64,
     pub shm_expr_epoch: u64,
     pub shm_type_epoch: u64,
@@ -235,7 +235,7 @@ pub fn keyed_shm_find(
         (generation, CSiftConnStamp { lineage: stamp.lineage, xmin: stamp.xmin, reserved: stamp.reserved })
     }))
 }
-pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim, outer: PgRef<'_, sift_abi::PgNode>) -> Result<&'a [u8], SiftError> {
+pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim, outer: PgRef<'_, PgNode>) -> Result<&'a [u8], SiftError> {
     let (mut ptr, mut len) = (ptr::null(), 0u32);
     // SAFETY: `k` holds live PG executor handles and `outer` is a live outer tuple slot.
     unsafe {
@@ -250,16 +250,14 @@ pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim, outer: PgRef<'_, sift_abi::PgNod
         Ok(opt_slice(ptr, len as usize))
     }
 }
-pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim, rbytes: &[u8]) -> Result<Option<PgRef<'a, sift_abi::PgNode>>, SiftError> {
+pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim, rbytes: &[u8]) -> Result<NodeOpt<'a>, SiftError> {
     // SAFETY: `k.scratch` and `k.hit_slot` are live PG handles and `rbytes` is a valid serialized row.
     unsafe {
         host_result!(sift_keyed_restore(k.scratch, rbytes.as_ptr(), rbytes.len() as u32, k.hit_slot.cast()))?;
         Ok(PgRef::from_raw(k.hit_slot))
     }
 }
-pub fn keyed_run_inner<'a>(
-    k: &'a RsKeyedDim,
-) -> Result<(Option<PgRef<'a, sift_abi::PgNode>>, Option<&'a [u8]>, bool), SiftError> {
+pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim) -> Result<(NodeOpt<'a>, Option<&'a [u8]>, bool), SiftError> {
     let mut slot: *mut c_void = ptr::null_mut();
     // SAFETY: `k` holds live PG executor handles for rescanning and flattening the inner tuple.
     unsafe {
@@ -312,9 +310,7 @@ pub fn keyed_next_start(k: &RsKeyedDim) -> Result<(), SiftError> {
     // SAFETY: `k.loop_ps` and `k.wrappers` are live PG PlanState pointers.
     unsafe { host_result!(sift_keyed_start(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len())) }
 }
-pub fn keyed_next_outer<'a>(
-    k: &'a RsKeyedDim,
-) -> Result<Option<(PgRef<'a, sift_abi::PgNode>, Option<PgRef<'a, sift_abi::PgNode>>)>, SiftError> {
+pub fn keyed_next_outer<'a>(k: &'a RsKeyedDim) -> Result<Option<(PgRef<'a, PgNode>, NodeOpt<'a>)>, SiftError> {
     let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
     // SAFETY: `k.loop_ps` and `k.hit_slot` are live PG executor pointers.
     unsafe {
@@ -325,10 +321,7 @@ pub fn keyed_next_outer<'a>(
         Ok(PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))))
     }
 }
-pub fn keyed_next_finish(
-    k: &RsKeyedDim,
-    inner_slot: Option<PgRef<'_, sift_abi::PgNode>>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn keyed_next_finish(k: &RsKeyedDim, inner_slot: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let mut slot: *mut c_void = inner_slot.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
     // SAFETY: `k.loop_ps`, `k.wrappers`, and `inner_slot` are live PG executor pointers.
     unsafe {
@@ -372,7 +365,7 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
             host_result!(sift_keyed_table(rcx.cast(), (&raw mut (*e).probes).cast()))?;
         }
         k.ent = e;
-        pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;
+        pg_mcxt_register(k.t.mcx, probe_abort_cb, PgRef::from_raw(core::ptr::from_mut(k).cast()))?;
         Ok(true)
     }
 }
@@ -449,10 +442,7 @@ pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn keyed_local_probe_find<'a>(
-    k: &'a RsKeyedDim,
-    kbytes: &[u8],
-) -> Result<Option<Option<PgRef<'a, sift_abi::PgNode>>>, SiftError> {
+pub fn keyed_local_probe_find<'a>(k: &'a RsKeyedDim, kbytes: &[u8]) -> Result<Option<NodeOpt<'a>>, SiftError> {
     let (mut found, mut result) = (false, ptr::null_mut());
     // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes` is the extracted key.
     unsafe {
@@ -501,7 +491,7 @@ pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn nestloop_params(loop_ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn nestloop_params(loop_ps: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
     let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
     Ok(p1.secondary)

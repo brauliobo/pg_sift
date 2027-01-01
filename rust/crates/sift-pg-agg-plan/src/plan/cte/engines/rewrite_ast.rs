@@ -2,10 +2,9 @@ use super::*;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
 use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, fields};
 use crate::plan::join::pg::u64_p;
 use sift_planner::plan_rewrites::{ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead};
 impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {

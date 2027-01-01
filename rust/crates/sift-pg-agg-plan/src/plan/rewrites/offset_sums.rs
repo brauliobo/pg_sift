@@ -7,13 +7,11 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::F_COUNT_ANY;
-use crate::plan::expr::compile::sift_vn_derive_of_rs;
-use crate::plan::expr::compile::strip_zero_interval;
+use crate::plan::expr::compile::{sift_vn_derive_of_rs, strip_zero_interval};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::scope::run::SiftAggResolver;
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
 use core::ffi::{c_int, c_void};
@@ -23,7 +21,7 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
@@ -166,10 +164,7 @@ fn rw_ext_dispatch(
                 let has_v = ((ec[0] >> 1) & 1) != 0;
                 let ok = has_c
                     && !has_v
-                    && list_member_oid(
-                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::u64_ptr(ec[1])) },
-                        b as u32,
-                    )?
+                    && list_member_oid(unsafe { PgListRef::from_raw(crate::pg::u64_ptr(ec[1])) }, b as u32)?
                     && (c == 0 || ec[2] == c as u32 as u64);
                 out[0] = u64::from(ok);
                 out[1] = ec[3];
@@ -343,10 +338,10 @@ pub fn distinct_key_of_row_impl(
 pub fn count_present_vars_impl<'a>(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     agg: PgRef<'a, sys::Aggref>,
-) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sys::Node>, SiftError> {
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let vars = run_nodes(10, root.map(PgRef::node), Some(agg.node()))?[0];
     // SAFETY: the rewrite returns a variable list in the aggregate's planner context.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::u64_ptr(vars)) })
+    Ok(unsafe { PgListRef::from_raw(crate::pg::u64_ptr(vars)) })
 }
 pub fn affine_of_impl(e: PgRef<'_, sys::Node>) -> Result<(Option<PgRef<'_, sys::Node>>, i64, u32), SiftError> {
     let [var, delta, typid] = run_nodes(11, Some(e), None)?;

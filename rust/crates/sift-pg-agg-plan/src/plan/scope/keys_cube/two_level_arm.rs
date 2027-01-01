@@ -8,6 +8,7 @@ use super::two_level_lookup::{
     pairs_joined_for_lmap_rti, verify_lookup_entity_join,
 };
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
+use crate::pg::PlanRootOpt;
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::compile::compile_fact_quals;
 use crate::plan::scope::keys_cube::given_keys::key_filter;
@@ -18,19 +19,18 @@ use crate::plan::scope::periods::cover::{folded_rel, semi_ok};
 use crate::plan::scope::periods::{ConstRows, Periods, constant, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, list_len, list_nth,
-    rel_at, rte_fetch, strip_relabel,
+    raw, rel_at, rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg::IndexOptInfo;
-use sift_pg_sys::pg::PlannerInfo;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
 
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
@@ -63,20 +63,20 @@ fn arm_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
 }
 
 fn find_unmapped_entity_rel(
-    subroot: *mut sift_abi::HostPlannerInfo,
+    subroot: PlanRootOpt<'_>,
     rem: u64,
     lc_lat: u64,
-) -> Result<Option<(*mut sift_abi::PgNode, i32)>, SiftError> {
-    let jinfo = scope_pg::planner_join_info(subroot.cast())?.1;
+) -> Result<Option<(*mut PgNode, i32)>, SiftError> {
+    let jinfo = scope_pg::planner_join_info(subroot.as_ptr().cast())?.1;
     for er in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
         if bms_is_member(er, lc_lat)? {
             continue;
         }
-        let rel = rel_at(subroot.cast(), er)?;
+        let rel = rel_at(subroot.as_ptr().cast(), er)?;
         if rel.is_null() || list_len(scope_pg::relation_base(rel)?.1)? != 0 {
             continue;
         }
-        let rte = rte_fetch(subroot.cast(), er as u32)?;
+        let rte = rte_fetch(subroot.as_ptr().cast(), er as u32)?;
         let r0 = scope_pg::range_entry(rte)?;
         if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
             continue;
@@ -106,14 +106,15 @@ pub(super) unsafe fn compile_direct_arm<'p>(
     unsafe {
         let subroot = arm.root;
         let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
-        let (inner_folded, inner_folded_att) = folded_rel(ptr::from_ref(tc.scope).cast(), subroot, inner_base)?;
+        let (inner_folded, inner_folded_att) =
+            folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
         if !(3..=6).contains(&nrels) {
             return Ok(None);
         }
         let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(None) };
-        let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut lc_rel: *mut PgNode = ptr::null_mut();
         let mut lc_rti = 0i32;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
             let Some(rel) = query.rel(r as u32) else { continue };
@@ -131,11 +132,11 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         let lc_lat = scope_pg::relation_base(lc_rel)?.2;
         let mut rem = bms_del(bms_copy(inner_rels)?, lc_rti)?;
 
-        let lmap = find_lmap_subquery(subroot, lc_rti, rem)?;
-        let mut entity_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        let lmap = find_lmap_subquery(PgRef::from_raw(subroot), lc_rti, rem)?;
+        let mut entity_rel: *mut PgNode = ptr::null_mut();
         let mut entity_rti = 0i32;
         if let Some((_, lmap_rti, lmap_lat)) = lmap {
-            if !outer_join_ok_for_lookup(subroot, lmap_rti)? {
+            if !outer_join_ok_for_lookup(PgRef::from_raw(subroot), lmap_rti)? {
                 return Ok(None);
             }
             rem = bms_del(rem, lmap_rti)?;
@@ -160,10 +161,10 @@ pub(super) unsafe fn compile_direct_arm<'p>(
             }
         }
 
-        let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut period_rel: *mut PgNode = ptr::null_mut();
         let mut period_rows = ConstRows::new();
         if bms_count(rem)? >= 3
-            && let Some((rel, rows)) = find_period_rel(subroot, bms_members(rem))?
+            && let Some((rel, rows)) = find_period_rel(PgRef::from_raw(subroot), bms_members(rem))?
         {
             period_rel = rel;
             period_rows = rows;
@@ -171,7 +172,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
         }
         if bms_count(rem)? == 3
             && entity_rel.is_null()
-            && let Some((erel, erti)) = find_unmapped_entity_rel(subroot, rem, lc_lat)?
+            && let Some((erel, erti)) = find_unmapped_entity_rel(PgRef::from_raw(subroot), rem, lc_lat)?
         {
             entity_rel = erel;
             entity_rti = erti;
@@ -199,7 +200,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
             }
             if !entity_rel.is_null()
                 && !verify_lookup_entity_join(
-                    subroot,
+                    PgRef::from_raw(subroot),
                     f_rti,
                     LookupRels { entity_rel, lmap_rel: ptr::null_mut(), entity_rti, lmap_rti: 0 },
                 )?
@@ -239,7 +240,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                     if target_sum_oid != 0 && cand.spec.summary_oid != target_sum_oid {
                         continue;
                     }
-                    let mut lk_rel_slot = make_lookup_rel_slot(entity_rel);
+                    let mut lk_rel_slot = make_lookup_rel_slot(PgRef::from_raw(entity_rel));
                     if !entity_rel.is_null() {
                         cand.lookup_rels = &raw mut lk_rel_slot;
                         cand.nlookup_rels = 1;
@@ -288,7 +289,7 @@ pub(super) struct ArmBody<'a> {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
     pub(super) arm: &'a MappedArm,
     pub(super) f_rti: i32,
-    pub(super) lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
+    pub(super) lmap: Option<(*mut PgNode, i32, u64)>,
     pub(super) period_rel_rti: u64,
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) sub_ncols: usize,

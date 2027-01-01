@@ -11,7 +11,8 @@ use sift_plan_ir::pg_ast::PgVarInfo;
 
 impl CteWindowHost for PlannerTree<'_> {
     fn pull_vars(&mut self, n: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
-        let list = unsafe { PgListRef::<PgNode>::from_raw(path_properties::window_vars(n.as_ptr())?.cast()) };
+        let list =
+            unsafe { PgListRef::<PgNode>::from_raw(path_properties::window_vars(PgRef::from_raw(n.as_ptr()))?.cast()) };
         Ok(list.iter().flatten().map(crate::plan::bridge::pg_ast::var_snapshot).collect())
     }
     fn and_clauses(&mut self, quals: Option<Self::Node>) -> Result<Self::List, SiftError> {

@@ -19,15 +19,15 @@ use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatc
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::pg::{
     BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::guard;
 use sift_planner::plan_rewrites::dispatch_entry;
-fn run_ql(entry: u32, args: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn run_ql(entry: u32, args: &[u64]) -> Result<*mut PgNode, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
@@ -41,10 +41,10 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     if indpred.is_null() {
         return Ok(true);
     }
-    let mut cl = ptr::null_mut::<sift_abi::PgNode>();
+    let mut cl = ptr::null_mut::<PgNode>();
     // SAFETY: `ap.rel` is a live `RelOptInfo` whose restriction list holds live nodes.
     for ri in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
             crate::pg::u64_const::<PgList>(nodes::relation(ap.rel.cast())[3]).cast(),
         )
     } {
@@ -52,10 +52,10 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(catalog::implied(indpred, cl.cast())? != 0)
 }
-pub fn index_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn index_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
     run_ql(38, &[(p.cast::<c_void>()) as usize as u64, clause])
 }
-pub fn conjuncts_impl(clause: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn conjuncts_impl(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if clause.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -85,11 +85,8 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let (mut iqs, mut kqs, mut fqs) =
-        (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
-    for ri in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(crate::pg::u64_const::<PgList>(r0[3]).cast())
-    } {
+    let (mut iqs, mut kqs, mut fqs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
+    for ri in crate::plan::host::client::list_ptrs(crate::pg::u64_const::<PgList>(r0[3]).cast()) {
         let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
@@ -217,9 +214,9 @@ pub fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> Result<*mut
 }
 pub(crate) fn guarded_qual_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::PgNode,
-    ri: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+    rel: *const PgNode,
+    ri: *const PgNode,
+) -> Result<*mut PgNode, SiftError> {
     if ri.is_null() {
         return Ok(ptr::null_mut());
     }

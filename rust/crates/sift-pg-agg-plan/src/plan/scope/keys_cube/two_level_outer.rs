@@ -1,6 +1,7 @@
 use super::mm_test;
 use super::two_level::{InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var};
 use crate::guard::opt_slice_mut;
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{ScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::columns::column_path;
@@ -13,7 +14,7 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MI
 use sift_abi::pg::FLOAT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::Node;
 use sift_scope_plan::map_each::map_bin_cmp_mask;
 
@@ -199,7 +200,7 @@ fn match_pf_bin_pred(
 
 unsafe fn compile_outer_agg(
     pl: &mut ScopePlan<'_>,
-    agg: *mut sift_abi::PgNode,
+    agg: NodeOpt<'_>,
     sub_rti: u64,
     cols: &[InnerCol],
     val_nn_mask: u8,
@@ -223,7 +224,7 @@ unsafe fn compile_outer_agg(
                 if list_len(af.0)? != 1 {
                     return Ok(false);
                 }
-                let ak = cat::tail::unfiltered_aggregate_kind(agg)?;
+                let ak = cat::tail::unfiltered_aggregate_kind(agg.as_ptr())?;
                 let kind = ak.1 as u32;
                 let arg = nodes::target_entry_fields(list_first(af.0)?)?.0;
                 let arg_col = resolve_sub_var(arg, sub_rti, cols)?;
@@ -252,7 +253,7 @@ unsafe fn compile_outer_agg(
             if list_len(af.0)? != 1 {
                 return Ok(false);
             }
-            let ak = cat::tail::unfiltered_aggregate_kind(agg)?;
+            let ak = cat::tail::unfiltered_aggregate_kind(agg.as_ptr())?;
             if ak.0 == 0 {
                 return Ok(false);
             }
@@ -326,7 +327,7 @@ where
         }
         let t = tag(node)?;
         if t == ST_AGGREF {
-            return compile_outer_agg(pl, addr_ptr(node), sub_rti, cols, val_nn_mask);
+            return compile_outer_agg(pl, PgRef::from_raw(addr_ptr(node)), sub_rti, cols, val_nn_mask);
         }
         if t == ST_VAR {
             return match resolve_sub_var(node, sub_rti, cols)? {

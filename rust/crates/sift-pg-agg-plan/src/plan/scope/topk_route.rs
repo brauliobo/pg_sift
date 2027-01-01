@@ -1,3 +1,4 @@
+use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::pb::refuse;
@@ -18,11 +19,11 @@ use core::{iter, ptr};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{Expr, IndexOptInfo};
 use sift_scope_plan::plan_core::is_int_oid;
-fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
+fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
     plan.open()?;
     let mut found = false;
     for ord in 0..plan.scopes()? {
@@ -58,12 +59,12 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, off
 fn add_topk_paths<'p>(
     ops: &'static CSiftScopeOpsPrefix,
     planning: Planning<'p>,
-    input_rel: *mut HostRelOptInfo,
+    input_rel: PlanRelOpt<'_>,
     out: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
     let query = planning.root();
     let root = query.as_ptr().cast();
-    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.cast())? else {
+    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.as_ptr().cast())? else {
         return Ok(());
     };
     let mut why = ptr::null::<c_char>();
@@ -87,7 +88,7 @@ fn add_topk_paths<'p>(
                 }
             };
             if usable
-                && compile_topk(&mut plan, target, limit, offset)?
+                && compile_topk(&mut plan, unsafe { PgRef::from_raw(target) }, limit, offset)?
                 && plan_topk_emit(&mut plan, planning, out, target)?
             {
                 return Ok(());
@@ -115,7 +116,9 @@ pub unsafe fn scope_topk_paths(
     // SAFETY: as the caller answers; the operations of a store are static.
     unsafe {
         let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |plan| add_topk_paths(ops, plan, input_rel, sift_pg_base::pg::planner::live(output_rel)?))
+        planning(root.cast(), |plan| {
+            add_topk_paths(ops, plan, PgRef::from_raw(input_rel), sift_pg_base::pg::planner::live(output_rel)?)
+        })
     }
 }
 /// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.

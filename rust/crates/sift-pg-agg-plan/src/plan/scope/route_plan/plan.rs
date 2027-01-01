@@ -1,10 +1,12 @@
 use super::*;
 use crate::guard;
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::planning::planning;
 use sift_pg_base::pg::tree::any_child;
@@ -38,7 +40,7 @@ pub fn card_route_share_pg(relid: u32, is_table: bool, member_col: i32, row_shar
 }
 
 pub fn route_exact_share_memo(
-    ops: *mut sift_abi::PgNode,
+    ops: NodeOpt<'_>,
     relid: u32,
     is_table: bool,
     summary_oid: u32,
@@ -67,20 +69,20 @@ pub fn route_exact_share_memo(
     if !snap.is_null() {
         let r = exec::host_operation(
             exec::HostOperation::Store,
-            ops,
+            ops.as_ptr(),
             0,
             [
                 (rel) as usize as u64,
                 (summary) as usize as u64,
                 ord as u64,
                 (snap) as usize as u64,
-                (k.as_ptr() as *mut sift_abi::PgNode) as usize as u64,
+                (k.as_ptr() as *mut PgNode) as usize as u64,
                 k.len() as u64,
                 rcx as usize as u64,
             ],
         )?[0];
         if r != 0 {
-            let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [r])?;
+            let cnts = exec::host_operation(exec::HostOperation::Store, ops.as_ptr(), 3, [r])?;
             let (kept, total) = (cnts[0] as i64, cnts[1] as i64);
             if total > 0 && kept < total {
                 exact = kept as f64 / total as f64;
@@ -97,23 +99,27 @@ pub fn route_exact_share_memo(
 }
 
 pub fn route_share_summary(
-    ops: *const sift_abi::PgNode,
+    ops: NodeOpt<'_>,
     relid: u32,
     is_table: bool,
     summary_oid: u32,
     ord: i32,
-    keys: *const sift_abi::PgNode,
+    keys: NodeOpt<'_>,
     member_col: i32,
     join_share: f64,
 ) -> Result<f64, SiftError> {
     ROUTE_WHY.with(|c| c.set(0));
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
-    let fl = if ops.is_null() { 0 } else { exec::host_operation(exec::HostOperation::Store, ops.cast(), 100, [])?[0] };
+    let fl = if ops.is_none() {
+        0
+    } else {
+        exec::host_operation(exec::HostOperation::Store, ops.as_ptr().cast(), 100, [])?[0]
+    };
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
         ROUTE_WHY.with(|c| c.set(1));
         return Ok(1.0);
     }
-    let (ek_t, ek) = strip_relabel((keys.cast_mut()) as usize as u64)?;
+    let (ek_t, ek) = strip_relabel((keys.as_ptr()) as usize as u64)?;
     let mut stack = [0i64; 64];
     let (n, kptr) = if ek_t == 2 && scope_pg::constant(ek, 0)?[0] == 0 {
         let kc = scope_pg::constant(ek, 0)?;
@@ -162,19 +168,25 @@ pub fn route_share_summary(
         let live_rows = vr[2];
         let (mut share, mut key_share, mut used_join) = (1.0f64, -1.0f64, false);
         if n > 0 && ord == 0 && has_v && n_scope > 0 && live_rows > 0 {
-            let sr = unsafe { cat::tail::card_scope_rows(crate::pg::node_ptr(vr[0]), kptr.cast(), n as u32) };
+            let sr = unsafe {
+                cat::tail::card_scope_rows(
+                    PgRef::from_raw(crate::pg::node_ptr(vr[0])),
+                    PgRef::from_raw(kptr.cast()),
+                    n as u32,
+                )
+            };
             key_share = (sr / live_rows as f64).clamp(0.0, 1.0);
             share = card_route_share_pg(relid, is_table, member_col, key_share)?;
         } else if n > 0 && summary_oid != 0 && has_v && live_rows > 0 {
             let kr = exec::host_operation(
                 exec::HostOperation::Store,
-                ops.cast(),
+                ops.as_ptr().cast(),
                 5,
                 [
                     u64::from(relid),
                     u64::from(summary_oid),
                     ord as u64,
-                    (kptr.cast::<sift_abi::PgNode>()) as usize as u64,
+                    (kptr.cast::<PgNode>()) as usize as u64,
                     n as u64,
                 ],
             )?;
@@ -206,14 +218,14 @@ pub fn route_share_summary(
         if share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && summary_oid != 0 && active_snap {
             let er = exec::host_operation(
                 exec::HostOperation::Store,
-                ops.cast(),
+                ops.as_ptr().cast(),
                 6,
-                [u64::from(summary_oid), ord as u64, (kptr.cast::<sift_abi::PgNode>()) as usize as u64, n as u64],
+                [u64::from(summary_oid), ord as u64, (kptr.cast::<PgNode>()) as usize as u64, n as u64],
             )?;
             let exact = if er[0] != 0 {
                 f64::from_bits(er[1])
             } else {
-                route_exact_share_memo(ops.cast_mut(), relid, is_table, summary_oid, ord, k_slice)?
+                route_exact_share_memo(ops, relid, is_table, summary_oid, ord, k_slice)?
             };
             if exact <= ROUTE_SHARE_MAX {
                 share = exact;
@@ -248,7 +260,7 @@ pub fn route_share_summary(
     if join_share > 0.0 { card_route_share_pg(relid, is_table, member_col, join_share) } else { Ok(1.0) }
 }
 
-pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const sift_abi::PgNode, join_share: f64) -> f64 {
+pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const PgNode, join_share: f64) -> f64 {
     unsafe {
         scope_pg_call(1.0, || {
             let plan = &*p.cast::<CAggPlan>();
@@ -261,12 +273,12 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const sift_abi::PgN
                 let mut shares = [1.0f64; SIFT_AGG_SCOPE_ROUTES_MAX + 1];
                 let mut ns = 1usize;
                 shares[0] = route_share_summary(
-                    plan.ops.cast(),
+                    PgRef::from_raw(plan.ops.cast()),
                     plan.relid,
                     plan.is_table,
                     r_mut.summary_oid,
                     r_mut.ord,
-                    r_mut.keys.cast_const().cast(),
+                    PgRef::from_raw(r_mut.keys.cast_const().cast()),
                     r_mut.member_col,
                     join_share,
                 )?;
@@ -278,12 +290,12 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const sift_abi::PgN
                         nr.share
                     } else {
                         route_share_summary(
-                            plan.ops.cast(),
+                            PgRef::from_raw(plan.ops.cast()),
                             plan.relid,
                             plan.is_table,
                             nr.summary_oid,
                             nr.ord,
-                            nr.keys.cast_const().cast(),
+                            PgRef::from_raw(nr.keys.cast_const().cast()),
                             nr.member_col,
                             -1.0,
                         )?
@@ -363,9 +375,9 @@ fn fact_att_of(is_table: bool, index: Option<PgRef<'_, IndexOptInfo>>, fatt: i16
     idx.key_columns().get((fatt - 1) as usize).map(|att| att as i16)
 }
 
-pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
     // SAFETY: `p` is a live `CAggPlan` built during planning.
-    let plan = unsafe { &mut *p.cast::<CAggPlan>() };
+    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
     let fl = if plan.ops.is_null() {
         0
     } else {
@@ -442,12 +454,12 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                             return Ok(());
                         }
                         let share = route_share_summary(
-                            plan.ops.cast(),
+                            PgRef::from_raw(plan.ops.cast()),
                             plan.relid,
                             plan.is_table,
                             summary,
                             ord,
-                            keys,
+                            PgRef::from_raw(keys),
                             i32::from(fatt),
                             -1.0,
                         )?;
@@ -612,7 +624,7 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
             if let Some((dim, fa, kcol)) = advice {
                 let _ = crate::plan::host::scope::summary::scope_index_advice(
                     p,
-                    dim.as_ptr().cast(),
+                    PgRef::from_raw(dim.as_ptr().cast()),
                     fa as u64,
                     kcol as u64,
                 )?;
@@ -622,10 +634,10 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
     }
 }
 
-pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Result<(), SiftError> {
+pub(crate) fn route_price_impl(p: NodeOpt<'_>, input_rows: f64) -> Result<(), SiftError> {
     route_attach_impl(p)?;
     // SAFETY: `p` is a live `CAggPlan`.
-    let plan = unsafe { &mut *p.cast::<CAggPlan>() };
+    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
     if plan.spec.route.is_null() {
         return Ok(());
     }
@@ -634,8 +646,8 @@ pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Res
         .then(|| Ok::<f64, SiftError>(f64::from_bits(scope_pg::relation_paths(plan.elem_rel.cast())?.3)))
         .transpose()?;
     let js = route_price_join_share(input_rows, rel_rows, elem_tups);
-    let rshare = unsafe { sift_agg_scope_plan_route_share(p, js) };
-    let out_rel: *mut sift_abi::PgNode = plan.out.cast();
+    let rshare = unsafe { sift_agg_scope_plan_route_share(p.as_ptr(), js) };
+    let out_rel: *mut PgNode = plan.out.cast();
     let normal = if !out_rel.is_null() {
         f64::from_bits(crate::plan::host::scope::summary::normal_cost(out_rel)?)
     } else {
@@ -673,7 +685,7 @@ pub fn route_pack_inner(r: *const CSiftAggScopeRoute) -> Result<u64, SiftError> 
     Ok(l)
 }
 
-pub unsafe extern "C" fn sift_agg_scope_route_pack(r: *const CSiftAggScopeRoute) -> *mut sift_abi::PgNode {
+pub unsafe extern "C" fn sift_agg_scope_route_pack(r: *const CSiftAggScopeRoute) -> *mut PgNode {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(r)?))) }
 }
 
@@ -705,6 +717,6 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
     Ok(r)
 }
 
-pub unsafe extern "C" fn sift_agg_scope_route_unpack(l: *const sift_abi::PgNode) -> *mut CSiftAggScopeRoute {
+pub unsafe extern "C" fn sift_agg_scope_route_unpack(l: *const PgNode) -> *mut CSiftAggScopeRoute {
     unsafe { scope_pg_call(ptr::null_mut(), || route_unpack_inner((l.cast_mut()) as usize as u64)) }
 }

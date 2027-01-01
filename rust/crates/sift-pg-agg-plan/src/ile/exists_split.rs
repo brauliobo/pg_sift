@@ -6,7 +6,7 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoi
 use crate::plan::abi::star::star_preserves_dim;
 use crate::plan::qual::filter::guarded_qual_impl;
 use core::{mem, ptr};
-use sift_abi::PgList;
+use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, main_dims_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
@@ -87,7 +87,7 @@ fn apply_test(
 }
 pub(crate) fn exists_test_dim_of_impl(
     test_dims: *const PgList,
-    r#where: *const sift_abi::PgNode,
+    r#where: *const PgNode,
 ) -> Result<*const CSiftAggExistsTestDim, SiftError> {
     for &item in crate::plan::host::client::ptr_list_slice(test_dims) {
         let td = crate::pg::u64_const::<CSiftAggExistsTestDim>(item);
@@ -104,9 +104,9 @@ fn closing_dimension(shape: &CSiftAggJoinShape) -> i32 {
 }
 pub(crate) fn test_dim_of_sp_impl(
     test_dims: *const PgList,
-    sp: *const sift_abi::PgNode,
+    sp: *const PgNode,
 ) -> Result<*const CSiftAggExistsTestDim, SiftError> {
-    for td in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>((test_dims).cast()) } {
+    for td in crate::plan::host::client::list_ptrs(test_dims.cast()).map(|p| p.cast::<CSiftAggExistsTestDim>()) {
         if unsafe { (*td).sp == sp.cast() } {
             return Ok(td.cast_const());
         }
@@ -120,9 +120,9 @@ fn target_exprs(rel: Option<Rel<'_>>) -> Expr<'_> {
     rel?.reltarget()?.exprs().node()
 }
 pub unsafe fn sift_agg_exists_in_stmt(
-    rel: *const sift_abi::PgNode,
-    out: *const sift_abi::PgNode,
-    extra: *const sift_abi::PgNode,
+    rel: *const PgNode,
+    out: *const PgNode,
+    extra: *const PgNode,
 ) -> Result<bool, SiftError> {
     // SAFETY: both relation inputs belong to the planner invocation.
     let (rel, out) = unsafe { (planner::live::<pg::RelOptInfo, _>(rel)?, PgRef::from_raw(out.cast())) };
@@ -250,9 +250,9 @@ impl<'a> Split<'a> {
     }
 }
 pub unsafe fn sift_agg_exists_split(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     sh: &mut CSiftAggJoinShape,
-    ri: *const sift_abi::PgNode,
+    ri: *const PgNode,
 ) -> Result<bool, SiftError> {
     // SAFETY: the planner owns this restriction and the relation of the join shape.
     let (root, ri) = unsafe { (planner::live(root)?, planner::live::<pg::RestrictInfo, _>(ri)?) };
@@ -291,9 +291,9 @@ pub unsafe fn sift_agg_exists_split(
     sh.splits = list_append(sh.splits, sx.cast())?;
     Ok(true)
 }
-pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const sift_abi::PgNode, SiftError> {
+pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const PgNode, SiftError> {
     let cx = sx.cx;
-    let def = u64_ptr::<sift_abi::PgNode>(native_ast::case_default(cx.cast()));
+    let def = u64_ptr::<PgNode>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
         return Ok(def.cast_const().cast());
     }
@@ -302,12 +302,12 @@ pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const sift_ab
 }
 pub unsafe fn sift_agg_exists_split_values(
     sx: *const CSiftAggExistsSplit,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+) -> Result<*mut PgNode, sift_host::SiftError> {
     unsafe {
         let cx = (*sx).cx;
-        let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(cx.cast()));
-        let mut out: *mut sift_abi::PgNode = ptr::null_mut();
-        for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((whens).cast()) {
+        let whens = u64_ptr::<PgNode>(native_ast::case_arms(cx.cast()));
+        let mut out: *mut PgNode = ptr::null_mut();
+        for item in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((whens).cast()) {
             let res = native_ast::when_result((item) as *const _);
             out = native::operand_ptr(8, out, res, 0, ptr::null_mut())?;
         }
@@ -371,9 +371,9 @@ fn case_late(expr: Expr<'_>) -> Result<bool, SiftError> {
     })
 }
 pub unsafe fn sift_agg_exists_join(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     sh: &mut CSiftAggJoinShape,
-    ri: *mut sift_abi::PgNode,
+    ri: *mut PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     let mut trial = *sh;
     trial.resid = crate::ile::pg::list_copy(trial.resid)?;
@@ -392,9 +392,9 @@ pub unsafe fn sift_agg_exists_join(
     Ok(true)
 }
 pub unsafe fn sift_agg_exists_join_clause(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     s: &CSiftAggJoinShape,
-    ri: *const sift_abi::PgNode,
+    ri: *const PgNode,
 ) -> Result<bool, SiftError> {
     let ci = closing_dimension(s);
     let d = (ci >= 0 && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
@@ -414,7 +414,7 @@ pub unsafe fn sift_agg_exists_join_clause(
     Ok(sift_ht::exists_plan::ex_join_clause_ok(has_sp, pushed, is_clone, outer_empty, closing))
 }
 pub unsafe fn sift_agg_exists_filters_late(
-    filters: *const sift_abi::PgNode,
+    filters: *const PgNode,
     exprs: *mut PgList,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: both inputs are nullable planner expression trees.

@@ -1,3 +1,4 @@
+use sift_abi::PgNode;
 use sift_abi::handles::SiftStoreSchema;
 crate::agg_plan_hooks! {
     sys_crt_host: SysCrtHostHooks;
@@ -33,13 +34,13 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<core::ffi::c_int, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut sift_pg_sys::pg::Query) -> bool;
     [unsafe extern "C" ] unsafe fn sift_may_inspect_rel(rel: u32) -> bool;
-    [unsafe ] unsafe fn store_bool_qual(clause: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError>;
+    [unsafe ] unsafe fn store_bool_qual(clause: *mut PgNode) -> Result<*mut PgNode, sift_host::SiftError>;
     [unsafe ] unsafe fn store_caps_intersect(a: *const core::ffi::c_void, b: *const core::ffi::c_void, cx: *mut sift_abi::HostMemCtx) -> Result<*const core::ffi::c_void, sift_host::SiftError>;
     [] safe fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*const sift_abi::handles::SiftStoreOps, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const sift_abi::handles::SiftStoreOps;
     [] safe fn store_order_ops(relid: u32, is_table: bool) -> Result<*const core::ffi::c_void, sift_host::SiftError>;
-    [unsafe ] unsafe fn store_table_operand_exact(coltype: u32, scale: core::ffi::c_int, operand: *const sift_abi::PgNode, eq: bool) -> Result<bool, sift_host::SiftError>;
-    [unsafe ] unsafe fn store_table_qual(t: *const SiftStoreSchema, clause: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError>;
+    [unsafe ] unsafe fn store_table_operand_exact(coltype: u32, scale: core::ffi::c_int, operand: *const PgNode, eq: bool) -> Result<bool, sift_host::SiftError>;
+    [unsafe ] unsafe fn store_table_qual(t: *const SiftStoreSchema, clause: *mut PgNode) -> Result<*mut PgNode, sift_host::SiftError>;
     [unsafe] unsafe fn sift_worker_subject(index: *mut sift_abi::HostRel) -> *mut core::ffi::c_char;
 }
 pub use sift_pg_core::sys::crt::host_cb::{pg_children, pg_node_list};

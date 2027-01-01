@@ -11,6 +11,7 @@ pub use crate::abi::consts::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
     SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 pub use crate::plan::consts::F_COUNT_ANY;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
@@ -48,6 +49,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
+use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList};
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS, SIFT_STAR_MAX_DIMS,
@@ -56,6 +58,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
 pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
 pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
+use sift_pg_base::pg::borrow::{PgArray, PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 pub use sift_plan_ir::rewrite_abi_consts::*;
 pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
@@ -67,24 +70,24 @@ pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 #[derive(Copy, Clone, Debug)]
 pub struct CAggPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut sift_abi::HostRelOptInfo,
-    pub pg_input: *mut sift_abi::HostRelOptInfo,
-    pub out: *mut sift_abi::HostRelOptInfo,
+    pub rel: *mut HostRelOptInfo,
+    pub pg_input: *mut HostRelOptInfo,
+    pub out: *mut HostRelOptInfo,
     pub numeric_fallback: *mut sift_pg_sys::pg::Path,
     pub relid: u32,
-    pub index: *mut sift_abi::HostIndexOptInfo,
+    pub index: *mut HostIndexOptInfo,
     pub colrel: *const c_void,
     pub leaves: CSiftAggLeaves,
     pub ops: *const c_void,
     pub is_table: bool,
     pub sch: CSiftStoreSchema,
     pub tab_att: *const i16,
-    pub part_leaves: *mut sift_abi::PgList,
+    pub part_leaves: *mut PgList,
     pub spec: CSiftAggSpec,
     pub key_bit: *mut c_int,
-    pub scan_tlist: *mut sift_abi::PgList,
+    pub scan_tlist: *mut PgList,
     pub scan_lookup: *mut sift_pg_sys::pg::HTAB,
-    pub generated: *mut sift_abi::PgList,
+    pub generated: *mut PgList,
     pub generated_loaded: bool,
     pub freg: *mut c_void,
     pub in_filter: bool,
@@ -95,25 +98,25 @@ pub struct CAggPlan {
     pub batch_ok: bool,
     pub xseed: *mut CSiftAggExt,
     pub pair_src: [*mut c_void; SIFT_AGG_RESID_COLS],
-    pub dim_rels: *mut sift_abi::PgList,
+    pub dim_rels: *mut PgList,
     pub dim_pexpr: [[*mut c_void; SIFT_STAR_MAX_PAY]; SIFT_STAR_MAX_DIMS],
-    pub gen_vars: *mut sift_abi::PgList,
-    pub elem_rel: *mut sift_abi::HostRelOptInfo,
+    pub gen_vars: *mut PgList,
+    pub elem_rel: *mut HostRelOptInfo,
     pub elem_ord_attno: c_int,
-    pub series_rel: *mut sift_abi::HostRelOptInfo,
+    pub series_rel: *mut HostRelOptInfo,
     pub pair_doc: i16,
     pub numeric_paths: bool,
     pub check_path_avg: bool,
     pub members: bool,
     pub score_ok: bool,
-    pub text: *mut sift_abi::HostIndexOptInfo,
-    pub text_quals: *mut sift_abi::PgList,
-    pub text_queries: *mut sift_abi::PgList,
+    pub text: *mut HostIndexOptInfo,
+    pub text_quals: *mut PgList,
+    pub text_queries: *mut PgList,
     pub sub_qual: *const sift_pg_sys::pg::RestrictInfo,
-    pub key_quals: *mut sift_abi::PgList,
-    pub batch_quals: *mut sift_abi::PgList,
-    pub tests: *mut sift_abi::PgList,
-    pub test_dims: *const sift_abi::PgList,
+    pub key_quals: *mut PgList,
+    pub batch_quals: *mut PgList,
+    pub tests: *mut PgList,
+    pub test_dims: *const PgList,
     pub elem_map: *const c_int,
     pub elem_stream: c_int,
     pub heap_rows: bool,
@@ -126,7 +129,7 @@ pub struct CAggPlan {
     pub ext_on_keeps_fact: bool,
     pub ext_no_fanout: bool,
     pub rows_from_store: bool,
-    pub cuts: *mut sift_abi::PgList,
+    pub cuts: *mut PgList,
     pub lift_rows: f64,
     pub route_why: *const c_char,
     pub no_rewrite: bool,
@@ -148,7 +151,7 @@ impl CAggPlan {
 pub struct CSiftAggRel {
     pub relid: u32,
     pub reloid: u32,
-    pub index: *const sift_abi::HostIndexOptInfo,
+    pub index: *const HostIndexOptInfo,
     pub colrel: *const c_void,
     pub table: *const CSiftStoreSchema,
     pub ops: *const c_void,
@@ -257,10 +260,10 @@ pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXE
     unsafe { if stream <= 0 { &raw const (*ext).elem } else { &raw const (*ext).streams[(stream - 1) as usize] } }
 }
 #[inline]
-pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut sift_abi::PgNode) -> bool {
+pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: NodeOpt<'_>) -> bool {
     if p.why == AGG_REFUSE_NONE {
         p.why = why;
-        p.why_at = at.cast();
+        p.why_at = at.as_ptr().cast();
     }
     false
 }
@@ -299,7 +302,6 @@ use crate::plan::join::search::exports::agg_spec_ext;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::{cost::CSiftAggAggPrice, win_topn::CSiftStoreOps};
-use sift_pg_base::pg::borrow::{PgArray, PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
 pub(crate) struct PlanInputs<'a> {
@@ -404,7 +406,7 @@ impl CAggPlan {
             if let Some(ix) = self.inputs().source_index {
                 let cp = crate::plan::host::pg::make_or_copy(25, ix.as_ptr().cast())?;
                 set::index_expressions(
-                    cp,
+                    PgRef::from_raw(cp),
                     copy_object(ix.indpred().as_ptr().cast())?,
                     copy_object(ix.indexprs().as_ptr().cast())?,
                 );
@@ -413,7 +415,7 @@ impl CAggPlan {
                 for (slot, key) in dst.iter_mut().zip(keys.iter()) {
                     *slot = key;
                 }
-                set::index_keys(cp, dst.as_mut_ptr().cast());
+                set::index_keys(PgRef::from_raw(cp), PgRef::from_raw(dst.as_mut_ptr().cast()));
                 self.index = cp.cast();
             }
             if !self.tab_att.is_null() {
@@ -449,7 +451,10 @@ impl CAggPlan {
     }
     pub(crate) fn reset_registry(&mut self) -> Result<(), SiftError> {
         let cx = crate::plan::host::snapshot::planner_settings().current_context;
-        self.freg = crate::plan::pb::core::freg_create_rs(unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) })?.cast();
+        self.freg = crate::plan::pb::core::freg_create_rs(unsafe {
+            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast())
+        })?
+        .cast();
         self.clear_refusal();
         Ok(())
     }
@@ -472,11 +477,11 @@ impl CAggPlan {
         self.jexpr_order = 0;
         self.jexpr_last_order = 0;
         self.jexpr_unordered = false;
-        self.cuts = crate::plan::pb::misc_plan::export_slice_cuts(
-            exprs.as_ptr().cast(),
-            having.map_or(ptr::null_mut(), |h| h.as_ptr().cast()),
-        )?
-        .cast();
+        self.cuts =
+            crate::plan::pb::misc_plan::export_slice_cuts(unsafe { PgRef::from_raw(exprs.as_ptr().cast()) }, unsafe {
+                PgRef::from_raw(having.map_or(ptr::null_mut(), |h| h.as_ptr().cast()))
+            })?
+            .cast();
         Ok(())
     }
 

@@ -54,10 +54,10 @@ fn agg_run_end(st: &SiftAggState) -> Result<usize, SiftError> {
             ca::end_scan(true, false, st)?;
         }
         if let Some(topk) = a.topk {
-            sift_agg_topk_run_end(topk.as_ptr().cast());
+            sift_agg_topk_run_end(PgRef::from_raw(topk.as_ptr().cast()));
         }
         if let Some(rows) = a.rows {
-            sift_agg_rows_end(rows.as_ptr().cast());
+            sift_agg_rows_end(PgRef::from_raw(rows.as_ptr().cast()));
         }
         if a.ordered {
             ca::end_scan(false, true, st)?;
@@ -142,7 +142,7 @@ pub fn exec_run_prep<'a>(st: &'a SiftAggState, estate: &PgExecutorState) -> Resu
         ca::enter_source(false, st, Some(estate))?;
         let snap = ca::execution(st)?;
         if snap.path_avgs != 0 && !ca::retain(RetainOp::PathAvgs(st, estate))? {
-            super::direct::fuse_detach(st.as_ptr().cast())?;
+            super::direct::fuse_detach(PgRef::from_raw(st.as_ptr().cast()))?;
             ca::enter_source(true, st, None)?;
             return Ok(RunPrep { _rcx: None, fallback: true, rows: false, lead: None });
         }
@@ -292,7 +292,7 @@ pub fn exec_end_scan(st: &SiftAggState, s: &CSiftAggScanStats, ran: bool) -> Res
         let snap = ca::execution(st)?;
         sift_batch_unregister(PgRef::from_raw(n0.estate.cast()), PgRef::from_raw(st.as_ptr().cast()));
         if snap.parallel {
-            snapshot::parallel_summary(st, ptr::from_mut(&mut ps).cast())?;
+            snapshot::parallel_summary(st, PgRef::from_raw(ptr::from_mut(&mut ps).cast()))?;
         }
         let rm = ca::outputs(st)?;
         let mut spills = 0u64;
@@ -350,7 +350,7 @@ pub fn exec_end_scan(st: &SiftAggState, s: &CSiftAggScanStats, ran: bool) -> Res
             sift_r3_mcxt_delete(cx.as_ptr());
             ca::set_keys_ctx(st, None)?;
         }
-        super::direct::fuse_detach(st.as_ptr().cast())?;
+        super::direct::fuse_detach(PgRef::from_raw(st.as_ptr().cast()))?;
         if let Some(fb) = snap.pg_fallback {
             ca::node_op(NodeOp::End(fb))?;
         }
@@ -464,7 +464,7 @@ pub fn exec_register_arm(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = &*req_spec(ca::execution(st)?.spec)?.as_ptr();
-        let quals = pg_list_make2(spec.indexqual.cast(), spec.jsonqual.cast())?;
+        let quals = pg_list_make2(PgRef::from_raw(spec.indexqual.cast()), PgRef::from_raw(spec.jsonqual.cast()))?;
         let qnode = PgRef::from_raw(quals.cast()).ok_or_else(|| SiftError::invariant("missing qual list"))?;
         let text_ptr =
             ca::rewrite(false, false, false, true, qnode, PgListRef::NIL, RewriteSrc::None, 0, 0)?.cast::<c_char>();

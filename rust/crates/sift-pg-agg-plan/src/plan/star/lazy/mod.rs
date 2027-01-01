@@ -2,12 +2,12 @@
 pub mod exec;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::pg_fields;
+use crate::pg::NodeOpt;
 use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
-use crate::plan::s1::ast;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
 use crate::plan::s1::host::{s1_pg_call, s1_special_vars};
-use crate::plan::s1::qual;
+use crate::plan::s1::{ast, qual};
 use crate::plan::star::exec::sift_star_dim_init;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -23,6 +23,7 @@ use sift_cost::star::lazy::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const BT_GE_STRATEGY: u64 = 4;
 const BT_LE_STRATEGY: u64 = 2;
@@ -126,10 +127,7 @@ fn lazy_spec_eq(a: &SiftRsLazySpecPrefix, b: &SiftRsLazySpecPrefix, check_kcls: 
     let qeq = native_ast::equal(a.qual_nodes as *const _, b.qual_nodes as *const _)? != 0;
     Ok(lazy_spec_equal(&(*a).into(), &(*b).into(), check_kcls, qeq))
 }
-fn collect_chain(
-    mut ps: *mut sift_abi::PgNode,
-    probed: bool,
-) -> Result<(Vec<*mut sift_abi::PgNode>, Vec<LazyChainNode>), SiftError> {
+fn collect_chain(mut ps: *mut PgNode, probed: bool) -> Result<(Vec<*mut PgNode>, Vec<LazyChainNode>), SiftError> {
     let (mut pss, mut nodes) = (Vec::new(), Vec::new());
     while !ps.is_null() && pss.len() < 32 {
         let info = star_lazy::planstate_plan_fields(ps)?;
@@ -150,11 +148,7 @@ fn collect_chain(
     }
     Ok((pss, nodes))
 }
-fn trace_var(
-    mut ps: *mut sift_abi::PgNode,
-    stop: *mut sift_abi::PgNode,
-    mut resno: i16,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn trace_var(mut ps: *mut PgNode, stop: *mut PgNode, mut resno: i16) -> Result<*mut PgNode, SiftError> {
     let (inner_v, outer_v, _) = s1_special_vars()?;
     let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
     loop {
@@ -195,13 +189,13 @@ fn trace_var(
     }
 }
 fn match_ix(
-    ix: *mut sift_abi::PgNode,
+    ix: NodeOpt<'_>,
     nk: i32,
     ka: &[i16],
     kt: &[u32],
     kc: &[u32],
     srel: u32,
-    sq: *mut sift_abi::PgNode,
+    sq: NodeOpt<'_>,
     ic: &mut [i16; STAR_MAX_KEYS],
     eq: &mut [u32; STAR_MAX_KEYS],
     nco: Option<&mut i32>,
@@ -216,12 +210,12 @@ fn match_ix(
     let call_match =
         |off: i32, ic_p: &mut [i16; STAR_MAX_KEYS], eq_p: &mut [u32; STAR_MAX_KEYS]| -> Result<bool, SiftError> {
             Ok(star_lazy::match_index_keys(
-                ix,
+                ix.as_ptr(),
                 off as u64,
                 nk as u64,
-                ka.as_ptr() as *mut sift_abi::PgNode,
-                kt.as_ptr() as *mut sift_abi::PgNode,
-                kc.as_ptr() as *mut sift_abi::PgNode,
+                ka.as_ptr() as *mut PgNode,
+                kt.as_ptr() as *mut PgNode,
+                kc.as_ptr() as *mut PgNode,
                 ic_p.as_mut_ptr() as usize as i64,
                 eq_p.as_mut_ptr() as usize as i64,
             )? != 0)
@@ -233,7 +227,7 @@ fn match_ix(
         return Ok(true);
     }
     let Some(nco_out) = nco else { return Ok(false) };
-    if sq.is_null() {
+    if sq.is_none() {
         return Ok(false);
     }
     let indkey = unsafe {
@@ -245,7 +239,7 @@ fn match_ix(
     let (mut ixe, mut eidx, mut le) = (ptr::null_mut::<PgList>(), 0i64, false);
     let mut c = 0i32;
     while (c as usize) < STAR_MAX_KEYS && c + 1 + nk <= nka {
-        let mut ie = ptr::null_mut::<sift_abi::PgNode>();
+        let mut ie = ptr::null_mut::<PgNode>();
         if indkey[c as usize] == 0 {
             if !le {
                 ixe = star_lazy::index_expressions(ix)?.cast();
@@ -262,11 +256,11 @@ fn match_ix(
         }
         let sk_p = if csk.is_null() { 0 } else { csk as usize as u64 + (c as usize * SKEY_BYTES) as u64 };
         if star_lazy::star_lazy_match_const_col(
-            ix,
+            ix.as_ptr(),
             c as u64,
             ie.cast(),
             u64::from(srel),
-            sq,
+            sq.as_ptr(),
             crate::pg::node_ptr(sk_p),
         )? == 0
         {
@@ -280,7 +274,7 @@ fn match_ix(
     }
     Ok(false)
 }
-fn tb_dir(ix: *mut sift_abi::PgNode, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i32, SiftError> {
+fn tb_dir(ix: NodeOpt<'_>, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i32, SiftError> {
     let hdr = star_lazy::index_shape(ix)?;
     let nka = ((hdr.0 as usize as u64) & 0xffff_ffff) as i32;
     let off = (nconst + spec.nkeys) as usize;
@@ -324,10 +318,10 @@ fn tb_dir(ix: *mut sift_abi::PgNode, nconst: i32, spec: &SiftRsLazySpecPrefix) -
     ))
 }
 fn extract_tb(
-    lz: *mut sift_abi::PgNode,
+    lz: NodeOpt<'_>,
     spec: &mut SiftRsLazySpecPrefix,
-    sp: *mut sift_abi::PgNode,
-    scp: *mut sift_abi::PgNode,
+    sp: NodeOpt<'_>,
+    scp: NodeOpt<'_>,
     srel: u32,
     start: i32,
 ) -> Result<bool, SiftError> {
@@ -349,8 +343,8 @@ fn extract_tb(
     spec.ntb = ntb;
     for i in 0..(ntb as usize) {
         let k = start as usize + i;
-        let tv = trace_var(sp, scp, cols[k])?;
-        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.cast::<PgNode>();
+        let tv = trace_var(sp.as_ptr(), scp.as_ptr(), cols[k])?;
+        let v = star_lazy::star_lazy_resolve_ios_var(scp.as_ptr(), tv)?.cast::<PgNode>();
         if v.is_null() {
             return Ok(false);
         }
@@ -369,8 +363,8 @@ fn extract_tb(
 }
 fn cols_match(
     spec: &SiftRsLazySpecPrefix,
-    top: *mut sift_abi::PgNode,
-    scp: *mut sift_abi::PgNode,
+    top: NodeOpt<'_>,
+    scp: NodeOpt<'_>,
     srel: u32,
     cols_ptr: u64,
     nk: i32,
@@ -378,8 +372,8 @@ fn cols_match(
     let mut atts = [0i16; STAR_MAX_KEYS];
     let cols = unsafe { opt_slice(crate::pg::u64_const::<i16>(cols_ptr), nk.max(0) as usize) };
     for i in 0..(nk as usize) {
-        let tv = trace_var(top, scp, cols[i])?;
-        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.cast::<PgNode>();
+        let tv = trace_var(top.as_ptr(), scp.as_ptr(), cols[i])?;
+        let v = star_lazy::star_lazy_resolve_ios_var(scp.as_ptr(), tv)?.cast::<PgNode>();
         if v.is_null() {
             return Ok(false);
         }
@@ -392,24 +386,24 @@ fn cols_match(
     Ok(cols_match_keys(&spec.key_attnum[..(nk as usize)], &atts[..(nk as usize)]))
 }
 fn pick_ix(
-    lz: *mut sift_abi::PgNode,
+    lz: NodeOpt<'_>,
     spec: &mut SiftRsLazySpecPrefix,
-    heap: *mut sift_abi::PgNode,
-    limit_ps: *mut sift_abi::PgNode,
-    iss_ps: *mut sift_abi::PgNode,
+    heap: NodeOpt<'_>,
+    limit_ps: NodeOpt<'_>,
+    iss_ps: NodeOpt<'_>,
     srel: u32,
     scix: u32,
-    pix: *mut sift_abi::PgNode,
+    pix: NodeOpt<'_>,
     fb: bool,
     wtb: bool,
-    quals: *mut PgNode,
+    quals: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let arrs = star_lazy::starlazy_idx_col_fields(lz)?;
     let (mut have, mut tbm) = (false, false);
     let nk = spec.nkeys;
     let mut ic = [0i16; STAR_MAX_KEYS];
     let mut eq = [0u32; STAR_MAX_KEYS];
-    if !pix.is_null()
+    if pix.is_some()
         && match_ix(
             pix,
             nk,
@@ -417,7 +411,7 @@ fn pick_ix(
             &spec.key_typid,
             &spec.key_coll,
             srel,
-            quals.cast(),
+            quals,
             &mut ic,
             &mut eq,
             Some(&mut spec.nconst),
@@ -451,23 +445,23 @@ fn pick_ix(
         }
     } else if !have || (wtb && !tbm) {
         if !have {
-            let _ = star_lazy::set_starlazy_heap_fields(lz, heap, ptr::null_mut(), limit_ps, iss_ps)?;
+            let _ = star_lazy::set_starlazy_heap_fields(lz, heap, None, limit_ps, iss_ps)?;
             spec.dir = FORWARD_SCAN;
         }
-        let ixl = star_leaves::relation_indexes(heap)?.cast::<PgList>();
-        for ioid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixl.cast()) } {
-            if !pix.is_null() && ioid == scix {
+        let ixl = star_leaves::relation_indexes(heap.as_ptr())?.cast::<PgList>();
+        for ioid in crate::plan::host::client::list_oids(ixl.cast()) {
+            if pix.is_some() && ioid == scix {
                 continue;
             }
             let ix = star_leaves::index_open(u64::from(ioid))?.0;
             let pred0 = star_leaves::index_predicate(ix)?.cast::<PgNode>();
             let mut pok = pred0.is_null() || (scix != 0 && star_leaves::relation_info(ix)? as u32 == scix);
-            if !pok && !quals.is_null() {
+            if !pok && quals.is_some() {
                 let pred = crate::pg::node_ptr(native_ast::copy(pred0.cast_const())?);
                 if srel != 1 {
                     let _ = qual::change_vars(pred, 1, u64::from(srel))?;
                 }
-                pok = star_lazy::implied(pred, quals.cast())? != 0;
+                pok = star_lazy::implied(unsafe { PgRef::from_raw(pred) }, quals)? != 0;
             }
             let mut cc = [0i16; STAR_MAX_KEYS];
             let mut ceq = [0u32; STAR_MAX_KEYS];
@@ -475,29 +469,29 @@ fn pick_ix(
             let mut cnc = 0i32;
             if pok
                 && match_ix(
-                    ix,
+                    unsafe { PgRef::from_raw(ix) },
                     nk,
                     &spec.key_attnum,
                     &spec.key_typid,
                     &spec.key_coll,
                     srel,
-                    quals.cast(),
+                    quals,
                     &mut cc,
                     &mut ceq,
                     Some(&mut cnc),
                     csk.as_mut_ptr(),
                 )?
             {
-                let td = if wtb { tb_dir(ix, cnc, spec)? } else { 0 };
+                let td = if wtb { tb_dir(unsafe { PgRef::from_raw(ix) }, cnc, spec)? } else { 0 };
                 let (keep, stop, clr, dir) = lazy_pick_fallback_decision(have, wtb, td);
                 if keep {
                     star_lazy::set_lazy_index(
-                        lz,
+                        lz.as_ptr(),
                         ix,
-                        cc.as_ptr() as *mut sift_abi::PgNode,
-                        ceq.as_ptr() as *mut sift_abi::PgNode,
+                        cc.as_ptr() as *mut PgNode,
+                        ceq.as_ptr() as *mut PgNode,
                         cnc as u64,
-                        csk.as_ptr() as *mut sift_abi::PgNode,
+                        csk.as_ptr() as *mut PgNode,
                         i64::from(dir),
                     )?;
                     have = true;
@@ -517,16 +511,16 @@ fn pick_ix(
             return Ok(false);
         }
     }
-    let qn = crate::pg::node_ptr(native_ast::copy(quals.cast_const())?);
+    let qn = crate::pg::node_ptr(native_ast::copy(quals.as_ptr().cast_const())?);
     if srel != 1 && !qn.is_null() {
         let _ = qual::change_vars(qn, u64::from(srel), 1)?;
     }
-    let qst = if !quals.is_null() {
-        crate::plan::host::pg::init_qual(quals.cast(), ptr::null_mut())?
+    let qst = if quals.is_some() {
+        crate::plan::host::pg::init_qual(quals.as_ptr().cast(), ptr::null_mut())?
     } else {
         ptr::null_mut()
     };
-    let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(lz, qn, qst, 0, 0, 0)?;
+    let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(lz.as_ptr(), qn, qst, 0, 0, 0)?;
     Ok(true)
 }
 pub use crate::plan::star::lazy::exec::{sift_star_lazy_close, sift_star_lazy_same, sift_star_lazy_same_pay};

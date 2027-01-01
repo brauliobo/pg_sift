@@ -1,11 +1,10 @@
 use crate::plan::abi::join::CSiftAggJoinDim;
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     ExprCbHeader, ExprMutate, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE,
     OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type,
-    pg_node_tag, pg_strip_relabel, pg_var_info,
+    pg_node_tag, pg_strip_relabel, pg_var_info, u64_p,
 };
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
@@ -18,6 +17,7 @@ use sift_cost::dim_guard::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::PgRef;
 #[repr(C)]
 struct SubstCx {
     hdr: ExprCbHeader,
@@ -99,7 +99,7 @@ fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
     }
     Ok(f.1.cast())
 }
-fn const_range_ok(cv: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
+fn const_range_ok(cv: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
     let Some(cv) = cv else {
         return Ok(false);
     };
@@ -156,7 +156,7 @@ pub(crate) fn handle_dg_ext(
                 } else if c == 3 {
                     let sc = f64::from_bits(in_u64[0]);
                     let ptot = f64::from_bits(join_host::structs::tail::path_costs(p_u64(a))?[2]);
-                    let d = join_host::structs::tail::disabled(p_u64(a), p_u64(b))?;
+                    let d = join_host::structs::tail::disabled(PgRef::from_raw(p_u64(a)), PgRef::from_raw(p_u64(b)))?;
                     out[0] = u64::from(guard_keep_sorted(d[0] != 0, d[1] != 0, ptot, sc));
                 } else if c == 4 {
                     let tf = f64::from_bits(join_host::structs::planner_costs(p_u64(a))?[0]);
@@ -183,10 +183,8 @@ pub(crate) fn handle_dg_ext(
                     if rel.is_null() || join_host::structs::relation(rel)?[2] != 0 {
                         return Ok(out);
                     }
-                    let entry = join_host::complex::tail::planner_entry(
-                        sift_pg_base::pg::borrow::PgRef::from_raw(p_u64::<u8>(a).cast()),
-                        u64::from(rti),
-                    );
+                    let entry =
+                        join_host::complex::tail::planner_entry(PgRef::from_raw(p_u64::<u8>(a).cast()), u64::from(rti));
                     let rk = entry.map_or(0, |r| r.rtekind().0);
                     if rk == 5 {
                         out[0] = 1;
@@ -291,7 +289,7 @@ pub(crate) fn handle_dg_ext(
                         }
                     }
                     out[0] = u64::from(crate::plan::cte::exports::sift_cte_series_nonempty(
-                        sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)),
+                        PgRef::from_raw(p_u64(a)),
                         None,
                     )?);
                     out[1] = n;
@@ -300,7 +298,7 @@ pub(crate) fn handle_dg_ext(
                     let rel = join_host::structs::planner_relation(p_u64(a), u64::from(rti))?[0];
                     if !rel.is_null() && join_host::structs::relation(rel)?[2] == 0 {
                         let entry = join_host::complex::tail::planner_entry(
-                            sift_pg_base::pg::borrow::PgRef::from_raw(p_u64::<u8>(a).cast()),
+                            PgRef::from_raw(p_u64::<u8>(a).cast()),
                             u64::from(rti),
                         );
                         if let Some(r) = entry
@@ -405,7 +403,7 @@ pub(crate) fn handle_dg_ext(
                     let cv = fold_row(&cx, b)?;
                     if !cv.is_null() {
                         if c == 10 {
-                            out[0] = u64::from(const_range_ok(sift_pg_base::pg::borrow::PgRef::from_raw(cv.cast()))?);
+                            out[0] = u64::from(const_range_ok(PgRef::from_raw(cv.cast()))?);
                         } else {
                             out[0] = 1;
                             out[1] = join_host::structs::constant(cv.cast())?[2];

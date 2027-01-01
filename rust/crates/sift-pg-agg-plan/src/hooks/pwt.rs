@@ -1,5 +1,8 @@
+use crate::pg::NodeOpt;
+use sift_abi::HostPlannerInfo;
 use sift_abi::handles::{SiftAggParNode, SiftAggParSummary};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{sift_hbytes_init, sift_hbytes_put, sift_hbytes_room};
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_agg_par_run_end(a0: *mut core::ffi::c_void) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_exec::sift_agg_par_run_end(a0.cast()) }
 }
@@ -50,7 +53,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node_exec::sift_agg_par_launched(a0.cast(), a1, a2) }
 }
 pub unsafe extern "C" fn sift_agg_threads_price(
-    a0: *mut sift_abi::HostPlannerInfo,
+    a0: *mut HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
     a3: *const core::ffi::c_void,
@@ -72,7 +75,7 @@ pub unsafe extern "C" fn sift_agg_threads_price(
 }
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_join_parallel_safe;
 pub unsafe extern "C" fn sift_agg_par_add_path(
-    a0: *mut sift_abi::HostPlannerInfo,
+    a0: *mut HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *mut core::ffi::c_void,
     a3: *const sift_pg_agg_abi::agg::CSiftAggSpec,
@@ -107,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
     }
 }
 pub unsafe extern "C" fn sift_agg_par_add_rows(
-    a0: *mut sift_abi::HostPlannerInfo,
+    a0: *mut HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
     a3: *const core::ffi::c_void,
@@ -140,9 +143,9 @@ pub use sift_pg_agg_exec::compat::agg_pwt_ffi::pg_leaves::mcxt_chunk_cx;
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::topn_plan::{
     sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain,
 };
-pub unsafe fn sift_agg_par_node_attached(a0: *const sift_abi::PgNode) -> bool {
-    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.cast()) }
+pub unsafe fn sift_agg_par_node_attached(a0: NodeOpt<'_>) -> bool {
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.as_ptr().cast()) }
 }
-pub unsafe fn sift_agg_par_node_set_alone(a0: *mut sift_abi::PgNode, a1: bool) {
-    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.cast(), a1) }
+pub unsafe fn sift_agg_par_node_set_alone(a0: NodeOpt<'_>, a1: bool) {
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.as_ptr().cast(), a1) }
 }

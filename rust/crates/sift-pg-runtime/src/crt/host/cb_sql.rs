@@ -15,6 +15,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::{SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
 use sift_maint::sched::request::CMaintReq;
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::rel::OpenRel;
 use sift_pg_base::pg::types::LockMode;
@@ -271,7 +272,7 @@ pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_pg_sys::pg::QueryDesc,
             standard_ExecutorStart(qd.cast(), ef);
         }
         if enabled {
-            sift_pg_agg_plan::plan::fuse::scope::fuse_dependencies(qd.cast());
+            sift_pg_agg_plan::plan::fuse::scope::fuse_dependencies(PgRef::from_raw(qd.cast()));
         }
     }
 }

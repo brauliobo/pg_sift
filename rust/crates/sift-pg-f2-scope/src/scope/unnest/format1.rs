@@ -14,6 +14,7 @@ use sift_pg_agg_plan::plan::cte::tree::{WalkCtrl, walk_expr};
 use sift_pg_agg_plan::plan::expr::lower::{sift_agg_input_init_rel, sift_agg_input_init_table, sift_rs_vexpr_quals};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::{list_iter_ptr, list_len};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt::{mcxt_current, pg_own_box};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
@@ -309,9 +310,9 @@ pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: boo
             clauses,
             list_len(clauses.cast()) as c_int,
             1,
-            estate.as_ref().map_or(ptr::null_mut(), |e| e.es_param_list_info).cast(),
+            PgRef::from_raw(estate.as_ref().map_or(ptr::null_mut(), |e| e.es_param_list_info).cast()),
             (&raw mut input).cast(),
-            (&raw mut *quals).cast(),
+            PgRef::from_raw((&raw mut *quals).cast()),
             &mut ok,
         )?;
         if ok {

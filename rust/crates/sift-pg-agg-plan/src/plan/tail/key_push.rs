@@ -30,6 +30,7 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::exists::plan::unnest_test_qual_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
@@ -66,11 +67,10 @@ fn build_grouped_sub(
     extra_op: u32,
     extra_coll: u32,
 ) -> Result<(u64, u64), SiftError> {
-    let (mut names, mut on, mut mark_col) =
-        (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), 0u64);
+    let (mut names, mut on, mut mark_col) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 0u64);
     set::query_quals(g.node(), if rest.is_null() { 0 } else { make_ands_explicit(rest.node())? });
     for eq in list_ptrs(eqs.cast()) {
-        let inv = run_key_eq(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(eq.cast()) })?
+        let inv = run_key_eq(unsafe { PgRef::from_raw(eq.cast()) })?
             .map_or(ptr::null_mut(), |(inner, _)| inner.as_ptr().cast());
         let eo = nodes::operator(eq);
         let e_args = crate::pg::node_ptr(eo[3]);
@@ -204,7 +204,9 @@ fn filter_qual(ap: &mut CAggPlan, c: PgPtr) -> Result<PgPtr, SiftError> {
         false
     };
     if on_elem {
-        return Ok(PgPtr::new(unsafe { crate::plan::unnest::elements_quals::elem_qual_inner(ap, c.node(), false) }?));
+        return Ok(PgPtr::new(unsafe {
+            crate::plan::unnest::elements_quals::elem_qual_inner(ap, PgRef::from_raw(c.node()), false)
+        }?));
     }
     let pq = presence_qual(ap, c)?;
     if !pq.is_null() {
@@ -230,7 +232,7 @@ fn derived_qual(ap: &mut CAggPlan, e: PgPtr) -> Result<PgPtr, SiftError> {
     set::boolean_test(bt, 0);
     Ok(PgPtr::new(bt))
 }
-fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
     let ap_cell = core::cell::RefCell::new(ap);
     let snap_cell = core::cell::RefCell::new(<CSiftAggCompileSnap as sift_pg_base::zero::FromZeros>::new_zeroed());
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
@@ -241,15 +243,22 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut sift
         match d {
             2 => out[0] = filter_qual(ap, PgPtr::new(crate::pg::node_ptr(a)))?.node() as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
-            4 => out[0] = (unsafe { unnest_test_qual_impl(&*p, crate::pg::node_ptr(a))? }) as usize as u64,
+            4 => {
+                out[0] =
+                    (unsafe { unnest_test_qual_impl(&*p, PgRef::from_raw(crate::pg::node_ptr(a)))? }) as usize as u64
+            }
             5 => {
                 let rel = plan_rel_impl(unsafe { &*p })?;
-                let mut rest = ptr::null_mut::<sift_abi::PgNode>();
+                let mut rest = ptr::null_mut::<PgNode>();
                 // SAFETY: `p` and `a` are live planner pointers.
                 let quals = unsafe {
-                    sift_agg_tests_contains_quals(p.cast(), crate::pg::node_ptr(a).cast(), (&raw mut rest).cast())
+                    sift_agg_tests_contains_quals(
+                        p.cast(),
+                        crate::pg::node_ptr(a).cast(),
+                        PgRef::from_raw((&raw mut rest).cast()),
+                    )
                 }
-                .map(|p| p.cast::<sift_abi::PgNode>())?;
+                .map(|p| p.cast::<PgNode>())?;
                 let tests = if !quals.is_null() && !rest.is_null() {
                     crate::plan::qual::contains::contains_quals((&raw const rel).cast(), rest.cast())?
                 } else {
@@ -285,7 +294,7 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut sift
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
     Ok(crate::pg::node_ptr(out[0]))
 }
-pub fn tests_bool_qual_impl(ap: &mut CAggPlan, clause: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn tests_bool_qual_impl(ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
     run_filter_pt(18, ap, clause)
 }
 pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
@@ -380,8 +389,8 @@ fn build_or_saop_from_vals(
         }
     }
     let arr = catalog::construct_array(
-        elems.as_ptr() as *mut sift_abi::PgNode,
-        nulls.as_ptr() as *mut sift_abi::PgNode,
+        elems.as_ptr() as *mut PgNode,
+        nulls.as_ptr() as *mut PgNode,
         elems.len() as u64,
         u64::from(ctype),
         typlen as i64 as u64,
@@ -419,7 +428,7 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
                 let n = unsafe { sift_like_longest_run(u2p(tx.0), tx.1 as c_int, run.as_mut_ptr().cast()) };
                 if n >= SIFT_LIKE_INFIX_MIN {
                     let pat = escape_like_infix(&run[..n as usize]);
-                    let txt = catalog::text_with_len(pat.as_ptr() as *mut sift_abi::PgNode, pat.len() as u64)?;
+                    let txt = catalog::text_with_len(pat.as_ptr() as *mut PgNode, pat.len() as u64)?;
                     let mc = make_const(TEXTOID, -1, k0[2] as u32, -1, (txt) as usize as u64, false, false)?;
                     out[0] = make_opclause(
                         eo[0] as u32,
@@ -438,7 +447,7 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
     }
     Ok(out)
 }
-pub fn implied_qual_impl(root: *mut sift_abi::PgNode, clause: u64) -> Result<u64, SiftError> {
+pub fn implied_qual_impl(root: *mut PgNode, clause: u64) -> Result<u64, SiftError> {
     let host = PtRestHost::new(&prednorm_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(11, &host, &[(root) as usize as u64, clause], &mut out)?;
@@ -501,7 +510,7 @@ fn build_key_filter_rs(
     let ti = catalog::type_layout(u64::from(key_type))?;
     let elems: Vec<usize> = uniq.iter().map(|&c| read::const_value(c.node()) as usize).collect();
     let arr = catalog::pg_try_cat_construct_array(
-        elems.as_ptr() as *mut sift_abi::PgNode,
+        elems.as_ptr() as *mut PgNode,
         elems.len() as u64,
         u64::from(key_type),
         ti.0,
@@ -582,7 +591,7 @@ fn build_values_and_join_rs(
         );
     }
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
-    let mut refs = ptr::null_mut::<sift_abi::PgNode>();
+    let mut refs = ptr::null_mut::<PgNode>();
     let _ = collect_union_arms_impl(
         q.node(),
         read::query_set_operations(q.node()).cast(),
@@ -593,7 +602,7 @@ fn build_values_and_join_rs(
         ptr::null_mut(),
         &mut refs,
     )?;
-    let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
+    let mut vlists = ptr::null_mut::<PgNode>();
     for (arm_i, rf) in list_ptrs(refs.cast()).enumerate() {
         let aq = crate::pg::node_ptr(
             nodes::rte_source(unsafe {
@@ -602,8 +611,10 @@ fn build_values_and_join_rs(
         );
         let mut row = list_make1(crate::pg::node_ptr(copy_object(crate::pg::node_ptr(meta[7 + arm_i]))?))?;
         let atl = read::query_target_list(aq).cast::<c_void>();
-        for (c, te) in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(atl.cast()) }.take(ncols as usize).enumerate()
+        for (c, te) in crate::plan::host::client::list_ptrs(atl.cast())
+            .map(|p| p.cast::<c_void>())
+            .take(ncols as usize)
+            .enumerate()
         {
             if col_is_const[c] != 0 {
                 row = lappend(row, copy_object((read::tle_expr(te)).cast())?)?;
@@ -659,9 +670,7 @@ pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_hos
     Ok(crate::pg::node_ptr(out[0]).cast())
 }
 pub unsafe fn sift_agg_normalize_or_membership(q: *mut c_void) {
-    if !unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()) }
-        .is_some_and(crate::plan::bridge::ast_helpers::sift_agg_query_has_or)
-    {
+    if !unsafe { PgRef::from_raw(q.cast()) }.is_some_and(crate::plan::bridge::ast_helpers::sift_agg_query_has_or) {
         return;
     }
     unsafe {

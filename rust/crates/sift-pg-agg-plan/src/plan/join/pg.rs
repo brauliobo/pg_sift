@@ -9,6 +9,8 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgOidList;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::raw_enum;
@@ -57,25 +59,25 @@ pub struct CSiftAggFoundStats {
 }
 pub use crate::abi::sift_types::CSiftAggKey;
 pub fn mcxt_create_small(
-    parent: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>,
+    parent: PgRef<'_, sift_abi::HostMemCtx>,
     name: &'static CStr,
 ) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent.as_ptr(), name) }?.cast())
 }
-pub fn mcxt_reset(cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
+pub fn mcxt_reset(cx: Option<PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
     if let Some(c) = cx {
         unsafe { host_mcxt_reset(c.as_ptr()) }?;
     }
     Ok(())
 }
-pub fn mcxt_delete(cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
+pub fn mcxt_delete(cx: Option<PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
     if let Some(c) = cx {
         unsafe { host_mcxt_delete(c.as_ptr()) }?;
     }
     Ok(())
 }
 pub fn pump_pipe_batch<F>(
-    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
     out: &mut batch_pipe::CSiftPipeBatch,
     mut next_slot: F,
 ) -> Result<u64, SiftError>
@@ -92,12 +94,12 @@ where
             if slot.is_null() {
                 break;
             }
-            join_host::set_exprcontext_ecxt_scantuple(ecxt, slot)?;
+            join_host::set_exprcontext_ecxt_scantuple(ecxt, PgRef::from_raw(slot))?;
             if !ps1[1].is_null() && join_host::eval_qual(ps1[1], ecxt)? == 0 {
                 continue;
             }
-            let proj = if !ps1[2].is_null() { join_host::project(ps1[2])? } else { slot };
-            if let Some(proj_r) = sift_pg_base::pg::borrow::PgRef::from_raw(proj.cast()) {
+            let proj = if !ps1[2].is_null() { join_host::project(PgRef::from_raw(ps1[2]))? } else { slot };
+            if let Some(proj_r) = PgRef::from_raw(proj.cast()) {
                 batch_pipe::pipe_batch_append_slot(out, proj_r)?;
             }
         }
@@ -144,9 +146,9 @@ pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
     Ok(crate::plan::bridge::pg_ast::bms_members(sift_plan_ir::pg_ast::PgPtr::new(bms)))
 }
 pub fn unpack_cscan_args(
-    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    a_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-    b_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> (*mut PgNode, *mut PgNode, *mut PgNode) {
     (
         node_r.as_ptr().cast::<PgNode>(),
@@ -165,7 +167,7 @@ pub fn pg_copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::copy(n).map(|v| u64_p(v[0]))
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
-    let p = join_host::node_string(crate::pg::node_ptr(n))?;
+    let p = join_host::node_string(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
     if p.is_null() {
         return Ok(String::new());
     }
@@ -217,20 +219,13 @@ pub fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError
     }
     Ok(())
 }
-pub fn cscan_end_owned<T, F>(
-    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    cleanup: F,
-) -> Result<*mut PgNode, SiftError>
+pub fn cscan_end_owned<T, F>(node_r: PgRef<'_, sift_pg_sys::pg::Node>, cleanup: F) -> Result<*mut PgNode, SiftError>
 where
-    F: FnOnce(
-        Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-        &mut T,
-    ) -> Result<*mut PgNode, SiftError>,
+    F: FnOnce(Option<PgRef<'_, sift_pg_sys::pg::Node>>, &mut T) -> Result<*mut PgNode, SiftError>,
 {
     let node: *mut PgNode = node_r.as_ptr().cast();
     let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
-    let (st, scan_slot) =
-        unsafe { (cs[2].cast::<T>().as_mut(), sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast())) };
+    let (st, scan_slot) = unsafe { (cs[2].cast::<T>().as_mut(), PgRef::from_raw(cs[0].cast())) };
     if let Some(st) = st {
         let slot = cleanup(scan_slot, st)?;
         join_host::structs::tail::update_state(node, ptr::null_mut(), 2)?[0];
@@ -263,9 +258,9 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 (custom_plans).cast::<c_void>(),
             );
             type PlanPathFn = fn(
-                sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-                Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-                sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+                PgRef<'_, sift_pg_sys::pg::Node>,
+                Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+                PgRef<'_, sift_pg_sys::pg::Node>,
                 sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
                 sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
                 sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
@@ -277,14 +272,10 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 Some(JoinScan::Push) => Some(push::exec::push_plan_path),
                 _ => None,
             };
-            let plan = match (
-                f,
-                sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
-                sift_pg_base::pg::borrow::PgRef::from_raw(b.cast()),
-            ) {
+            let plan = match (f, PgRef::from_raw(r.cast()), PgRef::from_raw(b.cast())) {
                 (Some(f), Some(rr), Some(br)) => f(
                     rr,
-                    sift_pg_base::pg::borrow::PgRef::from_raw(rl.cast()),
+                    PgRef::from_raw(rl.cast()),
                     br,
                     sift_pg_base::pg::borrow::PgListRef::from_raw(tl.cast()),
                     sift_pg_base::pg::borrow::PgListRef::from_raw(cl.cast()),
@@ -311,14 +302,11 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let Some(nr) = sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()) else {
+            let Some(nr) = PgRef::from_raw(node.cast()) else {
                 sift_pg_base::guard::write_opt(out, ptr::null_mut());
                 return Ok(());
             };
-            let (pa, pb) = (
-                sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
-                sift_pg_base::pg::borrow::PgRef::from_raw(b.cast()),
-            );
+            let (pa, pb) = (PgRef::from_raw(a.cast()), PgRef::from_raw(b.cast()));
             let Some(op) = JoinScanStep::from_raw(op) else {
                 return Err(SiftError::invariant(format!("unknown join scan step {op}")));
             };
@@ -356,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::NextPushedRow) => {
-                    if let Some(slot_r) = sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) {
+                    if let Some(slot_r) = PgRef::from_raw(a.cast()) {
                         push::exec::cb_push_group_next(&*ctx.cast(), slot_r)?
                     } else {
                         0
@@ -379,7 +367,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::ForgetBatchFilter) => {
-                    if let Some(er) = sift_pg_base::pg::borrow::PgRef::from_raw(ctx.cast()) {
+                    if let Some(er) = PgRef::from_raw(ctx.cast()) {
                         batch_pipe::batch_reg_forget(er);
                     }
                     0
@@ -394,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     ((*ctx.cast::<ExprCbHeader>()).step)(ctx.cast(), u64_pm(a))?
                 }
                 Some(JoinCallback::WalkLookupReads) => {
-                    if let Some(ps_r) = sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) {
+                    if let Some(ps_r) = PgRef::from_raw(a.cast()) {
                         lookup_found::cb_lookup_reads_walk(&mut *ctx.cast(), ps_r)?
                     } else {
                         0
@@ -439,20 +427,20 @@ pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
 pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
     Ok(unsafe { sift_pg_base::pg::ast::strip_relabel(crate::pg::u64_ptr(n)) } as u64)
 }
-pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
+pub fn list_len(l: *mut PgList) -> Result<usize, SiftError> {
     Ok(client::list_length(l.cast_const()) as usize)
 }
-pub fn list_nth(l: *mut sift_abi::PgList, idx: usize) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+pub fn list_nth(l: *mut PgList, idx: usize) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
     Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
 }
 #[inline]
-pub fn list_first(l: *mut sift_abi::PgList) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+pub fn list_first(l: *mut PgList) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
     list_nth(l, 0)
 }
-pub fn list_nth_oid(l: *mut PgList, idx: usize) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l.cast_const(), idx as i64) as u32)
+pub fn list_nth_oid(l: PgOidList<'_>, idx: usize) -> Result<u32, SiftError> {
+    Ok(client::list_oid(l.as_ptr().cast(), idx as i64) as u32)
 }
-pub fn list_nth_int(l: *mut sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
+pub fn list_nth_int(l: *mut PgList, idx: usize) -> Result<i32, SiftError> {
     Ok(client::list_int(l.cast_const(), idx as i64) as i32)
 }
 pub fn bms_is_member(bms: *mut sift_abi::PgBitmapset, m: u32) -> Result<bool, SiftError> {

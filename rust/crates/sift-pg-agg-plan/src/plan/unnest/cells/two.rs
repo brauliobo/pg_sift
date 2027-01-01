@@ -2,6 +2,7 @@ use crate::hooks::{
     agg_class_of_oid, sift_agg_cells_filter_dims, sift_agg_cells_range_dim, sift_rs_two_bin_op_of,
     sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
     OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR,
@@ -18,12 +19,9 @@ use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_VAR as TAG_VAR, requests,
-};
-use crate::plan::unnest::host::{
-    agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno,
-    list_first, list_len, list_nth, mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
-    text_bytes_equal,
+    UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile,
+    expr_type, get_tle_by_resno, list_first, list_len, list_nth, mcxt_current, node_children, node_inspect,
+    pull_var_clause, requests, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
@@ -31,11 +29,14 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
-fn unwrap_num_cast(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+fn unwrap_num_cast(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
         let ni = node_inspect(cur.cast())?;
@@ -52,11 +53,11 @@ fn unwrap_num_cast(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
     Ok(cur.cast())
 }
 pub fn resolve_const(
-    n: *const sift_abi::PgNode,
-    sub_tlist: *const sift_abi::PgNode,
-    inner_tlist: *const sift_abi::PgNode,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
+    n: NodeOpt<'_>,
+    sub_tlist: NodeOpt<'_>,
+    inner_tlist: NodeOpt<'_>,
+) -> Result<Option<*const PgNode>, SiftError> {
+    let s = strip_relabel_const(n.as_ptr().cast())?;
     if s.is_null() {
         return Ok(None);
     }
@@ -68,8 +69,8 @@ pub fn resolve_const(
         return Ok(None);
     }
     let mut attno = ni.i32s[1];
-    if !sub_tlist.is_null() {
-        let te = get_tle_by_resno(sub_tlist.cast(), attno)?;
+    if sub_tlist.is_some() {
+        let te = get_tle_by_resno(sub_tlist.as_ptr().cast(), attno)?;
         if te.is_null() {
             return Ok(None);
         }
@@ -83,18 +84,21 @@ pub fn resolve_const(
         }
         attno = en.i32s[1];
     }
-    let te = get_tle_by_resno(inner_tlist.cast(), attno)?;
+    let te = get_tle_by_resno(inner_tlist.as_ptr().cast(), attno)?;
     if te.is_null() {
         return Ok(None);
     }
     let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
     if node_inspect(e.cast())?.tag == TAG_CONST { Ok(Some(e.cast())) } else { Ok(None) }
 }
-pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
+pub fn is_spine_only_expr(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if n.is_none() {
         return Ok(false);
     }
-    let vars = pull_var_clause(n.cast(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?;
+    let vars = pull_var_clause(
+        n.as_ptr().cast(),
+        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+    )?;
     if vars.is_null() {
         return Ok(false);
     }
@@ -104,11 +108,11 @@ pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
             return Ok(false);
         }
     }
-    let has_agg = crate::plan::host::pg::ast_agg(n.cast_mut())? != 0;
-    let has_win = crate::plan::host::pg::ast_window(n.cast_mut())? != 0;
-    Ok(!has_agg && !has_win && !contain_subplans(n.cast())? && !contain_volatile(n.cast())?)
+    let has_agg = crate::plan::host::pg::ast_agg(n.as_ptr())? != 0;
+    let has_win = crate::plan::host::pg::ast_window(n.as_ptr())? != 0;
+    Ok(!has_agg && !has_win && !contain_subplans(n.as_ptr().cast())? && !contain_volatile(n.as_ptr().cast())?)
 }
-fn elem_var_cols_walk(n: *const sift_abi::PgNode, cols: &mut u64) -> Result<(), SiftError> {
+fn elem_var_cols_walk(n: *const PgNode, cols: &mut u64) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -128,11 +132,11 @@ fn elem_var_cols_walk(n: *const sift_abi::PgNode, cols: &mut u64) -> Result<(), 
     }
     Ok(())
 }
-fn two_elem_where_cols(elem_where: *const sift_abi::PgList) -> Result<(u64, u64, u64), SiftError> {
+fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<(u64, u64, u64), SiftError> {
     let mut other_cols = 0u64;
     let mut notnull_cols = 0u64;
     let mut single_cols = 0u64;
-    for q in crate::plan::unnest::host::list_ptrs(elem_where.cast()) {
+    for q in crate::plan::unnest::host::list_ptrs(elem_where.as_ptr().cast()) {
         let s = strip_relabel_const(q.cast())?;
         let sn = node_inspect(s.cast())?;
         if sn.tag == TAG_NULLTEST && sn.i32s[1] == 0 && sn.i32s[0] == IS_NOT_NULL {
@@ -165,7 +169,7 @@ fn two_elem_where_cols(elem_where: *const sift_abi::PgList) -> Result<(u64, u64,
 }
 fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool, SiftError> {
     unsafe {
-        if elem_where_may_raise((*inner.ext).elem_where.cast())? {
+        if elem_where_may_raise(PgListRef::from_raw((*inner.ext).elem_where.cast()))? {
             return Ok(true);
         }
         for k in 0..inner.nderive as usize {
@@ -173,7 +177,7 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
                 continue;
             }
             let it = pgexpr_item(inner, &inner.derive[k])?;
-            if !cells_pgexpr_ok_inner(it.expr.cast())? {
+            if !cells_pgexpr_ok_inner(PgRef::from_raw(it.expr.cast()))? {
                 return Ok(true);
             }
         }
@@ -181,9 +185,9 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
     }
 }
 pub fn resolve_sub_var(
-    n: *const sift_abi::PgNode,
-    sub_tlist: *const sift_abi::PgNode,
-    inner_tlist: *const sift_abi::PgNode,
+    n: *const PgNode,
+    sub_tlist: *const PgNode,
+    inner_tlist: *const PgNode,
     inner: &CSiftAggSpec,
 ) -> Result<Option<(bool, c_int, c_int)>, SiftError> {
     let s = strip_relabel_const(n.cast())?;
@@ -227,16 +231,16 @@ fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } { Ok(Some(op_out)) } else { Ok(None) }
 }
 unsafe fn two_bin_atom(
-    n: *const sift_abi::PgNode,
-    sub_tlist: *const sift_abi::PgList,
-    inner_tlist: *const sift_abi::PgList,
+    n: NodeOpt<'_>,
+    sub_tlist: *const PgList,
+    inner_tlist: *const PgList,
     inner: &CSiftAggSpec,
     inner_agg_io: &mut c_int,
     map_only: &mut bool,
     op_out: &mut u8,
     val_out: &mut f64,
 ) -> Result<bool, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
+    let s = strip_relabel_const(n.as_ptr().cast())?;
     if s.is_null() {
         return Ok(false);
     }
@@ -293,9 +297,9 @@ unsafe fn two_bin_atom(
     Ok(true)
 }
 pub unsafe fn two_bin_pred(
-    pred: *const sift_abi::PgNode,
-    sub_tlist: *const sift_abi::PgList,
-    inner_tlist: *const sift_abi::PgList,
+    pred: NodeOpt<'_>,
+    sub_tlist: *const PgList,
+    inner_tlist: *const PgList,
     inner: &CSiftAggSpec,
     inner_agg_out: Option<&mut c_int>,
     map_only: &mut bool,
@@ -305,7 +309,7 @@ pub unsafe fn two_bin_pred(
         let mut ia_idx = -1;
         *bp = CSiftTwoBinPred::default();
         *map_only = false;
-        let s = strip_relabel_const(pred.cast())?;
+        let s = strip_relabel_const(pred.as_ptr().cast())?;
         let sn = node_inspect(s.cast())?;
         if sn.tag == TAG_BOOLEXPR {
             let atoms = crate::plan::unnest::host::list_ptrs(sn.ptrs[0].cast());
@@ -317,7 +321,7 @@ pub unsafe fn two_bin_pred(
             for atom in atoms {
                 let idx = bp.nclauses as usize;
                 if !two_bin_atom(
-                    atom.cast(),
+                    PgRef::from_raw(atom.cast()),
                     sub_tlist,
                     inner_tlist,
                     inner,
@@ -332,7 +336,7 @@ pub unsafe fn two_bin_pred(
             }
         } else {
             if !two_bin_atom(
-                s.cast_const().cast(),
+                PgRef::from_raw(s.cast_const().cast()),
                 sub_tlist,
                 inner_tlist,
                 inner,
@@ -378,7 +382,7 @@ pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, S
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 1;
     r.i32s[1] = key_idx;
-    r.arg0 = spec as *mut sift_abi::PgNode;
+    r.arg0 = spec as *mut PgNode;
     Ok(r.execute()?.u64s[0] != 0)
 }
 pub unsafe fn two_inner_ok(
@@ -442,7 +446,7 @@ pub unsafe fn two_inner_ok(
         let mut raw_elem_keys = 0u64;
         let mut shifted_derive_mask = 0u32;
         let mut ext_derive_mask = 0u32;
-        let mut jexpr_keys: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut jexpr_keys: *mut PgNode = ptr::null_mut();
         let mut covered_jexprs = std::collections::BTreeSet::new();
         for i in 0..inner.keys.count() {
             let k = &inner.keys[i as usize];
@@ -492,7 +496,7 @@ pub unsafe fn two_inner_ok(
                 if !ext_ptr.is_null()
                     && dead_left_dim >= 0
                     && mapped_rcol >= 0
-                    && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, je.cast())?
+                    && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, PgRef::from_raw(je.cast()))?
                 {
                     if agg_key_generic(inner_ptr, k)? {
                         return Ok(false);
@@ -504,8 +508,8 @@ pub unsafe fn two_inner_ok(
                     covered_jexprs.insert(k.slot);
                     continue;
                 }
-                if cells_jexpr_inputs_ok_inner(inner_ptr, je, lookup_dims, &mut key_lookup_dims)? {
-                    jexpr_keys = bms_add_member(jexpr_keys.cast(), k.slot)?.cast();
+                if cells_jexpr_inputs_ok_inner(inner_ptr, PgRef::from_raw(je), lookup_dims, &mut key_lookup_dims)? {
+                    jexpr_keys = bms_add_member(PgRef::from_raw(jexpr_keys.cast()), k.slot)?.cast();
                     covered_jexprs.insert(k.slot);
                     continue;
                 }
@@ -602,7 +606,7 @@ pub unsafe fn two_inner_ok(
         }
         if allow_ext && !ext_ptr.is_null() {
             let ext = &mut *ext_ptr;
-            let (other_cols, mut nn_cols, multi_cols) = two_elem_where_cols(x.elem_where.cast())?;
+            let (other_cols, mut nn_cols, multi_cols) = two_elem_where_cols(PgListRef::from_raw(x.elem_where.cast()))?;
             ext.dead_lookup.raw_elem_cols |= raw_elem_keys | other_cols | nn_cols;
             nn_cols &= !(*elem_dims | other_cols);
             if nn_cols.count_ones() > 1 || (nn_cols != 0 && x.elem.col_leaf[nn_cols.trailing_zeros() as usize] < 0) {
@@ -650,8 +654,8 @@ pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &
     Ok(true)
 }
 pub fn inner_id_col(
-    sub_tlist: *const sift_abi::PgNode,
-    inner_tlist: *const sift_abi::PgNode,
+    sub_tlist: NodeOpt<'_>,
+    inner_tlist: NodeOpt<'_>,
     inner: &CSiftAggSpec,
     id_attno: c_int,
 ) -> Result<Option<CSiftAggCol>, SiftError> {
@@ -659,7 +663,7 @@ pub fn inner_id_col(
         return Ok(None);
     }
     let dummy = crate::plan::unnest::host::make_var(1, id_attno, 0, -1, 0, 0)?;
-    let Some((is_key, idx, _)) = resolve_sub_var(dummy, sub_tlist, inner_tlist, inner)? else {
+    let Some((is_key, idx, _)) = resolve_sub_var(dummy, sub_tlist.as_ptr(), inner_tlist.as_ptr(), inner)? else {
         return Ok(None);
     };
     if !is_key {
@@ -667,14 +671,11 @@ pub fn inner_id_col(
     }
     Ok(Some(inner.keys[idx as usize]))
 }
-pub fn case_count_pred(
-    expr: *const sift_abi::PgNode,
-    is_sum: bool,
-) -> Result<Option<(*const sift_abi::PgNode, *const sift_abi::PgNode)>, SiftError> {
+pub fn case_count_pred(expr: NodeOpt<'_>, is_sum: bool) -> Result<Option<(*const PgNode, *const PgNode)>, SiftError> {
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 0;
     r.i32s[1] = i32::from(is_sum);
-    r.arg0 = expr.cast_mut();
+    r.arg0 = expr.as_ptr();
     let out = r.execute()?;
     if out.arg0.is_null() { Ok(None) } else { Ok(Some((out.arg0, out.arg1))) }
 }

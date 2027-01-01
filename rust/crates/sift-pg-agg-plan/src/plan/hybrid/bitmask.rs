@@ -1,9 +1,11 @@
 use crate::hooks;
+use crate::pg::NodeOpt;
 use crate::plan::s1::hybrid::exec;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU64, Ordering};
 pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 pub use sift_plan_ir::hybrid_bitmask_wire_types::{CHybridParTotals, CHybridRow};
 use sift_planner::hybrid_scan::{
@@ -97,10 +99,10 @@ pub fn hybrid_usable_output_core(is_table: bool, typid: u32, col_flags: u32, bad
 }
 
 pub unsafe fn hybrid_visible_batch_impl(
-    vis: *mut sift_abi::PgNode,
+    vis: NodeOpt<'_>,
     tids: &[u64],
     vm_trusted: u64,
-    vm_arg: *mut sift_abi::PgNode,
+    vm_arg: NodeOpt<'_>,
     live: &mut [u64],
 ) -> Result<(), SiftError> {
     let n_u = tids.len();
@@ -120,7 +122,7 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    unsafe { hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis) }?;
+    unsafe { hooks::vis_blocks_allvisible(vis.as_ptr().cast(), &blocks, &mut allvis) }?;
     if vm_trusted != 0 {
         let trusted = exec::accepts_key(vm_trusted, vm_arg)? != 0;
         if !trusted {
@@ -148,7 +150,7 @@ pub unsafe fn hybrid_visible_batch_impl(
                 offmask[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
-        unsafe { hooks::vis_filter_page(vis.cast(), blk, &mut offmask) }?;
+        unsafe { hooks::vis_filter_page(vis.as_ptr().cast(), blk, &mut offmask) }?;
         for &(_, r) in group {
             let off = (tids[r] & 0xFFFF) as u32;
             let keep = if off > 0 && off <= max_off {

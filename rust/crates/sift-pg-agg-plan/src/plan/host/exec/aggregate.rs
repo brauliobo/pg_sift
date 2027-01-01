@@ -3,8 +3,7 @@ use super::u2p;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines;
-use crate::plan::host::{operations, pg};
+use crate::plan::host::{inlines, operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -337,7 +336,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             }
             let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
             let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<sift_abi::PgNode>()) }?;
+            let ec = unsafe { pg_try_call(|| (CreateStandaloneExprContext()).cast::<PgNode>()) }?;
             fd_set_ptr(nga, FD_AGGGENAGG_DIR, dir);
             fd_set_ptr(nga, FD_AGGGENAGG_DIRNULL, dirnull);
             fd_set_ptr(nga, FD_AGGGENAGG_CX, ec);
@@ -456,9 +455,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     fc_set_arg(sfc, 0, a.final_fn, false);
                     let (raw, _) = gen_invoke(gn.cast(), ga.cast(), sfc, false, false)?;
                     let r = unsafe {
-                        pg_try_call(|| {
-                            (pg_detoast_datum_packed(crate::pg::node_ptr(raw).cast())).cast::<sift_abi::PgNode>()
-                        })
+                        pg_try_call(|| (pg_detoast_datum_packed(crate::pg::node_ptr(raw).cast())).cast::<PgNode>())
                     }?;
                     let len = varsize_any(r.cast()) as u32;
                     let hb = unsafe { &mut *buf };

@@ -3,26 +3,28 @@ use super::u2p;
 use crate::hooks::sift_col_plan_cache_memo;
 use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_card_view;
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, struct_size};
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::{inlines, invoke, pg};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{FreeExprContext, try_index_open};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
 unsafe extern "C" {
     fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;
 }
-pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> {
+pub fn eval_const(p0: NodeOpt<'_>, p1: u64) -> Result<u64, SiftError> {
     let et = pg::expression_info(u2p(p1))?;
     let (ty, tm, col) = (et.ty, et.typmod, et.collation);
-    pg::ast_set_op(p0)?;
-    let ec = unsafe { pg_try_call(|| CreateStandaloneExprContext()) }?.cast::<sift_abi::PgNode>();
-    let ei = pg::init_expr(p0, ptr::null_mut())?;
+    pg::ast_set_op(p0.as_ptr())?;
+    let ec = unsafe { pg_try_call(|| CreateStandaloneExprContext()) }?.cast::<PgNode>();
+    let ei = pg::init_expr(p0.as_ptr(), ptr::null_mut())?;
     let ev = pg::eval_expr(ei, ec)?;
     let (mut res, nl) = (ev.value, ev.is_null != 0);
     let ti = pg::type_layout(ty as u32)?;
@@ -33,17 +35,17 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     unsafe { pg_try_call(|| FreeExprContext(ec.cast(), true)) }?;
     Ok((pg::make_const(ty, tm, col, tl, res, u64::from(nl), u64::from(bv))?) as usize as u64)
 }
-pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let cr = fd_get(a, FD_FOREIGNKEYCACHEINFO_CONRELID);
-    let cfr = fd_get(a, FD_FOREIGNKEYCACHEINFO_CONFRELID);
-    let nk = fd_get(a, FD_FOREIGNKEYCACHEINFO_NKEYS);
-    let oid = fd_get(a, FD_FOREIGNKEYCACHEINFO_CONOID);
-    let k0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
-    let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
+pub fn foreign_key_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
+    let cr = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONRELID);
+    let cfr = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONFRELID);
+    let nk = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_NKEYS);
+    let oid = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONOID);
+    let k0 = arr_rw(fd_addr(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
+    let f0 = arr_rw(fd_addr(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
 }
 pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) -> Result<[u64; 4], SiftError> {
-    let v = invoke::ptr_u32_bool(sift_agg_rel_card_view as *mut sift_abi::PgNode, relid, u64::from(is_table))?;
+    let v = invoke::ptr_u32_bool(sift_agg_rel_card_view as *mut PgNode, relid, u64::from(is_table))?;
     if v.is_null() {
         return Ok([0; 4]);
     }
@@ -82,44 +84,36 @@ pub fn col_plan_memo() -> Result<[u64; 4], SiftError> {
     }
     Ok([u64::from(ok), if ok { pl } else { 0 }, if ok { ep } else { 0 }, 0])
 }
-pub fn aggspec_route_fields(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let rt = fd_get(a, FD_SIFTAGGSPEC_ROUTE);
-    let mk = fd_ptr(a, FD_SIFTAGGSPEC_MARKER);
-    let rid = fd_get(a, FD_SIFTAGGSPEC_RELID);
-    let it = fd_get(a, FD_SIFTAGGSPEC_IS_TABLE);
+pub fn aggspec_route_fields(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
+    let rt = fd_get(a.as_ptr(), FD_SIFTAGGSPEC_ROUTE);
+    let mk = fd_ptr(a.as_ptr(), FD_SIFTAGGSPEC_MARKER);
+    let rid = fd_get(a.as_ptr(), FD_SIFTAGGSPEC_RELID);
+    let it = fd_get(a.as_ptr(), FD_SIFTAGGSPEC_IS_TABLE);
     let mr = if !mk.is_null() { fd_get(mk, FD_SIFTAGGMARKER_ROUTER) } else { 0 };
     Ok([rt, mr, (rid & 0xFFFF_FFFF) | (u64::from(it != 0) << 32), 0])
 }
-pub fn set_aggscansrc_router_fields(
-    a: *mut sift_abi::PgNode,
-    in_u64: &[*mut sift_abi::PgNode; 9],
-) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
+pub fn set_aggscansrc_router_fields(a: NodeOpt<'_>, in_u64: &[*mut PgNode; 9]) -> Result<[*mut PgNode; 4], SiftError> {
     let g = |i: usize| in_u64[i] as usize as u64;
     {
         if g(0) != 0 {
-            let sr = u2p((a as usize as u64) + g(1) * struct_size(SZ_SIFTAGGSCANSRC));
+            let sr = u2p((a.as_ptr() as usize as u64) + g(1) * struct_size(SZ_SIFTAGGSCANSRC));
             fd_set(sr, FD_SIFTAGGSCANSRC_ROUTER, g(2));
             Ok([ptr::null_mut(); 4])
         } else {
-            let rt = fd_ptr(a, FD_SIFTAGGSCANSRC_ROUTER);
-            let ix = fd_ptr(a, FD_SIFTAGGSCANSRC_INDEX);
-            let ops = fd_ptr(a, FD_SIFTAGGSCANSRC_OPS);
+            let rt = fd_ptr(a.as_ptr(), FD_SIFTAGGSCANSRC_ROUTER);
+            let ix = fd_ptr(a.as_ptr(), FD_SIFTAGGSCANSRC_INDEX);
+            let ops = fd_ptr(a.as_ptr(), FD_SIFTAGGSCANSRC_OPS);
             Ok([rt, ix, ops, ptr::null_mut()])
         }
     }
 }
-pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64, 0, 0, 0])
+pub fn foreign_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
+    Ok([(invoke::ptr_ptr(RelationGetFKeyList as *mut PgNode, a.as_ptr())?) as usize as u64, 0, 0, 0])
 }
 pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
-    Ok([
-        (unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<sift_abi::PgNode>()) as usize as u64,
-        0,
-        0,
-        0,
-    ])
+    Ok([(unsafe { pg_try_call(|| try_index_open(a as u32, g0 as i32)) }?.cast::<PgNode>()) as usize as u64, 0, 0, 0])
 }
-pub fn source_enter(a: *mut sift_abi::PgNode, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut sift_abi::PgNode, a, u64::from(g0 != 0), g1)?;
+pub fn source_enter(a: NodeOpt<'_>, g0: u64, g1: NodeOpt<'_>) -> Result<(), SiftError> {
+    invoke::void_ptr_bool_ptr(sift_agg_source_enter as *mut PgNode, a.as_ptr(), u64::from(g0 != 0), g1.as_ptr())?;
     Ok(())
 }

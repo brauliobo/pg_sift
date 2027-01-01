@@ -2,11 +2,10 @@ use crate::hooks::sift_f2d_granule_rows;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{
-    agg_plan_fields, cpu_operator_cost, index_key_at, max_align_f64, prunes_partitions_at_start, seq_page_cost,
-    set_left_plan, set_list_item, set_plan_tree, set_right_plan, set_subquery_plan, sift_agg_rel_card_view,
-    sift_star_chunks, sift_star_parts_split, spec_part_source, store_ops_for_oid,
+    agg_plan_fields, cpu_operator_cost, index_key_at, max_align_f64, pg_call, prunes_partitions_at_start,
+    seq_page_cost, set_left_plan, set_list_item, set_plan_tree, set_right_plan, set_subquery_plan,
+    sift_agg_rel_card_view, sift_star_chunks, sift_star_parts_split, spec_part_source, store_ops_for_oid,
 };
 use crate::plan::cost::scope::{
     SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan, sift_rs_star_pass_cost,

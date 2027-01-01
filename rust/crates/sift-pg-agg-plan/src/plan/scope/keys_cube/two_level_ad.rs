@@ -7,11 +7,12 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_count, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
 };
+use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 
 pub(super) struct OuterAdShape {
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     ad_rti: i32,
     ad_rel: *mut sift_abi::PgNode,
     join_pairs: Vec<(i16, i16)>,
@@ -69,7 +70,7 @@ pub(super) fn ad_col_label_vals(ad: &OuterAd, var_node: u64) -> Result<Option<Ve
     Ok(Some(vals))
 }
 
-fn find_ec_join_pairs(root: *mut sift_abi::HostPlannerInfo, r1: i32, r2: i32) -> Result<Vec<(i16, i16)>, SiftError> {
+fn find_ec_join_pairs(root: *mut HostPlannerInfo, r1: i32, r2: i32) -> Result<Vec<(i16, i16)>, SiftError> {
     let ecs = scope_pg::planner_join_info(root.cast())?.0;
     let mut pairs = Vec::new();
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
@@ -143,7 +144,7 @@ pub(super) fn detect_outer_ad_shape(
     ad_rti: i32,
     sub_rti: i32,
 ) -> Result<Option<OuterAdShape>, SiftError> {
-    let root = tc.query.root().as_ptr().cast::<sift_abi::HostPlannerInfo>();
+    let root = tc.query.root().as_ptr().cast::<HostPlannerInfo>();
     let ad_rel = rel_at(root.cast(), ad_rti)?;
     let sub_rel = rel_at(root.cast(), sub_rti)?;
     if ad_rel.is_null() || !is_plain_subquery_rel(tc, sub_rti)? {

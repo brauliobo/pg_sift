@@ -2,6 +2,7 @@
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, text_match_impl};
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
@@ -37,8 +38,7 @@ use sift_abi::pg::{BOOLOID, BTLESS_STRATEGY_NUMBER, DATEOID, INT8OID, JSONBOID, 
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub(super) fn has_unnest_seed(plan: &CAggPlan) -> bool {
     unsafe { plan.xseed.as_ref() }.is_some_and(|seed| seed.unnest)
@@ -69,7 +69,7 @@ pub fn present_leaf_rs(ap: &CAggPlan, att: i32) -> Result<i32, SiftError> {
         crate::pg::node_ptr(nodes::column_relation(ap.colrel.cast())[0])
     } else {
         let rel = plan_rel_impl(ap)?;
-        crate::plan::qual::jsonb::rel_leaves_schema((&raw const rel).cast())?.cast_mut().cast::<sift_abi::PgNode>()
+        crate::plan::qual::jsonb::rel_leaves_schema((&raw const rel).cast())?.cast_mut().cast::<PgNode>()
     };
     if sch.is_null() {
         return Ok(-1);
@@ -137,17 +137,17 @@ fn doc_pres_of(ap: &CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>, Sif
     }
     Ok(Some((attno, leaf)))
 }
-fn chosen_alts_mut(n: *mut PgNode, rows: f64) -> Result<u64, SiftError> {
-    if n.is_null() {
+fn chosen_alts_mut(n: NodeOpt<'_>, rows: f64) -> Result<u64, SiftError> {
+    if n.is_none() {
         return Ok(0);
     }
-    if tag_of(n) != TAG_ALT_SUBPLAN {
-        let kids = expr_kids(n, true)?;
+    if tag_of(n.as_ptr()) != TAG_ALT_SUBPLAN {
+        let kids = expr_kids(n.as_ptr(), true)?;
         let mut nkids = Vec::with_capacity(kids.len());
         for k in kids {
-            nkids.push(chosen_alts_mut(k, rows)?);
+            nkids.push(chosen_alts_mut(unsafe { PgRef::from_raw(k) }, rows)?);
         }
-        return expr_replace_kids(n, &nkids);
+        return expr_replace_kids(n.as_ptr(), &nkids);
     }
     let mut best = ptr::null_mut::<PgNode>();
     let mut best_cost = f64::INFINITY;
@@ -235,15 +235,16 @@ fn ql_ext_tail(
                 } else {
                     ptr::null_mut()
                 };
-                if unsafe { crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), b_p) }?
-                    || (!indpred.is_null() && catalog::implied(list_make1(cl)?, indpred)? != 0)
+                if unsafe {
+                    crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), PgRef::from_raw(b_p))
+                }? || (!indpred.is_null() && catalog::implied(list_make1(cl)?, indpred)? != 0)
                 {
                     out[0] = 1;
-                } else if unsafe { sift_agg_marker_take(a_p.cast(), b_p.cast()) }? {
+                } else if unsafe { sift_agg_marker_take(a_p.cast(), PgRef::from_raw(b_p.cast())) }? {
                     out[0] = 2;
                 } else if !pc
-                    && (unsafe { sift_agg_tid_qual(a_p.cast(), b_p.cast()) }?
-                        || unsafe { sift_agg_text_qual(a_p.cast(), b_p.cast()) }?)
+                    && (unsafe { sift_agg_tid_qual(PgRef::from_raw(a_p.cast()), PgRef::from_raw(b_p.cast())) }?
+                        || unsafe { sift_agg_text_qual(PgRef::from_raw(a_p.cast()), PgRef::from_raw(b_p.cast())) }?)
                 {
                     out[0] = 3;
                 }
@@ -257,7 +258,7 @@ fn ql_ext_tail(
                         || ((b >> 32) == 0 && ap.spec.tid_range));
                 let mut mn = if sc { SIFT_BQ_SCAN } else { SIFT_BQ_HEAP };
                 let mut mx = mn;
-                for (idx, vq) in unsafe { list_iter_ptr::<PgNode>(ap.spec.vqual.cast()) }
+                for (idx, vq) in crate::plan::host::client::list_ptrs(ap.spec.vqual.cast())
                     .skip(vb.max(0) as usize)
                     .take((va - vb).max(0) as usize)
                     .enumerate()
@@ -291,7 +292,7 @@ fn ql_ext_tail(
                 let mut hd = false;
                 let vq_len = list_len(ap.spec.vqual.cast());
                 if vq_len > c - 2 {
-                    for x in unsafe { list_iter_ptr::<PgNode>(ar.cast()) } {
+                    for x in crate::plan::host::client::list_ptrs(ar.cast()) {
                         if tag_of(x) == TAG_VAR && (nodes::var(x)[2] >> 32) as u32 == JSONBOID {
                             hd = true;
                         }
@@ -315,7 +316,7 @@ fn ql_ext_tail(
                         ap.why_at = b_p.cast();
                         ok = false;
                     } else {
-                        for q in unsafe { list_iter_ptr::<PgNode>(ap.spec.vqual.cast()) } {
+                        for q in crate::plan::host::client::list_ptrs(ap.spec.vqual.cast()) {
                             if invoke::plan_ok(a_p, q, ap.root.cast())? == 0 {
                                 ap.why = AGG_REFUSE_WHERE;
                                 ap.why_at = q.cast();
@@ -345,7 +346,8 @@ fn ql_ext_tail(
                 }
                 if ok {
                     let _ = invoke::void_ptr(sift_agg_marker_joins as *mut PgNode, a_p)?;
-                    ok = unsafe { sift_agg_compile_text(a_p.cast()) }? && !(ap.spec.tid_range && !ap.text.is_null());
+                    ok = unsafe { sift_agg_compile_text(PgRef::from_raw(a_p.cast())) }?
+                        && !(ap.spec.tid_range && !ap.text.is_null());
                 }
                 out[0] = u64::from(ok);
             }
@@ -397,8 +399,10 @@ fn ql_ext_tail(
             8 => ap.heap_rows = true,
             9 => {
                 let mut rest = 0u64;
-                out[0] = (unsafe { sift_agg_tests_contains_quals(a_p.cast(), b_p.cast(), (&raw mut rest).cast()) }?
-                    .cast::<PgNode>()) as usize as u64;
+                out[0] = (unsafe {
+                    sift_agg_tests_contains_quals(a_p.cast(), b_p.cast(), PgRef::from_raw((&raw mut rest).cast()))
+                }?
+                .cast::<PgNode>()) as usize as u64;
                 out[1] = rest;
             }
             10 => {
@@ -417,15 +421,15 @@ fn ql_ext_tail(
             if ap.batch_ok {
                 let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[1]).max(1.0);
                 let jt = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
-                let dn = crate::pg::node_ptr(cols_api::doc_nulls_as_presence_rs(a_p, jt)?);
+                let dn = crate::pg::node_ptr(cols_api::doc_nulls_as_presence_rs(unsafe { PgRef::from_raw(a_p) }, jt)?);
                 let ul = invoke::ptr_ptr_ptr(sift_agg_unnest_length_vars as *mut PgNode, a_p, dn)?;
-                let cl = crate::pg::node_ptr(chosen_alts_mut(ul, rows)?);
+                let cl = crate::pg::node_ptr(chosen_alts_mut(unsafe { PgRef::from_raw(ul) }, rows)?);
                 let relid = nodes::relation(ap.rel.cast())[0] & 0xFFFF;
                 let _ = throwing::change_vars(cl, relid)?;
                 let mut jb = false;
                 if has_unnest_seed(ap) {
                     let vs = throwing::var_clause(cl, PVC_RECURSE_PLACEHOLDERS as u64)?;
-                    for v in unsafe { list_iter_ptr::<PgNode>(vs.cast()) } {
+                    for v in crate::plan::host::client::list_ptrs(vs.cast()) {
                         jb |= (nodes::var(v)[2] >> 32) as u32 == JSONBOID;
                     }
                 }
@@ -443,9 +447,7 @@ fn ql_ext_tail(
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()
                             } else {
-                                let clause = unsafe {
-                                    sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::Node>::from_raw(b_p.cast())
-                                };
+                                let clause = unsafe { PgRef::<sift_pg_sys::pg::Node>::from_raw(b_p.cast()) };
                                 json_length_qual(&rel, clause.and_then(|n| n.cast()))?
                             };
                             if !iq.is_null() {
@@ -695,7 +697,7 @@ pub fn ql_ext_dispatch(
             let mut gt = !ap.xseed.is_null() && (nodes::planner_global(root.cast())[1] & 1) != 0;
             let (mut cl, mut fq) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
             let bri = crate::pg::node_ptr(r0[3]);
-            for ri in unsafe { list_iter_ptr::<PgNode>(bri.cast()) } {
+            for ri in crate::plan::host::client::list_ptrs(bri.cast()) {
                 let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
                 let pc = (rf[1] & 1) != 0;
                 gt |= pc;
@@ -703,7 +705,9 @@ pub fn ql_ext_dispatch(
                 if !pc
                     && bms_is_empty(rf[2])
                     && bms_equal(rf[3], r0[1])?
-                    && !unsafe { crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), ri) }?
+                    && !unsafe {
+                        crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), PgRef::from_raw(ri))
+                    }?
                 {
                     fq = (lappend(fq.cast(), copy_object(crate::pg::node_ptr(rf[0]))?)?).cast();
                 }
@@ -719,12 +723,12 @@ pub fn ql_ext_dispatch(
             } else {
                 let ord = crate::plan::unnest::plan::quals_in_order_inner(root.cast(), bri.cast())?;
                 let (mut tx, mut rs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                for ri in unsafe { list_iter_ptr::<PgNode>(ord.cast()) } {
+                for ri in crate::plan::host::client::list_ptrs(ord.cast()) {
                     let ri_u = crate::plan::join::pg::u64_p(ri);
                     let pc = (nodes::restriction(ri_u)[1] & 1) != 0;
                     if !pc
                         && reloptkind == u64::from(RELOPT_BASEREL)
-                        && !unsafe { text_match_impl(rel.cast(), ri)? }.0.is_null()
+                        && !unsafe { text_match_impl(PgRef::from_raw(rel.cast()), PgRef::from_raw(ri))? }.0.is_null()
                     {
                         tx = lappend(tx.cast(), ri_u)?.cast();
                     } else {

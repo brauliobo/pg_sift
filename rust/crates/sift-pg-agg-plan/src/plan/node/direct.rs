@@ -5,6 +5,7 @@ use crate::hooks::{
     sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_distinct_count,
     sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state,
 };
+use crate::pg::NodeOpt;
 use crate::plan::fuse::scope;
 use crate::plan::order::bsort::{bsort_begin_raw_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl};
 use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl};
@@ -15,16 +16,15 @@ use crate::plan::star::host::key_filters;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
     FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
     datumGetSize, estimate_num_groups, float_overflow_error,
 };
-use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::CSiftRadixShape;
 use sift_pg_agg_abi::pwt_pg_leaves::{c_try, fn_ptr};
 use sift_pg_agg_abi::stream_state::agg_state_tail;
-use sift_pg_agg_abi::vector;
+use sift_pg_agg_abi::{acc, fuse_scope, vector};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 
 type Ptr = *mut sift_abi::PgNode;
@@ -72,8 +72,8 @@ pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, Si
 }
 
 #[inline]
-pub(crate) fn alloc_aligned(cx: Ptr, size: usize, align: usize) -> Result<Ptr, SiftError> {
-    Ok(unsafe { c_try(|| MemoryContextAllocAligned(cx.cast(), size, align, 0))? }.cast())
+pub(crate) fn alloc_aligned(cx: NodeOpt<'_>, size: usize, align: usize) -> Result<Ptr, SiftError> {
+    Ok(unsafe { c_try(|| MemoryContextAllocAligned(cx.as_ptr().cast(), size, align, 0))? }.cast())
 }
 
 #[inline]
@@ -96,28 +96,38 @@ pub(crate) fn explain_marker(marker: Ptr, route: Ptr, es: Ptr, relid: u32) -> Re
 }
 
 #[inline]
-pub(crate) fn pgexpr_exec(expr: Ptr) -> Result<bool, SiftError> {
-    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_exec(expr.cast_const().cast())) }
+pub(crate) fn pgexpr_exec(expr: NodeOpt<'_>) -> Result<bool, SiftError> {
+    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_exec(expr.as_ptr().cast_const().cast())) }
 }
 
 #[inline]
-pub(crate) fn pgexpr_reset_cache(expr: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_reset_cache(expr.cast())) }
+pub(crate) fn pgexpr_reset_cache(expr: NodeOpt<'_>) -> Result<(), SiftError> {
+    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_reset_cache(expr.as_ptr().cast())) }
 }
 
 #[inline]
-pub(crate) fn key_expr_reset(expr: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_agg_key_expr_reset(expr.cast())) }
+pub(crate) fn key_expr_reset(expr: NodeOpt<'_>) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_agg_key_expr_reset(expr.as_ptr().cast())) }
 }
 
 #[inline]
-pub(crate) fn estimate_groups(root: Ptr, exprs: Ptr, input_rows: f64) -> Result<f64, SiftError> {
-    unsafe { c_try(|| estimate_num_groups(root.cast(), exprs.cast(), input_rows, ptr::null_mut(), ptr::null_mut())) }
+pub(crate) fn estimate_groups(root: NodeOpt<'_>, exprs: NodeOpt<'_>, input_rows: f64) -> Result<f64, SiftError> {
+    unsafe {
+        c_try(|| {
+            estimate_num_groups(
+                root.as_ptr().cast(),
+                exprs.as_ptr().cast(),
+                input_rows,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })
+    }
 }
 
 #[inline]
-pub(crate) fn bsort_get_slot(bs: Ptr, slot: Ptr) -> Result<bool, SiftError> {
-    unsafe { bsort_get_slot_impl(bs.cast(), true, slot.cast()) }
+pub(crate) fn bsort_get_slot(bs: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<bool, SiftError> {
+    unsafe { bsort_get_slot_impl(bs.as_ptr().cast(), true, slot.as_ptr().cast()) }
 }
 
 #[inline]
@@ -126,8 +136,8 @@ pub(crate) fn bsort_next_raw(bs: Ptr) -> Result<Option<(Ptr, u32)>, SiftError> {
 }
 
 #[inline]
-pub(crate) fn bsort_put_slot(bs: Ptr, slot: Ptr) -> Result<(), SiftError> {
-    unsafe { bsort_put_slot_impl(bs.cast(), slot.cast()) }
+pub(crate) fn bsort_put_slot(bs: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<(), SiftError> {
+    unsafe { bsort_put_slot_impl(bs.as_ptr().cast(), slot.as_ptr().cast()) }
 }
 
 #[inline]
@@ -149,13 +159,18 @@ pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Resu
 }
 
 #[inline]
-pub(crate) fn first_new(cx: Ptr, desc: Ptr, keys: Ptr, half_hash: u64) -> Result<Ptr, SiftError> {
+pub(crate) fn first_new(
+    cx: NodeOpt<'_>,
+    desc: NodeOpt<'_>,
+    keys: NodeOpt<'_>,
+    half_hash: u64,
+) -> Result<Ptr, SiftError> {
     Ok(unsafe {
         c_try(|| {
             sift_agg_first_new(
-                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.as_ptr().cast()),
                 desc,
-                &*keys.cast(),
+                &*keys.as_ptr().cast(),
                 half_hash,
             )
         })?
@@ -164,12 +179,12 @@ pub(crate) fn first_new(cx: Ptr, desc: Ptr, keys: Ptr, half_hash: u64) -> Result
 }
 
 #[inline]
-pub(crate) fn first_offer(first: Ptr, slot: Ptr) -> Result<(), SiftError> {
+pub(crate) fn first_offer(first: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_agg_first_offer(first, slot)) }
 }
 
 #[inline]
-pub(crate) fn first_next(first: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+pub(crate) fn first_next(first: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<bool, SiftError> {
     unsafe { c_try(|| sift_agg_first_next(first, slot)) }
 }
 
@@ -180,7 +195,17 @@ pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
 
 #[inline]
 pub(crate) fn rec_flush_ht(rec: Ptr, ht: Ptr, acc: Ptr, emit: Ptr, ctx: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), ht.cast(), acc, fn_ptr(emit.cast_const().cast()), ctx)) }
+    unsafe {
+        c_try(|| {
+            sift_rec_flush_ht(
+                rec.cast(),
+                ht.cast(),
+                PgRef::from_raw(acc),
+                fn_ptr(emit.cast_const().cast()),
+                PgRef::from_raw(ctx),
+            )
+        })
+    }
 }
 
 #[inline]
@@ -243,15 +268,15 @@ pub(crate) fn budget_reset(budget: &mut acc::CSiftAggBudget, total: u64) {
 pub(crate) fn par_attached(state: Ptr) -> Result<bool, SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| crate::hooks::sift_agg_par_node_attached(st.par.cast_const().cast()))
+        c_try(|| crate::hooks::sift_agg_par_node_attached(PgRef::from_raw(st.par.cast_const().cast())))
     }
 }
 
 #[inline]
-pub(crate) fn par_summary(state: Ptr, summary: Ptr) -> Result<(), SiftError> {
+pub(crate) fn par_summary(state: NodeOpt<'_>, summary: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
-        c_try(|| sift_agg_par_node_summary(st.par.cast_const().cast(), summary.cast()))
+        let st = agg_state_tail(state.as_ptr().cast());
+        c_try(|| sift_agg_par_node_summary(st.par.cast_const().cast(), summary.as_ptr().cast()))
     }
 }
 
@@ -259,7 +284,7 @@ pub(crate) fn par_summary(state: Ptr, summary: Ptr) -> Result<(), SiftError> {
 pub(crate) fn par_set_alone(state: Ptr, alone: bool) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| crate::hooks::sift_agg_par_node_set_alone(st.par.cast(), alone))
+        c_try(|| crate::hooks::sift_agg_par_node_set_alone(PgRef::from_raw(st.par.cast()), alone))
     }
 }
 
@@ -267,7 +292,7 @@ pub(crate) fn par_set_alone(state: Ptr, alone: bool) -> Result<(), SiftError> {
 pub(crate) fn star_set_budget_one_pass(state: Ptr, budget: Ptr) -> Result<bool, SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| key_filters::sift_agg_star_set_budget(st.star.cast(), budget))?;
+        c_try(|| key_filters::sift_agg_star_set_budget(st.star.cast(), PgRef::from_raw(budget)))?;
         c_try(|| sift_agg_star_one_pass(st.star.cast_const().cast()))
     }
 }
@@ -291,9 +316,9 @@ pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
 }
 
 #[inline]
-pub(crate) fn fuse_detach(state: Ptr) -> Result<(), SiftError> {
+pub(crate) fn fuse_detach(state: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| scope::sift_agg_fuse_detach(&mut st.arm))
     }
 }
@@ -320,7 +345,12 @@ pub(crate) fn scope_routers_equal(state: Ptr, other: Ptr) -> Result<bool, SiftEr
     unsafe {
         let st = agg_state_tail(state.cast());
         let st1 = agg_state_tail(other.cast());
-        c_try(|| route_plan::sift_agg_scope_routers_equal(st1.sources.cast(), st.sources.cast()))
+        c_try(|| {
+            route_plan::sift_agg_scope_routers_equal(
+                PgRef::from_raw(st1.sources.cast()),
+                PgRef::from_raw(st.sources.cast()),
+            )
+        })
     }
 }
 
@@ -333,12 +363,12 @@ pub(crate) fn gpu_end(state: Ptr) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn rows_finish_skip(state: Ptr, skip: i64) -> Result<(), SiftError> {
+pub(crate) fn rows_finish_skip(state: NodeOpt<'_>, skip: i64) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| {
             sift_agg_rows_finish(st.rows.cast());
-            sift_agg_rows_skip(st.rows.cast(), skip);
+            sift_agg_rows_skip(PgRef::from_raw(st.rows.cast()), skip);
         })
     }
 }
@@ -364,9 +394,9 @@ pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
 }
 
 #[inline]
-pub(crate) fn cohort_arm_owner(cohort: Ptr, idx: i32) -> Ptr {
+pub(crate) fn cohort_arm_owner(cohort: NodeOpt<'_>, idx: i32) -> Ptr {
     unsafe {
-        let arm = scope::cohort_arms(&*cohort.cast())[idx as usize];
+        let arm = scope::cohort_arms(&*cohort.as_ptr().cast())[idx as usize];
         (&*arm).owner.cast()
     }
 }
@@ -389,8 +419,8 @@ pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: Ptr, group: Ptr)
 }
 
 #[inline]
-pub(crate) fn cohort_mark_ran(cohort: Ptr) {
+pub(crate) fn cohort_mark_ran(cohort: NodeOpt<'_>) {
     unsafe {
-        (&mut *cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
+        (&mut *cohort.as_ptr().cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
     }
 }

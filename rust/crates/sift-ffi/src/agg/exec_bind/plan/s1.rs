@@ -5,6 +5,8 @@ use crate::agg::plan::s1::exec;
 #[cfg(feature = "host-pg")]
 use crate::agg::plan::s1::exports;
 use sift_pg_agg_exec::host::PlanS1Hooks;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_clause_bind: exports::sift_agg_clause_bind,
@@ -13,10 +15,17 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive: exports::sift_agg_pgexpr_derive,
     #[cfg(feature = "host-pg")]
-    sift_agg_pgexpr_derive_begin: |a0, a1| unsafe { exports::sift_agg_pgexpr_derive_begin(a0.cast(), a1.cast()) },
+    sift_agg_pgexpr_derive_begin: |a0, a1| unsafe {
+        exports::sift_agg_pgexpr_derive_begin(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast()))
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive_end: |a0, a1, a2, a3| unsafe {
-        exports::sift_agg_pgexpr_derive_end(a0.cast(), a1.cast(), a2, a3.cast())
+        exports::sift_agg_pgexpr_derive_end(
+            PgRef::from_raw(a0.cast()),
+            PgRef::from_raw(a1.cast()),
+            a2,
+            PgRef::from_raw(a3.cast()),
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive_row: |a0, a1, a2, a3, a4| unsafe {
@@ -37,12 +46,21 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_vars: exports::sift_agg_pgexpr_vars,
     #[cfg(feature = "host-pg")]
-    sift_agg_spec_expr_serial_why: |a0, a1| unsafe { exports::sift_agg_spec_expr_serial_why(a0, a1.cast()) },
+    sift_agg_spec_expr_serial_why: |a0, a1| unsafe {
+        exports::sift_agg_spec_expr_serial_why(PgRef::from_raw(a0), PgRef::from_raw(a1.cast()))
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_spec_serial_why: exports::sift_agg_spec_serial_why,
     #[cfg(feature = "host-pg")]
     sift_vn_derive: |a0, a1, a2, a3, a4, a5| unsafe {
-        exports::sift_vn_derive(a0.cast(), a1.cast(), a2.cast(), a3, a4.cast(), a5.cast())
+        exports::sift_vn_derive(
+            PgRef::from_raw(a0.cast()),
+            a1.cast(),
+            PgRef::from_raw(a2.cast()),
+            a3,
+            PgRef::from_raw(a4.cast()),
+            PgRef::from_raw(a5.cast()),
+        )
     },
     #[cfg(feature = "host-pg")]
     s1_aggregate_checks: ast::aggregate_checks,

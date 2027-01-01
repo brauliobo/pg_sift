@@ -12,8 +12,7 @@ use sift_abi::{HostMemCtx, HostSlot, PgExecutorState};
 use sift_pg_agg_abi::CSiftAggScanArm;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
-use sift_pg_base::guard::call_host;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{call_host, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -581,7 +580,7 @@ pub fn skipped(st: &SiftAggState) -> Result<Skipped<'_>, SiftError> {
 pub fn finish_skip(st: &SiftAggState, skip: i64) -> Result<bool, SiftError> {
     let rf = skipped(st)?;
     unsafe {
-        crate::plan::node::direct::rows_finish_skip(st.as_ptr().cast(), skip - rf.skipped as i64)?;
+        crate::plan::node::direct::rows_finish_skip(PgRef::from_raw(st.as_ptr().cast()), skip - rf.skipped as i64)?;
         if let Some(group) = rf.group {
             let gcx = need(rf.context, "group memory context")?;
             let naggs = (&*rf.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?.as_ptr()).calls.len();

@@ -2,6 +2,7 @@ use crate::hooks::{
     SiftRsUnExistsReuseFixedStreamArgs, sift_rs_un_exists_cost, sift_rs_un_exists_find_test_idx,
     sift_rs_un_exists_norm_fn, sift_rs_un_exists_reuse_fixed_stream, sift_rs_un_exists_test_need,
 };
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, INDEX_VAR, SAGG_E_RECORDSET, SIFT_AGG_XFLAG_VATT};
@@ -32,12 +33,14 @@ use crate::plan::unnest::plan::{unnest_compile_inner, unnest_matches_native_inne
 use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef, PgSet},
@@ -72,7 +75,7 @@ pub(in crate::plan::unnest) unsafe fn tests_len(p: &CAggPlan) -> Result<c_int, S
 fn stream_of<'a>(
     p: &CAggPlan,
     st: &'a mut TestStreams,
-    array: *const sift_abi::PgNode,
+    array: *const PgNode,
     fn_kind: u32,
     at: &mut c_int,
 ) -> Result<Option<&'a mut CSiftAggElemRte>, SiftError> {
@@ -217,13 +220,13 @@ unsafe fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) ->
 unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> Result<bool, SiftError> {
     let e = b.cand.node;
     let is_table = p.is_table;
-    let array = unnest_path_array_inner(e.cast(), is_table)?;
+    let array = unnest_path_array_inner(unsafe { PgRef::from_raw(e.cast()) }, is_table)?;
     // SAFETY: The path array belongs to the current plan.
     let (root, rel, input) = unsafe { (planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(array.cast())) };
     if !unnest_array_ok_inner(root, rel, input)? {
         return Ok(false);
     }
-    let pfn = unnest_path_fn_inner(e.cast())?;
+    let pfn = unnest_path_fn_inner(unsafe { PgRef::from_raw(e.cast()) })?;
     let Some(rte) = stream_of(p, st, array, pfn, &mut b.test.stream)? else {
         return Ok(false);
     };
@@ -236,17 +239,17 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
     // SAFETY: `p` holds live planner state and `rte`/`b` are valid.
     unsafe {
         if !is_table {
-            return Ok(unnest_path_quals_inner(p, rte, e.cast(), &mut b.parts)?
-                && (!unnest_path_keyed_inner(e.cast())?
+            return Ok(unnest_path_quals_inner(p, rte, PgRef::from_raw(e.cast()), &mut b.parts)?
+                && (!unnest_path_keyed_inner(PgRef::from_raw(e.cast()))?
                     || unnest_doc_leaf_inner(p, rte, &mut b.test.doc_leaf)?
                     || b.test.need == 1));
         }
-        if p.jb_exact_values() && b.test.need == 1 && unnest_path_keyed_inner(e.cast())? {
+        if p.jb_exact_values() && b.test.need == 1 && unnest_path_keyed_inner(PgRef::from_raw(e.cast()))? {
             let mut typed = *rte;
             typed.names = list_copy(rte.names.cast())?.cast();
             typed.types = list_copy(rte.types.cast())?.cast();
             typed.kinds = list_copy(rte.kinds.cast())?.cast();
-            if unnest_path_quals_inner(p, &mut typed, e.cast(), &mut b.parts)? {
+            if unnest_path_quals_inner(p, &mut typed, PgRef::from_raw(e.cast()), &mut b.parts)? {
                 *rte = typed;
                 return Ok(true);
             }
@@ -256,10 +259,10 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
     Ok(true)
 }
 
-unsafe fn array_elems_held(p: &mut CAggPlan, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+unsafe fn array_elems_held(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     let mut rte = CSiftAggElemRte::default();
     // SAFETY: the array expression belongs to the current test.
-    let array = unsafe { PgRef::from_raw(array_test_array_inner(e.cast())?.cast()) };
+    let array = unsafe { PgRef::from_raw(array_test_array_inner(e)?.cast()) };
     unnest_array_rte_inner(array, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zero();
@@ -279,7 +282,10 @@ unsafe fn build_tests(
     unsafe {
         let rel_relids = PgSet::from_raw(rel.arg0.cast());
         for &c in cands {
-            if c.sp.is_null() && array_test_call_inner(c.node.cast())? && !array_elems_held(p, c.node.cast())? {
+            if c.sp.is_null()
+                && array_test_call_inner(PgRef::from_raw(c.node.cast()))?
+                && !array_elems_held(p, PgRef::from_raw(c.node.cast()))?
+            {
                 continue;
             }
             let td = c.td.as_ref();
@@ -375,7 +381,7 @@ impl TestInfo {
     pub(in crate::plan::unnest) fn qual_slot(
         &self,
         seed: &sift_pg_agg_abi::agg::CSiftAggExt,
-    ) -> Result<*mut *mut sift_abi::PgNode, SiftError> {
+    ) -> Result<*mut *mut PgNode, SiftError> {
         list_nth_cell_ptr_addr(seed.test_quals.cast(), self.index)
     }
 }
@@ -406,22 +412,22 @@ pub unsafe fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> R
 pub unsafe fn unnest_tests_beside_inner(
     p: &mut CAggPlan,
     own: &CSiftAggElemRte,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-    splits: *const sift_abi::PgNode,
+    out: NodeOpt<'_>,
+    extra: NodeOpt<'_>,
+    splits: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     // SAFETY: `p` holds live planner state and initialized `p.xseed`.
     unsafe {
         let streams = p.jb_streams();
         let wflags = p.jb_where_flags() && !p.is_table;
         let cands = collect_cands(
-            p.root,
+            PgRef::from_raw(p.root),
             p.rel.cast(),
-            out.cast(),
+            PgRef::from_raw(out.as_ptr().cast()),
             extra,
             wflags,
             p.is_table,
-            splits.cast(),
+            splits.as_ptr().cast(),
             ptr::from_mut(p).cast(),
             p.test_dims.cast(),
         )?;
@@ -462,10 +468,10 @@ pub unsafe fn unnest_tests_beside_inner(
     }
 }
 
-unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
+unsafe fn test_flag(p: &CAggPlan, node: NodeOpt<'_>) -> Result<c_int, SiftError> {
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
     for b in unsafe { tests_slice(p)? } {
-        if b.cand.r#where.is_null() && pg_equal(b.cand.node.cast(), node.cast())? {
+        if b.cand.r#where.is_null() && pg_equal(b.cand.node.cast(), node.as_ptr().cast())? {
             return Ok(b.index);
         }
     }
@@ -474,12 +480,12 @@ unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int
 
 pub(crate) unsafe fn unnest_test_qual_impl(
     p: &CAggPlan,
-    conjunct: *const sift_abi::PgNode,
+    conjunct: NodeOpt<'_>,
 ) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     let mut negated = false;
-    let node = test_node(p.root, conjunct, p.is_table, &mut negated)?;
+    let node = test_node(p.root, conjunct.as_ptr(), p.is_table, &mut negated)?;
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    let k = if !node.is_null() { unsafe { test_flag(p, node.cast())? } } else { -1 };
+    let k = if !node.is_null() { unsafe { test_flag(p, PgRef::from_raw(node.cast()))? } } else { -1 };
     if k < 0 {
         return Ok(ptr::null_mut());
     }
@@ -492,36 +498,43 @@ pub(crate) unsafe fn unnest_test_vatt_impl(p: &CAggPlan, e: *const sift_pg_sys::
     let mut negated = false;
     let node = test_node(p.root, e.cast(), p.is_table, &mut negated)?;
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    let k = if !node.is_null() && !negated && node == e.cast() { unsafe { test_flag(p, node.cast())? } } else { -1 };
+    let k = if !node.is_null() && !negated && node == e.cast() {
+        unsafe { test_flag(p, PgRef::from_raw(node.cast()))? }
+    } else {
+        -1
+    };
     Ok(if k < 0 { 0 } else { SIFT_AGG_XFLAG_VATT + k })
 }
 
 pub(crate) unsafe fn unnest_split_flag_impl(
     p: &CAggPlan,
-    sp: *const sift_pg_sys::pg::SubPlan,
-    value: *const sift_pg_sys::pg::Const,
+    sp: Option<PgRef<'_, sift_pg_sys::pg::SubPlan>>,
+    value: Option<PgRef<'_, sift_pg_sys::pg::Const>>,
 ) -> Result<c_int, SiftError> {
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
     for b in unsafe { tests_slice(p)? } {
         let c = b.cand;
-        if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())? {
+        if c.sp == sp.as_ptr().cast_const().cast()
+            && !c.bind.is_null()
+            && pg_equal(c.value.cast(), value.as_ptr().cast())?
+        {
             return Ok(b.index);
         }
     }
     Ok(-1)
 }
 
-pub unsafe fn unnest_test_ri_inner(p: &CAggPlan, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if ri == p.sub_qual.cast() {
+pub unsafe fn unnest_test_ri_inner(p: &CAggPlan, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if ri.as_ptr().cast_const() == p.sub_qual.cast() {
         return Ok(true);
     }
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    Ok(unsafe { tests_slice(p)? }.iter().any(|b| b.cand.r#where == ri.cast()))
+    Ok(unsafe { tests_slice(p)? }.iter().any(|b| b.cand.r#where == ri.as_ptr().cast()))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_ri(p: *const CAggPlan, ri: *const RestrictInfo) -> bool {
-    pg_call_ret(false, || unsafe { unnest_test_ri_inner(&*p, ri.cast()) })
+    pg_call_ret(false, || unsafe { unnest_test_ri_inner(&*p, PgRef::from_raw(ri.cast())) })
 }
 
 pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftError> {
@@ -533,9 +546,9 @@ pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftErro
         let n = tests.len().min(SIFT_AGG_XTESTS);
         for (i, b) in tests.iter().take(n).enumerate() {
             let cand = b.cand;
-            let array_test = cand.sp.is_null() && array_test_call_inner(cand.node.cast())?;
+            let array_test = cand.sp.is_null() && array_test_call_inner(PgRef::from_raw(cand.node.cast()))?;
             test_ops[i] = if array_test {
-                array_test_ops_inner(p.root, cand.node.cast())?
+                array_test_ops_inner(PgRef::from_raw(p.root), PgRef::from_raw(cand.node.cast()))?
             } else if !b.parts.is_null() && !p.heap_rows {
                 VECTOR_TEST_ROW_OPERATORS
             } else {
@@ -557,20 +570,20 @@ pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftErro
 
 pub unsafe fn unnest_tests_seed_inner(
     p: &mut CAggPlan,
-    extra: *mut sift_abi::PgNode,
-    splits: *const sift_abi::PgNode,
+    extra: NodeOpt<'_>,
+    splits: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     // SAFETY: `p` holds live planner state.
     unsafe {
         let mut st = TestStreams::new();
         let cands = collect_cands(
-            p.root,
+            PgRef::from_raw(p.root),
             p.rel.cast(),
-            p.out.cast(),
+            PgRef::from_raw(p.out.cast()),
             extra,
             p.jb_where_flags() && !p.is_table,
             p.is_table,
-            splits.cast(),
+            splits.as_ptr().cast(),
             ptr::from_mut(p).cast(),
             p.test_dims.cast(),
         )?;
@@ -583,7 +596,7 @@ pub unsafe fn unnest_tests_seed_inner(
         if built.is_empty() {
             return Ok(true);
         }
-        if !unnest_seed_inner(p, ptr::null_mut(), &st.rte[0], false)?
+        if !unnest_seed_inner(p, None, &st.rte[0], false)?
             || !seed_streams(p, &st)?
             || !build_exists_quals(p, &mut built)?
         {
@@ -598,10 +611,10 @@ pub unsafe fn unnest_tests_seed_inner(
     }
 }
 
-pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: NodeOpt<'_>) -> Result<bool, SiftError> {
     let batch_ok = p.batch_ok;
     // SAFETY: `p` holds live planner state.
-    let seeded = unsafe { unnest_tests_seed_inner(p, extra, ptr::null())? } && !p.xseed.is_null();
+    let seeded = unsafe { unnest_tests_seed_inner(p, extra, None)? } && !p.xseed.is_null();
     if !seeded {
         p.tests = ptr::null_mut();
         p.xseed = ptr::null_mut();
@@ -612,8 +625,8 @@ pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::P
 
 pub unsafe fn unnest_exists_compile_inner(
     p: &mut CAggPlan,
-    extra: *mut sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgNode,
+    extra: NodeOpt<'_>,
+    group_exprs: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     // SAFETY: `p` holds live planner state.
     unsafe {
@@ -639,7 +652,7 @@ fn plain_scalar_oid(t: u32) -> bool {
     )
 }
 
-fn unnest_cand_hint_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn unnest_cand_hint_walk(n: *const PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -662,16 +675,16 @@ fn unnest_cand_hint_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> 
 }
 
 pub(crate) unsafe fn unnest_exists_paths_impl(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     rel: *mut sift_abi::HostRel,
-    out: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgNode,
+    out: PlanRelOpt<'_>,
+    extra: NodeOpt<'_>,
     group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let subplans = root_info(root)?.arg2;
     let rel_i = rel_info(rel.cast())?;
-    let out_exprs = rel_info(out.cast())?.arg5;
-    let having = extra_having(extra.cast())?;
+    let out_exprs = rel_info(out.as_ptr().cast())?.arg5;
+    let having = extra_having(extra)?;
     if subplans.is_null()
         && !unnest_cand_hint_walk(rel_i.arg3.cast())?
         && !unnest_cand_hint_walk(out_exprs.cast())?
@@ -679,29 +692,19 @@ pub(crate) unsafe fn unnest_exists_paths_impl(
     {
         return Ok(());
     }
-    if !fact_ok(root, rel.cast())? {
+    if !fact_ok(root, unsafe { PgRef::from_raw(rel.cast()) })? {
         return Ok(());
     }
     for_each_source_plan(
-        root,
+        root.as_ptr(),
         rel.cast(),
         ptr::null_mut(),
-        out.cast(),
+        out.as_ptr().cast(),
         |s_i| {
             let is_table = s_i.i32s[0] != 0;
             // SAFETY: `root`, `rel`, `out`, `extra` are live planner handles.
             Ok(!unsafe {
-                collect_cands(
-                    root,
-                    rel.cast(),
-                    out,
-                    extra.cast(),
-                    true,
-                    is_table,
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null(),
-                )?
+                collect_cands(root, rel.cast(), out, extra, true, is_table, ptr::null(), ptr::null(), ptr::null())?
             }
             .is_empty())
         },
@@ -709,11 +712,18 @@ pub(crate) unsafe fn unnest_exists_paths_impl(
             // SAFETY: `p` is a live `CAggPlan` created by `for_each_source_plan`.
             unsafe {
                 p.check_path_avg = p.has_float8_paths_bounded();
-                if unnest_exists_seed_inner(p, extra.cast())?
-                    && unnest_exists_compile_inner(p, extra.cast(), group_exprs.cast())?
+                if unnest_exists_seed_inner(p, extra)?
+                    && unnest_exists_compile_inner(p, extra, PgRef::from_raw(group_exprs.cast()))?
                 {
                     let cost = unnest_exists_cost_inner(p)?;
-                    plan_add_path(p, group_exprs.cast(), having, 0.0, cost, rel_i.f64s[0])?;
+                    plan_add_path(
+                        p,
+                        PgRef::from_raw(group_exprs.cast()),
+                        PgRef::from_raw(having),
+                        0.0,
+                        cost,
+                        rel_i.f64s[0],
+                    )?;
                 }
             }
             Ok(true)

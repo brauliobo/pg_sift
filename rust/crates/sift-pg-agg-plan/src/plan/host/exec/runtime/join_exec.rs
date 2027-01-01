@@ -2,8 +2,7 @@
 use super::scope_join::{scope_in_p, scope_in_u};
 use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node, read};
-use crate::plan::host::invoke;
-use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, snapshot};
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bool, SiftError> {
@@ -179,9 +178,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                         })
                     }?;
                 }
-                let rtr = unsafe {
-                    pg_try_call(|| sift_agg_scope_router(scope_in_p(ctx, 0).cast()) as *mut sift_abi::PgNode)
-                }?;
+                let rtr = unsafe { pg_try_call(|| sift_agg_scope_router(scope_in_p(ctx, 0).cast()) as *mut PgNode) }?;
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
                     field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_SCAN_RUN),
                     scope_in_p(ctx, 0),

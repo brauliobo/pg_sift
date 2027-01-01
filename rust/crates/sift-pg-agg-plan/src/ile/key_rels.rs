@@ -591,5 +591,5 @@ pub fn keys_query(
     quals: *mut PgList,
     columns: PgListRef<'_, Node>,
 ) -> Result<*mut PgNode, SiftError> {
-    keys_query_build(raw_root(root), among, quals, columns, &key_map(root, among))
+    keys_query_build(unsafe { PgRef::from_raw(raw_root(root)) }, among, quals, columns, &key_map(root, among))
 }

@@ -26,6 +26,7 @@ use crate::plan::node::datum;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
 use core::ffi::c_char;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites;
@@ -51,7 +52,7 @@ impl<'a> PlanRestHost<'a> {
     {
         f
     }
-    pub fn run_query_entry(entry: u32, ext_fn: PlanExtFn<'a>, q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    pub fn run_query_entry(entry: u32, ext_fn: PlanExtFn<'a>, q: *mut PgNode) -> Result<bool, SiftError> {
         let host = Self::new(ext_fn);
         let mut out = [0u64; 1];
         plan_rewrites::dispatch_entry(entry, &host, &[(q) as usize as u64], &mut out)?;
@@ -119,7 +120,7 @@ pub fn plan_bridge_dispatch(
         },
         501 => {
             use crate::plan::bridge::ast_helpers::collect_node_tag;
-            let mut acc = core::ptr::null_mut::<sift_abi::PgNode>();
+            let mut acc = core::ptr::null_mut::<PgNode>();
             if b == 0 {
                 let fl = if c != 0 { QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES } else { 0 };
                 collect_node_tag(crate::pg::node_ptr(a), TAG_QUERY, Some(fl), &mut acc)?;
@@ -218,7 +219,7 @@ pub fn plan_bridge_dispatch(
                 out[0] = oe;
             }
             4 => {
-                let mut al = core::ptr::null_mut::<sift_abi::PgNode>();
+                let mut al = core::ptr::null_mut::<PgNode>();
                 for &arg in &in_u64[2..] {
                     al = lappend(al.cast(), arg)?.cast();
                 }
@@ -228,7 +229,7 @@ pub fn plan_bridge_dispatch(
                 let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())?;
                 set::case_type(cx, in_u64[0], (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32));
                 set::case_results(cx, 0, in_u64[2]);
-                let mut args = core::ptr::null_mut::<sift_abi::PgNode>();
+                let mut args = core::ptr::null_mut::<PgNode>();
                 let mut i = 3;
                 while i + 1 < in_u64.len() {
                     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())?;

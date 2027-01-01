@@ -1,7 +1,6 @@
 use sift_abi::PgNode;
 use sift_pg_base::pg::nodes::OperatorKind;
-use sift_pg_base::pg::planner;
-use sift_pg_base::pg::{borrow::PgRef, exprs};
+use sift_pg_base::pg::{borrow::PgRef, exprs, planner};
 use sift_pg_sys::pg as sys;
 pub(super) type Query<'p> = PgRef<'p, sys::Query>;
 type Expr<'p> = PgRef<'p, sys::Node>;
@@ -17,9 +16,8 @@ use crate::plan::scope::dim_compose::pack_special_joins;
 use crate::plan::scope::keys_cube::given_keys::pairs_attno;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::reads_rel;
-use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_copy, bms_count, bms_equal, bms_free, bms_is_empty, bms_is_member, bms_is_subset,
     bms_overlap, bms_singleton, bms_singleton_member, copy_obj, cstr_to_pg, expr_eq, lappend, list_first, list_len,
@@ -239,7 +237,7 @@ fn difference<'p>(
 fn arm_text(c: *mut PgNode, varno: i32, rel: u32) -> Result<String, SiftError> {
     let e = copy_obj((c) as usize as u64)?;
     let _ = cat::change_vars(e, varno as u64, 1)?;
-    let p = cat::cat_ap_deparse(crate::pg::node_ptr(e), u64::from(rel))?;
+    let p = cat::cat_ap_deparse(unsafe { PgRef::from_raw(crate::pg::node_ptr(e)) }, u64::from(rel))?;
     Ok(unsafe { guard::cstr_or_empty(p.cast::<c_char>()) }.to_owned())
 }
 fn arm_predicate_why(

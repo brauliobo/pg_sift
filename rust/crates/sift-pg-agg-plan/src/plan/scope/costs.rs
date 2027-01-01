@@ -12,6 +12,7 @@ use crate::plan::pb::price::parts_open_cost_rs;
 use crate::plan::pb::price_bytes::scan_price_rs;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{guard, planner};
 
 const PARALLEL_SCAN: u64 = 1 << 4;
@@ -38,7 +39,7 @@ impl ScopePlan<'_> {
             let index = index.as_ptr().cast();
             (open, scan) = scan_price_rs(root, rel, index, 0, self.scan_spec.vqual.cast())?;
             // SAFETY: `index` is a live `IndexOptInfo` from the planner.
-            parts = unsafe { sift_agg_index_parts(index) }?;
+            parts = unsafe { sift_agg_index_parts(PgRef::from_raw(index)) }?;
         } else {
             let table = self.spec.relid;
             // SAFETY: the nodes are live, and the two prices are locals.

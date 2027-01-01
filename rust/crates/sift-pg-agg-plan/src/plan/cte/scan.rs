@@ -10,17 +10,14 @@ use crate::plan::cte::leaf::{
     FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_KIND,
     FD_RTE_SEC_BARRIER, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SCAN_RELID, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
     FD_SW_REWRITE, NK_QUERY, NK_SUBLINK, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_TABLEFUNC, cstr_string, fd_get,
-    folded_cache_new, node_tags, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice, with_cstr,
+    fd_ptr, fd_set_ptr, folded_cache_new, node_tags, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice,
+    with_cstr,
 };
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::snapshot;
+use crate::plan::host::{client, cte, pg, snapshot};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use sift_abi::PgNode;
@@ -33,7 +30,7 @@ use sift_plan_ir::cte::scan_driver::{
     eval_repeated_lateral_work,
 };
 use sift_plan_ir::pg_ast::PgPtr;
-pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
+pub fn enter_proof_cx_rs(w: *mut PgNode) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let pcx = fd_ptr(w, FD_CW_PROOF_CX);
     if pcx.is_null() {
         let old_cx = expressions::current_context()?;
@@ -41,7 +38,7 @@ pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<sift_pg_base::pg::P
         fd_set_ptr(w, FD_CW_PROOF_CX, new_cx);
         let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(new_cx.cast()) };
         let fc = folded_cache_new()?;
-        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.cast::<sift_abi::PgNode>());
+        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.cast::<PgNode>());
         Ok(guard)
     } else {
         Ok(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast()) })
@@ -66,7 +63,7 @@ pub fn plan_has_repeated_lateral_work_rs(
         } else if matches!(pk, 17 | 18 | 19 | 25) {
             let rti = fd_get(p, FD_SCAN_RELID) as usize;
             if rti >= 1 && rti <= rlen {
-                let rte = p_list_nth(rtable, rti - 1).cast::<sift_abi::PgNode>();
+                let rte = p_list_nth(rtable, rti - 1).cast::<PgNode>();
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
                     if PgCteHost.rel_scannable_memo(PgPtr::new(memo.as_ptr().cast::<PgNode>()), relid)? {
@@ -80,7 +77,7 @@ pub fn plan_has_repeated_lateral_work_rs(
     Ok(eval_repeated_lateral_work(&events))
 }
 pub fn tuplestore_cost_rs(
-    stmt: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>,
+    stmt: PgRef<'_, PgNode>,
     shared_names: sift_pg_base::pg::borrow::PgListRef<'_, core::ffi::c_char>,
 ) -> Result<f64, SiftError> {
     let stmt_p = stmt.as_ptr();
@@ -103,7 +100,7 @@ pub fn tuplestore_cost_rs(
                 let cn_ptr = fd_ptr(rte, FD_RTE_CTENAME);
                 if !cn_ptr.is_null() {
                     // SAFETY: `cn_ptr` is a live NUL-terminated CTE name string on `rte`.
-                    let cn = cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cn_ptr.cast()) });
+                    let cn = cstr_string(unsafe { PgRef::from_raw(cn_ptr.cast()) });
                     for nm in &names {
                         if nm == &cn {
                             readers[(pid - 1) as usize] += 1;
@@ -116,7 +113,7 @@ pub fn tuplestore_cost_rs(
     })?;
     let mut subs = Vec::with_capacity(nsub);
     for (i, &rc) in readers.iter().enumerate() {
-        let sp = p_list_nth(subplans, i).cast::<sift_abi::PgNode>();
+        let sp = p_list_nth(subplans, i).cast::<PgNode>();
         subs.push(TuplestoreSubplanCostInput {
             plan_rows: f64::from_bits(fd_get(sp, FD_PLAN_ROWS)),
             plan_width: fd_get(sp, FD_PLAN_WIDTH) as i32,
@@ -234,7 +231,7 @@ impl CteScanHost for PgCteHost {
         raises_below: bool,
         deps: &[PgPtr],
     ) -> Result<(), SiftError> {
-        let deps_list = pg_list_from(deps.iter().copied())?.cast::<sift_abi::PgNode>();
+        let deps_list = pg_list_from(deps.iter().copied())?.cast::<PgNode>();
         client::fd_set(read.cast(), FD_CR_SCANNABLE, u64::from(scannable));
         client::fd_set(read.cast(), FD_CR_MAT_AGG, u64::from(mat_agg_producer));
         client::fd_set(read.cast(), FD_CR_COPIES, copies as i64 as u64);
@@ -244,8 +241,8 @@ impl CteScanHost for PgCteHost {
         let _proof_mcxt = (!rw.is_null()).then(|| enter_proof_cx_rs(rw)).transpose()?;
         let cteq = client::fd_ptr(cte.cast(), FD_CTE_QUERY);
         let raises = if node_tags(cteq).1 == NK_QUERY {
-            let parents = pg_list_from(outer.iter().rev().copied())?.cast::<sift_abi::PgNode>();
-            let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<sift_abi::PgNode>();
+            let parents = pg_list_from(outer.iter().rev().copied())?.cast::<PgNode>();
+            let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<PgNode>();
             let r = body_may_raise(PgPtr::new(chk))?;
             p_list_free(parents);
             r
@@ -309,7 +306,7 @@ impl CteScanHost for PgCteHost {
         Ok(())
     }
     fn set_query_ctes(&mut self, q: PgPtr, kept: &[PgPtr]) -> Result<(), SiftError> {
-        let nl = pg_list_from(kept.iter().copied())?.cast::<sift_abi::PgNode>();
+        let nl = pg_list_from(kept.iter().copied())?.cast::<PgNode>();
         p_list_free(client::fd_ptr(q.cast(), FD_Q_CTES));
         client::fd_set_ptr(q.cast(), FD_Q_CTES, nl);
         Ok(())
@@ -320,7 +317,7 @@ impl CteScanHost for PgCteHost {
         expressions::copy_bytes((nq).cast(), body.cast(), q_sz)?;
         fd_set_ptr(nq, FD_Q_JOINTREE, core::ptr::null_mut::<c_void>());
         let r = checks::query_expr_raises(PgPtr::new(nq), PgPtr::new(read::query_target_list(nq)))? != 0;
-        pg::free(nq.cast::<sift_abi::PgNode>())?;
+        pg::free(nq.cast::<PgNode>())?;
         Ok(r)
     }
     fn query_has_recursive(&self, q: PgPtr) -> bool {

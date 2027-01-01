@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pg_ast::NodePtr;
@@ -9,15 +10,13 @@ use crate::plan::cte::leaf::{
     FD_EXT_ELEM_ATTNO, FD_EXT_ELEM_KEY, FD_EXT_ELEM_LEFT, FD_EXT_ELEM_SEMI, FD_EXT_UNNEST, FD_IDXOPT_KEYS,
     FD_IDXOPT_OPFAM, FD_REL_MAXATT, FD_REL_NOTNULL, FD_REL_RELID, FD_SCH_ATT_FIRST, FD_SCH_ATT_NLEAVES,
     FD_SCH_ATT_OPFAM, FD_SCH_ATTS, FD_SCH_LEAVES, FD_SCH_NATTS, NK_VAR, PL_MAX_TUPLE_ATTR, arr_get, arr_set, fd_addr,
-    fd_get, fd_set, node_tags, p_bms_add,
+    fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_add,
 };
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::run;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{cte, pg};
 use crate::plan::join::pg::u64_p;
 use crate::plan::rewrites::planner::remap_parent_schema_rs;
 use core::ffi::c_void;
@@ -29,7 +28,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_rewrites::cols;
@@ -82,28 +81,18 @@ fn run_col_or_var(
     }
     with_cols_host(Some(co), |h| f(h, u64_p(p.node()), u64_p(e.node())))
 }
-pub fn plan_column_rs(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    num_ok: bool,
-    co: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn plan_column_rs(p: *mut PgNode, e: *mut PgNode, num_ok: bool, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     run_col_or_var(PgPtr::new(p), PgPtr::new(e), co, |h, pu, eu| cols::run_column_of(h, pu, eu, num_ok))
 }
 pub fn plan_read_column_rs(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
+    p: *mut PgNode,
+    e: *mut PgNode,
     num_ok: bool,
     co: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     run_col_or_var(PgPtr::new(p), PgPtr::new(e), co, |h, pu, eu| cols::run_plan_read_column(h, pu, eu, num_ok))
 }
-pub fn read_of_rs(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    num_ok: bool,
-    co: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn read_of_rs(p: *mut PgNode, e: *mut PgNode, num_ok: bool, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     run_col_or_var(PgPtr::new(p), PgPtr::new(e), co, |h, pu, eu| cols::run_read_of(h, pu, eu, num_ok))
 }
 pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
@@ -119,24 +108,19 @@ pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     let res = cte::columns(&[4, p, u64_p(cp), 0, 11, 0, 0, 0])?;
     Ok((res[0] as i64 as i32, res[1] as u32))
 }
-pub fn plan_json_vars_or_test_rs(
-    p: *mut sift_abi::PgNode,
-    e: u64,
-    values: bool,
-    is_test: bool,
-) -> Result<u64, SiftError> {
+pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: bool) -> Result<u64, SiftError> {
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
     with_cols_host(None, |h| cols::run_json_vars(h, u64_p(p), e, values, is_test))
 }
-pub fn doc_nulls_as_presence_rs(p: *mut sift_abi::PgNode, e: u64) -> Result<u64, SiftError> {
+pub fn doc_nulls_as_presence_rs(p: NodeOpt<'_>, e: u64) -> Result<u64, SiftError> {
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
-    col_mut_rs(PgPtr::new(p), PgPtr::new(crate::pg::node_ptr(e)), 2).map(|r| u64_p(r.node()))
+    col_mut_rs(PgPtr::new(p.as_ptr()), PgPtr::new(crate::pg::node_ptr(e)), 2).map(|r| u64_p(r.node()))
 }
-pub fn plan_rows_notnull_rs(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn plan_rows_notnull_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);
     let att = if !fd_ptr(p, FD_AP_ELEM_REL).is_null()
         && !x.is_null()
@@ -165,7 +149,7 @@ pub fn plan_rows_notnull_rs(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
     }
     Ok(nn)
 }
-pub fn plan_opfamily_rs(p: *mut sift_abi::PgNode, att: i32) -> u32 {
+pub fn plan_opfamily_rs(p: *mut PgNode, att: i32) -> u32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
         let of = fd_ptr(fd_addr(p, FD_AP_SCH), FD_SCH_ATT_OPFAM);
         arr_get(of, 4, att as u64, false) as u32
@@ -174,7 +158,7 @@ pub fn plan_opfamily_rs(p: *mut sift_abi::PgNode, att: i32) -> u32 {
         arr_get(of, 4, (att - 1) as u64, false) as u32
     }
 }
-pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftError> {
+pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
     let ops = checks::store_ops(u64::from(relid), 1)?;
     fd_set_ptr(p, FD_AP_OPS, ops);
     let is_tab = !ops.is_null() && run::load_schema(p, u64::from(relid), 1)? != 0;
@@ -235,7 +219,7 @@ pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftE
     cte::columns(&[8, u64_p(p), 4, u64::from(relid), 0, 0, 0, 0])?;
     Ok(is_tab)
 }
-pub fn plan_index_rs(p: *mut sift_abi::PgNode, irel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn plan_index_rs(p: *mut PgNode, irel: *mut PgNode) -> Result<(), SiftError> {
     let colrel = expressions::index_relation(irel)?;
     fd_set_ptr(p, FD_AP_COLREL, colrel);
     if !colrel.is_null() {
@@ -252,13 +236,13 @@ pub fn plan_index_rs(p: *mut sift_abi::PgNode, irel: *mut sift_abi::PgNode) -> R
     }
     let irid = expressions::relation_oid(irel)?;
     let ops = if !colrel.is_null() && fd_get(colrel, FD_COLREL_STALE) != 0 {
-        ptr::null_mut::<sift_abi::PgNode>()
+        ptr::null_mut::<PgNode>()
     } else {
         checks::store_ops(irid, 0)?.cast()
     };
     fd_set_ptr(p, FD_AP_OPS, ops);
     if !ops.is_null() && run::load_schema(p, irid, 0)? == 0 {
-        fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<sift_abi::PgNode>());
+        fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<PgNode>());
     }
     cte::columns(&[8, u64_p(p), 5, u64_p(irel), 0, 0, 0, 0])?;
     Ok(())
@@ -282,10 +266,10 @@ pub(crate) fn read_numeric_path_rs(
     Ok(cte::columns(&[4, u64_p(p), out, u64_p(ex.node()), 2, 1, 0, 0])?[0] != 0
         || cte::columns(&[4, u64_p(p), out, u64_p(expr.as_ptr()), 4, 1, 0, 0])?[0] != 0)
 }
-pub fn plan_doc_column_rs(p: *mut sift_abi::PgNode, e: u64, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
+pub fn plan_doc_column_rs(p: *mut PgNode, e: u64, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     Ok(e != 0 && checks::has_jsonb(e)? != 0 && with_cols_host(Some(co), |h| cols::run_plan_doc_column(h, u64_p(p), e))?)
 }
-pub fn plan_expr_column_rs(p: *mut sift_abi::PgNode, e: u64, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
+pub fn plan_expr_column_rs(p: *mut PgNode, e: u64, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     with_cols_host(Some(co), |h| cols::run_plan_expr_column(h, u64_p(p), e))
 }
 pub fn resolve_column_rs(p: PgPtr, e: u64, num_ok: bool, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
@@ -300,11 +284,11 @@ pub fn resolve_datum_col_rs(p: PgPtr, e: u64, num_ok: bool, co: &mut CSiftAggCol
         || cte::columns(&[4, u64_p(p.node()), crate::plan::join::pg::u64_pm(ptr::from_mut(co)), e, 10, 0, 0, 0])?[0]
             != 0)
 }
-pub fn gen_raises_rs(aggs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn gen_raises_rs(aggs: *mut PgNode) -> Result<bool, SiftError> {
     with_cols_host(None, |h| cols::run_gen_raises(h, u64_p(aggs)))
 }
-pub fn piped_keeps_fact_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    with_cols_host(None, |h| cols::run_piped_keeps_fact(h, u64_p(p)))
+pub fn piped_keeps_fact_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
+    with_cols_host(None, |h| cols::run_piped_keeps_fact(h, u64_p(p.as_ptr())))
 }
 pub(crate) fn derived_col_rs(
     ap: &mut CAggPlan,
@@ -315,15 +299,10 @@ pub(crate) fn derived_col_rs(
     let Some(expr) = expr else { return Ok(false) };
     with_cols_host(Some(co), |h| cols::run_derived_col(h, u64_p(ptr::from_mut(ap)), u64_p(expr.as_ptr()), key))
 }
-pub fn pg_derived_col_rs(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    key: bool,
-    co: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn pg_derived_col_rs(p: *mut PgNode, e: *mut PgNode, key: bool, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     Ok(!e.is_null() && with_cols_host(Some(co), |h| cols::run_pg_derived_col(h, u64_p(p), u64_p(e), key))?)
 }
-pub fn single_refused_rs(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn single_refused_rs(p: *mut PgNode) -> Result<(), SiftError> {
     with_cols_host(None, |h| cols::run_single_refused(h, u64_p(p)))?;
     Ok(())
 }

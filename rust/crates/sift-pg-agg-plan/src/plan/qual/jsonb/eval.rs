@@ -1,11 +1,12 @@
 use super::*;
 use crate::hooks::pg_fields;
+use crate::pg::NodeOpt;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::qual::jsonb;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, Var};
 #[inline]
@@ -91,7 +92,7 @@ impl JqVarsHost for S1JqHost<'_> {
     }
     fn negate_copy(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
         let cp = crate::pg::node_ptr(native_ast::copy(n.0 as *const _)?);
-        Ok(JqNodeId((ast::negate(cp)?) as usize as u64))
+        Ok(JqNodeId((ast::negate(unsafe { PgRef::from_raw(cp) })?) as usize as u64))
     }
     fn doc_nullable(&mut self, doc: JqNodeId) -> Result<bool, SiftError> {
         let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16;
@@ -173,7 +174,7 @@ impl JqVarsHost for S1JqHost<'_> {
                 ast::make_or(ast::list2(pres.0, nt)?)?
             }
             _ => {
-                let notp = ast::make_not(crate::pg::node_ptr(pres.0))?;
+                let notp = ast::make_not(unsafe { PgRef::from_raw(crate::pg::node_ptr(pres.0)) })?;
                 let nt = crate::pg::node_ptr(ast::make_boolean_test(
                     native_ast::copy(doc.0 as *const _)?,
                     IS_NOT_NULL_TEST,
@@ -208,7 +209,7 @@ impl JqVarsHost for S1JqHost<'_> {
         } else {
             0
         };
-        let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(cargs.cast()) };
+        let iter = crate::plan::host::client::list_ptrs(cargs.cast());
         let mut out_whens = Vec::with_capacity(iter.len());
         for (i, w) in iter.enumerate() {
             let we = native_ast::when_expr(w.cast_const());
@@ -248,7 +249,7 @@ impl JqVarsHost for S1JqHost<'_> {
         let args = crate::pg::u64_ptr::<PgList>(native_ast::coalesce_args(n.0 as *const _));
         let cty = native_ast::coalesce_type(n.0 as *const _);
         let ccoll = native_ast::collation(n.0 as *const _)?;
-        let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(args.cast()) };
+        let iter = crate::plan::host::client::list_ptrs(args.cast());
         let mut out_args = Vec::with_capacity(iter.len());
         for (i, a) in iter.enumerate() {
             vs.truth = false;
@@ -290,11 +291,11 @@ pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
     let mut host = S1JqHost { rel, vs: Some(vs) };
     Ok(jq_vars_step(&mut host, JqNodeId(n), fl)?.0)
 }
-pub fn collect_vatt_tree(root: *mut PgNode, out: &mut Vec<i32>) -> Result<(), SiftError> {
-    if root.is_null() {
+pub fn collect_vatt_tree(root: NodeOpt<'_>, out: &mut Vec<i32>) -> Result<(), SiftError> {
+    if root.is_none() {
         return Ok(());
     }
-    let mut stack = vec![root];
+    let mut stack = vec![root.as_ptr()];
     while let Some(n) = stack.pop() {
         if pg_fields::tag(n as *const _) == TAG_VAR {
             let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16 as i32;
@@ -330,8 +331,8 @@ pub fn json_payload_member(
     }
     Ok(Some((jb.cast_const().cast(), jlen as u32)))
 }
-pub fn json_member(e: *const PgNode, as_text: bool) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
-    let Some((p, _)) = jq_run(u8::from(as_text), 0, ptr::null(), u64_p(e))? else {
+pub fn json_member(e: NodeOpt<'_>, as_text: bool) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
+    let Some((p, _)) = jq_run(u8::from(as_text), 0, ptr::null(), u64_p(e.as_ptr()))? else {
         return Ok(None);
     };
     let snode = crate::pg::node_ptr(make_pg_string(&p.keys[0])?);
@@ -380,25 +381,25 @@ pub fn json_map_member(rel: *const PgNode, e: *const PgNode) -> Result<Option<(C
     Ok(None)
 }
 pub fn json_vars(
-    rel: *const PgNode,
-    e: *const PgNode,
+    rel: NodeOpt<'_>,
+    e: NodeOpt<'_>,
     values: bool,
     truth: bool,
-    member: *const PgNode,
-    arg: *mut PgNode,
+    member: NodeOpt<'_>,
+    arg: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
-    let e_u = u64_p(e);
-    if e.is_null() || !expr_has_jsonb(e_u)? {
-        return Ok(crate::pg::node_ptr(native_ast::copy(e)?));
+    let e_u = u64_p(e.as_ptr());
+    if e.is_none() || !expr_has_jsonb(e_u)? {
+        return Ok(crate::pg::node_ptr(native_ast::copy(e.as_ptr())?));
     }
     let mut vs = VarsState {
-        rel,
+        rel: rel.as_ptr(),
         values,
         truth,
         presence: false,
         guarded: false,
-        member_fn: u64_p(member),
-        member_arg: u64_p(arg),
+        member_fn: u64_p(member.as_ptr()),
+        member_arg: u64_p(arg.as_ptr()),
         unguarded_members: 0,
     };
     let out = vars_step(e_u, &mut vs)?;
@@ -407,10 +408,10 @@ pub fn json_vars(
     }
     Ok(crate::pg::node_ptr(out))
 }
-pub fn json_type_col(rel: *const PgNode, v: *const PgNode) -> Result<Option<CSiftAggCol>, SiftError> {
-    let vatt = ((pg_fields::var_info(v) >> 16) & 0xffff) as i16 as i32;
-    let vt = pg_fields::var_type(v) as u32;
-    let sch = rel_leaves_schema(rel)?;
+pub fn json_type_col(rel: NodeOpt<'_>, v: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
+    let vatt = ((pg_fields::var_info(v.as_ptr()) >> 16) & 0xffff) as i16 as i32;
+    let vt = pg_fields::var_type(v.as_ptr()) as u32;
+    let sch = rel_leaves_schema(rel.as_ptr())?;
     let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
     // SAFETY: `sch` is null or points to the live leaf schema for `rel`.
     if let Some(schema) = unsafe { sch.as_ref() }
@@ -452,7 +453,7 @@ pub fn json_type_clash(s: &CSiftAggSpec) -> Result<bool, SiftError> {
         }
         let vql = (s.vqual).cast::<PgList>();
         for q in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(vql.cast()) {
-            collect_vatt_tree(q, &mut vatts)?;
+            collect_vatt_tree(PgRef::from_raw(q), &mut vatts)?;
         }
         Ok(jsonb_spec_type_clash(s, &vatts))
     }

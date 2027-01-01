@@ -1,6 +1,7 @@
 use crate::hooks::{pg_mcxt_delete, sift_json_build_object_calls};
 use crate::ile::keys_src::rel_scannable_impl;
 use crate::ile::safety::agg_query_reads_rls;
+use crate::pg::NodeOpt;
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::query_tree::PlannerTree;
@@ -13,6 +14,7 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
@@ -25,10 +27,10 @@ pub const RANK_MAX_KEYS: c_int = 8;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanMemo {
-    pub ctes: *mut sift_abi::PgNode,
-    pub rels: *mut sift_abi::PgNode,
-    pub names: *mut sift_abi::PgNode,
-    pub with_queries: *mut sift_abi::PgNode,
+    pub ctes: *mut PgNode,
+    pub rels: *mut PgNode,
+    pub names: *mut PgNode,
+    pub with_queries: *mut PgNode,
 }
 impl Default for CScanMemo {
     fn default() -> Self {
@@ -48,15 +50,15 @@ pub struct CScanDiscovery {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCteWalk {
-    pub top: *mut sift_abi::PgNode,
+    pub top: *mut PgNode,
     pub memo: *mut CScanMemo,
     pub proof_cx: *mut sift_abi::HostMemCtx,
-    pub folded_cache: *mut sift_abi::PgNode,
-    pub safe_queries: *mut sift_abi::PgNode,
-    pub hoist_reads: *mut sift_abi::PgNode,
-    pub keep_materialized: *mut sift_abi::PgNode,
-    pub fence_rtes: *mut sift_abi::PgNode,
-    pub deferred_fence_rtes: *mut sift_abi::PgNode,
+    pub folded_cache: *mut PgNode,
+    pub safe_queries: *mut PgNode,
+    pub hoist_reads: *mut PgNode,
+    pub keep_materialized: *mut PgNode,
+    pub fence_rtes: *mut PgNode,
+    pub deferred_fence_rtes: *mut PgNode,
     pub scope_dimensions: bool,
     pub plain_dimension: bool,
     pub scope_only: bool,
@@ -72,9 +74,9 @@ pub struct CCteWalk {
     pub share_lateral: bool,
     pub materialized_lateral: bool,
     pub lateral_share_eligible: bool,
-    pub shared_lateral_names: *mut sift_abi::PgNode,
-    pub join_origins: *const sift_abi::PgNode,
-    pub union_raising_rels: *mut sift_abi::PgNode,
+    pub shared_lateral_names: *mut PgNode,
+    pub join_origins: *const PgNode,
+    pub union_raising_rels: *mut PgNode,
 }
 #[derive(Default)]
 struct PlainPlan<'a> {
@@ -82,10 +84,7 @@ struct PlainPlan<'a> {
     context: Option<PgRef<'a, sift_abi::HostMemCtx>>,
 }
 /* ---- 1. Top-level CTE / Statement Planner ---- */
-pub fn cte_plan_query_op(
-    pctx: PgRef<'_, sift_abi::PgNode>,
-    q: PgRef<'_, sift_abi::PgNode>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn cte_plan_query_op(pctx: PgRef<'_, PgNode>, q: PgRef<'_, PgNode>) -> Result<*mut PgNode, SiftError> {
     let mut out = 0;
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_cte_plan_root(pctx.as_ptr(), q.as_ptr().cast(), &raw mut out, e)
@@ -93,13 +92,13 @@ pub fn cte_plan_query_op(
     Ok(crate::pg::node_ptr(out))
 }
 pub fn cte_prepare_variant(
-    parse: PgRef<'_, sift_abi::PgNode>,
-    caller: Option<PgRef<'_, sift_abi::PgNode>>,
+    parse: PgRef<'_, PgNode>,
+    caller: NodeOpt<'_>,
     name: &'static core::ffi::CStr,
     has_cte: bool,
     mark_dims: bool,
     w: &mut CCteWalk,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let mut cx = None;
     let (q, _guard) = unsafe {
         crate::plan::pb::cte::cte_prepare_variant_guard(
@@ -116,15 +115,15 @@ pub fn cte_prepare_variant(
 }
 #[allow(clippy::too_many_arguments)]
 fn cte_plan_dim_alt(
-    pctx: PgRef<'_, sift_abi::PgNode>,
-    q: Option<PgRef<'_, sift_abi::PgNode>>,
-    orig: PgRef<'_, sift_abi::PgNode>,
+    pctx: PgRef<'_, PgNode>,
+    q: NodeOpt<'_>,
+    orig: PgRef<'_, PgNode>,
     w: &mut CCteWalk,
     mark_dims: bool,
-    cx: Option<PgRef<'_, sift_abi::PgNode>>,
-    plain: Option<PgRef<'_, sift_abi::PgNode>>,
+    cx: NodeOpt<'_>,
+    plain: NodeOpt<'_>,
     saved: Option<&mut PlainPlan<'_>>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let mut v = u64::from(mark_dims);
     let mut stmt = saved.as_ref().and_then(|p| p.stmt).map_or(ptr::null_mut(), PgRef::as_ptr);
     let mut context = saved.as_ref().and_then(|p| p.context).map_or(ptr::null_mut(), PgRef::as_ptr);
@@ -154,15 +153,15 @@ fn cte_plan_dim_alt(
 
 #[allow(clippy::too_many_arguments)]
 fn plan_kept_dimensions(
-    pctx: PgRef<'_, sift_abi::PgNode>,
-    parse: PgRef<'_, sift_abi::PgNode>,
-    dimensions: Option<PgRef<'_, sift_abi::PgNode>>,
+    pctx: PgRef<'_, PgNode>,
+    parse: PgRef<'_, PgNode>,
+    dimensions: NodeOpt<'_>,
     dw: &mut CCteWalk,
-    dcx: Option<PgRef<'_, sift_abi::PgNode>>,
-    caller: Option<PgRef<'_, sift_abi::PgNode>>,
+    dcx: NodeOpt<'_>,
+    caller: NodeOpt<'_>,
     saved: &mut PlainPlan<'_>,
     kept_done: &mut bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let (_, agg_scope, _) = agg_gucs();
     let dim = cte_plan_dim_alt(pctx, dimensions, parse, dw, agg_scope, dcx, None, Some(saved))?;
     if !dim.is_null() {
@@ -200,10 +199,7 @@ pub fn tlist_has_func_expr(tlist: PgListRef<'_, sys::Node>) -> bool {
             .is_none_or(|e| !matches!(e.tag(), sys::NodeTag::T_Var | sys::NodeTag::T_Const | sys::NodeTag::T_Aggref))
     })
 }
-pub fn plan_statement_impl(
-    mut parse: PgRef<'_, sift_abi::PgNode>,
-    pctx: PgRef<'_, sift_abi::PgNode>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>) -> Result<*mut PgNode, SiftError> {
     unsafe {
         let Some(q) = PgRef::<sys::Query>::from_raw(parse.as_ptr().cast()) else {
             return cte_plan_query_op(pctx, parse);
@@ -292,11 +288,11 @@ pub fn plan_statement_impl(
         let mut dw = w;
         let mut probe_once = false;
         let mut saved = PlainPlan::default();
-        let mut best: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut best: *mut PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
             planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.as_ptr().cast()))?;
             let has_cte = discovery.has_cte;
-            let mut postgres: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut postgres: *mut PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
                 let jo = planner::pg_try(|| crate::plan::cte::exports::sift_cte_mark_join_origins(parse.as_ptr()))?
                     .cast_const();
@@ -325,7 +321,7 @@ pub fn plan_statement_impl(
                     planner::json_build_object_swap(cur_q)?;
                 }
             }
-            if agg_query_reads_rls(parse.as_ptr()) {
+            if agg_query_reads_rls(Some(parse)) {
                 best = cte_plan_query_op(pctx, parse)?;
                 return Ok(());
             }
@@ -368,11 +364,11 @@ pub fn plan_statement_impl(
                 && !dw.full_join_order_needed
                 && !agg_force;
             let mut kept_done = false;
-            let mut alt: *mut sift_abi::PgNode = ptr::null_mut();
-            let mut cx: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut alt: *mut PgNode = ptr::null_mut();
+            let mut cx: *mut PgNode = ptr::null_mut();
             let mut best_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-            let mut lcx: *mut sift_abi::PgNode = ptr::null_mut();
-            let mut lat: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut lcx: *mut PgNode = ptr::null_mut();
+            let mut lat: *mut PgNode = ptr::null_mut();
             if collapsed && dw.plain_dimension {
                 best = plan_kept_dimensions(
                     pctx,
@@ -428,7 +424,7 @@ pub fn plan_statement_impl(
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
                 lat = planner::copy_object(PgRef::from_raw(parse.as_ptr().cast()).unwrap_or(q.node()))?;
             }
-            let mut plain = saved.stmt.map_or(ptr::null_mut::<sift_abi::PgNode>(), |p| p.as_ptr().cast());
+            let mut plain = saved.stmt.map_or(ptr::null_mut::<PgNode>(), |p| p.as_ptr().cast());
             let mut plain_cx = saved.context.map_or(ptr::null_mut(), PgRef::as_ptr);
             if !dimensions.is_null() {
                 if !dw.full_join_order_needed {
@@ -570,10 +566,7 @@ pub fn plan_statement_impl(
         Ok(best)
     }
 }
-pub unsafe extern "C" fn sift_rs_plan_statement(
-    parse: *mut sift_abi::PgNode,
-    pctx: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
+pub unsafe extern "C" fn sift_rs_plan_statement(parse: *mut PgNode, pctx: *mut PgNode) -> *mut PgNode {
     let (Some(parse_r), Some(pctx_r)) = (unsafe { (PgRef::from_raw(parse), PgRef::from_raw(pctx)) }) else {
         return ptr::null_mut();
     };

@@ -8,6 +8,7 @@ use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggGroup, SiftVec};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::scan::{
     build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable, scan_weight_mode,
     sorted_member_contains,
@@ -199,7 +200,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                                 extra_bs.n_active = na;
                                 extra_bs.all_active = na == n_raw;
                                 scan_fold_scaled(
-                                    group.cast(),
+                                    PgRef::from_raw(group.cast()),
                                     &extra_bs,
                                     last_row,
                                     weight.as_ptr(),

@@ -1,12 +1,11 @@
 use crate::plan::bridge::support::{initialized_slot, output_slots};
-use crate::plan::node::ca;
 use crate::plan::node::datum::{
     CSiftBatchIter, datum_numeric_nan_res, native_datum_res, toast_raw_size, vec_cell_size, vec_nan_at,
 };
 use crate::plan::node::{
     INT8OID, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD,
     SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64, SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type,
-    pg_free, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
+    ca, pg_free, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
 use crate::plan::spill::ht::RsGenKey;
 use core::ffi::{c_char, c_int};
@@ -271,7 +270,7 @@ pub fn genkeys_new_res(
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;
             gk.codes[i] = crate::plan::node::direct::alloc_aligned(
-                cx.cast(),
+                PgRef::from_raw(cx.cast()),
                 SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
             )?

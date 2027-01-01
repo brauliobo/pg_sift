@@ -10,8 +10,8 @@ use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
-use sift_pg_base::pg::pg_try_call;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};
 
@@ -156,7 +156,9 @@ impl KeyMembers {
 
 fn find_memo(probe: &CSiftScopeUnionProbe) -> Result<Option<NonNull<CUnionMemberMemo>>, SiftError> {
     for slot in 0..UNION_MEMBER_SLOTS {
-        let memo = NonNull::new(exec::union_member_memo(crate::pg::node_ptr(slot))?.cast::<CUnionMemberMemo>());
+        let memo = NonNull::new(
+            exec::union_member_memo(unsafe { PgRef::from_raw(crate::pg::node_ptr(slot)) })?.cast::<CUnionMemberMemo>(),
+        );
         // SAFETY: the slots are static, and only this backend changes them.
         if memo.is_some_and(|memo| unsafe {
             let memo = memo.as_ref();
@@ -176,7 +178,7 @@ fn remember(
     stamp: [CSiftConnStamp; SIFT_SCOPE_JOURNALS],
 ) -> Result<(), SiftError> {
     let slot = find_memo(probe)?.map_or(core::ptr::null_mut(), |memo| memo.as_ptr().cast());
-    let (memo, memory) = exec::open_union_memo(slot)?;
+    let (memo, memory) = exec::open_union_memo(unsafe { PgRef::from_raw(slot) })?;
     // SAFETY: the memo is null or a static slot that was just emptied, and its memory lives until it is emptied again.
     unsafe {
         let Some(memo) = memo.cast::<CUnionMemberMemo>().as_mut() else {

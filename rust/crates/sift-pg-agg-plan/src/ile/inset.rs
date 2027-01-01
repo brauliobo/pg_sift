@@ -6,6 +6,7 @@ use crate::ile::pg::{
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
+use crate::pg::NodeOpt;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::PgList;
@@ -13,7 +14,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -98,20 +99,24 @@ pub(super) fn binding(
 
 unsafe fn array_ints_impl(
     keep: *mut sift_abi::HostMemCtx,
-    arr: *const sift_abi::PgNode,
+    arr: NodeOpt<'_>,
     vartype: u32,
-    params: *mut sift_abi::PgNode,
+    params: NodeOpt<'_>,
     estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
 ) -> Result<Option<(*const i64, c_int)>, SiftError> {
     // SAFETY: caller provides live `keep`, `arr`, `params`, and `estate` handles.
     unsafe {
-        let et = expr_type(arr)?;
+        let et = expr_type(arr.as_ptr())?;
         let t = native_ast::element_type(u32::from(et))? as u32;
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
             return Ok(None);
         }
-        let d = match binding(planner::live(arr)?, PgRef::from_raw(params.cast()), PgRef::from_raw(estate.cast()))? {
+        let d = match binding(
+            planner::live(arr.as_ptr())?,
+            PgRef::from_raw(params.as_ptr().cast()),
+            PgRef::from_raw(estate.cast()),
+        )? {
             Binding::Value(value) => value as u64,
             Binding::Null => return Ok(Some((ptr::null(), 0))),
             Binding::Unbound if allow_unbound => return Ok(Some((ptr::null(), 0))),
@@ -151,7 +156,14 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     ile_pg_entry!(false, {
         // SAFETY: C caller provides live handles and writable `vals`/`n`.
         unsafe {
-            let Some((v, cnt)) = array_ints_impl(keep, arr.cast(), vartype, params.cast(), estate, allow_unbound)?
+            let Some((v, cnt)) = array_ints_impl(
+                keep,
+                PgRef::from_raw(arr.cast()),
+                vartype,
+                PgRef::from_raw(params.cast()),
+                estate,
+                allow_unbound,
+            )?
             else {
                 return Ok(false);
             };
@@ -203,8 +215,14 @@ pub unsafe extern "C" fn sift_agg_inset_of(
                 return Ok(false);
             }
             let estate = (*inp).estate;
-            let Some((vals, n)) =
-                array_ints_impl(keep, list_nth(args.cast_const().cast(), 1), vtype, params.cast(), estate, true)?
+            let Some((vals, n)) = array_ints_impl(
+                keep,
+                PgRef::from_raw(list_nth(args.cast_const().cast(), 1)),
+                vtype,
+                PgRef::from_raw(params.cast()),
+                estate,
+                true,
+            )?
             else {
                 return Ok(false);
             };
@@ -230,7 +248,7 @@ pub unsafe extern "C" fn sift_agg_text_cost(
 ) -> f64 {
     ile_pg_entry!(0.0, {
         let mut queries: *mut PgList = ptr::null_mut();
-        for arm in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgList>(arms.cast()) } {
+        for arm in crate::plan::host::client::list_ptrs(arms.cast()).map(|p| p.cast::<PgList>()) {
             queries = crate::ile::pg::list_concat(queries, arm)?;
         }
         let rw = native::rel_info_raw(rel as *mut _)?;

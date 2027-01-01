@@ -1,31 +1,34 @@
 use super::*;
 use crate::ile::{host_spec, safety, unique_key};
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node};
 use crate::plan::host::inlines::scalar_array;
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::{invoke, pg, snapshot};
 use core::ffi::c_void;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
-pub unsafe fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
+pub unsafe fn is_score_expr(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
-    let ok = u64::from(unsafe { pg_try_call(|| sift_is_score_expr(a0.cast(), a1 as u32, (&raw mut im).cast())) }?);
+    let ok =
+        u64::from(unsafe { pg_try_call(|| sift_is_score_expr(a0.as_ptr().cast(), a1 as u32, (&raw mut im).cast())) }?);
     Ok(ok | (u64::from(im) << 1))
 }
-pub fn target_member(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn target_member(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     let ap = pg::target_member(a1, a0)?;
     Ok(u64::from(!ap.is_null()))
 }
-pub fn copy(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn copy(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut l = a0;
     let cp = pg::ast_copy(a1)?;
     let _ = crate::plan::host::inlines::sift_agg_tlist_add(&mut l, cp, ptr::null_mut(), false)?;
     Ok(l)
 }
 pub fn planner_settings(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
+    a0: *mut PgNode,
+    a1: *mut PgNode,
+    a2: *mut PgNode,
+    a3: *mut PgNode,
     a4: u64,
     a5: u64,
     f: &mut [f64; 4],
@@ -86,15 +89,11 @@ pub fn planner_settings(
     };
     Ok((out[0], out[1], out[2]))
 }
-pub unsafe fn hyb_plan_hyb_scratch_ptrs(
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    f: &mut [f64; 4],
-) -> Result<(u64, u64), SiftError> {
+pub unsafe fn hyb_plan_hyb_scratch_ptrs(a3: NodeOpt<'_>, a4: u64, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
+        let [_, sp, _, _, _] = hyb_scratch_ptrs(a3.as_ptr())?;
         let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.cast()) }) != 0;
         let nw = i64::from(sift_agg_par_fit_workers(a4 as i32, false, cd));
         out[1] = if nw > 0 { u64::from(crate::plan::host::inlines::sift_agg_par_two_stage_cap(nw as u32)) } else { 0 };
@@ -104,14 +103,14 @@ pub unsafe fn hyb_plan_hyb_scratch_ptrs(
     Ok((out[0], out[1]))
 }
 pub unsafe fn add_parallel_path(
-    a0: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
+    a0: NodeOpt<'_>,
+    a2: NodeOpt<'_>,
+    a3: NodeOpt<'_>,
+    a4: NodeOpt<'_>,
     a5: u64,
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
-    let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
+    let [_, sp, _, _, _] = hyb_scratch_ptrs(a3.as_ptr())?;
     let ps_buf = pg::alloc(crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
     unsafe {
         sift_pg_base::guard::copy_opt(
@@ -124,7 +123,7 @@ pub unsafe fn add_parallel_path(
     fd_set(ps_buf, FD_SIFTAGGSPEC_PAR_WORKERS, a5 & 0xFFFF);
     fd_set(ps_buf, FD_SIFTAGGSPEC_PART_FINISH, 0);
     fd_set(ps_buf, FD_SIFTAGGSPEC_SERIAL_BECAUSE, 0);
-    let ls = a4;
+    let ls = a4.as_ptr();
     let l = |i| list_node(ls.cast(), i).cast();
     let ni = pg::make_integer((a5 >> 32) as i32 as i64)?;
     let l5 = pg::list2(l(3), ni)?;
@@ -138,7 +137,7 @@ pub unsafe fn add_parallel_path(
     let cp = unsafe {
         use sift_pg_base::pg::borrow::{PgListRef, PgRef};
         crate::plan::rewrites::path_build::make_path_impl(
-            PgRef::from_raw(a2.cast()),
+            PgRef::from_raw(a2.as_ptr().cast()),
             PgRef::from_raw(meth.cast()),
             f[0],
             f[0],
@@ -149,12 +148,12 @@ pub unsafe fn add_parallel_path(
         )
     }?;
     crate::plan::host::rewrite::set::parallelism(cp.path(), true, true, (a5 & 0xFFFF) as i32);
-    let tgt = fd_ptr(a2, FD_RELOPTINFO_RELTARGET);
+    let tgt = fd_ptr(a2.as_ptr(), FD_RELOPTINFO_RELTARGET);
     let g = unsafe {
         pg_try_call(|| {
             create_gather_path(
-                a0.cast(),
-                a2.cast(),
+                a0.as_ptr().cast(),
+                a2.as_ptr().cast(),
                 cp.as_ptr().cast(),
                 tgt.cast(),
                 ptr::null_mut(),
@@ -162,13 +161,13 @@ pub unsafe fn add_parallel_path(
             )
         })
     }?
-    .cast::<sift_abi::PgNode>();
+    .cast::<PgNode>();
     fd_set(g, FD_PATH_STARTUP_COST, f[0].to_bits());
     fd_set(g, FD_PATH_TOTAL_COST, f[0].to_bits());
-    pg::add_path(a2, g)?;
+    pg::add_path(a2.as_ptr(), g)?;
     Ok(())
 }
-pub fn query_has_extern_param(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
+pub fn query_has_extern_param(a0: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -181,7 +180,7 @@ pub fn query_has_extern_param(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), S
     };
     Ok((out[0], out[1]))
 }
-pub fn hyb_plan_list_ptr(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
+pub fn hyb_plan_list_ptr(a0: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
@@ -211,25 +210,25 @@ pub fn path_settings() -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn booleantest_location_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
+pub fn booleantest_location_fields(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
-        let loc = fd_get(a0, FD_BOOLEANTEST_LOCATION);
-        let bt = fd_get(a0, FD_BOOLEANTEST_BOOLTESTTYPE);
+        let loc = fd_get(a0.as_ptr(), FD_BOOLEANTEST_LOCATION);
+        let bt = fd_get(a0.as_ptr(), FD_BOOLEANTEST_BOOLTESTTYPE);
         out[1] = loc;
         bt
     };
     Ok((out[0], out[1]))
 }
 pub fn hyb_plan_copy(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
+    a0: *mut PgNode,
+    a1: *mut PgNode,
+    a2: *mut PgNode,
+    a3: *mut PgNode,
+    a4: *mut PgNode,
     a5: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let s = pg::ast_copy(a0)?;
     let opno = fd_get(a1, FD_OPEXPR_OPNO);
     let coll = fd_get(a1, FD_OPEXPR_INPUTCOLLID);
@@ -249,7 +248,7 @@ pub fn hyb_plan_copy(
     fd_set_ptr(field_pointer(s, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, mq);
     Ok(sa)
 }
-pub fn ands_explicit(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn ands_explicit(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     let mq = pg::ast_ands_explicit(a1)?;
     fd_set_ptr(field_pointer(a0, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, mq);
     Ok(())
@@ -282,12 +281,7 @@ pub fn s1_cb(a0: u64, f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn make_or_copy(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn make_or_copy(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode, a3: u64) -> Result<*mut PgNode, SiftError> {
     let ls = a2;
     let ints = list_node(ls.cast(), 0);
     let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
@@ -310,11 +304,7 @@ pub fn make_or_copy(
     fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, r2);
     Ok(cs)
 }
-pub fn hyb_plan_make_or_copy(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn hyb_plan_make_or_copy(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let ls = a2;
     let ints = list_node(ls.cast(), 0);
     let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
@@ -340,15 +330,15 @@ pub fn hyb_plan_make_or_copy(
     Ok(cs)
 }
 pub fn add_aggregate_path(
-    rel: *mut sift_abi::PgNode,
-    scratch: *mut sift_abi::PgNode,
-    parts: *mut sift_abi::PgNode,
+    rel: *mut PgNode,
+    scratch: *mut PgNode,
+    parts: *mut PgNode,
     serial: bool,
     total_cost: f64,
     groups: f64,
 ) -> Result<i64, SiftError> {
     let [_, spec, _, targets, _] = hyb_scratch_ptrs(scratch)?;
-    let ngroup = list_length(unsafe { *targets.cast::<*mut sift_abi::PgNode>() }.cast()) as i64;
+    let ngroup = list_length(unsafe { *targets.cast::<*mut PgNode>() }.cast()) as i64;
     if serial {
         let part = |index| list_node(parts.cast(), index).cast();
         let shape = pg::list2(part(3), pg::make_integer(ngroup)?)?;
@@ -358,7 +348,7 @@ pub fn add_aggregate_path(
             private = pg::append(private, item)?;
         }
         invoke::void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(
-            sift_agg_add_path as *mut sift_abi::PgNode,
+            sift_agg_add_path as *mut PgNode,
             rel,
             unsafe { sift_ap_s1_cb(1) },
             total_cost.to_bits(),
@@ -374,28 +364,21 @@ pub fn add_aggregate_path(
 pub fn hyb_acl_push_max(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
 }
-pub fn relation_open(a0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn relation_open(a0: u64) -> Result<*mut PgNode, SiftError> {
     pg::relation_open(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)
 }
 pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
 }
-pub fn restrictinfo_clause(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn restrictinfo_clause(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_RESTRICTINFO_CLAUSE))
 }
 pub(crate) use pg::append_unique;
-pub fn relation_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn relation_close(a0: *mut PgNode) -> Result<(), SiftError> {
     pg::relation_close(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
-pub fn custompath_custom_private(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn custompath_custom_private(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_CUSTOMPATH_CUSTOM_PRIVATE))
 }
 pub(crate) use pg::list_member;
-pub fn score_outputs(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr(crate::hooks::score_outputs as *mut sift_abi::PgNode, a0, a1, a2)?)
-}

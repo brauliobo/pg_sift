@@ -3,6 +3,8 @@ use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
     let sh_ptr = sh.as_ptr();
     let cxt = sh.with_state(|st| st.cxt)?;
@@ -17,7 +19,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
     if dir == SIFT_HYB_OR {
         let dv = exec::plan_dir_version(plan)?;
         let _ = exec::hybrid_fields(sh_ptr, heap, text_index, dv)?;
-        let ts = exec::begin_or_rows(sh_ptr)?;
+        let ts = exec::begin_or_rows(unsafe { PgRef::from_raw(sh_ptr) })?;
         sh.with_state_mut(|st| {
             st.vis_open = true;
             st.or_rows = ts.0;
@@ -80,7 +82,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
         if a {
             // SAFETY: begin_hybrid returned this live run, which owns its nonempty bridge.
             let bridge = unsafe {
-                let (raw, flags) = exec::hybrid_a_bridge(crate::pg::node_ptr(run))?;
+                let (raw, flags) = exec::hybrid_a_bridge(PgRef::from_raw(crate::pg::node_ptr(run)))?;
                 (flags & 1 == 0).then(|| PgRef::from_raw(crate::pg::node_ptr(raw)))
             };
             if let Some(bridge) = bridge {
@@ -110,7 +112,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
 pub fn store_row(
     sh: HybShell,
     st: &RustHybState,
-    slot: PgRef<'_, sift_abi::PgNode>,
+    slot: PgRef<'_, PgNode>,
     val_at: Option<usize>,
     key: u64,
     score: f32,
@@ -143,11 +145,7 @@ pub fn store_row(
     let _ = pg::store_virtual(slot_p)?;
     Ok(())
 }
-pub fn next_a(
-    sh: HybShell,
-    slot: PgRef<'_, sift_abi::PgNode>,
-    has_rank: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn next_a(sh: HybShell, slot: PgRef<'_, PgNode>, has_rank: bool) -> Result<*mut PgNode, SiftError> {
     if !has_rank {
         return Ok(core::ptr::null_mut());
     }
@@ -161,7 +159,7 @@ pub fn next_a(
     sh.with_state(|st| store_row(sh, st, slot, None, got.1, sc))??;
     Ok(slot.as_ptr())
 }
-pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, sift_abi::PgNode>) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode, SiftError> {
     let sh_ptr = sh.as_ptr();
     let slot_p = slot.as_ptr();
     if !sh.with_state(|st| st.started)? {
@@ -316,7 +314,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     crate::pg::node_ptr(st.cxt)
                 })?;
                 let _ = pg::reset_context(cxt)?;
-                let _ = exec::custom_rescan(sh.as_ptr())?;
+                let _ = exec::custom_rescan(PgRef::from_raw(sh.as_ptr()))?;
             }
             253 => {
                 hybrid_finish(sh)?;
@@ -326,7 +324,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let es = PgRef::from_raw(crate::pg::node_ptr(r.context))
                     .ok_or_else(|| SiftError::invalid("sift: null explain state"))?;
                 hybrid_explain_strategy(sh, r.input, es)?;
-                let fl = exec::explainstate_analyze_fields(es.as_ptr())?;
+                let fl = exec::explainstate_analyze_fields(PgRef::from_raw(es.as_ptr()))?;
                 if (fl & 1) == 0 {
                     return Ok(());
                 }

@@ -1,6 +1,6 @@
-use super::backend;
 use super::backend::query;
-use super::{bms_is_member, opt_ptr as ptr_of, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
+use super::{backend, bms_is_member, opt_ptr as ptr_of, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
+use crate::pg::NodeOpt;
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
 use core::ptr;
@@ -13,8 +13,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::nodes::OperatorKind;
 use sift_pg_sys::pg as sys;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
-
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
 fn int_of_const(e: Option<PgRef<'_, sys::Node>>) -> Option<i64> {
     let c = e.and_then(PgRef::cast::<sys::Const>)?;
@@ -284,8 +282,8 @@ pub(super) fn json_exc_read_rs(
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
         let v = crate::plan::host::exec::bridge::extract_json(
-            payload.as_ptr() as *mut PgNode,
-            ptr_of(out),
+            unsafe { PgRef::from_raw(payload.as_ptr() as *mut PgNode) },
+            unsafe { PgRef::from_raw(ptr_of(out)) },
             typid as u64,
             (cls as u64) | (u64::from(jsonb_cast) << 8),
             payload.len() as u64,

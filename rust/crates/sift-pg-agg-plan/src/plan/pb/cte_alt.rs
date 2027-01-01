@@ -1,4 +1,3 @@
-use super::backend;
 use super::backend::query;
 use super::cte::{
     CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx,
@@ -7,16 +6,17 @@ use super::cte::{
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
-    node_tag, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_equal, pg_mcxt_delete, pg_query_walk_ref, switch_cx,
+    backend, node_tag, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_equal, pg_mcxt_delete, pg_query_walk_ref,
+    switch_cx,
 };
+use crate::pg::NodeOpt;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
 use sift_planner::cte_lateral_beats;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 const CTE_COST_FUZZ: f64 = 1.01;
@@ -30,7 +30,7 @@ fn stmt_has_dominated_sift_agg(stmt: NodeOpt<'_>) -> Result<bool, SiftError> {
     let mut found = false;
     crate::plan::cte::tree::stmt_walk(stmt.as_ptr(), &mut |p, _| {
         if node_tag(p) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(p) {
-            let da = backend::sift_range::derived_sources(p)?;
+            let da = backend::sift_range::derived_sources(unsafe { PgRef::from_raw(p) })?;
             if da.preagg != 0 || da.list_preagg != 0 {
                 found = true;
                 return Ok(crate::plan::cte::tree::PlanWalkAct::Stop);

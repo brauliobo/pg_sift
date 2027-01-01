@@ -1,4 +1,4 @@
-use sift_abi::PgNode;
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
@@ -24,15 +24,13 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::externs::deparse_expression;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
-use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, pg};
+use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
 use crate::plan::scope::route_plan::scope_planned;
 use crate::plan::tail::key_push::sift_agg_union_buckets_rewrite;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
     pub fn deparse_context_for(alias: *const core::ffi::c_char, relid: u32) -> *mut c_void;
@@ -89,8 +87,8 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-pub fn members_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>, ok: bool) -> Result<u64, SiftError> {
-    let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+pub fn members_flags(p: Option<PgRef<'_, PgNode>>, ok: bool) -> Result<u64, SiftError> {
+    let p = p.map_or(ptr::null_mut(), PgRef::as_ptr);
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     let jm = fd_ptr(sp, FD_SIFTAGGSPEC_JMEMBERS);
     let vq = fd_ptr(sp, FD_SIFTAGGSPEC_VQUAL);
@@ -116,18 +114,11 @@ pub fn members_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>, ok:
         | (u64::from(rz) << 5)
         | (u64::from(!vq.is_null() || (nf as i64) > 0 || !ext.is_null() || !txt.is_null()) << 6))
 }
-pub(crate) fn walk_statement(
-    statement: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-) -> Result<bool, SiftError> {
-    ast_helpers::stmt_walk_impl(
-        statement.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        pb_cb(13),
-        0,
-        true,
-    )
+pub(crate) fn walk_statement(statement: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
+    ast_helpers::stmt_walk_impl(statement.map_or(ptr::null_mut(), PgRef::as_ptr), pb_cb(13), 0, true)
 }
-pub(crate) fn statement_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>) -> Result<u64, SiftError> {
-    let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+pub(crate) fn statement_flags(p: Option<PgRef<'_, PgNode>>) -> Result<u64, SiftError> {
+    let p = p.map_or(ptr::null_mut(), PgRef::as_ptr);
     let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
     let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
     // SAFETY: the caller gives a complete planned statement.
@@ -137,37 +128,34 @@ pub(crate) fn statement_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNo
 }
 pub(crate) fn copy_reader<'a>(
     pp: crate::plan::pb::cte::PlannerParams<'a>,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>, SiftError> {
+) -> Result<Option<PgRef<'a, PgNode>>, SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     ap.set_p_slice(
         0,
         &[
-            pp.parse.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+            pp.parse.map_or(ptr::null_mut(), PgRef::as_ptr),
             pp.query_string.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            pp.bound_params.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+            pp.bound_params.map_or(ptr::null_mut(), PgRef::as_ptr),
         ],
     );
     ap.kind = pp.cursor_options as i64;
     let out = op_d(3, 0, ap)?.query.cast();
     // SAFETY: `out` is null or a live `PlannedStmt` returned by the planner hook.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(out) })
+    Ok(unsafe { PgRef::from_raw(out) })
 }
-pub(crate) fn move_readers(query: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>) -> Result<(), SiftError> {
-    let query = query.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+pub(crate) fn move_readers(query: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
+    let query = query.map_or(ptr::null_mut(), PgRef::as_ptr);
     sift_plan_ir::cte::scan_driver::run_move_readers(
         &mut crate::plan::bridge::pg_ast::PgCteHost,
         crate::plan::bridge::pg_ast::from_ptr(query.cast()),
     )
 }
 pub(crate) fn init_walk<'a>(
-    query: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
-    w: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    query: Option<PgRef<'a, PgNode>>,
+    w: Option<PgRef<'a, PgNode>>,
     scope_only: bool,
 ) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
-    let (query_p, w_p) = (
-        query.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        w.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-    );
+    let (query_p, w_p) = (query.map_or(ptr::null_mut(), PgRef::as_ptr), w.map_or(ptr::null_mut(), PgRef::as_ptr));
     fd_set_ptr(w_p, FD_CTEWALK_TOP, query_p);
     fd_set(w_p, FD_CTEWALK_SCOPE_ONLY, u64::from(scope_only));
     fd_set_ptr(w_p, FD_CTEWALK_PROOF_CX, ptr::null_mut::<PgNode>());
@@ -188,27 +176,26 @@ pub(crate) fn init_walk<'a>(
 pub(crate) struct ReadCteResult<'a> {
     pub(crate) bc: Vec<i32>,
     pub(crate) be: Vec<i32>,
-    pub(crate) body: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Query>>,
+    pub(crate) body: Option<PgRef<'a, sift_pg_sys::pg::Query>>,
     pub(crate) copies: i32,
 }
 pub(crate) fn read_cte<'a>(
-    cte: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
-    rd: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
-    wk: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    cte: Option<PgRef<'a, PgNode>>,
+    rd: Option<PgRef<'a, PgNode>>,
+    wk: Option<PgRef<'a, PgNode>>,
 ) -> Result<Option<ReadCteResult<'a>>, SiftError> {
     let (cte, rd, wk) = (
-        cte.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        rd.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        wk.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        cte.map_or(ptr::null_mut(), PgRef::as_ptr),
+        rd.map_or(ptr::null_mut(), PgRef::as_ptr),
+        wk.map_or(ptr::null_mut(), PgRef::as_ptr),
     );
     if crate::plan::host::client::contains_ptr(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte) != 0 {
         return Ok(None);
     }
     let keep = unsafe {
-        crate::plan::bridge::query_tree::with_query(fd_ptr(wk, FD_CTEWALK_TOP), |tree, top| {
+        crate::plan::bridge::query_tree::with_query(PgRef::from_raw(fd_ptr(wk, FD_CTEWALK_TOP)), |tree, top| {
             let Some(top) = top else { return Ok(false) };
-            let cte =
-                sift_pg_base::pg::borrow::PgRef::from_raw(cte).ok_or_else(|| SiftError::invalid("missing CTE"))?;
+            let cte = PgRef::from_raw(cte).ok_or_else(|| SiftError::invalid("missing CTE"))?;
             sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim(
                 tree,
                 cte,
@@ -237,24 +224,23 @@ pub(crate) fn read_cte<'a>(
         be.push(ex);
     }
     // SAFETY: `FD_COMMONTABLEEXPR_CTEQUERY` is null or a live `Query`.
-    let body =
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(field_pointer(cte, FD_COMMONTABLEEXPR_CTEQUERY).cast()) };
+    let body = unsafe { PgRef::from_raw(field_pointer(cte, FD_COMMONTABLEEXPR_CTEQUERY).cast()) };
     Ok(Some(ReadCteResult { bc, be, body, copies }))
 }
 pub(crate) fn inline_cte(
-    q: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-    cte: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-    rd: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-    wk: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    q: Option<PgRef<'_, PgNode>>,
+    cte: Option<PgRef<'_, PgNode>>,
+    rd: Option<PgRef<'_, PgNode>>,
+    wk: Option<PgRef<'_, PgNode>>,
     mc: i64,
     pagg: bool,
     er: bool,
 ) -> Result<bool, SiftError> {
     let (q, cte, rd, wk) = (
-        q.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        cte.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        rd.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-        wk.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        q.map_or(ptr::null_mut(), PgRef::as_ptr),
+        cte.map_or(ptr::null_mut(), PgRef::as_ptr),
+        rd.map_or(ptr::null_mut(), PgRef::as_ptr),
+        wk.map_or(ptr::null_mut(), PgRef::as_ptr),
     );
     let body = fd_ptr(cte, FD_COMMONTABLEEXPR_CTEQUERY);
     let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
@@ -289,11 +275,11 @@ pub(crate) fn inline_cte(
     // SAFETY: planner query and dependency pointers are null or live PG nodes.
     let (t_r, q_r, b_r, d_r, sq_r) = unsafe {
         (
-            sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
-            sift_pg_base::pg::borrow::PgRef::from_raw(q),
-            sift_pg_base::pg::borrow::PgRef::from_raw(body),
-            sift_pg_base::pg::borrow::PgRef::from_raw(r_dp),
-            sift_pg_base::pg::borrow::PgRef::from_raw(w_sq),
+            PgRef::from_raw(w_top),
+            PgRef::from_raw(q),
+            PgRef::from_raw(body),
+            PgRef::from_raw(r_dp),
+            PgRef::from_raw(w_sq),
         )
     };
     if w_so == 0
@@ -363,13 +349,7 @@ pub(crate) fn inline_cte(
         let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
         let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
         // SAFETY: CTE/query/cache pointers are null or live PG nodes.
-        let (c_r, sq_r, fc_r) = unsafe {
-            (
-                sift_pg_base::pg::borrow::PgRef::from_raw(cte),
-                sift_pg_base::pg::borrow::PgRef::from_raw(sq),
-                sift_pg_base::pg::borrow::PgRef::from_raw(fc),
-            )
-        };
+        let (c_r, sq_r, fc_r) = unsafe { (PgRef::from_raw(cte), PgRef::from_raw(sq), PgRef::from_raw(fc)) };
         sk = sift_cte_scope_key(c_r, q_r, t_r, sq_r, fc_r)?;
     }
     let mat = w_so == 0

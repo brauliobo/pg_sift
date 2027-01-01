@@ -1,6 +1,8 @@
+use crate::pg::{NodeOpt, PlanIndexOpt};
 use crate::plan::host::inlines::host_op;
-use crate::plan::host::inspect;
-use sift_abi::PgNode;
+use crate::plan::host::{inspect, pg};
+use sift_abi::{PgBitmapset, PgNode, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod path_properties;
@@ -18,7 +20,6 @@ use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_ptr, pull_
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
-use crate::plan::host::pg;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
 use crate::plan::pb::backend::{op_d, pb_cb, u2p};
@@ -35,7 +36,6 @@ use crate::plan::tail::topk_hooks::{sift_agg_distinct_key_presence, sift_agg_inv
 use crate::plan::unnest::exists::inits::exists_lookup_rewrite_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{compute_parallel_worker, sift_scope_am_pairs};
 use sift_pg_col::scope_options::{ScopeDecl, ScopeRelDecl};
@@ -71,7 +71,9 @@ pub unsafe extern "C" fn ap_pb_walk_tramp(
 ) -> bool {
     unsafe {
         let mut stop = false;
-        let rc = crate::guard::run_ffi(err, || sift_rs_pb_walk_step(ctx.cast(), node.cast(), &mut stop));
+        let rc = crate::guard::run_ffi(err, || {
+            sift_rs_pb_walk_step(PgRef::from_raw(ctx.cast()), PgRef::from_raw(node.cast()), &mut stop)
+        });
         if rc != SiftStatus::Ok {
             *st = rc;
             return true;
@@ -87,7 +89,9 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
 ) -> *mut c_void {
     unsafe {
         let mut out = ptr::null_mut();
-        let rc = crate::guard::run_ffi(err, || sift_rs_pb_mut_step(ctx.cast(), node.cast(), &mut out));
+        let rc = crate::guard::run_ffi(err, || {
+            sift_rs_pb_mut_step(PgRef::from_raw(ctx.cast()), PgRef::from_raw(node.cast()), &mut out)
+        });
         if rc != SiftStatus::Ok {
             *st = rc;
             return node;
@@ -111,8 +115,8 @@ pub fn unique_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     }
     Ok(unique)
 }
-pub fn array_column_count(expr: *mut PgNode) -> Result<u64, SiftError> {
-    let vars = pull_vars(expr, 0)?;
+pub fn array_column_count(expr: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let vars = pull_vars(expr.as_ptr(), 0)?;
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
     for i_item in crate::plan::host::client::list_ptrs((vars).cast()) {
@@ -133,10 +137,10 @@ pub fn sort_group_ref(target: *mut PgNode, index: i64) -> u64 {
     let refs = fd_ptr(target, FD_PATHTARGET_SORTGROUPREFS);
     if refs.is_null() { 0 } else { arr_rw(refs, 4, index as u64, false, 0) }
 }
-pub(crate) fn grouping_func(expr: *mut PgNode, reference: u32) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn grouping_func(expr: NodeOpt<'_>, reference: u32) -> Result<*mut PgNode, SiftError> {
     Ok({
         let gf = pg::make_or_copy(38, core::ptr::null_mut())?;
-        let cp = pg::ast_copy(expr)?;
+        let cp = pg::ast_copy(expr.as_ptr())?;
         let args = pg::list1(cp)?;
         let refs = pg::int_list(reference as i32 as i64)?;
         fd_set_ptr(gf, FD_GROUPINGFUNC_ARGS, args);
@@ -153,19 +157,19 @@ pub(crate) fn grouped_key(grouping: *mut PgNode, key: *mut PgNode) -> Result<*mu
         u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, cp)?)
     })
 }
-pub(crate) fn copy_base_var(var: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn copy_base_var(var: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok({
-        let v = pg::ast_copy(var)?;
+        let v = pg::ast_copy(var.as_ptr())?;
         fd_set(v, FD_VAR_VARNO, 1);
         fd_set(v, FD_VAR_VARNOSYN, 1);
         v
     })
 }
-pub(crate) fn parameter_value(param: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn parameter_value(param: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok({
-        let pt = fd_get(param, FD_PARAM_PARAMTYPE);
-        let pm = fd_get(param, FD_PARAM_PARAMTYPMOD);
-        let pc = fd_get(param, FD_PARAM_PARAMCOLLID);
+        let pt = fd_get(param.as_ptr(), FD_PARAM_PARAMTYPE);
+        let pm = fd_get(param.as_ptr(), FD_PARAM_PARAMTYPMOD);
+        let pc = fd_get(param.as_ptr(), FD_PARAM_PARAMCOLLID);
         let ti = pg::type_layout(pt as u32)?;
         let (len, bv) = (ti.len, ti.byval != 0);
         let val = if pt == 25 || pt == 1043 || pt == 1042 {
@@ -177,7 +181,7 @@ pub(crate) fn parameter_value(param: *mut PgNode) -> Result<*mut PgNode, SiftErr
             let na = pg::numeric(0)?;
             na
         } else if !bv {
-            return pg::ast_copy(param);
+            return pg::ast_copy(param.as_ptr());
         } else {
             0
         };
@@ -198,21 +202,15 @@ pub fn window_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 pub fn param_ids(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe { pg_try_call(|| (crate::plan::pb::backend::sift_range::pull_paramids(expr.cast())).cast::<PgNode>()) }?)
 }
-pub(crate) fn append_bytes(
-    buf: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::StringInfoData>,
-    bytes: &[u8],
-) -> Result<(), SiftError> {
+pub(crate) fn append_bytes(buf: PgRef<'_, sift_pg_sys::pg::StringInfoData>, bytes: &[u8]) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| appendBinaryStringInfo(buf.as_ptr().cast(), bytes.as_ptr().cast(), bytes.len() as i32)) }?;
     Ok(())
 }
-pub(crate) fn array_column_stats(
-    ix: *mut sift_abi::HostIndexOptInfo,
-    index: i64,
-) -> Result<Option<pg::ApColumnStats>, SiftError> {
-    let nc = fd_get(ix.cast(), FD_INDEXOPTINFO_NCOLUMNS);
-    let itl = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXTLIST);
-    let ik = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
+pub(crate) fn array_column_stats(ix: PlanIndexOpt<'_>, index: i64) -> Result<Option<pg::ApColumnStats>, SiftError> {
+    let nc = fd_get(ix.as_ptr().cast(), FD_INDEXOPTINFO_NCOLUMNS);
+    let itl = fd_ptr(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXTLIST);
+    let ik = fd_ptr(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXKEYS);
+    let ioid = fd_get(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXOID);
     if index < 0 || index >= nc as i64 {
         return Ok(None);
     }

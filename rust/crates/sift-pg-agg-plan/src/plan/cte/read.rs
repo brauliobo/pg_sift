@@ -4,15 +4,25 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::host::client;
+use crate::plan::cte::leaf::{
+    FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
+    FD_JOIN_TYPE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS, FD_Q_HAS_SRFS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
+    FD_Q_LIMIT_OFF, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_LATERAL, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY,
+    FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTR_RTI, FD_SET_COMBINE_OP, FD_SL_SUBSELECT,
+    FD_SL_TESTEXPR, FD_SL_TYPE, NK_JOIN, NK_QUERY, NK_RTR, NK_SUBLINK, NK_VAR, PG_JOIN_FULL, PG_JOIN_LEFT,
+    PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION, PG_SET_COMBINE_UNION, PG_SL_EXISTS, QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_eq_str, cstr_string, fd_get, fd_ptr, node_tags, p_bms_add,
+    p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free, p_list_len,
+    p_list_member_ptr, p_list_nth, p_list_of, p_list_slice, p_u64s_to_list, small_cstr_ref,
+};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::snapshot;
+use crate::plan::host::{client, snapshot};
 use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::pg_ast::PgPtr;
 
 use sift_host::SiftError;
@@ -36,17 +46,6 @@ use sift_vec::cte_plan::read_engine::ReadEngine;
 
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::fold::{OwnRaisesCxRs, folded_query_cached_rs};
-use crate::plan::cte::leaf::{
-    FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
-    FD_JOIN_TYPE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS, FD_Q_HAS_SRFS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
-    FD_Q_LIMIT_OFF, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_LATERAL, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY,
-    FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTR_RTI, FD_SET_COMBINE_OP, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_SL_TYPE, NK_JOIN, NK_QUERY, NK_RTR, NK_SUBLINK, NK_VAR, PG_JOIN_FULL, PG_JOIN_LEFT,
-    PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION, PG_SET_COMBINE_UNION, PG_SL_EXISTS, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_eq_str, cstr_string, fd_get, node_tags, p_bms_add,
-    p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free, p_list_len,
-    p_list_member_ptr, p_list_nth, p_list_of, p_list_slice, p_u64s_to_list, small_cstr_ref,
-};
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
 
@@ -248,11 +247,10 @@ impl PgAstHost for ReadHost {
             }
             205 => out[0] = u64_p(run_full_join_leaves(&mut h, PgPtr::new(a_ptr), PgPtr::new(b_ptr))?.node()),
             206 => {
-                use sift_pg_base::pg::borrow::PgRef;
                 let nrt = in_i32.first().copied().unwrap_or(0).max(0) as u32;
                 let want_pjf = in_i32.get(1).copied().unwrap_or(0) != 0;
                 let res = unsafe {
-                    crate::plan::bridge::query_tree::with_query(a_ptr, |tree, q| {
+                    crate::plan::bridge::query_tree::with_query(PgRef::from_raw(a_ptr), |tree, q| {
                         let (Some(q), Some(f)) = (q, PgRef::from_raw(b_ptr)) else { return Ok(Default::default()) };
                         let stack = in_u64
                             .iter()
@@ -378,9 +376,7 @@ impl PgAstHost for ReadHost {
                 let rr = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
                 let rc = p_u64s_to_list(in_u64)?;
                 // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
-                let cname = small_cstr_ref(unsafe {
-                    sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(b_ptr, FD_CTE_NAME).cast())
-                });
+                let cname = small_cstr_ref(unsafe { PgRef::from_raw(fd_ptr(b_ptr, FD_CTE_NAME).cast()) });
                 let ok = run_ref_in_reading(&mut h, PgPtr::new(a_ptr), &cname, PgPtr::new(rr), PgPtr::new(rc))?;
                 p_bms_free(rr);
                 p_list_free(rc);
@@ -467,8 +463,7 @@ impl PgAstHost for ReadHost {
             219 => {
                 let rest_only = self.raising.is_null() && self.rest_raises && !self.where_raises;
                 let res = unsafe {
-                    use sift_pg_base::pg::borrow::PgRef;
-                    crate::plan::bridge::query_tree::with_query(a_ptr, |tree, orig| {
+                    crate::plan::bridge::query_tree::with_query(PgRef::from_raw(a_ptr), |tree, orig| {
                         let (Some(orig), Some(folded)) = (orig, PgRef::from_raw(b_ptr)) else {
                             return Err(SiftError::invalid("missing query for CTE evaluation"));
                         };
@@ -669,14 +664,14 @@ impl PgAstHost for ReadHost {
             // SAFETY: `FD_RTE_CTENAME`/`FD_CTE_NAME` are null or live NUL-terminated CTE names.
             232 => {
                 out[0] = u64::from(cstr_eq_str(
-                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(a_ptr, FD_RTE_CTENAME).cast()) },
+                    unsafe { PgRef::from_raw(fd_ptr(a_ptr, FD_RTE_CTENAME).cast()) },
                     &self.name_str,
                 ))
             }
             // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
             233 => {
                 out[0] = u64::from(cstr_eq_str(
-                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(a_ptr, FD_CTE_NAME).cast()) },
+                    unsafe { PgRef::from_raw(fd_ptr(a_ptr, FD_CTE_NAME).cast()) },
                     &self.name_str,
                 ))
             }
@@ -742,7 +737,7 @@ fn run_try_one(
         body: body.node(),
         name_ptr,
         // SAFETY: `name_ptr` is null or a live NUL-terminated CTE name string on `cte`.
-        name_str: cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(name_ptr.cast()) }),
+        name_str: cstr_string(unsafe { PgRef::from_raw(name_ptr.cast()) }),
         raising: raising.node(),
         folded: folded.node(),
         safe_queries: safe_queries.node(),

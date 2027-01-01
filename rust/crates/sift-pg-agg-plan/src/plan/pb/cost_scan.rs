@@ -6,6 +6,7 @@ use super::{
     TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag,
     pg_expr_walk,
 };
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
     BMS_SINGLETON, BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR_WORD as INDEX_VAR, SAGG_SRC_ATTR,
@@ -14,9 +15,8 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_cost::model::CostPair;
 use sift_cost::{
     agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost, two_dim_floor_extra,
@@ -25,7 +25,7 @@ use sift_cost::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
@@ -53,7 +53,10 @@ pub fn range_prune_rs(indexoid: u32, quals: *const PgList) -> Result<f64, SiftEr
     if quals.is_null() {
         return Ok(1.0);
     }
-    let ca = backend::sift_range::index_paths::range_prune(quals as *mut PgNode, indexoid as u64)?;
+    let ca = backend::sift_range::index_paths::range_prune(
+        unsafe { PgRef::from_raw(quals as *mut PgNode) },
+        indexoid as u64,
+    )?;
     Ok(ca)
 }
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
@@ -115,8 +118,8 @@ pub(crate) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftE
     Ok(n)
 }
 pub fn spec_cols_keys_derive_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     spec: AggSpecRef<'_>,
 ) -> Result<
     (
@@ -159,7 +162,7 @@ pub fn spec_cols_keys_derive_rs(
         if let Some(leaf) = vatt_json_leaf(att)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
         } else if att > 0 {
-            let ca = backend::sift_range::index_column(ix.cast_mut(), att as i64, 0)?;
+            let ca = backend::sift_range::index_column(ix.as_ptr(), att as i64, 0)?;
             if ca.column >= 0 {
                 filter = bms_add_att(filter, (ca.column + 1) as i32)?.cast();
             }
@@ -190,7 +193,7 @@ pub fn spec_cols_keys_derive_rs(
     for i in 0..(sp.nderive.max(0) as usize) {
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
-                root.cast(),
+                root.as_ptr().cast(),
                 spec.as_ptr() as *mut PgNode,
                 read,
                 i as i64,
@@ -218,11 +221,7 @@ pub fn spec_cols_keys_derive_rs(
     let derive_row = per_row + 2.0 * f64::from((pg_exprs - 1).max(0)) * cpu_op / sift_vec::VEC_LEN as f64;
     Ok((filter, filter_leaves, read, measure_leaves, keys, derive_row))
 }
-pub(crate) fn quals_sel_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    quals: *mut PgList,
-    var_relid: i32,
-) -> Result<f64, SiftError> {
+pub(crate) fn quals_sel_rs(root: *mut HostPlannerInfo, quals: *mut PgList, var_relid: i32) -> Result<f64, SiftError> {
     let mut unest = 0u64;
     for q in crate::plan::host::client::list_ptrs((quals).cast()) {
         if node_tag(q.cast()) != TAG_RINFO {
@@ -240,10 +239,7 @@ pub(crate) fn quals_sel_rs(
     let sa = pg::clauselist_selectivity(root.cast(), quals.cast(), var_relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa)
 }
-pub(crate) fn aggs_row_cost_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    spec: *const CSiftAggSpec,
-) -> Result<f64, SiftError> {
+pub(crate) fn aggs_row_cost_rs(root: *mut HostPlannerInfo, spec: *const CSiftAggSpec) -> Result<f64, SiftError> {
     if spec.is_null() {
         return Ok(0.0);
     }
@@ -290,14 +286,14 @@ pub(crate) fn aggs_row_cost_rs(
     }
     Ok(per_tuple + ops * cpu_op)
 }
-pub(super) fn distinct_sort_cost_rs(root: *mut sift_abi::HostPlannerInfo, group_rows: f64) -> Result<f64, SiftError> {
+pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let pi = query::node_fields::aggregate_infos(root.cast());
+    let pi = query::node_fields::aggregate_infos(unsafe { PgRef::from_raw(root.as_ptr().cast()) });
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
     for info in crate::plan::host::client::list_ptrs((agginfos).cast()) {
-        let ai = query::node_fields::aggregate_info(info);
+        let ai = query::node_fields::aggregate_info(unsafe { PgRef::from_raw(info) });
         let aref = ai.aggref;
         let transno = ai.transno as i32;
         let gi = query::tail::aggref_info(aref.cast());
@@ -306,16 +302,12 @@ pub(super) fn distinct_sort_cost_rs(root: *mut sift_abi::HostPlannerInfo, group_
             continue;
         }
         seen.push(transno);
-        let sa = pg::clause_selectivity(root.cast(), gi.filter, 0, 0, core::ptr::null_mut())?;
+        let sa = pg::clause_selectivity(root.as_ptr().cast(), gi.filter, 0, 0, core::ptr::null_mut())?;
         cost += distinct_sort_cost(group_rows, sa, &p);
     }
     Ok(cost)
 }
-fn cheap_native_path(
-    rel: *const sift_abi::HostRelOptInfo,
-    mut path: *const PgNode,
-    is_table: bool,
-) -> Result<bool, SiftError> {
+fn cheap_native_path(rel: *const HostRelOptInfo, mut path: *const PgNode, is_table: bool) -> Result<bool, SiftError> {
     while !path.is_null() && node_tag(path.cast()) == TAG_PROJ_PATH {
         let pe = query::tail::path_extra(path.cast());
         path = pe.outer.cast();
@@ -380,8 +372,8 @@ fn row_search_walk(node: *mut PgNode, match_op: u64, match_fn: u64, match_idx_fn
     pg_expr_walk(node.cast(), &mut |child| row_search_walk(child.cast(), match_op, match_fn, match_idx_fn))
 }
 pub fn open_cost_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *const HostRelOptInfo,
     spec: *const sift_abi::handles::SiftAggSpec,
     relid: u32,
     is_table: bool,
@@ -435,7 +427,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const PgList) -> f64 {
         if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
             continue;
         }
-        if query::node_fields::sift_id_check(p, 8) == 0 {
+        if query::node_fields::sift_id_check(unsafe { PgRef::from_raw(p) }, 8) == 0 {
             continue;
         }
         let pi = query::tail::path_info(p.cast());
@@ -476,7 +468,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
         if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
             continue;
         }
-        let td = backend::sift_range::index_paths::dimension_paths(p.cast())?;
+        let td = backend::sift_range::index_paths::dimension_paths(unsafe { PgRef::from_raw(p.cast()) })?;
         let ncand = td.count as usize;
         if ncand == 0 {
             continue;
@@ -502,7 +494,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
             }
             let lb = backend::sift_range::index_paths::relation_flag(spi.parent)?;
             let xd = unsafe { di.dimension.cast::<CSiftAggXDim>().as_ref() };
-            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(spi.parent, xd)) {
+            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(unsafe { PgRef::from_raw(spi.parent) }, xd)) {
                 continue;
             }
             let cpi = query::tail::path_info(child.cast());
@@ -515,8 +507,8 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
     }
     Ok(extra)
 }
-fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim) -> bool {
-    if rel.is_null() || xd.nkeys <= 0 {
+fn dim_has_lazy_btree_rs(rel: PlanRelOpt<'_>, xd: &CSiftAggXDim) -> bool {
+    if rel.is_none() || xd.nkeys <= 0 {
         return false;
     }
     let nk = xd.nkeys as usize;
@@ -525,7 +517,7 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim
             return false;
         }
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let ixlist = ri.indexes;
     for ix in crate::plan::host::client::list_ptrs((ixlist).cast()) {
         let ii = query::index_info(ix.cast());

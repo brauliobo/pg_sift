@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::hooks::sift_gtopk_row_bytes;
-use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_topn_desc};
+use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_topn_desc, sift_gtopk_row_bytes};
 use crate::ile::host_spec;
 use crate::plan::abi::rewrite::{
     CAggPlan, F_EQSEL, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR,
@@ -10,9 +9,9 @@ use crate::plan::bridge::pg::{lappend, list_copy_head, list_make3, list_ptrs, ma
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::rewrites::path_build::make_path_impl;
+use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 
 use core::ffi::c_int;
@@ -32,11 +31,13 @@ fn rows_sorted(
     output: PgRef<'_, sys::RelOptInfo>,
     input: PgRef<'_, sys::Path>,
     tie_rows: f64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let (root, out_rel, path) = (planner.as_ptr().cast(), output.as_ptr().cast(), input.as_ptr().cast());
     let spks = planner.sort_pathkeys().as_ptr();
     let lim = planner.limit_tuples().to_bits();
-    let cnt = catalog::pathkeys_prefix(spks.cast(), input.pathkeys().as_ptr().cast())?;
+    let cnt = catalog::pathkeys_prefix(unsafe { PgRef::from_raw(spks.cast()) }, unsafe {
+        PgRef::from_raw(input.pathkeys().as_ptr().cast())
+    })?;
     if cnt.0 != 0 {
         return Ok(path);
     }
@@ -161,7 +162,7 @@ pub fn rows_path(
     dims: PgListRef<'_, sift_pg_sys::pg::Node>,
     dims_startup: f64,
     dims_total: f64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     unsafe {
         let planner = ap.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?;
         let query = planner.parse().ok_or_else(|| SiftError::invariant("missing row query"))?;
@@ -177,7 +178,11 @@ pub fn rows_path(
         let mut est_groups = 1.0f64;
         if ap.spec.topk_ties {
             let exprs = throwing::sort_expressions(list_copy_head(sc.as_ptr().cast(), ap.spec.ntopk)?, tl.cast())?;
-            est_groups = f64::from_bits(catalog::estimate_groups(root.cast(), exprs.cast(), offered.to_bits())?);
+            est_groups = f64::from_bits(catalog::estimate_groups(
+                PgRef::from_raw(root.cast()),
+                PgRef::from_raw(exprs.cast()),
+                offered.to_bits(),
+            )?);
         }
         let off = offset_rows(query);
         let (sz0, sz1, sz2, sz3) = topn_rows_sizing(k, offered, off, ap.spec.topk_ties, est_groups);
@@ -229,10 +234,10 @@ pub fn rows_path(
         ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
             let bscan = crate::plan::ir::emit_cost::plan_bound_scan(ap)?.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
-                sift_agg_par_add_rows as *mut sift_abi::PgNode,
+                sift_agg_par_add_rows as *mut PgNode,
                 root.cast(),
                 ap.rel.cast(),
-                (&raw const ap.spec) as *mut sift_abi::PgNode,
+                (&raw const ap.spec) as *mut PgNode,
                 bscan,
                 path,
                 ap.scan_targets().as_ptr().cast(),
@@ -279,7 +284,7 @@ pub fn rows_scan_target(
     if !agg_spec_rows_fetch(sp) {
         return Ok(nodes::relation_target(rel.as_ptr().cast())[0]);
     }
-    let mut exprs = ptr::null_mut::<sift_abi::PgNode>();
+    let mut exprs = ptr::null_mut::<PgNode>();
     let mut add = |col: CSiftAggCol| -> Result<(), SiftError> {
         if col.src != SAGG_SRC_ATTR || col.attno <= 0 {
             return Ok(());

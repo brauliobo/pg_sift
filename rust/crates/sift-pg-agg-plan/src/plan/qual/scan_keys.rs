@@ -1,5 +1,6 @@
 use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
+use crate::pg::NodeOpt;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
     pg_str_eq_ci, sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node, text_const_datum,
@@ -39,7 +40,7 @@ pub const F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ: u32 = 6178;
 pub fn tb_not_finite(t: u32, v: i64) -> bool {
     if t == DATEOID { v == i64::from(i32::MIN) || v == i64::from(i32::MAX) } else { v == i64::MIN || v == i64::MAX }
 }
-pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: Option<PgRef<'_, sift_abi::PgNode>>) -> Option<(u32, usize)> {
+pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: NodeOpt<'_>) -> Option<(u32, usize)> {
     let n = strip_relabel_node(n);
     if let Some(c) = n.cast::<pg_sys::Const>() {
         return (!c.constisnull()).then(|| (c.consttype(), c.constvalue()));
@@ -48,8 +49,8 @@ pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: Option<PgRef<'_, sift_a
         let (mut val, mut isnull) = (0usize, false);
         if unsafe {
             sift_agg_param_value(
-                params.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()),
-                p.as_ptr().cast(),
+                PgRef::from_raw(params.map_or(core::ptr::null(), |p| p.as_ptr().cast_const())),
+                PgRef::from_raw(p.as_ptr().cast()),
                 &mut val,
                 &mut isnull,
             )
@@ -249,7 +250,7 @@ pub fn tb_peel_trunc<'a>(
             let Some(datum) = text_const_datum(tzc) else {
                 return Ok(None);
             };
-            if !sift_agg_utc_zone(tzc.as_ptr().cast()) {
+            if !sift_agg_utc_zone(PgRef::from_raw(tzc.as_ptr().cast())) {
                 return Ok(None);
             }
             tz_d = datum as usize;
@@ -314,7 +315,7 @@ pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
 pub fn tb_peel_datebin<'a>(
     funcid: u32,
     args: PgListRef<'a, pg_sys::Node>,
-    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    params: NodeOpt<'_>,
     ti: &mut TimeInterval,
 ) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
     if args.len() != 3 {

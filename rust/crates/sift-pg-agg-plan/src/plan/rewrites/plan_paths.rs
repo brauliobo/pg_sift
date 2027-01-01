@@ -1,12 +1,10 @@
 #![cfg(feature = "host-pg")]
 use super::path_build::{make_path_impl, postgres_path_for, price_distinct_sorts_impl};
-use crate::hooks::{sift_agg_forced, sift_agg_two_dim_deferred};
 use crate::hooks::{
-    sift_agg_gen_fits, sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_price_preagg,
-    sift_agg_spec_path_avgs, sift_agg_threads_price,
+    sift_agg_forced, sift_agg_gen_fits, sift_agg_join_parallel_safe, sift_agg_open_scan_ok, sift_agg_par_add_path,
+    sift_agg_price_preagg, sift_agg_spec_batch_fits, sift_agg_spec_path_avgs, sift_agg_threads_price,
+    sift_agg_two_dim_deferred, sift_store_ops_at, sift_store_ops_count,
 };
-use crate::hooks::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
-use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
 use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::abi::rewrite::{
@@ -18,8 +16,7 @@ use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE};
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
@@ -36,6 +33,7 @@ use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
 use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
@@ -44,9 +42,9 @@ use sift_vec::cte_plan::plan::{join_path_finalize_costs, join_path_group_counts,
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
     let _ = unsafe {
         sift_agg_arm_refused_rows(
-            (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
+            PgRef::from_raw((SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast()),
             (u64::from(why)) as u32,
-            (msg.as_ptr().cast_mut()).cast(),
+            PgRef::from_raw((msg.as_ptr().cast_mut()).cast()),
             tuples,
         )
     }?;
@@ -103,25 +101,25 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
 }
 pub fn add_join_path_impl(
     ap: &mut CAggPlan,
-    group_exprs_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    having_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-    child_paths_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    group_exprs_r: PgListRef<'_, sift_pg_sys::pg::Node>,
+    having_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    child_paths_r: PgListRef<'_, sift_pg_sys::pg::Node>,
     mut extra_startup: f64,
     mut extra_total: f64,
     pg_rows: f64,
 ) -> Result<(), SiftError> {
     let (p, group_exprs, having, child_paths) = (
         ptr::from_mut(ap),
-        group_exprs_r.as_ptr().cast::<sift_abi::PgNode>(),
-        having_r.map_or(ptr::null_mut(), |h| h.as_ptr().cast::<sift_abi::PgNode>()),
-        child_paths_r.as_ptr().cast::<sift_abi::PgNode>(),
+        group_exprs_r.as_ptr().cast::<PgNode>(),
+        having_r.map_or(ptr::null_mut(), |h| h.as_ptr().cast::<PgNode>()),
+        child_paths_r.as_ptr().cast::<PgNode>(),
     );
     unsafe {
         let inputs = ap.inputs();
         let (Some(planner), Some(base), Some(output)) = (inputs.planner, inputs.base, inputs.output) else {
             return Ok(());
         };
-        let root = planner.as_ptr().cast::<sift_abi::PgNode>();
+        let root = planner.as_ptr().cast::<PgNode>();
         let rel = base.as_ptr();
         let out_rel = output.as_ptr();
         let parse = super::node_ptr(planner.parse());
@@ -138,7 +136,7 @@ pub fn add_join_path_impl(
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
         let postgres = path_avgs > 0 || !num_paths.is_null();
         ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.parts.is_empty() {
-            limit_of_impl(parse)?
+            limit_of_impl(PgRef::from_raw(parse))?
         } else {
             0
         };
@@ -147,8 +145,10 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(ap, pg_rows)?;
-        let sg_est = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
-        let sg_raw = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, false)?;
+        let sg_est =
+            crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), group_exprs.cast(), input_rows, true)?;
+        let sg_raw =
+            crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), group_exprs.cast(), input_rows, false)?;
         let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
             nkeys: ap.spec.keys.count(),
             nsets: ap.spec.sets.count(),
@@ -171,7 +171,9 @@ pub fn add_join_path_impl(
             let relid = read::relopt_relid(rel) & 0xFFFF;
             let tsel =
                 crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_filters().as_ptr().cast(), relid as i32)?;
-            if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel).map(u64::from)? != 0 {
+            if sift_agg_search_key_first(PgRef::from_raw((root).cast()), (rel).cast(), tuples * tsel).map(u64::from)?
+                != 0
+            {
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
                 crate::plan::pb::refuse::export_agg_refuse(
                     SIFT_AGG_ARM_SEARCH.as_ptr().cast_mut().cast(),
@@ -202,7 +204,7 @@ pub fn add_join_path_impl(
         if postgres && pg_path.is_null() {
             return Ok(());
         }
-        let rep_g = sift_agg_reported_groups(p.cast(), (group_exprs).cast(), groups)?;
+        let rep_g = sift_agg_reported_groups(PgRef::from_raw(p.cast()), PgRef::from_raw((group_exprs).cast()), groups)?;
         let h_sel = if having.is_null() {
             1.0
         } else {
@@ -228,14 +230,17 @@ pub fn add_join_path_impl(
             PgListRef::NIL,
             PgListRef::from_raw(cpaths.cast()),
         )?;
-        let cp = custom.as_ptr().cast::<sift_abi::PgNode>();
-        crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
+        let cp = custom.as_ptr().cast::<PgNode>();
+        crate::plan::scope::route_plan::plan::route_attach_impl(PgRef::from_raw(p.cast()))?;
         let mut agg_rows = input_rows;
         let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
         sift_pg_base::pg::planner::set_costs(custom.path(), cp_st, cp_tot);
         let scan = super::node_ptr(ap.inputs().price);
-        ap.spec.prune_share_ppm =
-            if !scan.is_null() { single_prune_share_ppm(f64::from_bits(nodes::range_prune(scan)[0])) } else { 0 };
+        ap.spec.prune_share_ppm = if !scan.is_null() {
+            single_prune_share_ppm(f64::from_bits(nodes::range_prune(PgRef::from_raw(scan))[0]))
+        } else {
+            0
+        };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
         if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)?
@@ -283,7 +288,10 @@ pub fn add_join_path_impl(
                 extra_total = nt;
             }
         }
-        let aggs_rc = sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
+        let aggs_rc = sift_agg_aggs_row_cost(
+            PgRef::from_raw((root).cast()),
+            PgRef::from_raw(((&raw const ap.spec).cast_mut()).cast()),
+        )?;
         let (passes, passes_extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(
             ap.spec.ext.as_ref(),
             child_paths_r,
@@ -325,10 +333,10 @@ pub fn add_join_path_impl(
             ap.is_table,
         )?;
         let _ = invoke::void_ptr_ptr_ptr_ptr_f64_f64_ptr(
-            sift_agg_threads_price as *mut sift_abi::PgNode,
+            sift_agg_threads_price as *mut PgNode,
             root,
             rel.cast(),
-            (&raw const ap.spec) as *mut sift_abi::PgNode,
+            (&raw const ap.spec) as *mut PgNode,
             scan,
             groups.to_bits(),
             (open_c + extra_startup + passes_extra + spill).to_bits(),
@@ -337,11 +345,11 @@ pub fn add_join_path_impl(
         ap.spec.serial_because = if try_par {
             let as_w = outputs_as_written_impl(ap, having_r)?;
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool(
-                sift_agg_par_add_path as *mut sift_abi::PgNode,
+                sift_agg_par_add_path as *mut PgNode,
                 root,
                 rel.cast(),
                 out_rel.cast(),
-                (&raw const ap.spec) as *mut sift_abi::PgNode,
+                (&raw const ap.spec) as *mut PgNode,
                 scan,
                 gm.cast(),
                 ap.scan_targets().as_ptr().cast(),
@@ -402,23 +410,23 @@ pub fn add_join_path_impl(
         ap.spec.prune_share_ppm = 0;
         let cp_tot_fin = custom.path().total_cost();
         if arms_noted {
-            let norm_c = crate::plan::pb::rules::normal_cost_rs(out_rel.cast(), -1.0);
+            let norm_c = crate::plan::pb::rules::normal_cost_rs(PgRef::from_raw(out_rel.cast()), -1.0);
             let detail = if spill > 0.0 {
                 catalog::hash_limit(held.to_bits(), (need / 1024.0).to_bits())?
             } else {
                 ptr::null_mut()
             };
             let _ = sift_agg_arm_priced_spill(
-                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
+                PgRef::from_raw((SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast()),
                 tuples,
                 cp_tot_fin,
                 norm_c,
                 spill,
-                (detail).cast(),
+                PgRef::from_raw((detail).cast()),
             )?;
             let _ = sift_agg_arm_plan_note(
-                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
-                p.cast(),
+                PgRef::from_raw((SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast()),
+                PgRef::from_raw(p.cast()),
                 cp_tot_fin,
                 input_rows,
             )?;
@@ -431,29 +439,29 @@ pub fn add_join_path_impl(
 pub fn add_group_path_impl(
     ap: &mut CAggPlan,
     output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    group_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    having: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    group_exprs: PgListRef<'_, sift_pg_sys::pg::Node>,
+    having: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
     ap.set_output(output_rel);
     let rows = ap.inputs().base.map_or(0.0, |r| r.rows());
     add_join_path_impl(ap, group_exprs, having, PgListRef::NIL, 0.0, 0.0, rows)
 }
 pub fn scan_paths_impl(
-    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-    group_exprs_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    input_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    group_exprs_r: PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<(), SiftError> {
     let (root, input_rel, output_rel) = (
-        root_r.as_ptr().cast::<sift_abi::PgNode>(),
-        input_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
-        output_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+        root_r.as_ptr().cast::<PgNode>(),
+        input_rel_r.as_ptr().cast::<PgNode>(),
+        output_rel_r.as_ptr().cast::<PgNode>(),
     );
-    let extra = extra_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>());
-    let group_exprs = group_exprs_r.as_ptr().cast::<sift_abi::PgNode>();
+    let extra = extra_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
+    let group_exprs = group_exprs_r.as_ptr().cast::<PgNode>();
     let (srcs, nsrc) = crate::ile::keys_src::rel_sources(root.cast(), input_rel.cast())?;
-    let srcs = srcs.cast::<sift_abi::PgNode>();
+    let srcs = srcs.cast::<PgNode>();
     let nsrc = nsrc as c_int;
     if nsrc == 0 {
         crate::plan::pb::refuse::export_agg_refuse(
@@ -470,12 +478,12 @@ pub fn scan_paths_impl(
         let sp = nodes::source_at(srcs, i as u64);
         let _ = unsafe {
             sift_agg_source_group_path(
-                (root).cast(),
-                (input_rel).cast(),
-                (output_rel).cast(),
-                (sp).cast(),
-                (extra).cast(),
-                (group_exprs).cast(),
+                PgRef::from_raw((root).cast()),
+                PgRef::from_raw((input_rel).cast()),
+                PgRef::from_raw((output_rel).cast()),
+                PgRef::from_raw((sp).cast()),
+                PgRef::from_raw((extra).cast()),
+                PgRef::from_raw((group_exprs).cast()),
             )
         }?;
     }
@@ -496,14 +504,14 @@ impl RootRelMask {
 }
 
 fn relids_have_index_fast(
-    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     relids_r: sift_pg_base::pg::borrow::PgSet<'_>,
 ) -> Result<bool, SiftError> {
-    let relids = relids_r.as_ptr().cast::<sift_abi::PgNode>();
+    let relids = relids_r.as_ptr().cast::<PgNode>();
     if relids.is_null() {
         return Ok(false);
     }
-    let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
+    let root = root_r.as_ptr().cast::<PgNode>();
     let mut words = relids_r.words();
     let epoch = snapshot::ast_memo_gen();
     if epoch != 0
@@ -556,18 +564,18 @@ fn relids_have_index_fast(
 }
 
 pub fn upper_paths_impl(
-    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     stage: u32,
-    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    input_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
     let (root, input_rel, output_rel) = (
-        root_r.as_ptr().cast::<sift_abi::PgNode>(),
-        input_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
-        output_rel_r.as_ptr().cast::<sift_abi::PgNode>(),
+        root_r.as_ptr().cast::<PgNode>(),
+        input_rel_r.as_ptr().cast::<PgNode>(),
+        output_rel_r.as_ptr().cast::<PgNode>(),
     );
-    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<sift_abi::PgNode>());
+    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<PgNode>());
     let ur = snapshot::planner_constants();
     if stage == ur.distinct as u32 {
         distinct_paths_impl(root_r, input_rel_r, output_rel_r)?;
@@ -594,7 +602,7 @@ pub fn upper_paths_impl(
     if stage != ur.group_agg as u32 {
         return Ok(());
     }
-    crate::plan::pb::rules::note_normal_rs(output_rel.cast())?;
+    crate::plan::pb::rules::note_normal_rs(unsafe { PgRef::from_raw(output_rel.cast()) })?;
     let ir0 = nodes::relation(input_rel.cast());
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
@@ -616,10 +624,17 @@ pub fn upper_paths_impl(
                     input_rel_r,
                     output_rel_r,
                     extra_r,
-                    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
+                    unsafe { PgListRef::from_raw(group_exprs.cast()) },
                 )?;
                 // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
-                unsafe { unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)? };
+                unsafe {
+                    unnest_upper_paths_impl(
+                        PgRef::from_raw(root.cast()),
+                        PgRef::from_raw(input_rel.cast()),
+                        PgRef::from_raw(output_rel.cast()),
+                        PgRef::from_raw(extra),
+                    )?
+                };
                 join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)
             })?;
         }
@@ -631,7 +646,9 @@ pub fn upper_paths_impl(
                 e
             } else {
                 let top_id = bms_singleton_member(unsafe {
-                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::lateral_relations(input_rel)[1].cast())
+                    sift_pg_base::pg::borrow::PgSet::from_raw(
+                        nodes::lateral_relations(PgRef::from_raw(input_rel))[1].cast(),
+                    )
                 })?;
                 let top_rel = catalog::base_rel(root, top_id as u64)?;
                 (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?) as usize as u64
@@ -656,10 +673,10 @@ pub fn upper_paths_impl(
             // SAFETY: caller provides live PG planner handles.
             unsafe {
                 unnest_exists_paths_impl(
-                    root.cast(),
+                    PgRef::from_raw(root.cast()),
                     input_rel.cast(),
-                    output_rel.cast(),
-                    extra.cast(),
+                    PgRef::from_raw(output_rel.cast()),
+                    PgRef::from_raw(extra.cast()),
                     group_exprs.cast(),
                 )?;
             }
@@ -672,15 +689,15 @@ pub fn upper_paths_impl(
 }
 
 pub(crate) fn subquery_scope_upper_paths(
-    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    input_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
-    let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
-    let input_rel = input_rel_r.as_ptr().cast::<sift_abi::PgNode>();
-    let output_rel = output_rel_r.as_ptr().cast::<sift_abi::PgNode>();
-    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<sift_abi::PgNode>());
+    let root = root_r.as_ptr().cast::<PgNode>();
+    let input_rel = input_rel_r.as_ptr().cast::<PgNode>();
+    let output_rel = output_rel_r.as_ptr().cast::<PgNode>();
+    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<PgNode>());
     let mut ok = !read::relopt_subroot(input_rel).is_null();
     if !ok {
         let ir0 = nodes::relation(input_rel.cast());

@@ -5,12 +5,21 @@
 
 use crate::ile::bounds::Facts;
 use crate::ile::jsonb;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_equal};
+use crate::plan::cte::leaf::{
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
+    F_TIMESTAMPTZ_DATE, FD_ACOERCE_ARG, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG,
+    FD_CASE_ARG, FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG, FD_FROM_LIST,
+    FD_FSEL_ARG, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_HAVING, FD_Q_JOINTREE,
+    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS,
+    FD_SCALAR_ARR_ARGS, FD_SUBREF_EXPR, FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE,
+    NK_CONST, NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE, NK_VAR,
+    PG_NTEST_IS_NOT_NULL, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_add, p_bms_free, p_lappend, p_list_free,
+    p_list_len, p_list_nth, p_list_of, p_list_vec, pg_is_18_plus,
+};
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{client, cte};
+use crate::plan::host::{client, cte, pg};
 use core::ptr;
 use sift_abi::PgNode;
 use std::collections::BTreeSet;
@@ -28,20 +37,8 @@ use sift_plan_ir::cte::read_eval_driver::{
 };
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::plan::bridge::pg_ast::{PgCteHost, pg_equal};
 use crate::plan::consts::F_DATE_PL_INTERVAL;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
-use crate::plan::cte::leaf::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
-    F_TIMESTAMPTZ_DATE, FD_ACOERCE_ARG, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG,
-    FD_CASE_ARG, FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG, FD_FROM_LIST,
-    FD_FSEL_ARG, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_HAVING, FD_Q_JOINTREE,
-    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS,
-    FD_SCALAR_ARR_ARGS, FD_SUBREF_EXPR, FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE,
-    NK_CONST, NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE, NK_VAR,
-    PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_lappend, p_list_free, p_list_len,
-    p_list_nth, p_list_of, p_list_vec, pg_is_18_plus,
-};
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
     child_cols_read, mutate_expr, planner_replaces, remap_reader_expr, strip_sublinks, unwrap_relabel,

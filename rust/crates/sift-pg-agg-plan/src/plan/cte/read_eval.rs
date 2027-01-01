@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::jsonb;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::{PgCteHost, bms_members, node_kind, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, bms_members, node_kind, pg_contain_volatile};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_LVLSUP, FD_AGG_ORDER,
@@ -17,18 +16,15 @@ use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
     WalkCtrl, cte_kept, mutate_expr, planner_replaces, strip_sublinks, walk_children, walk_expr,
 };
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, cte, pg};
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_plan_ir::cte::body_driver::CteBodyHost;
-use sift_plan_ir::cte::body_driver::run_grouped_bounds_ok;
+use sift_plan_ir::cte::body_driver::{CteBodyHost, run_grouped_bounds_ok};
 use sift_plan_ir::cte::read_eval_driver::{CteReadEvalHost, TlistEntryProbe, run_drops_rows, run_float_agg_ok};
 use sift_plan_ir::pg_ast::PgPtr;
 use std::collections::BTreeSet;
@@ -271,8 +267,7 @@ impl CteReadEvalHost for PgCteHost {
         Ok(false)
     }
     fn sgc_expr_is_col(&mut self, q: PgPtr, sgc: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
-        let e = expressions::sort_expression(sgc, PgPtr::new(read::query_target_list(q.node())))?
-            .cast::<sift_abi::PgNode>();
+        let e = expressions::sort_expression(sgc, PgPtr::new(read::query_target_list(q.node())))?.cast::<PgNode>();
         Ok(node_tags(e).1 == NK_VAR
             && read::var_no(e) as u32 == rti
             && read::var_attno(e) as i16 == col
@@ -302,7 +297,7 @@ impl CteReadEvalHost for PgCteHost {
         }
     }
     fn aggref_float_info(&mut self, a: PgPtr) -> Result<(u32, u32, PgPtr), SiftError> {
-        let p = a.cast::<sift_abi::PgNode>();
+        let p = a.cast::<PgNode>();
         let args = read::agg_args(p).cast::<PgNode>();
         let fid = read::agg_fnoid(p) as u32;
         let flags = u32::from(fd_get(p, FD_AGG_KIND) == PG_AGGKIND_NORMAL)

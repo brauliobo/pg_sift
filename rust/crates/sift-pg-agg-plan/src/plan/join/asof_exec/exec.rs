@@ -1,34 +1,33 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::consts::SIFT_AGG_MAX_COLS;
-use crate::plan::consts::{OID_DATE, OID_INT4};
+use crate::plan::consts::{OID_DATE, OID_INT4, SIFT_AGG_MAX_COLS};
 use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
-use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
-    cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr, pg_cfi,
-    pg_own_box,
+    JoinScanStep, cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr,
+    pg_cfi, pg_own_box, u64_p,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SVEC_DATUM;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
+use sift_abi::PgNode;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_I32};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
 };
 pub(crate) struct DimFeed {
-    src: *mut sift_abi::PgNode,
+    src: *mut PgNode,
     kslot: usize,
     tslot: usize,
     nvalues: usize,
     ncols: usize,
     at: [usize; SIFT_AGG_MAX_COLS],
     b: CSiftAggBatch,
-    retained: *mut sift_abi::PgNode,
+    retained: *mut PgNode,
     generation: u64,
     tag: [u64; SIFT_VEC_LEN],
     kvalid: [u64; SIFT_VEC_WORDS],
@@ -41,23 +40,23 @@ pub(crate) struct DimFeed {
 }
 sift_pg_base::from_zeros!(DimFeed);
 struct AggAsofState {
-    own_slot: *mut sift_abi::PgNode,
+    own_slot: *mut PgNode,
     hdr: [i32; 13],
     nfetch: usize,
     dim: Vec<bool>,
     col: Vec<i16>,
     fetch: Vec<i16>,
     fetch_at: Vec<i32>,
-    fps: *mut sift_abi::PgNode,
-    fslot: *mut sift_abi::PgNode,
-    first: *mut sift_abi::PgNode,
-    cur_slot: *mut sift_abi::PgNode,
-    cx: *mut sift_abi::PgNode,
-    row_cx: *mut sift_abi::PgNode,
+    fps: *mut PgNode,
+    fslot: *mut PgNode,
+    first: *mut PgNode,
+    cur_slot: *mut PgNode,
+    cx: *mut PgNode,
+    row_cx: *mut PgNode,
     drv: AsofExecDriver,
     feed: Option<Box<DimFeed>>,
-    stream: *mut sift_abi::PgNode,
-    rest: *mut sift_abi::PgNode,
+    stream: *mut PgNode,
+    rest: *mut PgNode,
     dvals: Vec<u64>,
     dnulls: Vec<bool>,
 }
@@ -144,7 +143,7 @@ fn dim_values(f: &DimFeed, row: u32, values: &mut [u64], nulls: &mut [bool], ret
 }
 pub(crate) fn cb_dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> {
     if f.nvalues > 0 {
-        mcxt_reset(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(f.retained.cast()) })?;
+        mcxt_reset(unsafe { PgRef::from_raw(f.retained.cast()) })?;
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(f.retained.cast()) };
         let mut sv = [0u64; SIFT_AGG_MAX_COLS];
         let mut sn = [false; SIFT_AGG_MAX_COLS];
@@ -154,10 +153,7 @@ pub(crate) fn cb_dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> 
     }
     Ok(())
 }
-fn extract_kt(
-    st: &AggAsofState,
-    slot: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<(i64, bool, i64, bool), SiftError> {
+fn extract_kt(st: &AggAsofState, slot: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
     let sl = join_host::complex::tail::slot_values(slot.as_ptr().cast(), 1)?;
@@ -184,11 +180,8 @@ fn extract_kt(
     };
     Ok((k, kn, ts, tn))
 }
-fn merge_open(
-    st: &mut AggAsofState,
-    estate_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<(), SiftError> {
-    let estate: *mut sift_abi::PgNode = estate_r.as_ptr().cast();
+fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(), SiftError> {
+    let estate: *mut PgNode = estate_r.as_ptr().cast();
     let mut inp: CSiftAggInput = FromZeros::new_zeroed();
     let ioid = st.hdr[3] as u32;
     let ist = st.hdr[5] != 0;
@@ -245,7 +238,7 @@ fn merge_open(
             feed.col[i] = inp.col[sl as usize];
         }
         join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
-        if let Some(cx) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st.cx.cast()) } {
+        if let Some(cx) = unsafe { PgRef::from_raw(st.cx.cast()) } {
             feed.retained = mcxt_create_small(cx, c"sift asof candidate")?;
         }
     }
@@ -279,19 +272,18 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
         st.stream = ptr::null_mut();
         if let Some(feed) = st.feed.take() {
             join_host::ext::tail::close_source(&*feed.src.cast())?;
-            mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(feed.retained.cast()))?;
+            mcxt_delete(PgRef::from_raw(feed.retained.cast()))?;
         }
         Ok(())
     }
 }
 fn merge_row(
     st: &mut AggAsofState,
-    estate: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    scan_slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    estate: PgRef<'_, sift_pg_sys::pg::Node>,
+    scan_slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
-    let (scan_slot, slot): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
-        (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
+    let (scan_slot, slot): (*mut PgNode, *mut PgNode) = (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
     if st.stream.is_null() {
         merge_open(st, estate)?;
     }
@@ -307,7 +299,7 @@ fn merge_row(
     if !found && st.hdr[2] == 0 {
         return Ok(false);
     }
-    mcxt_reset(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st.row_cx.cast()) })?;
+    mcxt_reset(unsafe { PgRef::from_raw(st.row_cx.cast()) })?;
     let mut use_saved = false;
     if found && st.nfetch > 0 {
         if let Some(ref feed) = st.feed {
@@ -354,7 +346,7 @@ fn merge_row(
 }
 fn asof_release(
     st: &mut AggAsofState,
-    scan_slot: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    scan_slot: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     drop_slots: bool,
 ) -> Result<(), SiftError> {
     merge_close(st)?;
@@ -367,7 +359,7 @@ fn asof_release(
         join_host::clear_slot(slot.as_ptr().cast())?;
     }
     if !st.cx.is_null() {
-        mcxt_delete(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st.cx.cast()) })?;
+        mcxt_delete(unsafe { PgRef::from_raw(st.cx.cast()) })?;
         st.cx = ptr::null_mut();
         st.row_cx = ptr::null_mut();
     }
@@ -382,15 +374,15 @@ fn asof_release(
 }
 pub fn asof_cscan_exec(
     op: JoinScanStep,
-    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    a_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-    b_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     flags: c_int,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let (node, a, b) = (
-        node_r.as_ptr().cast::<sift_abi::PgNode>(),
-        a_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>()),
-        b_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>()),
+        node_r.as_ptr().cast::<PgNode>(),
+        a_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
+        b_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
     );
     unsafe {
         match op {
@@ -417,7 +409,7 @@ pub fn asof_cscan_exec(
                     &mut fetch_at[..nout],
                 );
                 let nfetch = nfetch_i.max(0) as usize;
-                let rdesc = join_host::result_desc(fps)?;
+                let rdesc = join_host::result_desc(PgRef::from_raw(fps))?;
                 let fslot = join_host::single_slot(rdesc, 1)?;
                 let first = join_host::single_slot(rdesc, 1)?;
                 let qcx = join_host::structs::tail::executor(a, 0)?.0.cast();
@@ -468,13 +460,13 @@ pub fn asof_cscan_exec(
                             if act == 1 {
                                 let qcx = join_host::structs::tail::executor(estate, 0)?.0;
                                 st.cx = join_host::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
-                                if let Some(cx) = sift_pg_base::pg::borrow::PgRef::from_raw(st.cx.cast()) {
+                                if let Some(cx) = PgRef::from_raw(st.cx.cast()) {
                                     st.row_cx = mcxt_create_small(cx, c"sift agg tuple")?;
                                 }
-                                join_host::copy_slot(st.first, st.cur_slot)?;
+                                join_host::copy_slot(PgRef::from_raw(st.first), PgRef::from_raw(st.cur_slot))?;
                             }
                             let src_slot = if act == 1 { st.first } else { st.cur_slot };
-                            if let Some(sr) = sift_pg_base::pg::borrow::PgRef::from_raw(src_slot.cast()) {
+                            if let Some(sr) = PgRef::from_raw(src_slot.cast()) {
                                 (k, kn, ts, tn) = extract_kt(st, sr)?;
                             }
                         }
@@ -494,9 +486,9 @@ pub fn asof_cscan_exec(
                                     ));
                                 }
                             }
-                            let rdesc = join_host::result_desc(st.fps)?;
+                            let rdesc = join_host::result_desc(PgRef::from_raw(st.fps))?;
                             st.rest = join_host::complex::tail::exec_with_args(
-                                rdesc,
+                                PgRef::from_raw(rdesc),
                                 st.hdr[8] as u64,
                                 st.hdr[9] as u64,
                                 ops[0],
@@ -504,26 +496,25 @@ pub fn asof_cscan_exec(
                             )?;
                         }
                         let src_slot = if act == 4 { st.first } else { st.cur_slot };
-                        join_host::attach_scan(st.rest, src_slot)?;
+                        join_host::attach_scan(PgRef::from_raw(st.rest), PgRef::from_raw(src_slot))?;
                         if act == 4 {
                             join_host::clear_slot(st.first)?;
                         }
                         act = st.drv.next_action();
                     } else if (6..=9).contains(&act) {
-                        let Some(estate_r) = sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()) else {
+                        let Some(estate_r) = PgRef::from_raw(estate.cast()) else {
                             return Ok(ptr::null_mut());
                         };
                         if act == 6 {
                             merge_close(st)?;
-                            join_host::end_scan(st.rest)?;
+                            join_host::end_scan(PgRef::from_raw(st.rest))?;
                             merge_open(st, estate_r)?;
                         } else if act == 7 {
-                            if join_host::open_scan(st.rest, st.fslot)? == 0 {
+                            if join_host::open_scan(PgRef::from_raw(st.rest), PgRef::from_raw(st.fslot))? == 0 {
                                 act = st.drv.on_event(3, true, 0, false, 0, false);
-                            } else if let (Some(sc), Some(fs)) = (
-                                sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()),
-                                sift_pg_base::pg::borrow::PgRef::from_raw(st.fslot.cast()),
-                            ) {
+                            } else if let (Some(sc), Some(fs)) =
+                                (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(st.fslot.cast()))
+                            {
                                 if merge_row(st, estate_r, sc, fs)? {
                                     return Ok(cs[0]);
                                 }
@@ -531,10 +522,9 @@ pub fn asof_cscan_exec(
                             continue;
                         } else {
                             let src_slot = if act == 8 { st.first } else { st.cur_slot };
-                            if let (Some(sc), Some(ss)) = (
-                                sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()),
-                                sift_pg_base::pg::borrow::PgRef::from_raw(src_slot.cast()),
-                            ) {
+                            if let (Some(sc), Some(ss)) =
+                                (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(src_slot.cast()))
+                            {
                                 if merge_row(st, estate_r, sc, ss)? {
                                     return Ok(cs[0]);
                                 }
@@ -555,8 +545,8 @@ pub fn asof_cscan_exec(
             JoinScanStep::Rescan => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &mut *cs[2].cast::<AggAsofState>();
-                asof_release(st, sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()), false)?;
-                crate::plan::host::inlines::sift_cscan_rescan(node)?;
+                asof_release(st, PgRef::from_raw(cs[0].cast()), false)?;
+                crate::plan::host::inlines::sift_cscan_rescan(PgRef::from_raw(node))?;
                 Ok(ptr::null_mut())
             }
             JoinScanStep::Explain => {

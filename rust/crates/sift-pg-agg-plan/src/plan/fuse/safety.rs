@@ -2,7 +2,7 @@ use super::api;
 use crate::guard::call_host;
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
-use sift_abi::HostPlannerInfo;
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT, FS_AGG_VAR_SAMP,
@@ -77,8 +77,8 @@ impl PgFuseHost<'_> {
     fn raises(
         &self,
         kind: i64,
-        root: *const sift_abi::HostPlannerInfo,
-        node: *const sift_abi::PgNode,
+        root: *const HostPlannerInfo,
+        node: *const PgNode,
         written: bool,
     ) -> Result<[bool; 2], SiftError> {
         let mut flags = [written, false];
@@ -91,12 +91,7 @@ impl PgFuseHost<'_> {
         }
         Ok(flags)
     }
-    fn expr_bad(
-        &self,
-        kind: c_int,
-        root: *const HostPlannerInfo,
-        node: *const sift_abi::PgNode,
-    ) -> Result<bool, SiftError> {
+    fn expr_bad(&self, kind: c_int, root: *const HostPlannerInfo, node: *const PgNode) -> Result<bool, SiftError> {
         if node.is_null() {
             return Ok(false);
         }
@@ -412,7 +407,7 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         call_host(|_| unsafe { api::sift_fuse_root(self.ctx, roots.as_mut_ptr()) })?;
         let [root_plan, ext] = roots;
         let mut buf = [0u32; 64];
-        let mut read_bms = |bms_ptr: *const sift_abi::PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
+        let mut read_bms = |bms_ptr: *const PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
             if bms_ptr.is_null() {
                 return Ok(Vec::new());
             }

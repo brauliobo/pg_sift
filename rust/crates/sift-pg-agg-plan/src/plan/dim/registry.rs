@@ -1,7 +1,10 @@
+use crate::pg::NodeOpt;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_agg_vexpr::dim_cache::{DimCacheEntry, DimCacheRegistry};
+use sift_pg_base::pg::borrow::PgRefOpt;
 sift_pg_base::pg_backend_local! {
     static DIM_CACHE: RefCell<DimCacheRegistry> = RefCell::new(DimCacheRegistry::new());
 }
@@ -10,7 +13,7 @@ pub struct CDimHashPair {
     pub rel_hash: u32,
     pub index_hash: u32,
 }
-pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut sift_abi::PgNode>, Vec<*mut sift_abi::PgNode>) {
+pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut PgNode>, Vec<*mut PgNode>) {
     let (dead, drops) = DIM_CACHE.with(|c| c.borrow_mut().retire_by_key(key));
     (
         dead.into_iter().map(|p| (p as *mut u8).cast()).collect(),
@@ -18,8 +21,8 @@ pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut sift_abi::PgNode>, Vec<
     )
 }
 pub fn dimcache_publish_inner(
-    ent_ptr: *mut sift_abi::PgNode,
-    cx_ptr: *mut sift_abi::PgNode,
+    ent_ptr: NodeOpt<'_>,
+    cx_ptr: NodeOpt<'_>,
     key: &str,
     used: u64,
     hashes: &[CDimHashPair],
@@ -27,8 +30,8 @@ pub fn dimcache_publish_inner(
     let hvec = hashes.iter().map(|p| (p.rel_hash, p.index_hash)).collect();
     DIM_CACHE.with(|c| {
         c.borrow_mut().publish(DimCacheEntry {
-            ent_ptr: ent_ptr as usize,
-            cx_ptr: cx_ptr as usize,
+            ent_ptr: ent_ptr.as_ptr() as usize,
+            cx_ptr: cx_ptr.as_ptr() as usize,
             key: key.to_owned(),
             used,
             pins: 0,
@@ -39,16 +42,11 @@ pub fn dimcache_publish_inner(
     });
 }
 #[inline]
-pub fn dimcache_pin_inner(ent_ptr: *mut sift_abi::PgNode, tick: u64) -> c_int {
-    DIM_CACHE.with(|c| c.borrow_mut().pin(ent_ptr as usize, tick).unwrap_or(0) as i32)
+pub fn dimcache_pin_inner(ent_ptr: NodeOpt<'_>, tick: u64) -> c_int {
+    DIM_CACHE.with(|c| c.borrow_mut().pin(ent_ptr.as_ptr() as usize, tick).unwrap_or(0) as i32)
 }
 #[inline]
-pub fn dimcache_unpin_inner(
-    ent_ptr: *mut sift_abi::PgNode,
-    c_dead: bool,
-    tick: u64,
-    pins_out: &mut i32,
-) -> *mut sift_abi::PgNode {
+pub fn dimcache_unpin_inner(ent_ptr: *mut PgNode, c_dead: bool, tick: u64, pins_out: &mut i32) -> *mut PgNode {
     let (drop_cx, pins) = DIM_CACHE.with(|c| c.borrow_mut().unpin(ent_ptr as usize, c_dead, tick));
     *pins_out = pins as i32;
     drop_cx.map_or(ptr::null_mut(), |cx| (cx as *mut u8).cast())
@@ -68,15 +66,15 @@ pub fn bump_type_epoch() -> u64 {
 pub fn dimcache_expr_changed_inner(ent_expr_epoch: u64, ent_type_epoch: u64, type_sensitive: bool) -> bool {
     DIM_CACHE.with(|c| c.borrow().expr_changed(ent_expr_epoch, ent_type_epoch, type_sensitive))
 }
-pub fn dimcache_inval_inner(hash: u32) -> Vec<*mut sift_abi::PgNode> {
+pub fn dimcache_inval_inner(hash: u32) -> Vec<*mut PgNode> {
     DIM_CACHE.with(|c| c.borrow_mut().invalidate(hash).into_iter().map(|p| (p as *mut u8).cast()).collect())
 }
-pub fn dimcache_find_live_inner(key: &str) -> *mut sift_abi::PgNode {
+pub fn dimcache_find_live_inner(key: &str) -> *mut PgNode {
     (DIM_CACHE.with(|c| c.borrow().find_live(key).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
 }
 pub fn dimcache_oldest_inner() -> u64 {
     DIM_CACHE.with(|c| c.borrow().oldest_unpinned_used())
 }
-pub fn dimcache_evict_one_inner() -> *mut sift_abi::PgNode {
+pub fn dimcache_evict_one_inner() -> *mut PgNode {
     (DIM_CACHE.with(|c| c.borrow_mut().evict_oldest_unpinned().map_or(ptr::null_mut(), |cx| cx as *mut u8))).cast()
 }

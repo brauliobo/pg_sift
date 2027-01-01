@@ -11,6 +11,7 @@ use core::ffi::c_char;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 
@@ -23,17 +24,14 @@ pub use ap_host::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
-pub fn node_tags(n: *mut sift_abi::PgNode) -> (u32, u8, u8) {
+pub fn node_tags(n: *mut PgNode) -> (u32, u8, u8) {
     let (raw, ast, plan, _, _) = ap_host::node_tags(n, false);
     (raw, ast, plan)
 }
 
 /// Compares two nullable NUL-terminated PG C string handles without heap allocation.
 #[inline]
-pub fn cstr_eq_ref(
-    a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
-    b: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
-) -> bool {
+pub fn cstr_eq_ref(a: Option<PgRef<'_, c_char>>, b: Option<PgRef<'_, c_char>>) -> bool {
     if a == b {
         return true;
     }
@@ -42,10 +40,10 @@ pub fn cstr_eq_ref(
 
 /// Compares a nullable NUL-terminated PG C string handle against a Rust `&str` without allocation.
 #[inline]
-pub fn cstr_eq_str(a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>, b: &str) -> bool {
+pub fn cstr_eq_str(a: Option<PgRef<'_, c_char>>, b: &str) -> bool {
     name_bytes(a) == b.as_bytes()
 }
-fn name_bytes(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> &[u8] {
+fn name_bytes(p: Option<PgRef<'_, c_char>>) -> &[u8] {
     p.map_or(&[], |r| unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) })
 }
 
@@ -53,17 +51,17 @@ fn name_bytes(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> &[u8] {
 #[inline]
 pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
     // SAFETY: `p` is 0 or a live NUL-terminated PG string pointer.
-    small_cstr_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::u64_const::<c_char>(p)) })
+    small_cstr_ref(unsafe { PgRef::from_raw(crate::pg::u64_const::<c_char>(p)) })
 }
 
 /// Reads a nullable C string handle into a stack-backed `SmallStr` (zero heap alloc for PG names).
 #[inline]
-pub fn small_cstr_ref(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> sift_host::SmallStr {
+pub fn small_cstr_ref(p: Option<PgRef<'_, c_char>>) -> sift_host::SmallStr {
     sift_host::SmallStr::from_str_lossy_bytes(name_bytes(p))
 }
 
 /// Reads a nullable C string handle into an owned Rust `String`.
-pub fn cstr_string(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> String {
+pub fn cstr_string(p: Option<PgRef<'_, c_char>>) -> String {
     String::from_utf8_lossy(name_bytes(p)).into_owned()
 }
 
@@ -73,10 +71,10 @@ pub fn with_cstr<T>(s: &str, f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>
     if bytes.len() < 128 && !bytes.contains(&0) {
         let mut buf = [0u8; 128];
         buf[..bytes.len()].copy_from_slice(bytes);
-        return f(buf.as_ptr() as *mut sift_abi::PgNode);
+        return f(buf.as_ptr() as *mut PgNode);
     }
     let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
-    f(cs.as_ptr() as *mut sift_abi::PgNode)
+    f(cs.as_ptr() as *mut PgNode)
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
@@ -169,14 +167,14 @@ pub use crate::plan::consts::{
 // Sift agg virtual attribute / derive constants
 
 #[inline]
-pub fn p_list_free(l: *mut sift_abi::PgNode) {
+pub fn p_list_free(l: *mut PgNode) {
     if !l.is_null() {
         let _ = pg::free_list(l);
     }
 }
 
 #[inline]
-pub fn p_bms_free(b: *mut sift_abi::PgNode) {
+pub fn p_bms_free(b: *mut PgNode) {
     if !b.is_null() {
         let _ = pg::bms_free(b);
     }
@@ -215,10 +213,10 @@ pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
 }
 pub use ap_host::fd_addr;
-pub fn arr_get(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
+pub fn arr_get(base: *mut PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
     ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
 }
-pub fn arr_set(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
+pub fn arr_set(base: *mut PgNode, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
     ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }

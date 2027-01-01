@@ -1,4 +1,7 @@
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
+use sift_abi::{HostPlannerInfo, HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
     exprs, planner,
@@ -32,7 +35,6 @@ use crate::plan::unnest::path::{unnest_path_call_inner, unnest_path_members_inne
 use crate::plan::unnest::test_eval::unnest_or_arms_inner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
@@ -44,11 +46,11 @@ pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
 
 #[derive(Copy, Clone, Debug)]
 pub struct TestCand {
-    pub node: *const sift_abi::PgNode,
+    pub node: *const PgNode,
     pub negated: bool,
     pub r#where: *const sift_pg_sys::pg::RestrictInfo,
     pub sp: *const sift_pg_sys::pg::SubPlan,
-    pub sub: *const sift_abi::HostPlannerInfo,
+    pub sub: *const HostPlannerInfo,
     pub td: *const CSiftAggExistsTestDim,
     pub bind: *const sift_pg_sys::pg::CaseExpr,
     pub value: *const sift_pg_sys::pg::Const,
@@ -74,9 +76,9 @@ pub struct TestBuilt {
     pub cand: TestCand,
     pub index: c_int,
     pub test: CSiftAggXTest,
-    pub quals: *mut sift_abi::PgList,
-    pub ors: *mut sift_abi::PgList,
-    pub parts: *mut sift_abi::PgList,
+    pub quals: *mut PgList,
+    pub ors: *mut PgList,
+    pub parts: *mut PgList,
     pub heap: *mut HostRel,
     pub map: [c_int; SIFT_AGG_XELEM_COLS],
     pub elem_rel: *mut sift_abi::HostRelOptInfo,
@@ -129,17 +131,17 @@ fn exists_subplan<'a>(
     })
     .then_some(sub)
 }
-fn phv_unwrap(root: *const HostPlannerInfo, c: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
-    let r = requests::PlanAction { arg0: root as *mut sift_abi::PgNode, arg1: c.cast_mut(), ..Default::default() };
+fn phv_unwrap(root: *const HostPlannerInfo, c: *const PgNode) -> Result<*const PgNode, SiftError> {
+    let r = requests::PlanAction { arg0: root as *mut PgNode, arg1: c.cast_mut(), ..Default::default() };
     Ok(r.execute(36)?.arg0)
 }
 
 pub fn test_node(
     root: *const HostPlannerInfo,
-    c_in: *const sift_abi::PgNode,
+    c_in: *const PgNode,
     table: bool,
     negated: &mut bool,
-) -> Result<*const sift_abi::PgNode, SiftError> {
+) -> Result<*const PgNode, SiftError> {
     let mut c = phv_unwrap(root, c_in.cast())?;
     let mut cn = node_inspect(c)?;
     if cn.tag == TAG_BOOLEANTEST && cn.i32s[0] == IS_TRUE {
@@ -151,30 +153,30 @@ pub fn test_node(
         c = phv_unwrap(root, list_first(cn.ptrs[0].cast())?)?;
         cn = node_inspect(c)?;
     }
-    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(c, table)? { Ok(c.cast()) } else { Ok(ptr::null()) }
+    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(unsafe { PgRef::from_raw(c) }, table)? {
+        Ok(c.cast())
+    } else {
+        Ok(ptr::null())
+    }
 }
 
 unsafe fn cand_of(
     root: *const HostPlannerInfo,
-    clause: *const sift_abi::PgNode,
+    clause: *const PgNode,
     table: bool,
     r#where: *const sift_pg_sys::pg::RestrictInfo,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
 ) -> Result<Option<TestCand>, SiftError> {
     let mut c = TestCand { r#where: r#where.cast(), ..Default::default() };
     c.node = test_node(root, clause.cast(), table, &mut c.negated)?.cast();
     let td = if !r#where.is_null() {
         let mut r = requests::PlanAction::default();
-        r.arg0 = test_dims as *mut sift_abi::PgNode;
-        r.arg1 = r#where as *mut sift_abi::PgNode;
+        r.arg0 = test_dims as *mut PgNode;
+        r.arg1 = r#where as *mut PgNode;
         r.execute(41)?.arg0.cast::<CSiftAggExistsTestDim>()
     } else if !c.node.is_null() && node_inspect(c.node.cast())?.tag == TAG_SUBPLAN {
-        let r = requests::PlanAction {
-            arg0: test_dims as *mut sift_abi::PgNode,
-            arg1: c.node.cast_mut(),
-            ..Default::default()
-        };
+        let r = requests::PlanAction { arg0: test_dims as *mut PgNode, arg1: c.node.cast_mut(), ..Default::default() };
         r.execute(42)?.arg0.cast::<CSiftAggExistsTestDim>()
     } else {
         ptr::null()
@@ -208,7 +210,7 @@ unsafe fn cand_of(
     }
     if !aggplan_for_pres.is_null() && c.sp.is_null() {
         let pr = requests::PlanTarget {
-            arg0: aggplan_for_pres as *mut sift_abi::PgNode,
+            arg0: aggplan_for_pres as *mut PgNode,
             arg1: c.node.cast_mut(),
             ..Default::default()
         };
@@ -219,7 +221,7 @@ unsafe fn cand_of(
     Ok(Some(c))
 }
 
-fn case_conds_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
+fn case_conds_walk(n: *const PgNode, filters: &mut *mut PgNode) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -237,11 +239,11 @@ fn case_conds_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi::PgNo
     Ok(())
 }
 
-fn collect_filters_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if n.is_null() {
+fn collect_filters_walk(n: NodeOpt<'_>, filters: &mut *mut PgNode) -> Result<(), SiftError> {
+    if n.is_none() {
         return Ok(());
     }
-    let ni = node_inspect(n.cast())?;
+    let ni = node_inspect(n.as_ptr().cast())?;
     if ni.tag == TAG_CASEEXPR {
         for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[1].cast()) {
             let w = node_inspect(item)?;
@@ -249,9 +251,9 @@ fn collect_filters_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi:
         }
     }
     if ni.tag != TAG_AGGREF {
-        let kids = node_children(n.cast())?;
+        let kids = node_children(n.as_ptr().cast())?;
         for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-            collect_filters_walk(item.cast(), filters)?;
+            collect_filters_walk(unsafe { PgRef::from_raw(item.cast()) }, filters)?;
         }
         return Ok(());
     }
@@ -272,28 +274,28 @@ fn push_unique_cand(cands: &mut Vec<TestCand>, cand: TestCand) -> Result<(), Sif
 }
 
 unsafe fn filter_cands(
-    root: *const HostPlannerInfo,
-    clause: *mut sift_abi::PgNode,
+    root: PlanRootOpt<'_>,
+    clause: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
 ) -> Result<(), SiftError> {
-    let conjs = make_ands_implicit(clause.cast())?;
+    let conjs = make_ands_implicit(clause.as_ptr().cast())?;
     // SAFETY: caller provides live PG planner handles (`root`, `test_dims`, `aggplan_for_pres`).
     unsafe {
         for conj in crate::plan::unnest::host::list_ptrs(conjs.cast()) {
             let cn = node_inspect(conj)?;
             if cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR {
                 for ai_item in crate::plan::unnest::host::list_ptrs(cn.ptrs[0].cast()) {
-                    filter_cands(root, ai_item.cast(), table, cands, aggplan_for_pres, test_dims)?;
+                    filter_cands(root, PgRef::from_raw(ai_item.cast()), table, cands, aggplan_for_pres, test_dims)?;
                 }
                 continue;
             }
-            if let Some(cand) = cand_of(root, conj.cast(), table, ptr::null(), aggplan_for_pres, test_dims)? {
+            if let Some(cand) = cand_of(root.as_ptr(), conj.cast(), table, ptr::null(), aggplan_for_pres, test_dims)? {
                 push_unique_cand(cands, cand)?;
             } else {
-                member_cands(root, conj.cast(), table, cands, aggplan_for_pres, test_dims)?;
+                member_cands(root, PgRef::from_raw(conj.cast()), table, cands, aggplan_for_pres, test_dims)?;
             }
         }
     }
@@ -301,8 +303,8 @@ unsafe fn filter_cands(
 }
 
 unsafe fn where_or_cands(
-    root: *const HostPlannerInfo,
-    clause: *mut sift_abi::PgNode,
+    root: PlanRootOpt<'_>,
+    clause: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
@@ -319,55 +321,56 @@ unsafe fn where_or_cands(
 }
 
 unsafe fn member_cands(
-    root: *const HostPlannerInfo,
-    n: *mut sift_abi::PgNode,
+    root: PlanRootOpt<'_>,
+    n: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
 ) -> Result<(), SiftError> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(());
     }
     let mut rest = ptr::null_mut();
-    let members = unnest_path_members_inner(n.cast(), &mut rest)?;
+    let members = unnest_path_members_inner(n.as_ptr().cast(), &mut rest)?;
     // SAFETY: caller provides live PG planner handles (`root`, `test_dims`, `aggplan_for_pres`).
     unsafe {
         if !members.is_null() {
             return filter_cands(
                 root,
-                make_ands_explicit(members.cast())?.cast(),
+                PgRef::from_raw(make_ands_explicit(members.cast())?.cast()),
                 table,
                 cands,
                 aggplan_for_pres,
                 test_dims,
             );
         }
-        let kids = node_children(n.cast())?;
+        let kids = node_children(n.as_ptr().cast())?;
         for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-            member_cands(root, item.cast(), table, cands, aggplan_for_pres, test_dims)?;
+            member_cands(root, PgRef::from_raw(item.cast()), table, cands, aggplan_for_pres, test_dims)?;
         }
     }
     Ok(())
 }
 
 unsafe fn split_cands(
-    root: *const HostPlannerInfo,
-    splits: *const sift_abi::PgList,
+    root: PlanRootOpt<'_>,
+    splits: PgListRef<'_, Node>,
     table: bool,
     cands: &mut Vec<TestCand>,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
 ) -> Result<bool, SiftError> {
     // SAFETY: `splits` elements are live `CSiftAggExistsSplit` structs; `root` is live.
     unsafe {
-        for item in crate::plan::unnest::host::list_ptrs(splits.cast()) {
+        for item in crate::plan::unnest::host::list_ptrs(splits.as_ptr().cast()) {
             let sx_ptr = item.cast::<CSiftAggExistsSplit>();
             let sx = &*sx_ptr;
             let mut vr = requests::PlanAction::default();
             vr.arg0 = sx_ptr.cast();
             let vals = vr.execute(11)?.arg0;
             for value in crate::plan::unnest::host::list_ptrs(vals.cast()) {
-                let Some(mut c) = cand_of(root, sx.sp.cast(), table, ptr::null(), aggplan_for_pres, ptr::null())?
+                let Some(mut c) =
+                    cand_of(root.as_ptr(), sx.sp.cast(), table, ptr::null(), aggplan_for_pres, ptr::null())?
                 else {
                     return Ok(false);
                 };
@@ -382,8 +385,8 @@ unsafe fn split_cands(
 
 unsafe fn exists_unnest(
     root: *const HostPlannerInfo,
-    n_in: *const sift_abi::PgNode,
-    test_dims: *const sift_abi::PgList,
+    n_in: *const PgNode,
+    test_dims: *const PgList,
     one: &mut CSiftAggElemRte,
     raises: &mut bool,
 ) -> Result<bool, SiftError> {
@@ -393,11 +396,10 @@ unsafe fn exists_unnest(
         return Ok(false);
     }
     if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
-        let td =
-            requests::PlanAction { arg0: test_dims as *mut sift_abi::PgNode, arg1: n.cast_mut(), ..Default::default() }
-                .execute(42)?
-                .arg0
-                .cast::<CSiftAggExistsTestDim>();
+        let td = requests::PlanAction { arg0: test_dims as *mut PgNode, arg1: n.cast_mut(), ..Default::default() }
+            .execute(42)?
+            .arg0
+            .cast::<CSiftAggExistsTestDim>();
         // SAFETY: `td` returned by `PlanAction(42)` points to a live `CSiftAggExistsTestDim`.
         if let Some(td_ref) = unsafe { td.as_ref() } {
             *one = td_ref.rte;
@@ -415,12 +417,8 @@ unsafe fn exists_unnest(
     unnest_exists_rte_inner(rte, sp, one)
 }
 
-unsafe fn test_first(
-    root: *const HostPlannerInfo,
-    f: *const sift_abi::PgNode,
-    test_dims: *const sift_abi::PgList,
-) -> Result<bool, SiftError> {
-    let fn_node = node_inspect(f.cast())?;
+unsafe fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: *const PgList) -> Result<bool, SiftError> {
+    let fn_node = node_inspect(f.as_ptr().cast())?;
     let args = if fn_node.tag == TAG_BOOLEXPR
         && (fn_node.i32s[0] == crate::plan::abi::unnest::AND_EXPR || fn_node.i32s[0] == OR_EXPR)
     {
@@ -433,19 +431,19 @@ unsafe fn test_first(
     // SAFETY: `root` and `test_dims` are live planner handles.
     unsafe {
         let unnest = !args.is_null()
-            && exists_unnest(root, list_first(args.cast())?.cast(), test_dims, &mut first, &mut raises)?;
+            && exists_unnest(root.as_ptr(), list_first(args.cast())?.cast(), test_dims, &mut first, &mut raises)?;
         let mut ok = if args.is_null() {
             let mut neg = false;
-            !test_node(root, f.cast(), false, &mut neg)?.is_null()
+            !test_node(root.as_ptr(), f.as_ptr().cast(), false, &mut neg)?.is_null()
         } else {
-            test_first(root, list_first(args.cast())?.cast(), test_dims)?
+            test_first(root, PgRef::from_raw(list_first(args.cast())?.cast()), test_dims)?
         };
         for a in crate::plan::unnest::host::list_ptrs(args.cast()).skip(1) {
             let mut one = CSiftAggElemRte::default();
             let mut r2 = false;
             let arm_ok = !crate::plan::unnest::host::contain_subplans(a.cast())?
                 || (unnest
-                    && exists_unnest(root, a.cast(), test_dims, &mut one, &mut r2)?
+                    && exists_unnest(root.as_ptr(), a.cast(), test_dims, &mut one, &mut r2)?
                     && !r2
                     && one.r#fn == first.r#fn
                     && pg_equal(one.array.cast(), first.array.cast())?
@@ -458,32 +456,32 @@ unsafe fn test_first(
 }
 
 unsafe fn filter_exists_ordered(
-    root: *const HostPlannerInfo,
-    filters: *const sift_abi::PgList,
-    exprs: *mut sift_abi::PgNode,
-    test_dims: *const sift_abi::PgList,
+    root: PlanRootOpt<'_>,
+    filters: *const PgList,
+    exprs: NodeOpt<'_>,
+    test_dims: *const PgList,
 ) -> Result<bool, SiftError> {
-    let lr = requests::PlanAction { arg0: filters as *mut sift_abi::PgNode, arg1: exprs.cast(), ..Default::default() };
+    let lr = requests::PlanAction { arg0: filters as *mut PgNode, arg1: exprs.as_ptr().cast(), ..Default::default() };
     let mut ordered = lr.execute(43)?.u64s[0] == 0;
     for f in crate::plan::unnest::host::list_ptrs(filters.cast()) {
         // SAFETY: `root` and `test_dims` are live planner handles.
         ordered &= !crate::plan::unnest::host::contain_subplans(f.cast())?
-            || unsafe { test_first(root, f.cast(), test_dims)? };
+            || unsafe { test_first(root, PgRef::from_raw(f.cast()), test_dims)? };
     }
     Ok(ordered)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn collect_cands(
-    root: *mut HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     rel: *mut sift_abi::HostRel,
-    out: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgNode,
+    out: PlanRelOpt<'_>,
+    extra: NodeOpt<'_>,
     or_arms: bool,
     table: bool,
-    splits: *const sift_abi::PgList,
+    splits: *const PgList,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
 ) -> Result<Vec<TestCand>, SiftError> {
     let mut cands = Vec::new();
     let mut filters = ptr::null_mut();
@@ -495,20 +493,31 @@ pub unsafe fn collect_cands(
             let c = if ri.i32s[0] != 0 {
                 None
             } else {
-                let gq =
-                    requests::PlanAction { arg0: root.cast(), arg1: rel.cast(), arg2: ri_ptr, ..Default::default() }
-                        .execute(44)?
-                        .arg0;
-                cand_of(root, gq.cast(), table, ri_ptr.cast(), aggplan_for_pres, test_dims.cast())?
+                let gq = requests::PlanAction {
+                    arg0: root.as_ptr().cast(),
+                    arg1: rel.cast(),
+                    arg2: ri_ptr,
+                    ..Default::default()
+                }
+                .execute(44)?
+                .arg0;
+                cand_of(root.as_ptr(), gq.cast(), table, ri_ptr.cast(), aggplan_for_pres, test_dims.cast())?
             };
             if let Some(cand) = c {
                 cands.push(cand);
             } else if or_arms && ri.i32s[0] == 0 {
                 let cln = node_inspect(ri.ptrs[0].cast_const().cast())?;
                 if cln.tag == TAG_BOOLEXPR && cln.i32s[0] == OR_EXPR {
-                    where_or_cands(root, ri.ptrs[0].cast(), table, &mut cands, aggplan_for_pres)?;
+                    where_or_cands(root, PgRef::from_raw(ri.ptrs[0].cast()), table, &mut cands, aggplan_for_pres)?;
                 }
-                member_cands(root, ri.ptrs[0].cast(), table, &mut cands, aggplan_for_pres, test_dims.cast())?;
+                member_cands(
+                    root,
+                    PgRef::from_raw(ri.ptrs[0].cast()),
+                    table,
+                    &mut cands,
+                    aggplan_for_pres,
+                    test_dims.cast(),
+                )?;
             }
         }
         for item in crate::plan::unnest::host::list_ptrs(test_dims.cast()) {
@@ -518,47 +527,53 @@ pub unsafe fn collect_cands(
                 if rin.i32s[1] != 0
                     && rin.i32s[2] == 0
                     && rin.ptrs[1].is_null()
-                    && !list_member_ptr(br.cast(), td.ri.cast())?
+                    && !list_member_ptr(PgRef::from_raw(br.cast()), PgRef::from_raw(td.ri.cast()))?
                 {
                     let gq = requests::PlanAction {
-                        arg0: root.cast(),
+                        arg0: root.as_ptr().cast(),
                         arg1: rel.cast(),
-                        arg2: td.ri as *mut sift_abi::PgNode,
+                        arg2: td.ri as *mut PgNode,
                         ..Default::default()
                     }
                     .execute(44)?
                     .arg0;
                     if let Some(cand) =
-                        cand_of(root, gq.cast(), table, td.ri.cast(), aggplan_for_pres, test_dims.cast())?
+                        cand_of(root.as_ptr(), gq.cast(), table, td.ri.cast(), aggplan_for_pres, test_dims.cast())?
                     {
                         cands.push(cand);
                     }
                 }
             }
         }
-        let out_exprs = crate::plan::unnest::host::rel_paths(out.cast())?.arg5;
-        collect_filters_walk(out_exprs.cast(), &mut filters)?;
-        let parse = crate::plan::unnest::host::planner_info(root.cast())?.arg0;
+        let out_exprs = crate::plan::unnest::host::rel_paths(out.as_ptr().cast())?.arg5;
+        collect_filters_walk(PgRef::from_raw(out_exprs.cast()), &mut filters)?;
+        let parse = crate::plan::unnest::host::planner_info(root.as_ptr().cast())?.arg0;
         if (node_inspect(parse)?.u32s[0] & 64) != 0 {
             let mut gpr = requests::PlanAction::default();
-            gpr.arg0 = root.cast();
-            collect_filters_walk(gpr.execute(23)?.arg0.cast(), &mut filters)?;
+            gpr.arg0 = root.as_ptr().cast();
+            collect_filters_walk(PgRef::from_raw(gpr.execute(23)?.arg0.cast()), &mut filters)?;
         }
         let mut hr = requests::PathTarget::default();
-        hr.arg0 = extra;
+        hr.arg0 = extra.as_ptr();
         let having = hr.execute()?.arg0;
         if !having.is_null() {
-            collect_filters_walk(having.cast(), &mut filters)?;
+            collect_filters_walk(PgRef::from_raw(having.cast()), &mut filters)?;
         }
         for f in crate::plan::unnest::host::list_ptrs(filters.cast()) {
-            filter_cands(root, f.cast(), table, &mut cands, aggplan_for_pres, test_dims.cast())?;
-            member_cands(root, f.cast(), table, &mut cands, aggplan_for_pres, test_dims.cast())?;
+            filter_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, aggplan_for_pres, test_dims.cast())?;
+            member_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, aggplan_for_pres, test_dims.cast())?;
         }
-        if !splits.is_null() && !split_cands(root, splits.cast(), table, &mut cands, aggplan_for_pres)? {
+        if !splits.is_null()
+            && !split_cands(root, PgListRef::from_raw(splits.cast()), table, &mut cands, aggplan_for_pres)?
+        {
             return Ok(Vec::new());
         }
-        if filter_exists_ordered(root, filters.cast(), list_make2(out_exprs, having)?.cast(), test_dims.cast())?
-            && (aggplan_for_pres.is_null() || cands.len() <= SIFT_AGG_XTESTS)
+        if filter_exists_ordered(
+            root,
+            filters.cast(),
+            PgRef::from_raw(list_make2(out_exprs, having)?.cast()),
+            test_dims.cast(),
+        )? && (aggplan_for_pres.is_null() || cands.len() <= SIFT_AGG_XTESTS)
         {
             Ok(cands)
         } else {
@@ -647,13 +662,8 @@ fn elem_clause_ok(q: *mut sift_pg_sys::pg::Expr) -> Result<bool, SiftError> {
     .is_some())
 }
 
-fn add_cmp(
-    p: &mut CAggPlan,
-    b: &mut TestBuilt,
-    clause: *const sift_abi::PgNode,
-    group: c_int,
-) -> Result<bool, SiftError> {
-    let cn = node_inspect(clause.cast())?;
+fn add_cmp(p: &mut CAggPlan, b: &mut TestBuilt, clause: NodeOpt<'_>, group: c_int) -> Result<bool, SiftError> {
+    let cn = node_inspect(clause.as_ptr().cast())?;
     if cn.tag != TAG_OPEXPR || list_len(cn.ptrs[0].cast())? != 2 || b.test.ncmps as usize == SIFT_AGG_XCMPS {
         return Ok(false);
     }
@@ -679,9 +689,9 @@ unsafe fn add_or(
         for arm in or_args.iter().flatten() {
             let mut q = ptr::null_mut();
             if !exists_has_subplan_param_inner(Some(arm), inits.params)? && inits.collect(Some(arm))? {
-                q = elem_qual_inner(p, arm.as_ptr().cast(), true)?;
+                q = elem_qual_inner(p, PgRef::from_raw(arm.as_ptr().cast()), true)?;
             }
-            if q.is_null() && !add_cmp(p, b, arm.as_ptr().cast(), group)? {
+            if q.is_null() && !add_cmp(p, b, PgRef::from_raw(arm.as_ptr().cast()), group)? {
                 return Ok(false);
             }
             if !q.is_null() {
@@ -693,14 +703,14 @@ unsafe fn add_or(
     }
 }
 
-fn bind_case_node(n: *mut sift_abi::PgNode, c: &TestCand) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if n.is_null() {
+fn bind_case_node(n: NodeOpt<'_>, c: &TestCand) -> Result<*mut PgNode, SiftError> {
+    if n.is_none() {
         return Ok(ptr::null_mut());
     }
-    if pg_equal(n.cast_const().cast(), c.bind.cast())? {
+    if pg_equal(n.as_ptr().cast_const().cast(), c.bind.cast())? {
         return pg_copy(c.value.cast());
     }
-    mutator_recurse(n.cast(), (bind_case_cb as *mut u8).cast(), ptr::from_ref(c).cast_mut().cast())
+    mutator_recurse(n.as_ptr().cast(), (bind_case_cb as *mut u8).cast(), ptr::from_ref(c).cast_mut().cast())
 }
 
 unsafe extern "C" fn bind_case_cb(
@@ -710,7 +720,9 @@ unsafe extern "C" fn bind_case_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `bind_case_node` passes `&TestCand` as `ctx` for the mutation walk.
-    unsafe { cb_finish(|| bind_case_node(n.cast(), &*ctx.cast::<TestCand>()).map(|p| p.cast()), n, st, err) }
+    unsafe {
+        cb_finish(|| bind_case_node(PgRef::from_raw(n.cast()), &*ctx.cast::<TestCand>()).map(|p| p.cast()), n, st, err)
+    }
 }
 
 pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, SiftError> {
@@ -731,7 +743,7 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, 
             }
             let Some(mut clause) = ri.clause() else { return Ok(false) };
             if !cand.bind.is_null() {
-                clause = planner::live(bind_case_node(clause.as_ptr().cast(), &cand)?)?
+                clause = planner::live(bind_case_node(PgRef::from_raw(clause.as_ptr().cast()), &cand)?)?
             }
             if exists_has_subplan_param_inner(Some(clause), inits.params)? {
                 let ok = if let Some(or) =
@@ -739,7 +751,7 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, 
                 {
                     add_or(p, b, or.args(), &mut inits)?
                 } else {
-                    add_cmp(p, b, clause.as_ptr().cast(), 0)?
+                    add_cmp(p, b, PgRef::from_raw(clause.as_ptr().cast()), 0)?
                 };
                 if !ok {
                     return Ok(false);
@@ -749,7 +761,7 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, 
             if !inits.collect(Some(clause))? {
                 return Ok(false);
             }
-            let q = elem_qual_inner(p, clause.as_ptr().cast(), true)?;
+            let q = elem_qual_inner(p, PgRef::from_raw(clause.as_ptr().cast()), true)?;
             if q.is_null() || !elem_clause_ok(q.cast())? {
                 return Ok(false);
             }

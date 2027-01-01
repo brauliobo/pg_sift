@@ -23,6 +23,7 @@ use crate::plan::pb::refuse::single_refused;
 use crate::plan::unnest::exists::inits::exists_has_subplan_param_inner;
 use crate::plan::unnest::jsonb::{unnest_array_ok_inner, unnest_exists_rte_inner};
 use core::{mem, ptr};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE, EX_REFUSE_MAX_DIMS,
@@ -176,7 +177,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             is_td && (0..nm).any(|d| ex_star_preserves_dim(s.dim[d].mode as i32) && Some(d) != cd_idx);
         let (ri_pushed, ri_clone, ri_outer_empty, closing_match) = if let Some(ri) = self.ri {
             let cm = if let Some(ci) = cd_idx {
-                native::change_bool(ri.outer_relids().as_ptr().cast::<sift_abi::PgNode>(), 3, s.dim[ci].rels, 0)?
+                native::change_bool(ri.outer_relids().as_ptr().cast::<PgNode>(), 3, s.dim[ci].rels, 0)?
                     && native::expression_bool(ri.required_relids().as_ptr().cast(), 7, s.dim[ci].under)?
             } else {
                 false
@@ -359,7 +360,7 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn push_root_resid(&mut self, is_td: bool, ri: ExPtr) -> Result<bool, SiftError> {
         // SAFETY: clause_meta registered this live restriction with the EXISTS driver.
-        let source = unsafe { planner::live(u64_ptr::<sift_abi::PgNode>(ri.0))? };
+        let source = unsafe { planner::live(u64_ptr::<PgNode>(ri.0))? };
         let Some(clause) = self.in_root(source)? else { return Ok(false) };
         let c = clause.as_ptr().cast();
         if is_td {
@@ -407,7 +408,7 @@ impl ExistsPlanHost for IleExHost<'_> {
         unsafe {
             let sub = self.sub_root()?.as_ptr().cast();
             let relation = self.sub_rel(rel_id)?;
-            let rel = relation.as_ptr().cast::<sift_abi::PgNode>();
+            let rel = relation.as_ptr().cast::<PgNode>();
             let relid = self.map[rel_id as usize];
             let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
             if !join_add_dim(
@@ -425,13 +426,13 @@ impl ExistsPlanHost for IleExHost<'_> {
             if is_plain {
                 let mut on_c = Vec::with_capacity(on_ris.len());
                 for p in on_ris {
-                    let source = planner::live(u64_ptr::<sift_abi::PgNode>(p.0))?;
+                    let source = planner::live(u64_ptr::<PgNode>(p.0))?;
                     let Some(c) = self.in_root(source)? else { return Ok(255) };
                     on_c.push(c);
                 }
                 let mut base_c = Vec::with_capacity(base_ris.len());
                 for p in base_ris {
-                    base_c.push(planner::live(u64_ptr::<sift_abi::PgNode>(p.0))?);
+                    base_c.push(planner::live(u64_ptr::<PgNode>(p.0))?);
                 }
                 return Ok(
                     match exists_plain_rel_dim_impl(
@@ -456,7 +457,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                     },
                 );
             }
-            let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((rel).cast())[2]);
+            let subroot = u64_ptr::<PgNode>(fields::relation((rel).cast())[2]);
             if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
                 return Ok(3);
             }
@@ -476,7 +477,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 return Ok(4);
             }
             let jd = &self.sh.dim[at as usize];
-            let jd_sr = u64_ptr::<sift_abi::PgNode>(fields::relation((jd.rel).cast())[2]);
+            let jd_sr = u64_ptr::<PgNode>(fields::relation((jd.rel).cast())[2]);
             if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
                 return Ok(5);
             }

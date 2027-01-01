@@ -1,15 +1,17 @@
+use crate::pg::NodeOpt;
 use crate::plan::host::client;
+use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::plan::consts::OID_INT8;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     bms_is_member, bms_overlap, list_append, list_append_int, list_append_unique_ptr, list_concat, list_copy,
     list_first, list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, pg_call, pg_cost_gucs, pg_expr_type,
-    pg_node_tag, pg_var_info,
+    pg_node_tag, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{child_resno, target_has};
 use core::ffi::{c_int, c_void};
@@ -22,31 +24,31 @@ const SSJ_LEFT: c_int = 1;
 const SSJ_FULL: c_int = 3;
 struct Idiom {
     shape: SiftAsofShape,
-    dim_k: *mut sift_abi::PgNode,
-    dim_ts: *mut sift_abi::PgNode,
-    fact_k: *mut sift_abi::PgNode,
-    fact_ts: *mut sift_abi::PgNode,
-    payload: *mut sift_abi::PgList,
-    projected: *mut sift_abi::PgNode,
-    sub_attno: *mut sift_abi::PgNode,
+    dim_k: *mut PgNode,
+    dim_ts: *mut PgNode,
+    fact_k: *mut PgNode,
+    fact_ts: *mut PgNode,
+    payload: *mut PgList,
+    projected: *mut PgNode,
+    sub_attno: *mut PgNode,
 }
-fn is_dim_var(n: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
+fn is_dim_var(n: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
     let Some(n) = n else {
         return Ok(false);
     };
-    let np: *mut sift_abi::PgNode = n.as_ptr().cast();
+    let np: *mut PgNode = n.as_ptr().cast();
     if pg_node_tag(np)? != 1 {
         return Ok(false);
     }
     let (vno, _, _, lvl, _, _, _) = pg_var_info(np)?;
     Ok(vno == 1 && lvl == 0)
 }
-fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> {
+fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> {
     let q0 = join_host::structs::query_flags(sub)?;
     let q1 = join_host::structs::query_clauses(sub)?;
     let q2 = join_host::structs::query_limits(sub)?;
     let q3 = join_host::structs::query_tree(sub)?;
-    let rtable = crate::pg::u64_ptr::<sift_abi::PgList>(q0[1]);
+    let rtable = crate::pg::u64_ptr::<PgList>(q0[1]);
     id.shape.single_table = list_len(rtable)? == 1
         && q1[1] == 0
         && ((q0[0] >> 8) & 1) == 0
@@ -65,17 +67,17 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
         return Ok(true);
     }
     let rte = list_first(rtable)?;
-    let entry = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()) };
+    let entry = unsafe { PgRef::from_raw(rte.cast()) };
     id.shape.single_table = crate::plan::host::inlines::sift_agg_rte_stored(entry)
         && join_host::complex::transaction_info(entry.map_or(0, |r| u64::from(r.relid())))?.0 == 0
         && entry.is_none_or(|r| r.tablesample().is_none());
-    let lim = join_host::eval_const(ptr::null_mut(), q2[1])?;
+    let lim = join_host::eval_const(None, q2[1])?;
     id.shape.limit_one = !lim.is_null() && pg_node_tag(lim)? == 2 && {
         let ci = join_host::structs::constant(lim)?;
         (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_INT8 && (ci[2] as i64) == 1 && ((q0[0] >> 16) & 0xff) == 0
     };
     id.shape.has_offset = q2[2] != 0;
-    let outer_relids = crate::pg::node_ptr(join_host::structs::relation(outerrel)?[1]);
+    let outer_relids = crate::pg::node_ptr(join_host::structs::relation(outerrel.as_ptr())?[1]);
     let ands = join_host::ands_implicit(q3[2])?;
     for q in client::list_ptrs(ands.cast()) {
         let (mut l, mut r) = (ptr::null_mut(), ptr::null_mut());
@@ -90,16 +92,13 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
                     let lv = pg_var_info(l)?;
                     if lv.3 == 1
                         && bms_is_member(outer_relids.cast(), lv.0)?
-                        && is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) })?
+                        && is_dim_var(unsafe { PgRef::from_raw(r.cast()) })?
                     {
                         mem::swap(&mut l, &mut r);
                         opno = join_host::structs::operator_info(u64::from(opno), ptr::null_mut())?[1] as u32;
                     }
                 }
-                if opno != 0
-                    && is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()) })?
-                    && pg_node_tag(r)? == 1
-                {
+                if opno != 0 && is_dim_var(unsafe { PgRef::from_raw(l.cast()) })? && pg_node_tag(r)? == 1 {
                     let rv = pg_var_info(r)?;
                     let lt = pg_expr_type(l)?;
                     if rv.3 == 1
@@ -134,7 +133,7 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
             id.shape.nother += 1;
         }
     }
-    let sort_clause = crate::pg::u64_ptr::<sift_abi::PgList>(q1[0]);
+    let sort_clause = crate::pg::u64_ptr::<PgList>(q1[0]);
     id.shape.nsort = list_len(sort_clause)? as i32;
     if id.shape.nsort == 1 && !id.dim_ts.is_null() {
         let sgc = list_first(sort_clause)?;
@@ -143,28 +142,23 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
         let ord = eq.0 != 0;
         let rev = eq.1 != 0;
         let dim_ts_att = pg_var_info(id.dim_ts)?.1;
-        id.shape.sort_on_ts = is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(sgci[0].cast()) })?
-            && pg_var_info(sgci[0])?.1 == dim_ts_att
-            && ord;
+        id.shape.sort_on_ts =
+            is_dim_var(unsafe { PgRef::from_raw(sgci[0].cast()) })? && pg_var_info(sgci[0])?.1 == dim_ts_att && ord;
         id.shape.sort_desc = ord && rev;
     }
     id.shape.types_ok = !id.dim_k.is_null()
         && !id.dim_ts.is_null()
         && asof_type_ok(pg_var_info(id.dim_k)?.2)
         && asof_type_ok(pg_var_info(id.dim_ts)?.2);
-    for te in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(crate::pg::u64_const::<sift_abi::PgList>(q0[2]).cast())
-    } {
+    for te in crate::plan::host::client::list_ptrs(crate::pg::u64_const::<PgList>(q0[2]).cast()) {
         let ti = join_host::structs::target_fields(te);
         let junk = ti.2 != 0;
         let t_expr = ti.0;
-        if !junk && !is_dim_var(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(t_expr.cast()) })? {
+        if !junk && !is_dim_var(unsafe { PgRef::from_raw(t_expr.cast()) })? {
             return Ok(false);
         }
-        id.payload = crate::pg::u64_ptr::<sift_abi::PgList>(list_append(
-            u64_p(id.payload),
-            if junk { 0 } else { u64_p(t_expr) },
-        )?);
+        id.payload =
+            crate::pg::u64_ptr::<PgList>(list_append(u64_p(id.payload), if junk { 0 } else { u64_p(t_expr) })?);
         let att = if junk { 0 } else { i32::from(pg_var_info(t_expr)?.1) };
         id.sub_attno = list_append_int(id.sub_attno, att)?;
     }
@@ -181,7 +175,7 @@ fn sorted_input(inp: &mut CSiftAggInput, id: &Idiom, oid: u32, is_table: bool) -
         if !crate::ile::util::rel_sorted_by_impl(oid, is_table, atts.as_ptr().cast(), 2)? {
             return Ok(false);
         }
-        for v in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(id.projected.cast()) {
+        for v in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(id.projected.cast()) {
             if sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_value(inp, v.cast()))? < 0 {
                 return Ok(false);
             }
@@ -190,14 +184,14 @@ fn sorted_input(inp: &mut CSiftAggInput, id: &Idiom, oid: u32, is_table: bool) -
     }
 }
 pub fn sift_agg_asof_paths(
-    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    joinrel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    outerrel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    innerrel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     jointype: c_int,
-    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::JoinPathExtraData>>,
+    extra: Option<PgRef<'_, sift_pg_sys::pg::JoinPathExtraData>>,
 ) {
-    let extra: *mut sift_abi::PgNode = extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
+    let extra: *mut PgNode = extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
     pg_call(|| {
         let (r, jr, or, ir, ex) = (
             root.as_ptr().cast::<c_void>(),
@@ -251,14 +245,11 @@ pub fn sift_agg_asof_paths(
             _ => SSJ_FULL,
         };
         id.shape.on_true = join_host::structs::tail::join_extra(ex)?[0] == 0 && ir0[2] == 0;
-        let dim_entry = join_host::complex::tail::planner_entry(
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(subroot.cast()) },
-            1,
-        );
+        let dim_entry = join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(subroot.cast()) }, 1);
         let dim_oid = dim_entry.map_or(0, |r| u64::from(r.relid()));
         let mut spec = SiftAsofSpec::default();
         let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
-        let ok_shape = describe(or.cast(), subq, &mut id)?
+        let ok_shape = describe(unsafe { PgRef::from_raw(or.cast()) }, subq, &mut id)?
             && sift_shape_asof(&id.shape, &mut spec) == 0
             && !crate::ile::safety::root_rte_has_rls_impl(
                 subroot.cast(),
@@ -369,20 +360,17 @@ pub fn sift_agg_asof_paths(
     });
 }
 pub fn asof_plan_path(
-    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    _rel: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
-    best_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
-    tlist_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    _clauses: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    custom_plans_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (root, tlist, custom_plans) = (
-        root_r.as_ptr().cast::<sift_abi::PgNode>(),
-        tlist_r.as_ptr().cast::<sift_abi::PgNode>(),
-        custom_plans_r.as_ptr().cast::<sift_abi::PgNode>(),
-    );
+    root_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    _rel: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    best_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    tlist_r: PgListRef<'_, sift_pg_sys::pg::Node>,
+    _clauses: PgListRef<'_, sift_pg_sys::pg::Node>,
+    custom_plans_r: PgListRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<*mut PgNode, SiftError> {
+    let (root, tlist, custom_plans) =
+        (root_r.as_ptr().cast::<PgNode>(), tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
-    let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<sift_abi::PgNode>());
+    let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
     let head = list_first(priv_l.cast())?.cast::<c_void>();
     let vars = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
     let sub_attno = list_nth(priv_l.cast(), 2)?.cast::<c_void>();

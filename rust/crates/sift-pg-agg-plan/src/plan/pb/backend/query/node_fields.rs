@@ -1,16 +1,18 @@
 use super::*;
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_ptrs, fd_set, fd_set_ptr, field_pointer, list_node, read};
-use crate::plan::host::inspect;
-use crate::plan::host::snapshot;
+use crate::plan::host::{inspect, snapshot};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::{HostRelOptInfo, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt;
 #[derive(Clone, Copy, Debug)]
 pub struct NullTest {
-    pub arg: *mut sift_abi::PgNode,
+    pub arg: *mut PgNode,
     pub row: u64,
     pub kind: u64,
 }
-pub fn null_test(p0: *mut sift_abi::PgNode) -> NullTest {
+pub fn null_test(p0: *mut PgNode) -> NullTest {
     let arg = fd_ptr(p0, FD_NULLTEST_ARG);
     let ar = fd_get(p0, FD_NULLTEST_ARGISROW);
     let nt = fd_get(p0, FD_NULLTEST_NULLTESTTYPE);
@@ -18,25 +20,25 @@ pub fn null_test(p0: *mut sift_abi::PgNode) -> NullTest {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct BooleanExpr {
-    pub args: *mut sift_abi::PgNode,
+    pub args: *mut PgNode,
     pub kind: u64,
 }
-pub fn boolean_expr(p0: *mut sift_abi::PgNode) -> BooleanExpr {
+pub fn boolean_expr(p0: *mut PgNode) -> BooleanExpr {
     let args = fd_ptr(p0, FD_BOOLEXPR_ARGS);
     let bo = fd_get(p0, FD_BOOLEXPR_BOOLOP);
     BooleanExpr { args: args, kind: bo }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Cte {
-    pub name: *mut sift_abi::PgNode,
+    pub name: *mut PgNode,
     pub recursive: u64,
 }
-pub fn cte(p0: *mut sift_abi::PgNode) -> Cte {
-    let nm = fd_ptr(p0, FD_COMMONTABLEEXPR_CTENAME);
-    let rc = fd_get(p0, FD_COMMONTABLEEXPR_CTERECURSIVE);
+pub fn cte(p0: NodeOpt<'_>) -> Cte {
+    let nm = fd_ptr(p0.as_ptr(), FD_COMMONTABLEEXPR_CTENAME);
+    let rc = fd_get(p0.as_ptr(), FD_COMMONTABLEEXPR_CTERECURSIVE);
     Cte { name: nm, recursive: rc }
 }
-pub fn subroot(p0: *mut sift_abi::PgNode, p1: *mut sift_abi::PgNode, i0: i64) -> *mut sift_abi::PgNode {
+pub fn subroot(p0: *mut PgNode, p1: *mut PgNode, i0: i64) -> *mut PgNode {
     let ids = field_pointer(p1, FD_PLANNERINFO_CTE_PLAN_IDS);
     let sr = if i0 < list_length(ids.cast()) as i64 {
         let pid = crate::plan::host::client::list_int(ids.cast(), i0) as i64;
@@ -56,56 +58,56 @@ pub fn subroot(p0: *mut sift_abi::PgNode, p1: *mut sift_abi::PgNode, i0: i64) ->
 }
 #[derive(Clone, Copy, Debug)]
 pub struct AggregateInfo {
-    pub aggref: *mut sift_abi::PgNode,
+    pub aggref: *mut PgNode,
     pub transno: i64,
 }
-pub fn aggregate_info(p0: *mut sift_abi::PgNode) -> AggregateInfo {
-    let ar = fd_ptr(p0, FD_AGGINFO_AGGREFS);
-    let tn = fd_get(p0, FD_AGGINFO_TRANSNO);
+pub fn aggregate_info(p0: NodeOpt<'_>) -> AggregateInfo {
+    let ar = fd_ptr(p0.as_ptr(), FD_AGGINFO_AGGREFS);
+    let tn = fd_get(p0.as_ptr(), FD_AGGINFO_TRANSNO);
     AggregateInfo { aggref: list_node(ar.cast(), 0).cast(), transno: tn as i64 }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct FromExpr {
-    pub from: *mut sift_abi::PgNode,
-    pub quals: *mut sift_abi::PgNode,
+    pub from: *mut PgNode,
+    pub quals: *mut PgNode,
 }
-pub fn from_expr(p0: *mut sift_abi::PgNode) -> FromExpr {
+pub fn from_expr(p0: *mut PgNode) -> FromExpr {
     let fl = fd_ptr(p0, FD_FROMEXPR_FROMLIST);
     let q = fd_ptr(p0, FD_FROMEXPR_QUALS);
     FromExpr { from: fl, quals: q }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct JoinExpr {
-    pub left: *mut sift_abi::PgNode,
-    pub right: *mut sift_abi::PgNode,
-    pub quals: *mut sift_abi::PgNode,
+    pub left: *mut PgNode,
+    pub right: *mut PgNode,
+    pub quals: *mut PgNode,
     pub kind: u64,
 }
-pub fn join_expr(p0: *mut sift_abi::PgNode) -> JoinExpr {
-    let la = fd_ptr(p0, FD_JOINEXPR_LARG);
-    let ra = fd_ptr(p0, FD_JOINEXPR_RARG);
-    let q = fd_ptr(p0, FD_JOINEXPR_QUALS);
-    let jt = fd_get(p0, FD_JOINEXPR_JOINTYPE);
+pub fn join_expr(p0: NodeOpt<'_>) -> JoinExpr {
+    let la = fd_ptr(p0.as_ptr(), FD_JOINEXPR_LARG);
+    let ra = fd_ptr(p0.as_ptr(), FD_JOINEXPR_RARG);
+    let q = fd_ptr(p0.as_ptr(), FD_JOINEXPR_QUALS);
+    let jt = fd_get(p0.as_ptr(), FD_JOINEXPR_JOINTYPE);
     JoinExpr { left: la, right: ra, quals: q, kind: jt }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Sublink {
-    pub query: *mut sift_abi::PgNode,
+    pub query: *mut PgNode,
     pub kind: u64,
 }
-pub fn sublink(p0: *mut sift_abi::PgNode) -> Sublink {
+pub fn sublink(p0: *mut PgNode) -> Sublink {
     let ss = fd_ptr(p0, FD_SUBLINK_SUBSELECT);
     let slt = fd_get(p0, FD_SUBLINK_SUBLINKTYPE);
     Sublink { query: ss, kind: slt }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Scores {
-    pub targets: *mut sift_abi::PgNode,
-    pub having: *mut sift_abi::PgNode,
+    pub targets: *mut PgNode,
+    pub having: *mut PgNode,
     pub score: u64,
     pub max_score: u64,
 }
-pub fn scores(p0: *mut sift_abi::PgNode) -> Scores {
+pub fn scores(p0: *mut PgNode) -> Scores {
     let ptl = fd_ptr(p0, FD_PLANNERINFO_PROCESSED_TLIST);
     let parse = fd_ptr(p0, FD_PLANNERINFO_PARSE);
     let hq = fd_ptr(parse, FD_QUERY_HAVINGQUAL);
@@ -114,14 +116,14 @@ pub fn scores(p0: *mut sift_abi::PgNode) -> Scores {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
-    pub start: *mut sift_abi::PgNode,
-    pub end: *mut sift_abi::PgNode,
-    pub order: *mut sift_abi::PgNode,
-    pub partition: *mut sift_abi::PgNode,
+    pub start: *mut PgNode,
+    pub end: *mut PgNode,
+    pub order: *mut PgNode,
+    pub partition: *mut PgNode,
     pub reference: u64,
     pub options: i64,
 }
-pub fn window(p0: *mut sift_abi::PgNode) -> Window {
+pub fn window(p0: *mut PgNode) -> Window {
     let [so, eo, oc, pc] = fd_ptrs(
         p0,
         [
@@ -136,18 +138,18 @@ pub fn window(p0: *mut sift_abi::PgNode) -> Window {
     Window { start: so, end: eo, order: oc, partition: pc, reference: wr, options: fo as i64 }
 }
 pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, RefuseCandInfo, WindowFunction};
-pub fn window_function(p0: *mut sift_abi::PgNode) -> WindowFunction {
+pub fn window_function(p0: *mut PgNode) -> WindowFunction {
     let wf = fd_get(p0, FD_WINDOWFUNC_WINFNOID);
     let wr = fd_get(p0, FD_WINDOWFUNC_WINREF);
     WindowFunction { function: wf, reference: wr }
 }
-pub fn string_width(p0: *mut sift_abi::HostRelOptInfo, p1: *mut sift_abi::HostIndexOptInfo, i0: i64) -> f64 {
-    let nc = fd_get(p1.cast(), FD_INDEXOPTINFO_NCOLUMNS);
-    let ik = fd_ptr(p1.cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ot = fd_ptr(p1.cast(), FD_INDEXOPTINFO_OPCINTYPE);
-    let ma = fd_get(p0.cast(), FD_RELOPTINFO_MAX_ATTR);
-    let mna = fd_get(p0.cast(), FD_RELOPTINFO_MIN_ATTR);
-    let aw = fd_ptr(p0.cast(), FD_RELOPTINFO_ATTR_WIDTHS);
+pub fn string_width(p0: PlanRelOpt<'_>, p1: PlanIndexOpt<'_>, i0: i64) -> f64 {
+    let nc = fd_get(p1.as_ptr().cast(), FD_INDEXOPTINFO_NCOLUMNS);
+    let ik = fd_ptr(p1.as_ptr().cast(), FD_INDEXOPTINFO_INDEXKEYS);
+    let ot = fd_ptr(p1.as_ptr().cast(), FD_INDEXOPTINFO_OPCINTYPE);
+    let ma = fd_get(p0.as_ptr().cast(), FD_RELOPTINFO_MAX_ATTR);
+    let mna = fd_get(p0.as_ptr().cast(), FD_RELOPTINFO_MIN_ATTR);
+    let aw = fd_ptr(p0.as_ptr().cast(), FD_RELOPTINFO_ATTR_WIDTHS);
     if i0 >= 0 && i0 < nc as i64 {
         let att = arr_rw(ik, 4, i0 as u64, false, 1) as i64;
         let ty = arr_rw(ot, 4, i0 as u64, false, 0);
@@ -160,48 +162,48 @@ pub fn string_width(p0: *mut sift_abi::HostRelOptInfo, p1: *mut sift_abi::HostIn
         0.0
     }
 }
-pub fn sift_id_check(p0: *mut sift_abi::PgNode, u0: u64) -> u64 {
+pub fn sift_id_check(p0: NodeOpt<'_>, u0: u64) -> u64 {
     match u0 {
         0 => inspect::agg_path(p0),
-        8 => inspect::group_path(p0),
+        8 => inspect::group_path(p0.as_ptr()),
         6 => inspect::scan_order(p0),
-        1..=5 => (inspect::method_flags(p0) >> u0) & 1,
-        _ => (inspect::method_flags(p0) >> 7) & 1,
+        1..=5 => (inspect::method_flags(p0.as_ptr()) >> u0) & 1,
+        _ => (inspect::method_flags(p0.as_ptr()) >> 7) & 1,
     }
 }
-pub fn memo_ring(ring: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, usize, usize) {
-    let base = fd_ptr(ring, FD_SIFTSCOPEMEMORING_RING);
-    let stride = fd_get(ring, FD_SIFTSCOPEMEMORING_STRIDE);
-    let count = fd_get(ring, FD_SIFTSCOPEMEMORING_N);
+pub fn memo_ring(ring: NodeOpt<'_>) -> (*mut PgNode, usize, usize) {
+    let base = fd_ptr(ring.as_ptr(), FD_SIFTSCOPEMEMORING_RING);
+    let stride = fd_get(ring.as_ptr(), FD_SIFTSCOPEMEMORING_STRIDE);
+    let count = fd_get(ring.as_ptr(), FD_SIFTSCOPEMEMORING_N);
     (base, stride as usize, count as usize)
 }
-pub fn memo_slot(slot: *mut sift_abi::HostSlot) -> (*mut sift_abi::PgNode, u64) {
+pub fn memo_slot(slot: *mut sift_abi::HostSlot) -> (*mut PgNode, u64) {
     let context = fd_ptr(slot.cast(), FD_SIFTSCOPEMEMOSLOT_CX);
     let used = fd_get(slot.cast(), FD_SIFTSCOPEMEMOSLOT_USED);
     (context, used)
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggplanInfo {
-    pub root: *mut sift_abi::PgNode,
-    pub rel: *mut sift_abi::HostRelOptInfo,
-    pub spec: *mut sift_abi::PgNode,
-    pub output: *mut sift_abi::HostRelOptInfo,
-    pub seed: *mut sift_abi::PgNode,
-    pub scan_targets: *mut sift_abi::PgNode,
-    pub key_bit: *mut sift_abi::PgNode,
+    pub root: *mut PgNode,
+    pub rel: *mut HostRelOptInfo,
+    pub spec: *mut PgNode,
+    pub output: *mut HostRelOptInfo,
+    pub seed: *mut PgNode,
+    pub scan_targets: *mut PgNode,
+    pub key_bit: *mut PgNode,
     pub flags: u64,
     pub dimensions: i64,
 }
-pub fn aggplan_info(p0: *mut sift_abi::PgNode) -> AggplanInfo {
-    let rt = fd_ptr(p0, FD_AGGPLAN_ROOT);
-    let rl = fd_ptr(p0, FD_AGGPLAN_REL);
-    let out = fd_ptr(p0, FD_AGGPLAN_OUT);
-    let xs = fd_ptr(p0, FD_AGGPLAN_XSEED);
-    let stl = fd_ptr(p0, FD_AGGPLAN_SCAN_TLIST);
-    let kb = fd_ptr(p0, FD_AGGPLAN_KEY_BIT);
-    let inf = fd_get(p0, FD_AGGPLAN_IN_FILTER);
-    let bo = fd_get(p0, FD_AGGPLAN_BATCH_OK);
-    let sp = fd_addr(p0, FD_AGGPLAN_SPEC);
+pub fn aggplan_info(p0: NodeOpt<'_>) -> AggplanInfo {
+    let rt = fd_ptr(p0.as_ptr(), FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(p0.as_ptr(), FD_AGGPLAN_REL);
+    let out = fd_ptr(p0.as_ptr(), FD_AGGPLAN_OUT);
+    let xs = fd_ptr(p0.as_ptr(), FD_AGGPLAN_XSEED);
+    let stl = fd_ptr(p0.as_ptr(), FD_AGGPLAN_SCAN_TLIST);
+    let kb = fd_ptr(p0.as_ptr(), FD_AGGPLAN_KEY_BIT);
+    let inf = fd_get(p0.as_ptr(), FD_AGGPLAN_IN_FILTER);
+    let bo = fd_get(p0.as_ptr(), FD_AGGPLAN_BATCH_OK);
+    let sp = fd_addr(p0.as_ptr(), FD_AGGPLAN_SPEC);
     let (un, nd) = if !xs.is_null() {
         let u = fd_get(xs, FD_SIFTAGGEXT_UNNEST);
         let n = fd_get(xs, FD_SIFTAGGEXT_NDIMS);
@@ -223,7 +225,7 @@ pub fn aggplan_info(p0: *mut sift_abi::PgNode) -> AggplanInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SpecInfo {
-    pub sets: *mut sift_abi::PgNode,
+    pub sets: *mut PgNode,
     pub tid_range: u64,
     pub tid_lo: u64,
     pub tid_hi: u64,
@@ -231,7 +233,7 @@ pub struct SpecInfo {
     pub aggs: i64,
     pub sets_count: i64,
 }
-pub fn spec_info(p0: *mut sift_abi::PgNode) -> SpecInfo {
+pub fn spec_info(p0: *mut PgNode) -> SpecInfo {
     let sm = fd_ptr(p0, FD_SIFTAGGSPEC_SET_MASK);
     let tr = fd_get(p0, FD_SIFTAGGSPEC_TID_RANGE);
     let tl = fd_get(p0, FD_SIFTAGGSPEC_TID_LO);
@@ -249,17 +251,17 @@ pub fn spec_info(p0: *mut sift_abi::PgNode) -> SpecInfo {
         sets_count: ns as i64,
     }
 }
-pub fn set_tid_range(p0: *mut sift_abi::PgNode, lo: u64, hi: u64) {
+pub fn set_tid_range(p0: *mut PgNode, lo: u64, hi: u64) {
     fd_set(p0, FD_SIFTAGGSPEC_TID_RANGE, 1);
     fd_set(p0, FD_SIFTAGGSPEC_TID_LO, lo);
     fd_set(p0, FD_SIFTAGGSPEC_TID_HI, hi);
 }
-pub fn refuse_cand_info(p0: *mut sift_abi::PgNode) -> RefuseCandInfo {
-    let io_ = fd_get(p0, FD_SIFTREFUSALCANDIDATE_INDEXOID);
-    let am = fd_get(p0, FD_SIFTREFUSALCANDIDATE_AMOID);
-    let co = fd_get(p0, FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL);
-    let cv = fd_get(p0, FD_SIFTREFUSALCANDIDATE_COVERAGE);
-    let lr = fd_get(p0, FD_SIFTREFUSALCANDIDATE_LINKED_RATIO);
+pub fn refuse_cand_info(p0: NodeOpt<'_>) -> RefuseCandInfo {
+    let io_ = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_INDEXOID);
+    let am = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_AMOID);
+    let co = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL);
+    let cv = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_COVERAGE);
+    let lr = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_LINKED_RATIO);
     RefuseCandInfo {
         index_oid: io_,
         am_oid: am,
@@ -268,19 +270,19 @@ pub fn refuse_cand_info(p0: *mut sift_abi::PgNode) -> RefuseCandInfo {
         linked_ratio: f64::from_bits(lr),
     }
 }
-pub fn why_desc_natts(p0: *mut sift_abi::PgNode) -> u64 {
-    let tuple_attr = inspect::tuple_attr(p0, 0);
+pub fn why_desc_natts(p0: NodeOpt<'_>) -> u64 {
+    let tuple_attr = inspect::tuple_attr(p0.as_ptr(), 0);
     tuple_attr.flags >> 32
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TextQualInfo {
-    pub bytes: *mut sift_abi::PgNode,
-    pub needle: *mut sift_abi::PgNode,
+    pub bytes: *mut PgNode,
+    pub needle: *mut PgNode,
     pub flags: u64,
     pub shape: u64,
     pub len: u64,
 }
-pub fn text_qual_info(p0: *mut sift_abi::PgNode) -> TextQualInfo {
+pub fn text_qual_info(p0: *mut PgNode) -> TextQualInfo {
     let lk = fd_get(p0, FD_SIFTTEXTQUAL_LIKE);
     let ng = fd_get(p0, FD_SIFTTEXTQUAL_NEGATE);
     let sh = fd_get(p0, FD_SIFTTEXTQUAL_SHAPE);
@@ -289,20 +291,20 @@ pub fn text_qual_info(p0: *mut sift_abi::PgNode) -> TextQualInfo {
     let nd = fd_addr(p0, FD_SIFTTEXTQUAL_NEEDLE);
     TextQualInfo { bytes: by, needle: nd, flags: lk | (ng << 1), shape: sh, len: ln }
 }
-pub fn write_text_qual(p0: *mut sift_abi::PgNode, p1: *mut sift_abi::PgNode, u0: u64, shape: u64, len: u64) {
+pub fn write_text_qual(p0: *mut PgNode, p1: *mut PgNode, u0: u64, shape: u64, len: u64) {
     fd_set(p0, FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0));
     fd_set(p0, FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0));
     fd_set(p0, FD_SIFTTEXTQUAL_SHAPE, shape);
     fd_set_ptr(p0, FD_SIFTTEXTQUAL_BYTES, p1);
     fd_set(p0, FD_SIFTTEXTQUAL_LEN, len & 0xFFFF_FFFF);
 }
-pub fn agg_call_info(p0: *mut sift_abi::PgNode) -> AggCallInfo {
-    let k = fd_get(p0, FD_SIFTAGGCALL_KIND);
-    let ty = fd_get(p0, FD_SIFTAGGCALL_ARG_TYPID);
-    let jl = fd_get(p0, FD_SIFTAGGCALL_ARG_JLEAF);
+pub fn agg_call_info(p0: NodeOpt<'_>) -> AggCallInfo {
+    let k = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_KIND);
+    let ty = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_ARG_TYPID);
+    let jl = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_ARG_JLEAF);
     AggCallInfo { kind: k, arg_type: ty, json_leaf: jl as i64 }
 }
-pub fn set_targets(p: *mut sift_abi::PgNode, targets: *mut sift_abi::PgNode, having: *mut sift_abi::PgNode) {
+pub fn set_targets(p: *mut PgNode, targets: *mut PgNode, having: *mut PgNode) {
     fd_set_ptr(p, FD_QUERY_TARGETLIST, targets);
     fd_set_ptr(p, FD_QUERY_HAVINGQUAL, having);
 }
@@ -315,58 +317,58 @@ pub fn count_legs() {
 pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
     Ok(sift_cache_used_in_xact(used))
 }
-pub fn restriction(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn restriction(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_INDEXCLAUSE_RINFO)
 }
-pub fn index_clause(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn index_clause(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(field_pointer(p0, FD_INDEXCLAUSE_RINFO), FD_RESTRICTINFO_CLAUSE)
 }
-pub fn index_column(p0: *mut sift_abi::PgNode) -> u64 {
+pub fn index_column(p0: *mut PgNode) -> u64 {
     fd_get(p0, FD_INDEXCLAUSE_INDEXCOL)
 }
-pub fn subplan_id(p0: *mut sift_abi::PgNode) -> u64 {
+pub fn subplan_id(p0: *mut PgNode) -> u64 {
     fd_get(p0, FD_SUBPLAN_PLAN_ID)
 }
-pub fn range_function(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn range_function(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
 }
-pub fn join_type(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_JOINEXPR_JOINTYPE)
+pub fn join_type(p0: NodeOpt<'_>) -> u64 {
+    fd_get(p0.as_ptr(), FD_JOINEXPR_JOINTYPE)
 }
-pub fn placeholder_expr(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn placeholder_expr(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_PLACEHOLDERVAR_PHEXPR)
 }
-pub fn grouping_refs(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn grouping_refs(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_GROUPINGFUNC_REFS)
 }
-pub fn placeholder_id(p0: *mut sift_abi::PgNode) -> u64 {
+pub fn placeholder_id(p0: *mut PgNode) -> u64 {
     fd_get(p0, FD_PLACEHOLDERVAR_PHID)
 }
 pub(crate) use read::param_kind;
-pub fn stats_kind(p0: *mut sift_abi::PgNode) -> u64 {
+pub fn stats_kind(p0: *mut PgNode) -> u64 {
     fd_get(p0, FD_STATISTICEXTINFO_KIND) & 0xFF
 }
-pub fn relabel_arg(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub fn relabel_arg(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_RELABELTYPE_ARG)
 }
-pub fn aggregate_infos(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_PLANNERINFO_AGGINFOS)
+pub fn aggregate_infos(p0: NodeOpt<'_>) -> *mut PgNode {
+    field_pointer(p0.as_ptr(), FD_PLANNERINFO_AGGINFOS)
 }
-pub fn opfamily(p0: *mut sift_abi::PgNode, i0: i64) -> u64 {
+pub fn opfamily(p0: *mut PgNode, i0: i64) -> u64 {
     arr_rw(field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY), 4, i0 as u64, false, 0)
 }
 pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *const core::ffi::c_int {
     field_pointer(p0.cast::<sift_abi::PgNode>(), FD_INDEXOPTINFO_INDEXKEYS).cast()
 }
-pub fn set_target_expr(p: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) {
+pub fn set_target_expr(p: *mut PgNode, expr: *mut PgNode) {
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
 }
-pub fn set_placeholder_expr(p: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) {
+pub fn set_placeholder_expr(p: *mut PgNode, expr: *mut PgNode) {
     fd_set_ptr(p, FD_PLACEHOLDERVAR_PHEXPR, expr)
 }
-pub fn set_rows(p: *mut sift_abi::PgNode, rows: f64) {
+pub fn set_rows(p: *mut PgNode, rows: f64) {
     fd_set(p, FD_RELOPTINFO_ROWS, rows.to_bits())
 }
-pub fn set_quals(p: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode) {
+pub fn set_quals(p: *mut PgNode, quals: *mut PgNode) {
     fd_set_ptr(p, FD_FROMEXPR_QUALS, quals)
 }

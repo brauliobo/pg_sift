@@ -1,25 +1,22 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::pg::NodeOpt;
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
 use crate::plan::bridge::query_tree::{PlannerTree, with_query};
 use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE,
     FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SCALAR_ARR_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT,
     NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    node_tags, p_lappend, p_list_free, p_list_nth, p_list_of, with_folded_cache_mut,
+    fd_ptr, fd_set_ptr, node_tags, p_lappend, p_list_free, p_list_nth, p_list_of, with_folded_cache_mut,
 };
-use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks, walk_expr,
 };
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
+use crate::plan::host::{client, cte, pg};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -27,13 +24,12 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::body_driver::run_groups_raise;
 use sift_plan_ir::cte::fold_driver::{CteFoldHost, run_folded_query};
-use sift_plan_ir::pg_ast::PgPtr;
-use sift_plan_ir::pg_ast::QueryTree;
+use sift_plan_ir::pg_ast::{PgPtr, QueryTree};
 pub(crate) struct OwnRaisesCxRs<'p> {
-    pub owner: Option<PgRef<'p, PgNode>>,
-    pub body: Option<PgRef<'p, PgNode>>,
+    pub owner: NodeOpt<'p>,
+    pub body: NodeOpt<'p>,
     pub name: Option<PgRef<'p, core::ffi::c_char>>,
-    pub ancestors: Vec<Option<PgRef<'p, PgNode>>>,
+    pub ancestors: Vec<NodeOpt<'p>>,
 }
 pub(crate) struct RaiseCheck<'p> {
     query: PgRef<'p, PgNode>,
@@ -43,21 +39,19 @@ pub(crate) struct RaiseCheck<'p> {
 }
 pub(crate) unsafe fn fold_expression(n: PgPtr, mode: u8, depth: i32) -> Result<(bool, PgPtr), SiftError> {
     unsafe {
-        with_query(n.node(), |tree, node| {
+        with_query(PgRef::from_raw(n.node()), |tree, node| {
             let (ok, out) = sift_plan_ir::cte::fold_driver::run_fold_consts(tree, node, mode, depth)?;
             Ok((ok, PgPtr::new(out.map_or(ptr::null_mut(), PgRef::as_ptr))))
         })
     }
 }
 pub fn folded_query_cached_rs(cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
-    unsafe { with_query(q.node(), |tree, node| tree.cached_query(cache, node).map(super::exports::opt_pg)) }
+    unsafe {
+        with_query(PgRef::from_raw(q.node()), |tree, node| tree.cached_query(cache, node).map(super::exports::opt_pg))
+    }
 }
 impl<'p> PlannerTree<'p> {
-    pub(super) fn cached_query(
-        &mut self,
-        cache: PgPtr,
-        node: Option<PgRef<'p, PgNode>>,
-    ) -> Result<Option<PgRef<'p, PgNode>>, SiftError> {
+    pub(super) fn cached_query(&mut self, cache: PgPtr, node: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
         let q = super::exports::opt_pg(node);
         if let Some(Some(f)) = with_folded_cache_mut(cache, |fc| fc.entries.get(&q).map(|e| e.folded)) {
             return Ok(unsafe { PgRef::from_raw(f.node()) });

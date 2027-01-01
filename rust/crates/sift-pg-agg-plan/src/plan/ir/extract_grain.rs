@@ -73,7 +73,7 @@ fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainCha
                 let Some(tz) = args.get(2) else {
                     return Ok(None);
                 };
-                if !unsafe { sift_agg_utc_zone(tz.as_ptr().cast()) } {
+                if !unsafe { sift_agg_utc_zone(PgRef::from_raw(tz.as_ptr().cast())) } {
                     return Ok(None);
                 }
                 let Some((kp, st)) = grain_unit_from_const(args, false)? else {
@@ -106,7 +106,7 @@ fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainCha
                 let Some(tz) = (nargs == 2).then(|| args.get(0)).flatten() else {
                     return Ok(None);
                 };
-                if !unsafe { sift_agg_utc_zone(tz.as_ptr().cast()) } {
+                if !unsafe { sift_agg_utc_zone(PgRef::from_raw(tz.as_ptr().cast())) } {
                     return Ok(None);
                 }
             }
@@ -331,9 +331,9 @@ pub(crate) fn distinct_paths_impl(
     } else {
         if !planner::pg_try(|| unsafe {
             crate::plan::pb::exports::sift_agg_plan_shape(
-                root.as_ptr().cast(),
-                input_rel.as_ptr().cast(),
-                output_rel.as_ptr().cast(),
+                PgRef::from_raw(root.as_ptr().cast()),
+                PgRef::from_raw(input_rel.as_ptr().cast()),
+                PgRef::from_raw(output_rel.as_ptr().cast()),
             )
         })? {
             return Ok(());

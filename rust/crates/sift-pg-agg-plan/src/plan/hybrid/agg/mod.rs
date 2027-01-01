@@ -2,6 +2,7 @@
 pub mod dispatch;
 use crate::guard::opt_slice;
 use crate::hooks::sift_agg_group_mode;
+use crate::pg::NodeOpt;
 use crate::plan::consts::{PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES, SIFT_RADIX_DSM_POOL_MAX_BYTES, SIFT_TIDB_POINT_MAX};
 use crate::plan::hybrid::bitmask::{
     CHybridParHdr, hybrid_par_hdr_init_core, hybrid_par_hdr_publish_core, hybrid_par_hdr_totals_core,
@@ -34,7 +35,7 @@ fn agg_fold_begin(
     sh: HybShell,
     ops: u64,
     spec: u64,
-    group: Option<PgRef<'_, sift_abi::PgNode>>,
+    group: NodeOpt<'_>,
     heap: u64,
     store_index: u64,
 ) -> Result<[u64; 4], SiftError> {
@@ -133,7 +134,8 @@ fn fold_rows(sh: HybShell, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
             crate::plan::s1::hybrid::exec::begin_hybrid(sh_ptr, cxt, u64::from(SIFT_HYB_COL_TO_BM25), budget, 0, 0)?;
         // SAFETY: begin_hybrid returned this live run, which owns its nonempty bridge.
         let (cand, flags) = unsafe {
-            let (raw, flags) = crate::plan::s1::hybrid::exec::hybrid_a_bridge(crate::pg::node_ptr(a_run))?;
+            let (raw, flags) =
+                crate::plan::s1::hybrid::exec::hybrid_a_bridge(PgRef::from_raw(crate::pg::node_ptr(a_run)))?;
             ((flags & 1 == 0).then(|| PgRef::from_raw(crate::pg::node_ptr(raw))), flags)
         };
         if let Some(cand) = cand {
@@ -183,7 +185,7 @@ fn agg_par_publish(sh: HybShell) -> Result<(), SiftError> {
         return Ok(());
     };
     let rs = if run != 0 { hyb_run_stats(run)? } else { stats };
-    let fs = crate::plan::s1::hybrid::exec::add_scan_stats(sh.as_ptr(), 0)?;
+    let fs = crate::plan::s1::hybrid::exec::add_scan_stats(unsafe { PgRef::from_raw(sh.as_ptr()) }, 0)?;
     let is_worker = crate::plan::s1::hybrid::exec::parallel_end(sh.as_ptr(), 0, core::ptr::null_mut())?.1 != 0;
     // SAFETY: `hdr` points to the live shared-memory `CHybridParHdr`.
     unsafe {

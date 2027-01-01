@@ -1,25 +1,24 @@
 use super::backend::query;
-use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{
-    TAG_SUBSCR, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_walk,
-    pg_lappend, pg_palloc,
+    PB_TAG_AGGREF as TAG_AGGREF, TAG_SUBSCR, backend, bms_membership, list_first, list_len, list_nth, node_tag,
+    pg_copy_object, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::hooks::sift_like_parse;
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, TAG_CONST, TAG_OPEXPR, TAG_VAR,
+    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY,
+    RELKIND_RELATION_WORD as RELKIND_RELATION, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
+    RTE_RELATION_WORD as RTE_RELATION, SIFT_LIKE_OTHER, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_core::shred::SiftLikeNeedle;
-use sift_pg_core::shred::SiftLikeShape;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
 use sift_pg_sys::pg::Aggref;
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
@@ -28,7 +27,6 @@ const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
 use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
-use crate::plan::consts::{RELKIND_RELATION_WORD as RELKIND_RELATION, SIFT_LIKE_OTHER};
 /// C-ABI mirror of `SiftCut` (`src/agg/order/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -36,16 +34,16 @@ pub struct CSiftCut {
     pub kind: u32,
     pub n: i32,
 }
-pub fn cut_of_rs(a: *const PgNode) -> CSiftCut {
-    let ai = query::tail::aggref_info(a.cast());
+pub fn cut_of_rs(a: NodeOpt<'_>) -> CSiftCut {
+    let ai = query::tail::aggref_info(a.as_ptr().cast());
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
-pub fn cut_mark_rs(a: *mut PgNode, cut: CSiftCut) {
+pub fn cut_mark_rs(a: NodeOpt<'_>, cut: CSiftCut) {
     let _ai = query::tail::aggref_set_loc(a, cut_encode(cut.kind, cut.n) as i64);
 }
 pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
-    cut_mark_rs(a.cast(), cut);
+    cut_mark_rs(unsafe { PgRef::from_raw(a.cast()) }, cut);
 }
 fn cuttable(a: *const PgNode) -> bool {
     let ai = query::tail::aggref_info(a.cast());
@@ -109,10 +107,10 @@ fn uses_walk(node: *mut PgNode, uses: &mut Vec<(*mut PgNode, i32)>) -> Result<bo
     }
     pg_expr_walk(node.cast(), &mut |child| uses_walk(child.cast(), uses))
 }
-fn cut_rows(uses: &[(*mut PgNode, i32)], a: *const PgNode) -> Result<i32, SiftError> {
+fn cut_rows(uses: &[(*mut PgNode, i32)], a: NodeOpt<'_>) -> Result<i32, SiftError> {
     let mut n = 0i32;
     for &(ua, un) in uses {
-        if pg_equal(ua, a)? {
+        if pg_equal(ua, a.as_ptr())? {
             if un == 0 || !cuttable(ua) {
                 return Ok(0);
             }
@@ -129,23 +127,23 @@ pub fn cut_find_rs(cuts: *mut PgList, a: *mut PgNode) -> Result<*mut PgNode, Sif
     }
     Ok(a)
 }
-pub fn slice_cuts_rs(exprs: *mut PgList, having: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn slice_cuts_rs(exprs: *mut PgList, having: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let mut uses: Vec<(*mut PgNode, i32)> = Vec::new();
     let _ = uses_walk(exprs.cast(), &mut uses)?;
-    let _ = uses_walk(having.cast(), &mut uses)?;
+    let _ = uses_walk(having.as_ptr().cast(), &mut uses)?;
     let mut cuts: *mut PgNode = ptr::null_mut();
     for &(ua, _) in &uses {
-        let n = cut_rows(&uses, ua)?;
+        let n = cut_rows(&uses, unsafe { PgRef::from_raw(ua) })?;
         if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.cast(), ua)? != ua {
             continue;
         }
         let copy = pg_copy_object(ua.cast())?;
-        cut_mark_rs(copy, CSiftCut { kind: SIFT_CUT_ROWS, n });
+        cut_mark_rs(unsafe { PgRef::from_raw(copy) }, CSiftCut { kind: SIFT_CUT_ROWS, n });
         cuts = pg_lappend(cuts, copy)?;
     }
     Ok(cuts)
 }
-pub fn cut_desc_rs(buf: *mut u8, a: *const PgNode) -> Result<(), SiftError> {
+pub fn cut_desc_rs(buf: *mut u8, a: NodeOpt<'_>) -> Result<(), SiftError> {
     let cut = cut_of_rs(a);
     let s = if cut.kind == SIFT_CUT_ROWS {
         format!("[1:{}]", cut.n)
@@ -161,8 +159,8 @@ pub fn cut_desc_rs(buf: *mut u8, a: *const PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn hybrid_par_shape_ok_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     rte: *mut PgNode,
     for_agg: bool,
 ) -> Result<bool, SiftError> {
@@ -203,54 +201,55 @@ pub fn hybrid_par_shape_ok_rs(
     ))
 }
 pub fn hybrid_par_can_parallel_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     disjunct: bool,
     ranked: bool,
     k: i64,
-    keyset: *mut PgNode,
+    keyset: NodeOpt<'_>,
     queries: *mut PgList,
     quals: *mut PgList,
     clauses: *mut PgList,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
-    if gf.format_version < u64::from(SIFT_F2_FMT_2_1) || disjunct || ranked || k > 0 || !keyset.is_null() {
+    if gf.format_version < u64::from(SIFT_F2_FMT_2_1) || disjunct || ranked || k > 0 || keyset.is_some() {
         return Ok(false);
     }
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.as_ptr());
     let par_mode_ok = (pi.parallel_ok & 1) != 0;
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let consider_par = (ri.parallel & 1) != 0;
     let reltarget_exprs = ri.target_exprs;
     if !par_mode_ok || !consider_par {
         return Ok(false);
     }
-    let has_score = backend::run::path_properties::has_score(root.cast(), rel)?;
+    let has_score = backend::run::path_properties::has_score(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, rel)?;
     if has_score {
         return Ok(false);
     }
-    Ok((pg::parallel_safe(root.cast(), queries.cast())? != 0)
-        && (pg::parallel_safe(root.cast(), quals.cast())? != 0)
-        && (pg::parallel_safe(root.cast(), clauses.cast())? != 0)
-        && (pg::parallel_safe(root.cast(), reltarget_exprs.cast())? != 0))
+    Ok((pg::parallel_safe(root.as_ptr().cast(), queries.cast())? != 0)
+        && (pg::parallel_safe(root.as_ptr().cast(), quals.cast())? != 0)
+        && (pg::parallel_safe(root.as_ptr().cast(), clauses.cast())? != 0)
+        && (pg::parallel_safe(root.as_ptr().cast(), reltarget_exprs.cast())? != 0))
 }
 pub fn hybrid_par_add_partial_rs(
-    _root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    text_ix: *mut PgNode,
-    serial: *const PgNode,
+    _root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    text_ix: NodeOpt<'_>,
+    serial: NodeOpt<'_>,
     cost: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
     let leader_part = (gf.flags & (1 << 7)) != 0;
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let consider_par = (ri.parallel & 1) != 0;
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let (Some(rel_ref), Some(ix_ref)) = (unsafe { (PgRef::from_raw(rel.cast()), PgRef::from_raw(text_ix.cast())) })
+    let (Some(rel_ref), Some(ix_ref)) =
+        (unsafe { (PgRef::from_raw(rel.as_ptr().cast()), PgRef::from_raw(text_ix.as_ptr().cast())) })
     else {
         return Ok(());
     };
@@ -259,7 +258,7 @@ pub fn hybrid_par_add_partial_rs(
         return Ok(());
     }
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
-    backend::run::path_properties::partial_path(rel, serial.cast_mut(), nworkers, srows, sstart, stotal)
+    backend::run::path_properties::partial_path(rel, serial, nworkers, srows, sstart, stotal)
 }
 pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
     unsafe {
@@ -360,9 +359,9 @@ pub fn text_qual_of_rs(
     }
     Ok(shape != SIFT_LIKE_OTHER)
 }
-fn oldest_memo_slot(ring_ptr: *const PgNode) -> Result<(*mut PgNode, usize), SiftError> {
+fn oldest_memo_slot(ring_ptr: NodeOpt<'_>) -> Result<(*mut PgNode, usize), SiftError> {
     unsafe {
-        let (base, stride, n) = query::node_fields::memo_ring(ring_ptr.cast_mut());
+        let (base, stride, n) = query::node_fields::memo_ring(ring_ptr);
         let base = base.cast::<u8>();
         let mut pop = Vec::with_capacity(n);
         let mut xact = Vec::with_capacity(n);
@@ -389,7 +388,7 @@ pub fn scope_memo_publish_rs(
     let matches = backend::run::path_properties::memo_matches(slot.cast(), cx.as_ptr().cast())?;
     Ok(matches)
 }
-pub fn scope_memo_oldest_rs(ctx: *mut PgNode) -> Result<u64, SiftError> {
+pub fn scope_memo_oldest_rs(ctx: NodeOpt<'_>) -> Result<u64, SiftError> {
     let (slot, _) = oldest_memo_slot(ctx)?;
     if slot.is_null() {
         return Ok(u64::MAX);
@@ -397,7 +396,7 @@ pub fn scope_memo_oldest_rs(ctx: *mut PgNode) -> Result<u64, SiftError> {
     let (_, used) = query::node_fields::memo_slot(slot.cast());
     Ok(used)
 }
-pub fn scope_memo_evict_oldest_rs(ctx: *mut PgNode) -> Result<bool, SiftError> {
+pub fn scope_memo_evict_oldest_rs(ctx: NodeOpt<'_>) -> Result<bool, SiftError> {
     let (slot, stride) = oldest_memo_slot(ctx)?;
     if slot.is_null() {
         return Ok(false);
@@ -413,11 +412,11 @@ pub fn scope_memo_evict_oldest_rs(ctx: *mut PgNode) -> Result<bool, SiftError> {
     backend::run::path_properties::clear_memo(cx_ref, slot_bytes)?;
     Ok(true)
 }
-pub fn scope_memo_register_rs(registered: &mut bool, kind: *const PgNode) -> Result<(), SiftError> {
+pub fn scope_memo_register_rs(registered: &mut bool, kind: NodeOpt<'_>) -> Result<(), SiftError> {
     if *registered {
         return Ok(());
     }
-    backend::run::path_properties::register_cache(kind.cast_mut())?;
+    backend::run::path_properties::register_cache(kind)?;
     *registered = true;
     Ok(())
 }

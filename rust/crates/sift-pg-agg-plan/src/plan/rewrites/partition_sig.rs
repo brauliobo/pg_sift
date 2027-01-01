@@ -7,6 +7,7 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::{invoke, rewrite as nodes};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
@@ -22,15 +23,15 @@ fn push_cstr(s: &mut Vec<u8>, bytes: Option<&[u8]>) {
     s.extend_from_slice(bytes);
 }
 pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Result<Vec<u8>, SiftError> {
-    let rel = rel_ref.as_ptr().cast::<sift_abi::PgNode>();
+    let rel = rel_ref.as_ptr().cast::<PgNode>();
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema(p.sch.leaves as *mut sift_abi::PgNode);
+        let sch_info = nodes::schema(p.sch.leaves as *mut PgNode);
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
-        let d0 = nodes::table(rel);
+        let d0 = nodes::table(PgRef::from_raw(rel));
         let natts = d0[0] as i32;
         let has_gen = d0[1] != 0;
         if connected || (p.is_table && has_gen) {
@@ -71,12 +72,12 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             }
         }
         for i in 0..natts {
-            let a = nodes::attribute(rel, (i + 1) as u64);
+            let a = nodes::attribute(PgRef::from_raw(rel), (i + 1) as u64);
             s.extend_from_slice(&a.to_le_bytes());
         }
         s.extend_from_slice(&cschema_serialize_vec(Some(&*p.sch.leaves.cast())));
         let sc_read = !sc.is_null() && {
-            let readable_fn: *mut sift_abi::PgNode = field_pointer(sc, FD_SIFTSCOPEOPS_READABLE);
+            let readable_fn: *mut PgNode = field_pointer(sc, FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
         let fl = [

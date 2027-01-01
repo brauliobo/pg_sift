@@ -1,8 +1,9 @@
+use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::direct;
 use sift_abi::handles::{SiftAggBudget, SiftAggFuseCohort, SiftAggState};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 type Ptr = *mut sift_abi::PgNode;
 
@@ -18,8 +19,8 @@ pub(crate) fn plan_tree(plan: Ptr, statement: Ptr) -> Result<ca::Plan, SiftError
 pub(crate) fn plan_details(plan: Ptr) -> Result<ca::Join, SiftError> {
     ca::Join { oid0: 1, plan, ..Default::default() }.run()
 }
-pub(crate) fn sort_keys(plan: Ptr, ordering: bool) -> Result<ca::Ordering, SiftError> {
-    ca::Ordering { plan, ordering, ..Default::default() }.run()
+pub(crate) fn sort_keys(plan: NodeOpt<'_>, ordering: bool) -> Result<ca::Ordering, SiftError> {
+    ca::Ordering { plan: plan.as_ptr(), ordering, ..Default::default() }.run()
 }
 pub(crate) fn subplan(statement: Ptr, subplan: Ptr, relation: u32) -> Result<ca::Statement, SiftError> {
     ca::Statement { statement, subplan, relation, ..Default::default() }.run()
@@ -61,19 +62,19 @@ pub(crate) fn custom_scan(state: &sift_abi::PgCustomScanState) -> Result<(Ptr, P
     let (_, rewritten, targets, children) = ca::custom_op(ca::CustomOp::Inspect(state))?;
     Ok((rewritten.cast(), targets.cast(), children.cast()))
 }
-pub(crate) fn reset_expr_cache(expression: Ptr) -> Result<(), SiftError> {
+pub(crate) fn reset_expr_cache(expression: NodeOpt<'_>) -> Result<(), SiftError> {
     direct::pgexpr_reset_cache(expression)
 }
-pub(crate) fn reset_key(expression: Ptr) -> Result<(), SiftError> {
+pub(crate) fn reset_key(expression: NodeOpt<'_>) -> Result<(), SiftError> {
     direct::key_expr_reset(expression)
 }
-pub(crate) fn parallel_summary(state: &SiftAggState, summary: Ptr) -> Result<(), SiftError> {
-    direct::par_summary(state.as_ptr().cast(), summary)
+pub(crate) fn parallel_summary(state: &SiftAggState, summary: NodeOpt<'_>) -> Result<(), SiftError> {
+    direct::par_summary(unsafe { PgRef::from_raw(state.as_ptr().cast()) }, summary)
 }
 pub(crate) fn end_gpu(state: &SiftAggState) -> Result<(), SiftError> {
     direct::gpu_end(state.as_ptr().cast())
 }
 pub(crate) fn mark_cohort_run(cohort: &SiftAggFuseCohort) -> Result<(), SiftError> {
-    direct::cohort_mark_ran(cohort.as_ptr().cast());
+    direct::cohort_mark_ran(unsafe { PgRef::from_raw(cohort.as_ptr().cast()) });
     Ok(())
 }

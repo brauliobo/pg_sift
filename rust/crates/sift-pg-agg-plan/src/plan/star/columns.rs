@@ -1,6 +1,7 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
 use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
     PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV,
@@ -26,6 +27,7 @@ use sift_cost::star::plan::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
@@ -148,22 +150,22 @@ fn dim_rels(p: &CAggPlan) -> impl Iterator<Item = (usize, Node)> {
     list_ptrs(p.dim_rels.cast()).take(ndims).enumerate()
 }
 
-fn hoisted_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {
+fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {
     let root = p.root;
     let Some(x) = ext_mut(p) else { return Ok(None) };
     let (ndims, nmain) = (x.ndims, x.nmain);
     if root.is_null() || ndims == 0 {
         return Ok(None);
     }
-    let typid = native_ast::base_type(native_ast::expr_type(e)? as u32)? as u32;
-    if native_ast::typlen(typid)? as i64 == -2 || native_ast::subplans(e)? == 0 {
+    let typid = native_ast::base_type(native_ast::expr_type(e.as_ptr())? as u32)? as u32;
+    if native_ast::typlen(typid)? as i64 == -2 || native_ast::subplans(e.as_ptr())? == 0 {
         return Ok(None);
     }
     let native = type_native(typid)?;
-    if !(native || key && type_generic(typid)? && genkey_supported(typid)?) || ast::volatile(e)? != 0 {
+    if !(native || key && type_generic(typid)? && genkey_supported(typid)?) || ast::volatile(e.as_ptr())? != 0 {
         return Ok(None);
     }
-    let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?)? else {
+    let Some(resolved) = hoist(root.cast(), placeholder_above_join(e.as_ptr())?)? else {
         return Ok(None);
     };
     if safety::planned_expr_may_raise_impl(root, resolved)? {
@@ -206,7 +208,7 @@ fn hoisted_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAg
         return Ok(None);
     }
     if slot < 0 {
-        slot = add_payload(p, di, 0, typid, 0, resolved);
+        slot = add_payload(p, di, 0, typid, 0, unsafe { PgRef::from_raw(resolved) });
     }
     let mut col = zero_col();
     col.typid = typid;
@@ -218,7 +220,7 @@ fn hoisted_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAg
     Ok(Some(col))
 }
 
-fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, expr: Node) -> i32 {
+fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, expr: NodeOpt<'_>) -> i32 {
     let Some(x) = ext_mut(p) else { return -1 };
     let xd = &mut x.dim[d];
     let slot = xd.npay;
@@ -228,7 +230,7 @@ fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, e
     xd.pvarno[c] = varno;
     xd.pres[c] = 0;
     xd.npay += 1;
-    p.dim_pexpr[d][c] = expr.cast();
+    p.dim_pexpr[d][c] = expr.as_ptr().cast();
     slot
 }
 
@@ -236,20 +238,20 @@ fn joined_expr_may_raise(p: &CAggPlan, e: Node) -> Result<bool, SiftError> {
     if p.root.is_null() { safety::node_may_raise_impl(e) } else { safety::planned_virtual_opt_impl(p.root, e, false) }
 }
 
-pub(crate) fn joined_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {
+pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {
     if let Some(col) = hoisted_column(p, e, key)? {
         return Ok(Some(col));
     }
-    let restype = pg::type_base(pg::expression_info(e)?.ty as u32)? as u32;
-    let raises = joined_expr_may_raise(p, e)?;
+    let restype = pg::type_base(pg::expression_info(e.as_ptr())?.ty as u32)? as u32;
+    let raises = joined_expr_may_raise(p, e.as_ptr())?;
     let (joined, joined_row) = ext_mut(p).map_or((ptr::null_mut(), false), |x| (x.jexpr.cast::<PgNode>(), x.jexpr_row));
     let (ok, unordered, last_order, joined_row, scale) = star_joined_col_plan(
         inlines::sift_agg_ext_piped(p.spec.ext.cast()),
         p.derive_raises,
         cols_api::gen_raises_rs(p.spec.gen_written.cast())?,
         raises,
-        pgexpr_plan_ok(p.root, placeholder_above_join(e)?)?,
-        pg::ast_has_vars(e)? != 0,
+        pgexpr_plan_ok(p.root, placeholder_above_join(e.as_ptr())?)?,
+        pg::ast_has_vars(e.as_ptr())? != 0,
         type_native(restype)?,
         key && type_generic(restype)? && genkey_supported(restype)?,
         p.jexpr_order,
@@ -262,7 +264,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Opti
     if !ok {
         return Ok(None);
     }
-    let pair = join_pair_expr(ptr::from_mut(p).cast(), e)?;
+    let pair = join_pair_expr(ptr::from_mut(p).cast(), e.as_ptr())?;
     if pair.is_null() {
         return Ok(None);
     }
@@ -277,7 +279,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Opti
     col.src = SAGG_SRC_DIM;
     col.dim = SIFT_AGG_JOINED_DIM;
     col.slot = pg_fields::length(x.jexpr.cast()) as i32 - 1;
-    col.collid = native_ast::collation(e)? as u32;
+    col.collid = native_ast::collation(e.as_ptr())? as u32;
     Ok(Some(col))
 }
 
@@ -341,7 +343,7 @@ pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, S
             return Ok(Some(col));
         }
         3 => {
-            add_payload(p, d, attno, typid, varno, ptr::null_mut());
+            add_payload(p, d, attno, typid, varno, None);
         }
         _ => {}
     }

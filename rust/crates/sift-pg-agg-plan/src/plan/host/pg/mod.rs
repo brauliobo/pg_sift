@@ -1,8 +1,10 @@
+use crate::pg::NodeOpt;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{ast, externs, float4, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
@@ -35,23 +37,30 @@ macro_rules! pg_nothrow {
         }
     };
 }
+macro_rules! pg_arg {
+    (abi Borrowed) => { Ptr };
+    (rust Borrowed) => { NodeOpt<'_> };
+    ($arg:ident => Borrowed) => { sift_pg_base::pg::borrow::PgRefOpt::as_ptr($arg) };
+    ($side:ident $ty:ident) => { $ty };
+    ($arg:ident => $ty:ident) => { $arg };
+}
 macro_rules! pg_call {
-    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*), $ret:ty) => {
         pg_call!(@emit pub, $name, $ffi, ($($arg: $ty),*), $ret);
     };
-    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*), $ret:ty) => {
         unsafe extern "C" {
-            fn $ffi($($arg: $ty,)* result: *mut $ret, err: *mut SiftErrBuf) -> SiftStatus;
+            fn $ffi($($arg: pg_arg!(abi $ty),)* result: *mut $ret, err: *mut SiftErrBuf) -> SiftStatus;
         }
         #[inline]
-        $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+        $vis fn $name($($arg: pg_arg!(rust $ty)),*) -> Result<$ret, SiftError> {
             let mut result = Default::default();
             // SAFETY: the host writes the typed output on success and traps PostgreSQL errors.
-            unsafe { sift_pg_base::host_result!($ffi($($arg,)* &raw mut result)) }?;
+            unsafe { sift_pg_base::host_result!($ffi($(pg_arg!($arg => $ty),)* &raw mut result)) }?;
             Ok(result)
         }
     };
-    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*), $ret:ty) => {
         pg_call!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*), $ret);
     };
 }
@@ -197,7 +206,7 @@ pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: ConstPtr)
 pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: ConstPtr), Ptr);
 pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned_drop(owned.cast()); owned });
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
-pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
+pg_direct!(pub(crate) huge_zero(context: NodeOpt<'_>, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context.as_ptr()), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
 pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(context).cast(), label.cast(), 0, 1024, 8 * 1024).cast());
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
@@ -210,20 +219,20 @@ pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
 pg_call!(make_or_copy, sift_ap_make_or_copy, (kind: u64, src: Ptr), Ptr);
 
 macro_rules! pg_action {
-    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*)) => {
         pg_action!(@emit pub, $name, $ffi, ($($arg: $ty),*));
     };
-    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*)) => {
         unsafe extern "C" {
-            fn $ffi($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
+            fn $ffi($($arg: pg_arg!(abi $ty),)* err: *mut SiftErrBuf) -> SiftStatus;
         }
         #[inline]
-        $vis fn $name($($arg: $ty),*) -> Result<(), SiftError> {
+        $vis fn $name($($arg: pg_arg!(rust $ty)),*) -> Result<(), SiftError> {
             // SAFETY: the host traps errors raised while processing live planner arguments.
-            unsafe { sift_pg_base::host_result!($ffi($($arg),*)) }
+            unsafe { sift_pg_base::host_result!($ffi($(pg_arg!($arg => $ty)),*)) }
         }
     };
-    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*)) => {
         pg_action!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*));
     };
 }
@@ -250,7 +259,7 @@ pg_direct!(pub(crate) ast_vars_at_level(n: Ptr, index: i64) -> u64 => {
     }
 });
 pg_call!(ast_volatile, sift_ap_ast_volatile, (n: Ptr), u64);
-pg_call!(ast_mutable, sift_ap_ast_mutable, (n: Ptr), u64);
+pg_call!(ast_mutable, sift_ap_ast_mutable, (n: Borrowed), u64);
 pg_direct!(pub(crate) ast_subplans(n: Ptr) -> u64 => {
     if n.is_null() { 0 } else {
         let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
@@ -277,7 +286,7 @@ pg_direct!(pub(crate) ast_returns_set(n: Ptr) -> u64 => {
         if tag == l.t_var || tag == l.t_const || tag == l.t_param { 0 } else { u64::from(expression_returns_set(n)) }
     }
 });
-pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Ptr), u64);
+pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Borrowed), u64);
 #[inline]
 pub(crate) fn ast_const_list(n: Ptr) -> u64 {
     u64::from(!n.is_null() && super::rewrite::throwing::is_const_list(n))
@@ -286,13 +295,13 @@ pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_copy(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { ast::copy_node(n) });
-pg_direct!(pub(crate) ast_negate(n: Ptr) -> Ptr => negate_clause(n));
+pg_direct!(pub(crate) ast_negate(n: NodeOpt<'_>) -> Ptr => negate_clause(n.as_ptr()));
 pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
 pg_call!(ast_ands_implicit, sift_ap_ast_ands_implicit, (n: Ptr), Ptr);
 pg_direct!(pub(crate) ast_ands_explicit(n: Ptr) -> Ptr => crate::plan::host::exec::hybrid::make_ands_explicit(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_and(n: Ptr) -> Ptr => externs::make_andclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_or(n: Ptr) -> Ptr => externs::make_orclause(n.cast()).cast());
-pg_direct!(pub(crate) ast_make_not(n: Ptr) -> Ptr => externs::make_notclause(n.cast()).cast());
+pg_direct!(pub(crate) ast_make_not(n: NodeOpt<'_>) -> Ptr => externs::make_notclause(n.as_ptr().cast()).cast());
 pg_direct!(pub(crate) ast_change_vars(n: Ptr, first: u64, second: u64, index: i64) -> () => server::ChangeVarNodes(n, first as c_int, second as c_int, index as c_int));
 pg_direct!(pub(crate) ast_increment_levels(n: Ptr, index: i64, level: i64) -> () => IncrementVarSublevelsUp(n, index as c_int, level as c_int));
 pg_direct!(pub(crate) ast_offset_vars(n: Ptr, index: i64, level: i64) -> () => OffsetVarNodes(n, index as c_int, level as c_int));
@@ -310,7 +319,7 @@ pub fn ast_check_stack() -> Result<(), SiftError> {
 pg_call!(ast_varattnos, sift_ap_ast_varattnos, (n: Ptr, first: u64), Ptr);
 pg_action!(ast_combine_tables, sift_ap_ast_combine_tables, (query: Ptr, source: Ptr));
 pg_call!(ast_map_attnos, sift_ap_ast_map_attnos, (n: Ptr, other: Ptr, first: u64, index: i64, level: i64), Ptr);
-pg_call!(ast_expand_rte, sift_ap_ast_expand_rte, (n: Ptr, index: i64), ApExpandedRte);
+pg_call!(ast_expand_rte, sift_ap_ast_expand_rte, (n: Borrowed, index: i64), ApExpandedRte);
 pg_call!(ast_and_qual, sift_ap_ast_and_qual, (n: Ptr, other: Ptr), Ptr);
 #[inline]
 pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
@@ -320,23 +329,23 @@ pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
     // SAFETY: caller supplies a `BoolExpr` NOT clause with at least one argument.
     unsafe { sys::pg_list_nth_ptr::<sift_abi::PgNode>(sys::pg_bool_args(n.cast()), 0) }.unwrap_or(ptr::null_mut())
 }
-pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Ptr), Ptr);
+pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Borrowed), Ptr);
 #[inline]
 pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
     // SAFETY: `n` is null or a live PG `Expr`.
     unsafe { ast::strip_relabel(n.cast()).cast() }
 }
-pg_nothrow!(pub(crate) ast_func_args(n: Ptr) -> Ptr => {
-    if n.is_null() { ptr::null_mut() } else {
-        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
-        if tag == l.t_funcexpr { sys::pg_func_args(n.cast()).cast() } else if tag == l.t_opexpr { sys::pg_op_args(n.cast()).cast() } else { ptr::null_mut() }
+pg_nothrow!(pub(crate) ast_func_args(n: NodeOpt<'_>) -> Ptr => {
+    if n.is_none() { ptr::null_mut() } else {
+        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.as_ptr().cast()));
+        if tag == l.t_funcexpr { sys::pg_func_args(n.as_ptr().cast()).cast() } else if tag == l.t_opexpr { sys::pg_op_args(n.as_ptr().cast()).cast() } else { ptr::null_mut() }
     }
 });
 pg_call!(ast_varnos, sift_ap_ast_varnos, (n: Ptr, other: Ptr), Ptr);
 pg_call!(ast_varnos_at_level, sift_ap_ast_varnos_at_level, (n: Ptr, other: Ptr, index: i64), Ptr);
 pg_direct!(pub ast_var_clause(n: Ptr, index: i64) -> Ptr => server::pull_var_clause(n, index as c_int).cast());
 pg_call!(ast_vars_of_level, sift_ap_ast_vars_of_level, (n: Ptr, index: i64), Ptr);
-pg_call!(ast_nonnullable, sift_ap_ast_nonnullable, (n: Ptr), Ptr);
+pg_call!(ast_nonnullable, sift_ap_ast_nonnullable, (n: Borrowed), Ptr);
 pg_call!(ast_jointree_relids, sift_ap_ast_jointree_relids, (n: Ptr, first: u64, second: u64), Ptr);
 pg_call!(ast_add_nulling, sift_ap_ast_add_nulling, (n: Ptr, other: Ptr, parent: Ptr), Ptr);
 #[inline]
@@ -348,7 +357,7 @@ pub(crate) fn ast_tle_by_resno(n: Ptr, index: i64) -> Ptr {
 }
 pg_call!(ast_permissions, sift_ap_ast_permissions, (n: Ptr, other: Ptr), Ptr);
 pg_call!(ast_attrmap, sift_ap_ast_attrmap, (index: i64), Ptr);
-pg_call!(ast_coerce, sift_ap_ast_coerce, (n: Ptr, first: u64, second: u64, index: i64, explicit_cast: u64), Ptr);
+pg_call!(ast_coerce, sift_ap_ast_coerce, (n: Borrowed, first: u64, second: u64, index: i64, explicit_cast: u64), Ptr);
 pg_call!(ast_actual_clauses, sift_ap_ast_actual_clauses, (n: Ptr, first: u64), Ptr);
 pg_call!(ast_adjust_appendrel, sift_ap_ast_adjust_appendrel, (n: Ptr, other: Ptr, parent: Ptr, child: Ptr), Ptr);
 pg_call!(quote_name, sift_ap_quote_name, (name: Ptr), Ptr);
@@ -382,13 +391,13 @@ pub(crate) fn target_entry(expr: Ptr, resno: i64, name: Ptr, dup: u64, junk: i64
     try_pg(|| unsafe { server::makeTargetEntry(expr, resno as i16, resname.cast(), junk != 0) })
 }
 pg_call!(var_from_entry, sift_ap_var_from_entry, (varno: u64, entry: Ptr), Ptr);
-pg_direct!(pub(crate) relabel(expr: Ptr, ty: u64, typmod: i64, coll: u64, form: i64) -> Ptr => externs::makeRelabelType(expr.cast(), ty as u32, typmod as i32, coll as u32, form as c_int).cast());
+pg_direct!(pub(crate) relabel(expr: NodeOpt<'_>, ty: u64, typmod: i64, coll: u64, form: i64) -> Ptr => externs::makeRelabelType(expr.as_ptr().cast(), ty as u32, typmod as i32, coll as u32, form as c_int).cast());
 pg_call!(from_expr, sift_ap_from_expr, (from_list: Ptr, quals: Ptr), Ptr);
 pg_call!(make_string, sift_ap_make_string, (value: Ptr, duplicate: u64), Ptr);
 pg_call!(make_integer, sift_ap_make_integer, (value: i64), Ptr);
 pg_call!(make_alias, sift_ap_make_alias, (name: Ptr, duplicate: u64, columns: Ptr), Ptr);
 pg_call!(grouping_set, sift_ap_grouping_set, (kind: i64, content: Ptr, location: i64), Ptr);
-pg_call!(copy_entry, sift_ap_copy_entry, (entry: Ptr), Ptr);
+pg_call!(copy_entry, sift_ap_copy_entry, (entry: Borrowed), Ptr);
 
 mod ext;
 pub use ext::*;

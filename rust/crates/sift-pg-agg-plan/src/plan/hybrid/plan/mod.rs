@@ -9,11 +9,9 @@ pub mod host;
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, pg_node_list};
 use crate::plan::consts::{
-    PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES, SHQ_EXISTS_LONG as SHQ_EXISTS,
-    SHQ_RESIDUAL_LONG as SHQ_RESIDUAL,
+    PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SHQ_EXISTS_LONG as SHQ_EXISTS,
+    SHQ_RESIDUAL_LONG as SHQ_RESIDUAL, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
 };
-use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
-use crate::plan::consts::{TAG_OPEXPR, TAG_SAOP};
 use crate::plan::hybrid::semi::{
     S1HybQualsHost, S1SemiHost, build_agg_plan, build_scan_plan, has_param_tree, hybrid_key_set, is_exists_clause,
     is_hybrid_plan_tree, score_outside,
@@ -71,7 +69,7 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     }
     pg_node_list(&vals, false)
 }
-fn initplan_info(root: *mut sift_abi::PgNode, param: *mut PgNode) -> Result<(bool, i64, f64), SiftError> {
+fn initplan_info(root: *mut PgNode, param: *mut PgNode) -> Result<(bool, i64, f64), SiftError> {
     if param.is_null() || pg_fields::tag(param.cast_const()) != TAG_PARAM {
         return Ok((false, 0, 0.0));
     }
@@ -91,7 +89,7 @@ fn initplan_info(root: *mut sift_abi::PgNode, param: *mut PgNode) -> Result<(boo
     }
     Ok((false, 0, 0.0))
 }
-fn min_path_cost(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+fn min_path_cost(root: *mut PgNode, rel: *mut PgNode) -> Result<f64, SiftError> {
     let pl = crate::plan::s1::hybrid::planner_rte(root, rel)?.0.cast::<PgList>();
     let n = pg_fields::length(pl.cast_const()) as i64;
     let mut best = f64::MAX;
@@ -105,17 +103,17 @@ fn min_path_cost(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) -> Res
     Ok(best)
 }
 struct S1HybPlanHost {
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
-    rte: *mut sift_abi::PgNode,
+    root: *mut PgNode,
+    rel: *mut PgNode,
+    out: *mut PgNode,
+    rte: *mut PgNode,
     extra: u64,
-    scratch: *mut sift_abi::PgNode,
+    scratch: *mut PgNode,
     relid: u64,
     is_table: bool,
     numeric_keys: bool,
     tbl_relid: u32,
-    scan_tlist: *mut sift_abi::PgNode,
+    scan_tlist: *mut PgNode,
 }
 impl S1HybPlanHost {
     fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
@@ -168,8 +166,9 @@ impl S1HybPlanHost {
         }
         let cand_nw = hybrid_par_nworkers(force, max_par, e_heap_blocks);
         let mut fio_f: [f64; 4] = [0.0; 4];
-        let fio_out =
-            unsafe { custom_scan::hyb_plan_hyb_scratch_ptrs(self.scratch, cand_nw as u32 as u64, &mut fio_f) }?;
+        let fio_out = unsafe {
+            custom_scan::hyb_plan_hyb_scratch_ptrs(PgRef::from_raw(self.scratch), cand_nw as u32 as u64, &mut fio_f)
+        }?;
         let nworkers = fio_out.0 as i32;
         if nworkers == 0 {
             return Ok(());
@@ -182,7 +181,16 @@ impl S1HybPlanHost {
         let pack = crate::pg::node_ptr(pg_node_list(&[priv_base, exprs, u64_p(atlist), having], false)?);
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio_f: [f64; 4] = [par_cost, groups, fio_f[0], 0.0];
-        unsafe { custom_scan::add_parallel_path(self.root, self.out, self.scratch, pack, packed, &mut eio_f) }?;
+        unsafe {
+            custom_scan::add_parallel_path(
+                PgRef::from_raw(self.root),
+                PgRef::from_raw(self.out),
+                PgRef::from_raw(self.scratch),
+                PgRef::from_raw(pack),
+                packed,
+                &mut eio_f,
+            )
+        }?;
         Ok(())
     }
 }
@@ -190,9 +198,9 @@ unsafe extern "C" {
     fn sift_ap_hyb_init(scratch: *mut c_void);
 }
 fn prepare_hybrid(
-    root: PgRef<'_, sift_abi::PgNode>,
-    rel: PgRef<'_, sift_abi::PgNode>,
-    scratch: PgRef<'_, sift_abi::PgNode>,
+    root: PgRef<'_, PgNode>,
+    rel: PgRef<'_, PgNode>,
+    scratch: PgRef<'_, PgNode>,
 ) -> Result<bool, SiftError> {
     let sh = crate::plan::s1::hybrid::plan_shape(root.as_ptr(), rel.as_ptr(), ptr::null_mut(), ptr::null_mut(), 0)?;
     if (sh.2 >> 32) == 0 {

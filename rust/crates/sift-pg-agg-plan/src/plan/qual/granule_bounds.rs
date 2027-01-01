@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
             let mut pgexpr = ptr::null_mut();
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast()) {
                 let e0 = bind_param_node_res(PgRef::from_raw(pg_list_nth(item, 0)?.cast()), p)?;
-                let pair = pg_list_make2(e0, pg_list_nth(item, 1)?)?;
+                let pair = pg_list_make2(PgRef::from_raw(e0), PgRef::from_raw(pg_list_nth(item, 1)?))?;
                 pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
             }
             spec.pgexpr = pgexpr.cast();

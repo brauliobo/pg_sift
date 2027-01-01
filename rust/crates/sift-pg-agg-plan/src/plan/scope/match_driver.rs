@@ -1,4 +1,5 @@
 use crate::guard::opt_slice_mut;
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::scope::{
     CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CSiftScopeLeg, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan,
 };
@@ -20,6 +21,7 @@ use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{check_scope_matches_shape, classify_refuse_form};
@@ -55,7 +57,7 @@ pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2]
     Ok((legs, count))
 }
 pub fn single_pairs(plan: &ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {
-    Ok(unsafe { summary::spec_pairs_multiset(plan.owner().cast(), ord as u64) }? == 0)
+    Ok(unsafe { summary::spec_pairs_multiset(PgRef::from_raw(plan.owner().cast()), ord as u64) }? == 0)
 }
 /// Reads scope `ord` as the one that `leg` lists. False when the scope cannot hold keys of that type.
 pub fn bind_leg(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {
@@ -194,14 +196,14 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
     Ok(true)
 }
 /// The semi join of `rels` that the pairs make redundant, 0 when there is none.
-pub fn folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, SiftError> {
     let (semi, member) = match_folded_semi_target(root, rels)?;
     if semi.is_null() {
         return Ok(0);
     }
-    for rti in relids(rels).filter(|&rti| rti != member) {
-        let rel = rel_at(root.cast(), rti)?;
-        if !rel.is_null() && match_covers(root.cast(), semi, rel)? {
+    for rti in relids(rels.as_ptr()).filter(|&rti| rti != member) {
+        let rel = rel_at(root.as_ptr().cast(), rti)?;
+        if !rel.is_null() && match_covers(root.as_ptr().cast(), semi, rel)? {
             return Ok(member as u32);
         }
     }

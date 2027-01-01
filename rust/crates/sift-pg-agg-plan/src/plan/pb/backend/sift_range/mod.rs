@@ -1,4 +1,6 @@
-use sift_abi::PgNode;
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod index_paths;
@@ -61,14 +63,10 @@ pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
     }
     pg::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)
 }
-pub fn unsafe_relation(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    relid: u64,
-) -> Result<u64, SiftError> {
+pub fn unsafe_relation(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, relid: u64) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(root)?
         || !crate::ile::safety::rel_security_ok_impl(root, rel)?
-        || unsafe { sift_agg_reads_other_score(root.cast(), (relid) as u32) }.map(u64::from)? != 0;
+        || unsafe { sift_agg_reads_other_score(PgRef::from_raw(root.cast()), (relid) as u32) }.map(u64::from)? != 0;
     Ok(u64::from(hit))
 }
 #[derive(Debug, Default)]
@@ -102,8 +100,8 @@ pub struct DerivedSourcesResult {
     pub list_preagg: u64,
     pub summary: u64,
 }
-pub fn derived_sources(scan: *mut PgNode) -> Result<DerivedSourcesResult, SiftError> {
-    let cs = scan;
+pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftError> {
+    let cs = scan.as_ptr();
     let po = u64::from(crate::hooks::projection_of_scan(unsafe { &*cs.cast() })?);
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
@@ -194,8 +192,8 @@ pub struct ReadEstimateResult {
     pub granules: f64,
     pub key_share: f64,
 }
-pub fn read_estimate(plan: *mut PgNode, rows: f64) -> Result<ReadEstimateResult, SiftError> {
-    let p = plan;
+pub fn read_estimate(plan: NodeOpt<'_>, rows: f64) -> Result<ReadEstimateResult, SiftError> {
+    let p = plan.as_ptr();
     let rt = fd_ptr(p, FD_AGGPLAN_SPEC_ROUTE);
     let rw = fd_ptr(p, FD_AGGPLAN_ROUTE_WHY);
     let sc = fd_ptr(p, FD_AGGPLAN_SCAN);
@@ -233,21 +231,21 @@ pub struct AggregateKindResult {
     pub matched: u64,
     pub kind: u64,
 }
-pub unsafe fn aggregate_kind(name: *mut PgNode, type_id: u64) -> Result<AggregateKindResult, SiftError> {
+pub unsafe fn aggregate_kind(name: NodeOpt<'_>, type_id: u64) -> Result<AggregateKindResult, SiftError> {
     let mut k = 0u32;
-    let matched = u64::from(unsafe { sift_agg_ext_kind(name.cast(), type_id as u32, (&raw mut k).cast()) });
+    let matched = u64::from(unsafe { sift_agg_ext_kind(name.as_ptr().cast(), type_id as u32, (&raw mut k).cast()) });
     let kind = u64::from(k);
     Ok(AggregateKindResult { matched, kind })
 }
-pub fn set_call_kind(call: *mut PgNode, separator: *mut PgNode, kind: u64) -> Result<(), SiftError> {
-    fd_set(call, FD_SIFTAGGCALL_KIND, kind);
-    let sep = if fd_get(separator, FD_CONST_CONSTISNULL) != 0 {
+pub fn set_call_kind(call: NodeOpt<'_>, separator: NodeOpt<'_>, kind: u64) -> Result<(), SiftError> {
+    fd_set(call.as_ptr(), FD_SIFTAGGCALL_KIND, kind);
+    let sep = if fd_get(separator.as_ptr(), FD_CONST_CONSTISNULL) != 0 {
         ptr::null_mut::<PgNode>()
     } else {
-        let ap = pg::packed_bytes(fd_get(separator, FD_CONST_CONSTVALUE))?;
+        let ap = pg::packed_bytes(fd_get(separator.as_ptr(), FD_CONST_CONSTVALUE))?;
         ap.packed.cast()
     };
-    fd_set_ptr(call, FD_SIFTAGGCALL_SEP, sep);
+    fd_set_ptr(call.as_ptr(), FD_SIFTAGGCALL_SEP, sep);
     Ok(())
 }
 #[derive(Debug, Default)]
@@ -263,20 +261,20 @@ pub fn type_features(expr: Option<*mut PgNode>, type_id: u64) -> Result<TypeFeat
     let pa = if let Some(expr) = expr { u64::from(unsafe { sift_agg_path_avg_needs_check(expr.cast()) }) } else { 0 };
     Ok(TypeFeaturesResult { class: cls, flags: dk | (av << 1) | (pa << 2) })
 }
-pub fn flatten_join_vars(node: *mut PgNode, relations: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn flatten_join_vars(node: NodeOpt<'_>, relations: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let host = pt::PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-    Ok(u2p(shared_reduce::flatten_join_vars(&host, (node) as usize as u64, (relations) as usize as u64)?))
+    Ok(u2p(shared_reduce::flatten_join_vars(
+        &host,
+        (node.as_ptr()) as usize as u64,
+        (relations.as_ptr()) as usize as u64,
+    )?))
 }
 #[derive(Debug, Default)]
 pub struct IndexColumnResult {
     pub class: u64,
     pub column: i64,
 }
-pub fn index_column(
-    index: *mut sift_abi::HostIndexOptInfo,
-    attno: i64,
-    type_id: u64,
-) -> Result<IndexColumnResult, SiftError> {
+pub fn index_column(index: *mut HostIndexOptInfo, attno: i64, type_id: u64) -> Result<IndexColumnResult, SiftError> {
     let class = if type_id != 0 { crate::plan::host::inlines::sift_agg_class(type_id) } else { 0 };
     let column = i64::from(safety::index_col_impl(index.cast(), attno as i16));
     Ok(IndexColumnResult { class, column })
@@ -288,7 +286,7 @@ pub struct HashedColumnResult {
     pub leaf: i64,
 }
 pub fn hashed_column(
-    index: *mut sift_abi::HostIndexOptInfo,
+    index: *mut HostIndexOptInfo,
     expr: *mut PgNode,
     attno: i64,
 ) -> Result<HashedColumnResult, SiftError> {
@@ -326,13 +324,9 @@ pub struct JsonColumnResult {
     pub absent: u64,
     pub leaf: i64,
 }
-pub fn json_column(
-    expr: *mut PgNode,
-    index: *mut sift_abi::HostIndexOptInfo,
-    relid: u64,
-) -> Result<JsonColumnResult, SiftError> {
-    let e = expr;
-    let ix = index;
+pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Result<JsonColumnResult, SiftError> {
+    let e = expr.as_ptr();
+    let ix = index.as_ptr();
     let is_not = pg::ast_is_not(e) != 0;
     let not_arg = if is_not { pg::ast_not_arg(e) } else { ptr::null_mut() };
     let ab = is_not && node_tags(not_arg, false).1 == 9;
@@ -420,17 +414,13 @@ pub struct UniqueRowsResult {
     pub bounded: u64,
     pub rows: u64,
 }
-pub fn unique_rows(rel: *mut sift_abi::HostRelOptInfo) -> Result<UniqueRowsResult, SiftError> {
+pub fn unique_rows(rel: PlanRelOpt<'_>) -> Result<UniqueRowsResult, SiftError> {
     let mut mr = 0u32;
     let bounded = unique_bound(rel, &mut mr)?;
     let rows = u64::from(mr);
     Ok(UniqueRowsResult { bounded, rows })
 }
-pub fn unique_relation(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    rows: f64,
-) -> Result<u64, SiftError> {
+pub fn unique_relation(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, rows: f64) -> Result<u64, SiftError> {
     let mut mr = 0u32;
     Ok(u64::from(
         crate::plan::host::inlines::sift_rel_unique_bound(root, rel)?
@@ -455,26 +445,25 @@ pub fn inheritors(relid: u64) -> Result<*mut PgNode, SiftError> {
 pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| sift_agg_rel_card_view(relid as u32, is_table != 0) as *mut PgNode) }
 }
-pub fn nulled_placeholder(placeholder: *mut PgNode, root: *mut sift_abi::HostPlannerInfo) -> Result<u64, SiftError> {
-    sift_agg_nulled_placeholder(placeholder.cast(), root.cast()).map(u64::from)
+pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<u64, SiftError> {
+    sift_agg_nulled_placeholder(placeholder.as_ptr().cast(), root).map(u64::from)
 }
 pub fn const_array_len(expr: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }
 }
 pub fn index_owned(index: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(index.cast())
-    })?))
+    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(unsafe { PgRef::from_raw(index.cast()) })?))
 }
-pub fn refused_at(plan: *mut PgNode, expr: *mut PgNode, reason: u64) -> Result<u64, SiftError> {
+pub fn refused_at(plan: NodeOpt<'_>, expr: NodeOpt<'_>, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))
 }
 pub fn external_param(node: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety::node_has_extern_param_impl(node)?))
 }
-pub fn rte_has_rls(root: *mut sift_abi::HostPlannerInfo, rte: *mut PgNode) -> Result<u64, SiftError> {
+pub fn rte_has_rls(root: *mut HostPlannerInfo, rte: *mut PgNode) -> Result<u64, SiftError> {
     root_rte_has_rls_impl(root, rte).map(u64::from)
 }
-fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u64, SiftError> {
-    unsafe { sift_agg_rel_unique_in_bound((rel).cast_const().cast(), (ptr::from_mut(rows)).cast()) }.map(u64::from)
+fn unique_bound(rel: PlanRelOpt<'_>, rows: &mut u32) -> Result<u64, SiftError> {
+    unsafe { sift_agg_rel_unique_in_bound((rel.as_ptr()).cast_const().cast(), (ptr::from_mut(rows)).cast()) }
+        .map(u64::from)
 }

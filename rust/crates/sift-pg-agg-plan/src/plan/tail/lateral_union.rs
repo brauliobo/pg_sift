@@ -220,12 +220,7 @@ fn lp_ext_dispatch(
             let inputs = crate::plan::host::pg::make_or_copy(1, bp)?;
             set::target_list(inputs, ptr::null_mut());
             // SAFETY: `ap` is a live `Query` node from the dispatch argument.
-            let (read, all) = sift_cte_cols_read(
-                unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap) },
-                (c as u32 as u64) as u32,
-                true,
-                None,
-            )?;
+            let (read, all) = sift_cte_cols_read(unsafe { PgRef::from_raw(ap) }, (c as u32 as u64) as u32, true, None)?;
             let mut kept = ptr::null_mut::<PgNode>();
             let parents = list_make1(ap)?.cast::<PgList>();
             for te in list_ptrs(read::query_target_list(bp).cast()) {
@@ -391,7 +386,7 @@ fn lp_ext_dispatch(
                     crate::pg::node_ptr(in_u64[3]),
                 );
                 let (kvs, pushed, gclauses) = (
-                    crate::pg::u64_ptr::<sift_abi::PgList>(in_u64[4]),
+                    crate::pg::u64_ptr::<PgList>(in_u64[4]),
                     crate::pg::node_ptr(in_u64[6]),
                     crate::pg::node_ptr(in_u64[9]),
                 );

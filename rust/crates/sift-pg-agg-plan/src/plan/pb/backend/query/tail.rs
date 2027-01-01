@@ -1,16 +1,18 @@
 use super::*;
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer};
 use core::ptr;
-use sift_abi::PgList;
+use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
-    pub args: *mut sift_abi::PgNode,
+    pub args: *mut PgNode,
     pub op_or_result_type: u64,
     pub function: u64,
     pub collation: u64,
     pub use_or: u64,
 }
-pub fn op_func_info(p0: *const sift_abi::PgNode) -> OpFuncInfo {
+pub fn op_func_info(p0: *const PgNode) -> OpFuncInfo {
     let t = node_tags(p0, false).1;
     if t == 9 {
         let args = fd_ptr(p0, FD_OPEXPR_ARGS);
@@ -32,12 +34,12 @@ pub fn op_func_info(p0: *const sift_abi::PgNode) -> OpFuncInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggrefInfo {
-    pub args: *mut sift_abi::PgNode,
-    pub order: *mut sift_abi::PgNode,
-    pub distinct: *mut sift_abi::PgNode,
-    pub filter: *mut sift_abi::PgNode,
-    pub arg_types: *mut sift_abi::PgNode,
-    pub direct_args: *mut sift_abi::PgNode,
+    pub args: *mut PgNode,
+    pub order: *mut PgNode,
+    pub distinct: *mut PgNode,
+    pub filter: *mut PgNode,
+    pub arg_types: *mut PgNode,
+    pub direct_args: *mut PgNode,
     pub function: u64,
     pub kind: u64,
     pub levelsup: u64,
@@ -45,7 +47,7 @@ pub struct AggrefInfo {
     pub flags: u64,
     pub location: i64,
 }
-pub fn aggref_info(p0: *const sift_abi::PgNode) -> AggrefInfo {
+pub fn aggref_info(p0: *const PgNode) -> AggrefInfo {
     let p0 = p0.cast_mut();
     let args = read::agg_args(p0).cast();
     let ao = read::agg_order(p0).cast();
@@ -76,17 +78,17 @@ pub fn aggref_info(p0: *const sift_abi::PgNode) -> AggrefInfo {
         location: loc as i64,
     }
 }
-pub fn aggref_set_loc(p0: *mut sift_abi::PgNode, i0: i64) {
-    fd_set(p0, FD_AGGREF_LOCATION, i0 as u64);
+pub fn aggref_set_loc(p0: NodeOpt<'_>, i0: i64) {
+    fd_set(p0.as_ptr(), FD_AGGREF_LOCATION, i0 as u64);
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SubscrInfo {
-    pub expr: *mut sift_abi::PgNode,
-    pub assignment: *mut sift_abi::PgNode,
-    pub upper: *mut sift_abi::PgNode,
-    pub lower: *mut sift_abi::PgNode,
+    pub expr: *mut PgNode,
+    pub assignment: *mut PgNode,
+    pub upper: *mut PgNode,
+    pub lower: *mut PgNode,
 }
-pub fn subscr_info(p0: *mut sift_abi::PgNode) -> SubscrInfo {
+pub fn subscr_info(p0: *mut PgNode) -> SubscrInfo {
     let re = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFEXPR);
     let ra = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFASSGNEXPR);
     let ru = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
@@ -95,12 +97,12 @@ pub fn subscr_info(p0: *mut sift_abi::PgNode) -> SubscrInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TleInfo {
-    pub expr: *mut sift_abi::PgNode,
+    pub expr: *mut PgNode,
     pub sort_ref: u64,
     pub junk: u64,
     pub resno: i64,
 }
-pub fn tle_info(p0: *mut sift_abi::PgNode) -> TleInfo {
+pub fn tle_info(p0: *mut PgNode) -> TleInfo {
     let ex = fd_ptr(p0, FD_TARGETENTRY_EXPR);
     let sgr = fd_get(p0, FD_TARGETENTRY_RESSORTGROUPREF);
     let rj = fd_get(p0, FD_TARGETENTRY_RESJUNK);
@@ -113,7 +115,7 @@ pub struct SgcInfo {
     pub eq_op: u64,
     pub sort_op: u64,
 }
-pub fn sgc_info(p0: *mut sift_abi::PgNode) -> SgcInfo {
+pub fn sgc_info(p0: *mut PgNode) -> SgcInfo {
     let sgr = fd_get(p0, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
     let eo = fd_get(p0, FD_SORTGROUPCLAUSE_EQOP);
     let so = fd_get(p0, FD_SORTGROUPCLAUSE_SORTOP);
@@ -122,7 +124,7 @@ pub fn sgc_info(p0: *mut sift_abi::PgNode) -> SgcInfo {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathInfo {
     pub parent: *mut sift_abi::HostRelOptInfo,
-    pub params: *mut sift_abi::PgNode,
+    pub params: *mut PgNode,
     pub tag: u64,
     pub parallel: u64,
     pub workers: i64,
@@ -130,7 +132,7 @@ pub struct PathInfo {
     pub startup: f64,
     pub total: f64,
 }
-pub fn path_info(p0: *const sift_abi::PgNode) -> PathInfo {
+pub fn path_info(p0: *const PgNode) -> PathInfo {
     let par = fd_ptr(p0, FD_PATH_PARENT);
     let pi = fd_ptr(p0, FD_PATH_PARAM_INFO);
     let pt = fd_get(p0, FD_PATH_PATHTYPE);
@@ -154,10 +156,10 @@ pub fn path_info(p0: *const sift_abi::PgNode) -> PathInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathExtra {
-    pub outer: *mut sift_abi::PgNode,
-    pub inner: *mut sift_abi::PgNode,
+    pub outer: *mut PgNode,
+    pub inner: *mut PgNode,
 }
-pub fn path_extra(p0: *const sift_abi::PgNode) -> PathExtra {
+pub fn path_extra(p0: *const PgNode) -> PathExtra {
     let pt = node_tags(p0, false).3;
     let outer = match pt {
         22 => fd_ptr(p0, FD_PROJECTIONPATH_SUBPATH),
@@ -188,17 +190,17 @@ pub fn path_extra(p0: *const sift_abi::PgNode) -> PathExtra {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlanInfo {
-    pub left: *mut sift_abi::PgNode,
-    pub right: *mut sift_abi::PgNode,
+    pub left: *mut PgNode,
+    pub right: *mut PgNode,
     pub targets: *mut PgList,
-    pub qual: *mut sift_abi::PgNode,
-    pub init_plan: *mut sift_abi::PgNode,
-    pub ext_param: *mut sift_abi::PgNode,
+    pub qual: *mut PgNode,
+    pub init_plan: *mut PgNode,
+    pub ext_param: *mut PgNode,
     pub parallel: u64,
     pub rows: f64,
     pub total: f64,
 }
-pub fn plan_info(p0: *const sift_abi::PgNode) -> PlanInfo {
+pub fn plan_info(p0: *const PgNode) -> PlanInfo {
     let lt = fd_ptr(p0, FD_PLAN_LEFTTREE);
     let rt = fd_ptr(p0, FD_PLAN_RIGHTTREE);
     let tl = fd_ptr(p0, FD_PLAN_TARGETLIST);
@@ -222,13 +224,13 @@ pub fn plan_info(p0: *const sift_abi::PgNode) -> PlanInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlanExtra {
-    pub children: *mut sift_abi::PgNode,
-    pub join_qual: *mut sift_abi::PgNode,
+    pub children: *mut PgNode,
+    pub join_qual: *mut PgNode,
     pub index_or_join: u64,
     pub relid: u64,
     pub cte_plan_id: i64,
 }
-pub fn plan_extra(p0: *const sift_abi::PgNode) -> PlanExtra {
+pub fn plan_extra(p0: *const PgNode) -> PlanExtra {
     let pt = node_tags(p0, false).2;
     match pt {
         18 | 19 => {
@@ -277,12 +279,12 @@ pub fn plan_extra(p0: *const sift_abi::PgNode) -> PlanExtra {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PstmtInfo {
-    pub plan: *mut sift_abi::PgNode,
+    pub plan: *mut PgNode,
     pub subplans: *mut PgList,
     pub rtable: *mut PgList,
     pub command: u64,
 }
-pub fn pstmt_info(p0: *const sift_abi::PgNode) -> PstmtInfo {
+pub fn pstmt_info(p0: *const PgNode) -> PstmtInfo {
     let pt = fd_ptr(p0, FD_PLANNEDSTMT_PLANTREE);
     let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
     let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);

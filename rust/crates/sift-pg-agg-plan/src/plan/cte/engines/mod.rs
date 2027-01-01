@@ -1,11 +1,9 @@
 #![cfg(feature = "host-pg")]
 mod rewrite_ast;
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
 use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
-use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMP, F_GENERATE_SERIES_INT4_INT4, F_GENERATE_SERIES_INT4_INT4_INT4, F_GENERATE_SERIES_INT8_INT8,
     F_GENERATE_SERIES_INT8_INT8_INT8, F_GENERATE_SERIES_NUMERIC_NUMERIC, F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC,
@@ -19,7 +17,7 @@ use crate::plan::cte::leaf::{
     NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER,
     PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION,
     PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, fd_get,
-    fd_set, node_tags, p_bms_add, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len,
+    fd_ptr, fd_set, node_tags, p_bms_add, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len,
     p_list_nth, p_list_nth_oid, p_u64s_to_list, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
@@ -28,9 +26,8 @@ use crate::plan::cte::tree::{
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{cte, pg};
+use crate::plan::host::{cte, fields, pg};
 use crate::plan::join::pg::u64_p;
 pub(crate) use checks::resolve_values as resolve_values_rtes_rs;
 use core::ffi::c_void;

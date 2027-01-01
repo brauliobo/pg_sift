@@ -8,6 +8,7 @@ use crate::plan::node::{
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_abi::{HostMemCtx, PgList, PgNode};
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -15,7 +16,6 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Const, Node, OpExpr, Plan, PlanState, TargetEntry, Var, WindowFunc};
 
-use sift_abi::{HostMemCtx, PgList};
 use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, is_volatile_quiet_name, parse_pg_int_op};
 use sift_host::SiftError;
 
@@ -158,19 +158,16 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
             pg_alloc_cx(cx_raw, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?.cast::<CSiftAggExec>();
         let pgexpr = spec.pgexpr;
         let nitems = pg_list_len(pgexpr.cast())?;
-        let items = pg_alloc_cx(cx_raw, nitems.max(1) * size_of::<*mut sift_abi::PgNode>(), 8, true)?
-            .cast::<*mut sift_abi::PgNode>();
+        let items = pg_alloc_cx(cx_raw, nitems.max(1) * size_of::<*mut PgNode>(), 8, true)?.cast::<*mut PgNode>();
         let x_ref = &mut *x;
         x_ref.ps = ps.as_ptr().cast();
         x_ref.qual = qual.cast();
         x_ref.qual_uncast = qual_uncast.cast();
         x_ref.heap_qual = heap_qual.cast();
         x_ref.item = items.cast();
-        for (i, item) in
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(pgexpr.cast()).take(nitems).enumerate()
-        {
+        for (i, item) in sift_pg_base::pg::ast::list_iter_ptr::<PgList>(pgexpr.cast()).take(nitems).enumerate() {
             let e0 = pg_list_nth(item, 0)?;
-            if super::direct::pgexpr_exec(e0)? {
+            if super::direct::pgexpr_exec(PgRef::from_raw(e0))? {
                 let oa = ca::expression(spec, cx, ps, i as i32)?;
                 sift_pg_base::guard::opt_slice_mut(items, nitems)[i] = oa.cast();
             }
@@ -178,14 +175,13 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
         if let Some(extension) = spec.ext.as_ref() {
             let jexpr = PgListRef::<Node>::from_raw(extension.jexpr.cast());
             let nj = jexpr.len();
-            let mut joined: *mut *mut sift_abi::PgNode = ptr::null_mut();
+            let mut joined: *mut *mut PgNode = ptr::null_mut();
             for (i, e) in jexpr.iter().enumerate() {
                 if let Some(e_ref) = e
-                    && super::direct::pgexpr_exec(e_ref.as_ptr().cast())?
+                    && super::direct::pgexpr_exec(PgRef::from_raw(e_ref.as_ptr().cast()))?
                 {
                     if joined.is_null() {
-                        joined = pg_alloc_cx(cx_raw, nj * size_of::<*mut sift_abi::PgNode>(), 8, true)?
-                            .cast::<*mut sift_abi::PgNode>();
+                        joined = pg_alloc_cx(cx_raw, nj * size_of::<*mut PgNode>(), 8, true)?.cast::<*mut PgNode>();
                         x_ref.joined = joined.cast();
                     }
                     let (_, ka) = ca::eval(EvalOp::NewKeyExpr(cx, ps, extension, e_ref))?;
@@ -214,23 +210,23 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
         return Ok(());
     }
     unsafe {
-        let reset_arr = |arr: *mut *mut sift_abi::PgNode, list: *const PgList| -> Result<(), SiftError> {
+        let reset_arr = |arr: *mut *mut PgNode, list: *const PgList| -> Result<(), SiftError> {
             if !arr.is_null() {
                 for &expr in crate::guard::opt_slice(arr, pg_list_len(list)?) {
-                    snapshot::reset_expr_cache(expr)?;
+                    snapshot::reset_expr_cache(PgRef::from_raw(expr))?;
                 }
             }
             Ok(())
         };
         let x = &*spec.exec.cast::<CSiftAggExec>();
         for p in [x.qual, x.qual_uncast] {
-            snapshot::reset_expr_cache(p.cast())?;
+            snapshot::reset_expr_cache(PgRef::from_raw(p.cast()))?;
         }
         reset_arr(x.item.cast(), spec.pgexpr.cast())?;
         if let Some(ext) = spec.ext.as_ref() {
             if !x.joined.is_null() {
                 for &key in crate::guard::opt_slice(x.joined, pg_list_len(ext.jexpr.cast())?) {
-                    snapshot::reset_key(key.cast())?;
+                    snapshot::reset_key(PgRef::from_raw(key.cast()))?;
                 }
             }
             reset_arr(x.map_joined.cast(), ext.jexpr.cast())?;

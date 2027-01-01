@@ -1,7 +1,10 @@
 use crate::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
-use crate::hooks::sift_like_parse;
-use crate::hooks::{pg_fields, sift_in_set_build};
-use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
+use crate::hooks::{pg_fields, sift_in_set_build, sift_like_parse};
+use crate::pg::NodeOpt;
+use crate::plan::consts::{
+    BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR, SIFT_LIKE_OTHER, SPO_EQ,
+    TAG_BOOLEXPR, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
+};
 use crate::plan::expr::compile;
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
 use crate::plan::s1::ast;
@@ -9,8 +12,7 @@ use crate::plan::s1::host::{pg_make_i32_const, pg_make_null_const};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
-use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
+use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SPO_LIKE, SPO_NOT_IN};
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
@@ -18,7 +20,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -26,10 +28,6 @@ const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
-use crate::plan::consts::{
-    BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR, TAG_BOOLEXPR,
-    TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
-};
 struct FBuild {
     cx: *mut sift_abi::HostMemCtx,
     spec: *mut CSiftAggSpec,
@@ -39,15 +37,15 @@ struct FBuild {
     params: bool,
     exec_params: bool,
     allow_unbound: bool,
-    param_list: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgNode,
+    param_list: *mut PgNode,
+    estate: *mut PgNode,
     ngroups: c_int,
-    canon: *mut sift_abi::PgNode,
+    canon: *mut PgNode,
 }
 impl FBuild {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if !self.canon.is_null() && !bytes.is_empty() {
-            let _ = ast::bytes_put(self.canon, bytes.as_ptr() as *mut sift_abi::PgNode, bytes.len() as u64)?;
+            let _ = ast::bytes_put(self.canon, bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
         }
         Ok(())
     }
@@ -70,7 +68,10 @@ impl FBuild {
             let nf = (*self.nfcols) as usize;
             for i in 0..nf {
                 let existing = self.fcol.add(i);
-                let same = ast::col_same(existing.cast(), (&col as *const CSiftAggCol) as *mut sift_abi::PgNode)?;
+                let same = ast::col_same(
+                    PgRef::from_raw(existing.cast()),
+                    PgRef::from_raw((&col as *const CSiftAggCol) as *mut PgNode),
+                )?;
                 if same != 0 {
                     return Ok(i as i32);
                 }
@@ -89,7 +90,7 @@ impl FBuild {
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = ast::op_strategies(u64::from(opno))?.cast::<PgList>();
-        for st in unsafe { sift_pg_base::pg::ast::list_iter_int(list.cast()) } {
+        for st in crate::plan::host::client::list_ints(list.cast()) {
             if let Some(op) = filter_op_of(st) {
                 return Ok(Some(op));
             }
@@ -548,12 +549,12 @@ pub enum ParamSource {
 #[allow(clippy::too_many_arguments)]
 pub fn bind_clause(
     source: ParamSource,
-    cx: *mut sift_abi::PgNode,
-    quals: *const sift_abi::PgNode,
+    cx: *mut PgNode,
+    quals: *const PgNode,
     spec: &mut CSiftAggSpec,
     out: &mut CSiftClause,
-    extra_a: *mut sift_abi::PgNode,
-    extra_b: *mut sift_abi::PgNode,
+    extra_a: *mut PgNode,
+    extra_b: *mut PgNode,
     allow_unbound: bool,
 ) -> Result<bool, SiftError> {
     let spec_ptr: *mut CSiftAggSpec = spec;
@@ -591,10 +592,10 @@ pub fn bind_clause(
     };
     b.build_clause(quals.cast(), out)
 }
-pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let args = pg_fields::agg_args(a.cast_const()).cast::<PgList>();
-    let aggfilter = native_ast::agg_filter(a.cast_const());
-    let fl = native_ast::agg_flags(a.cast_const());
+pub fn filter_as_case(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let args = pg_fields::agg_args(a).cast::<PgList>();
+    let aggfilter = native_ast::agg_filter(a.as_ptr().cast_const());
+    let fl = native_ast::agg_flags(a.as_ptr().cast_const());
     let is_star = ((fl >> 8) & 1) != 0;
     let has_order = ((fl >> 10) & 1) != 0;
     let has_distinct = ((fl >> 11) & 1) != 0;
@@ -616,5 +617,5 @@ pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let ce = ast::make_case(u64::from(ctype), u64::from(ccoll), cw_list, def, 0)?;
     let flags = if is_star { 2 | 32 } else { 2 | 16 };
     let fnoid = if is_star { 2147u64 } else { 0 };
-    ast::copy_aggregate(a.cast(), fnoid, ce, flags)
+    ast::copy_aggregate(a, fnoid, unsafe { PgRef::from_raw(ce) }, flags)
 }

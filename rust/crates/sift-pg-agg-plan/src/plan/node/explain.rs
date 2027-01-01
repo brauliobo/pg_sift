@@ -9,7 +9,7 @@ use crate::plan::node::ca::{self, DeparseContext, Request, RewriteSrc};
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::{HostRel, PgCustomScanState, PgExplainState, PgList};
+use sift_abi::{HostRel, PgCustomScanState, PgExplainState, PgList, PgNode};
 use sift_agg_vexpr::explain::{
     BuildLookupReadsOpsArgs, ExplainOp, build_lookup_reads_ops, explain_join_tag, format_grouping_sets_text,
     format_rows_counted,
@@ -189,7 +189,7 @@ fn explain_computed_key(e: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Resul
 }
 pub unsafe extern "C" fn sift_agg_deparse_planning(
     root: *mut sift_abi::HostPlannerInfo,
-    e: *mut sift_abi::PgNode,
+    e: *mut PgNode,
     prefix: bool,
 ) -> *mut c_char {
     rs_out(|| unsafe {
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             if spec.text_indexoid != 0 {
                 let ra = ca::column_op(1, spec.text_indexoid, 0, 0, 0, 0)?;
                 let idx = sift_pg_base::cstr::cstr_lossy(ra.arg0.cast::<c_char>()).into_owned();
-                let arms = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.text_queries.cast());
+                let arms = sift_pg_base::pg::ast::list_iter_ptr::<PgList>(spec.text_queries.cast());
                 let nested = arms.len() > 1;
                 let mut sb = String::new();
                 for arm in arms {
@@ -288,8 +288,8 @@ fn dimension_names(
     ps: PgRef<'_, PlanState>,
     mode: u32,
     es: &PgExplainState,
-    mut names: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+    mut names: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
     let (rels, _) = ca::walk(ps, 0)?;
     let tag = explain_join_tag(mode);
     for rti in crate::plan::node::pg_bms_members(rels.cast()) {
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let oid0 = spec.source_relid(0);
             let tbl0 = spec.source_is_table(0);
             let mut keys = ptr::null_mut();
-            let targets = list_iter_ptr::<sift_abi::PgNode>(tlist.cast());
+            let targets = list_iter_ptr::<PgNode>(tlist.cast());
             for (i, (col, tle)) in spec.keys.iter().zip(targets).enumerate() {
                 let e = pg_fields::target_expr(tle as *const _);
                 let mut comp = col.derive > 0;

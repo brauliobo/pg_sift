@@ -1,11 +1,11 @@
 use super::{backend, opt_ptr as ptr_of, pg_expr_mut_ref, pg_lappend_ref, pg_list_make2};
+use crate::pg::NodeOpt;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 
-type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 
 fn dim_clauses<'a>(

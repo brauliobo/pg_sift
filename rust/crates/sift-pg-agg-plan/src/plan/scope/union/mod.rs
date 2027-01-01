@@ -1,18 +1,19 @@
 use crate::abi::consts::BTREE_AM_OID;
 use crate::guard;
+use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::matching::{Query, key_clause};
+use sift_abi::{HostRel, PgNode};
+use sift_pg_base::pg::borrow::PgRef;
 
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, expr_eq, list_free, u2p};
 use core::cell::RefCell;
 use core::ptr;
-use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_sys::pg::{SetOperation, SetOperationStmt};
 use sift_scope_plan::union_probe::{
     ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry, find_index_attno, i64_eq_func, i64_fits_type,
@@ -87,7 +88,7 @@ fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
 fn i64_to_datum(v: i64, typid: u32) -> u64 {
     if matches!(typid, OID_INT2 | OID_INT4 | OID_INT8) { sift_abi::datum::from_int(typid, v) as u64 } else { 0 }
 }
-pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut PgNode, SiftError> {
     let ix = cat::rel_misc_try_index_open(u64::from(scope_ix))?;
     if ix.is_null() {
         return Ok(ptr::null_mut());
@@ -99,11 +100,11 @@ pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftE
     }
     Ok(ix)
 }
-pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut PgNode) -> Result<u32, SiftError> {
     let rel = cat::relation_open(u64::from(relid))?;
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
-    for i_item in unsafe { list_iter_oid(crate::pg::u64_const(idxlist)) } {
+    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(idxlist)) {
         let ixoid = i_item;
         let ix = cat::index_open(u64::from(ixoid))?;
         let meta = cat::tail::relation_shape(ix)?;
@@ -128,7 +129,7 @@ pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut sift_abi::
 }
 pub fn union_probe_pair(
     heap: &HostRel,
-    idx: *mut sift_abi::PgNode,
+    idx: *mut PgNode,
     a1: i16,
     v1: i64,
     t1: u32,
@@ -187,26 +188,30 @@ pub fn union_probe_twohop(
             return Ok(false);
         }
         let r = crate::plan::scope::pg::exec::exec_ap_scope_exec_1_24(
-            p.via_rel.cast(),
-            p.via_idx.cast(),
+            PgRef::from_raw(p.via_rel.cast()),
+            PgRef::from_raw(p.via_idx.cast()),
             imem as u64,
             u64::from(eq_fn),
             i64_to_datum(member, p.via_mtype),
-            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
+            PgRef::from_raw(snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast()),
         )?;
         let (sc, slot) = (r.0, r.1);
         let mut found = false;
-        while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 1)? != 0 {
+        while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(PgRef::from_raw(sc), PgRef::from_raw(slot), 1)? != 0
+        {
             if !p.via_pred_state.is_null()
                 && let Some(econtext) = econtext
             {
-                let ok =
-                    crate::plan::scope::pg::exec::exec_qual(p.via_pred_state.cast(), econtext.as_ptr().cast(), slot)?;
+                let ok = crate::plan::scope::pg::exec::exec_qual(
+                    PgRef::from_raw(p.via_pred_state.cast()),
+                    PgRef::from_raw(econtext.as_ptr().cast()),
+                    PgRef::from_raw(slot),
+                )?;
                 if ok == 0 {
                     continue;
                 }
             }
-            let ga = crate::plan::scope::pg::exec::slot_attr(slot, leg.via_join as u64)?;
+            let ga = crate::plan::scope::pg::exec::slot_attr(PgRef::from_raw(slot), leg.via_join as u64)?;
             if ga.1 != 0 {
                 continue;
             }
@@ -228,7 +233,7 @@ pub fn union_probe_twohop(
                 break;
             }
         }
-        let _ = crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 2)?;
+        let _ = crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(PgRef::from_raw(sc), PgRef::from_raw(slot), 2)?;
         Ok(found)
     }
 }
@@ -248,26 +253,21 @@ fn union_match_precheck(subq: Query<'_>) -> Result<Option<(u32, bool, u64, u64, 
     let memo = cat::tail::plan_memo_state()?;
     Ok(Some((scope_am, memo.0 != 0, memo.1, ci.2, ci.3 as u32)))
 }
-fn depend_refs_step(
-    drel: *mut sift_abi::PgNode,
-    ref_class: u64,
-    in_list: u64,
-    obj_class: u64,
-) -> Result<u64, SiftError> {
+fn depend_refs_step(drel: NodeOpt<'_>, ref_class: u64, in_list: u64, obj_class: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    for i_item in unsafe { list_iter_oid(crate::pg::u64_const(in_list)) } {
+    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(in_list)) {
         out = cat::tail::dependent_objects(drel, ref_class, u64::from(i_item), obj_class, out)?;
     }
     Ok(out)
 }
 pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     let drel = cat::table_open(DEPEND_REL_ID)?;
-    let opfams = cat::tail::access_method_dependents(drel, u64::from(scope_am))?;
-    let opcls = depend_refs_step(drel, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
-    let cands = depend_refs_step(drel, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
+    let opfams = cat::tail::access_method_dependents(unsafe { PgRef::from_raw(drel) }, u64::from(scope_am))?;
+    let opcls = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
+    let cands = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
     let _ = cat::table_close(drel, PG_LOCK_ACCESS_SHARE)?;
     let mut verified = Vec::new();
-    for i_item in unsafe { list_iter_oid(crate::pg::u64_const(cands)) } {
+    for i_item in crate::plan::host::client::list_oids(crate::pg::u64_const(cands)) {
         let oid = i_item;
         if cat::tail::lookup_class(u64::from(oid))? as u32 == scope_am {
             verified.push(oid);

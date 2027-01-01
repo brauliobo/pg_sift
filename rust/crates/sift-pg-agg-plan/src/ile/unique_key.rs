@@ -15,13 +15,11 @@ use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
-use sift_abi::PgList;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::exprs;
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 /* ---- 2. unique_key ---- */
@@ -33,8 +31,8 @@ pub unsafe fn sift_agg_var_nonnull(
     rel: *const sift_abi::HostRel,
     v: *const sift_pg_sys::pg::Var,
 ) -> bool {
-    let rel: *const sift_abi::PgNode = rel.cast();
-    let v: *const sift_abi::PgNode = v.cast();
+    let rel: *const PgNode = rel.cast();
+    let v: *const PgNode = v.cast();
     ile_pg_entry!(false, {
         if v.is_null() {
             return Ok(false);
@@ -60,7 +58,7 @@ pub unsafe fn sift_agg_var_nonnull(
         }
         if !rel.is_null() {
             let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+            for item in crate::plan::host::client::list_ptrs(br.cast()) {
                 let cl = native::restriction_raw(item)?[0];
                 // SAFETY: the restriction keeps its clause.
                 let nnv = planner::strict_vars(unsafe { planner::live(crate::pg::node_ptr(cl))? })?;
@@ -76,7 +74,7 @@ fn ukey_is(
     key: &CSiftAggKey,
     varno: u32,
     attno: i16,
-    expr: *const sift_abi::PgNode,
+    expr: *const PgNode,
     opf: u32,
     coll: u32,
 ) -> Result<bool, SiftError> {
@@ -114,7 +112,7 @@ pub fn unique_index_on(
     let rel = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
     let ixs = native::relation_ptr(2, rel, 0)?;
     let mut found = false;
-    for i_item in unsafe { list_iter_oid(ixs.cast()) } {
+    for i_item in crate::plan::host::client::list_oids(ixs.cast()) {
         let ioid = u64::from(i_item);
         let idx = native::close_ptr(2, ioid, ACCESS_SHARE_LOCK as u64)?;
         let im = native::relation_raw(15, idx, 0)?;
@@ -213,7 +211,7 @@ pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u3
 }
 pub fn unique_key_under(relid: u32, varno: u32, keys: &[CSiftAggKey], quals: *const PgList) -> Result<bool, SiftError> {
     let mut all = keys[..keys.len().min(SIFT_AGG_UNIQUE_KEYS)].to_vec();
-    for op in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for op in crate::plan::host::client::list_ptrs(quals.cast()) {
         let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
             continue;
         };
@@ -337,7 +335,7 @@ pub unsafe fn sift_agg_rel_unique_on(
     let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
     rel_unique_on_impl(unsafe { planner::live(rel)? }, ks)
 }
-pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn query_one_row_at_most_impl(q: *const PgNode) -> Result<bool, SiftError> {
     let fl = native_ast::query_flags(q.cast());
     if ((fl >> 9) & 1) != 0
         || ((fl >> 7) & 1) != 0
@@ -357,7 +355,7 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     if ((fl >> 3) & 1) != 0 {
         return Ok(pg_fields::groups(q.cast()).is_null());
     }
-    let quals = u64_ptr::<sift_abi::PgNode>(native_ast::quals(q.cast()));
+    let quals = u64_ptr::<PgNode>(native_ast::quals(q.cast()));
     if !pg_fields::groups(q.cast()).is_null()
         || !pg_fields::distinct(q.cast()).is_null()
         || ((fl >> 1) & 1) == 0
@@ -375,10 +373,10 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     let qlist = if node_tag(quals.cast_const().cast()) == crate::ile::pg::TAG_LIST {
         quals
     } else {
-        u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?)
+        u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?)
     };
     let mut keys: Vec<CSiftAggKey> = Vec::new();
-    for cl in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
+    for cl in crate::plan::host::client::list_ptrs(qlist.cast()) {
         let Some((a0, a1, _, _)) = opexpr_binary(cl) else {
             continue;
         };

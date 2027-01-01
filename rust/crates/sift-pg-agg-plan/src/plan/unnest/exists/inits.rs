@@ -1,4 +1,5 @@
 use crate::ile::{init_plan_of, planned_as};
+use crate::pg::PlanRootOpt;
 use crate::plan::abi::unnest::{
     CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
@@ -16,10 +17,10 @@ use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::INT8OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{borrow::PgIntList, tree};
 use sift_pg_sys::{Node, pg};
 fn rewrite_in_sublink(
@@ -116,7 +117,7 @@ fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Res
     }
     Ok(changed)
 }
-fn lookup_probe_qual_node(n: *mut sift_abi::PgNode, lookup: &mut u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn lookup_probe_qual_node(n: *mut PgNode, lookup: &mut u32) -> Result<*mut PgNode, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -139,7 +140,7 @@ fn lookup_probe_qual_node(n: *mut sift_abi::PgNode, lookup: &mut u32) -> Result<
     mutator_recurse(n.cast(), (lookup_probe_qual_cb as *mut u8).cast(), ptr::from_mut(lookup).cast())
 }
 unsafe extern "C" fn lookup_probe_qual_cb(
-    n: *mut sift_abi::PgNode,
+    n: *mut PgNode,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
@@ -203,9 +204,11 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
             || opno == 0
             || !op_strict(opno)?
             || nkeys == SIFT_AGG_UNIQUE_KEYS
-            || !unsafe { PgSet::from_raw(pull_varnos_of_level(ptr::null_mut(), probe.as_ptr().cast(), 0)?.cast()) }
-                .iter()
-                .eq([elem as u32])
+            || !unsafe {
+                PgSet::from_raw(pull_varnos_of_level(None, PgRef::from_raw(probe.as_ptr().cast()), 0)?.cast())
+            }
+            .iter()
+            .eq([elem as u32])
         {
             return Ok(false);
         }
@@ -219,7 +222,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     uqr.u32s[0] = rte.relid();
     uqr.u32s[1] = lookup;
     uqr.i32s[0] = nkeys as i32;
-    uqr.arg0 = keys.as_ptr() as *mut sift_abi::PgNode;
+    uqr.arg0 = keys.as_ptr() as *mut PgNode;
     if uqr.execute(31)?.u64s[0] == 0 {
         return Ok(false);
     }
@@ -245,14 +248,14 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     } else {
         ptr::null_mut()
     };
-    let eo = crate::plan::host::pg::ast_expand_rte(inner, 1)?;
+    let eo = crate::plan::host::pg::ast_expand_rte(unsafe { PgRef::from_raw(inner) }, 1)?;
     let (names, cols) = (eo.names, eo.columns);
     let mut tlist = ptr::null_mut();
     for (i, (name_node, col)) in crate::plan::unnest::host::list_ptrs(names.cast())
         .zip(crate::plan::unnest::host::list_ptrs(cols.cast()))
         .enumerate()
     {
-        let name = node_inspect(name_node)?.cstr as *mut sift_abi::PgNode;
+        let name = node_inspect(name_node)?.cstr as *mut PgNode;
         tlist = lappend(tlist, crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?)?;
     }
     let probe_q = lookup_probe_qual_node(on, &mut lookup)?;
@@ -351,7 +354,7 @@ fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> Result<(), Sift
     }
     Ok(())
 }
-pub(crate) fn exists_lookup_rewrite_impl(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub(crate) fn exists_lookup_rewrite_impl(q: *mut PgNode) -> Result<bool, SiftError> {
     // SAFETY: the rewrite pass receives a live query or NULL.
     let Some(query) = (unsafe { PgRef::<pg::Query>::from_raw(q.cast()) }).filter(|q| select_ok(*q)) else {
         return Ok(false);
@@ -436,20 +439,18 @@ pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRe
     }
     Ok(cost)
 }
-pub(crate) unsafe fn exists_adopt_inits_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    ext: *mut CSiftAggExt,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: *mut CSiftAggExt) -> Result<(), SiftError> {
     if ext.is_null() {
         return Ok(());
     }
     // SAFETY: caller provides live `root` and `ext`.
     unsafe {
         if !(*ext).test_inits.is_null() {
-            let cur_inits = crate::pg::u64_ptr::<u8>(crate::plan::unnest::host::planner_info(root.cast())?.u64s[1]);
+            let cur_inits =
+                crate::pg::u64_ptr::<u8>(crate::plan::unnest::host::planner_info(root.as_ptr().cast())?.u64s[1]);
             let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
             let mut sr = requests::PlannerRelation::default();
-            sr.arg0 = root.cast();
+            sr.arg0 = root.as_ptr().cast();
             sr.i32s[0] = 3;
             sr.arg1 = merged;
             sr.execute()?;

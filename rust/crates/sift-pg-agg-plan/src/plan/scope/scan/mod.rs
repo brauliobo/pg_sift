@@ -1,4 +1,7 @@
+use crate::pg::NodeOpt;
+use sift_abi::PgNode;
 use sift_abi::acc::Acc;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
@@ -41,8 +44,11 @@ fn scope_cmp(cmp_finfo: u64, a: u64, b: u64) -> Result<i32, SiftError> {
 pub fn weight_entry(w: *const CSiftScopeWeights, value: u64) -> Result<*mut CSiftScopeMemberWeight, SiftError> {
     unsafe {
         let wt = &*w;
-        let hash =
-            if wt.hash.is_null() { fmix64(value) as u32 } else { tail::hash_value(wt.hash.cast(), value)? as u32 };
+        let hash = if wt.hash.is_null() {
+            fmix64(value) as u32
+        } else {
+            tail::hash_value(PgRef::from_raw(wt.hash.cast()), value)? as u32
+        };
         let mut i = hash & wt.mask;
         loop {
             let e = &crate::guard::opt_slice(wt.entries, wt.mask as usize + 1)[i as usize];
@@ -69,7 +75,7 @@ pub fn weight_lookup_nonbyval(w: *const CSiftScopeWeights, val: u64) -> Result<u
 pub unsafe fn sift_agg_scope_weight_str(w: *const CSiftScopeWeights, s: *const c_char, len: c_int) -> u32 {
     unsafe {
         scope_pg_call(0, || {
-            let td = tail::text_with_len(s as *mut sift_abi::PgNode, len as u64)?;
+            let td = tail::text_with_len(PgRef::from_raw(s as *mut PgNode), len as u64)?;
             let cnt = (*weight_entry(w, (td) as usize as u64)?).count;
             pg_free(td)?;
             Ok(cnt)
@@ -226,7 +232,7 @@ fn scale_agg_cell(
                 (&raw mut step) as usize as u64,
                 [v as usize as u64, u64::from(r), 4],
             )?;
-            let fold = |into: *mut sift_abi::PgNode, from: *const sift_abi::PgNode| {
+            let fold = |into: *mut PgNode, from: *const PgNode| {
                 let operands = [v as usize as u64, u64::from(r), 5, from as usize as u64];
                 let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
                 crate::plan::scope::pg::exec::host_operation(kind, a.cast(), into as usize as u64, operands)
@@ -262,7 +268,7 @@ fn scale_agg_cell(
     }
 }
 pub fn scan_fold_scaled(
-    group: *mut sift_abi::PgNode,
+    group: NodeOpt<'_>,
     extra_bs: *const CSiftBatchSel,
     last_row: u16,
     weight: *const u32,
@@ -273,7 +279,7 @@ pub fn scan_fold_scaled(
         let sp_ptr = crate::pg::node_ptr(
             crate::plan::scope::pg::exec::host_operation(
                 crate::plan::scope::pg::exec::HostOperation::Group,
-                group,
+                group.as_ptr(),
                 4,
                 [],
             )?[0],
@@ -307,7 +313,7 @@ pub fn scan_fold_scaled(
         }
         let _ = crate::plan::scope::pg::exec::host_pointer_operation(
             crate::plan::scope::pg::exec::HostOperation::Group,
-            group,
+            group.as_ptr(),
             6,
             [extra_bs.cast_mut().cast(), keys.cast_mut().cast(), args.cast_mut().cast(), cells.as_mut_ptr().cast()],
         )?;

@@ -17,7 +17,7 @@ use crate::plan::node::{pg_alloc_cx, pg_mcxt_create};
 use core::cell::Cell;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgNode};
 use sift_agg_vexpr::dim_cache::{
     BitmapNodeSnap, DimCacheRefuse, DimPlanHost, DimShapeId, PlanNodeSnap, collect_plan, format_multi_identity_prefix,
     format_plain_identity,
@@ -25,7 +25,7 @@ use sift_agg_vexpr::dim_cache::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::Node;
 struct RsDimPlanHost<'a> {
@@ -68,25 +68,25 @@ impl DimPlanHost for RsDimPlanHost<'_> {
             if snap.unstable_base {
                 return Ok(snap);
             }
-            snap.type_sensitive = dimcache_type_sensitive(qual.cast())? || dimcache_type_sensitive(tlist.cast())?;
+            snap.type_sensitive = dimcache_type_sensitive(PgRef::from_raw(qual.cast()))?
+                || dimcache_type_sensitive(PgRef::from_raw(tlist.cast()))?;
             snap.qual_str = node_to_string(qual_r, None)?;
             snap.tlist_str = node_to_string(tlist_r, None)?;
             let p1 = crate::plan::node::snapshot::plan_details(plan)?;
-            let fill_rel = |snap: &mut PlanNodeSnap,
-                            kind: i32,
-                            q: *mut sift_abi::PgNode,
-                            heap: *mut sift_abi::PgNode|
-             -> Result<(), SiftError> {
-                let q_r = PgRef::<Node>::from_raw(q.cast());
-                let heap_r = heap.cast::<HostRel>().as_ref().ok_or_else(|| SiftError::invariant("missing relation"))?;
-                snap.kind = kind;
-                snap.extra_unstable = dimcache_unstable(q_r)?;
-                snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(q.cast())?;
-                snap.relid = rel_meta(heap_r, None, None)?.0;
-                snap.extra_str = if snap.extra_unstable { String::new() } else { node_to_string(q_r, None)? };
-                snap.heap_ptr = heap as usize;
-                Ok(())
-            };
+            let fill_rel =
+                |snap: &mut PlanNodeSnap, kind: i32, q: *mut PgNode, heap: *mut PgNode| -> Result<(), SiftError> {
+                    let q_r = PgRef::<Node>::from_raw(q.cast());
+                    let heap_r =
+                        heap.cast::<HostRel>().as_ref().ok_or_else(|| SiftError::invariant("missing relation"))?;
+                    snap.kind = kind;
+                    snap.extra_unstable = dimcache_unstable(q_r)?;
+                    snap.extra_type_sensitive =
+                        !snap.extra_unstable && dimcache_type_sensitive(PgRef::from_raw(q.cast()))?;
+                    snap.relid = rel_meta(heap_r, None, None)?.0;
+                    snap.extra_str = if snap.extra_unstable { String::new() } else { node_to_string(q_r, None)? };
+                    snap.heap_ptr = heap as usize;
+                    Ok(())
+                };
             if a.scan_ok {
                 fill_rel(&mut snap, 1, a.quals, a.relation)?;
                 snap.indexid = p1.index_id;
@@ -110,7 +110,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                     snap.kind = b.kind as i32;
                     let n = b.children.max(0) as usize;
                     if n > 0 && !b.child_or_index.is_null() {
-                        snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
+                        snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut PgNode>(), n)
                             .iter()
                             .map(|&p| p as usize)
                             .collect();
@@ -123,7 +123,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                     snap.join_type = p1.option;
                     let unstable = dimcache_unstable(jq_r)?;
                     snap.extra_unstable = unstable;
-                    snap.extra_type_sensitive = !unstable && dimcache_type_sensitive(jq.cast())?;
+                    snap.extra_type_sensitive = !unstable && dimcache_type_sensitive(PgRef::from_raw(jq.cast()))?;
                     snap.extra_str = if unstable { String::new() } else { node_to_string(jq_r, None)? };
                     snap.child0 = a.outer as usize;
                     snap.child1 = a.inner as usize;
@@ -149,13 +149,13 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 snap.kind = 1;
                 snap.indexid = p1.index_id;
                 snap.unstable = dimcache_unstable(quals_r)?;
-                snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals.cast())?;
+                snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(PgRef::from_raw(quals.cast()))?;
                 snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals_r, None)? };
             } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
                 snap.kind = b.bitmap_kind as i32;
                 let n = b.children.max(0) as usize;
                 if n > 0 && !b.child_or_index.is_null() {
-                    snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
+                    snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut PgNode>(), n)
                         .iter()
                         .map(|&p| p as usize)
                         .collect();
@@ -171,14 +171,14 @@ impl DimPlanHost for RsDimPlanHost<'_> {
     }
 }
 pub unsafe fn sift_dimcache_try(
-    ps: *mut sift_pg_sys::pg::PlanState,
+    ps: Option<PgRef<'_, sift_pg_sys::pg::PlanState>>,
     xd_ptr: *const CSiftAggXDim,
     sh_ptr: *const CSiftStarShape,
     mcx: *mut HostMemCtx,
 ) -> Result<*mut SiftDimTry, SiftError> {
     unsafe {
         let (xd, sh) = (&*xd_ptr, &*sh_ptr);
-        let a = crate::plan::node::snapshot::plan_state(ps.cast(), false)?;
+        let a = crate::plan::node::snapshot::plan_state(ps.as_ptr().cast(), false)?;
         if xd.prow_ref != 0 || !a.cache_enabled || (xd.nkeys == 0 && a.rows <= 16.0) {
             return Ok(ptr::null_mut());
         }
@@ -188,7 +188,7 @@ pub unsafe fn sift_dimcache_try(
         let sid = shape_id(sh);
         let nk = sh.nkeys.max(0) as usize;
         let np = sh.npay.max(0) as usize;
-        if let Some(s) = plain_scan(ps.cast())? {
+        if let Some(s) = plain_scan(ps.as_ptr().cast())? {
             let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
             let sp0 = crate::plan::node::snapshot::plan_state(s.scan, false)?;
             let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
@@ -205,17 +205,17 @@ pub unsafe fn sift_dimcache_try(
             }
             let sp1 = crate::plan::node::snapshot::plan_details(sp0.plan)?;
             let scanrelid = sp1.scan_rel;
-            t.type_sensitive = dimcache_type_sensitive(s.filters.cast())?;
+            t.type_sensitive = dimcache_type_sensitive(PgRef::from_raw(s.filters.cast()))?;
             let mut kexprs = Vec::with_capacity(nk);
             for k in 0..nk {
-                let e = scan_expr(ps.cast(), xd.kcol[k])?;
-                t.type_sensitive |= dimcache_type_sensitive(e.cast())?;
+                let e = scan_expr(ps.as_ptr().cast(), xd.kcol[k])?;
+                t.type_sensitive |= dimcache_type_sensitive(PgRef::from_raw(e.cast()))?;
                 kexprs.push(node_to_string(PgRef::from_raw(e.cast()), Some(scanrelid))?);
             }
             let mut pexprs = Vec::with_capacity(np);
             for c in 0..np {
-                let e = scan_expr(ps.cast(), xd.pcol[c])?;
-                t.type_sensitive |= dimcache_type_sensitive(e.cast())?;
+                let e = scan_expr(ps.as_ptr().cast(), xd.pcol[c])?;
+                t.type_sensitive |= dimcache_type_sensitive(PgRef::from_raw(e.cast()))?;
                 pexprs.push(node_to_string(PgRef::from_raw(e.cast()), Some(scanrelid))?);
             }
             let fstr = node_to_string(fl_r, Some(scanrelid))?;
@@ -232,7 +232,7 @@ pub unsafe fn sift_dimcache_try(
             let mut ts = false;
             let res = {
                 let mut host = RsDimPlanHost { t: &mut t };
-                collect_plan(&mut host, ps as usize, &mut id, &mut ts)?
+                collect_plan(&mut host, ps.as_ptr() as usize, &mut id, &mut ts)?
             };
             if res != DimCacheRefuse::Ok || t.stamps.is_empty() {
                 return Ok(ptr::null_mut());
@@ -318,7 +318,7 @@ pub unsafe fn sift_dimcache_find(
         Ok(true)
     }
 }
-pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut PgNode, SiftError> {
     if t.rcx.is_null() {
         t.rcx = pg_mcxt_create(4, t.mcx, c"sift cache dimension")?;
     }
@@ -395,7 +395,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         } else {
             vec![CDimHashPair { rel_hash: e.rel_hash, index_hash: e.index_hash }]
         };
-        dimcache_publish_inner(e_ptr.cast(), e.cx.cast(), &e.key, e.used, &hashes);
+        dimcache_publish_inner(PgRef::from_raw(e_ptr.cast()), PgRef::from_raw(e.cx.cast()), &e.key, e.used, &hashes);
         Ok(true)
     }
 }

@@ -3,15 +3,14 @@ use super::*;
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
 use crate::plan::host::scope::summary;
 use crate::plan::node::misc::exec_reset_res;
-use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::exec;
+use crate::plan::scope::pg::{cat, exec};
 use crate::plan::scope::plan_path::emit::parts_kept;
 use core::ffi::CStr;
 use core::ptr::NonNull;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
 use sift_pg_agg_abi::group::CSiftAggGroup;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
 use sift_pg_base::pg::executor::{Child, Executor, Explain, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -148,7 +147,9 @@ impl ScopeScanSource {
     fn enter(&self, node: &PgCustomScanState) -> Result<(), SiftError> {
         let is_table = self.plan.spec().is_table;
         let expressions = node.expressions()?.as_ptr().cast::<PgNode>();
-        cat::source_enter(self.rel, is_table.into(), snapshot(node)?)?;
+        cat::source_enter(unsafe { PgRef::from_raw(self.rel) }, is_table.into(), unsafe {
+            PgRef::from_raw(snapshot(node)?)
+        })?;
         if is_table {
             exec::host_pointer_operation(
                 exec::HostOperation::Scope,
@@ -185,7 +186,8 @@ impl ScopeScanSource {
             return Ok(distinct);
         }
         let heap = tail::relation_info(self.heap)?[0];
-        let (known, distinct, table_rows) = tail::column_statistics(heap, heap_column as u64, self.heap)?;
+        let (known, distinct, table_rows) =
+            tail::column_statistics(heap, heap_column as u64, unsafe { PgRef::from_raw(self.heap) })?;
         if known == 0 {
             return Ok(0.0);
         }
@@ -489,7 +491,9 @@ impl ScopeScan {
         let columns = exec::slot_desc(node.slot()?.as_ptr().cast())?;
         for at in 0..ngroups {
             // SAFETY: the plan of the first source lives in the memory of the query, and the group in that of the run.
-            let group = unsafe { group_new_run(self.first.scan.as_ptr().cast(), memory.as_ptr(), columns, 0, true) }?;
+            let group = unsafe {
+                group_new_run(self.first.scan.as_ptr().cast(), memory.as_ptr(), PgRef::from_raw(columns), 0, true)
+            }?;
             run.groups.push(group);
             for (source, members) in self.sources.iter().zip(members.iter().skip(at).step_by(ngroups)) {
                 if members.arrays.n > 0 {
@@ -532,7 +536,8 @@ impl ScopeScan {
                 (weights.cmp, weights.hash) = (u2p(operators.2), u2p(operators.3));
             }
             let bytes = slots * size_of::<CSiftScopeMemberWeight>();
-            weights.entries = exec::huge_zero(exec::current_context()?, bytes as u64)?.cast();
+            weights.entries =
+                exec::huge_zero(unsafe { PgRef::from_raw(exec::current_context()?) }, bytes as u64)?.cast();
             weights.mask = (slots - 1) as u32;
             let counts = members.weights().filter(|_| !spec.once);
             for (at, &value) in members.values().iter().enumerate() {
@@ -658,7 +663,7 @@ impl CustomNode for ScopeScan {
         let private = p2u(node.plan().custom_private);
         let (scopes, scans, prices) = (list_first(private)?, list_nth(private, 1)?, list_nth(private, 2)?);
         let first_price = list_first(prices)?;
-        let kept = unsafe { PgSet::from_raw(parts_kept(node.plan(), state.cast(), flags)?.cast()) };
+        let kept = unsafe { PgSet::from_raw(parts_kept(node.plan(), PgRef::from_raw(state.cast()), flags)?.cast()) };
         let mut sources = Vec::new();
         for at in 0..list_len(scopes)? {
             if !kept.contains(at as u32) {

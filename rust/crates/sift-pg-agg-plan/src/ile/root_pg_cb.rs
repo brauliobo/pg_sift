@@ -17,12 +17,13 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
     unsafe {
         let mut out = [0u64; 8];
         match op {
-            1 => out[0] = classify_expr_kind(u64_ptr(a))?,
+            1 => out[0] = classify_expr_kind(PgRef::from_raw(u64_ptr(a)))?,
             2 => out[0] = u64_p(client::node_tags(u64_ptr(a), true).4),
             3 => out[0] = native_ast::equal(a as *const _, b as *const _)?,
             4 => out[0] = u64::from(crate::ile::pg::expr_type(u64_ptr(a))?),
@@ -30,10 +31,8 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             6 => out[0] = leaf::deterministic(a)?,
             10 => out[0] = pg_fields::length(a as *const _),
             11 => {
-                out[0] = u64_p(
-                    sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(a as *const _, b as usize)
-                        .unwrap_or(ptr::null_mut()),
-                )
+                out[0] =
+                    u64_p(sift_pg_sys::pg_list_nth_ptr::<PgNode>(a as *const _, b as usize).unwrap_or(ptr::null_mut()))
             }
             12 => out[0] = client::list_int(u64_ptr(a), b as i64),
             13 => out[0] = client::list_oid(u64_ptr(a), b as i64),
@@ -79,7 +78,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 _ => {}
             },
             32 => out[0] = leaf::not_arg(a)?,
-            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<sift_abi::PgNode>(a))),
+            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<PgNode>(a))),
             34 => {
                 let np = u64_ptr::<c_void>(a);
                 out[0] = u64::from(client::read::null_test(np) == 0);
@@ -88,7 +87,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             35 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if let Some(value) = sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::Node>::from_raw(n.cast())
+                if let Some(value) = PgRef::<sift_pg_sys::Node>::from_raw(n.cast())
                     .and_then(|expr| expr.cast::<sift_pg_sys::pg::Const>())
                     && let Some(text) = sift_pg_base::pg::exprs::text(value)?
                 {
@@ -96,7 +95,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 }
             }
             36 => {
-                let expr = sift_pg_base::pg::borrow::PgRef::from_raw(u64_ptr(a));
+                let expr = PgRef::from_raw(u64_ptr(a));
                 out[0] = u64::from(super::jsonpath::variables(expr)?.is_some_and(|vars| vars.is_null()));
             }
             38 => {
@@ -108,7 +107,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[1] = u64_p(path);
             }
             45 => {
-                let qw = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
+                let qw = fields::query(crate::pg::u64_const::<PgNode>(a).cast());
                 out[0] = qw[1];
                 out[1] = native_ast::targets(a as *const _);
                 out[2] = qw[0];
@@ -116,7 +115,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[4] = (native_ast::query_flags(a as *const _) >> 4) & 1;
             }
             46 => {
-                let rw = fields::rte(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
+                let rw = fields::rte(crate::pg::u64_const::<PgNode>(a).cast());
                 let rfl = native_ast::rte_flags(a as *const _)?;
                 let is_lat = ((rfl >> 19) & 1) != 0;
                 let fl = (rw[7] << 32) | u64::from(is_lat) | (u64::from((rw[2] & 2) != 0) << 1);
@@ -131,14 +130,14 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             47 => {
                 if list_len(u64_ptr(a)) == 1 {
-                    let fe = fields::range_function((list_first(u64_ptr(a))).cast())[0] as *mut sift_abi::PgNode;
+                    let fe = fields::range_function((list_first(u64_ptr(a))).cast())[0] as *mut PgNode;
                     if node_tag(fe) == TAG_FUNCEXPR {
                         out[0] = u64_p(fe);
                     }
                 }
             }
             48 => {
-                let cw = fields::cte(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
+                let cw = fields::cte(crate::pg::u64_const::<PgNode>(a).cast());
                 out[0] = cw[0];
                 out[1] = cw[1];
                 out[2] = if node_tag(u64_ptr(cw[2])) == TAG_QUERY { cw[2] } else { 0 };
@@ -151,17 +150,17 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 }
             }
             50 => {
-                fd_set_ptr(u64_ptr(a), FD_RANGETBLENTRY_FUNCTIONS, ptr::null_mut::<sift_abi::PgNode>());
+                fd_set_ptr(u64_ptr(a), FD_RANGETBLENTRY_FUNCTIONS, ptr::null_mut::<PgNode>());
             }
             60 => {
                 out[0] = u64::from(super::jsonb::jp_const_numeric_impl(
-                    sift_pg_base::pg::borrow::PgRef::from_raw(u64_ptr(a)),
+                    PgRef::from_raw(u64_ptr(a)),
                     sift_pg_base::pg::borrow::PgListRef::from_raw(u64_ptr(b)),
                 )?)
             }
             61 => out[0] = leaf::check_constraints(a)?,
             62 => out[0] = leaf::fetch_rte(crate::pg::node_ptr(a), b)?,
-            63 => out[0] = u64_p(collect_subqueries_impl(crate::pg::node_ptr(a))?),
+            63 => out[0] = u64_p(collect_subqueries_impl(PgRef::from_raw(crate::pg::node_ptr(a)))?),
             77 => match c {
                 1 => out[0] = u64::from(bitmap(u64_ptr(b)).member(a as i32)),
                 2 => out[0] = leaf::bitmap_subset(crate::pg::node_ptr(a), b)?,

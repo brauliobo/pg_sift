@@ -13,6 +13,7 @@ use crate::ile::pg::{
     list_append, list_copy, list_len, list_nth, node_tag, opexpr_binary, raise_cte_level, remap_var, tree_mutate,
     u64_ptr,
 };
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::bridge::ast_helpers::{make_query_impl, sort_clause_impl};
 use crate::plan::host::client::{fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
@@ -22,11 +23,11 @@ use crate::plan::host::fields::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::planner;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
@@ -79,7 +80,7 @@ fn mutate_key_cols(
     is_query: bool,
     cols: PgListRef<'_, Node>,
     up: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     tree_mutate(node.as_ptr().cast(), is_query, 0, |n| {
         // SAFETY: the mutator visits live expression nodes.
         let current = unsafe { planner::live::<Node, _>(n)? };
@@ -95,7 +96,7 @@ fn mutate_key_cols(
         Ok(MutAction::Recurse)
     })
 }
-pub fn lift_outer_cols_impl(sub: *const sift_abi::PgNode, map: &[u32]) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn lift_outer_cols_impl(sub: *const PgNode, map: &[u32]) -> Result<*mut PgNode, SiftError> {
     let mut ok = true;
     let q = tree_mutate(copy_object(sub)?, true, 0, |n| {
         if node_tag(n) != TAG_VAR {
@@ -121,24 +122,20 @@ pub fn lift_outer_cols_impl(sub: *const sift_abi::PgNode, map: &[u32]) -> Result
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
 }
-pub fn subquery_rte_impl(
-    sub: *mut sift_abi::PgNode,
-    name: *const c_char,
-    lateral: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn subquery_rte_impl(sub: *mut PgNode, name: *const c_char, lateral: bool) -> Result<*mut PgNode, SiftError> {
     let tl = pg_fields::targets(sub.cast());
     let mut cols: *mut PgList = ptr::null_mut();
-    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>((tl).cast()) } {
+    for te in crate::plan::host::client::list_ptrs(tl.cast()) {
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            let cname = if rn.is_null() { c"c".as_ptr() as *mut sift_abi::PgNode } else { rn.cast() };
+            let cname = if rn.is_null() { c"c".as_ptr() as *mut PgNode } else { rn.cast() };
             let s = native::string_ptr(cname)?;
             cols = list_append(cols, s)?;
         }
     }
     native::make_ptr(8, 2, sub, u64::from(lateral), name, cols, ptr::null_mut(), 0, ptr::null_mut())
 }
-pub fn remap_columns_impl(n: *mut sift_abi::PgNode, map: &[u32]) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
+pub fn remap_columns_impl(n: *mut PgNode, map: &[u32]) -> Result<(*mut PgNode, bool), SiftError> {
     if n.is_null() {
         return Ok((ptr::null_mut(), true));
     }
@@ -171,11 +168,8 @@ pub fn remap_columns_impl(n: *mut sift_abi::PgNode, map: &[u32]) -> Result<(*mut
     })?;
     Ok((out, ok))
 }
-pub fn gated_probe_impl(
-    probe: *const sift_abi::PgNode,
-    gates: *mut PgList,
-) -> Result<*const sift_abi::PgNode, SiftError> {
-    let cond = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(gates.cast())?);
+pub fn gated_probe_impl(probe: *const PgNode, gates: *mut PgList) -> Result<*const PgNode, SiftError> {
+    let cond = u64_ptr::<PgNode>(native_ast::explicit(gates.cast())?);
     let res = copy_object(probe)?;
     let ty = native_ast::expr_type(probe.cast())?;
     let tm = native_ast::typmod(probe.cast())?;
@@ -183,16 +177,16 @@ pub fn gated_probe_impl(
     let def = native::operand_ptr(16, ty, tm, coll, ptr::null_mut())?;
     Ok(native::make_ptr(8, 0, cond, res, ty, coll, def, 0, ptr::null_mut())?.cast_const())
 }
-pub fn classify_expr_kind(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
-    if n.is_null() {
+pub fn classify_expr_kind(n: NodeOpt<'_>) -> Result<u64, SiftError> {
+    if n.is_none() {
         return Ok(0);
     }
-    Ok(match node_tag(n) {
+    Ok(match node_tag(n.as_ptr()) {
         TAG_VAR => 1,
         TAG_CONST => 2,
         TAG_OPEXPR => 3,
         TAG_FUNCEXPR => 4,
-        TAG_BOOLEXPR => match native_ast::bool_kind(n.cast()) {
+        TAG_BOOLEXPR => match native_ast::bool_kind(n.as_ptr().cast()) {
             0 => 5,
             1 => 6,
             _ => 7,
@@ -219,13 +213,8 @@ pub fn classify_expr_kind(n: *const sift_abi::PgNode) -> Result<u64, SiftError> 
         _ => 0,
     })
 }
-fn keys_rte(
-    root: *mut sift_abi::HostPlannerInfo,
-    q: *mut sift_abi::PgNode,
-    rti: u32,
-    map: &[u32],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let rte = copy_object(native::rte_ptr(root as *mut _, u64::from(rti))?)?;
+fn keys_rte(root: PlanRootOpt<'_>, q: NodeOpt<'_>, rti: u32, map: &[u32]) -> Result<*mut PgNode, SiftError> {
+    let rte = copy_object(native::rte_ptr(root.as_ptr() as *mut _, u64::from(rti))?)?;
     let rw = fields::rte((rte).cast());
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
@@ -257,32 +246,32 @@ fn keys_rte(
         return Ok(ptr::null_mut());
     }
     if rw[3] != 0 {
-        let rparse = fields::planner((root).cast())[1];
-        let rperms = u64_ptr::<c_void>(fields::query(crate::pg::u64_const::<sift_abi::PgNode>(rparse).cast())[2]);
+        let rparse = fields::planner((root.as_ptr()).cast())[1];
+        let rperms = u64_ptr::<c_void>(fields::query(crate::pg::u64_const::<PgNode>(rparse).cast())[2]);
         let perm = copy_object(list_nth(rperms.cast_const().cast(), (rw[3] as i32) - 1))?;
-        let mut qperms = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[2]);
+        let mut qperms = u64_ptr::<PgNode>(fields::query((q.as_ptr()).cast())[2]);
         qperms = list_append(qperms.cast(), perm)?.cast();
-        fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
+        fd_set_ptr(q.as_ptr(), FD_QUERY_RTEPERMINFOS, qperms);
         fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, list_len(qperms.cast_const().cast()) as u64);
     }
-    fd_set_ptr(rte, FD_RANGETBLENTRY_SECURITYQUALS, ptr::null_mut::<sift_abi::PgNode>());
+    fd_set_ptr(rte, FD_RANGETBLENTRY_SECURITYQUALS, ptr::null_mut::<PgNode>());
     let (fns, ok) = remap_columns_impl(u64_ptr(rw[4]), map)?;
     fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, fns);
     Ok(if ok { rte } else { ptr::null_mut() })
 }
 pub fn keys_query_build(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     among: &[Rel<'_>],
     quals_in: *mut PgList,
     cols: PgListRef<'_, Node>,
     map: &[u32],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let mut quals = list_copy(quals_in)?;
     let q = make_query_impl(ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut())?;
     let mut rtable: *mut PgList = ptr::null_mut();
     let mut from: *mut PgList = ptr::null_mut();
     for rel in among {
-        let rte = keys_rte(root, q, rel.relid(), map)?;
+        let rte = keys_rte(root, unsafe { PgRef::from_raw(q) }, rel.relid(), map)?;
         if rte.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -295,23 +284,19 @@ pub fn keys_query_build(
     }
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
     let mut conds: *mut PgList = ptr::null_mut();
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for item in crate::plan::host::client::list_ptrs(quals.cast()) {
         let (r, ok) = remap_columns_impl(item, map)?;
         if ok {
             conds = list_append(conds, r)?;
         }
     }
-    let qn = if conds.is_null() {
-        ptr::null_mut()
-    } else {
-        u64_ptr::<sift_abi::PgNode>(native_ast::explicit(conds.cast())?)
-    };
+    let qn = if conds.is_null() { ptr::null_mut() } else { u64_ptr::<PgNode>(native_ast::explicit(conds.cast())?) };
     let jt = native::operand_ptr(19, from, qn, 0, ptr::null_mut())?;
     fd_set_ptr(q, FD_QUERY_JOINTREE, jt);
-    let mut tlist: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut tlist: *mut PgNode = ptr::null_mut();
     let mut dcl: *mut PgList = ptr::null_mut();
     for (i, cv) in cols.iter().enumerate() {
-        let cv = cv.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<sift_abi::PgNode>());
+        let cv = cv.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
         let vv = pg_fields::var_info(cv.cast());
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -337,10 +322,10 @@ pub fn keys_query_build(
     Ok(q)
 }
 pub fn keys_order(
-    q: *mut sift_abi::PgNode,
+    q: *mut PgNode,
     cols: PgListRef<'_, Node>,
     ties: &[Tie<'_>],
-    scan: *const sift_abi::PgNode,
+    scan: *const PgNode,
 ) -> Result<(), SiftError> {
     if node_tag(scan) != TAG_INDEX_PATH {
         return Ok(());
@@ -367,13 +352,13 @@ pub fn keys_order(
     let mut scl = pg_fields::sort(q.cast()).cast::<c_void>();
     for c in 0..nk {
         let mut fixed = false;
-        for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((iclauses).cast()) } {
+        for elem in crate::plan::host::client::list_ptrs(iclauses.cast()) {
             let icw = leaf::node_parts(3, elem)?;
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
             let iqs = u64_ptr::<c_void>(icw[2]);
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((iqs).cast()) } {
+            for item in crate::plan::host::client::list_ptrs(iqs.cast()) {
                 let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
                 let Some((a0, mut rhs, mut opno, _)) = opexpr_binary(cl.cast_const().cast()) else {
                     continue;
@@ -413,8 +398,8 @@ pub fn keys_order(
         if probe.varcollid() != colls[c] || revs[c] || nfirsts[c] {
             break;
         }
-        let mut sgc: *mut sift_abi::PgNode = ptr::null_mut();
-        for (col, dc) in cols.iter().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(dcl.cast()) }) {
+        let mut sgc: *mut PgNode = ptr::null_mut();
+        for (col, dc) in cols.iter().zip(crate::plan::host::client::list_ptrs(dcl.cast())) {
             if let Some(col) = col.and_then(PgRef::cast::<pg::Var>)
                 && same_col(col, probe)
             {
@@ -436,16 +421,13 @@ pub fn keys_order(
     fd_set_ptr(q, FD_QUERY_SORTCLAUSE, scl);
     if !scl.is_null() {
         fd_set_ptr(q, FD_QUERY_GROUPCLAUSE, dcl);
-        fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, ptr::null_mut::<sift_abi::PgNode>());
+        fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, ptr::null_mut::<PgNode>());
     }
     Ok(())
 }
-pub fn key_cols_query_impl(
-    sub: PgRef<'_, pg::Query>,
-    cols: PgListRef<'_, Node>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn key_cols_query_impl(sub: PgRef<'_, pg::Query>, cols: PgListRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
     mutate_key_cols(exprs::copy(sub.node())?, true, cols, 1)
 }
-pub fn key_cols_impl(n: PgRef<'_, Node>, cols: PgListRef<'_, Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn key_cols_impl(n: PgRef<'_, Node>, cols: PgListRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
     mutate_key_cols(n, false, cols, 0)
 }

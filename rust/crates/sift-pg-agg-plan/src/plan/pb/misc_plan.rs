@@ -1,4 +1,3 @@
-use super::backend;
 use super::backend::query;
 use super::misc::{slice_cuts_rs, text_qual_of_rs};
 use super::{
@@ -6,8 +5,9 @@ use super::{
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
     PB_TAG_SORT as TAG_SORT, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
     TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG,
-    list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
+    backend, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
 };
+use crate::pg::NodeOpt;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 use crate::plan::host::client::{list_oids, list_ptrs};
@@ -15,10 +15,10 @@ use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub extern "C" fn sift_is_scope_scan(cs: *const c_void) -> bool {
     is_scope_scan_rs(cs.cast())
@@ -77,11 +77,11 @@ fn push_unique_u32(v: &mut Vec<u32>, x: u32) {
         v.push(x);
     }
 }
-fn collect_derived_scan(scan: *const PgNode, oids: &mut Vec<u32>, ams: &mut Vec<u32>) -> Result<(), SiftError> {
+fn collect_derived_scan(scan: NodeOpt<'_>, oids: &mut Vec<u32>, ams: &mut Vec<u32>) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let (scope_am, preagg_am) = (cat.scope_am as u32, cat.preagg_am as u32);
     let proj_am = cat.proj_am as u32;
-    let da = backend::sift_range::derived_sources(scan.cast_mut())?;
+    let da = backend::sift_range::derived_sources(scan)?;
     let (proj_oid, der_preagg) = (da.projection as u32, da.preagg as u32);
     let (der_list, spec_scope) = (da.list_preagg as u32, da.summary as u32);
     let scope_oids_list = da.summaries;
@@ -124,7 +124,7 @@ fn collect_derived_node(
     let (lefttree, righttree, init_plan) = (pi.left, pi.right, pi.init_plan);
     let mut kids: *mut PgNode = ptr::null_mut();
     if tag == TAG_CUSTOM_SCAN {
-        let result = scratch.switch(|| collect_derived_scan(plan, oids, ams));
+        let result = scratch.switch(|| collect_derived_scan(unsafe { PgRef::from_raw(plan) }, oids, ams));
         let _ = pg_mcxt_reset(scratch.as_ptr());
         result?;
         let pe = query::tail::plan_extra(plan);
@@ -163,7 +163,7 @@ pub fn stmt_collect_derived_rs(ps: *const PgNode) -> Result<(Vec<u32>, Vec<u32>)
     let _ = pg_mcxt_delete(scratch.as_ptr());
     result
 }
-pub(super) fn make_date_pli_rs(base: *mut PgNode, shift: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(super) fn make_date_pli_rs(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     backend::run::path_properties::shift_date(base, shift)
 }
 pub(super) fn union_day_shifts_rs(
@@ -238,7 +238,7 @@ pub(super) fn place_date_shift_key_rs(
     date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs))
 }
 fn id_check(kind: u64, ptr: *const PgNode) -> u64 {
-    query::node_fields::sift_id_check(ptr.cast_mut(), kind)
+    query::node_fields::sift_id_check(unsafe { PgRef::from_raw(ptr.cast_mut()) }, kind)
 }
 pub fn is_agg_path_rs(cp: *const PgNode) -> bool {
     id_check(0, cp) != 0
@@ -261,8 +261,8 @@ pub fn is_agg_scan_rs(cs: *const PgNode) -> bool {
 pub fn plan_arm_rs(cs: *const PgNode) -> u32 {
     id_check(6, cs) as u32
 }
-pub(crate) fn export_slice_cuts(e: *mut PgNode, h: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(slice_cuts_rs(e.cast(), h)?)
+pub(crate) fn export_slice_cuts(e: NodeOpt<'_>, h: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    Ok(slice_cuts_rs(e.as_ptr().cast(), h)?)
 }
 pub(crate) fn export_text_qual_of(cl: *mut PgNode, q: *mut PgNode, co: *mut PgNode, ri: u32) -> Result<u64, SiftError> {
     Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, q, co.cast())?))

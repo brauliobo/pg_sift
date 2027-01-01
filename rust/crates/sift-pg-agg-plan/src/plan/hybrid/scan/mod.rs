@@ -2,8 +2,7 @@
 pub mod rows;
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
-use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TEXTARRAYOID};
-use crate::plan::consts::{TAG_VAR, UUID_LEN};
+use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TAG_VAR, TEXTARRAYOID, UUID_LEN};
 use crate::plan::hybrid::bitmask::{
     CSiftMatchKeys, hybrid_usable_output_core, match_keys_next_impl, match_pages_next_impl, sift_hybrid_key_of_tid,
     sift_hybrid_tid_of_core,
@@ -53,7 +52,7 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
             (
                 crate::plan::s1::hybrid::exec::scan_catalog(store_index)? as usize,
                 crate::plan::s1::hybrid::exec::index_key_columns(store_index)?.cast::<i16>(),
-                crate::plan::s1::hybrid::exec::col_rel(store_index)?.cast::<c_int>(),
+                crate::plan::s1::hybrid::exec::col_rel(PgRef::from_raw(store_index))?.cast::<c_int>(),
             )
         } else {
             (0, ptr::null_mut(), ptr::null_mut())
@@ -103,7 +102,7 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
                     cols.push(HybridCol { kind: HC_VAR, attno, typid, scale: 0, leaf });
                 }
             } else {
-                let sr = custom_scan::is_score_expr(ex.cast(), u64::from(scanrelid))?;
+                let sr = custom_scan::is_score_expr(PgRef::from_raw(ex.cast()), u64::from(scanrelid))?;
                 if sr != 1 {
                     return Err(SiftError::invalid("sift: the hybrid scan outputs scores only"));
                 }
@@ -283,12 +282,20 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                     continue;
                 }
                 let blk = (tid >> 16) as u32;
-                if crate::plan::s1::hybrid::exec::block_all_visible(sh_ptr, heap, u64::from(blk))? != 0 {
+                if crate::plan::s1::hybrid::exec::block_all_visible(
+                    PgRef::from_raw(sh_ptr),
+                    PgRef::from_raw(heap),
+                    u64::from(blk),
+                )? != 0
+                {
                     vb[r >> 6] |= 1u64 << (r & 63);
                 }
             }
             if let Some(trusted) = b.vm_trusted
-                && crate::plan::s1::hybrid::exec::accepts_key(trusted as usize as u64, b.vm_arg.cast())? == 0
+                && crate::plan::s1::hybrid::exec::accepts_key(
+                    trusted as usize as u64,
+                    PgRef::from_raw(b.vm_arg.cast()),
+                )? == 0
             {
                 vb.fill(0);
             }
@@ -344,7 +351,11 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                 }
                 let _ = crate::plan::host::pg::store_virtual(slot)?;
             }
-            let _ = crate::plan::s1::hybrid::exec::or_rows_put(sh_ptr, or_rows, slot)?;
+            let _ = crate::plan::s1::hybrid::exec::or_rows_put(
+                PgRef::from_raw(sh_ptr),
+                PgRef::from_raw(or_rows),
+                PgRef::from_raw(slot),
+            )?;
             sh.with_state_mut(|st| st.remember_or(key))?;
         }
         let _ = crate::plan::host::pg::clear_tuple(slot)?;

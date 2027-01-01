@@ -1,9 +1,14 @@
-use crate::hooks::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
+use crate::hooks::{
+    agg_osa_takes, sift_agg_pct_cont_of, sift_agg_pct_disc_of, sift_approx_fold_vec_row, sift_approx_vec_ok,
+    sift_mem_release_os, sift_mem_trim_os,
+};
+use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, operations, pg};
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 #[cfg(feature = "host-pg")]
 pub mod executor;
 #[cfg(feature = "host-pg")]
@@ -11,9 +16,6 @@ pub mod star_lazy;
 #[cfg(feature = "host-pg")]
 pub mod star_leaves;
 use super::{op_e, u2p};
-use crate::hooks::{
-    agg_osa_takes, sift_approx_fold_vec_row, sift_approx_vec_ok, sift_mem_release_os, sift_mem_trim_os,
-};
 use crate::ile::keys_src::source_enter_impl;
 use crate::ile::util::rel_open_impl;
 use crate::plan::bridge::shells::{
@@ -233,13 +235,13 @@ pub unsafe fn approx_vec_ok(a0: *mut PgNode) -> Result<(), SiftError> {
     fd_set(a0, FD_AGGGENAGG_HLL_VEC, ok);
     Ok(())
 }
-pub fn sort_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn sort_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
-    let rf = fd_ptr(a0, FD_AGGGENAGG_REF);
-    let ord = fd_get(a0, FD_AGGGENAGG_ORDERED);
-    let dist = fd_get(a0, FD_AGGGENAGG_DISTINCT);
-    let rbv = fd_get(a0, FD_AGGGENAGG_RBYVAL);
-    ap.aggregate = a0.cast();
+    let rf = fd_ptr(a0.as_ptr(), FD_AGGGENAGG_REF);
+    let ord = fd_get(a0.as_ptr(), FD_AGGGENAGG_ORDERED);
+    let dist = fd_get(a0.as_ptr(), FD_AGGGENAGG_DISTINCT);
+    let rbv = fd_get(a0.as_ptr(), FD_AGGGENAGG_RBYVAL);
+    ap.aggregate = a0.as_ptr().cast();
     let ex = op_e(operations::star_build, 6, ap)?;
     let varies = ex.combine_fn != 0;
     let ty0 = ex.serialize_fn;
@@ -281,14 +283,14 @@ pub fn sort_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftErro
         },
     ))
 }
-pub fn sort_key(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn sort_key(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<*mut PgNode, SiftError> = {
-        let so = fd_get(a0, FD_SORTGROUPCLAUSE_SORTOP);
-        let eo = fd_get(a0, FD_SORTGROUPCLAUSE_EQOP);
-        let nf = fd_get(a0, FD_SORTGROUPCLAUSE_NULLS_FIRST);
-        let ap = pg::sort_tle(a0, a1)?;
+        let so = fd_get(a0.as_ptr(), FD_SORTGROUPCLAUSE_SORTOP);
+        let eo = fd_get(a0.as_ptr(), FD_SORTGROUPCLAUSE_EQOP);
+        let nf = fd_get(a0.as_ptr(), FD_SORTGROUPCLAUSE_NULLS_FIRST);
+        let ap = pg::sort_tle(a0.as_ptr(), a1.as_ptr())?;
         let tle = ap;
         out[1..4].copy_from_slice(&[
             so | (eo << 32),
@@ -300,13 +302,13 @@ pub fn sort_key(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64, u64, u64)
     out[0] = value? as usize as u64;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn operator_info(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let ap = pg::operator_info((a0) as usize as u64)?;
+pub fn operator_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let ap = pg::operator_info((a0.as_ptr()) as usize as u64)?;
     Ok(ap.function)
 }
-fn scan_state(a0: *mut PgNode, kind: i64) -> Result<[*mut PgNode; 4], SiftError> {
+fn scan_state(a0: NodeOpt<'_>, kind: i64) -> Result<[*mut PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
-    let args = crate::plan::host::operations::ApStarExec::default().ptrs((a0,)).with_i(&[kind]);
+    let args = crate::plan::host::operations::ApStarExec::default().ptrs((a0.as_ptr(),)).with_i(&[kind]);
     let r = op_e(operations::star_exec, 2, args)?;
     out[1..].copy_from_slice(&[r.state.cast(), r.input.cast(), r.context.cast()]);
     out[0] = crate::pg::node_ptr(r.action).cast();
@@ -327,7 +329,7 @@ pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError
 }
 pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
     // SAFETY: `a0` is a live `AggGenAgg` holding a mode handle from `open_mode_table`.
-    Ok(u64::from(unsafe { mode_take_count_res(a0, (a1 as usize as u64) as u32, a2 as usize, 1)? }))
+    Ok(u64::from(unsafe { mode_take_count_res(PgRef::from_raw(a0), (a1 as usize as u64) as u32, a2 as usize, 1)? }))
 }
 pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
     unsafe { agg_mode_finish(a0.cast(), a1.cast(), crate::pg::u64_ptr(a2), a3 as u32) }

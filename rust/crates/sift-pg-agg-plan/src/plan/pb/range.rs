@@ -4,10 +4,11 @@ use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
 use super::{list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE, F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
+    OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{
     SiftCardStatsView, SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals,
     sift_rs_range_join_sample_share,
@@ -16,11 +17,12 @@ use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use crate::plan::star::push::sift_star_coalesce_ranges;
 use core::ptr;
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
-pub fn range_join_strip_var(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+pub fn range_join_strip_var(mut n: *const PgNode) -> *const PgNode {
     while !n.is_null() && node_tag(n.cast()) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
         n = mi;
@@ -33,10 +35,7 @@ pub fn range_join_strip_var(mut n: *const sift_abi::PgNode) -> *const sift_abi::
     }
     ptr::null()
 }
-pub fn range_join_clause_vars(
-    clause: *const sift_abi::PgNode,
-    relid: u32,
-) -> Option<(*const sift_abi::PgNode, *const sift_abi::PgNode)> {
+pub fn range_join_clause_vars(clause: *const PgNode, relid: u32) -> Option<(*const PgNode, *const PgNode)> {
     if node_tag(clause.cast()) != TAG_OPEXPR {
         return None;
     }
@@ -62,11 +61,11 @@ pub fn range_join_clause_vars(
     Some((col, rng))
 }
 pub fn range_join_list_vals(
-    root: *mut sift_abi::HostPlannerInfo,
-    mut rte: *mut sift_abi::PgNode,
+    root: *mut HostPlannerInfo,
+    mut rte: *mut PgNode,
     mut resno: i32,
     allow_null: bool,
-) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
+) -> Result<Option<*mut PgNode>, SiftError> {
     let mut rti = query::rte_info(rte.cast());
     if rti.kind == RTE_CTE {
         let body = cte_root_rs(root, rte.cast());
@@ -84,7 +83,7 @@ pub fn range_join_list_vals(
         if !fi.quals.is_null() || list_len(fi.from.cast()) != 1 {
             return Ok(None);
         }
-        let mut te: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut te: *mut PgNode = ptr::null_mut();
         for t in list_ptrs(ql.targets.cast()) {
             let ti = query::tail::tle_info(t.cast());
             if ti.resno as i32 == resno && ti.junk == 0 {
@@ -106,7 +105,7 @@ pub fn range_join_list_vals(
     if rti.kind != RTE_VALUES || rti.values.is_null() {
         return Ok(None);
     }
-    let mut out: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut out: *mut PgNode = ptr::null_mut();
     for row in list_ptrs(rti.values.cast()) {
         let e = list_nth(row.cast(), resno - 1);
         if node_tag(e.cast()) != TAG_CONST {
@@ -123,46 +122,40 @@ pub fn range_join_list_vals(
     }
     Ok(Some(out))
 }
-pub fn range_join_dim_range_consts(
-    root: *mut sift_abi::HostPlannerInfo,
-    rng: *const sift_abi::PgNode,
-) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
-    let rvi = query::var_info(rng.cast());
+pub fn range_join_dim_range_consts(root: PlanRootOpt<'_>, rng: NodeOpt<'_>) -> Result<Option<*mut PgNode>, SiftError> {
+    let rvi = query::var_info(rng.as_ptr().cast());
     let varno = rvi.varno as u32;
     let varatt = rvi.attno as i16;
-    let rta = query::planner_rt(root, varno as u64);
-    if let Some(vals) = range_join_list_vals(root, rta.cast(), varatt as i32, true)? {
+    let rta = query::planner_rt(root.as_ptr(), varno as u64);
+    if let Some(vals) = range_join_list_vals(root.as_ptr(), rta.cast(), varatt as i32, true)? {
         return Ok(Some(vals));
     }
-    let pi = query::planner_info(root);
+    let pi = query::planner_info(root.as_ptr());
     let dim = if (varno as i64) < pi.array_size {
-        let pr = query::planner_rel(root, varno as i64);
+        let pr = query::planner_rel(root.as_ptr(), varno as i64);
         pr
     } else {
         ptr::null_mut()
     };
     if !dim.is_null() {
-        if let Some(found) = backend::sift_range::range::range_dimension(dim.cast(), rng.cast_mut())? {
+        if let Some(found) = backend::sift_range::range::range_dimension(unsafe { PgRef::from_raw(dim.cast()) }, rng)? {
             return Ok(Some(found.cast()));
         }
     }
-    if let Some(found) = backend::sift_range::range::range_var(root.cast(), rng.cast_mut())? {
+    if let Some(found) = backend::sift_range::range::range_var(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, rng)? {
         return Ok(Some(found.cast()));
     }
     Ok(None)
 }
-pub fn range_join_rows_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<(), SiftError> {
+pub fn range_join_rows_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     if (gf.flags & 1) == 0 || (gf.flags & 2) != 0 {
         return Ok(());
     }
-    let rli = query::rel_lists(rel.cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let joininfo = rli.joins;
     for item in list_ptrs(joininfo) {
-        backend::sift_range::range::range_clause_selec(root.cast(), rel.cast(), item)?;
+        backend::sift_range::range::range_clause_selec(root.as_ptr().cast(), rel.as_ptr().cast(), item)?;
     }
     Ok(())
 }
@@ -178,18 +171,18 @@ fn sample_intervals_share(
     let mut nrows = Vec::with_capacity(ns);
     for (g, samp) in samples.iter().enumerate() {
         let (nulls, flags, min, max) =
-            backend::sift_range::range::range_stats(sv.as_ptr() as *mut sift_abi::PgNode, leaf as u64, g as u64)?;
+            backend::sift_range::range::range_stats(sv.as_ptr() as *mut PgNode, leaf as u64, g as u64)?;
         zs.push(SiftCardZone { min, max, nnull: nulls as u32, flags: flags as u32 });
         nrows.push(samp.nrows);
     }
     Ok(sift_rs_range_join_sample_share(&zs, &nrows, ns as u32, ivs, ivs.len() as u32, granules))
 }
 fn prune_ranges_share(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     ix: *const sift_abi::HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     granules: f64,
-    col: *mut sift_abi::PgNode,
+    col: *mut PgNode,
     ranges: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
     let cvi = query::var_info(col.cast());
@@ -228,12 +221,8 @@ fn prune_ranges_share(
             }
         }
     }
-    let merged = backend::sift_range::range::merge_clause(
-        root.cast(),
-        col.cast(),
-        raw.as_ptr() as *mut sift_abi::PgNode,
-        raw.len(),
-    )?;
+    let merged =
+        backend::sift_range::range::merge_clause(root.cast(), col.cast(), raw.as_ptr() as *mut PgNode, raw.len())?;
     if merged.is_null() {
         return Ok(1.0);
     }
@@ -241,10 +230,7 @@ fn prune_ranges_share(
     let share = clause_prune_rs(root, merged.cast(), lead)?;
     Ok(share.max(floor_share).min(1.0))
 }
-fn const_range_qual(
-    q: *const sift_abi::PgNode,
-    relid: u32,
-) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
+fn const_range_qual(q: *const PgNode, relid: u32) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
     let tag = node_tag(q.cast());
     if tag == TAG_OPEXPR {
         let oi = query::tail::op_func_info(q.cast());
@@ -273,9 +259,9 @@ fn const_range_qual(
     if tag == TAG_BOOLEXPR {
         let mi = query::node_fields::boolean_expr(q.cast_mut());
         if mi.kind == OR_EXPR {
-            let mut col: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut col: *mut PgNode = ptr::null_mut();
             let mut col_att = 0i16;
-            let mut all: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut all: *mut PgNode = ptr::null_mut();
             for item in list_ptrs(mi.args) {
                 let Some((ac, ar)) = const_range_qual(item.cast(), relid)? else {
                     return Ok(None);
@@ -297,19 +283,19 @@ fn const_range_qual(
     Ok(None)
 }
 pub fn range_join_prune_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     spec: *const CSiftAggSpec,
     view: *const SiftCardStatsView,
     granules: f64,
 ) -> Result<f64, SiftError> {
-    if root.is_null() || rel.is_null() || spec.is_null() {
+    if root.is_none() || rel.is_none() || spec.is_null() {
         return Ok(1.0);
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let baserestrict = rli.restrictions;
     let joininfo = rli.joins;
     let mut share = 1.0f64;
@@ -327,11 +313,11 @@ pub fn range_join_prune_rs(
         }
         if xd.mode == 1 || xd.mode == 3 {
             match backend::sift_range::range::range_index(
-                root.cast(),
-                rel.cast(),
-                ix.cast_mut(),
-                (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim) as *mut sift_abi::PgNode,
-                view as *mut sift_abi::PgNode,
+                root.as_ptr().cast(),
+                rel.as_ptr().cast(),
+                ix.as_ptr(),
+                (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim) as *mut PgNode,
+                view as *mut PgNode,
                 granules,
             )? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {
@@ -349,9 +335,9 @@ pub fn range_join_prune_rs(
         if (xd.mode != 5 && xd.mode != 8) || xd.fsrc[0] != 0 || xd.kx[0] != 0 || xd.fatt[0] <= 0 {
             continue;
         }
-        let att: i16 = if !ix.is_null() {
-            let ii = query::index_info(ix.cast());
-            let ik = query::node_fields::index_keys(ix.cast_mut());
+        let att: i16 = if ix.is_some() {
+            let ii = query::index_info(ix.as_ptr().cast());
+            let ik = query::node_fields::index_keys(ix.as_ptr());
             if xd.fatt[0] <= ii.columns as i32 && !ik.is_null() {
                 unsafe { core::ptr::read_unaligned(ik.add((xd.fatt[0] - 1) as usize)) as i16 }
             } else {
@@ -370,9 +356,16 @@ pub fn range_join_prune_rs(
                 if cvi.attno as i16 != att {
                     continue;
                 }
-                if let Some(ranges) = range_join_dim_range_consts(root, rng)? {
+                if let Some(ranges) = range_join_dim_range_consts(root, unsafe { PgRef::from_raw(rng) })? {
                     let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                    share = share.min(prune_ranges_share(root, ix, view_ref, granules, col.cast_mut(), rl)?);
+                    share = share.min(prune_ranges_share(
+                        root.as_ptr(),
+                        ix.as_ptr(),
+                        view_ref,
+                        granules,
+                        col.cast_mut(),
+                        rl,
+                    )?);
                 }
             }
         }
@@ -380,16 +373,16 @@ pub fn range_join_prune_rs(
     for item in list_ptrs(baserestrict.cast()) {
         let rii = query::restrict_info(item.cast());
         if let Some((col, ranges)) = const_range_qual(rii.clause.cast_const().cast(), relid)? {
-            let indexed = if ix.is_null() {
+            let indexed = if ix.is_none() {
                 true
             } else {
                 let cvi = query::var_info(col.cast());
-                let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+                let ca = backend::sift_range::index_column(ix.as_ptr(), cvi.attno, 0)?;
                 ca.column >= 0
             };
             if indexed {
                 let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, rl)?);
+                share = share.min(prune_ranges_share(root.as_ptr(), ix.as_ptr(), view_ref, granules, col, rl)?);
             }
         }
     }

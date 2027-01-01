@@ -1,8 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::abi::join;
 use crate::plan::bridge::ast_helpers;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::pg_equal;
+use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::leaf::{
     FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST, FD_FROM_QUALS,
@@ -29,6 +28,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_vec::cte_plan::lateral_engine::{
     run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok, run_place_dimension_unnests,
@@ -465,7 +465,7 @@ impl PgAstHost for LatHost {
                     let valid = unsafe {
                         jsonb::unnest_rte_function_inner(
                             sift_pg_base::pg::planner::live(arg(1))?,
-                            sift_pg_base::pg::borrow::PgRef::from_raw(arg(2).cast()),
+                            PgRef::from_raw(arg(2).cast()),
                             &mut ur,
                         )?
                     };
@@ -629,15 +629,11 @@ pub fn lateral_inline_laterals_rs(q: u64) -> Result<bool, SiftError> {
     let mut h = LatHost;
     run_inline_laterals(&mut h, q)
 }
-pub fn lateral_raising_ok_rs(
-    q: u64,
-    rti: u32,
-    raising_bms: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
-) -> Result<bool, SiftError> {
+pub fn lateral_raising_ok_rs(q: u64, rti: u32, raising_bms: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
     }
-    let bms_p = raising_bms.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    let bms_p = raising_bms.map_or(ptr::null_mut(), PgRef::as_ptr);
     let rs: Vec<i32> = p_bms_members(bms_p).into_iter().map(|x| x as i32).collect();
     let mut h = LatHost;
     run_lateral_raising_ok(&mut h, q, rti as i32, &rs)

@@ -6,6 +6,7 @@ use super::{
     PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_member_ptr, list_nth, node_tag,
     pg_copy_object, pg_lappend,
 };
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, TAG_CONST,
     TAG_OPEXPR,
@@ -14,9 +15,10 @@ use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, INT8OID};
+use sift_abi::{HostRelOptInfo, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 fn same_var(n: *const PgNode, vno: u32, vatt: i16) -> bool {
     let a = range_join_strip_var(n);
     if a.is_null() {
@@ -25,8 +27,8 @@ fn same_var(n: *const PgNode, vno: u32, vatt: i16) -> bool {
     let vi = query::var_info(a);
     vi.varno as u32 == vno && vi.attno as i16 == vatt
 }
-fn const_keys_clause(ri: *const PgNode, vno: u32, vatt: i16) -> Result<Option<(*mut PgNode, f64)>, SiftError> {
-    let rii = query::restrict_info(ri);
+fn const_keys_clause(ri: NodeOpt<'_>, vno: u32, vatt: i16) -> Result<Option<(*mut PgNode, f64)>, SiftError> {
+    let rii = query::restrict_info(ri.as_ptr());
     let c = rii.clause;
     let tag = node_tag(c);
     let mut keys = 0.0;
@@ -54,21 +56,21 @@ fn const_keys_clause(ri: *const PgNode, vno: u32, vatt: i16) -> Result<Option<(*
     Ok(if keys > 0.0 { Some((c, keys)) } else { None })
 }
 fn cte_keys_clause(
-    root: *mut sift_abi::HostPlannerInfo,
-    dim: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    dim: PlanRelOpt<'_>,
     resno: i16,
-    fvar: *const PgNode,
+    fvar: NodeOpt<'_>,
 ) -> Result<Option<(*mut PgNode, f64)>, SiftError> {
-    let dri = query::rel_info(dim.cast());
+    let dri = query::rel_info(dim.as_ptr().cast());
     if dri.kind != RELOPT_BASEREL {
         return Ok(None);
     }
-    let rta = query::planner_rt(root, dri.relid);
+    let rta = query::planner_rt(root.as_ptr(), dri.relid);
     let rti = query::rte_info(rta);
     if rti.kind != RTE_CTE {
         return Ok(None);
     }
-    let body = cte_root_rs(root, rta.cast());
+    let body = cte_root_rs(root.as_ptr(), rta.cast());
     if body.is_null() {
         return Ok(None);
     }
@@ -87,7 +89,7 @@ fn cte_keys_clause(
         return Ok(None);
     }
     let vi = query::var_info(v);
-    let fvi = query::var_info(fvar);
+    let fvi = query::var_info(fvar.as_ptr());
     if vi.varno as i64 >= bpi.array_size || vi.typid != fvi.typid {
         return Ok(None);
     }
@@ -97,26 +99,27 @@ fn cte_keys_clause(
     }
     let brli = query::rel_lists(pr.cast());
     for item in crate::plan::host::client::list_ptrs((brli.restrictions).cast()) {
-        if let Some((cl, keys)) = const_keys_clause(item, vi.varno as u32, vi.attno as i16)? {
+        if let Some((cl, keys)) = const_keys_clause(unsafe { PgRef::from_raw(item) }, vi.varno as u32, vi.attno as i16)?
+        {
             let copy = pg_copy_object(cl)?;
             let oi = query::tail::op_func_info(copy);
-            let fcopy = pg_copy_object(fvar)?;
+            let fcopy = pg_copy_object(fvar.as_ptr())?;
             crate::plan::host::client::list_replace(oi.args.cast(), 0, fcopy);
             return Ok(Some((copy, keys)));
         }
     }
     Ok(None)
 }
-fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo) -> f64 {
-    if rel.is_null() {
+fn subquery_limit(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> f64 {
+    if rel.is_none() {
         return -1.0;
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     if ri.kind == RELOPT_JOINREL {
         let mut best = -1.0f64;
         for r in crate::plan::pb::bms_members((ri.relids).cast()) {
-            let pr = query::planner_rel(root, r as i64);
-            let sub_lim = subquery_limit(root, pr);
+            let pr = query::planner_rel(root.as_ptr(), r as i64);
+            let sub_lim = subquery_limit(root, unsafe { PgRef::from_raw(pr) });
             if sub_lim >= 0.0 && (best < 0.0 || sub_lim < best) {
                 best = sub_lim;
             }
@@ -142,36 +145,37 @@ fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::Ho
     if ci.integer >= 0 { ci.integer as f64 } else { -1.0 }
 }
 pub(super) fn join_key_share_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    fact: PlanRelOpt<'_>,
     lead: i16,
-    fvar: *const PgNode,
-    dim: *mut sift_abi::HostRelOptInfo,
-    dvar: *const PgNode,
+    fvar: NodeOpt<'_>,
+    dim: PlanRelOpt<'_>,
+    dvar: NodeOpt<'_>,
 ) -> Result<(f64, f64), SiftError> {
-    let fvi = query::var_info(fvar);
-    let dvi = query::var_info(dvar);
+    let fvi = query::var_info(fvar.as_ptr());
+    let dvi = query::var_info(dvar.as_ptr());
     if lead == 0 || fvi.attno as i16 != lead {
         return Ok((1.0, 0.0));
     }
-    let fri = query::rel_info(fact.cast());
+    let fri = query::rel_info(fact.as_ptr().cast());
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
-        let sa = pg::clause_selectivity(root.cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
+        let sa = pg::clause_selectivity(root.as_ptr().cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
         return Ok((sa, keys));
     }
-    let dri = query::rel_info(dim.cast());
-    let mut keys = dri.rows.max(1.0) * lookup_keys_guess_rs(root, fact, fvi.attno as i16, dim)?;
+    let dri = query::rel_info(dim.as_ptr().cast());
+    let mut keys =
+        dri.rows.max(1.0) * lookup_keys_guess_rs(root.as_ptr(), fact.as_ptr(), fvi.attno as i16, dim.as_ptr())?;
     let lim = subquery_limit(root, dim);
     if lim >= 0.0 {
         keys = keys.min(lim.max(1.0));
     }
-    let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
+    let sa = pg::variable_stats(root.as_ptr().cast(), fvar.as_ptr(), 0, 0.0)?;
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
-fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut PgNode, SiftError> {
-    let ri = query::rel_info(rel.cast());
+fn off_key_quals(rel: PlanRelOpt<'_>, lead: i16) -> Result<*mut PgNode, SiftError> {
+    let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid;
-    let rli = query::rel_lists(rel.cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let mut rest: *mut PgNode = ptr::null_mut();
     for r in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(r);
@@ -183,8 +187,8 @@ fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut P
     Ok(rest)
 }
 pub(crate) fn off_key_sel_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     lead: i16,
     cap: f64,
 ) -> Result<f64, SiftError> {
@@ -192,8 +196,8 @@ pub(crate) fn off_key_sel_rs(
     if rest.is_null() {
         return Ok(1.0f64.min(cap));
     }
-    let ri = query::rel_info(rel.cast());
-    let rli = query::rel_lists(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
+    let rli = query::rel_lists(rel.as_ptr().cast());
     let baserestrict = rli.restrictions;
     let statlist = rli.stats;
     if statlist.is_null() && ri.tuples > 0.0 && ri.rows > 1.0 {
@@ -218,29 +222,29 @@ pub(crate) fn off_key_sel_rs(
             }
         }
     }
-    let sa = pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    let sa = pg::clauselist_selectivity(root.as_ptr().cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa.min(cap))
 }
 pub fn off_key_prune_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     cap: f64,
 ) -> Result<(f64, f64), SiftError> {
-    let lead = lead_heap_att_rs(ix)?;
+    let lead = lead_heap_att_rs(ix.as_ptr())?;
     let rest = off_key_quals(rel, lead)?;
-    let ri = query::rel_info(rel.cast());
-    let sa = pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    let ri = query::rel_info(rel.as_ptr().cast());
+    let sa = pg::clauselist_selectivity(root.as_ptr().cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     let sel = sa.min(cap);
-    let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
+    let prune = index_prune_rs(root.as_ptr(), rel.as_ptr(), ix.as_ptr(), rest.cast())?.min(cap);
     Ok((prune, sel))
 }
 pub fn stat_int_span_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    v: *const PgNode,
+    root: PlanRootOpt<'_>,
+    v: NodeOpt<'_>,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
-    let stats = pg::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
+    let stats = pg::variable_range(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, v, u64::from(require_unique))?;
     if stats.found != 0 {
         Ok(Some((stats.lo, stats.hi, stats.distinct_count, stats.default_estimate != 0)))
     } else {
@@ -255,19 +259,19 @@ pub(super) fn base_lead_att(relid: u32, table: bool, index: *mut sift_abi::HostI
     }
 }
 pub(super) fn stat_int_span(
-    root: *mut sift_abi::HostPlannerInfo,
-    var: *const PgNode,
+    root: PlanRootOpt<'_>,
+    var: NodeOpt<'_>,
     unique: bool,
 ) -> Result<(bool, i64, i64, f64, bool), SiftError> {
     if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
         return Ok((true, lo, hi, ndv, default));
     }
-    let stats = pg::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
+    let stats = pg::variable_stats(root.as_ptr().cast(), var.as_ptr(), 0, 0.0)?;
     Ok((false, i64::MAX, i64::MIN, stats.distinct_count, stats.default_estimate != 0))
 }
 pub(crate) fn export_lookups_guess(
     r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
+    l: *mut HostRelOptInfo,
     at: *mut PgNode,
     lk: *mut PgNode,
     n: c_int,
@@ -276,7 +280,7 @@ pub(crate) fn export_lookups_guess(
     let n = n.max(0) as usize;
     let (atts, lookups) = unsafe {
         let at_p: *const i16 = at.cast();
-        let lk_p: *const *mut sift_abi::HostRelOptInfo = lk.cast();
+        let lk_p: *const *mut HostRelOptInfo = lk.cast();
         (crate::guard::opt_slice(at_p, n), crate::guard::opt_slice(lk_p, n))
     };
     lookups_guess_rs(r.cast(), l, atts, lookups, ir)
@@ -289,8 +293,8 @@ pub(crate) fn export_group_spill_cost(s: *mut PgNode, nb: *mut f64, g: f64, r: f
 }
 pub(crate) fn export_lookup_keys_guess(
     r: *mut PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    lk: *mut sift_abi::HostRelOptInfo,
+    l: *mut HostRelOptInfo,
+    lk: *mut HostRelOptInfo,
     a: i16,
 ) -> Result<f64, SiftError> {
     Ok(lookup_keys_guess_rs(r.cast(), l, a, lk)?)

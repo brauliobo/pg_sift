@@ -7,7 +7,6 @@ pub(crate) struct JoinPlans<'p>(pub &'p JoinOriginsRs);
 type Node<'p> = Option<PgRef<'p, PgNode>>;
 
 use crate::plan::cte::join_pin::scan_origin_id_rs;
-use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALTSP_PLANS, FD_APP_PLANS, FD_BAND_PLANS, FD_BOR_PLANS, FD_COALESCE_ARGS, FD_CSCAN_EXPRS, FD_CSCAN_PLANS,
     FD_CSCAN_RELIDS, FD_CTESCAN_ID, FD_HASH_KEYS, FD_HJ_CLAUSES, FD_HJ_KEYS, FD_IDX_ID, FD_IDX_ORDERBY, FD_IDX_QUAL,
@@ -18,13 +17,12 @@ use crate::plan::cte::leaf::{
     FD_SP_PARPARAM, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_WIN_END, FD_WIN_START, NK_ALTSUBPLAN,
     NK_COALESCE, NK_CONST, NK_RELABEL, NK_SUBPLAN, NK_VAR, PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID,
     PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY,
-    PG_SL_CTE, PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, node_tags, p_list_nth, p_list_slice,
+    PG_SL_CTE, PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, fd_ptr, node_tags, p_list_nth, p_list_slice,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
-use crate::plan::host::client;
 use crate::plan::host::client::read;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, pg};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -289,7 +287,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     fn merge_outer_keys_nonnull(&mut self, merge: Node<'p>, outer: Node<'p>) -> Result<bool, SiftError> {
         let Some(merge) = merge else { return Ok(false) };
         for &cl in p_list_slice(client::fd_ptr(merge.as_ptr(), FD_MJ_CLAUSES)) {
-            let lhs = p_list_nth(read::op_args(cl).cast(), 0).cast::<sift_abi::PgNode>();
+            let lhs = p_list_nth(read::op_args(cl).cast(), 0).cast::<PgNode>();
             if !expr_nonnull_rs(unsafe { PgRef::from_raw(lhs) }, outer)? {
                 return Ok(false);
             }

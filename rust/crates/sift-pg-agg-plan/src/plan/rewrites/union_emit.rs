@@ -59,7 +59,7 @@ pub fn build_const_range_node(
             lo_i = lo_val as i64;
             hi_i = hi_val as i64;
         } else {
-            cmp = catalog::compare_range(rtc_p, lo_val, hi_val)? as i64 as i32;
+            cmp = catalog::compare_range(unsafe { PgRef::from_raw(rtc_p) }, lo_val, hi_val)? as i64 as i32;
         }
         empty = check_const_range_empty(k.key_type, true, lo_inc, lo_i, true, hi_inc, hi_i, cmp);
     }
@@ -163,7 +163,7 @@ pub fn emit_collapsed_body_impl(
                     hi_c,
                     key.key_coll,
                 )?;
-                make_andclause(sift_pg_base::pg::borrow::PgListRef::from_raw(list_make2(l_op, h_op)?.cast()))?
+                make_andclause(PgListRef::from_raw(list_make2(l_op, h_op)?.cast()))?
             }
             _ => {
                 let tc = crate::pg::node_ptr(
@@ -195,7 +195,7 @@ pub fn emit_collapsed_body_impl(
                 make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, copy_object((key.key_var.node()).cast())?, rc, 0)?
             }
         };
-        let range_qual = make_orclause(sift_pg_base::pg::borrow::PgListRef::from_raw(bounds.cast()))?;
+        let range_qual = make_orclause(PgListRef::from_raw(bounds.cast()))?;
         let mut quals = ptr::null_mut::<PgNode>();
         for &qi in quiet_indices {
             quals = (lappend(quals.cast(), (common_quals[qi as usize].node()) as usize as u64)?).cast();
@@ -210,8 +210,10 @@ pub fn emit_collapsed_body_impl(
                 .cast();
         }
         let first_fl = read::from_list(read::query_jointree(first)).cast::<c_void>();
-        let iq = agg_inner_quals((make_from_expr(first_fl.cast(), make_ands_explicit(quals.cast())?)?).cast())
-            .map(|p| p.cast::<sift_abi::PgNode>())?;
+        let iq = agg_inner_quals(PgRef::from_raw(
+            (make_from_expr(first_fl.cast(), make_ands_explicit(quals.cast())?)?).cast(),
+        ))
+        .map(|p| p.cast::<PgNode>())?;
         let guard = make_and_qual(range_qual, iq)?;
         let mut bid_var = ptr::null_mut::<PgNode>();
         let mut outputs = ptr::null_mut::<PgNode>();
@@ -251,10 +253,10 @@ pub fn emit_collapsed_body_impl(
                     let mut sptrs: Vec<*mut PgNode> = vec![ptr::null_mut(); narms];
                     let mut base_p: *mut PgNode = ptr::null_mut();
                     sift_agg_union_day_shifts(
-                        eptrs.as_mut_ptr().cast(),
+                        PgRef::from_raw(eptrs.as_mut_ptr().cast()),
                         narms as i32,
-                        sptrs.as_mut_ptr().cast(),
-                        (&raw mut base_p).cast(),
+                        PgRef::from_raw(sptrs.as_mut_ptr().cast()),
+                        PgRef::from_raw((&raw mut base_p).cast()),
                     )?;
                     for i in 0..narms {
                         col_buf[i] = PgPtr::new(sptrs[i]);
@@ -266,7 +268,9 @@ pub fn emit_collapsed_body_impl(
                         cname.as_bytes(),
                         &col_buf,
                     )?);
-                    (sift_agg_make_date_pli((base_p).cast(), (sv).cast()).map(|p| p.cast::<sift_abi::PgNode>())?).cast()
+                    (sift_agg_make_date_pli(PgRef::from_raw((base_p).cast()), PgRef::from_raw((sv).cast()))
+                        .map(|p| p.cast::<PgNode>())?)
+                    .cast()
                 }
                 MergeColStrategy::IntervalShiftValues { .. } => {
                     let wrap = exprs[wrap_arm as usize];
