@@ -80,7 +80,12 @@ unsafe extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBy
     l.vblock = l.header.push(h, u32_at(c, SIFT_PAGE_DATA_OFFSET));
     init_data_page_rs(n, l.vblock, l.flags);
 }
-unsafe extern "C" fn link_tail_cb(_c: Option<&PageBytes>, n: &mut PageBytes, _h: Option<&PageBytes>, _arg: Option<&WbLink>) {
+unsafe extern "C" fn link_tail_cb(
+    _c: Option<&PageBytes>,
+    n: &mut PageBytes,
+    _h: Option<&PageBytes>,
+    _arg: Option<&WbLink>,
+) {
     init_data_page_rs(n, 0, SIFT_TBL_PAGE_OVFDATA | SIFT_TBL_PAGE_TAIL);
 }
 #[inline]

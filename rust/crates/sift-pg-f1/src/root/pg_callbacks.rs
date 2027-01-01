@@ -231,7 +231,9 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
 }
 pub(crate) unsafe fn pstrdup(s: &CStr) -> Result<*mut c_char, SiftError> {
     unsafe {
-        crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s.as_ptr()))
+        crate::pg::pg_try_call(|| {
+            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s.as_ptr())
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_f1a3_cb(

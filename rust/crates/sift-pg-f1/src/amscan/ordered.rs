@@ -173,7 +173,7 @@ impl Marks {
 }
 /// The rows of a scan whose sources keep no order, from the two runs of NULLs and values.
 #[derive(Default)]
-struct Runs {
+struct OrderedRuns {
     run: c_int,
     nulls: bool,
     left: usize,
@@ -191,7 +191,7 @@ pub(crate) struct OrdScan {
     rows: OrdBuf<OrdRow>,
     sort: Option<OrdSort>,
     tuples: OrdTuples,
-    runs: Runs,
+    runs: OrderedRuns,
     idx: usize,
     ahead: Option<(OrdEntry, c_int)>,
     marks: Marks,
@@ -416,7 +416,7 @@ impl OrdScan {
             rows: OrdBuf::new(),
             sort: None,
             tuples,
-            runs: Runs::default(),
+            runs: OrderedRuns::default(),
             idx: 0,
             ahead: None,
             marks: Marks { mem: OrdBuf::new(), file: None, base: 0, count: 0, replay: 0, marked: false },

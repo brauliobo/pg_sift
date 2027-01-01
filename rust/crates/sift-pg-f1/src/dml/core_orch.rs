@@ -1,7 +1,7 @@
 //! The states of the open tables of Format 1 in this backend.
 use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use crate::abi::src::SiftDirSnapshotC;
-use crate::dml::c_prims::{dir_off, sift_host_mcxt_register_cb, rd_at, rel_off};
+use crate::dml::c_prims::{dir_off, rd_at, rel_off, sift_host_mcxt_register_cb};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::leaf::{
@@ -357,7 +357,9 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     let cxt_ref = unsafe { cxt.as_ref() }.ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
     let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
     // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
-    unsafe { sift_pg_base::host_result!(sift_host_mcxt_register_cb(cxt_ref.as_ptr(), sift_rs_f1_gcache_drop, raw.cast()))? };
+    unsafe {
+        sift_pg_base::host_result!(sift_host_mcxt_register_cb(cxt_ref.as_ptr(), sift_rs_f1_gcache_drop, raw.cast()))?
+    };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
     let opts = NonNull::new(f1_opts_load_rs(relid, cxt.cast())?)

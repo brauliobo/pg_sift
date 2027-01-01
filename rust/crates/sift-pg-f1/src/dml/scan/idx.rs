@@ -36,10 +36,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_tuple_tid_valid(
-    s: &mut SiftTblScan<'_>,
-    tid: &mut CItemPointerData,
-) -> bool {
+pub(crate) unsafe extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) -> bool {
     // SAFETY: PostgreSQL passes a live scan and tid.
     unsafe {
         let ip = *tid;
@@ -87,7 +84,6 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
 ) -> bool {
     // SAFETY: PostgreSQL passes a live scan, slot, and output pointers.
     unsafe {
-        
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             loop {
@@ -142,7 +138,6 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
 ) -> bool {
     // SAFETY: PostgreSQL passes a live scan and read stream.
     unsafe {
-        
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             if !crate::table::f2::pg::read_next(stream.as_ptr().cast())? {

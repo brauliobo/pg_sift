@@ -101,7 +101,10 @@ pub(super) unsafe fn price_cb_impl(
     unsafe {
         let p = &mut *state.cast::<PriceState>();
         p.seen += 1;
-        if p.seen % p.stride != 0 || p.n == 16384 || (crate::pg::mcxt::mcxt_allocated(p.cx, false) as i64) > (8i64 << 20) {
+        if p.seen % p.stride != 0
+            || p.n == 16384
+            || (crate::pg::mcxt::mcxt_allocated(p.cx, false) as i64) > (8i64 << 20)
+        {
             return Ok(());
         }
         let t = &*tid;

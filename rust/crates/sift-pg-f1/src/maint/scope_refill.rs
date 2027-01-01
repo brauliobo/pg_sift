@@ -2,7 +2,6 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::sift_colb_peak_note;
-use crate::order::UnitWriters;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
@@ -24,6 +23,7 @@ use crate::maint::merge::orch::{
 };
 use crate::maint::pick::sift_rs_maint_segs_settle;
 use crate::maint::sift_rs_maint_segs_roots;
+use crate::order::UnitWriters;
 use crate::order::merge::colk_merge_rs;
 use crate::order::sort::{MergeSorter, may_need_ranges};
 use crate::pagg::build::sift_cpagg_spec_keep;
@@ -176,8 +176,7 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
         let ns = r.info.nscope.max(0) as usize;
         let schema = r.info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
         let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
-        let mut reps: Vec<_> =
-            r.rep[..ns].iter().map(|&p| sift_pg_base::pg::borrow::PgRef::from_raw(p)).collect();
+        let mut reps: Vec<_> = r.rep[..ns].iter().map(|&p| sift_pg_base::pg::borrow::PgRef::from_raw(p)).collect();
         let res = maint_scope_run_write(
             &ScopeRunWriteSpec {
                 index: r.index.as_ref(),

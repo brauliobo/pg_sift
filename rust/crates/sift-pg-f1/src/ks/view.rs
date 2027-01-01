@@ -1,9 +1,9 @@
 use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
-use crate::table::col::dict::SiftCDictC;
 pub(crate) use crate::host::sift_cache_adopt;
 use crate::host::sift_cache_delete_context;
 use crate::host::sift_cache_tick;
 use crate::store::types::CSiftSegEntry;
+use crate::table::col::dict::SiftCDictC;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;

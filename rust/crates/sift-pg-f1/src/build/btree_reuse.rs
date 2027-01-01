@@ -17,7 +17,9 @@ use crate::build::spill_orch::rebuild_buffers;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, pg_notice, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{
+    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, pg_notice, rel_meta_info, xid_op,
+};
 use crate::seg_write::types::sift_colw_entry_leaves;
 use core::ffi::{c_int, c_void};
 use core::ptr;

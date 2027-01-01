@@ -25,7 +25,7 @@ use crate::table::common::{
 };
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -263,7 +263,11 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
         Ok(v as usize)
     })
 }
-pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(sl: &mut HostSlot, attnum: c_int, isnull: &mut core::mem::MaybeUninit<bool>) -> usize {
+pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
+    sl: &mut HostSlot,
+    attnum: c_int,
+    isnull: &mut core::mem::MaybeUninit<bool>,
+) -> usize {
     // SAFETY: PostgreSQL slot callback passing a live slot and `isnull` pointer.
     unsafe { tbl_pg_val(ptr::null_mut(), || slot_getsysattr_impl(sl, attnum, isnull.write(false))) }
 }
@@ -503,7 +507,11 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
             let host = rel;
             let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100 | (1 << 8));
             let res: Result<(), SiftError> = (|| {
-                for mut sl in opt_slice(slots.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast_const(), n.max(0) as usize).iter().copied() {
+                for mut sl in
+                    opt_slice(slots.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast_const(), n.max(0) as usize)
+                        .iter()
+                        .copied()
+                {
                     let slot = sl.as_mut();
                     if !insert_bulk_rs(host, slot, cid, opt, bi.is_some())? {
                         insert_one_rs(host, slot, cid, opt, 0)?;
@@ -542,10 +550,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
                 ));
             }
             layout_check_rs(rel)?;
-            let a = crate::table::f2::pg::create_storage(
-                ptr::from_ref(nl).cast_mut(),
-                (pers as u8) as i8,
-            )?;
+            let a = crate::table::f2::pg::create_storage(ptr::from_ref(nl).cast_mut(), (pers as u8) as i8)?;
             *fx = a.xmin;
             *mm = a.oldest;
             Ok(())
@@ -580,7 +585,13 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
     // SAFETY: PostgreSQL passes an open relation and output pointers.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
-            let _ = crate::table::f2::pg::estimate_size(rel.as_ptr(), aw.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(), ptr::from_mut(p).cast(), ptr::from_mut(t).cast(), ptr::from_mut(av).cast())?;
+            let _ = crate::table::f2::pg::estimate_size(
+                rel.as_ptr(),
+                aw.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
+                ptr::from_mut(p).cast(),
+                ptr::from_mut(t).cast(),
+                ptr::from_mut(av).cast(),
+            )?;
             *av = 0.0;
             Ok(())
         });
@@ -595,7 +606,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     iarg0: c_int,
     iarg1: c_int,
     out_i64: Option<&mut core::mem::MaybeUninit<i64>>,
-    out_ptr: Option<&mut core::mem::MaybeUninit<Option<core::ptr::NonNull<c_void>>>>,
+    out_ptr: Option<&mut core::mem::MaybeUninit<Option<core::ptr::NonNull<core::ffi::c_void>>>>,
 ) {
     use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
     use crate::dml::c_prims::{mcxt_delete, mcxt_reset};
@@ -752,7 +763,10 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         }
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 1);
-                    let value = r?; if let Some(out) = out_i64 { out.write(value); }
+                    let value = r?;
+                    if let Some(out) = out_i64 {
+                        out.write(value);
+                    }
                 }
                 7 => {
                     let mut page = Box::new([0u8; BLCKSZ]);

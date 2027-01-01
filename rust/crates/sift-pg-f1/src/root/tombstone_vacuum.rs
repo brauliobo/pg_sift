@@ -55,7 +55,8 @@ unsafe fn journal_horizon_rs(
             crate::pg::ast::list_free(children.cast());
             return Ok(fb);
         }
-        let all_in = sift_pg_base::pg::ast::list_iter_oid(children.cast()).all(|c| crate::pg::externs::list_member_oid(users.cast(), c));
+        let all_in = sift_pg_base::pg::ast::list_iter_oid(children.cast())
+            .all(|c| crate::pg::externs::list_member_oid(users.cast(), c));
         crate::pg::ast::list_free(children.cast());
         if !all_in {
             crate::pg::ast::list_free(users.cast());

@@ -433,8 +433,7 @@ pub unsafe fn sift_rs_colk_write(
             }
         }
         sort_refs(&mut refs, &ctx);
-        let units =
-            cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, unit_base)?;
+        let units = cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, unit_base)?;
         *out = units;
         Ok(())
     }

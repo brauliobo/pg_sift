@@ -3,7 +3,9 @@ use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE
 use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
 use crate::abi::pg_req::{RootCache, RootCallbacks, RootStats};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
-use crate::root::pg_callbacks::{ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, pg_error, rel_exists, rel_meta_info, snap_version};
+use crate::root::pg_callbacks::{
+    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, pg_error, rel_exists, rel_meta_info, snap_version,
+};
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 pub(crate) use crate::track::SiftTombChanC;

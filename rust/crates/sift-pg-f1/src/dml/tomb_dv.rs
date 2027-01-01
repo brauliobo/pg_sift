@@ -68,7 +68,9 @@ impl<'a> DeletionSlots<'a> {
     }
     pub fn slots(&mut self) -> &mut [CSiftTomb] {
         // SAFETY: encode publishes only initialized slots and the buffer has one owner.
-        unsafe { crate::guard::opt_slice_mut(self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), self.len as usize) }
+        unsafe {
+            crate::guard::opt_slice_mut(self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), self.len as usize)
+        }
     }
     pub fn encode(&mut self, generation: u64, part: u32, xid: u32, cid: u32, rows: &[u32]) -> Result<u32, SiftError> {
         if rows.is_empty() {
@@ -142,12 +144,8 @@ pub(crate) fn dv_decode_slots(slots: &[CSiftTomb], out: &mut CSiftDvRec) {
         out.generation = dec.generation;
         out.xid = dec.xid;
         out.cid = dec.cid;
-        out.desc = CSiftDvDesc {
-            part: dec.desc.part,
-            row_lo: dec.desc.row_lo,
-            count: dec.desc.count,
-            span: dec.desc.span,
-        };
+        out.desc =
+            CSiftDvDesc { part: dec.desc.part, row_lo: dec.desc.row_lo, count: dec.desc.count, span: dec.desc.span };
         out.bitmap = dec.bitmap;
         let copy_len = dec.data.len().min(SIFT_DV_DATA_MAX);
         out.data[..copy_len].copy_from_slice(&dec.data[..copy_len]);

@@ -218,11 +218,16 @@ pub fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_track_convert(out_n: Option<&mut core::mem::MaybeUninit<c_int>>, eb: Option<&mut SiftErrBuf>) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_col_track_convert(
+    out_n: Option<&mut core::mem::MaybeUninit<c_int>>,
+    eb: Option<&mut SiftErrBuf>,
+) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
             let count = drop_convert_impl()?;
-            if let Some(out) = out_n { out.write(count); }
+            if let Some(out) = out_n {
+                out.write(count);
+            }
             Ok(())
         })
     }

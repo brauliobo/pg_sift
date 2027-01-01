@@ -2,7 +2,8 @@ use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_small, mcxt_delete, sift_host_mcxt_register_cb, mcxt_reset,
+    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_small, mcxt_delete, mcxt_reset,
+    sift_host_mcxt_register_cb,
 };
 use crate::dml::core::{load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
@@ -140,7 +141,10 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) ->
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(rel: &HostRel, pscan: core::ptr::NonNull<SiftTblParallel>) -> usize {
+pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(
+    rel: &HostRel,
+    pscan: core::ptr::NonNull<SiftTblParallel>,
+) -> usize {
     // SAFETY: PostgreSQL passes an open relation and a DSM buffer sized by `sift_tbl_parallelscan_estimate`.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
@@ -263,7 +267,9 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
             bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
-            if let Err(err) = sift_pg_base::host_result!(sift_host_mcxt_register_cb(chunk_cx.cast(), scan_rs_drop_cb, bx.cast())) {
+            if let Err(err) =
+                sift_pg_base::host_result!(sift_host_mcxt_register_cb(chunk_cx.cast(), scan_rs_drop_cb, bx.cast()))
+            {
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);
             }
@@ -286,10 +292,16 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             s.par = pscan;
             if let Some(snap_ref) = snapshot {
                 if xact::is_mvcc(snap_ref) {
-                    s.base.rs_snapshot = crate::table::f2::pg::register_snapshot(snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr))?.cast();
+                    s.base.rs_snapshot = crate::table::f2::pg::register_snapshot(
+                        snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr),
+                    )?
+                    .cast();
                     s.snap_registered = true;
                 }
-                crate::table::f2::pg::predicate_lock(rel.as_ptr(), snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr))?;
+                crate::table::f2::pg::predicate_lock(
+                    rel.as_ptr(),
+                    snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr),
+                )?;
             }
             crate::table::f2::pg::count_scan(rel.as_ptr())?;
             s.rs = rs;
@@ -305,7 +317,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_end(s: &mut SiftTblScan<'_>) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
-            
+
             let (snap, flags) = (s.base.rs_snapshot.cast(), s.flags());
             if s.snap_registered {
                 crate::table::f2::pg::unregister_snapshot(snap)?;
@@ -335,7 +347,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_rescan(
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
-            
+
             scan_close_state_rs(s, true)?;
             let cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
             let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
@@ -472,7 +484,9 @@ pub(crate) unsafe extern "C" fn sift_tbl_index_fetch_tuple(
                     table.sync()?;
                 }
                 let (found, dead) = table.fetch_visible(*tid, snap, slot, true, !fresh)?;
-                if let Some(out) = all_dead { out.write(dead); }
+                if let Some(out) = all_dead {
+                    out.write(dead);
+                }
                 Ok(found)
             })
         })
@@ -521,10 +535,7 @@ impl VblockTestRs<'_> {
 }
 unsafe extern "C" fn vblock_tid_visible_cb(t: &mut VblockTestRs<'_>, tid: &CItemPointerData) -> bool {
     // SAFETY: the filter passes back its argument and the address of a row.
-    unsafe {
-        
-        tbl_pg_val(t.table.rel(), || t.sees_row(*tid))
-    }
+    unsafe { tbl_pg_val(t.table.rel(), || t.sees_row(*tid)) }
 }
 /// # Safety
 /// `ss` must hold live `st`, `wbuf[..nwbuf]`, `vers`, and `snapshot` for `rel`.

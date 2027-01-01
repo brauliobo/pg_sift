@@ -425,7 +425,11 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: &sift_abi::HostCallInfo,
                                 nl[8] = e.format == 0;
                             }
                         }
-                        crate::table::f2::pg::put_values(fcinfo.as_ptr(), v.as_mut_ptr().cast(), nl.as_mut_ptr().cast())?;
+                        crate::table::f2::pg::put_values(
+                            fcinfo.as_ptr(),
+                            v.as_mut_ptr().cast(),
+                            nl.as_mut_ptr().cast(),
+                        )?;
                     }
                     Ok(())
                 })();
@@ -548,8 +552,11 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo,
                 r.blocks_after as usize,
             ];
             let nl = [false; 6];
-            let out =
-                crate::table::f2::pg::result_row(fcinfo.as_ptr(), v.as_ptr().cast::<u64>().cast_mut(), nl.as_ptr().cast_mut())?;
+            let out = crate::table::f2::pg::result_row(
+                fcinfo.as_ptr(),
+                v.as_ptr().cast::<u64>().cast_mut(),
+                nl.as_ptr().cast_mut(),
+            )?;
             Ok(out)
         })
     }

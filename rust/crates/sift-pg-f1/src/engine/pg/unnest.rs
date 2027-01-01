@@ -131,8 +131,16 @@ unsafe fn counted_element<'a>(
         if !plain || !one_test {
             return Ok(None);
         }
-        let parts = crate::pg::list_nth::<sift_abi::PgNode>(crate::pg::list_nth::<sift_abi::PgNode>(ext.test_quals.cast(), 0).unwrap_or(core::ptr::null_mut()).cast(), 0).unwrap_or(core::ptr::null_mut());
-        if crate::pg::list_len(parts.cast()) != 1 || crate::pg::list_len(crate::pg::list_nth::<sift_abi::PgNode>(parts.cast(), 0).unwrap_or(core::ptr::null_mut()).cast()) != 1 {
+        let parts = crate::pg::list_nth::<sift_abi::PgNode>(
+            crate::pg::list_nth::<sift_abi::PgNode>(ext.test_quals.cast(), 0).unwrap_or(core::ptr::null_mut()).cast(),
+            0,
+        )
+        .unwrap_or(core::ptr::null_mut());
+        if crate::pg::list_len(parts.cast()) != 1
+            || crate::pg::list_len(
+                crate::pg::list_nth::<sift_abi::PgNode>(parts.cast(), 0).unwrap_or(core::ptr::null_mut()).cast(),
+            ) != 1
+        {
             return Ok(None);
         }
         let (preds, _) = required_elements(cx, ext)?;

@@ -198,7 +198,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         let Some(sv) = s else {
             return false;
         };
-        
+
         *rr = sift_pg_base::zero::FromZeros::new_zeroed();
         rr.list = -1;
         if blob.is_empty() {

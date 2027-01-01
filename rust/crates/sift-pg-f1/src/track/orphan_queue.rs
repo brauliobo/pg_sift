@@ -93,9 +93,6 @@ impl OrphanSlotHandle {
     }
 }
 
-
-
-
 pub(super) fn scan_triggers(
     funcoid: u32,
     heapoid: u32,

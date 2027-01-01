@@ -205,7 +205,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                     continue;
                 }
                 if chunks_sl[i].is_null() {
-                    chunks_sl[i] = sift_rs_chunkspool_create(&*scx.as_ptr(), &mut *plan.map_or(core::ptr::null_mut(), PgRef::as_ptr).cast())?;
+                    chunks_sl[i] = sift_rs_chunkspool_create(
+                        &*scx.as_ptr(),
+                        &mut *plan.map_or(core::ptr::null_mut(), PgRef::as_ptr).cast(),
+                    )?;
                 }
                 let s0 = start[i] as usize;
                 sift_rs_chunkspool_add_rows(&mut *chunks_sl[i].cast(), &refs[s0..s0 + (cnt as usize)])?;

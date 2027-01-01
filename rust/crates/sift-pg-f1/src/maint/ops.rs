@@ -112,10 +112,7 @@ pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<()
         let ord_sl = opt_slice(ord, n.max(0) as usize);
         let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
         let segs_sl = if max_idx >= 0 { opt_slice(segs, max_idx as usize + 1) } else { &[] };
-        match (
-            sift_pg_base::pg::borrow::PgRef::from_raw(dead_cb),
-            sift_pg_base::pg::borrow::PgRef::from_raw(state),
-        ) {
+        match (sift_pg_base::pg::borrow::PgRef::from_raw(dead_cb), sift_pg_base::pg::borrow::PgRef::from_raw(state)) {
             (Some(dc), Some(st)) => sift_rs_maint_reap_overflow_scan(index, &*scx, segs_sl, ord_sl, dc, st),
             _ => Ok(()),
         }

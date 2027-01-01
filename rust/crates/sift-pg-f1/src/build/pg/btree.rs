@@ -581,7 +581,9 @@ pub(crate) unsafe fn colb_btree_scan(
                         let same = kstart && t == ktail && kv == kval;
                         let bn = (*b.batch).nrows;
                         let flush = if same {
-                            bn >= 1024 && bn % 1024 == 0 && ((crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64) as usize) > b.run_cap
+                            bn >= 1024
+                                && bn % 1024 == 0
+                                && ((crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64) as usize) > b.run_cap
                         } else {
                             bn >= 2048
                         };

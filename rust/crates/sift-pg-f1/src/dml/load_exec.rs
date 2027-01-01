@@ -632,22 +632,26 @@ pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let _ = ld.close();
     res
 }
-pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: Option<&sift_abi::handles::DsmSegment>, toc: Option<&crate::dml::load_ring::F1WorkerToc>) {
+pub unsafe extern "C" fn sift_tbl_load_worker_rs(
+    _seg: Option<&sift_abi::handles::DsmSegment>,
+    toc: Option<&crate::dml::load_ring::F1WorkerToc>,
+) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let toc = toc
-                .ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
+            let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
             worker_main_rs(toc, false)
         });
     }
 }
-pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(_seg: Option<&sift_abi::handles::DsmSegment>, toc: Option<&crate::dml::load_ring::F1WorkerToc>) {
+pub unsafe extern "C" fn sift_tbl_load_ring_worker_rs(
+    _seg: Option<&sift_abi::handles::DsmSegment>,
+    toc: Option<&crate::dml::load_ring::F1WorkerToc>,
+) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let toc = toc
-                .ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
+            let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
             worker_main_rs(toc, true)
         });
     }

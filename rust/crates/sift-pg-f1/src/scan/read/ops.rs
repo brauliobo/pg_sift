@@ -100,7 +100,8 @@ pub unsafe fn sift_rs_col_read_text(
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let m = sel.count;
-        let lazy = !r.cu().seg.is_null() && !r.is_inline(col)? && cseg_dict_lazy(Segment::from_ref(&*r.cu().seg), col, m);
+        let lazy =
+            !r.cu().seg.is_null() && !r.is_inline(col)? && cseg_dict_lazy(Segment::from_ref(&*r.cu().seg), col, m);
         let arena_ptr = r.src().arena;
         let arena = McxtRef::from_raw(arena_ptr);
         let vo = alloc_zero_in_typed::<u64>(arena_ptr, m as usize + 1)?;

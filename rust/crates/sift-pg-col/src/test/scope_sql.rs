@@ -133,7 +133,10 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             host_result!(sift_cpg_palloc(ptr::null_mut(), 128, true, &mut stats))?;
                             let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
                             let segs = sift_pg_base::guard::opt_slice(segs.cast(), nsegs.max(0) as usize);
-                            let (modulus, stats) = (fcinfo.args().value::<i32>(1), stats.cast::<sift_abi::handles::SiftAggScanStats>().as_ref());
+                            let (modulus, stats) = (
+                                fcinfo.args().value::<i32>(1),
+                                stats.cast::<sift_abi::handles::SiftAggScanStats>().as_ref(),
+                            );
                             let dr = sift_rs_test_wbuf_delete(&*index.cast(), segs, modulus, stats);
                             let removed = *dr.as_ref().unwrap_or(&0);
                             let ur = unlock_maint_after_wbuf_del(&*index.cast::<sift_abi::HostRel>(), removed);

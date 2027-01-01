@@ -8,16 +8,16 @@ use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mem_assert, sift_cpg_st
 use crate::common::host_out;
 use crate::conn::pg::dispatch::StaleParents;
 
+use crate::build::pg::choices_par::sift_colb_peak_note;
 use crate::consts::{SIFT_COL_CUT_MAX, SIFT_SEG_UNIT, SIFT_SEG_VERS, SIFT_SLICE_SLACK_PCT};
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, Scoped};
 use crate::leaf::helpers::create_context;
-use crate::build::pg::choices_par::sift_colb_peak_note;
-use crate::maint::merge::hooks::same_leaves;
 use crate::maint::maintenance_hooks::segment_bound;
 use crate::maint::merge::exec::roll_write_segments;
+use crate::maint::merge::hooks::same_leaves;
 use crate::maint::merge::hooks::seg_spans_rs;
 use crate::maint::merge::{sift_rs_col_view_key_overlap, sift_rs_col_view_overlays};
 use crate::maint::orch::sift_rs_maint_view_match_parts;
@@ -359,7 +359,7 @@ pub(crate) fn begin_colw_gen<'p>(
     fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<&'p mut ColSegWriter, SiftError> {
     unsafe {
-                let w = sift_rs_colw_begin(
+        let w = sift_rs_colw_begin(
             wt.map_or(ptr::null_mut(), |r| r.as_ptr()),
             seg_gen,
             &*schema,

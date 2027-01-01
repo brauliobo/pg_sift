@@ -215,7 +215,8 @@ pub(super) unsafe fn rebuild_buffers(
             let run = create_context(cx, c"sift_col from-index buffer", false)?;
             let step = (|| -> Result<(), SiftError> {
                 let mut xw: crate::core::xstamp::SiftXWaitC = FromZeros::new_zeroed();
-                let (nb, bs) = sift_rs_cwbuf_batches(view, &*ptr::from_ref(be).cast(), &*sc, run.as_ref(), Some(&mut xw))?;
+                let (nb, bs) =
+                    sift_rs_cwbuf_batches(view, &*ptr::from_ref(be).cast(), &*sc, run.as_ref(), Some(&mut xw))?;
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;

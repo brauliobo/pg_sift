@@ -160,9 +160,8 @@ pub unsafe extern "C" fn wbuf_put_piece(
     key: *const WbufKeyC,
 ) {
     // SAFETY: the caller passes a write-buffer page with room for the piece, its address and `len` payload bytes.
-    let (page, tid, payload, key) = unsafe {
-        (&mut *page.cast::<[u8; BLCKSZ]>(), *tid, opt_slice(payload.cast::<u8>(), len), key.as_ref())
-    };
+    let (page, tid, payload, key) =
+        unsafe { (&mut *page.cast::<[u8; BLCKSZ]>(), *tid, opt_slice(payload.cast::<u8>(), len), key.as_ref()) };
     put_piece(page, tid, flags, payload, key);
 }
 fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload: &[u8], key: Option<&WbufKeyC>) {

@@ -45,10 +45,10 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 /// The call of an SQL function.
@@ -285,7 +285,10 @@ impl InspectedIndex {
             for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
                 let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
                 let names = pg::run(|eb| pg::raw::col_leaf_path(self.index.cast(), leaf, eb))?;
-                (*path, *kind) = (name_of(PgRef::from_raw(names.0.cast_const().cast())), name_of(PgRef::from_raw(names.1.cast_const().cast())));
+                (*path, *kind) = (
+                    name_of(PgRef::from_raw(names.0.cast_const().cast())),
+                    name_of(PgRef::from_raw(names.1.cast_const().cast())),
+                );
             }
             sift_rs_maint_leaves_emit(rsi, schema, &paths, &types, &chunks, &bytes, &dict_bytes)
         }

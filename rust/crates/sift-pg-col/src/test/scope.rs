@@ -163,7 +163,9 @@ fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usi
     } else {
         extra
     };
-    Ok(usize::from(unsafe { sift_rs_test_i64_contains(sift_pg_base::guard::opt_slice((*st).members, (*st).n as usize), fk) }))
+    Ok(usize::from(unsafe {
+        sift_rs_test_i64_contains(sift_pg_base::guard::opt_slice((*st).members, (*st).n as usize), fk)
+    }))
 }
 fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Result<(), SiftError> {
     if w == 6 || w == 7 {
@@ -428,8 +430,20 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                         let (mut any, mut own) = (0u32, 0u32);
                         if !log.is_null() {
                             unsafe {
-                                sift_rs_test_page_tombs(sift_pg_base::guard::opt_slice(ents, nents as usize), lo, &offmask, &mut any, &mut own);
-                                sift_rs_test_page_tombs(sift_pg_base::guard::opt_slice(recent, nrec as usize), lo, &offmask, &mut any, &mut own);
+                                sift_rs_test_page_tombs(
+                                    sift_pg_base::guard::opt_slice(ents, nents as usize),
+                                    lo,
+                                    &offmask,
+                                    &mut any,
+                                    &mut own,
+                                );
+                                sift_rs_test_page_tombs(
+                                    sift_pg_base::guard::opt_slice(recent, nrec as usize),
+                                    lo,
+                                    &offmask,
+                                    &mut any,
+                                    &mut own,
+                                );
                             }
                         }
                         pa += u32::from(any > 0);

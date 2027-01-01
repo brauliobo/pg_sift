@@ -463,7 +463,8 @@ pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool
                 }
             }
             let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
-            let nout = merge_segments_simple(index, &sel[..n.max(0) as usize], if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
+            let nout =
+                merge_segments_simple(index, &sel[..n.max(0) as usize], if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
             prog |= nout < n;
             break;
         }

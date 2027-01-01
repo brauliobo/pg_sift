@@ -3,7 +3,10 @@ use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SI
 use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootStats};
 use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_cstr, pg_error, pg_notice, pg_option_err, rel_meta_info};
+use crate::root::pg_callbacks::{
+    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_cstr, pg_error, pg_notice, pg_option_err,
+    rel_meta_info,
+};
 use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs, relops_init_specs_part2_rs,
     relops_parse_key_cut_rs,
@@ -132,7 +135,10 @@ unsafe fn f1_init_rel_impl(
                 let target = CStr::from_ptr(cptr).to_bytes();
                 let mut found = false;
                 for i in 0..n {
-                    if sift_pg_base::cstr::cstr_bytes((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const())) == target {
+                    if sift_pg_base::cstr::cstr_bytes(
+                        (*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()),
+                    ) == target
+                    {
                         found = true;
                         break;
                     }
@@ -146,13 +152,7 @@ unsafe fn f1_init_rel_impl(
         }
         let names_sl = opt_slice(names.as_ptr(), n);
         let col_names = crate::pagg::opt_parse::ColNames::new(F1SchemaView::from_ptr(view.schema), names_sl);
-        relops_init_specs_part2_rs(
-            index,
-            opt_slice(defs.as_ptr(), n),
-            col_names,
-            &*view.schema,
-            &mut *view.pagg,
-        )?;
+        relops_init_specs_part2_rs(index, opt_slice(defs.as_ptr(), n), col_names, &*view.schema, &mut *view.pagg)?;
         if pagg.gorder_group > 0 {
             let gidx = (pagg.gorder_group - 1) as usize;
             if (*defs.as_ptr().add(gidx)).attno == 1 {
@@ -168,7 +168,9 @@ unsafe fn f1_init_rel_impl(
                 continue;
             }
             let attno = (*defs.as_ptr().add(i)).attno;
-            let col_name = sift_pg_base::guard::cstr_or_empty((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()));
+            let col_name = sift_pg_base::guard::cstr_or_empty(
+                (*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()),
+            );
             let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.as_ptr()).try_run()?;
             let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
@@ -200,7 +202,9 @@ unsafe fn f1_init_rel_impl(
         let sc = &*view.schema;
         for (i, col) in sift_pg_base::guard::opt_slice(sc.cols_ptr(), n).iter().enumerate() {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
-                let nm = sift_pg_base::guard::cstr_or_empty((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()));
+                let nm = sift_pg_base::guard::cstr_or_empty(
+                    (*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()),
+                );
                 let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
                 return pg_option_err(c"count_columns", opt_cstr(index, 4), &msg);
             }

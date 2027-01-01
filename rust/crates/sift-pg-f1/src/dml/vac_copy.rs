@@ -49,13 +49,26 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 let mut bulk = BulkWriter::begin(new_table, new_st)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_none() {
-                    if tbl_q(Q_F1_VAC_FIELDS, old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(), ptr::null(), 9) != 0 { 1 } else { 2 }
+                    if tbl_q(
+                        Q_F1_VAC_FIELDS,
+                        old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(),
+                        ptr::null(),
+                        9,
+                    ) != 0
+                    {
+                        1
+                    } else {
+                        2
+                    }
                 } else {
                     let nk = key_order_rs(old_table, old_st, &mut att)?;
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
-                    let sort = crate::table::f2::pg::cluster_sort(old_table.as_ptr().cast(), old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast())?;
+                    let sort = crate::table::f2::pg::cluster_sort(
+                        old_table.as_ptr().cast(),
+                        old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(),
+                    )?;
                     let scan = crate::table::f2::pg::begin_scan(old_table.as_ptr().cast(), ptr::null_mut(), false)?;
                     while let Some(rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -74,7 +87,10 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
-                    let iscan = crate::table::f2::pg::begin_index_scan(old_table.as_ptr().cast(), old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast())?;
+                    let iscan = crate::table::f2::pg::begin_index_scan(
+                        old_table.as_ptr().cast(),
+                        old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(),
+                    )?;
                     loop {
                         let tid_a = crate::table::f2::pg::next_tid(iscan)?;
                         if !tid_a.ok {
@@ -105,8 +121,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             )?;
                         }
                     }
-                    let out_slot =
-                        crate::table::f2::tuple::sort_finish(old_table, scan.cast(), sort, in_slot.cast())?;
+                    let out_slot = crate::table::f2::tuple::sort_finish(old_table, scan.cast(), sort, in_slot.cast())?;
                     loop {
                         let gt = crate::table::f2::pg::get_slot(sort.cast(), out_slot.cast())?;
                         if !gt.ok {
@@ -247,7 +262,8 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                 }
                 Ok(())
             })();
-            let _ = crate::table::f2::pg::end_executor(ptr::null_mut(), slot.cast(), estate, index_info.as_ptr(), false);
+            let _ =
+                crate::table::f2::pg::end_executor(ptr::null_mut(), slot.cast(), estate, index_info.as_ptr(), false);
             res
         });
     }

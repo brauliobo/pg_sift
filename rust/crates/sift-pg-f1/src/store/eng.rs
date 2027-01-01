@@ -396,9 +396,7 @@ pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
             }
         }
         if bk_sl.len() > 1 {
-            sift_host::sort::sort_by(bk_sl, &mut |a, b| {
-                sift_colk_bound_order(a, b).cmp(&0)
-            });
+            sift_host::sort::sort_by(bk_sl, &mut |a, b| sift_colk_bound_order(a, b).cmp(&0));
         }
         Ok(())
     }

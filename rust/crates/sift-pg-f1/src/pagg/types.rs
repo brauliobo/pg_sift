@@ -175,13 +175,10 @@ impl<'a> Rd<'a> {
         let u = self.get_u128();
         ((u >> 1) as i128) ^ -((u & 1) as i128)
     }
-    pub(crate) unsafe fn read_nn_array(
-        &mut self,
-        mcxt: &sift_abi::HostMemCtx,
-        n: usize,
-    ) -> Option<(*mut u32, u32)> {
-        let ptr = unsafe { crate::table::host_helpers::host_alloc(mcxt.as_ptr(), n * core::mem::size_of::<u32>(), 4, false) }
-            .cast::<u32>();
+    pub(crate) unsafe fn read_nn_array(&mut self, mcxt: &sift_abi::HostMemCtx, n: usize) -> Option<(*mut u32, u32)> {
+        let ptr =
+            unsafe { crate::table::host_helpers::host_alloc(mcxt.as_ptr(), n * core::mem::size_of::<u32>(), 4, false) }
+                .cast::<u32>();
         if ptr.is_null() {
             return None;
         }

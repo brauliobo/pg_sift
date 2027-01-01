@@ -205,9 +205,15 @@ impl<'a> Fold<'a> {
                 let _ = host_mcxt_reset(scx);
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;
-                let (entry, stats) = (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast::<sift_abi::handles::SiftAggScanStats>());
+                let (entry, stats) =
+                    (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast::<sift_abi::handles::SiftAggScanStats>());
                 let arg = ptr::from_mut(dead).cast();
-                sift_rs_cwbuf_bulkdelete(&*self.index, &*entry, crate::bm25::bm25::DeadRows(is_dead, arg), stats.as_ref())?;
+                sift_rs_cwbuf_bulkdelete(
+                    &*self.index,
+                    &*entry,
+                    crate::bm25::bm25::DeadRows(is_dead, arg),
+                    stats.as_ref(),
+                )?;
             }
         }
         Ok(())

@@ -14,8 +14,8 @@ use crate::seg::gorder::core_exports::{gorder_chunk, gorder_info};
 use crate::seg::with_open_seg;
 use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::dict::SiftColValueC;
-use core::ptr;
 use core::ffi::{c_char, c_int};
+use core::ptr;
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -285,9 +285,7 @@ pub fn sift_rs_test_part_bounds(
             for e in pk.first..(pk.first + pk.n) {
                 with_open_seg(index, &segs[e as usize], mcxt, |seg| {
                     let record = ptr::from_ref(seg.record()).cast_mut();
-                    let within = |lo, hi| {
-                        host_out(false, |ok, err| rows_within(record, lo, hi, ok, err))
-                    };
+                    let within = |lo, hi| host_out(false, |ok, err| rows_within(record, lo, hi, ok, err));
                     let ok1 = within(ptr::from_ref(&lo), ptr::null())?;
                     let ok2 = within(ptr::null(), if has_next { &next } else { ptr::null() })?;
                     from_lo &= ok1;

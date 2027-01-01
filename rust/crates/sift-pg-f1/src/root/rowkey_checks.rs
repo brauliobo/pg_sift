@@ -2,7 +2,10 @@ use crate::abi::pg_req::{RootArgument, RootCache, RootDescriptor, RootFormat, Ro
 use crate::abi::ws::SK_SEARCHARRAY;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
-use crate::root::pg_callbacks::{ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, cstr_of, mcxt_create, opt_str, pg_error, pg_notice, rel_meta_info, xid_is_current};
+use crate::root::pg_callbacks::{
+    ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, cstr_of, mcxt_create, opt_str, pg_error, pg_notice, rel_meta_info,
+    xid_is_current,
+};
 use crate::root::rowkey::{
     dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl, dead_share_reset_impl,
     row_key_attno_impl, row_key_notnull_impl, row_key_unique_impl,

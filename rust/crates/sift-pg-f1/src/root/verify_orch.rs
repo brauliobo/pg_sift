@@ -343,7 +343,8 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     Ok(())
                 })?;
             } else {
-                let (n, bs) = sift_rs_cwbuf_batches(index, &*core::ptr::from_ref(e).cast(), sc, segcx_p.as_ref(), None)?;
+                let (n, bs) =
+                    sift_rs_cwbuf_batches(index, &*core::ptr::from_ref(e).cast(), sc, segcx_p.as_ref(), None)?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
                     let bjr = &*bj;
                     for &k in opt_slice(bjr.keys, bjr.nrows as usize) {

@@ -135,7 +135,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                     rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                     snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                 )
-                    .try_scan(None, |_, row| emit_slot_pair(row, key, km1, key2, km2, f))
+                .try_scan(None, |_, row| emit_slot_pair(row, key, km1, key2, km2, f))
             }
         })();
         for km in [km1, km2] {

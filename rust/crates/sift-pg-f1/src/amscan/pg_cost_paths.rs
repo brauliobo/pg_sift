@@ -462,7 +462,8 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
                 q.sel = rcs;
                 q.arr_len = if q.is_sao {
-                    let snd = crate::pg::list_nth::<sift_abi::PgNode>(ci.args().as_ptr().cast(), 1).unwrap_or(core::ptr::null_mut());
+                    let snd = crate::pg::list_nth::<sift_abi::PgNode>(ci.args().as_ptr().cast(), 1)
+                        .unwrap_or(core::ptr::null_mut());
                     pg::array_length(root, snd.cast())?
                 } else {
                     1.0

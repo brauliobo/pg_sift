@@ -16,7 +16,10 @@ use crate::pagg::opt_parse::{
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
-use crate::root::pg_callbacks::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_cstr, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{
+    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_cstr, opt_str, pg_error,
+    pg_option_err, rel_meta_info, xid_op,
+};
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
 
@@ -58,7 +61,8 @@ pub(crate) unsafe fn relops_init_prepare_rs(
     names: PgRef<'_, Option<PgRef<'_, c_char>>>,
 ) -> Result<(F1RelOptViewC, u32, u32, u32), SiftError> {
     unsafe {
-        let _r_cp = pg_leaf!(RootColumn; i32s_0: 1, p0: index.as_ptr(), p1: r.as_ptr(), p2: names.as_ptr()).try_run()?;
+        let _r_cp =
+            pg_leaf!(RootColumn; i32s_0: 1, p0: index.as_ptr(), p1: r.as_ptr(), p2: names.as_ptr()).try_run()?;
         let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: r.as_ptr()).try_run()?;
         let schema: *const SiftColSchema = r_rel.p3.cast();
         let pagg: *mut SiftCPaggSpecC = r_rel.p4.cast();
@@ -165,7 +169,8 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             }
         }
         let ol_opt = opt_cstr(index, 12);
-        let e = sift_cgord_layout_parse(ol_opt.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pg.glayout.as_mut_ptr());
+        let e =
+            sift_cgord_layout_parse(ol_opt.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pg.glayout.as_mut_ptr());
         if !e.is_null() {
             col_opt_err_rs(c"order_layout", ol_opt, CStr::from_ptr(e))?;
         }

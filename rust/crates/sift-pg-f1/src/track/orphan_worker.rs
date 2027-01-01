@@ -98,12 +98,14 @@ pub unsafe extern "C" fn sift_col_dead_begin(
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_col_dead_note_row(d: Option<&mut crate::track::dv::SiftColDeadRs>, old: Option<&sift_abi::HostSlot>, upto: i16) {
+pub unsafe extern "C" fn sift_col_dead_note_row(
+    d: Option<&mut crate::track::dv::SiftColDeadRs>,
+    old: Option<&sift_abi::HostSlot>,
+    upto: i16,
+) {
     unsafe {
         pg_global::result(|| {
-            let (Some(st), Some(slot)) =
-                (d, old)
-            else {
+            let (Some(st), Some(slot)) = (d, old) else {
                 return Ok(());
             };
             crate::track::dv::sift_rs_col_dead_note_row(st, slot, upto)
@@ -113,8 +115,7 @@ pub unsafe extern "C" fn sift_col_dead_note_row(d: Option<&mut crate::track::dv:
 pub unsafe extern "C" fn sift_col_dead_add(d: Option<&mut crate::track::dv::SiftColDeadRs>, key: u64) {
     unsafe {
         pg_global::result(|| {
-            let st = d
-                .ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
+            let st = d.ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
             crate::track::dv::sift_rs_col_dead_add(st, key)
         });
     }
@@ -131,12 +132,7 @@ pub unsafe extern "C" fn sift_col_dead_end(d: Option<Box<crate::track::dv::SiftC
 }
 pub unsafe extern "C" fn sift_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) {
     unsafe {
-        pg_global::result(|| {
-            crate::track::track::sift_rs_col_track_check(
-                heap,
-                index,
-            )
-        });
+        pg_global::result(|| crate::track::track::sift_rs_col_track_check(heap, index));
     }
 }
 pub unsafe extern "C" fn sift_col_track_rebaseline(index: Option<&HostRel>, heap: Option<&HostRel>) -> bool {
@@ -176,9 +172,7 @@ pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
 }
 pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: Option<&HostRel>) {
     unsafe {
-        pg_global::result(|| {
-            crate::track::track::sift_rs_col_f1_track_reconcile(index)
-        });
+        pg_global::result(|| crate::track::track::sift_rs_col_f1_track_reconcile(index));
     }
 }
 pub use crate::track::track::sift_rs_col_track_own as sift_col_track_own;
