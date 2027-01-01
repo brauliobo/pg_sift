@@ -293,7 +293,7 @@ unsafe fn sub_month_table(
 unsafe fn old_member_owned(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    d: *const SiftScopeDirtyC,
+    d: Option<&SiftScopeDirtyC>,
     pm: *const SiftScopePairMapC,
     key: i64,
     member: i64,
@@ -310,7 +310,7 @@ unsafe fn old_member_owned(
             let kind = sift_rs_f2a_scope_ent_route(old, member, homes.as_mut_ptr(), 4, &mut nh)?;
             return Ok(Some(kind != 0 && nh > 0 && homes[0] == key));
         }
-        if !d.is_null() {
+        if let Some(d) = d {
             let dr = &*d;
             let dmems = if dr.nmembers > 0 && !dr.members.is_null() {
                 sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize)
@@ -339,7 +339,7 @@ unsafe fn old_member_owned(
 }
 pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: *mut SiftKeySubStateC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     r: u32,
     bin_cut: *const [f64; 2],
     is_excl: bool,
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
-            sift_rs_f2a_scope_sub_state_ensure_excl(dst)?;
+            sift_rs_f2a_scope_sub_state_ensure_excl(&mut *dst)?;
             let ex = &mut *dr.excl;
             (ptr::from_mut(&mut ex.all), ptr::from_mut(&mut ex.months), ptr::from_mut(&mut ex.days))
         } else {

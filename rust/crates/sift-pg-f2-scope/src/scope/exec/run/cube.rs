@@ -155,7 +155,7 @@ pub unsafe fn scope_overlay_classify_checked(
     unsafe {
         crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
             meta,
-            root_p,
+            root_p.as_ref(),
             key,
             entity,
             changed_p,

@@ -164,10 +164,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             &s.l1_dayindex,
         )
     }?;
-    unsafe { stream_close(st) };
+    unsafe { stream_close(st.as_mut()) };
     Ok(())
 }
-pub unsafe fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
+pub unsafe fn sift_emit_stream_abort(st: Option<&mut SiftEmitStreamState>) {
     unsafe { stream_close(st) };
 }
 unsafe fn dump_shard_pool(
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             res = out.put(ftr);
         }
         res?;
-        stream_close(st);
+        stream_close(st.as_mut());
         Ok(())
     }
 }

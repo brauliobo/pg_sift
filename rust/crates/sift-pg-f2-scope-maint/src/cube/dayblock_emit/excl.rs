@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
             let cell = SiftScopeExclMonthCellC { month_id: me.month_id, cube_len: clen, cube_off: at };
             dir_push(dir_mcxt, months, nm, cm, 64, cell)?;
         }
-        pack_day_table(key_ord, &ex.days, out, base, dbs, ndb, cdb, dir_mcxt)?;
+        pack_day_table(key_ord, Some(&ex.days), out, base, dbs, ndb, cdb, dir_mcxt)?;
         ek.ring_excl_mask = ex.ring_excl_mask;
         dir_push(dir_mcxt, keys, nk, ck, 32, ek)
     }

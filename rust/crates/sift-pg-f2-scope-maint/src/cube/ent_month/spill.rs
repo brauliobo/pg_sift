@@ -34,7 +34,7 @@ unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) ->
             let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
-                sift_em_dm_from_slot(&*hdr, em_slot_dmasks(a, slot), u32::from(a.shape.nmeas), &raw mut dm);
+                sift_em_dm_from_slot(&*hdr, em_slot_dmasks(a, slot), u32::from(a.shape.nmeas), &mut dm);
                 (hdr.k, &dm)
             };
             w.put(&key, &cube, dm_ref)?;

@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     m: &crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
     pidx_out: *mut u64,
-    out: *mut ScopePartitionV3C,
+    out: &mut ScopePartitionV3C,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

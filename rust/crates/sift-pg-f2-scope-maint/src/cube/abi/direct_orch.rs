@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
                 gidx,
                 head,
                 ptr::null(),
-                ptr::null(),
+                None,
                 sift_pg_base::pg::context(b.caller),
             )
         } else {

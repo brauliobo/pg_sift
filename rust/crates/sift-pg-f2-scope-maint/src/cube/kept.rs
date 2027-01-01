@@ -77,7 +77,7 @@ pub unsafe fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     job: &mut crate::cube::abi::RustRefreshJob,
-    p: *mut SiftCubeKeyPlanC,
+    p: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &mut *p;
@@ -102,10 +102,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         };
         let dp =
             if !pr.kept_days.is_null() { pr.kept_days as *const SiftScopeDayTableC } else { ptr::from_ref(&no_days) };
-        sift_f2a_key_tables_put(&mut buf, &*pr.kept_cube, &*mp, dp)?;
+        sift_f2a_key_tables_put(&mut buf, &*pr.kept_cube, &*mp, dp.as_ref())?;
         if !pr.kept_excl.is_null() {
             let ex = &*pr.kept_excl;
-            sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)?;
+            sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, Some(&ex.days))?;
         }
         let kept = &mut (*job).kept;
         pr.kept_off = kept.len;

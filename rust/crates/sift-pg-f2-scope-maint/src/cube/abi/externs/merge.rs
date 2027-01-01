@@ -98,20 +98,18 @@ pub unsafe fn sift_f2a_src_map_gidx(part_gidx_map: *const u32, npart_gidx_map: u
 #[inline]
 pub unsafe fn sift_f2a_spec_join_full_info(
     spec: &SiftScopeBuildSpecC,
-    shape_out: *mut SiftScopeShapeC,
+    shape_out: &mut SiftScopeShapeC,
     flags_out: &mut u32,
     time_leaf_out: &mut i16,
     meta_epoch_out: &mut u64,
     legacy_f2_out: &mut bool,
 ) {
-    unsafe {
-        let sp = spec;
-        *shape_out = sp.shape;
-        *flags_out = sp.flags;
-        *time_leaf_out = sp.time_leaf;
-        *meta_epoch_out = sp.meta_epoch;
-        *legacy_f2_out = sp.legacy_f2;
-    }
+    let sp = spec;
+    *shape_out = sp.shape;
+    *flags_out = sp.flags;
+    *time_leaf_out = sp.time_leaf;
+    *meta_epoch_out = sp.meta_epoch;
+    *legacy_f2_out = sp.legacy_f2;
 }
 #[inline]
 pub unsafe fn sift_f2a_mcxt_delete_release(cx: &HostMemCtx) {

@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_scope_member_pairmap(m: &SiftScopeMetaC) -> *mut SiftS
 }
 pub(crate) unsafe fn sift_scope_overlay_classify(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     key: i64,
     e: ScopeEntity<'_>,
     changed: *const i64,

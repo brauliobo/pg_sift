@@ -294,7 +294,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 }
 pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     ctx_v: *mut PartSubCtx<'_>,
-    gone: *const SiftDsetGoneC,
+    gone: Option<&SiftDsetGoneC>,
     l2: &SiftKeySubStateC,
     p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         for e in &mut ctx.parts {
             rparts_vec.push(e.part_id);
             if e.loaded {
-                if !gone.is_null() {
+                if let Some(gone) = gone {
                     let st = sift_rs_f2a_scope_sub_dsets_exact(
                         &mut e.st,
                         &*gone,

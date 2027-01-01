@@ -59,7 +59,7 @@ unsafe fn plan_combined_key(
         if !r.is_null() && (!retired.is_empty() || !d.is_null()) {
             let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d)?;
+                let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d.as_ref())?;
                 let mut nt = 0u32;
                 if !retired.is_empty() || h.is_some_and(|s| !s.is_empty()) {
                     let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];

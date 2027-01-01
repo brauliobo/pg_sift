@@ -28,11 +28,11 @@ fn put_sized(
 unsafe fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     put_sized(out, |out| unsafe { sift_rs_f2a_scube_dump(out, c) })
 }
-unsafe fn sday_dump(out: &mut PgBytes<'_>, days: *const SiftScopeDayTableC) -> Result<(), SiftError> {
+unsafe fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
     unsafe {
-        if days.is_null() {
+        let Some(days) = days else {
             return Ok(());
-        }
+        };
         let dr = &*days;
         if dr.n == 0 {
             return Ok(());
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     out: &mut PgBytes<'_>,
     all: &SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
+    days: Option<&SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         put_cube(out, all)?;
@@ -178,10 +178,10 @@ pub(super) unsafe fn write_key(
     };
     unsafe {
         buf.clear();
-        sift_rs_f2a_key_tables_put(buf, &k.l2_all, &k.l2_months, &k.l2_days)?;
+        sift_rs_f2a_key_tables_put(buf, &k.l2_all, &k.l2_months, Some(&k.l2_days))?;
         if !k.excl.is_null() {
             let er = &*k.excl;
-            sift_rs_f2a_key_tables_put(buf, &er.all, &er.months, &er.days)?;
+            sift_rs_f2a_key_tables_put(buf, &er.all, &er.months, Some(&er.days))?;
         }
         put_rings(buf, opt_slice(k.ring, (*v.nrings) as usize))?;
         put_mmap(buf, &k.mmap)?;

@@ -323,7 +323,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
                 let root = sift_scope_l2_find(&sc.meta, value, &mut root);
                 let kept = ptr::null();
                 let (changed, n) = (sc.changed, sc.nchanged);
-                sift_scope_overlay_classify(&sc.meta, root, value, entity, changed, kept, n, &mut edit);
+                sift_scope_overlay_classify(&sc.meta, root.as_ref(), value, entity, changed, kept, n, &mut edit);
                 let unmoved = edit.exact && edit.nadded == 0 && edit.nremoved == 0;
                 sift_scope_edit_free(&mut edit);
                 unmoved

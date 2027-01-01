@@ -1,7 +1,7 @@
 use super::*;
 pub(super) unsafe fn pack_day_table(
     key_ord: u32,
-    dt: *const SiftScopeDayTableC,
+    dt: Option<&SiftScopeDayTableC>,
     out: &mut dyn ScopeOut,
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
@@ -10,9 +10,9 @@ pub(super) unsafe fn pack_day_table(
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if dt.is_null() {
+        let Some(dt) = dt else {
             return Ok(());
-        }
+        };
         let dtr = &*dt;
         if dtr.n == 0 {
             return Ok(());
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     unsafe {
         let rr = &*r;
         if !rr.l2_days.is_null() {
-            return pack_day_table(key_ord, rr.l2_days, out, base, entries, ne, cap, dir_mcxt);
+            return pack_day_table(key_ord, rr.l2_days.as_ref(), out, base, entries, ne, cap, dir_mcxt);
         }
         if !rr.from.is_null() {
             let (_, dayblocks, _) = ((*rr.from).l2_year.get(), (*rr.from).dayblocks.get(), (*rr.from).excl.get());

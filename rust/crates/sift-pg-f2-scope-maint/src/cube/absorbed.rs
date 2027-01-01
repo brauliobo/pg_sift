@@ -360,14 +360,14 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_set_cells(
-    a: *mut SiftScopeAbsorbedC,
+    a: Option<&mut SiftScopeAbsorbedC>,
     part_gen: u64,
     cells: &[SiftScopeAbsorbedCellC],
 ) {
     let n = cells.len() as u64;
-    if a.is_null() {
+    let Some(a) = a else {
         return;
-    }
+    };
     unsafe {
         sift_f2a_phase_visit_row_delta(13);
         sift_f2a_phase_visit_row_delta(16);

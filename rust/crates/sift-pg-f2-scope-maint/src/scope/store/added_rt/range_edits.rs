@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
             return Ok(());
         }
         let r_ptr = if found_root { rb } else { ptr::null() };
-        sift_rs_f2a_scope_overlay_classify(&sc.meta, r_ptr, key, sc.entity(), ch, ptr::null(), nch, ed_out)?;
+        sift_rs_f2a_scope_overlay_classify(&sc.meta, r_ptr.as_ref(), key, sc.entity(), ch, ptr::null(), nch, ed_out)?;
         let ed = &*ed_out;
         let nedit = ed.nadded + ed.nremoved;
         if nedit == 0 {

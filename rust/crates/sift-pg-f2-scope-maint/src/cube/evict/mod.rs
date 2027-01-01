@@ -169,10 +169,10 @@ fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
         n
     }
 }
-unsafe fn excl_base_bytes(e: *const KeyExclAccC) -> usize {
-    if e.is_null() {
+unsafe fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
+    let Some(e) = e else {
         return 0;
-    }
+    };
     size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + unsafe { sift_scube_bytes(&(&*e).all) }
 }
 unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
@@ -185,7 +185,7 @@ unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
     }
 }
 unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
-    unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }
+    unsafe { excl_base_bytes(e.as_ref()) + excl_l2m_bytes(e) }
 }
 pub unsafe fn sift_rs_f2a_sbld_account(
     b: &mut crate::cube::abi::RustScopeBuild,
@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_f2a_sbld_account(
         let (base, open, l2m) = {
             let base = size_of::<KeyAccC>() + ring_bytes(&v, kr) + sift_scube_bytes(&kr.l2_all)
                 - size_of::<SiftScopeCubeAccC>()
-                + excl_base_bytes(kr.excl);
+                + excl_base_bytes(kr.excl.as_ref());
             let open = (sift_scube_bytes(&kr.l1_all) - size_of::<SiftScopeCubeAccC>())
                 + sift_smonth_bytes(&kr.l1_months)
                 + sift_sday_bytes(&kr.l1_days)

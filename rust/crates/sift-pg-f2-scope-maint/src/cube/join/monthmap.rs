@@ -329,14 +329,14 @@ pub(super) unsafe fn join_rings(
 }
 unsafe fn map_months(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     map: &[u32],
     acc: &mut SiftMonthMapAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if r.is_null() {
+        let Some(r) = r else {
             return Ok(());
-        }
+        };
         let mut ngrans = 0u32;
         let st = sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans);
         if !st.is_ok() || ngrans == 0 {
@@ -418,7 +418,7 @@ pub(super) unsafe fn join_monthmap(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for (si, s) in src.iter().enumerate() {
             if !s.root.is_null() {
-                status = map_months(&*s.meta, s.root, &maps[si], acc);
+                status = map_months(&*s.meta, s.root.as_ref(), &maps[si], acc);
                 if !status.is_ok() {
                     break;
                 }

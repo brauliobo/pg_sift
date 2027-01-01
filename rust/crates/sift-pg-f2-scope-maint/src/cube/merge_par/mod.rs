@@ -428,7 +428,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
             }
             if !item_st.is_ok() {
-                sift_emit_stream_abort(st_ptr);
+                sift_emit_stream_abort(st_ptr.as_mut());
                 sift_f2a_handoff_writer_abort(&mut *hw.as_mut_ptr().cast());
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(&mut *plan, slot);
