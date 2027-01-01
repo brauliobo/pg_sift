@@ -3,6 +3,8 @@
 -- normal plan whether the scan keeps all units, a few far apart (the ranges below skip most of them) or only some rows of each, serially or with workers,
 -- and with a second segment in the index.
 CREATE EXTENSION pg_sift_helpers;
+CREATE EXTENSION pg_sift_test;
+SET sift.test_create_format1 = on;
 SET sift.agg_force = on;
 SET sift.test_ahead_cold = on;
 CREATE TABLE ev (id int PRIMARY KEY, grp int, amount int, pad text) WITH (fillfactor = 10, autovacuum_enabled = false);
@@ -54,6 +56,29 @@ SELECT name, (same(q)).* FROM q ORDER BY name;
  ranges far apart    |           7 |              0
 (4 rows)
 
+-- a move to another tablespace leaves no page in shared buffers: the units far apart come from the storage ahead of the scan
+SET max_parallel_workers_per_gather = 0;
+SET allow_in_place_tablespaces = on;
+CREATE TABLESPACE read_ahead_ts LOCATION '';
+ALTER INDEX ev_col SET TABLESPACE read_ahead_ts;
+SELECT q AS far_apart FROM q WHERE name = 'ranges far apart' \gset
+SELECT FROM sift._test_segment_reads(true);
+--
+(1 row)
+
+SELECT count(*) AS result_rows FROM (:far_apart) r;
+ result_rows 
+-------------
+           7
+(1 row)
+
+SELECT ahead_blocks > 0 AS read_ahead FROM sift._test_segment_reads();
+ read_ahead 
+------------
+ t
+(1 row)
+
 DROP FUNCTION same(text);
 DROP TABLE q, ev;
-DROP EXTENSION pg_sift_helpers;
+DROP TABLESPACE read_ahead_ts;
+DROP EXTENSION pg_sift_helpers, pg_sift_test;

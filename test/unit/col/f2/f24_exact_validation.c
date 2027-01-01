@@ -251,10 +251,8 @@ static void
 test_ldep_validation(void)
 {
 	SiftDerivedListHdr dlh = {0};
-	uint8		dep_bits[1] = {0x01};	/* granule 0 dependent, granule 1 bypass */
 	SiftGranDepsBuf gbuf = {0};
 	SiftDerivedGranDeps gd;
-	SiftDerivedListRefSpan spans[2] = {{0}, {0}};
 	char		ref_buf[256] = {0};
 	uint64		off = 0;
 	uint64		dlen = 0;
@@ -263,12 +261,9 @@ test_ldep_validation(void)
 	char	   *copy;
 	uint64		expected_spec;
 	uint64		wrong_spec;
-	SiftDerivedListPart dlp = {0};
 	SiftLookupDirtyView dirty = {0};
 	int64		dirty_miss[1] = {999};
 	int64		dirty_hit[1] = {42};
-	uint64		refs_off = 0;
-	bool		corrupt = false;
 	SiftLookupDepsHdr *dh;
 	SiftLookupDepsSlot *slots;
 
@@ -299,32 +294,21 @@ test_ldep_validation(void)
 	pfree(gbuf.maps);
 	sec = (char *) sec_in.data;
 	dlen = sec_in.len;
-	(void) spans;
 	SIFT_CHECK(sec != NULL && dlen >= sizeof(SiftLookupDepsHdr) + 2 * sizeof(SiftLookupDepsSlot));
 	SIFT_CHECK(has_refs);
 	SIFT_CHECK(sift_deps_sec_validate(sec, dlen, 2) == NULL);
 	SIFT_CHECK(sift_deps_sec_validate_spec(sec, dlen, 2, expected_spec) == NULL);
 
 	/* Positive pruning checks. */
-	dlp.hdr = dlh;
-	dlp.dependent = dep_bits;
-	dlp.deps_v2_hdr = (const SiftLookupDepsHdr *) sec;
-	dlp.deps_v2_slots = (const SiftLookupDepsSlot *) (sec + sizeof(SiftLookupDepsHdr));
-	dlp.deps_v2_data = sec;
-	dlp.deps_v2_len = dlen;
-
 	dirty.entity_exact = true;
 	dirty.lookup_unchanged = true;
 	dirty.entity_ids = (SiftConnKeys) {.keys = dirty_miss, .n = 1};
-	SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
-	SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 1, &dirty, &refs_off, &corrupt) && !corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(sec, dlen, 2, expected_spec, 0, true, &dirty) == 1);
+	SIFT_CHECK(sift_lookup_deps_pruned(sec, dlen, 2, expected_spec, 1, false, &dirty) == 1);
 	dirty.entity_ids = (SiftConnKeys) {.keys = dirty_hit, .n = 1};
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(sec, dlen, 2, expected_spec, 0, true, &dirty) == 0);
 
 	copy = palloc(dlen);
-	dlp.deps_v2_hdr = (const SiftLookupDepsHdr *) copy;
-	dlp.deps_v2_slots = (const SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
-	dlp.deps_v2_data = copy;
 
 	/* 1. Codec 2 rejected on v1 (fk_codec) and always rejected for map_codec; codec 4 rejected; codec 3 accepted when valid. */
 	memcpy(copy, sec, dlen);
@@ -332,19 +316,19 @@ test_ldep_validation(void)
 	slots = (SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	slots[0].fk_codec = 2;
 	SIFT_CHECK(sift_deps_sec_validate(copy, dlen, 2) != NULL);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 0, true, &dirty) == -1);
 
 	memcpy(copy, sec, dlen);
 	slots = (SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	slots[0].map_codec = 2;
 	SIFT_CHECK(sift_deps_sec_validate(copy, dlen, 2) != NULL);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 0, true, &dirty) == -1);
 
 	memcpy(copy, sec, dlen);
 	slots = (SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	slots[0].fk_codec = 4;
 	SIFT_CHECK(sift_deps_sec_validate(copy, dlen, 2) != NULL);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 0, true, &dirty) == -1);
 
 	/* Valid codec 3 (BLOOM_ONLY) with fk_off == 0 is accepted. */
 	memcpy(copy, sec, dlen);
@@ -358,21 +342,19 @@ test_ldep_validation(void)
 	dh = (SiftLookupDepsHdr *) copy;
 	dh->spec = wrong_spec;
 	SIFT_CHECK(sift_deps_sec_validate_spec(copy, dlen, 2, expected_spec) != NULL);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && corrupt);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 1, &dirty, &refs_off, &corrupt) && corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 0, true, &dirty) == -1);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 1, false, &dirty) == -1);
 
 	/* 3. Bypass short-circuit abuse: BYPASS flag on dependent slot with refs/fks rejected! */
 	memcpy(copy, sec, dlen);
 	slots = (SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	slots[0].flags |= SIFT_LDEP_SLOT_BYPASS;
 	SIFT_CHECK(sift_deps_sec_validate(copy, dlen, 2) != NULL);
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && corrupt);
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 0, true, &dirty) == -1);
 
 	/* 4. Bypass slot contradicting derived-list dependent bitmap rejected! */
 	memcpy(copy, sec, dlen);
-	dep_bits[0] = 0x03;			/* mark granule 1 dependent in derived-list bitmap */
-	SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 1, &dirty, &refs_off, &corrupt) && corrupt);
-	dep_bits[0] = 0x01;
+	SIFT_CHECK(sift_lookup_deps_pruned(copy, dlen, 2, expected_spec, 1, true, &dirty) == -1);
 
 	pfree(copy);
 	pfree(sec);

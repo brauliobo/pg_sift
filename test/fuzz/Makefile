@@ -178,10 +178,6 @@ $(OUT)/tool/query.o: c/query.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(TOOL_CFLAGS) -fwrapv -fno-strict-aliasing -c -o $@ $<
 
-$(OUT)/tool/bench_on-%.o: ../bench_on/%.c ../bench_on/host.h
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) -std=gnu17 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -Wall -Wextra -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -I../.. $(SIFT_INC) -isystem $(PGINC) -c -o $@ $<
-
 $(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_AUTOLINK)
@@ -209,14 +205,6 @@ $(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 $(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_AUTOLINK)
-
-$(OUT)/tools/bench_on-u64set: $(OUT)/tool/bench_on-u64set.o $(OUT)/tool/bench_on-host.o
-	@mkdir -p $(@D)
-	$(CC) -std=gnu17 -O1 -g $(SAN) $(FZ_GC_LDFLAGS) -o $@ $^
-
-$(OUT)/tools/bench_on-f1_keyidx: $(OUT)/tool/bench_on-f1_keyidx.o $(OUT)/tool/bench_on-host.o
-	@mkdir -p $(@D)
-	$(CC) -std=gnu17 -O1 -g $(SAN) $(FZ_GC_LDFLAGS) -o $@ $^
 
 # every file of regress/ is an input that crashed a target before its fix, named TARGET-what: replays them, fails if one comes back
 # (FZ_STRICT: an error of a class other than corruption is a failure too)

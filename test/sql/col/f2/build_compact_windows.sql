@@ -30,10 +30,8 @@ CREATE INDEX samples_col ON samples USING sift_col (id, day, amount, label)
     WITH (key_order = 'id, day', time_slice = 'day', preagg = 'off');
 RESET temp_file_limit;
 SELECT 'pool', workers_launched > 0, peak_stage_bytes BETWEEN 1 AND 1536 * 1024 FROM sift._test_build_stats();
-SELECT 'stage', count(*) = 8, bool_and(backend_visits > 0) FROM sift._test_phases()
-WHERE phase_id = 'col.build.stage' AND unit = 'count' AND resource_id IN (
-    'part_weights.visits', 'reserve_pool.visits', 'f2_stage_begin.visits', 'f2_stage_scan_done.visits',
-    'stage_spilled.visits', 'store_slice.visits', 'write_to_spill.visits', 'stage_next.visits');
+SELECT 'stage', stage_chunks_encoded > 0 AND spilled_slices = 0, stage_chunks_decoded >= stage_chunks_encoded
+FROM sift._test_build_stats();
 UPDATE samples SET amount = amount + 1 WHERE id % 5 = 0;
 SELECT sift._test_f2_compact_step('samples_col', 0, 1) <> 'failed';
 VACUUM (FREEZE, PARALLEL 2) samples;

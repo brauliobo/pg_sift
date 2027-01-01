@@ -25,7 +25,7 @@ CREATE TABLE facts (
 
 -- 4,096 rows across 2 time-slice parts x 16 granules each (32 granules total)
 -- so each parallel participant processes >8 granules per claim, exercising both
--- multi-granule claim execution and SiftU64Set growth in seen_payloads.
+-- multi-granule claim execution and more shared payloads than the first size of their set.
 INSERT INTO facts
 SELECT
 	g,

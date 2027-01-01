@@ -1,4 +1,5 @@
 -- The unordered custom scan reads the heap pages of sparse matches ahead; the rows are the same either way
+CREATE EXTENSION pg_sift_test;
 CREATE TABLE pf (id serial, a_count int, body text);
 -- one row per heap page, every 40th page and a run of adjacent pages match
 INSERT INTO pf (a_count, body) SELECT i, CASE WHEN i % 40 = 0 OR i BETWEEN 500 AND 530 THEN 'rare ' ELSE 'common ' END || repeat('x', 6000)
@@ -42,4 +43,32 @@ SELECT (SELECT count(*) FROM (SELECT id FROM pf WHERE body @@> 'rare' LIMIT 3) l
        3 |   60
 (1 row)
 
-DROP TABLE pf, pf_on, pf_off;
+-- a move to another tablespace leaves no page in shared buffers: the postings of a query come from the storage ahead of the evaluation
+CREATE TABLE words (id int, body text);
+INSERT INTO words SELECT i, 'common ' || md5(i::text) || CASE WHEN i % 3 = 0 THEN ' third' ELSE '' END FROM generate_series(1, 20000) i;
+SET client_min_messages = warning;
+CREATE INDEX words_idx ON words USING sift (body);
+RESET client_min_messages;
+SET max_parallel_workers_per_gather = 0;
+SET allow_in_place_tablespaces = on;
+CREATE TABLESPACE prefetch_ts LOCATION '';
+ALTER INDEX words_idx SET TABLESPACE prefetch_ts;
+SELECT FROM sift._test_segment_reads(true);
+--
+(1 row)
+
+SELECT count(*) FROM words WHERE body @@> 'common third';
+ count 
+-------
+  6666
+(1 row)
+
+SELECT ahead_blocks > 0 AS read_ahead FROM sift._test_segment_reads();
+ read_ahead 
+------------
+ t
+(1 row)
+
+DROP TABLE pf, pf_on, pf_off, words;
+DROP TABLESPACE prefetch_ts;
+DROP EXTENSION pg_sift_test;

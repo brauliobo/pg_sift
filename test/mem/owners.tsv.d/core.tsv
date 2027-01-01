@@ -1,6 +1,5 @@
 core/cachebudget.h	loop	sift_bound_ceil_log
 core/cachebudget.h	loop	sift_cache_kind_evict_all
-core/cachebudget.h	loop	sift_i64_sort_unique
 core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/f1/lane.h	read	new_locked read_share_locked
@@ -12,8 +11,6 @@ core/ffi.h	loop*4	spool_roundtrip
 core/pg.h	loop	sift_nodes_disabled
 core/pg.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
 postgres/mem/memory.c	allocate*2	sift_pg_resize_huge
-core/runtime.h	allocate*2	sift_u64set_alloc
-core/runtime.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/scan_types.h	loop	sift_catmemo_gen
 core/sift.h	allocate	sift_vec_alloc
 core/sift.h	allocate*2	sift_regrow_to
@@ -138,8 +135,7 @@ postgres/buf/wal/journal.c	write*2	bl_log_l0_append
 postgres/buf/page/write.c		sift_f2_pg_xform_visit
 postgres/buf/page/write.c	allocate loop*2 read*2	f2e_probe_next
 postgres/buf/page/write.c	allocate*2	f2e_vac_hash sift_f2s3_hp_begin_try
-postgres/buf/page/write.c	loop	hp_probe_gone wr_log_older_snaps
-postgres/buf/page/track.c	allocate	f2e_wrap
+postgres/buf/page/write.c	loop	hp_probe_gone sift_hot_chain_ends_try wr_log_older_snaps
 postgres/buf/page/track.c	allocate loop	f2r_track_target
 postgres/buf/page/track.c	allocate*2	f2r_recursive_track
 postgres/buf/page/track.c	loop	f2r_extract_key
@@ -196,12 +192,11 @@ postgres/exec/store/mem.c	allocate	sift_ile_alloc
 postgres/exec/store/mem.c	allocate*2 loop	sift_ile_close
 postgres/exec/agg/gpu.c	loop	sift_agg_preagg_reads_for_aggs sift_preagg_inputs_att_bloom
 postgres/exec/agg/derived.c	allocate	sift_plan_limit
-postgres/exec/agg/derived.c	loop*3	two_preagg_sort_stored
 postgres/exec/store/loc.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
 postgres/exec/store/loc.c	allocate	sift_agg_correction_view
 postgres/exec/store/loc.c	loop	sift_f2_agg_strip_relabel_node
 postgres/exec/store/sections.c	allocate	f2e_worker_state
-postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation f2e_emit mt_derived_parts_cb
+postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation f2e_emit
 postgres/exec/store/sections.c	sql	sift_col_granules sift_index_size_breakdown sift_shrink_detail
 postgres/exec/sql/spi.c	allocate	sift_sql_pg_hash_init
 postgres/exec/sql/spi.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
@@ -215,7 +210,6 @@ postgres/rt/text_host.c	loop	bm25_raise
 postgres/rt/err.c	allocate	sift_host_realloc
 postgres/rt/err.c	allocate*2	sift_host_alloc
 postgres/rt/reset.c	allocate	sift_rs_own
-postgres/rt/hooks.c	allocate	sift_entry_pg_hash
 postgres/rt/hooks.c	loop	adjust_indexes sift_entry_pg_catalog sift_entry_pg_quarantine_worker
 postgres/rt/hooks.c	loop*3 read	sift_vis_host_heap_filter_page
 postgres/rt/hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf
@@ -240,8 +234,9 @@ postgres/plan/cost/order.c		f2r_cost_visit f2r_journal_info
 postgres/plan/cost/order.c	allocate	f2r_column_clauses f2r_copy_sample f2r_planner_indexes
 postgres/plan/cost/order.c	allocate*2	f2r_ordered_paths
 postgres/plan/cost/order.c	callback	ord_pathlist
-postgres/plan/cost/order.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path f2r_native_order f2r_parents
-postgres/plan/cost/order.c	loop*2	f2r_cost_inputs f2r_visit_stored
+postgres/plan/cost/order.c	loop	cost_items cost_prefix_sel f2r_array_values f2r_compare_path f2r_parents
+postgres/plan/cost/order.c	loop*2	f2r_cost_inputs
+postgres/plan/cost/order.c	loop*3	f2r_native_order
 postgres/plan/cost/order.c	loop*3	f2r_candidates
 postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
@@ -266,3 +261,5 @@ postgres/rt/sql.c	loop	sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift
 postgres/rt/sql.c	write	sift_crt_pg_record_reuse
 postgres/rt/inval.c	allocate loop	sift_crt_pg_invalidations
 postgres/rt/inval.c	allocate loop*2	sift_crt_pg_retired_indexes
+postgres/shim.c	read	sift_shim_file_read
+postgres/shim.c	write	sift_shim_file_write

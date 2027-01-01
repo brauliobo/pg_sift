@@ -317,8 +317,24 @@ pg_temp.map_preagg_ok($$
     GROUP BY 1, 2
 $$) AS a5_partial_date_plan;
 
+-- More overlapping periods than one batch holds, joined to the stored cells of a month.
+CREATE TEMP TABLE w10_periods AS SELECT g AS id, daterange('2025-01-01', '2025-03-01') AS span FROM generate_series(1, 5000) g;
+ANALYZE w10_periods;
+CREATE INDEX w10_month ON w10_items USING sift_preagg (cat_id, date_trunc('month', ts::timestamp)) INCLUDE (attr_a);
+VACUUM w10_items;
+SELECT pg_temp.check_parity($$
+    SELECT p.id, count(*) AS cnt, sum(f.attr_a) AS total
+    FROM w10_items f JOIN w10_periods p ON f.ts <@ p.span
+    GROUP BY 1 ORDER BY 1
+$$) AS many_periods_parity;
+SELECT pg_temp.map_preagg_ok($$
+    SELECT p.id, count(*) AS cnt, sum(f.attr_a) AS total
+    FROM w10_items f JOIN w10_periods p ON f.ts <@ p.span
+    GROUP BY 1
+$$) AS many_periods_plan;
+
 RESET max_parallel_workers_per_gather;
 RESET sift.test_limits;
-DROP TABLE w10_items;
+DROP TABLE w10_items, w10_periods;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

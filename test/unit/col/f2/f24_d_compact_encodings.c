@@ -168,7 +168,6 @@ test_ldep_v2(void)
 	const uint32 ng = 8;
 	const uint32 nfks = 512;
 	SiftDerivedListHdr dlh = {.lk_attr_attnum = 2, .lk_key_attnum = {3, 0}, .n_out = 1};
-	uint8		dep_all[1] = {0xFF};
 	SiftSecInput v2_in = {0},
 				bp_in = {0};
 	void	   *v2_sec,
@@ -198,30 +197,20 @@ test_ldep_v2(void)
 
 	/* Verify streaming writer FK intersection via sift_lookup_deps_pruned */
 	{
-		const SiftLookupDepsSlot *s2 = (const SiftLookupDepsSlot *) ((const char *) v2_sec + sizeof(SiftLookupDepsHdr));
-		SiftDerivedListPart dlp = {
-			.hdr = dlh,
-			.dependent = dep_all,
-			.deps_v2_hdr = (const SiftLookupDepsHdr *) v2_sec,
-			.deps_v2_slots = s2,
-			.deps_v2_data = v2_sec,
-			.deps_v2_len = v2_len
-		};
+		const uint64 spec = ((const SiftLookupDepsHdr *) v2_sec)->spec;
 		int64		hit_k[1] = {100000 + 250 * 2};
 		int64		miss_k[1] = {100000 + 250 * 2 + 1};
 		int64		many_miss[12];
 		SiftLookupDirtyView dirty = {.entity_exact = true,.lookup_unchanged = true};
-		uint64		refs_off = 0;
-		bool		corrupt = false;
 
 		for (int i = 0; i < 12; i++)
 			many_miss[i] = 100001 + i * 2;
 		dirty.entity_ids = (SiftConnKeys) {.keys = hit_k,.n = 1};
-		SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		SIFT_CHECK(sift_lookup_deps_pruned(v2_sec, v2_len, ng, spec, 0, true, &dirty) == 0);
 		dirty.entity_ids = (SiftConnKeys) {.keys = miss_k,.n = 1};
-		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		SIFT_CHECK(sift_lookup_deps_pruned(v2_sec, v2_len, ng, spec, 0, true, &dirty) == 1);
 		dirty.entity_ids = (SiftConnKeys) {.keys = many_miss,.n = 12};
-		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		SIFT_CHECK(sift_lookup_deps_pruned(v2_sec, v2_len, ng, spec, 0, true, &dirty) == 1);
 	}
 
 	/* Explicit all-bypass header */
@@ -259,12 +248,9 @@ test_ldep_v2(void)
 			.flags = SIFT_LDEP_SLOT_FK_COMPLETE | SIFT_LDEP_SLOT_MAP_COMPLETE
 		};
 		uint8	   *bits = psec + dir_end + 1;
-		SiftDerivedListPart dlp;
 		int64		hit_k[1] = {100000 + 250 * 2};
 		int64		miss_k[1] = {100000 + 250 * 2 + 1};
 		SiftLookupDirtyView dirty = {.entity_exact = true,.lookup_unchanged = true};
-		uint64		refs_off = 0;
-		bool		corrupt = false;
 
 		psec[dir_end] = bw;
 		for (uint32 k = 0; k < nfks; k++)
@@ -280,18 +266,10 @@ test_ldep_v2(void)
 		memcpy(psec + sizeof(hdr), &slot, sizeof(slot));
 		SIFT_CHECK(sift_deps_sec_validate(psec, plen, 1) == NULL);
 		SIFT_CHECK(plen * 4 < (uint64) nfks * sizeof(int64));
-		dlp = (SiftDerivedListPart) {
-			.hdr = dlh,
-			.dependent = dep_all,
-			.deps_v2_hdr = (const SiftLookupDepsHdr *) psec,
-			.deps_v2_slots = (const SiftLookupDepsSlot *) (psec + sizeof(SiftLookupDepsHdr)),
-			.deps_v2_data = (const char *) psec,
-			.deps_v2_len = plen
-		};
 		dirty.entity_ids = (SiftConnKeys) {.keys = hit_k,.n = 1};
-		SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		SIFT_CHECK(sift_lookup_deps_pruned(psec, plen, 1, hdr.spec, 0, true, &dirty) == 0);
 		dirty.entity_ids = (SiftConnKeys) {.keys = miss_k,.n = 1};
-		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		SIFT_CHECK(sift_lookup_deps_pruned(psec, plen, 1, hdr.spec, 0, true, &dirty) == 1);
 
 		/* Corrupt bit_width in v2 -> rejected */
 		psec[dir_end] = 64;
@@ -299,7 +277,7 @@ test_ldep_v2(void)
 		pfree(psec);
 	}
 
-	/* Pooled refs v2: round-trip iterator + validation + fault injection */
+	/* Pooled refs v2: validation + fault injection */
 	{
 		const char *strs[3] = {"verbose_tag_0001", "verbose_code_0002", "lbl_a"};
 		const uint32 lens[3] = {16, 17, 5};
@@ -316,12 +294,6 @@ test_ldep_v2(void)
 		SiftLookupDepsSlot slot = {0};
 		SiftLookupDepsPoolTrailer tr;
 		uint32		nstr = 3;
-		SiftDepsRefIter it;
-		SiftDepsRefRec rec;
-		bool		corrupt = false;
-		const uint32 *poffs = NULL;
-		const char *pbytes = NULL;
-		uint32		pnstr = 0;
 
 		/* Ref 0: fk=42, key=("verbose_tag_0001", "verbose_code_0002"), out=("lbl_a", NULL) */
 		rlen += ldep_put_svarint(ref_stream + rlen, 42);
@@ -368,17 +340,6 @@ test_ldep_v2(void)
 		memcpy(psec + pool_off + pool_len, &tr, sizeof(tr));
 
 		SIFT_CHECK(sift_deps_sec_validate(psec, sec_len, 1) == NULL);
-		SIFT_CHECK(sift_deps_pool_parse(psec, dir_end, hdr.data_bytes, true, NULL, &pnstr, &poffs, &pbytes) == NULL);
-		SIFT_CHECK(pnstr == 3);
-
-		sift_deps_ref_iter_init(&it, psec + slot.refs_off, slot.refs_len, true, 1, pnstr, poffs, pbytes);
-		SIFT_CHECK(sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
-		SIFT_CHECK(rec.fk == 42 && rec.key_len[0] == 16 && memcmp(rec.key[0], strs[0], 16) == 0);
-		SIFT_CHECK(rec.key_len[1] == 17 && memcmp(rec.key[1], strs[1], 17) == 0);
-		SIFT_CHECK(rec.out_len[0] == 5 && memcmp(rec.out[0], strs[2], 5) == 0 && rec.out_len[1] == PG_UINT32_MAX);
-		SIFT_CHECK(sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
-		SIFT_CHECK(rec.fk == 17 && rec.key_len[0] == 16 && rec.key_len[1] == PG_UINT32_MAX && rec.out_len[0] == PG_UINT32_MAX);
-		SIFT_CHECK(!sift_deps_ref_iter_next(&it, &rec, &corrupt) && !corrupt);
 
 		/* Fault injection: out-of-range string ID -> rejected */
 		((uint8 *) psec)[dir_end + 1] = 9;

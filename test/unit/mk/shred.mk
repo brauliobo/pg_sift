@@ -4,8 +4,3 @@ FX_col/shred/spec = $(SIMD_FX)
 
 TESTS += col/shred/dec
 LIB_col/shred/dec = col/shred/dec.c
-
-TESTS += col/shred/dyn_jsonb
-AUTOSTUB += col/shred/dyn_jsonb
-XFLAGS_col/shred/dyn_jsonb = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
-LIB_col/shred/dyn_jsonb = host_pg/f2_storage_pg.c

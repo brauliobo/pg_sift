@@ -29,6 +29,26 @@ spills_the_excess(SiftSpool *sp, Size share, int writes)
 	}
 }
 
+/* A write goes to the end of the spool wherever the last read stopped, and the next read goes on from there */
+static void
+appends_after_a_read(SiftSpool *sp, int before, int read, int after)
+{
+	int			value;
+
+	for (int i = 0; i < before; i++)
+		sift_spool_write(sp, (const uint8 *) &i, sizeof(i));
+	sift_spool_rewind(sp);
+	for (int i = 0; i < before + after; i++)
+	{
+		if (i == read)
+			for (int next = before; next < before + after; next++)
+				sift_spool_write(sp, (const uint8 *) &next, sizeof(next));
+		sift_spool_read(sp, (uint8 *) &value, sizeof(value));
+		SIFT_CHECK(value == i);
+	}
+	sift_spool_close(sp);
+}
+
 int
 main(void)
 {
@@ -55,6 +75,12 @@ main(void)
 		sift_spool_close(second);
 		SIFT_CHECK(pool.used == 0);
 	}
+
+	appends_after_a_read(sift_spool_budget(4096), 100, 7, 100);
+	appends_after_a_read(sift_spool_budget(4096), 100, 7, 3000);
+	appends_after_a_read(sift_spool_budget(4096), 3000, 7, 100);
+	appends_after_a_read(sift_spool_budget(4096), 3000, 2000, 100);
+	appends_after_a_read(sift_spool_budget(4096), 3000, 0, 100);
 
 	sp = sift_spool_budget((Size) 64ULL * 1024 * 1024 * 1024);
 	sift_spool_write(sp, "ok", 2);

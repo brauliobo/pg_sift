@@ -9,6 +9,7 @@ SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
 
 SELECT sift._test_unit_room_failure() AS next_segment_buffer_is_whole;
+SELECT sift._test_cache_lru_oom() AS cache_lru_enter_reports_oom;
 
 -- one row to a heap page (a value of 7000 bytes that cannot be compressed or moved out of line), 256 pages to a unit: 6 units for each segment
 CREATE TABLE es (id int, kind int, val bigint, pad bytea) WITH (autovacuum_enabled = off);

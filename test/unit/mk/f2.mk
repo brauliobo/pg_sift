@@ -4,8 +4,7 @@ XFLAGS_BASE = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 
 F2_TESTS = core/xid_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots table/f2/col_delta_cap table/f2/vac_order_scale col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/delta_move_decode
 
-F2_TESTS += col/f2/build/stream_row_elems col/f2/build/stage_claims col/f2/build_summary
-F2_TESTS += col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/derived_repack col/f2/preagg/elem_priority
+F2_TESTS += col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/elem_priority
 F2_TESTS += col/f2/scope/cow
 F2_TESTS += col/f2/wide_visit
 F2_TESTS += col/f2/f24_exact_validation col/f2/f24_d_compact_encodings
@@ -26,20 +25,13 @@ $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
 SCOPE_CUBE_BASE = $(F2_CUBE_READ)
 
-LIB_col/f2/build/stream_row_elems = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/am/col/granule.c postgres/buf/page/write.c
-
-LIB_col/f2/build/stage_claims = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/buf/page/pin.c $(PDL_BRIDGE) postgres/buf/wal/xlog.c postgres/am/col/granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/store/access.c postgres/buf/wal/redo.c postgres/rt/hooks.c postgres/rt/session.c postgres/rt/sql.c postgres/buf/page/write.c
-
 LIB_col/f2/preagg/wire_compat = $(PREAGG_BUILD)
 LIB_col/f2/preagg/v2_soa_fact = $(PREAGG_BUILD)
-LIB_col/f2/build_summary = postgres/am/col/segments.c postgres/buf/store/build.c postgres/am/col/granule.c
-
 
 TESTS += col/f2/sip_cost
 AUTOSTUB += col/f2/sip_cost
 LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c postgres/rt/session.c postgres/rt/sql.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c postgres/plan/path/rel.c
 FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
-
 
 TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
@@ -66,11 +58,9 @@ TESTS += col/f2/preagg/distinct
 AUTOSTUB += col/f2/preagg/distinct
 LIB_col/f2/preagg/distinct = $(PDL_BRIDGE)
 
-
 LIB_col/f2/preagg/elem_priority = $(PREAGG_BUILD)
 LIB_col/f2/wide_visit = $(GRANULE_LIB)
 FX_col/f2/wide_visit = $(GRANULE_FX)
-
 
 TESTS += col/f2/preagg/merge
 AUTOSTUB += col/f2/preagg/merge
@@ -97,9 +87,6 @@ PREAGG_SOA_TESTS = col/f2/preagg_join col/f2/preagg/wire_compat col/f2/preagg/v2
  col/f2/check_aux col/f2/preagg/dist_values col/f2/preagg/distinct \
  col/f2/preagg/elem_priority col/f2/preagg/merge
 $(foreach t,$(PREAGG_SOA_TESTS),$(eval LIB_$(t) += $$(COL_KERNELS) $$(filter-out bm25/bitmap/bitmap.c,$$(BITMAP_KERNELS)))$(eval FX_$(t) += $$(CPU)))
-
-PART_WRITE_STUB_TESTS = col/f2/build/stream_row_elems col/f2/build/stage_claims
-$(foreach t,$(PART_WRITE_STUB_TESTS),$(eval FX_$(t) += $(B)/col/f2/part_write_stubs.o))
 
 TESTS += col/f2/mstats_fences
 LIB_col/f2/mstats_fences =

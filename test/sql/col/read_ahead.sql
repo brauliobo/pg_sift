@@ -3,6 +3,8 @@
 -- normal plan whether the scan keeps all units, a few far apart (the ranges below skip most of them) or only some rows of each, serially or with workers,
 -- and with a second segment in the index.
 CREATE EXTENSION pg_sift_helpers;
+CREATE EXTENSION pg_sift_test;
+SET sift.test_create_format1 = on;
 
 SET sift.agg_force = on;
 SET sift.test_ahead_cold = on;
@@ -38,6 +40,17 @@ INSERT INTO ev SELECT i, i % 7, (i * 31) % 1000, 'p' FROM generate_series(40001,
 VACUUM ev;
 SELECT name, (same(q)).* FROM q ORDER BY name;
 
+-- a move to another tablespace leaves no page in shared buffers: the units far apart come from the storage ahead of the scan
+SET max_parallel_workers_per_gather = 0;
+SET allow_in_place_tablespaces = on;
+CREATE TABLESPACE read_ahead_ts LOCATION '';
+ALTER INDEX ev_col SET TABLESPACE read_ahead_ts;
+SELECT q AS far_apart FROM q WHERE name = 'ranges far apart' \gset
+SELECT FROM sift._test_segment_reads(true);
+SELECT count(*) AS result_rows FROM (:far_apart) r;
+SELECT ahead_blocks > 0 AS read_ahead FROM sift._test_segment_reads();
+
 DROP FUNCTION same(text);
 DROP TABLE q, ev;
-DROP EXTENSION pg_sift_helpers;
+DROP TABLESPACE read_ahead_ts;
+DROP EXTENSION pg_sift_helpers, pg_sift_test;

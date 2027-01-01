@@ -190,7 +190,7 @@ FROM (VALUES (false), (true)) b(aligned)
 CROSS JOIN LATERAL pg_temp.probe(2022, aligned);
 
 -- Concurrent writer commits a new sparse update and refreshes both cubes
-SELECT dblink_exec('writer', 'UPDATE ticks SET band = band + 1 WHERE seq IN (361, 369, 377)') \g /dev/null
+SELECT dblink_exec('writer', 'UPDATE ticks SET band = band + 1, readings = jsonb_build_object(''a'', 987654, ''b'', 123456) WHERE seq IN (361, 369, 377)') \g /dev/null
 SELECT dblink_exec('writer', 'DO $$ BEGIN PERFORM sift.maintain(''ticks_month''); PERFORM sift.maintain(''ticks_day''); END $$') \g /dev/null
 
 -- Older REPEATABLE READ snapshot MUST fall back for the 2 updated granules and match PG seqscan!
