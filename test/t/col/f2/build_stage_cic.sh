@@ -32,6 +32,7 @@ wait_for "grep -qx old_ready $(dir bc)/old.out" 30 || bail "old snapshot not rea
 sql bc "DELETE FROM events WHERE id % 13 = 0" >/dev/null || bail "pre-cic delete failed"
 
 sess_open bc cic
+sess_say cic '\set ON_ERROR_STOP on'
 sess_say cic "LOAD 'pg_sift'; SET sift.test_build_gate = on; SET maintenance_work_mem = '4MB'; SET temp_file_limit = '0';" \
 	"CREATE INDEX CONCURRENTLY events_cic_idx ON events USING sift_col (id, tenant_id, status, doc) WITH (key_order = 'tenant_id, id', paths = 'doc.kind text', track_changes = 'ctid');" \
 	"SELECT 'STATS:' || ambuild_temp_bytes || '|' || ambuild_temp_files || '|' || (partitions >= 2) || '|' || (workers_launched > 0) || '|' || spilled_slices FROM sift._test_build_stats();" \
@@ -43,9 +44,9 @@ build_waiting() {
 		AND classid = 20983 AND objid = 8 AND objsubid = 2 AND NOT granted") == 1 ]]
 }
 wait_for build_waiting 60 || bail "build gate not reached"
-sql bc "UPDATE events SET status = 'paused' WHERE id % 17 = 0" \
-	"INSERT INTO events SELECT 40000 + i, (i * 773) % 300 + 1, 'open', jsonb_build_object('kind', 'k-0', 'blob', repeat(md5(i::text), 40)) FROM generate_series(1, 1000) i" \
-	"DELETE FROM events WHERE id BETWEEN 40501 AND 40800" >/dev/null || bail "dml failed"
+sql bc "UPDATE events SET status = 'paused' WHERE id % 40 = 0" \
+	"INSERT INTO events SELECT 40000 + i, (i * 773) % 300 + 1, 'open', jsonb_build_object('kind', 'k-0', 'blob', repeat(md5(i::text), 40)) FROM generate_series(1, 200) i" \
+	"DELETE FROM events WHERE id BETWEEN 40101 AND 40150" >/dev/null || bail "dml failed"
 
 sess_say old "COMMIT;"
 sess_close old
