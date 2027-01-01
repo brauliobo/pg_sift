@@ -7,6 +7,7 @@ use sift_pg_base::guard::{SiftStatus, call_host, host_out, install_panic_hook, r
 use std::process::Command;
 
 #[test]
+#[cfg_attr(miri, ignore = "runs the test binary as a child process")]
 fn a_panic_that_aborts_the_process_is_written_to_stderr() {
     extern "C" fn callback() {
         panic!("state already borrowed");
