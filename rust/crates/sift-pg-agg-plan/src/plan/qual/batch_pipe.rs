@@ -25,7 +25,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -237,14 +237,16 @@ impl QualPipeHost for S1QualPipeHost<'_> {
                     let ql = ast::single_item_list(iq)?;
                     let mut sc: core_filter_eval::CSiftClause = FromZeros::new_zeroed();
                     let cur_cx = crate::plan::s1::exec::executor::current_context();
+                    // SAFETY: the context is current and the list was just made in it.
+                    let (cur_cx, ql) = (PgRef::from_raw(cur_cx), PgListRef::from_raw(crate::pg::u64_const(ql)));
                     if !crate::plan::qual::clause::bind_clause(
                         crate::plan::qual::clause::ParamSource::None,
                         cur_cx,
-                        crate::pg::u64_const::<PgNode>(ql),
+                        ql,
                         spec,
                         &mut sc,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                        None,
+                        None,
                         false,
                     )? {
                         return Ok(false);

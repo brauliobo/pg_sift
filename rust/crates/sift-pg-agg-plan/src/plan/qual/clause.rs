@@ -20,7 +20,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -28,24 +28,32 @@ const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
-struct FBuild {
-    cx: *mut sift_abi::HostMemCtx,
-    spec: *mut CSiftAggSpec,
-    fcol: *mut CSiftAggCol,
-    nfcols: *mut c_int,
+struct FBuild<'a> {
+    cx: NodeOpt<'a>,
+    spec: &'a mut CSiftAggSpec,
+    detached: Option<([CSiftAggCol; SIFT_AGG_MAX_FCOLS], c_int)>,
     add: bool,
     params: bool,
     exec_params: bool,
     allow_unbound: bool,
-    param_list: *mut PgNode,
-    estate: *mut PgNode,
+    param_list: NodeOpt<'a>,
+    estate: NodeOpt<'a>,
     ngroups: c_int,
-    canon: *mut PgNode,
+    canon: NodeOpt<'a>,
 }
-impl FBuild {
+impl FBuild<'_> {
+    fn columns(&mut self) -> (&mut [CSiftAggCol; SIFT_AGG_MAX_FCOLS], &mut c_int) {
+        match &mut self.detached {
+            Some((fcol, count)) => (fcol, count),
+            None => (&mut self.spec.fcol, &mut self.spec.nfcols),
+        }
+    }
+    fn context(&self) -> *mut sift_abi::HostMemCtx {
+        self.cx.as_ptr().cast()
+    }
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
-        if !self.canon.is_null() && !bytes.is_empty() {
-            let _ = ast::bytes_put(self.canon, bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
+        if self.canon.is_some() && !bytes.is_empty() {
+            let _ = ast::bytes_put(self.canon.as_ptr(), bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
         }
         Ok(())
     }
@@ -57,35 +65,33 @@ impl FBuild {
         let vartypmod = native_ast::typmod(var_p)? as i32;
         let mut col = CSiftAggCol::default();
         let _ = ast::spec_column(
-            self.spec.cast(),
+            ptr::from_mut(self.spec).cast(),
             u64::from(vartype),
             vartypmod as u32 as u64,
             (&mut col as *mut CSiftAggCol).cast(),
             i64::from(varattno),
         )?;
-        // SAFETY: `self.fcol` and `self.nfcols` point to live `CSiftAggCol` array and count owned by `bind_clause`.
-        unsafe {
-            let nf = (*self.nfcols) as usize;
-            for i in 0..nf {
-                let existing = self.fcol.add(i);
-                let same = ast::col_same(
-                    PgRef::from_raw(existing.cast()),
-                    PgRef::from_raw((&col as *const CSiftAggCol) as *mut PgNode),
-                )?;
-                if same != 0 {
-                    return Ok(i as i32);
-                }
+        let add = self.add;
+        let (fcol, count) = self.columns();
+        let nf = *count as usize;
+        for (i, existing) in fcol.iter().take(nf).enumerate() {
+            // SAFETY: both are live columns for the comparison.
+            let (a, b) = unsafe {
+                (PgRef::from_raw(ptr::from_ref(existing).cast()), PgRef::from_raw(ptr::from_ref(&col).cast()))
+            };
+            if ast::col_same(a, b)? != 0 {
+                return Ok(i as i32);
             }
-            if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
-                return Ok(-1);
-            }
-            sift_pg_base::guard::opt_slice_mut(self.fcol, SIFT_AGG_MAX_FCOLS)[nf] = col;
-            *self.nfcols = (nf + 1) as i32;
-            Ok(nf as i32)
         }
+        if !add || nf >= SIFT_AGG_MAX_FCOLS {
+            return Ok(-1);
+        }
+        fcol[nf] = col;
+        *count = (nf + 1) as i32;
+        Ok(nf as i32)
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
-        let out = ast::packed_bytes(datum, self.cx.cast())?;
+        let out = ast::packed_bytes(datum, self.context().cast())?;
         Ok(CSiftPredStr { bytes: crate::pg::u64_const::<u8>(out.0), len: out.1 as u32 })
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
@@ -155,7 +161,8 @@ impl FBuild {
         }
         Ok(true)
     }
-    fn param_op(&self, n: *mut PgNode) -> Result<bool, SiftError> {
+    fn param_op(&self, n: NodeOpt<'_>) -> Result<bool, SiftError> {
+        let n = n.as_ptr();
         if !self.params || pg_fields::tag(n.cast_const()) != TAG_PARAM {
             return Ok(false);
         }
@@ -202,7 +209,7 @@ impl FBuild {
             }
             let vtype = pg_fields::var_type(arg0.cast_const()) as u32;
             p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
-            if self.param_op(arg1)? {
+            if self.param_op(PgRef::from_raw(arg1))? {
                 let et = native_ast::element_type((native_ast::expr_type(arg1.cast_const())?) as u32)? as u32;
                 let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                     return Ok(false);
@@ -230,8 +237,8 @@ impl FBuild {
                 }
                 let res = ast::param_or_const_value(
                     (arg1) as usize as u64,
-                    crate::plan::join::pg::u64_p(self.estate),
-                    crate::plan::join::pg::u64_p(self.param_list),
+                    crate::plan::join::pg::u64_p(self.estate.as_ptr()),
+                    crate::plan::join::pg::u64_p(self.param_list.as_ptr()),
                     i64::from(self.allow_unbound),
                 )?;
                 if res.0 == 0 {
@@ -271,10 +278,10 @@ impl FBuild {
             let n = arr_out.count;
             let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-            let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.cast(), vals_bytes)?.cast::<CSiftPredValue>();
+            let vals_ptr = crate::plan::host::pg::context_alloc(self.context().cast(), vals_bytes)?.cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
-            let col_scale = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)[p.vec as usize].scale;
+            let col_scale = self.columns().0[p.vec as usize].scale;
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
@@ -337,7 +344,7 @@ impl FBuild {
                 };
             }
             p.set.kind = p.kind;
-            sift_in_set_build(&mut p.set, self.cx);
+            sift_in_set_build(&mut p.set, self.context());
             Ok(true)
         }
     }
@@ -393,7 +400,7 @@ impl FBuild {
                                 let cval = ast::const_value(a1.cast())?;
                                 let pat = self.str_of(cval)?;
                                 let lit =
-                                    crate::plan::host::pg::context_alloc(self.cx.cast(), u64::from(pat.len.max(1)))?
+                                    crate::plan::host::pg::context_alloc(self.context().cast(), u64::from(pat.len.max(1)))?
                                         .cast::<u8>();
                                 pred.like = sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
                                 let lk = pred.like as u32;
@@ -423,7 +430,7 @@ impl FBuild {
                         {
                             pred.op = fop;
                             let vtype = pg_fields::var_type(a0.cast_const()) as u32;
-                            if self.param_op(a1)? {
+                            if self.param_op(PgRef::from_raw(a1))? {
                                 let et = native_ast::expr_type(a1.cast_const())? as u32;
                                 if let Some(pk) = Self::pred_kind(vtype, et, pred.op)? {
                                     pred.kind = pk;
@@ -441,9 +448,7 @@ impl FBuild {
                                     }
                                 } else {
                                     let cval = ast::const_value(a1.cast())?;
-                                    let sc = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)
-                                        [pred.vec as usize]
-                                        .scale;
+                                    let sc = self.columns().0[pred.vec as usize].scale;
                                     ok = self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
                                 }
                             }
@@ -474,7 +479,7 @@ impl FBuild {
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
                     let cval = ast::const_value(arg.cast())?;
                     let vec = (cval as i32) - 1;
-                    let nf = *self.nfcols;
+                    let nf = *self.columns().1;
                     if vec >= 0 && vec < nf {
                         pred.op = SPO_EQ;
                         pred.kind = SPK_INT;
@@ -488,7 +493,7 @@ impl FBuild {
             if !ok {
                 return Ok(false);
             }
-            if !self.canon.is_null() {
+            if self.canon.is_some() {
                 if grp != 0 {
                     self.cput(&grp.to_ne_bytes())?;
                 }
@@ -524,15 +529,13 @@ impl FBuild {
             Ok(true)
         }
     }
-    fn build_clause(&mut self, quals: *const PgList, out: &mut CSiftClause) -> Result<bool, SiftError> {
+    fn build_clause(&mut self, quals: PgListRef<'_, PgNode>, out: &mut CSiftClause) -> Result<bool, SiftError> {
         *out = FromZeros::new_zeroed();
-        for i in 0..(pg_fields::length(quals) as i64) {
-            let q = pg_fields::nth(quals, i);
-            // SAFETY: elements of `quals` are live PG expression nodes.
-            let Some(q_ref) = (unsafe { PgRef::from_raw(q) }) else {
+        for q in quals.iter() {
+            let Some(q) = q else {
                 return Ok(false);
             };
-            if !self.add_pred(q_ref, 0, out)? {
+            if !self.add_pred(q, 0, out)? {
                 return Ok(false);
             }
         }
@@ -547,52 +550,34 @@ pub enum ParamSource {
     Detached,
 }
 #[allow(clippy::too_many_arguments)]
-pub fn bind_clause(
+pub fn bind_clause<'a>(
     source: ParamSource,
-    cx: *mut PgNode,
-    quals: *const PgNode,
-    spec: &mut CSiftAggSpec,
+    cx: NodeOpt<'a>,
+    quals: PgListRef<'_, PgNode>,
+    spec: &'a mut CSiftAggSpec,
     out: &mut CSiftClause,
-    extra_a: *mut PgNode,
-    extra_b: *mut PgNode,
+    extra_a: NodeOpt<'a>,
+    extra_b: NodeOpt<'a>,
     allow_unbound: bool,
 ) -> Result<bool, SiftError> {
-    let spec_ptr: *mut CSiftAggSpec = spec;
-    let (mut local_fc, mut local_nf) = (spec.fcol, spec.nfcols);
-    let mut b = if matches!(source, ParamSource::Detached) {
-        FBuild {
-            cx: cx.cast(),
-            spec: spec_ptr,
-            fcol: local_fc.as_mut_ptr(),
-            nfcols: &mut local_nf,
-            add: false,
-            params: false,
-            exec_params: false,
-            allow_unbound: false,
-            param_list: ptr::null_mut(),
-            estate: ptr::null_mut(),
-            ngroups: 0,
-            canon: ptr::null_mut(),
-        }
-    } else {
-        FBuild {
-            cx: cx.cast(),
-            spec: spec_ptr,
-            fcol: spec.fcol.as_mut_ptr(),
-            nfcols: &mut spec.nfcols,
-            add: true,
-            params: matches!(source, ParamSource::Planner),
-            exec_params: matches!(source, ParamSource::Executor),
-            allow_unbound: matches!(source, ParamSource::Executor) && allow_unbound,
-            param_list: if matches!(source, ParamSource::Executor) { extra_a } else { ptr::null_mut() },
-            estate: if matches!(source, ParamSource::Executor) { extra_b } else { ptr::null_mut() },
-            ngroups: 0,
-            canon: if matches!(source, ParamSource::None | ParamSource::Planner) { extra_a } else { ptr::null_mut() },
-        }
+    let detached = matches!(source, ParamSource::Detached);
+    let executor = matches!(source, ParamSource::Executor);
+    let mut b = FBuild {
+        cx,
+        detached: detached.then(|| (spec.fcol, spec.nfcols)),
+        spec,
+        add: !detached,
+        params: matches!(source, ParamSource::Planner),
+        exec_params: executor,
+        allow_unbound: executor && allow_unbound,
+        param_list: extra_a.filter(|_| executor),
+        estate: extra_b.filter(|_| executor),
+        ngroups: 0,
+        canon: extra_a.filter(|_| matches!(source, ParamSource::None | ParamSource::Planner)),
     };
-    b.build_clause(quals.cast(), out)
+    b.build_clause(quals, out)
 }
-pub fn filter_as_case(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let args = pg_fields::agg_args(a).cast::<PgList>();
     let aggfilter = native_ast::agg_filter(a.as_ptr().cast_const());
     let fl = native_ast::agg_flags(a.as_ptr().cast_const());
@@ -601,7 +586,7 @@ pub fn filter_as_case(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let has_distinct = ((fl >> 11) & 1) != 0;
     let nargs = pg_fields::length(args.cast_const());
     if has_order || has_distinct || nargs > 1 || !compile::pgexpr_exec(aggfilter)? {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let arg = if is_star {
         crate::pg::node_ptr(pg_make_i32_const(1)?)
@@ -617,5 +602,9 @@ pub fn filter_as_case(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let ce = ast::make_case(u64::from(ctype), u64::from(ccoll), cw_list, def, 0)?;
     let flags = if is_star { 2 | 32 } else { 2 | 16 };
     let fnoid = if is_star { 2147u64 } else { 0 };
-    ast::copy_aggregate(a, fnoid, unsafe { PgRef::from_raw(ce) }, flags)
+    // SAFETY: the `CASE` was just made, and the copy of the aggregate lives with it in the context of the planner.
+    unsafe {
+        let copy = ast::copy_aggregate(a, fnoid, PgRef::from_raw(ce), flags)?;
+        Ok(PgRef::from_raw(copy))
+    }
 }

@@ -8,7 +8,7 @@ use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_se
 use crate::plan::host::{inlines, invoke, pg};
 use crate::plan::star::run_exports::{sift_agg_star_attach, star_dim};
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::get_func_rettype;
 #[cfg(feature = "host-pg")]
@@ -339,16 +339,25 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 unsafe { pg_try_call(|| u64::from(sift_agg_clause_bind(p0.cast(), p1.cast(), p2.cast(), p3.cast()))) }?
         }
         1 => {
-            // SAFETY: `p2` and `a.arg5` point to live `CSiftAggSpec` and `CSiftClause` from the C executor.
-            let (spec, out) = unsafe { (&mut *p2.cast(), &mut *a.arg5.cast()) };
+            // SAFETY: the C executor gives its context, qual list, spec, clause, parameter list and state.
+            let (cx, quals, spec, out, params, estate) = unsafe {
+                (
+                    PgRef::from_raw(p0),
+                    PgListRef::from_raw(p1.cast()),
+                    &mut *p2.cast(),
+                    &mut *a.arg5.cast(),
+                    PgRef::from_raw(p3),
+                    PgRef::from_raw(p4),
+                )
+            };
             a.u64s[0] = u64::from(crate::plan::qual::clause::bind_clause(
                 crate::plan::qual::clause::ParamSource::Executor,
-                p0,
-                p1,
+                cx,
+                quals,
                 spec,
                 out,
-                p3,
-                p4,
+                params,
+                estate,
                 a.i32s[1] != 0,
             )?)
         }

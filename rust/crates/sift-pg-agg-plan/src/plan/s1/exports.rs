@@ -9,7 +9,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
 use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub fn clause_make(
     cx: *mut PgNode,
     q: *const PgNode,
@@ -20,12 +20,12 @@ pub fn clause_make(
     unsafe {
         s1_filter::bind_clause(
             s1_filter::ParamSource::None,
-            cx,
-            q,
+            PgRef::from_raw(cx),
+            PgListRef::from_raw(q.cast()),
             &mut *s.cast(),
             &mut *o.cast(),
-            c.as_ptr(),
-            ptr::null_mut(),
+            c,
+            None,
             false,
         )
     }
@@ -43,12 +43,12 @@ unsafe fn bind_clause_c(
         s1_pg_call(false, || {
             s1_filter::bind_clause(
                 source,
-                cx.as_ptr(),
-                q.as_ptr(),
+                cx,
+                PgListRef::from_raw(q.as_ptr().cast()),
                 &mut *s.as_ptr().cast(),
                 &mut *o.as_ptr().cast(),
-                c.as_ptr(),
-                ptr::null_mut(),
+                c,
+                None,
                 false,
             )
         })

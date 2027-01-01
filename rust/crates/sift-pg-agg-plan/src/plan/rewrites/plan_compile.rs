@@ -289,7 +289,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
                 None => {
                     let folded = crate::plan::qual::clause::filter_as_case(PgRef::from_raw(a))?;
                     snap.restore(ap)?;
-                    return Ok(match PgRef::from_raw(folded.cast()) {
+                    return Ok(match PgRef::from_raw(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(folded).cast()) {
                         Some(fr) => compile_agg_native_impl(ap, fr)?,
                         None => false,
                     });
