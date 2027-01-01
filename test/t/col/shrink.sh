@@ -10,7 +10,7 @@ ROWS=$(knob SIFT_SH_ROWS 200000 8000)
 PAD="md5(g::text) || md5((g * 7)::text)"
 PAD+=$(knob SIFT_SH_EXTRA_PAD "" " || md5((g * 11)::text) || md5((g * 13)::text)")
 ROUNDS=$(knob SIFT_SH_ROUNDS 4 2)
-plan 29
+plan 30
 node_init primary 2 "wal_level = replica
 sift.test_create_format1 = on
 max_wal_senders = 4
@@ -159,28 +159,30 @@ check "... the index counts as the table and verifies" recovered
 vacuum_until
 check "... and the next VACUUMs bring the file within 1.2 times the live bytes" tight
 
-# 5. a reader holds the old header across the move: a scan that waits (sift.test_vis_pause) after it opened the index while a DELETE and the VACUUMs run; the blocks that left stay
-# held by its snapshot, and it reads its rows
+# 5. Give the file a reusable tail beyond the reader's segments. Only that tail can be cut while the snapshot is held.
 fragment
+sql primary "SELECT sift._test_alloc('t_idx', greatest(largest_free_extent + 1, 1000)::int, 1) FROM sift.col_space('t_idx')" >/dev/null || bail "allocate free tail"
 past
 want=$(answer primary)
-size_held=$(size)
-rm -f "$D/locked" "$D/release"
-{ echo "SELECT pg_advisory_lock(20983, 1);"; echo "\\! touch '$D/locked'"; echo "\\! while [ ! -e '$D/release' ]; do sleep 0.05; done"; } | sql primary >/dev/null &
-HP=$!
-until [[ -e $D/locked ]]; do sleep 0.05; done
+tap_tx_hold primary visibility "SELECT pg_advisory_lock(20983, 1)"
 sql primary "LOAD 'pg_sift'" "SET sift.test_vis_pause = 1" "SET enable_seqscan = off" "SELECT count(*), sum(amount) FROM t WHERE grp = 5" >"$D/reader.out" 2>&1 &
 RP=$!
-for _ in $(seq 400); do [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") -ge 1 ]] && break; sleep 0.05; done
-[[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") -ge 1 ]] || { touch "$D/release"; bail "the scan did not wait: $(cat "$D/reader.out")"; }
+reader_paused() {
+	[[ $(sql primary "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_stat_activity USING (pid)
+		WHERE locktype = 'advisory' AND classid = 20983 AND objid = 1 AND objsubid = 2 AND NOT granted AND backend_xmin IS NOT NULL)") == t ]]
+}
+wait_for reader_paused 60 || bail "the scan did not wait with a snapshot: $(cat "$D/reader.out")"
+reader_end=$(sql primary "SELECT max(first_block + nblocks) FROM sift.col_extents('t_idx') WHERE gen IS NOT NULL") || bail "reader extents"
+blocks_before=$(sql primary "SELECT relation_blocks FROM sift.col_space('t_idx')")
 sql primary "DELETE FROM t WHERE grp = 5" >/dev/null
 for _ in 1 2 3; do sql primary "SELECT pg_current_xact_id()" >/dev/null; vacuum; done
-held=$(sql primary "SELECT pending_blocks FROM sift.col_space('t_idx')")
-file_held=$(size)
-touch "$D/release"
-wait "$HP" "$RP"
+IFS='|' read -r held file_held <<<"$(sql primary "SELECT pending_blocks, relation_blocks FROM sift.col_space('t_idx')")"
+reader_paused || bail "the scan left the visibility gate during VACUUM"
+tap_tx_release visibility
+wait "$RP"
 check "a reader holds the index across the passes: the blocks that left stay pending" test "$held" -gt 0
-check "... the file is not cut under it" test "$file_held" -ge "$size_held"
+check "... the cut leaves all blocks of the reader's segments in the file" test "$file_held" -ge "$reader_end"
+check "... and reclaims space beyond those segments" test "$file_held" -lt "$blocks_before"
 check "... and the reader reads the rows of its snapshot" test "$(tail -1 "$D/reader.out" | tr -d ' ')" == "$(tr -d ' ' <<<"$want")"
 vacuum_until
 check "... once it is done the file is within 1.2 times the live bytes" tight
