@@ -10,32 +10,32 @@ use crate::index_access::{guarded_call, requests};
 use crate::pg::server::{makeFuncExpr, shm_mq_receive, shm_mq_send};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
-    fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_opclause, memory_context_alloc_zero,
-    pg_detoast_datum_packed, pull_vars_of_level, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_set_receiver,
-    shm_mq_set_sender, sift_spool_arena_init, tuplestore_putvalues,
+    fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_opclause, pg_detoast_datum_packed, pull_vars_of_level,
+    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init,
+    tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::{
     PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, opt_node_ptr, plan_live,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::handles::DsmSegment;
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode};
+use sift_abi::{HostRel, HostWriteTarget, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
 use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
-pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_pg_sys::pg::FmgrInfo, SiftError> {
     guarded_call(|| unsafe {
-        let fi = memory_context_alloc_zero(mcxt.as_ptr(), 64);
+        let mut fi = core::mem::MaybeUninit::<sift_pg_sys::pg::FmgrInfo>::zeroed();
         let (mut of, mut iv) = (0u32, false);
         getTypeOutputInfo(typid, &mut of, &mut iv);
-        fmgr_info_cxt(of, fi.cast(), mcxt.as_ptr());
-        fi.cast()
+        fmgr_info_cxt(of, fi.as_mut_ptr().cast(), mcxt.as_ptr().cast());
+        fi.assume_init()
     })
 }
-pub(crate) unsafe fn outfn_call_rs(finfo: *mut c_void, val: u64, out_cstr: &mut *mut c_char) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
+pub(crate) unsafe fn outfn_call_rs(finfo: &mut sift_pg_sys::pg::FmgrInfo, val: u64) -> Result<*mut c_char, SiftError> {
+    guarded_call(|| unsafe { OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize) })
 }
 /// Tells if one of the indexes answers queries of `analyzer`.
 fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {

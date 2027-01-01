@@ -447,18 +447,6 @@ typedef struct
 extern SiftStatus bm25_pg_column_info(Bm25PgColumnInfo *a, SiftErrBuf *err);
 typedef struct
 {
-	void *call;
-	void *args;
-} Bm25PgFunctionArgs;
-extern SiftStatus bm25_pg_function_args(Bm25PgFunctionArgs *a, SiftErrBuf *err);
-typedef struct
-{
-	void *call;
-	void *extra;
-} Bm25PgFunctionExtra;
-extern SiftStatus bm25_pg_function_extra(Bm25PgFunctionExtra *a, SiftErrBuf *err);
-typedef struct
-{
 	bool equal;
 	uint64 type_id;
 	uint64 collation;

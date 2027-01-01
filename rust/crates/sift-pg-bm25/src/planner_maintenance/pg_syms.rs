@@ -135,7 +135,6 @@ unsafe extern "C" {
     pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
-pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
 #[inline]
 pub(crate) fn palloc(size: usize) -> *mut u8 {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }

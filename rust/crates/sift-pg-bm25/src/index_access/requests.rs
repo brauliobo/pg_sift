@@ -72,8 +72,6 @@ request!(ProbeBegin, bm25_pg_probe_begin, copy_slot: bool, heap: *mut sift_abi::
 request!(ProbeRow, bm25_pg_probe_row, probe: *const ProbeBegin, keys: *const u64, nulls: *const bool, values: *mut u64, isnull: *mut bool, block: u32, offset: u16, found: bool, status: i32, xid: u32, token: u32);
 request!(Directory, bm25_pg_directory, index: *mut sift_abi::HostRel, meta: *mut u8, directory: *mut c_void, flags: u64);
 request!(ColumnInfo, bm25_pg_column_info, column: i64, index: *mut sift_abi::HostRel, name: *mut core::ffi::c_char, type_id: u64);
-request!(FunctionArgs, bm25_pg_function_args, call: *mut c_void, args: *mut u8);
-request!(FunctionExtra, bm25_pg_function_extra, call: *mut c_void, extra: *mut u8);
 request!(KeyEqual, bm25_pg_key_equal, equal: bool, type_id: u64, collation: u64, left: u64, right: u64);
 request!(QuietCheck, bm25_pg_quiet_check, valid: bool, flag: bool, kind: i64, count: i64, args: *mut u8, query: *mut core::ffi::c_char, result: *mut u8, function: u64, oid: u64, value: u64);
 request!(Conjunction, bm25_pg_conjunction, kind: i64, count: i64, node: *mut sift_abi::PgNode, args: *mut u8, oid: u64);

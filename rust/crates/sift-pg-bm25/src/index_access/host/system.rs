@@ -13,19 +13,6 @@ use sift_pg_base::pg::PgError;
 use sift_pg_sys::pg::GetDatabaseEncoding;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct Bm25aFuncArgs {
-    pub nargs: c_int,
-    pub isnull: [bool; 6],
-    pub vals: [u64; 6],
-    pub arg0_type: u32,
-    pub collation: u32,
-    pub fn_mcxt: *mut HostMemCtx,
-    pub fn_extra: *mut c_void,
-    pub rsinfo: *mut c_void,
-    pub arg0_is_const: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aSupportInfo {
     pub kind: c_int,
     pub funcid: u32,

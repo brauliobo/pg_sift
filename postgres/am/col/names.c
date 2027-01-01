@@ -420,26 +420,6 @@ const SiftColOptions *sift_col_options(Relation index) {
 #define SIFT_ASSERTS_STR "off"
 #endif
 
-BM25_REQUEST_BEGIN(bm25_pg_function_args, Bm25PgFunctionArgs)
-		FunctionCallInfo fc = a->call;
-		Bm25aFuncArgs *o = a->args;
-		*o = (Bm25aFuncArgs){.nargs = fc->nargs,
-							 .arg0_type = get_fn_expr_argtype(fc->flinfo, 0),
-							 .collation = fc->fncollation,
-							 .fn_mcxt = fc->flinfo->fn_mcxt,
-							 .fn_extra = fc->flinfo->fn_extra,
-							 .rsinfo = fc->resultinfo,
-							 .arg0_is_const = fc->flinfo->fn_expr && IsA(fc->flinfo->fn_expr, FuncExpr) &&
-											  list_length(((FuncExpr *) fc->flinfo->fn_expr)->args) >= 1 &&
-											  IsA(linitial(((FuncExpr *) fc->flinfo->fn_expr)->args), Const)};
-		for (int i = 0; i < Min(fc->nargs, 6); i++) {
-			o->isnull[i] = fc->args[i].isnull;
-			o->vals[i] = fc->args[i].value;
-		}
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_function_extra, Bm25PgFunctionExtra)
-		((FunctionCallInfo) a->call)->flinfo->fn_extra = a->extra;
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_key_equal, Bm25PgKeyEqual)
 		TypeCacheEntry *tc = lookup_type_cache((Oid) a->type_id, TYPECACHE_EQ_OPR_FINFO);
 		if (!OidIsValid(tc->eq_opr))

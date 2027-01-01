@@ -201,16 +201,6 @@ typedef struct Bm25aLexRes
 {
 	int status, len;
 } Bm25aLexRes;
-typedef struct Bm25aFuncArgs
-{
-	int nargs;
-	bool isnull[6];
-	Datum vals[6];
-	Oid arg0_type, collation;
-	MemoryContext fn_mcxt;
-	void *fn_extra, *rsinfo;
-	bool arg0_is_const;
-} Bm25aFuncArgs;
 typedef struct Bm25aSupportInfo
 {
 	int kind;

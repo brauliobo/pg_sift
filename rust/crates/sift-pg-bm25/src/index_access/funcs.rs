@@ -8,11 +8,10 @@ use crate::index_access::build::progress::{
     type_outfn_setup_rs,
 };
 use crate::index_access::host::system::{
-    Bm25aFuncArgs, Bm25aSupportInfo, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_matchsel_extract_try, bm25a_mcxt_reset, bm25a_pfree,
-    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try, bm25a_query_weigh_try,
-    bm25a_rel_oid_name_try, bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
-    bm25a_support_set_sel,
+    Bm25aSupportInfo, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_key_equal_try,
+    bm25a_matchsel_extract_try, bm25a_mcxt_reset, bm25a_pfree, bm25a_query_deparse_try, bm25a_query_match_doc_try,
+    bm25a_query_parse_analyze_try, bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_run_in_subxact_try,
+    bm25a_support_inspect_try, bm25a_support_sel_try, bm25a_support_set_sel,
 };
 use crate::index_access::index_support::{QuietCheck, call_quiet_check_rs};
 use crate::index_access::safe_requests::limit;
@@ -24,11 +23,11 @@ use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::Varlena;
-use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, PgOwned, SqlState};
+use sift_pg_base::pg::{CallArgs, McxtOps, McxtRef, PgBox, PgError, PgOwned, SqlState};
 use sift_pg_base::sys::pg::Query;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;
@@ -58,87 +57,90 @@ fn bind_analyzer(indexes: &[u32]) -> Result<(u32, bool), SiftError> {
     }
     Ok((analyzer, contested))
 }
-/// Detoasted PostgreSQL `text` datum that frees a copied buffer on drop when requested.
-struct DetoastedText {
-    ptr: *mut Varlena,
-    free: bool,
+enum DetoastedText<'a> {
+    Borrowed(&'a Varlena),
+    Copy(PgBox<'a, Varlena>),
 }
-impl DetoastedText {
+impl DetoastedText<'_> {
     /// # Safety
-    /// `d` must be a non-null PostgreSQL `text` Datum live for the current call.
-    unsafe fn from_datum(d: u64, free_copy: bool) -> Result<Self, SiftError> {
-        // SAFETY: `d` is a live `text` Datum.
-        let ptr = unsafe { bm25a_datum_detoast_text_try(d) }?;
-        Ok(Self { ptr, free: free_copy && ptr.addr() != d as usize })
+    /// The text datum and its context must live for the borrow.
+    unsafe fn from_datum(d: u64) -> Result<Self, SiftError> {
+        let text = unsafe { bm25a_datum_detoast_text_try(d) }?;
+        if text.addr() == d as usize {
+            Ok(Self::Borrowed(unsafe { &*text }))
+        } else {
+            unsafe { PgBox::from_raw(text) }
+                .map(Self::Copy)
+                .ok_or_else(|| SiftError::invariant("missing detoasted text"))
+        }
     }
     fn bytes(&self) -> &[u8] {
-        // SAFETY: `self.ptr` is an unpacked varlena that stays alive until `self` drops.
-        unsafe { crate::dispatch::pos_text_slice(&*self.ptr) }
-    }
-}
-impl Drop for DetoastedText {
-    fn drop(&mut self) {
-        if self.free {
-            // SAFETY: `self.ptr` was allocated as a detoasted copy by `pg_detoast_datum_packed`.
-            unsafe { bm25a_pfree(self.ptr) };
-        }
+        let text = match self {
+            Self::Borrowed(t) => *t,
+            Self::Copy(t) => t,
+        };
+        unsafe { crate::dispatch::pos_text_slice(text) }
     }
 }
 struct MatchCache {
-    mcxt: *mut HostMemCtx,
     index: u32,
     qtext: Vec<u8>,
     analyzer: RsAnalyzer,
-    query: *mut SiftQuery,
     hl: Option<HighlightSet>,
-    outfn: *mut HostMemCtx,
+    outfn: Option<sift_pg_sys::pg::FmgrInfo>,
+}
+struct MatchSlot<'a> {
+    mcxt: McxtRef<'a>,
+    state: PgOwned<'a, MatchCache>,
+    query: Option<&'a SiftQuery>,
 }
 /// # Safety
-/// `args` must come from `bm25a_fcinfo_inspect(fcinfo, ...)`.
+/// The function manager reserves its extra slot for this match call.
 unsafe fn with_match_cache<R>(
     fcinfo: &HostCallInfo,
-    args: &Bm25aFuncArgs,
     q_bytes: &[u8],
     index: u32,
-    body: impl FnOnce(&mut MatchCache) -> Result<R, SiftError>,
+    body: impl FnOnce(&mut MatchCache, &SiftQuery, McxtRef<'_>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    // SAFETY: `args.fn_mcxt` outlives the function call; `fn_extra` is null or a `PgOwned<MatchCache>`.
-    let mut owned = unsafe {
-        if args.fn_extra.is_null() {
-            let fn_cx = McxtRef::from_raw(args.fn_mcxt);
-            let mcxt = super::create_child_mcxt(sift_pg_base::pg::context(fn_cx.as_ptr()), c"sift match", false)?;
-            let owned = fn_cx.own(MatchCache {
-                mcxt,
+    let info = unsafe { &mut *(*fcinfo.as_ptr().cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>()).flinfo };
+    let parent = unsafe { McxtRef::from_raw(info.fn_mcxt.cast()) };
+    let slot = match unsafe { info.fn_extra.cast::<MatchSlot<'_>>().as_mut() } {
+        Some(slot) => slot,
+        None => {
+            let state = parent.own(MatchCache {
                 index: 0,
                 qtext: Vec::new(),
                 analyzer: RsAnalyzer::open(SiftAnalyzerConfig::default())?,
-                query: ptr::null_mut(),
                 hl: None,
-                outfn: ptr::null_mut(),
+                outfn: None,
             })?;
-            bm25a_fcinfo_set_extra(fcinfo, owned.as_opaque());
-            owned
-        } else {
-            PgOwned::<MatchCache>::from_opaque(args.fn_extra)?
+            let child = super::create_child_mcxt(parent, c"sift match", false)?;
+            let mcxt = unsafe { McxtRef::from_raw(child) };
+            let slot = parent.boxed(MatchSlot { mcxt, state, query: None })?.leak();
+            info.fn_extra = ptr::from_mut(slot).cast();
+            slot
         }
     };
-    let c = owned.get().ok_or_else(|| SiftError::invariant("match cache has ended"))?;
-    if c.query.is_null() || c.index != index || c.qtext.as_slice() != q_bytes {
-        c.query = ptr::null_mut();
-        c.hl = None;
-        // SAFETY: `c.mcxt` is dedicated to `c`'s parsed query and nothing borrows it now.
-        unsafe { bm25a_mcxt_reset(c.mcxt.as_ref()) };
-        unsafe { McxtRef::from_raw(c.mcxt) }.switch(|| {
-            c.analyzer = RsAnalyzer::open(analyzer_config(index)?)?;
-            let q = bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer)?;
+    let c = slot.state.get().ok_or_else(|| SiftError::invariant("match cache has ended"))?;
+    let query = match slot.query {
+        Some(q) if c.index == index && c.qtext == q_bytes => q,
+        _ => {
+            slot.query = None;
+            c.hl = None;
+            unsafe { bm25a_mcxt_reset(Some(slot.mcxt)) };
+            let query = slot.mcxt.switch(|| {
+                c.analyzer = RsAnalyzer::open(analyzer_config(index)?)?;
+                bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer)
+            })?;
+            let query = unsafe { &*query };
             c.qtext.clear();
             c.qtext.extend_from_slice(q_bytes);
             c.index = index;
-            c.query = q;
-            Ok::<_, SiftError>(())
-        })?;
-    }
-    body(c)
+            slot.query = Some(query);
+            query
+        }
+    };
+    body(c, query, parent)
 }
 fn hl_populate(hl: &mut HighlightSet, node: Option<&SiftQNode>) -> Result<(), SiftError> {
     let Some(n) = node else {
@@ -185,31 +187,29 @@ fn has_regex_node(node: Option<&SiftQNode>) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    if args.isnull[0] {
+    let args = fcinfo.args();
+    if args.is_null(0) {
         return Ok(None);
     }
-    let idx = if args.isnull[1] { 0 } else { args.vals[1] as u32 };
+    let idx = args.value::<u32>(1);
     let mut analyzer = RsAnalyzer::open(analyzer_config(idx)?)?;
     // SAFETY: argument 0 of `sift_parse_query` is a non-null text Datum.
-    let q_text = unsafe { DetoastedText::from_datum(args.vals[0], false) }?;
+    let q_text = unsafe { DetoastedText::from_datum(args.value::<i64>(0) as u64) }?;
     let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(unsafe { &*q })?;
     bm25a_cstring_to_text_try(&dep).map(Some)
 }
 fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    if args.isnull[0] {
+    let args = fcinfo.args();
+    if args.is_null(0) {
         return Ok(None);
     }
-    if args.isnull[1] {
+    if args.is_null(1) {
         return Err(PgError::new(NULL_VALUE_NOT_ALLOWED, "the fields to weigh are required").into());
     }
     // SAFETY: argument 1 of `sift_field_query` is a non-null text Datum.
-    let f_text = unsafe { DetoastedText::from_datum(args.vals[1], false) }?;
+    let f_text = unsafe { DetoastedText::from_datum(args.value::<i64>(1) as u64) }?;
     let spec = core::str::from_utf8(f_text.bytes()).map_err(|_| {
         PgError::new(INVALID_PARAMETER_VALUE, "invalid UTF-8 in field weights")
             .hint("Write the fields with their weights: \"title^3, body\".")
@@ -227,10 +227,10 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftE
     let name_cs: Vec<std::ffi::CString> =
         names.iter().map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default()).collect();
     // SAFETY: argument 0 of `sift_field_query` is a non-null text Datum.
-    let q_text = unsafe { DetoastedText::from_datum(args.vals[0], false) }?;
+    let q_text = unsafe { DetoastedText::from_datum(args.value::<i64>(0) as u64) }?;
     let dep_bytes = bm25a_query_weigh_try(q_text.bytes(), &name_cs, &weights)?;
-    if !args.isnull[2] {
-        let idx_oid = args.vals[2] as u32;
+    if !args.is_null(2) {
+        let idx_oid = args.value::<u32>(2);
         let cfg = analyzer_config(idx_oid)?;
         if cfg.nfields == 0 {
             let rname_p = bm25a_rel_oid_name_try(idx_oid)?;
@@ -245,33 +245,31 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftE
     bm25a_cstring_to_text_try(&dep_bytes).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    let idx = if with_index { args.vals[2] as u32 } else { 0 };
+    let args = fcinfo.args();
+    let idx = if with_index { args.value::<u32>(2) } else { 0 };
     // SAFETY: arguments 0 and 1 are non-null text Datums of `sift_match`.
     unsafe {
-        let doc = DetoastedText::from_datum(args.vals[0], false)?;
-        let q = DetoastedText::from_datum(args.vals[1], false)?;
-        with_match_cache(fcinfo, &args, q.bytes(), idx, |c| {
-            let hit = bm25a_query_match_doc_try(&*c.query, &mut c.analyzer, doc.bytes())?;
+        let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
+        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+        with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
+            let hit = bm25a_query_match_doc_try(query, &mut c.analyzer, doc.bytes())?;
             c.analyzer.reset();
             Ok(hit)
         })
     }
 }
 fn match_any_impl(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    // SAFETY: argument 1 is a non-null text Datum and `args.arg0_type` matches argument 0.
+    let args = fcinfo.args();
+    // SAFETY: argument 1 is a non-null text Datum and the call supplies the type of argument 0.
     unsafe {
-        let q = DetoastedText::from_datum(args.vals[1], false)?;
-        with_match_cache(fcinfo, &args, q.bytes(), 0, |c| {
-            if c.outfn.is_null() {
-                c.outfn = type_outfn_setup_rs(args.arg0_type, McxtRef::from_raw(args.fn_mcxt))?;
-            }
-            let mut cstr = ptr::null_mut();
-            outfn_call_rs(c.outfn.cast(), args.vals[0], &mut cstr)?;
-            let res = bm25a_query_match_doc_try(&*c.query, &mut c.analyzer, sift_pg_base::cstr::cstr_bytes(cstr));
+        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+        with_match_cache(fcinfo, q.bytes(), 0, |c, query, parent| {
+            let outfn = match &mut c.outfn {
+                Some(f) => f,
+                None => c.outfn.insert(type_outfn_setup_rs(args.arg_type(0)?, parent)?),
+            };
+            let cstr = outfn_call_rs(outfn, args.value::<i64>(0) as u64)?;
+            let res = bm25a_query_match_doc_try(query, &mut c.analyzer, sift_pg_base::cstr::cstr_bytes(cstr));
             bm25a_pfree(cstr);
             c.analyzer.reset();
             res
@@ -279,31 +277,30 @@ fn match_any_impl(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
     }
 }
 fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    if args.isnull[0] || args.isnull[1] {
+    let args = fcinfo.args();
+    if args.is_null(0) || args.is_null(1) {
         return Ok(None);
     }
-    let idx = if args.isnull[4] { 0 } else { args.vals[4] as u32 };
+    let idx = args.value::<u32>(4);
     // SAFETY: non-null arguments of `sift_highlight` are text Datums.
     unsafe {
         let tag_bytes = |i: usize, def: &[u8]| -> Result<Vec<u8>, SiftError> {
-            if args.isnull[i] {
+            if args.is_null(i) {
                 Ok(def.to_vec())
             } else {
-                Ok(DetoastedText::from_datum(args.vals[i], false)?.bytes().to_vec())
+                Ok(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec())
             }
         };
         let start_tag = tag_bytes(2, b"<b>")?;
         let stop_tag = tag_bytes(3, b"</b>")?;
-        let q = DetoastedText::from_datum(args.vals[1], false)?;
-        let rendered = with_match_cache(fcinfo, &args, q.bytes(), idx, |c| {
+        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+        let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
             if c.hl.is_none() {
                 let mut hl = HighlightSet::default();
-                hl_populate(&mut hl, (*c.query).root.as_ref())?;
+                hl_populate(&mut hl, query.root.as_ref())?;
                 c.hl = Some(hl);
             }
-            let doc = DetoastedText::from_datum(args.vals[0], true)?;
+            let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
             let dbytes = doc.bytes();
             let words = c.analyzer.tokens(dbytes)?;
             let toks: Vec<_> = words.iter().map(|word| (word.term.as_slice(), word.start, word.end)).collect();
@@ -460,12 +457,17 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::ffi_guard!(err, {
-            let mut args = Bm25aFuncArgs::default();
-            bm25a_fcinfo_inspect(&*fcinfo, &mut args);
-            if args.arg0_type == 0 {
+            let args = (*fcinfo).args();
+            let arg_type = args.arg_type(0)?;
+            if arg_type == 0 {
                 return Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
             }
-            *eq_out = bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
+            *eq_out = bm25a_key_equal_try(
+                arg_type,
+                args.collation(),
+                args.value::<i64>(0) as u64,
+                args.value::<i64>(1) as u64,
+            )?;
             Ok(())
         })
     }
@@ -476,10 +478,13 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        let mut args = Bm25aFuncArgs::default();
-        // SAFETY: `fcinfo` is the active PostgreSQL function call.
-        bm25a_fcinfo_inspect(unsafe { &*fcinfo }, &mut args);
-        if args.arg0_is_const {
+        use sift_pg_sys::pg::{FuncExpr, FunctionCallInfoBaseData, NodeTag};
+        let expr = unsafe { PlanNode::from_raw((*(*fcinfo.cast::<FunctionCallInfoBaseData>()).flinfo).fn_expr.cast()) };
+        if expr
+            .and_then(|e| e.cast::<FuncExpr>())
+            .and_then(|f| f.args().get(0))
+            .is_some_and(|arg| arg.tag() == NodeTag::T_Const)
+        {
             return Ok(());
         }
         let name = if is_max { "max_score" } else { "score" };
@@ -516,7 +521,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
     sift_pg_base::ffi_guard!(err, {
         // SAFETY: `fcinfo` and `sel_out` are valid PostgreSQL call pointers.
         unsafe {
-            use sift_pg_base::pg::CallArgs;
             let args = (*fcinfo).args();
             let root: PlanRoot<'_> = plan_live(sift_pg_sys::pg::DatumGetPointer::<sift_pg_sys::pg::PlannerInfo>(
                 args.value::<i64>(0) as usize,

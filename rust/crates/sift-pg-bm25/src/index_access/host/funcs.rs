@@ -1,6 +1,6 @@
 use crate::SiftQuery;
 use crate::analyze::RsAnalyzer;
-use crate::index_access::host::system::{Bm25aFuncArgs, Bm25aSupportInfo};
+use crate::index_access::host::system::Bm25aSupportInfo;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanRel, PlanRoot};
@@ -15,16 +15,6 @@ unsafe extern "C" {
         had_err_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-}
-pub(crate) fn bm25a_fcinfo_inspect(fcinfo: &sift_abi::HostCallInfo, out: &mut Bm25aFuncArgs) {
-    let a = requests::FunctionArgs { call: fcinfo.as_ptr().cast(), args: core::ptr::from_mut(out).cast() };
-    // SAFETY: `fcinfo` is the active PostgreSQL function call and `out` is writable.
-    crate::host::unwrap_or_raise(unsafe { a.invoke() });
-}
-pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: &sift_abi::HostCallInfo, extra: *mut c_void) {
-    let a = requests::FunctionExtra { call: fcinfo.as_ptr().cast(), extra: extra.cast() };
-    // SAFETY: `fcinfo` is active and caller ensures `extra` lives as long as `fn_mcxt`.
-    crate::host::unwrap_or_raise(unsafe { a.invoke() });
 }
 /// The query of `text`, in the current context.
 pub(crate) fn bm25a_query_parse_analyze_try(
