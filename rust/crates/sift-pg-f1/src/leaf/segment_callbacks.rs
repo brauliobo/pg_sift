@@ -37,7 +37,10 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     unsafe {
         let mut frame = CSiftFfiFrame::default();
         let mut eb = SiftErrBuf::default();
-        let st = sift_pg_base::guard::framed(&raw mut frame, rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), || f(&mut eb));
+        let st =
+            sift_pg_base::guard::framed(&raw mut frame, rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), || {
+                f(&mut eb)
+            });
         if st != SiftStatus::Ok {
             if st == SiftStatus::ErrCorruptIndex
                 && !eb.has_report()

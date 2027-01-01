@@ -46,14 +46,13 @@ fn panicked(eb: &mut SiftErrBuf, payload: Box<dyn core::any::Any + Send>) -> Sif
 #[inline(never)]
 unsafe fn pg_rs_call_raw(rel: *mut HostRel, data: *mut u8, call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus) {
     let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
-    let mut buf = sift_abi::SiftErrBufUninit::new();
-    let err = buf.as_mut_ptr();
+    let mut buf = SiftErrBuf::uninit_header();
     // SAFETY: `framed` fills `frame` and takes it off the stack, and an error of `call` is raised after it has returned.
     // The buffer is used as in `call_host`.
     unsafe {
-        let st = crate::guard::framed(frame.as_mut_ptr(), rel, || call(data, &mut *err));
+        let st = crate::guard::framed(frame.as_mut_ptr(), rel, || call(data, &mut buf));
         if !st.is_ok() || kept::any() {
-            crate::guard::pg_call_settle(frame.as_mut_ptr(), st, err);
+            crate::guard::pg_call_settle(frame.as_mut_ptr(), st, &mut buf);
         }
     }
 }

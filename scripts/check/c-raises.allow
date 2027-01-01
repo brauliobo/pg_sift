@@ -482,7 +482,7 @@ sift_f2v_vm_read_page
 sift_fast_budget_join
 sift_fast_clear
 sift_fast_grant
-sift_ffi_frame_push
+sift_ffi_frame_run
 sift_flip7_types_classify_extra
 sift_flip7_types_is_array
 sift_host_approx_ensure_acc
