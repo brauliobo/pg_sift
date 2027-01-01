@@ -4,22 +4,17 @@ use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
-use crate::abi::consts::{
-    BMS_SINGLETON, DATERANGEOID, RTE_FUNCTION, RTE_RELATION, RTE_RESULT, RTE_VALUES, SAGG_J_INNER_EQUI,
-    SAGG_J_LEFT_EQUI,
-};
-use crate::hooks::pg_fields;
+use crate::abi::consts::{RTE_FUNCTION, RTE_RESULT, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_CONST, TAG_VAR, copy_object, list_append, list_copy, list_len, list_nth, node_tag, pg_alloc_in,
-    remap_var, reset_subquery, tree_mutate, u64_ptr,
+    MutAction, copy_object, list_append, list_copy, list_len, pg_alloc_in, remap_var, reset_subquery, tree_mutate,
+    u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 use crate::plan::consts::{AGG_REFUSE_JOIN, AGG_REFUSE_WHERE};
 use crate::plan::expr::compile::pgexpr_plan_ok;
-use crate::plan::host::client::bitmap;
 use crate::plan::join::pg::{SAGG_RCAT_BUDGET, SAGG_RCAT_CHILD_UNAVAIL, SAGG_RCAT_EVAL_ORDER, SAGG_RCAT_SHAPE, u64_p};
 use crate::plan::join::plan::{join_role, unique_on_keys};
 use crate::plan::join::search::exports::join_dim_rel_ok;
@@ -27,10 +22,8 @@ use crate::plan::join::shape::join_add_dim;
 use crate::plan::pb::refuse::single_refused;
 use crate::plan::unnest::exists::inits::exists_has_subplan_param_inner;
 use crate::plan::unnest::jsonb::{unnest_array_ok_inner, unnest_exists_rte_inner};
-use core::ffi::c_void;
 use core::{mem, ptr};
 use sift_abi::PgList;
-use sift_abi::pg::DATEOID;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE, EX_REFUSE_MAX_DIMS,
@@ -42,7 +35,7 @@ use sift_ht::exists_plan::{
     ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_star_preserves_dim,
 };
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
@@ -500,10 +493,21 @@ impl ExistsPlanHost for IleExHost<'_> {
         }
     }
     fn test_dim_post_data(&mut self) -> Result<ExTestDimPost, SiftError> {
-        let s = *self.sh;
-        let td = unsafe { &*self.td };
-        let fact_id = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
-        let elem_id = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
+        let s = &*self.sh;
+        // SAFETY: the driver calls this after initializing the test dimension and both relations.
+        let (td, fact_id, elem_id) = unsafe {
+            let td = &*self.td;
+            (
+                td,
+                planner::live::<sys::RelOptInfo, _>(s.fact)?.relid(),
+                planner::live::<sys::RelOptInfo, _>(td.elem_rel)?.relid(),
+            )
+        };
+        let usable = |expr: PgRef<'_, Node>| -> Result<bool, SiftError> {
+            Ok(!node_may_raise_impl(raw(Some(expr)))?
+                && !planner::is_volatile(Some(expr))?
+                && pgexpr_plan_ok(raw_root(self.root), expr.as_ptr().cast())?)
+        };
         let td_dim = td.dim;
         let ndims = td.ndims.clamp(0, 16) as usize;
         let mut dims = Vec::with_capacity(ndims);
@@ -513,53 +517,54 @@ impl ExistsPlanHost for IleExHost<'_> {
             let d_idx = (td_dim as usize) + di;
             let jd = &s.dim[d_idx];
             let mut on_ok = true;
-            for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jd.on).cast()) } {
-                let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
-                on_ok &= !node_may_raise_impl(cl.cast())?
-                    && native_ast::volatile(cl.cast())? == 0
-                    && pgexpr_plan_ok(raw_root(self.root), cl.cast())?;
+            // SAFETY: the join shape holds live planner restrictions and expressions.
+            let on = unsafe { PgListRef::from_raw(jd.on.cast()) };
+            for item in clauses(on) {
+                let Some(clause) = item.clause() else {
+                    on_ok = false;
+                    break;
+                };
+                on_ok &= usable(clause)?;
             }
             let koff = keys.len() as u32;
             let nk = jd.nkeys.clamp(0, 8) as usize;
             for ki in 0..nk {
-                let pr = jd.probe[ki];
-                let ke = jd.kexpr[ki];
-                let ke_ok = ke.is_null()
-                    || (!node_may_raise_impl(ke as *mut sift_abi::PgNode)?
-                        && native_ast::volatile(ke.cast())? == 0
-                        && pgexpr_plan_ok(raw_root(self.root), ke.cast())?);
-                let pr_is_var = !pr.is_null() && node_tag(pr.cast()) == TAG_VAR;
-                let pr_ok = !pr.is_null()
-                    && (pr_is_var
-                        || (!native::operand_bool(3, pr.cast_mut(), 0, 0, ptr::null_mut())?
-                            && !native::operand_bool(4, pr.cast_mut(), 0, 0, ptr::null_mut())?
-                            && pgexpr_plan_ok(raw_root(self.root), pr.cast())?));
-                let vlist = if pr.is_null() {
-                    ptr::null_mut()
-                } else if pr_is_var {
-                    list_append(ptr::null_mut(), pr as *mut sift_abi::PgNode)?
-                } else {
-                    (native::vars_ptr(pr as *mut _)?).cast()
-                };
-                let voff = vars.len() as u32;
-                let viter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlist.cast()) };
-                let nv = viter.len() as u32;
-                for v in viter {
-                    let vv = pg_fields::var_info(v.cast());
-                    let role = join_role(&*self.sh, v)?;
+                // SAFETY: key and probe arrays have one optional expression for each key.
+                let (probe, key) =
+                    unsafe { (PgRef::<Node>::from_raw(jd.probe[ki].cast()), PgRef::from_raw(jd.kexpr[ki].cast())) };
+                let kexpr_ok = key.map_or(Ok(true), usable)?;
+                let var_off = vars.len() as u32;
+                let mut record = |v: PgRef<'_, sys::Var>| -> Result<(), SiftError> {
                     vars.push(ExProbeVarIr {
-                        varno: (vv & 0xffff) as u32,
-                        varattno: ((vv >> 16) & 0xffff) as i16,
-                        varlevelsup: ((vv >> 32) & 0xffff) as u32,
-                        role,
+                        varno: v.varno() as u32,
+                        varattno: v.varattno(),
+                        varlevelsup: v.varlevelsup(),
+                        role: join_role(s, raw(Some(v.node())))?,
                     });
-                }
+                    Ok(())
+                };
+                let probe_expr_ok = if let Some(expr) = probe {
+                    if let Some(var) = expr.cast::<sys::Var>() {
+                        record(var)?;
+                        true
+                    } else {
+                        let ok = !native::operand_bool(3, expr.as_ptr(), 0, 0, ptr::null_mut())?
+                            && !native::operand_bool(4, expr.as_ptr(), 0, 0, ptr::null_mut())?
+                            && pgexpr_plan_ok(raw_root(self.root), expr.as_ptr().cast())?;
+                        for var in planner::vars(expr)?.of::<sys::Var>() {
+                            record(var)?;
+                        }
+                        ok
+                    }
+                } else {
+                    false
+                };
                 keys.push(ExTestKeyIr {
-                    has_probe: !pr.is_null(),
-                    kexpr_ok: ke_ok,
-                    probe_expr_ok: pr_ok,
-                    var_off: voff,
-                    var_len: nv,
+                    has_probe: probe.is_some(),
+                    kexpr_ok,
+                    probe_expr_ok,
+                    var_off,
+                    var_len: vars.len() as u32 - var_off,
                 });
             }
             dims.push(ExTestDimIr {
@@ -606,72 +611,74 @@ impl ExistsPlanHost for IleExHost<'_> {
         single_refused(why, category, detail)
     }
 }
+fn date_column<'a>(
+    entry: PgRef<'a, sys::RangeTblEntry>,
+    key: PgRef<'_, sys::Var>,
+) -> Option<Vec<PgRef<'a, sys::Const>>> {
+    let rows = entry.values_lists();
+    if entry.rtekind() != sys::RTEKind::RTE_VALUES
+        || key.vartype() != sys::DATERANGEOID
+        || !(1..=64).contains(&rows.len())
+    {
+        return None;
+    }
+    let col = usize::try_from(key.varattno()).ok()?.checked_sub(1)?;
+    rows.iter()
+        .map(|row| {
+            row?.list()?
+                .get(col)?
+                .cast::<sys::Const>()
+                .filter(|c| !c.constisnull() && c.consttype() == sys::DATERANGEOID)
+        })
+        .collect()
+}
+fn date_range(value: PgRef<'_, sys::Const>) -> Result<ExDateRangeIr, SiftError> {
+    let Some(range) = exprs::range(value, sys::DATEOID)? else {
+        return Err(SiftError::invariant("a checked cell is a range of dates"));
+    };
+    let day = |end: Option<exprs::RangeEnd>| end.map_or(0, |end| end.value as i32);
+    Ok(ExDateRangeIr {
+        empty: range.is_empty,
+        lo_inf: range.low.is_none(),
+        lo_inc: range.low.is_some_and(|end| end.inclusive),
+        hi_inf: range.high.is_none(),
+        hi_inc: range.high.is_some_and(|end| end.inclusive),
+        lo: day(range.low),
+        hi: day(range.high),
+    })
+}
 pub(crate) fn main_dims_meta(
     root: *mut sift_abi::HostPlannerInfo,
     s: &CSiftAggJoinShape,
 ) -> Result<ExMainDims, SiftError> {
+    // SAFETY: the caller supplies the root of this join shape.
+    let root = unsafe { planner::live::<sys::PlannerInfo, _>(root)? };
     let nd = s.nmain.clamp(0, 16) as usize;
     let mut out = Vec::with_capacity(nd);
     for d in 0..nd {
         let jd = &s.dim[d];
         let mode = jd.mode as i32;
-        let sing = bitmap(jd.rels).membership() == BMS_SINGLETON;
-        let rti = if sing { leaf::singleton_member((jd.rels).cast())? as u32 } else { 0 };
-        let rte = if sing { native::rte_ptr(root as *mut _, u64::from(rti))? } else { ptr::null_mut() };
-        let rw = if sing { fields::rte((rte).cast()) } else { [0; 8] };
+        // SAFETY: the dimension references its planner bitmap and optional first key.
+        let rels = unsafe { PgSet::from_raw(jd.rels.cast()) };
+        let mut members = rels.iter();
+        let singleton = members.next().filter(|_| members.next().is_none());
+        let rte = singleton.and_then(|rti| root.rte(rti));
         let mut ranges = Vec::new();
-        if mode == EX_J_RANGE_SMALL && jd.nkeys == 1 && sing && rw[0] == RTE_VALUES && !jd.key[0].is_null() {
-            let kvv = pg_fields::var_info((jd.key[0]) as *const _);
-            let katt = ((kvv >> 16) & 0xffff) as i16;
-            let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
-            if katt >= 1 && kty == DATERANGEOID {
-                let vlists = u64_ptr::<c_void>(rw[5]);
-                let vrows = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) };
-                let nr = vrows.len();
-                let col = i32::from(katt) - 1;
-                let mut all_ok = (1..=64).contains(&nr);
-                for row in vrows {
-                    if !all_ok {
-                        break;
-                    }
-                    if col >= list_len(row) {
-                        all_ok = false;
-                        break;
-                    }
-                    let c = list_nth(row, col);
-                    if node_tag(c) != TAG_CONST {
-                        all_ok = false;
-                        break;
-                    }
-                    let kv = pg_fields::const_info(c.cast());
-                    all_ok = (kv >> 32) == 0 && kv as u32 == DATERANGEOID;
-                }
-                if all_ok {
-                    for row in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) } {
-                        let c = list_nth(row, col);
-                        // SAFETY: the cell belongs to the query, which is live.
-                        let cell = unsafe { PgRef::<Node>::from_raw(c.cast()) }.and_then(PgRef::cast);
-                        let Some(range) = cell.map_or(Ok(None), |cell| exprs::range(cell, DATEOID))? else {
-                            return Err(SiftError::invariant("a checked cell is a range of dates"));
-                        };
-                        let day = |end: Option<exprs::RangeEnd>| end.map_or(0, |end| end.value as i32);
-                        ranges.push(ExDateRangeIr {
-                            empty: range.is_empty,
-                            lo_inf: range.low.is_none(),
-                            lo_inc: range.low.is_some_and(|end| end.inclusive),
-                            hi_inf: range.high.is_none(),
-                            hi_inc: range.high.is_some_and(|end| end.inclusive),
-                            lo: day(range.low),
-                            hi: day(range.high),
-                        });
-                    }
-                }
-            }
+        if mode == EX_J_RANGE_SMALL
+            && jd.nkeys == 1
+            && let Some(entry) = rte
+            && let Some(key) = unsafe { PgRef::<Node>::from_raw(jd.key[0].cast()) }.and_then(PgRef::cast::<sys::Var>)
+            && let Some(column) = date_column(entry, key)
+        {
+            ranges = column.into_iter().map(date_range).collect::<Result<_, _>>()?;
         }
         let (mut ku, mut ru) = (false, false);
         if mode == EX_J_INNER_EQUI || mode == EX_J_LEFT_EQUI {
-            ku = jd.key_relid != 0 && unique_on_keys(root.cast(), jd)?;
-            if !ku && sing && rw[0] == u64::from(RTE_RELATION) {
+            ku = jd.key_relid != 0 && unique_on_keys(root.as_ptr().cast(), jd)?;
+            if !ku
+                && let (Some(rti), Some(entry)) = (singleton, rte)
+                && entry.rtekind() == sys::RTEKind::RTE_RELATION
+            {
                 let nk = jd.nkeys.clamp(0, 8) as usize;
                 let mut ks = Vec::with_capacity(nk);
                 for k in 0..nk {
@@ -682,7 +689,7 @@ pub(crate) fn main_dims_meta(
                         null_safe: jd.null_safe[k],
                     });
                 }
-                ru = unique_index_on(rw[1] as u32, rti, nk, 0, &ks, ptr::null(), 32)?;
+                ru = unique_index_on(entry.relid(), rti, nk, 0, &ks, ptr::null(), 32)?;
             }
         }
         out.push((
@@ -691,7 +698,7 @@ pub(crate) fn main_dims_meta(
                 nkeys: jd.nkeys,
                 lateral: jd.lateral,
                 ranked: jd.ranked,
-                singleton: sing,
+                singleton: singleton.is_some(),
                 range_disjoint: false,
                 key_relid_unique: ku,
                 rel_unique: ru,
