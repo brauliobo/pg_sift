@@ -1,4 +1,6 @@
-use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftParMemBudget, PG_DEBUG1, PG_LOG};
+use crate::abi::par::{
+    CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftParMemBudget, PG_DEBUG1, PG_LOG, SAGG_P_ROWS,
+};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check, is_parallel_worker,
@@ -92,7 +94,10 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             let h_ptr = sift_agg_par_dsm_block(chunk.cast()).cast::<CSiftAggParDsmHdr>();
             let h = ParHdr::from_raw(h_ptr);
             pn.hdr = h_ptr;
-            if pn.force_alone || h.nworkers_planned == 0 {
+            // PostgreSQL keeps the workers of a rerun at the tuple bound of the first run, and a worker that stops
+            // there takes the groups of its partitions with it.
+            let groups = u32::from(h.strategy) != SAGG_P_ROWS;
+            if pn.force_alone || h.nworkers_planned == 0 || groups {
                 return set_alone(pn, pcxt, h, true);
             }
             pn.alone = false;

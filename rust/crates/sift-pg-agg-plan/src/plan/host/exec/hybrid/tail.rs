@@ -5,7 +5,7 @@ use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_sys::pg::{GetMemoryChunkSpace, ReleaseBuffer, get_hash_memory_limit};
+use sift_pg_sys::pg::{GetMemoryChunkSpace, ReinitializeParallelWorkers, ReleaseBuffer, get_hash_memory_limit};
 
 use crate::plan::node::direct;
 
@@ -423,6 +423,8 @@ fn handle_state_flags_low(
                         sift_agg_par_dsm_reinit(b.cast(), g.as_ptr().cast_mut());
                     })
                 }?;
+                // A worker of a rerun would stop at the tuple bound of the first run and take its groups with it.
+                unsafe { pg_try_call(|| ReinitializeParallelWorkers(a.input.cast(), 0)) }?;
                 b
             } else {
                 let seg = fd_ptr(a.input.cast_const().cast(), FD_PARALLELCONTEXT_SEG);

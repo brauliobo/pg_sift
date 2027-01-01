@@ -84,6 +84,11 @@ SELECT s.i, (SELECT sum(c) FROM (SELECT * FROM (SELECT k, count(*) AS c FROM ml 
 SET max_parallel_workers = 0;
 SELECT s.i, (SELECT count(*) FROM (SELECT * FROM (SELECT k, count(*) FROM ml GROUP BY k OFFSET 0) a LIMIT s.i) l) AS n FROM generate_series(1, 3) s(i) ORDER BY s.i;
 RESET max_parallel_workers;
+-- a later run with a larger LIMIT: PostgreSQL keeps its workers at the bound of the first, and only workers produce rows here
+SET parallel_leader_participation = off;
+SELECT s.i, (SELECT count(*) FROM (SELECT * FROM (SELECT g, count(*) FROM ml GROUP BY g OFFSET 0) a LIMIT s.lim) l) AS n
+FROM (VALUES (1, 1), (2, 5000), (3, 5000)) s(i, lim) ORDER BY s.i;
+RESET parallel_leader_participation;
 RESET max_parallel_workers_per_gather;
 RESET sift.test_agg_par_min_rows;
 RESET enable_material;
