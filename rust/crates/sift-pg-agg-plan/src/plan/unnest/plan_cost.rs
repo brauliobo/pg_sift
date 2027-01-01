@@ -14,10 +14,7 @@ use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
 use crate::plan::cost::model::sift_card_mean;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
 use crate::plan::unnest::host::requests;
-use crate::plan::unnest::host::{
-    UNNEST_TAG_SAOP as TAG_SAOP, bms_num_members, bms_singleton_member, lappend, list_member_ptr, node_inspect,
-    pg_globals,
-};
+use crate::plan::unnest::host::{UNNEST_TAG_SAOP as TAG_SAOP, lappend, list_member_ptr, node_inspect, pg_globals};
 use crate::plan::unnest::host_plan::{
     extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view, rel_info, safety_flag, simple_rel,
 };
@@ -30,6 +27,7 @@ use core::ptr;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgSet;
 fn quals_of(quals: *const sift_abi::PgNode, params: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut();
     for ri_ptr in crate::plan::unnest::host::list_ptrs(quals) {
@@ -269,7 +267,7 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
             return Ok(false);
         }
         let all_base = crate::plan::unnest::host::planner_info(p.root.cast())?.arg3;
-        if bms_num_members(all_base)? != 2 {
+        if PgSet::from_raw(all_base.cast()).iter().take(3).count() != 2 {
             return Ok(false);
         }
         let rel_i = crate::plan::unnest::host::rel_paths(p.rel.cast())?;
@@ -375,12 +373,13 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                 || rte.i32s[5] == 0
                 || ri.i32s[1] != RELOPT_BASEREL
                 || !ri.arg3.is_null()
-                || bms_num_members(ri.arg1)? != 1
-                || bms_num_members(pi.arg3)? != 2
+                || PgSet::from_raw(pi.arg3.cast()).iter().take(3).count() != 2
             {
                 return Ok(());
             }
-            let fact_rti = bms_singleton_member(ri.arg1)?;
+            let mut lateral = PgSet::from_raw(ri.arg1.cast()).iter();
+            let (Some(fact), None) = (lateral.next(), lateral.next()) else { return Ok(()) };
+            let fact_rti = fact as i32;
             if fact_rti <= 0 || fact_rti >= pi.i32s[0] {
                 return Ok(());
             }
@@ -453,17 +452,14 @@ pub(crate) unsafe fn unnest_upper_paths_impl(
     }
     let base =
         requests::PlanAction { arg0: root.cast(), arg1: input_rel.cast(), ..Default::default() }.execute(22)?.arg0;
-    if bms_num_members(base)? != 2 {
-        return Ok(());
-    }
-    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(base.cast()) };
-    let a = it.next().unwrap_or(-1);
-    let b = it.next().unwrap_or(-1);
+    // SAFETY: Action 22 returns the base relation set of the live planner.
+    let mut it = unsafe { PgSet::from_raw(base.cast()) }.iter();
+    let (Some(a), Some(b), None) = (it.next(), it.next(), it.next()) else { return Ok(()) };
     let mut gr = requests::PlanAction::default();
     gr.arg0 = root.cast();
     let group_exprs = gr.execute(23)?.arg0;
-    let rel_a = simple_rel(root, a)?;
-    let rel_b = simple_rel(root, b)?;
+    let rel_a = simple_rel(root, a as i32)?;
+    let rel_b = simple_rel(root, b as i32)?;
     unsafe {
         try_fact(root, input_rel, output_rel, rel_a, rel_b, extra, group_exprs)?;
         try_fact(root, input_rel, output_rel, rel_b, rel_a, extra, group_exprs)?;

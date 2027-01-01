@@ -16,8 +16,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    bms_is_empty, cb_finish, check_stack_and_interrupts, contain_volatile, expr_type, get_base_type, get_commutator,
-    get_opcode, lappend, list_concat, list_copy, list_first, list_len, list_make1, list_nth, make_ands_explicit,
+    cb_finish, check_stack_and_interrupts, contain_volatile, expr_type, get_base_type, get_commutator, get_opcode,
+    lappend, list_concat, list_copy, list_first, list_len, list_make1, list_nth, make_ands_explicit,
     make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy, pull_varnos_of_level,
     text_bytes_equal,
 };
@@ -165,7 +165,7 @@ pub fn fn_rte_ok(rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if crate::plan::host::pg::ast_sublink(arg)? != 0 || safety_flag(4, arg, ptr::null(), 1)? {
         return Ok(false);
     }
-    bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg.cast(), 0)?.cast())
+    Ok(pull_varnos_of_level(ptr::null_mut(), arg.cast(), 0)?.is_null())
 }
 pub fn lk_rte_ok(sub: *const sift_pg_sys::pg::Query, rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let rte = node_inspect(rte_ptr.cast())?;

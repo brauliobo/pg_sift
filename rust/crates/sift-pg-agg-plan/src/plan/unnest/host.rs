@@ -110,13 +110,6 @@ pub(crate) fn planner_rel(
 pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {
     CSiftAggCol { attno, typid, src: crate::abi::consts::SAGG_SRC_ELEM, slot, ..Default::default() }
 }
-pub fn bms_free(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if !a.is_null() {
-        pg::bms_free(a)?;
-    }
-    Ok(())
-}
-/* ---- AST helpers ---- */
 /* ---- Catalog helpers ---- */
 sift_pg_base::pg_backend_local! {
     static TYPE_LAYOUT_CACHE: core::cell::RefCell<[(u32, i16, bool, i8); 64]> =
@@ -360,30 +353,6 @@ pub fn list_member_ptr(l: *const sift_abi::PgNode, x: *const sift_abi::PgNode) -
 }
 pub fn list_member_int(l: *const sift_abi::PgNode, x: i32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_int(l.cast(), x.into()) != 0)
-}
-pub fn bms_is_empty(a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(a.is_null())
-}
-pub fn bms_is_member(x: i32, a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a.cast()).member(x))
-}
-pub fn bms_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a.cast()).equals(client::bitmap(b.cast())))
-}
-pub fn bms_is_subset(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a.cast()).subset(client::bitmap(b.cast())))
-}
-pub fn bms_overlap(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a.cast()).overlaps(client::bitmap(b.cast())))
-}
-pub fn bms_num_members(a: *const sift_abi::PgNode) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a.cast()).count() as i32)
-}
-pub fn bms_singleton_member(a: *const sift_abi::PgNode) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a.cast()).next(-1))
-}
-pub fn bms_make_singleton(x: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::bms_singleton(x.into())
 }
 pub fn pg_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_equal(a.cast_mut(), b.cast_mut())? != 0)

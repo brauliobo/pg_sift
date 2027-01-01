@@ -18,8 +18,8 @@ use crate::plan::unnest::cells::two::{
 use crate::plan::unnest::cells::two_bind::jexpr_injective_dim_pay_inner;
 use crate::plan::unnest::host::{UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_VAR as TAG_VAR};
 use crate::plan::unnest::host::{
-    agg_key_generic, agg_type_native, bms_is_member, list_len, list_nth, mcxt_alloc, node_inspect, pg_equal,
-    pg_globals, strip_relabel_const, text_bytes_equal,
+    agg_key_generic, agg_type_native, list_len, list_nth, mcxt_alloc, node_inspect, pg_equal, pg_globals,
+    strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
 use core::ffi::c_int;
@@ -31,6 +31,7 @@ use sift_abi::agg::{
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+use sift_pg_base::pg::borrow::PgSet;
 unsafe fn two_map_agg(
     outer: &CSiftAggSpec,
     j: usize,
@@ -371,7 +372,7 @@ unsafe fn two_map_key(
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
             && ik.dim == SIFT_AGG_JOINED_DIM
-            && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
+            && PgSet::from_raw(ext.jexpr_keys.cast()).contains(ik.slot as u32)
         {
             if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)? {
                 cov.lookup[dim as usize] |= 1u32 << (pay as u32);
@@ -510,6 +511,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         let mut inner_cov = TwoCover { elem: inner_elem_dims, ..TwoCover::default() };
         let (mut outer_cov, mut common_outer_cov) = (TwoCover::default(), TwoCover::default());
         let rdim = sift_agg_cells_range_dim(inner.ext);
+        let jexpr_keys = PgSet::from_raw(ext.jexpr_keys.cast());
         for i in 0..inner.keys.count() {
             let ik = &inner.keys[i as usize];
             if rdim >= 0 && ik.src == SAGG_SRC_DIM && ik.dim == rdim {
@@ -524,7 +526,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             } else if ik.derive == 0
                 && ik.src == SAGG_SRC_DIM
                 && ik.dim == SIFT_AGG_JOINED_DIM
-                && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
+                && jexpr_keys.contains(ik.slot as u32)
             {
                 if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)? {
                     ext.lookup_group_pay[dim as usize] |= 1u32 << (pay as u32);
@@ -536,7 +538,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                         && ((ik.derive > 0 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0)
                             || (ik.src == SAGG_SRC_DIM
                                 && ik.dim == SIFT_AGG_JOINED_DIM
-                                && !bms_is_member(ik.slot, ext.jexpr_keys.cast())?))))
+                                && !jexpr_keys.contains(ik.slot as u32)))))
             {
                 inner_cov.month = true;
             }

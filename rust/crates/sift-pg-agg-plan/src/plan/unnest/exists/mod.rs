@@ -20,9 +20,9 @@ pub use crate::plan::unnest::exists::plan::{unnest_test_info_inner, unnest_test_
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, bms_is_empty, cb_finish, get_commutator, get_negator,
-    lappend, list_first, list_len, list_make1, list_make2, list_member_ptr, list_nth, make_ands_explicit,
-    make_ands_implicit, mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal, requests,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_commutator, get_negator, lappend,
+    list_first, list_len, list_make1, list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit,
+    mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal, requests,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -208,7 +208,7 @@ unsafe fn cand_of(
         let ri = td_ref.ri;
         let bad_ri = if !ri.is_null() {
             let rin = node_inspect(ri.cast())?;
-            rin.i32s[1] == 0 || rin.i32s[2] != 0 || (c.negated && !bms_is_empty(rin.ptrs[1].cast())?)
+            rin.i32s[1] == 0 || rin.i32s[2] != 0 || (c.negated && !rin.ptrs[1].is_null())
         } else {
             false
         };
@@ -545,7 +545,7 @@ pub unsafe fn collect_cands(
                 let rin = node_inspect(td.ri.cast())?;
                 if rin.i32s[1] != 0
                     && rin.i32s[2] == 0
-                    && bms_is_empty(rin.ptrs[1].cast())?
+                    && rin.ptrs[1].is_null()
                     && !list_member_ptr(br.cast(), td.ri.cast())?
                 {
                     let gq = requests::PlanAction {

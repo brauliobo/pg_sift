@@ -12,10 +12,10 @@ use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY,
     UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
-    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, cb_finish, check_stack_and_interrupts, contain_volatile,
-    get_commutator, lappend, list_concat, list_first, list_len, list_make1, list_make2, list_member_int, list_nth,
-    list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect,
-    pg_copy, pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
+    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend,
+    list_concat, list_first, list_len, list_make1, list_make2, list_member_int, list_nth, list_set_nth,
+    make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy,
+    pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
@@ -25,6 +25,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgSet;
 fn rewrite_in_sublink(
     sub: *mut sift_pg_sys::pg::Query,
     sl_ptr: *mut sift_abi::PgNode,
@@ -233,16 +234,16 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
         };
         let kn_raw = node_inspect(key_ptr)?;
         let key_var_ptr = if kn_raw.tag == TAG_RELABELTYPE { kn_raw.ptrs[0] } else { key_ptr.cast() };
+        // SAFETY: pull_varnos_of_level returns a planner-owned set for the probe.
         if kv.i32s[0] as u32 != lookup
             || kv.i32s[2] != 0
             || kv.i32s[1] <= 0
             || opno == 0
             || !op_strict(opno)?
             || nkeys == SIFT_AGG_UNIQUE_KEYS
-            || !bms_equal(
-                pull_varnos_of_level(ptr::null_mut(), probe.cast(), 0)?.cast(),
-                bms_make_singleton(elem as i32)?.cast(),
-            )?
+            || !unsafe { PgSet::from_raw(pull_varnos_of_level(ptr::null_mut(), probe.cast(), 0)?.cast()) }
+                .iter()
+                .eq([elem as u32])
         {
             return Ok(false);
         }

@@ -21,9 +21,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members, contain_subplans,
-    contain_volatile, expr_type, get_tle_by_resno, list_first, list_len, list_nth, mcxt_current, node_children,
-    node_inspect, pull_var_clause, strip_relabel_const, text_bytes_equal,
+    agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno,
+    list_first, list_len, list_nth, mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
+    text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
@@ -443,7 +443,7 @@ pub unsafe fn two_inner_ok(
         let mut shifted_derive_mask = 0u32;
         let mut ext_derive_mask = 0u32;
         let mut jexpr_keys: *mut sift_abi::PgNode = ptr::null_mut();
-        let mut covered_jexprs: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut covered_jexprs = std::collections::BTreeSet::new();
         for i in 0..inner.keys.count() {
             let k = &inner.keys[i as usize];
             if k.derive != 0 {
@@ -475,7 +475,7 @@ pub unsafe fn two_inner_ok(
                     && k.typid == DATEOID
                     && let Some(month) = month_expr_jexpr_inner(inner, k.slot, rdim, false)?
                 {
-                    covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
+                    covered_jexprs.insert(k.slot);
                     nmonth += 1;
                     set_ext_month(
                         ext_ptr.as_mut(),
@@ -501,12 +501,12 @@ pub unsafe fn two_inner_ok(
                     let ext = &*ext_ptr;
                     crate::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize)[k.slot as usize] =
                         elem_slot as i8;
-                    covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
+                    covered_jexprs.insert(k.slot);
                     continue;
                 }
                 if cells_jexpr_inputs_ok_inner(inner_ptr, je, lookup_dims, &mut key_lookup_dims)? {
                     jexpr_keys = bms_add_member(jexpr_keys.cast(), k.slot)?.cast();
-                    covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
+                    covered_jexprs.insert(k.slot);
                     continue;
                 }
                 return Ok(false);
@@ -568,9 +568,9 @@ pub unsafe fn two_inner_ok(
                 return Ok(false);
             }
         }
-        let jlen = list_len(x.jexpr.cast())?;
+        let jlen = list_len(x.jexpr.cast())? as usize;
         for a in &*inner.calls {
-            if bms_num_members(covered_jexprs.cast())? >= jlen {
+            if covered_jexprs.len() >= jlen {
                 break;
             }
 
@@ -581,18 +581,17 @@ pub unsafe fn two_inner_ok(
                 && c.derive == 0
                 && c.src == SAGG_SRC_DIM
                 && c.dim == SIFT_AGG_JOINED_DIM
-                && !bms_is_member(c.slot, covered_jexprs.cast())?
+                && !covered_jexprs.contains(&c.slot)
             {
                 let e = list_nth(x.jexpr.cast(), c.slot)?;
                 if safety_flag(2, e, ptr::null(), 0)? && !agg_node_may_raise(e.cast())? {
-                    covered_jexprs = bms_add_member(covered_jexprs.cast(), c.slot)?.cast();
+                    covered_jexprs.insert(c.slot);
                 }
             }
         }
-        if jlen != bms_num_members(covered_jexprs.cast())? {
+        if jlen != covered_jexprs.len() {
             return Ok(false);
         }
-        bms_free(covered_jexprs.cast())?;
         let raises = if !allow_ext {
             cells_may_raise_inner(inner_ptr)?
         } else {

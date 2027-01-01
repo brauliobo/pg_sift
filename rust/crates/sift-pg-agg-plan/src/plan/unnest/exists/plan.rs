@@ -17,9 +17,9 @@ use crate::plan::unnest::host::{
     TAG_SUBSCRIPTING, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
     UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
-    UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, bms_is_subset, lappend, list_copy, list_len,
-    list_make1, list_make3, list_nth_cell_ptr_addr, make_bool_const, make_opclause, make_var, node_children,
-    node_inspect, pg_copy, pg_equal, pg_globals, requests,
+    UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, lappend, list_copy, list_len, list_make1,
+    list_make3, list_nth_cell_ptr_addr, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy,
+    pg_equal, pg_globals, requests,
 };
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info};
 use crate::plan::unnest::jsonb::{
@@ -38,6 +38,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
+use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_sys::pg::RestrictInfo;
 
@@ -263,10 +264,11 @@ unsafe fn build_tests(
     cands: &[TestCand],
     st: &mut TestStreams,
 ) -> Result<Option<Vec<TestBuilt>>, SiftError> {
-    let rel_relids = crate::plan::unnest::host::rel_paths(p.rel.cast())?.arg0;
+    let rel = crate::plan::unnest::host::rel_paths(p.rel.cast())?;
     let mut out = Vec::with_capacity(cands.len());
     // SAFETY: `p` and each `c.td` (if non-null) are live PG planner handles.
     unsafe {
+        let rel_relids = PgSet::from_raw(rel.arg0.cast());
         for &c in cands {
             if c.sp.is_null() && array_test_call_inner(c.node.cast())? && !array_elems_held(p, c.node.cast())? {
                 continue;
@@ -275,7 +277,7 @@ unsafe fn build_tests(
             let defer_td = if let Some(td) = td
                 && !td.ri.is_null()
             {
-                !bms_is_subset(node_inspect(td.ri.cast())?.ptrs[2].cast(), rel_relids.cast())?
+                PgSet::from_raw(node_inspect(td.ri.cast())?.ptrs[2].cast()).iter().any(|r| !rel_relids.contains(r))
             } else {
                 false
             };

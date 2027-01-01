@@ -18,9 +18,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, requests,
 };
 use crate::plan::unnest::host::{
-    bms_is_member, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, get_tle_by_resno,
-    lappend, list_first, list_len, list_make2, list_nth, make_ands_explicit, make_bool_const, make_var,
-    mutator_recurse, node_inspect, pg_copy, pg_equal,
+    cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, get_tle_by_resno, lappend, list_first,
+    list_len, list_make2, list_nth, make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect,
+    pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -33,6 +33,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgSet;
 struct TestResCtx {
     p: *mut sift_abi::PgNode,
     td: *const CSiftAggExistsTestDim,
@@ -41,12 +42,10 @@ struct TestResCtx {
     ncols: usize,
     ok: bool,
 }
-fn semi_chained_key_rel(
-    root: *mut sift_abi::HostPlannerInfo,
-    relids: sift_pg_base::pg::borrow::PgSet<'_>,
-) -> Result<u32, SiftError> {
+fn semi_chained_key_rel(root: *mut sift_abi::HostPlannerInfo, relids: PgSet<'_>) -> Result<u32, SiftError> {
     let pinfo = crate::plan::unnest::host::planner_info(root.cast())?;
-    if bms_overlap(relids.as_ptr().cast(), pinfo.arg4.cast())? {
+    // SAFETY: The planner snapshot holds outer_join_rels in arg4.
+    if relids.overlaps(unsafe { PgSet::from_raw(pinfo.arg4.cast()) }) {
         return Ok(0);
     }
     let join_info = pinfo.arg5;
@@ -55,7 +54,8 @@ fn semi_chained_key_rel(
         let mut semi = false;
         for ji in crate::plan::unnest::host::list_ptrs(join_info.cast()) {
             let sj = node_inspect(ji)?;
-            if sj.i32s[0] == JOIN_SEMI && bms_is_member(r as i32, sj.ptrs[0].cast())? {
+            // SAFETY: The first field of a semi join is its right-hand relation set.
+            if sj.i32s[0] == JOIN_SEMI && unsafe { PgSet::from_raw(sj.ptrs[0].cast()) }.contains(r) {
                 semi = true;
             }
         }
@@ -133,6 +133,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
         let drel = list_nth(p.dim_rels.cast(), md)?;
         let di = crate::plan::unnest::host::rel_paths(drel)?;
         let drel_relid = di.i32s[0] as u32;
+        let drel_ids = PgSet::from_raw(di.arg0.cast());
         let mut source: *mut sift_abi::HostPlannerInfo = ptr::null_mut();
         let (brel, krelid) = if drel_relid != 0 {
             if di.i32s[2] == RTE_CTE {
@@ -157,7 +158,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
                 (drel, drel_relid)
             }
         } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel(p.root, sift_pg_base::pg::borrow::PgSet::from_raw(di.arg0.cast()))?;
+            let kr = semi_chained_key_rel(p.root, drel_ids)?;
             let br = if kr != 0 {
                 let mut r = requests::PlannerRelation::default();
                 r.arg0 = p.root.cast();
@@ -188,7 +189,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
         let mut keys = [CSiftAggKey { expr: ptr::null(), opno: 0, collid: 0, null_safe: false }; SIFT_STAR_MAX_KEYS];
         let mut nk = 0usize;
         for k in 0..mxd.nkeys as usize {
-            let in_drel = drel_relid == 0 && bms_is_member(mxd.kvarno[k] as i32, di.arg0.cast())?;
+            let in_drel = drel_relid == 0 && drel_ids.contains(mxd.kvarno[k] as u32);
             if !sift_rs_un_test_dim_outer_key_ok(SiftRsUnTestDimOuterKeyOkArgs {
                 kx: mxd.kx[k],
                 kres: mxd.kres[k],

@@ -15,8 +15,8 @@ use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{UNNEST_TAG_VAR as TAG_VAR, requests};
 use crate::plan::unnest::host::{
-    bms_equal, bms_make_singleton, expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len,
-    list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
+    expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len, list_make2, list_nth,
+    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -28,6 +28,7 @@ use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_base::zero::FromZeros;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
@@ -36,7 +37,11 @@ pub fn join_kind(root: *mut sift_abi::HostPlannerInfo, elem_rti: i32) -> Result<
     let mut left = false;
     for item in crate::plan::unnest::host::list_ptrs(ji.cast()) {
         let sj = node_inspect(item)?;
-        if sj.i32s[0] != JOIN_LEFT || !bms_equal(sj.ptrs[0].cast(), bms_make_singleton(elem_rti)?.cast())? || left {
+        // SAFETY: For a left join the first field is the live set of right-hand relations.
+        if sj.i32s[0] != JOIN_LEFT
+            || !unsafe { PgSet::from_raw(sj.ptrs[0].cast()) }.iter().eq([elem_rti as u32])
+            || left
+        {
             return Ok((false, false));
         }
         left = true;
@@ -387,10 +392,9 @@ pub(crate) unsafe fn unnest_filter_as_case_impl(
         let elem_id = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
         if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR
             || expr_type(expr.cast_const().cast())? != FLOAT8OID
-            || !bms_equal(
-                pull_varnos(p.root, list_make2(an.ptrs[1].cast(), expr.cast())?.cast())?.cast(),
-                bms_make_singleton(elem_id)?.cast(),
-            )?
+            || !PgSet::from_raw(pull_varnos(p.root, list_make2(an.ptrs[1].cast(), expr.cast())?.cast())?.cast())
+                .iter()
+                .eq([elem_id as u32])
         {
             return Ok(a.cast());
         }

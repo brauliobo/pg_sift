@@ -13,9 +13,9 @@ use crate::plan::unnest::elements::members_rte_inner;
 use crate::plan::unnest::host::{
     TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
-    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts,
-    expr_type, get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len, list_nth,
-    make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos, requests, text_datum_to_cstr,
+    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, expr_type, get_element_type, get_opcode, lappend,
+    lappend_int, lappend_oid, list_first, list_len, list_nth, make_string_cstr, mutator_recurse, node_inspect, pg_copy,
+    pg_equal, pull_varnos, requests, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{rel_info, rte_fetch};
 pub use crate::plan::unnest::jsonb_seed::{
@@ -28,6 +28,7 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
+use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_sys::pg::Expr;
 pub fn unnest_rte_inner(
     root: *mut sift_abi::HostPlannerInfo,
@@ -48,7 +49,7 @@ fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_pg_
             return Ok(e.cast());
         }
         let ni = node_inspect(e.cast())?;
-        if ni.tag != TAG_PHV || ni.i32s[0] != 0 || !bms_is_empty(ni.ptrs[1].cast())? {
+        if ni.tag != TAG_PHV || ni.i32s[0] != 0 || !ni.ptrs[1].is_null() {
             return Ok(e.cast());
         }
         check_stack_and_interrupts()?;
@@ -201,7 +202,8 @@ pub fn unnest_array_ok_inner(
     if en.tag == TAG_VAR {
         return Ok(en.i32s[0] == fact_id && en.i32s[2] == 0);
     }
-    bms_equal(pull_varnos(root, e.cast())?.cast(), bms_make_singleton(fact_id)?.cast())
+    // SAFETY: pull_varnos returns a planner-owned set for the current expression.
+    Ok(unsafe { PgSet::from_raw(pull_varnos(root, e.cast())?.cast()) }.iter().eq([fact_id as u32]))
 }
 pub fn unnest_rte_joined_inner(
     root: *mut sift_abi::HostPlannerInfo,
@@ -212,10 +214,11 @@ pub fn unnest_rte_joined_inner(
     let ri = rel_info(rel.cast())?;
     let fact_id = rel_info(fact.cast())?.i32s[0];
     let rte = node_inspect(rte_fetch(root, ri.i32s[0] as u32)?)?;
+    // SAFETY: The relation snapshot holds the lateral relation set in arg1.
     if ri.i32s[1] != RELOPT_BASEREL
         || rte.i32s[0] != RTE_FUNCTION
         || list_len(rte.ptrs[0].cast())? != 1
-        || !bms_equal(ri.arg1.cast(), bms_make_singleton(fact_id)?.cast())?
+        || !unsafe { PgSet::from_raw(ri.arg1.cast()) }.iter().eq([fact_id as u32])
     {
         return Ok(false);
     }
