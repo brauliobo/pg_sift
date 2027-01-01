@@ -170,19 +170,6 @@ pub(crate) unsafe fn seg_call_progress(
     unsafe { host_try(|| cb(arg, ndocs)) }
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn seg_call_attr_fetch(
-    cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8),
-    arg: *mut c_void,
-    blk: u32,
-    offs: *const u16,
-    n: c_int,
-    vals: *mut i64,
-    st: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe { host_try(|| cb(arg, blk, offs, n, vals, st)) }
-}
-#[inline]
 pub(crate) unsafe fn seg_call_attr_close(
     cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,

@@ -1,6 +1,6 @@
 use super::{
-    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS, SIFT_NSECTIONS,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET,
+    SIFT_NSECTIONS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_int, c_void};
@@ -9,6 +9,7 @@ pub use sift_bm25::seg_abi_types::{
     CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftLive2HeaderData,
     CSiftLive2RegionRef,
 };
+use sift_bm25::segment::attributes::AttributeState;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
 pub type CBuffer = *mut c_void;
@@ -50,12 +51,16 @@ pub struct CSiftFieldDlTrailer {
     pub sum_dl: [u64; SIFT_MAX_BM25_FIELDS],
     pub ndocs_nz: [u64; SIFT_MAX_BM25_FIELDS],
 }
+pub type AttrOffsets = [u16; SIFT_MAX_OFFSET];
+pub type AttrValues = [i64; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
+pub type AttrStates = [AttributeState; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
+pub type AttrFetch = unsafe extern "C" fn(*mut c_void, u32, &AttrOffsets, c_int, &mut AttrValues, &mut AttrStates);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAttrSrc {
     pub ncols: c_int,
     pub intlike: [bool; SIFT_ATTR_MAXCOLS],
-    pub fetch: Option<unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8)>,
+    pub fetch: Option<AttrFetch>,
     pub arg: *mut c_void,
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
 }

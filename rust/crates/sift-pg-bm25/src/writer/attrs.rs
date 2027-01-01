@@ -1,16 +1,18 @@
 use super::{CSiftAttrInput, CSiftSegmentWriter};
+use crate::dispatch::host_try;
 use crate::host::{pg_spool_close, spool_pool, spool_read, spool_rewind, spool_shared, spool_write};
 use crate::seg_abi::{
     CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftFieldDlRef, CSiftLive2RegionData, CSiftLive2RegionRef,
     SIFT_ATTR_MAXCOLS, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK, SIFT_ATTR_RAW, SIFT_AV_NULL,
     SIFT_AV_UNKNOWN, SIFT_AV_VALUE, SIFT_MAX_OFFSET, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEGFMT_FMT11,
-    SIFT_SEGFMT_PACKED, SIFT_WRITE_SEGFMT, attr_row_bytes, dl_row_bytes, seg_call_attr_fetch, seg_call_progress,
-    seg_sw_tell, seg_sw_write, seg_test_segfmt,
+    SIFT_SEGFMT_PACKED, SIFT_WRITE_SEGFMT, attr_row_bytes, dl_row_bytes, seg_call_progress, seg_sw_tell, seg_sw_write,
+    seg_test_segfmt,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_bm25::segment::attributes::AttributeState;
 use sift_bm25::varint::align4;
 use sift_host::SiftError;
 #[inline]
@@ -151,7 +153,7 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
     };
     let mut offs = [0u16; SIFT_MAX_OFFSET];
     let mut vals = [0i64; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
-    let mut states = [0u8; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
+    let mut states = [AttributeState::Value; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
     unsafe {
         for p in 0..SIFT_SB_PAGES {
             if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
@@ -166,22 +168,15 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
                     m &= m - 1;
                 }
             }
-            seg_call_attr_fetch(
-                fetch_cb,
-                w.attr.arg,
-                (w.sb << SIFT_SB_SHIFT) + (p as u32),
-                offs.as_ptr(),
-                n as i32,
-                vals.as_mut_ptr(),
-                states.as_mut_ptr(),
-            )?;
+            let block = (w.sb << SIFT_SB_SHIFT) + (p as u32);
+            host_try(|| fetch_cb(w.attr.arg, block, &offs, n as i32, &mut vals, &mut states))?;
             let ncols = w.attr.ncols as usize;
             for c in 0..ncols {
                 if !w.attr.intlike[c] {
                     continue;
                 }
                 for i in 0..n {
-                    take_attr(w, c, vals[c * n + i], states[c * n + i])?;
+                    take_attr(w, c, vals[c * n + i], states[c * n + i] as u8)?;
                 }
             }
         }

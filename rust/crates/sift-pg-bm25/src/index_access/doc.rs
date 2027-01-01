@@ -7,7 +7,7 @@ use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
 use crate::index_access::pg_call;
 use crate::index_access::safe_requests::stored_columns;
-use crate::seg_abi::{CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
+use crate::seg_abi::{AttrOffsets, AttrStates, AttrValues, CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
 use crate::write::TableColumns;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -88,20 +88,16 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
 unsafe extern "C" fn attr_fetch_cb(
     columns: *mut c_void,
     block: u32,
-    offsets: *const u16,
+    offsets: &AttrOffsets,
     rows: c_int,
-    values: *mut i64,
-    states: *mut u8,
+    values: &mut AttrValues,
+    states: &mut AttrStates,
 ) {
-    // SAFETY: the writer passes the columns of `attr_src_impl`, and has room for every column of the rows.
-    let read = unsafe {
-        let columns = &*columns.cast::<TableColumns<'_>>();
-        let (rows, cells) = (rows as usize, rows as usize * columns.layout().columns());
-        states.write_bytes(AttributeState::Unknown as u8, cells);
-        let (values, states) = (opt_slice_mut(values, cells), opt_slice_mut(states.cast(), cells));
-        columns.read(block, opt_slice(offsets, rows), values, states)
-    };
-    unwrap_or_raise(read);
+    // SAFETY: the writer passes the columns of `attr_src_impl`.
+    let columns = unsafe { &*columns.cast::<TableColumns<'_>>() };
+    let (rows, cells) = (rows as usize, rows as usize * columns.layout().columns());
+    states[..cells].fill(AttributeState::Unknown);
+    unwrap_or_raise(columns.read(block, &offsets[..rows], &mut values[..cells], &mut states[..cells]));
 }
 unsafe extern "C" fn attr_close_cb(columns: *mut c_void) {
     // SAFETY: the writer closes the columns of `attr_src_impl` once.
