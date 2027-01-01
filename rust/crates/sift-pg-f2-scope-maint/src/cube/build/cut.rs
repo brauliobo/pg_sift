@@ -402,6 +402,11 @@ pub(super) unsafe fn granule_cut(
             }
             return status;
         }
+        #[cfg(feature = "testing")]
+        {
+            (*b).fanout.memberships += mset.row_total;
+            (*b).fanout.spills += u64::from(!mset.file.is_null());
+        }
         if !mset.file.is_null() {
             sift_f2a_bld_testing_member_spill();
         }
@@ -585,7 +590,15 @@ pub(super) unsafe fn granule_cut(
             let mut slice = SIFT_SCOPE_PURE_GRANULE;
             if status.is_ok() {
                 if stored {
-                    status = store_slice(v, sp, gidx, &raw const thin, &mut slice);
+                    status = store_slice(
+                        #[cfg(feature = "testing")]
+                        &mut (*b).fanout.hash,
+                        v,
+                        sp,
+                        gidx,
+                        &raw const thin,
+                        &mut slice,
+                    );
                 } else if nkey_inc != h.nrows {
                     slice = SIFT_SCOPE_INLINE_SCAN;
                 }

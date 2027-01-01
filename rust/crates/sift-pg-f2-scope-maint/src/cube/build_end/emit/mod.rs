@@ -107,6 +107,10 @@ unsafe fn build_end_emit(
                 p.ndims_meta = sp.shape.ndims;
                 p.nrollups_meta = sp.shape.nrollups;
                 p.l0_nentries = (p.l0_entries_sec.len() / (scope_l0_entry_bytes(p.l0_entries_untimed) as u64)) as u32;
+                #[cfg(feature = "testing")]
+                if p.l0_nentries > 0 {
+                    crate::cube::fanout::producer(&*b, p);
+                }
                 p
             };
             let tfl = sift_f2a_temp_file_limit();

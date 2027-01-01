@@ -468,6 +468,8 @@ pub struct RustScopeBuild {
     pub total_granules: u32,
     pub dict: crate::cube::abi::SiftScopeDictC,
     pub stats_core: [u64; 16],
+    #[cfg(feature = "testing")]
+    pub(crate) fanout: crate::cube::fanout::Fanout,
     pub testing_before_evict: usize,
     pub nrings: u32,
     pub depth: [u32; SIFT_SCOPE_TOPK_RINGS_CAP],

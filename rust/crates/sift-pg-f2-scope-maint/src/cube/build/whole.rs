@@ -69,6 +69,7 @@ pub(super) unsafe fn em_fold_rows(
     }
 }
 pub(super) unsafe fn store_slice(
+    #[cfg(feature = "testing")] hash: &mut u64,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
@@ -102,6 +103,8 @@ pub(super) unsafe fn store_slice(
         let from = out.len();
         sift_rs_f2a_scube_write_opt(out, cube, ptr::null_mut())?;
         e.cube_len = (out.len() - from) as u32;
+        #[cfg(feature = "testing")]
+        crate::cube::fanout::hash_entry(hash, &e);
         let status = sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes);
         if status.is_ok() {
             *id_out = id as u32;
@@ -208,7 +211,15 @@ pub(super) unsafe fn granule_whole(
                 }
                 let mut slice = if all_excl { SIFT_SCOPE_INLINE_SCAN } else { SIFT_SCOPE_PURE_GRANULE };
                 if !stored.is_null() {
-                    status = store_slice(v, sp, gidx, stored, &mut slice);
+                    status = store_slice(
+                        #[cfg(feature = "testing")]
+                        &mut (*b).fanout.hash,
+                        v,
+                        sp,
+                        gidx,
+                        stored,
+                        &mut slice,
+                    );
                     if !status.is_ok() {
                         break;
                     }

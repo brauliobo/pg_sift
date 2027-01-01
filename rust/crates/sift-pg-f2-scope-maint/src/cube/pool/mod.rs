@@ -230,6 +230,10 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
                 pr.spill.create_file()?;
+                #[cfg(feature = "testing")]
+                if pr.spill.block() == 0 {
+                    crate::cube::fanout::transition(pr);
+                }
                 let keep_prefix = pr.spill.block() != 0 && {
                     pool_fit_spill(pr);
                     !over_shared

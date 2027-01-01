@@ -283,7 +283,7 @@ pub struct SiftEmitC {
     pub route_b: SiftScopeSectionC,
     pub route_union: *const SiftScopeSectionC,
     pub route_nunion: u32,
-    pub pad3: u32,
+    pub(crate) directory_bytes: u32,
     pub route_max_gen: u64,
     pub retired_gens: *const u64,
     pub nretired_gens: u32,

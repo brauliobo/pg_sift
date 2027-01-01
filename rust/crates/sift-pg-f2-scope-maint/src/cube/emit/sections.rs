@@ -221,6 +221,8 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         }
         out.pad()?;
         let mut cur = 0u64;
+        #[cfg(feature = "testing")]
+        let mut visits = crate::cube::fanout::Visits::default();
         for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
             let take = l0_read_checked_batch(emr, pos, &mut batch)?;
@@ -238,8 +240,14 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: level-0 slice outside pool"));
                 }
                 cur = off + u64::from(entry.cube_len);
+                #[cfg(feature = "testing")]
+                visits.note(&entry);
             }
             out.put_all(&batch[..take as usize])?;
+        }
+        #[cfg(feature = "testing")]
+        if emr.l0_entries.is_null() && emr.l0_nentries > 0 {
+            visits.report(emr, size_of::<[SiftScopeL0SliceEntryC; L0_EMIT_BATCH]>());
         }
         if use64 {
             cur = 0;

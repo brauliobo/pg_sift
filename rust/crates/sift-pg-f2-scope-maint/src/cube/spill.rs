@@ -145,6 +145,10 @@ impl Spill {
     pub(crate) fn name(&self) -> &'static str {
         self.name.and_then(|name| name.to_str().ok()).unwrap_or("scope pool")
     }
+    #[cfg(feature = "testing")]
+    pub(crate) fn file_bytes(&self) -> usize {
+        if self.is_open() { unsafe { sift_pg_sys::pg::GetMemoryChunkSpace(self.file.cast()) } } else { 0 }
+    }
     pub(crate) fn is_open(&self) -> bool {
         !self.file.is_null()
     }

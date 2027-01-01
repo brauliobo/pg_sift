@@ -31,6 +31,8 @@ pub mod ent_month_read;
 pub mod evict;
 pub mod evict_l1;
 pub mod extrema;
+#[cfg(feature = "testing")]
+pub(crate) mod fanout;
 pub mod gran_source;
 pub mod heap;
 pub mod inspect_sql;
