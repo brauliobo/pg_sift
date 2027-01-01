@@ -192,7 +192,7 @@ pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool,
         let s = &*snap;
 
         for i in 0..s.npartitions() {
-            let pid = (*s.partitions.add(i)).part_id as u32;
+            let pid = s.partitions()[i].part_id as u32;
             for d in &s.parts_vec(rel, i)? {
                 if (*ready_parts).contains(&d.part_gen) {
                     continue;

@@ -96,7 +96,7 @@ unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Re
         let mut col = SampleSpanCollector::with_capacity(view.total_nparts().max(1));
         let mut loose = false;
         'partitions: for i in 0..view.npartitions() {
-            let pid = (*view.partitions.add(i)).part_id as u32;
+            let pid = view.partitions()[i].part_id as u32;
             for d in &view.parts_vec(rel, i)? {
                 if d.nrows == 0 {
                     continue;

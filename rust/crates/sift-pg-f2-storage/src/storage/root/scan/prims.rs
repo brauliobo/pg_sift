@@ -24,15 +24,8 @@ pub(super) fn sift_f2s3_slab_rel_loc(rel: &HostRel, loc_out: &mut CRelFileLocato
 }
 pub(super) use crate::storage::root::scan::slab::slab_hydrated_rs as sift_f2s3_slab_hydrated_try;
 pub(super) use crate::storage::root::scan::slab::slab_locate_rs as sift_f2s3_slab_locate_try;
-pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: &CSiftPlanSnapshot, idx: c_int) -> u32 {
-    unsafe {
-        if snap.tails.is_null() {
-            sift_abi::pg::INVALID_BLOCK_NUMBER
-        } else {
-            let tv = snap.tails.add(idx as usize);
-            (*tv).l0_head
-        }
-    }
+pub(super) fn sift_f2s3_slab_tail_head(snap: &CSiftPlanSnapshot, idx: c_int) -> u32 {
+    snap.tails().get(idx as usize).map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |tv| tv.l0_head)
 }
 pub(super) use super::morsel::par_morsel_set_cdview_rs as sift_f2s3_par_morsel_set_cdview;
 pub(super) use crate::storage::root::scan::morsel::par_morsel_begin_rs as sift_f2s3_par_morsel_begin_try;
@@ -323,7 +316,7 @@ pub(super) unsafe fn sift_f2s3_loc_tail_at(
     v: &CSiftPlanSnapshot,
     part_idx: c_int,
 ) -> Option<&sift_pg_table::types::CSiftPartTailView> {
-    unsafe { (!v.tails.is_null()).then(|| &*v.tails.add(part_idx as usize)) }
+    v.tails().get(part_idx as usize)
 }
 sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s3_slab_visit_keep();

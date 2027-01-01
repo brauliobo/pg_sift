@@ -447,7 +447,7 @@ pub(crate) unsafe fn live_parts_inner(
             *units.add(n) = CLivePart {
                 desc: d.cast(),
                 record: r,
-                entry: pl.partitions.add(seg).cast(),
+                entry: core::ptr::from_ref(&pl.partitions()[seg]).cast(),
                 tail: if sr.live { tail_ref.map_or(ptr::null(), ptr::from_ref) } else { ptr::null() },
                 pending: px,
                 version: plan_view.manifest_version(),

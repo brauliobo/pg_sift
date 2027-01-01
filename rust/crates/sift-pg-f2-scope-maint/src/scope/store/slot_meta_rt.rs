@@ -529,9 +529,9 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s_ptr: *mut CScopeSlot)
 }
 pub(crate) unsafe fn sift_f2s_plan_part_map(plan: &CPlanSnapshot, gm: &mut CGenMap) {
     unsafe {
-        sift_f2s_gen_map_init(gm, plan.npartitions.max(0) as u32);
-        let partitions_s = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
-        for k in 0..plan.npartitions.max(0) as usize {
+        sift_f2s_gen_map_init(gm, plan.npartitions() as u32);
+        let partitions_s = plan.partitions();
+        for k in 0..plan.npartitions() {
             sift_f2s_gen_map_put(gm, partitions_s[k].part_id + 1, k as u32);
         }
     }
@@ -540,14 +540,14 @@ pub(crate) unsafe fn sift_f2s_parts_visibility_begin(p_ptr: *mut CScopeParts, pl
     unsafe {
         let plan = &*plan_ptr;
         (*p_ptr).mr = CManifestRead {
-            entries: plan.partitions,
-            n: plan.npartitions,
+            entries: plan.raw_partitions(),
+            n: plan.npartitions() as i32,
             version: plan.manifest_version,
             ..CManifestRead::new_zeroed()
         };
-        (*p_ptr).tails = plan.tails;
+        (*p_ptr).tails = plan.tails().as_ptr();
         sift_f2s_plan_part_map(&*plan_ptr, &mut (*p_ptr).part_id_map);
-        let np = plan.npartitions.max(1) as usize;
+        let np = plan.npartitions().max(1);
         pg_rs_call((*p_ptr).rel, |eb| {
             let pp = crate::f2::scope::store::common::host_alloc_cur(np * size_of::<*const c_void>(), true, eb);
             let pb = crate::f2::scope::store::common::host_alloc_cur(np, true, eb);

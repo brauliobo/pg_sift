@@ -437,7 +437,7 @@ impl Pull {
                     return Ok(false);
                 };
                 let plan = &*plan_ptr;
-                let parts_arr = plan.partitions.cast::<CSiftPartitionEntry>();
+                let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
                 let pruned_ent =
                     sift_rs_f2_pull_prune_entry(&*ptr::from_ref(&self.prune).cast(), &*parts_arr.add(ent))?;
                 if pruned_ent {

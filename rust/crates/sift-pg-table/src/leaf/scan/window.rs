@@ -153,9 +153,9 @@ fn sc_cur_take(
         let item = vp.parts[vp.next];
         vp.next += 1;
         return Ok(Some(CScanPartRef {
-            entry: unsafe { *v.partitions.add(item.partition) },
+            entry: v.partitions()[item.partition],
             desc: item.desc,
-            tail: unsafe { *v.tails.add(item.partition) },
+            tail: v.tails()[item.partition],
             manifest_ver: v.manifest_version,
             cd_off: 0,
         }));
@@ -174,9 +174,9 @@ fn sc_cur_take(
         return Ok(None);
     };
     Ok(Some(CScanPartRef {
-        entry: unsafe { *v.partitions.add(fz) },
+        entry: v.partitions()[fz],
         desc,
-        tail: unsafe { *v.tails.add(fz) },
+        tail: v.tails()[fz],
         manifest_ver: v.manifest_version,
         cd_off: 0,
     }))

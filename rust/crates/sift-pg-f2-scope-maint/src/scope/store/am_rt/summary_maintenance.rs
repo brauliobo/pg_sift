@@ -67,8 +67,8 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             publication_cost: build.publication_cost,
         };
         let mut parts: CManifestRead = FromZeros::new_zeroed();
-        parts.entries = if !plan.is_null() { (*plan).partitions } else { ptr::null_mut() };
-        parts.n = if !plan.is_null() { (*plan).npartitions } else { 0 };
+        parts.entries = if !plan.is_null() { (*plan).raw_partitions() } else { ptr::null_mut() };
+        parts.n = if !plan.is_null() { (*plan).npartitions() as i32 } else { 0 };
         parts.version = build.ledger.header.synced_base_manifest_version;
         let run = if !info.is_null() {
             let (mut workers, mut concurrent) = (0i32, false);
@@ -306,8 +306,8 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         crate::pg_result(base.rel, || sift_pg_w4_plan_cache_get(base.rel, &mut plan));
         crate::pg_result(base.rel, || sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan));
         let mut parts: CManifestRead = FromZeros::new_zeroed();
-        parts.entries = (*plan).partitions;
-        parts.n = (*plan).npartitions;
+        parts.entries = (*plan).raw_partitions();
+        parts.n = (*plan).npartitions() as i32;
         parts.version = (*plan).manifest_version;
         let storage = CScopeStorageFull {
             base: base.rel.cast(),

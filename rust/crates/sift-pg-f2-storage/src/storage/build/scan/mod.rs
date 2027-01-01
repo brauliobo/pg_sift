@@ -332,10 +332,7 @@ fn partition_search_plan(
 pub unsafe extern "C" fn sift_f2_first_reaching(plan: *const CPlanSnapshotPrefix, lo: *const u8) -> c_int {
     let (parts, bnd) = unsafe {
         let p = &*plan;
-        (
-            crate::guard::opt_slice(p.partitions, p.npartitions.max(0) as usize),
-            lo.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref(),
-        )
+        (p.partitions(), lo.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref())
     };
     partition_search_plan(parts, 0, bnd, false)
 }
@@ -346,10 +343,7 @@ pub unsafe extern "C" fn sift_f2_last_overlapping(
 ) -> c_int {
     let (parts, bnd) = unsafe {
         let p = &*plan;
-        (
-            crate::guard::opt_slice(p.partitions, p.npartitions.max(0) as usize),
-            hi.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref(),
-        )
+        (p.partitions(), hi.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref())
     };
     partition_search_plan(parts, from, bnd, true)
 }

@@ -380,7 +380,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let res = (|| -> Result<u32, SiftError> {
             let mut nparts = 0u32;
             let mut lazy = true;
-            let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions());
+            let plan_parts = plan.partitions();
             for (pi, part_ent) in plan_parts.iter().enumerate() {
                 let pid = part_ent.part_id;
                 let mut pdescs = plan.parts_vec(&*rel.raw(), pi)?;
@@ -443,7 +443,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let store = sc.store.cast::<CSiftF2Store>();
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut tested = false;
-        let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions());
+        let plan_parts = plan.partitions();
         for (pi, part_ent) in plan_parts.iter().enumerate() {
             if tested {
                 break;

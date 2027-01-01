@@ -399,11 +399,11 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     let plan = unsafe { &*plan_ptr };
     let mut unread = false;
     if bloom != 0 {
-        for i in 0..plan.npartitions.max(0) as usize {
+        for i in 0..plan.npartitions() {
             if unread {
                 break;
             }
-            let e = unsafe { &*plan.partitions.add(i) };
+            let e = &plan.partitions()[i];
             unsafe {
                 sift_pg_deltas_unread_part(base.cast(), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)
             }?;
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             if ab >= min_absorb {
                 break;
             }
-            if unsafe { (*plan.partitions.add(i)).total_dead } == 0 {
+            if plan.partitions()[i].total_dead == 0 {
                 continue;
             }
             let _ = plan.try_visit_parts(unsafe { &*base }, i, |d| {

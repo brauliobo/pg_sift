@@ -490,8 +490,8 @@ pub unsafe fn sp_freeze_parts(
     par.lock.lock().root = CScanRoot { version: v.manifest_version, block: INVALID_BLOCK_NUMBER, level: 0 };
     let frozen = unsafe { (&raw mut (*par_raw).frozen).cast::<CScanPartRef>() };
     let nparts = v.npartitions();
-    let tails = unsafe { sift_pg_base::guard::opt_slice(v.tails, nparts) };
-    let partitions = unsafe { sift_pg_base::guard::opt_slice(v.partitions, nparts) };
+    let tails = v.tails();
+    let partitions = v.partitions();
     for i in 0..nparts {
         let mut tv = tails[i];
         let bytes = (tv.ncd_entries as usize) * size_of::<CSiftColDeltaDirEntry>();

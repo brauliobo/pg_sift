@@ -278,7 +278,7 @@ pub(super) unsafe fn loc_point_rs(
                     f2e_loc_candidates();
                     let mut end_i: c_int = 0;
                     let first_i = crate::f2::storage::part::prune::sift_f2_key_partitions(
-                        sift_pg_base::guard::opt_slice((*v).partitions.cast(), (*v).npartitions.max(0) as usize),
+                        sift_pg_base::guard::opt_slice((*v).partitions().as_ptr().cast(), (*v).npartitions()),
                         Some(rng),
                         &mut end_i,
                     );
@@ -289,7 +289,7 @@ pub(super) unsafe fn loc_point_rs(
                             break;
                         }
                         sift_pg_base::pg::check_interrupts()?;
-                        let entry = &*(*v).partitions.add(pi);
+                        let entry = &(*v).partitions()[pi];
                         let parts_vec = (*v).parts_vec(rel, pi)?;
                         let parts = parts_vec.as_ptr();
                         let np = parts_vec.len();

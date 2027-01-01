@@ -154,14 +154,14 @@ impl LocateCurrent<'_> {
 
             let mut end = 0i32;
             let first = sift_f2_key_partitions(
-                sift_pg_base::guard::opt_slice(view.partitions.cast(), view.npartitions.max(0) as usize),
+                sift_pg_base::guard::opt_slice(view.partitions().as_ptr().cast(), view.npartitions()),
                 self.range,
                 &mut end,
             );
             for i in first..end {
                 check_interrupts()?;
                 let iu = i as usize;
-                let entry = *view.partitions.add(iu);
+                let entry = view.partitions()[iu];
                 if view.partition_nparts(iu) == 0
                     || ((entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 && entry.pend_del_blk == INVALID_BLK)
                 {

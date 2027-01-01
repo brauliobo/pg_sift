@@ -370,12 +370,12 @@ struct PlanView<'a> {
     stats: CSiftPlanTailStats,
 }
 fn plan_view(plan: &SiftPlanSnapshot) -> PlanView<'_> {
-    let n = plan.npartitions.max(0) as usize;
+    let n = plan.npartitions();
     PlanView {
         ver: plan.manifest_version,
-        parts: unsafe { sift_pg_base::guard::opt_slice(plan.partitions.cast(), n) },
-        tails: (!plan.tails.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(plan.tails, n) }),
-        cacheable: plan.tails.is_null()
+        parts: unsafe { sift_pg_base::guard::opt_slice(plan.partitions().as_ptr().cast(), n) },
+        tails: plan.has_tails().then(|| plan.tails()),
+        cacheable: !plan.has_tails()
             && !plan.slabs_in_memory
             && !plan.retired
             && !unsafe { crate::manifest::core_f2::RecoveryInProgress() },
@@ -595,7 +595,8 @@ fn hydrated_copy<'a>(
     tails: PgSlice<'a, CSiftPartTailView>,
 ) -> Result<&'a SiftPlanSnapshot, SiftError> {
     let copy = cx.alloc(*plan)?;
-    copy.tails = tails.into_raw().cast();
+    // SAFETY: a view for each partition, in the context of the copy.
+    unsafe { copy.set_tails(tails.into_raw().cast()) };
     Ok(copy)
 }
 pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
@@ -634,7 +635,7 @@ pub unsafe fn sift_plan_ensure_inputs(
     pg_call_res(rel.as_ptr(), || {
         sift_mf_pg_phase_visit(25);
         let cur = unsafe { *plan_p };
-        if !unsafe { (*cur).tails }.is_null() {
+        if unsafe { (*cur).has_tails() } {
             return Ok(());
         }
         let mode = if inputs == u64::MAX { TailLoad::Directory } else { TailLoad::Inputs(inputs) };

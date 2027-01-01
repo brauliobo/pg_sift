@@ -30,7 +30,7 @@ use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::types::CSiftPlanSnapshot;
 
 pub fn plan_next_entry(plan: Option<&CSiftPlanSnapshot>, ent: c_int) -> Option<(&CSiftPlanSnapshot, usize)> {
-    plan.filter(|p| ent >= 0 && ent < p.npartitions).map(|p| (p, ent as usize))
+    plan.filter(|p| ent >= 0 && (ent as usize) < p.npartitions()).map(|p| (p, ent as usize))
 }
 
 #[inline]
@@ -128,8 +128,8 @@ impl Pull {
         unsafe { self.entry_cx.reset() }?;
         // SAFETY: `ent < plan.npartitions` was checked by `plan_next_entry`.
         let (head, tail) = unsafe {
-            let parts_arr = plan.partitions.cast::<CSiftPartitionEntry>();
-            let tails_arr = plan.tails.cast::<CSiftPartTailView>();
+            let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
+            let tails_arr = plan.tails().as_ptr().cast::<CSiftPartTailView>();
             (*parts_arr.add(ent), *tails_arr.add(ent))
         };
         let l0_head = tail.l0_head;

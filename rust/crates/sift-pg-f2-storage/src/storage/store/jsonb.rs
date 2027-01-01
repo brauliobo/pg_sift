@@ -263,7 +263,7 @@ impl PathCoverage for SealedHost<'_> {
     }
     fn keep_local(&mut self, covered: bool) -> Result<(), SiftError> {
         let hyd_key = unsafe {
-            if !self.had_tails && !self.plan.tails.is_null() {
+            if !self.had_tails && self.plan.has_tails() {
                 jpath_make_key(
                     self.rel,
                     self.is_table,
@@ -317,15 +317,15 @@ impl PathCoverage for SealedHost<'_> {
             }
             self.att_bloom = cd_att_bloom(&atts);
             self.cx = Some(PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift sealed paths")?);
-            Ok(self.plan.npartitions.max(0) as usize)
+            Ok(self.plan.npartitions())
         }
     }
     fn l0(&mut self, partition: usize) -> Result<Option<bool>, SiftError> {
         pg_check_interrupts()?;
-        let (e, l0_head) = unsafe {
-            let ep = self.plan.partitions.add(partition);
-            let tv = self.plan.tails.add(partition);
-            (&*ep, (*tv).l0_head)
+        let (e, l0_head) = {
+            let ep = &self.plan.partitions()[partition];
+            let tv = &self.plan.tails()[partition];
+            (ep, tv.l0_head)
         };
         if l0_head == PG_INVALID_BLOCK {
             return Ok(None);
@@ -349,13 +349,13 @@ impl PathCoverage for SealedHost<'_> {
         Ok(self.plan.partition_nparts(partition))
     }
     fn part(&mut self, partition: usize, part: usize) -> Result<bool, SiftError> {
-        let (e, tv, d_val, mver) = unsafe {
-            let ep = self.plan.partitions.add(partition);
-            let tp = self.plan.tails.add(partition);
+        let (e, tv, d_val, mver) = {
+            let ep = &self.plan.partitions()[partition];
+            let tp = &self.plan.tails()[partition];
             let Some(d) = self.plan.part_at(self.rel, partition, part)? else {
                 return Ok(true);
             };
-            (&*ep, &*tp, d, self.plan.manifest_version)
+            (ep, tp, d, self.plan.manifest_version)
         };
         let cx = self.cx.as_mut().ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
         let res = cx.mcxt().switch(|| unsafe {
@@ -445,7 +445,7 @@ unsafe fn sealed_paths(
             plan: pl_ref,
             cx: None,
             att_bloom: 0,
-            had_tails: !pl_ref.tails.is_null(),
+            had_tails: pl_ref.has_tails(),
             key: key_opt.unwrap_or_default(),
         };
         paths_covered(&mut host, path_key)
@@ -491,12 +491,11 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::Host
             }
             let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
             let pl = &*pl_op_plan.cast::<CPlanSnapshot>();
-            let np = pl.npartitions.max(0) as usize;
-            if !pl.tails.is_null() {
-                let tails = crate::guard::opt_slice(pl.tails, np);
+            if pl.has_tails() {
+                let tails = pl.tails();
                 return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
             }
-            let parts = crate::guard::opt_slice(pl.partitions, np);
+            let parts = pl.partitions();
             Ok(parts.iter().all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))
         })
     }

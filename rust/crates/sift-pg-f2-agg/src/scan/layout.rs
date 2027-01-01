@@ -366,9 +366,6 @@ const _: () = {
     assert!(offset_of!(CSiftF2Store, spec.compress_alg) == 508);
     use sift_pg_table::types::CSiftPlanSnapshot;
     assert!(offset_of!(CSiftPlanSnapshot, manifest_version) == 16);
-    assert!(offset_of!(CSiftPlanSnapshot, npartitions) == 84);
-    assert!(offset_of!(CSiftPlanSnapshot, partitions) == 88);
-    assert!(offset_of!(CSiftPlanSnapshot, tails) == 104);
     assert!(offset_of!(CSiftPlanSnapshot, slabs_in_memory) == 512);
     use sift_pg_col::am::index_options::CSiftColRel;
     assert!(offset_of!(CSiftColRel, meta.cols) == 40);

@@ -370,7 +370,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                 if let Ok(mg) = &gens {
                     let mut ret = vec![0u64; m.hdr.nparts as usize];
                     let mut nret = 0u32;
-                    let has_ret = sift_rs_f2b_readiness_retired(&lg, mg, pl.npartitions, ret.as_mut_ptr(), &mut nret);
+                    let has_ret =
+                        sift_rs_f2b_readiness_retired(&lg, mg, pl.npartitions() as i32, ret.as_mut_ptr(), &mut nret);
                     if has_ret {
                         let cap = (lg.len() as u32).max(1);
                         let (mut live, mut nm, mut cov) = (

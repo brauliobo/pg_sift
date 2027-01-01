@@ -56,9 +56,9 @@ unsafe fn scan_view(s: &mut CSiftStoreScan) -> Result<*const CPlanSnapshot, Sift
 unsafe fn run_add_partition(s: &mut CSiftStoreScan, idx: c_int, whole: bool) -> Result<(), SiftError> {
     unsafe {
         let v = &*s.view;
-        let (i, n) = (idx as usize, v.npartitions as usize);
-        let e = &crate::guard::opt_slice(v.partitions, n)[i];
-        let tv = &crate::guard::opt_slice(v.tails, n)[i];
+        let i = idx as usize;
+        let e = &v.partitions()[i];
+        let tv = &v.tails()[i];
         let mut dirty = [false; 2];
         store_partition_dirty_impl(tv, &mut dirty);
         if s.source.ordinal == 0 && !store_partition_in_window_impl(s, tv, e, &dirty) {
@@ -428,7 +428,7 @@ pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool)
                     if (*s).source.ordinal == 0 {
                         release_indexes(&mut *s);
                         let view = scan_view(&mut *s)?;
-                        if (*s).next >= (*view).npartitions {
+                        if (*s).next >= (*view).npartitions() as c_int {
                             break;
                         }
                     }
@@ -437,11 +437,11 @@ pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool)
                     if (*s).source.ordinal == 0 {
                         (*s).next += 1;
                     }
-                    while ordered && (*s).next < (*(*s).view).npartitions {
+                    while ordered && (*s).next < (*(*s).view).npartitions() as c_int {
                         let nxt = (*s).next;
                         let same = {
                             let view = &*(*s).view;
-                            let pts = crate::guard::opt_slice(view.partitions, view.npartitions as usize);
+                            let pts = view.partitions();
                             pts[first as usize].key_lo == pts[nxt as usize].key_lo
                         };
                         if !same {

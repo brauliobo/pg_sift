@@ -55,8 +55,8 @@ unsafe fn plan_base_impact(
         sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
         let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
         let mr = CManifestRead {
-            entries: plan.partitions,
-            n: plan.npartitions,
+            entries: plan.raw_partitions(),
+            n: plan.npartitions() as i32,
             _pad: 0,
             version: plan.manifest_version,
             _rest: 0,
@@ -108,9 +108,9 @@ unsafe fn plan_base_impact(
         let mut any_cd = false;
         let mut pinfos: Vec<ImpactPartInfoC> = Vec::new();
         let nparts = plan.npartitions();
-        let partitions_s = sift_pg_base::guard::opt_slice(plan.partitions, nparts);
+        let partitions_s = plan.partitions();
         for i in 0..nparts {
-            let has_cd = !plan.tails.is_null() && (*plan.tails.add(i)).has_col_delta;
+            let has_cd = plan.has_tails() && plan.tails()[i].has_col_delta;
             any_cd |= has_cd;
             let pe = &partitions_s[i];
             if pe.total_dead == 0 && pe.manifest_gen <= meta.hdr.max_part_gen && !dirty_part_ids.contains(&pe.part_id) {

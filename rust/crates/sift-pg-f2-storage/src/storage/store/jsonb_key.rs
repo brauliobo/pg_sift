@@ -35,7 +35,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
     unsafe {
         let info_recovery = super::types::sift_store_recovery();
         let in_recovery = info_recovery;
-        let parts = crate::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
+        let parts = plan.partitions();
         let (mut h, mut has_l0) = (0u64, false);
         for e in parts {
             let tail_blk = partentry_disk_tail_blk(e);
@@ -76,10 +76,9 @@ pub(crate) unsafe fn jpath_make_key(
             out.mask[l >> 6] |= 1u64 << (l & 63);
         }
         let (mut l0_hash, mut has_l0) = (0u64, false);
-        if !plan.tails.is_null() {
-            let np = plan.npartitions.max(0) as usize;
-            let (parts, tails) =
-                (crate::guard::opt_slice(plan.partitions, np), crate::guard::opt_slice(plan.tails, np));
+        if plan.has_tails() {
+            let np = plan.npartitions();
+            let (parts, tails) = (plan.partitions(), plan.tails());
             for p in 0..np {
                 let tv = &tails[p];
                 if tv.has_col_delta {
@@ -129,7 +128,7 @@ pub(crate) unsafe fn jpath_make_key(
         out.total_rows = plan.total_rows;
         out.total_bytes = plan.total_bytes;
         out.schema_hash = schema_hash;
-        out.npartitions = plan.npartitions as u32;
+        out.npartitions = plan.npartitions() as u32;
         out.is_table = is_table;
         out.has_limit = limit.is_some();
         out.strict_leaf1 = (strict_leaf + 1) as u16;

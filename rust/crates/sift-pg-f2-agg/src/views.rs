@@ -46,10 +46,7 @@ impl<'a> F2PlanView<'a> {
     /// to at least `plan.npartitions.max(0)` valid elements for `'a`.
     #[inline]
     pub unsafe fn from_ref(plan: &'a CSiftPlanSnapshot) -> Self {
-        let n = plan.npartitions();
-        // SAFETY: caller guarantees each non-null pointer has `n` valid elements for `'a`.
-        let (partitions, tails) = unsafe { (opt_slice(plan.partitions.cast_const(), n), opt_slice(plan.tails, n)) };
-        Self { raw: plan, partitions, tails }
+        Self { raw: plan, partitions: plan.partitions(), tails: plan.tails() }
     }
 
     #[inline]

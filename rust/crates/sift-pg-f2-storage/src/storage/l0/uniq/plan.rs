@@ -16,7 +16,6 @@ use sift_f2_manifest::bounds::bound_overlaps;
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList};
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::types::{CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot};
@@ -105,12 +104,12 @@ impl<'a> UniquePlan<'a> {
     }
 
     pub(super) const fn len(self) -> usize {
-        self.0.npartitions as usize
+        self.0.npartitions()
     }
 
     pub(super) fn partitions(self) -> &'a [CSiftPartitionEntry] {
         // SAFETY: a plan has an entry for each partition.
-        unsafe { opt_slice(self.0.partitions, self.len()) }
+        self.0.partitions()
     }
 
     pub(super) fn visit_parts<T>(
@@ -146,7 +145,7 @@ impl<'a> UniquePlan<'a> {
 
     fn tails(self) -> Option<&'a [CSiftPartTailView]> {
         // SAFETY: as above. The plan can lack all of them.
-        if self.0.tails.is_null() { None } else { Some(unsafe { opt_slice(self.0.tails, self.len()) }) }
+        if !self.0.has_tails() { None } else { Some(self.0.tails()) }
     }
 
     /// The first block of the slab of each partition.
@@ -183,10 +182,12 @@ impl<'a> UniquePlan<'a> {
             return Err(SiftError::invariant("a plan needs one list of parts for each partition"));
         }
         let mut next = *self.0;
-        next.npartitions = lists.len() as i32;
-        next.partitions = partitions.as_ptr().cast_mut();
-        unsafe { next.set_raw_partlists(lists.as_ptr().cast_mut().cast()) };
-        next.tails = tails.map_or(ptr::null(), <[_]>::as_ptr);
+        // SAFETY: the entries, their lists and their tails are of the plan that this one is cut from.
+        unsafe {
+            next.set_partitions(partitions.as_ptr().cast_mut(), lists.len() as i32);
+            next.set_raw_partlists(lists.as_ptr().cast_mut().cast());
+            next.set_tails(tails.map_or(ptr::null(), <[_]>::as_ptr));
+        }
         next.part_id_ht = ptr::null_mut();
         next.part_id_mask = 0;
         next.nscopes = 0;
@@ -207,12 +208,15 @@ impl<'a> UniquePlan<'a> {
             tails[at].l0_head = INVALID_BLOCK_NUMBER;
         }
         let mut next = *self.0;
-        next.partitions = partitions.as_mut_ptr();
-        next.tails = tails.as_ptr();
+        // SAFETY: `memory` keeps both for as long as the plan.
+        unsafe {
+            next.set_partitions(partitions.as_mut_ptr(), partitions.len() as i32);
+            next.set_tails(tails.as_ptr());
+        }
         Ok(Self(memory.alloc(next)?))
     }
 
     pub(super) const fn has_slabs(self) -> bool {
-        !self.0.tails.is_null()
+        self.0.has_tails()
     }
 }

@@ -549,7 +549,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
 }
 pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const sift_pg_sys::pg::Plan, err: *mut SiftErrBuf) {
     unsafe {
-        if plan.is_null() || (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).tails.is_null() {
+        if plan.is_null() || !(*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).has_tails() {
             let mut er = expr::F2AsInvariant {
                 message: c"projection remainder scan requires a hydrated manifest snapshot".as_ptr().cast_mut(),
                 ..Default::default()

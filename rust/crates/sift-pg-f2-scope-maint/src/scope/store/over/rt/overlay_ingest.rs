@@ -189,8 +189,8 @@ unsafe fn overlay_open_inner(
     unsafe {
         let plan = &*plan_ptr;
         let mr = CManifestRead {
-            entries: plan.partitions,
-            n: plan.npartitions,
+            entries: plan.raw_partitions(),
+            n: plan.npartitions() as i32,
             _pad: 0,
             version: plan.manifest_version,
             _rest: 0,

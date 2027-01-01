@@ -352,9 +352,8 @@ pub(crate) unsafe fn walk_units_impl(
             });
         }
         let staged_px = if want_px { sift_f2_staged_index(staged) } else { ptr::null_mut() };
-        let tails_field = plan.tails;
-        let tails = if !tails_field.is_null() {
-            tails_field
+        let tails = if plan.has_tails() {
+            plan.tails().as_ptr()
         } else {
             let (new_plan, new_tails) = super::op_dispatch_ops::scan_hydrate_tails(rel, s, plan)?;
             plan_ptr = new_plan;
@@ -362,11 +361,11 @@ pub(crate) unsafe fn walk_units_impl(
         };
         let key_sig = rel_key_sig(rel);
         let first = sift_f2_first_reaching(plan_ptr, info.keys_lo);
-        let nparts_total = (*plan_ptr).npartitions;
+        let nparts_total = (*plan_ptr).npartitions() as c_int;
         for i in first..nparts_total {
             check_interrupts()?;
             let iu = i as usize;
-            let e = &*(*plan_ptr).partitions.add(i as usize);
+            let e = &(*plan_ptr).partitions()[i as usize];
             let tv = tails.add(i as usize);
             if !sift_manifest_overlaps(e.key_lo.as_ptr(), e.key_hi.as_ptr(), ptr::null(), info.keys_hi) {
                 break;

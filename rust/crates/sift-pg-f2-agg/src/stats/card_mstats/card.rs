@@ -381,7 +381,7 @@ unsafe fn build_view(
             let mut unheld = vec![0.0f64; ncols.max(1)];
             sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld)?;
             let (fv_ptr, v_cols, v_parts, v_samp) =
-                card_view_alloc(ncols as u32, plan.npartitions as u32, nsample, card_cx, meta.relid)?;
+                card_view_alloc(ncols as u32, plan.npartitions() as u32, nsample, card_cx, meta.relid)?;
             let fv = &mut *fv_ptr;
             fv.nchosen = nchosen as u32;
             fv.granules = granules as u32;
@@ -393,7 +393,7 @@ unsafe fn build_view(
             fv.view.total_granules = full_granules;
             fv.view.total_bytes = column_bytes(plan, &chosen[..nchosen]);
             fv.view.ncols = ncols as u32;
-            fv.view.nparts = plan.npartitions as u32;
+            fv.view.nparts = plan.npartitions() as u32;
             fv.view.nfiles = total_parts;
             fv.view.n_sample = nsample;
             fv.view.has_l0 = has_l0;

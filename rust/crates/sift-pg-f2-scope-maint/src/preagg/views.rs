@@ -82,12 +82,12 @@ impl<'a> PlanSnapshotView<'a> {
 
     #[inline]
     pub fn npartitions(&self) -> usize {
-        self.0.npartitions.max(0) as usize
+        self.0.npartitions()
     }
 
     #[inline]
     pub fn partitions(&self) -> &'a [CSiftPartitionEntry] {
-        unsafe { opt_slice(self.0.partitions, self.npartitions()) }
+        self.0.partitions()
     }
 
     #[inline]
@@ -127,6 +127,6 @@ impl<'a> PlanSnapshotView<'a> {
 
     #[inline]
     pub fn tails(&self) -> &'a [CSiftPartTailView] {
-        unsafe { opt_slice(self.0.tails, self.npartitions()) }
+        self.0.tails()
     }
 }

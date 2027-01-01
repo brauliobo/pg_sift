@@ -429,7 +429,7 @@ unsafe fn build_membership(
         let mut records = 0u64;
         for i in 0..view.npartitions() {
             check_interrupts()?;
-            let entry = &*view.partitions.add(i);
+            let entry = &view.partitions()[i];
             let mut tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
 
             sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?;

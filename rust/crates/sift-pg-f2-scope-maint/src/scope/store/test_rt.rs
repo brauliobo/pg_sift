@@ -535,9 +535,8 @@ unsafe fn meta_linear(
             slots[i].d.part_gen = part_gen(i);
         }
         let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed();
-        plan.npartitions = n as i32;
-        plan.partitions = entries.as_ptr().cast_mut();
-        plan.tails = tails.as_ptr();
+        plan.set_partitions(entries.as_ptr().cast_mut(), n as i32);
+        plan.set_tails(tails.as_ptr());
         (*parts).s = slots.as_mut_ptr();
         (*parts).n.set(n as i32);
         (*parts).cap = n as i32;

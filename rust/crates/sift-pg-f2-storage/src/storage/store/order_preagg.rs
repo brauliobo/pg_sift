@@ -529,7 +529,7 @@ unsafe fn preagg_answered_impl(
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
         let np = pl.npartitions();
         for i in 0..np {
-            let pid = (*pl.partitions.add(i)).part_id;
+            let pid = pl.partitions()[i].part_id;
             let _ = pl.visit_parts(&rel, i, |&d| {
                 if (d.ext_flags & SIFT_PART_EXT_PREAGG) != 0 && d.nrows != 0 && d.col_delta_blk == PG_INVALID_BLOCK {
                     cands.push((d, pid));

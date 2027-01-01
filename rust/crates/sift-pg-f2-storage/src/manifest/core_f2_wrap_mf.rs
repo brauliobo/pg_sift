@@ -405,7 +405,6 @@ use sift_pg_table::types::CSiftPlanSnapshot;
 const _: () = {
     assert!(core::mem::size_of::<CSiftPlanSnapshot>() == 608);
     assert!(core::mem::offset_of!(CSiftPlanSnapshot, tail_stats) == 64);
-    assert!(core::mem::offset_of!(CSiftPlanSnapshot, tails) == 104);
     assert!(core::mem::offset_of!(CSiftPlanSnapshot, retired) == 540);
 };
 pub(crate) use core_f2_dsm_rt::combine_available as sift_mf_pg_combine_available;

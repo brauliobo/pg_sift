@@ -270,7 +270,7 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
             let v = unsafe { &*view };
             for i in 0..v.npartitions() {
                 let np = v.partition_nparts(i);
-                let ncd = unsafe { (*v.tails.add(i)).ncd_entries } as usize;
+                let ncd = v.tails()[i].ncd_entries as usize;
                 bytes = bytes
                     .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
                     .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));

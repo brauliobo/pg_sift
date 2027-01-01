@@ -471,7 +471,6 @@ const _: () = {
     assert!(size_of::<CSiftAggBaseParts>() == 104);
     assert!(offset_of!(CSiftAggBaseParts, n) == 40);
     assert!(size_of::<CSiftPlanSnapshot>() == 608);
-    assert!(offset_of!(CSiftPlanSnapshot, npartitions) == 84);
     assert!(size_of::<CSiftPartTailView>() == 264);
     assert!(offset_of!(CSiftPartTailView, has_col_delta) == 217);
     assert!(size_of::<CSiftColMetaPageData>() == 432);

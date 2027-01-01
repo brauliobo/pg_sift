@@ -134,9 +134,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, manifes
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_rows) == 32);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_dead) == 40);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_bytes) == 48);
-const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, npartitions) == 84);
-const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partitions) == 88);
-const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, tails) == 104);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, slabs_in_memory) == 512);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

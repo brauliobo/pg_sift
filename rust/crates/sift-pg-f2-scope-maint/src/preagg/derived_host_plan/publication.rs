@@ -9,7 +9,7 @@ pub(crate) struct ColDeltaParts {
 pub(crate) unsafe fn plan_col_delta_parts(ops: &CDerivedOps, plan: *const CPlanSnapshot) -> ColDeltaParts {
     unsafe {
         let pv = PlanSnapshotView::new(&*plan);
-        let nparts = pv.raw().npartitions;
+        let nparts = pv.raw().npartitions() as i32;
         if !sift_derived_track_col_delta(ops) {
             return ColDeltaParts { nparts, parts: ptr::null_mut(), ncd: 0 };
         }
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
     unsafe {
         let mut plan = sift_plan_cache_get::<CPlanSnapshot>(base_rel, sift_f2c_current_mem_ctx());
         #[cfg(feature = "testing")]
-        if count_hydration && (*plan).tails.is_null() {
+        if count_hydration && !(*plan).has_tails() {
             sift_test_derived_plan_hydrations += 1;
         }
         #[cfg(not(feature = "testing"))]

@@ -321,9 +321,10 @@ impl CParViewHolder {
         h.tv = tv;
         h.view = FromZeros::new_zeroed();
         h.view.manifest_version = ver;
-        h.view.npartitions = 1;
-        h.view.partitions = &mut h.entry;
-        h.view.tails = &mut h.tv;
+        unsafe {
+            h.view.set_partitions(core::slice::from_ref(&h.entry));
+            h.view.set_tails(Some(core::slice::from_ref(&h.tv)));
+        }
         &h.view
     }
 }

@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView};
 use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
@@ -37,7 +37,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         } else {
             ptr::null_mut()
         };
-        let mut tails = (*plan.cast::<CPlanSnapshot>()).tails.cast::<u8>();
+        let held = &*plan.cast::<CPlanSnapshot>();
+        let mut tails = if held.has_tails() { held.tails().as_ptr().cast::<u8>() } else { core::ptr::null() };
         if tails.is_null() {
             let mut hr_ptr3: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_plan_hydrate_tails(
@@ -63,11 +64,11 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         }
         let first = r1.index;
         let snapshot = &*plan.cast::<CPlanSnapshot>();
-        let npart = snapshot.npartitions;
-        let parts: *const CSiftPartitionEntry = snapshot.partitions;
+        let npart = snapshot.npartitions() as c_int;
+        let parts = snapshot.partitions();
         let mut total = 0;
         for i in first.max(0)..npart {
-            let pe = &*parts.add(i as usize);
+            let pe = &parts[i as usize];
             if !sift_manifest_overlaps(pe.key_lo.as_ptr(), pe.key_hi.as_ptr(), ptr::null(), hi) {
                 break;
             }
@@ -119,8 +120,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         }
         let f_rel = &mut *fr_ptr1.cast::<CSiftF2Rel>();
         let snapshot = &*plan.cast::<CPlanSnapshot>();
-        let e = snapshot.partitions.add(pi as usize);
-        let e_ref = &*e;
+        let e_ref = &snapshot.partitions()[pi as usize];
         let tv = tails.add(pi as usize);
         let tv_ref = &*tv;
         let nparts: c_int = snapshot.partition_nparts(pi as usize) as c_int;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         }
         let mut win = [0u8; 40];
         let mut sel = expr::F2AsSelectEntry {
-            entry: crate::common::host_arg(e),
+            entry: crate::common::host_arg(core::ptr::from_ref(e_ref)),
             view: crate::common::host_arg(tv),
             keys: state.keys.as_ptr().cast(),
             time: state.time.as_ptr().cast(),
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                     fn_cb,
                     state.raw(),
                     rel,
-                    e,
+                    core::ptr::from_ref(e_ref),
                     ptr::null(),
                     px.cast(),
                     tv,

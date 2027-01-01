@@ -88,8 +88,6 @@ const _: () = {
     assert!(size_of::<CChainStamp>() == 32);
     assert!(size_of::<CPlanPartList>() == 32);
     assert!(size_of::<CPlanSnapshot>() == 608);
-    assert!(offset_of!(CPlanSnapshot, npartitions) == 84);
-    assert!(offset_of!(CPlanSnapshot, tails) == 104);
     assert!(size_of::<CScopeRowsFull>() == 2392);
     assert!(offset_of!(CScopeRowsFull, want_extra) == 2216);
     assert!(offset_of!(CScopeRowsFull, want_filter) == 2272);

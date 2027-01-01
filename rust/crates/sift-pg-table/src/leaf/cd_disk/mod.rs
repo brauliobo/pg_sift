@@ -287,12 +287,11 @@ pub unsafe fn sift_col_delta_view_tail<'a>(
     v: &'a CSiftPlanSnapshot,
     e: &CSiftPartitionEntry,
 ) -> Option<&'a CSiftPartTailView> {
-    if v.tails.is_null() || v.npartitions <= 0 {
+    if !v.has_tails() {
         return None;
     }
-    let n = v.npartitions as usize;
-    let parts = unsafe { opt_slice(v.partitions, n) };
-    let tails = unsafe { opt_slice(v.tails, n) };
+    let parts = v.partitions();
+    let tails = v.tails();
     let lo = parts.partition_point(|p| p.key_lo[..] <= e.key_lo[..]);
     if lo > 0 && parts[lo - 1].part_id == e.part_id {
         return Some(&tails[lo - 1]);

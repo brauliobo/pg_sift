@@ -402,15 +402,15 @@ pub(crate) unsafe fn index_delete_tuples_inner(
     let guarded = unsafe { sift_horizon_read_guard(rel.as_ptr()) };
     let scan_res = (|| -> Result<(), SiftError> {
         let v = unsafe { &*sift_plan_cache_get(rel.as_ptr(), cx.cast()) };
-        let nparts = v.npartitions.max(0) as usize;
+        let nparts = v.npartitions();
         let mut freed: i32 = 0;
         for p in 0..nparts {
             if bottomup && freed >= space_goal {
                 break;
             }
-            let entry = unsafe { v.partitions.add(p) };
+            let entry = &v.partitions()[p];
             unsafe {
-                with_pending_log(&*rel, &*entry.cast(), v.manifest_version, 0, |log| {
+                with_pending_log(&*rel, &*ptr::from_ref(entry).cast(), v.manifest_version, 0, |log| {
                     let Some(log) = log else {
                         return Ok(());
                     };
@@ -431,8 +431,8 @@ pub(crate) unsafe fn index_delete_tuples_inner(
                         }
                     }
                     Ok(())
-                })?
-            };
+                })?;
+            }
         }
         Ok(())
     })();
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             let res: Result<(), SiftError> = (|| {
                 let v = &*sift_plan_cache_get(rel, cx);
                 for p in 0..v.npartitions() {
-                    let pid = (*v.partitions.add(p)).part_id as u32;
+                    let pid = v.partitions()[p].part_id as u32;
                     let _ = v.try_visit_parts(&*rel, p, |d| {
                         let part = host_out(ptr::null_mut(), |o, eb| {
                             sift_r3_part_open(rel, d.header_blk, d.part_gen, pid, o, eb)

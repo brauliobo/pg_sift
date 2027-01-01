@@ -61,10 +61,8 @@ const SCOPE_META_ABSORBED_LEN_OFF: usize = 22224;
 const MEM_TRACKER_BYTES: usize = 112;
 const MEM_TRACKER_ROOT_CX_OFF: usize = 8;
 const SCOPE_INPUT_ROWS_OFF: usize = 4016;
-use sift_pg_f2_storage::storage::col_delta::CPlanSnapshotPrefix;
-const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, npartitions) == 84);
-const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 88);
 use crate::host::sift_derived_proj_spec;
+use sift_pg_f2_storage::storage::col_delta::CPlanSnapshotPrefix;
 unsafe extern "C" {
     pub(crate) fn ConditionalLockRelation(rel: *mut sift_abi::HostRel, lockmode: c_int) -> bool;
 }
@@ -311,8 +309,8 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
                         sift_host_derived_rel_relnumber(b.rel),
                     );
                 }
-                let partitions_s = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions as usize);
-                for i in 0..(plan.npartitions as usize) {
+                let partitions_s = plan.partitions();
+                for i in 0..(plan.npartitions()) {
                     if (partitions_s[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         o.has_base_col_delta = true;
                         break;

@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     *ncols = ca.index0;
     *timed = ca.flag0;
     *shash = ca.oid0;
-    *nparts = plan_ref.npartitions;
+    *nparts = plan_ref.npartitions() as i32;
     *loc = CRelFileLocator { spc_oid: ra.oid3, db_oid: ra.oid4, rel_number: ra.oid5 };
     *mver = plan_ref.manifest_version;
     *trows = plan_ref.total_rows;

@@ -310,7 +310,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let mut pr = ColumnProjection { index: mcxt.cast(), ..ColumnProjection::new(8, 0, rel) };
             pr.buffer_result()?;
             let mut view = &*pr.predicate.cast::<CSiftPlanSnapshot>();
-            if view.tails.is_null() {
+            if !view.has_tails() {
                 let mut hr = ColumnProjection { index: plan_cx.cast(), ..ColumnProjection::new(8, 1, rel) };
                 hr.buffer_result()?;
                 view = &*hr.predicate.cast::<CSiftPlanSnapshot>();
@@ -353,7 +353,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
                 *walk_out = w.cast();
                 *view_out = ptr::from_ref(view).cast();
                 *manifest_out = ver;
-                *npartitions_out = view.npartitions;
+                *npartitions_out = view.npartitions() as c_int;
                 *xmin_out = crate::f2::storage::part::vis::sift_vis_snap_xmin(snap);
             }
             Ok(())
@@ -378,8 +378,8 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         }
         let w = &mut *walk_p.cast::<PlanWalk>();
         let idx = part_idx as usize;
-        let e = (*w.view).partitions.add(idx);
-        let tv = (*w.view).tails.add(idx);
+        let e = &(*w.view).partitions()[idx];
+        let tv = &(*w.view).tails()[idx];
         let part_id = (*e).part_id;
         let pd_head = (*tv).pd_head;
         let q = &*w.q;
@@ -491,8 +491,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let q = &*w.q;
             let rel = q.rel.as_ptr();
             let idx = part_idx as usize;
-            let e = (*w.view).partitions.add(idx);
-            let tv = (*w.view).tails.add(idx);
+            let e = &(*w.view).partitions()[idx];
+            let tv = &(*w.view).tails()[idx];
             let part_id = (*e).part_id;
             if w.has_vm {
                 let sd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();

@@ -54,10 +54,10 @@ pub struct CSiftPlanSnapshot {
     pub tail_appends: u64,
     pub tail_stats: crate::types::CPlanTailStats,
     pub tail_stats_cached: bool,
-    pub npartitions: c_int,
-    pub partitions: *mut CSiftPartitionEntry,
+    npartitions: c_int,
+    partitions: *mut CSiftPartitionEntry,
     partlists: *mut SiftPlanPartList,
-    pub tails: *const crate::types::CSiftPartTailView,
+    tails: *const crate::types::CSiftPartTailView,
     pub part_id_ht: *mut u32,
     pub part_id_mask: u32,
     pub nscopes: c_int,
@@ -90,6 +90,9 @@ pub struct CSiftPlanSnapshot {
     pub parts_fp: u64,
     pub visibility_fp: u64,
 }
+const _: () = assert!(core::mem::offset_of!(CSiftPlanSnapshot, npartitions) == 84);
+const _: () = assert!(core::mem::offset_of!(CSiftPlanSnapshot, partitions) == 88);
+const _: () = assert!(core::mem::offset_of!(CSiftPlanSnapshot, tails) == 104);
 sift_pg_base::from_zeros!(CSiftPlanSnapshot);
 pub type PlanPartListVisitFn = fn(
     snap: &CSiftPlanSnapshot,
@@ -108,8 +111,47 @@ pub fn register_plan_partlist_visitor(f: PlanPartListVisitFn) {
 impl CSiftPlanSnapshot {
     /// Number of partitions in this snapshot.
     #[inline]
-    pub fn npartitions(&self) -> usize {
-        self.npartitions.max(0) as usize
+    pub const fn npartitions(&self) -> usize {
+        if self.npartitions < 0 { 0 } else { self.npartitions as usize }
+    }
+
+    #[inline]
+    pub fn partitions(&self) -> &[CSiftPartitionEntry] {
+        // SAFETY: `set_partitions` was given `npartitions` entries that outlive the snapshot.
+        unsafe { sift_pg_base::guard::opt_slice(self.partitions, self.npartitions()) }
+    }
+
+    /// The allocation that `set_partitions` was given, for the owner that frees it.
+    #[inline]
+    pub const fn raw_partitions(&self) -> *mut CSiftPartitionEntry {
+        self.partitions
+    }
+
+    /// Whether the tails of the partitions were read.
+    #[inline]
+    pub const fn has_tails(&self) -> bool {
+        !self.tails.is_null()
+    }
+
+    /// One tail view for each partition, or none when they were not read.
+    #[inline]
+    pub fn tails(&self) -> &[crate::types::CSiftPartTailView] {
+        // SAFETY: `set_tails` was given null or as many views as there are partitions.
+        unsafe { sift_pg_base::guard::opt_slice(self.tails, if self.has_tails() { self.npartitions() } else { 0 }) }
+    }
+
+    /// # Safety
+    /// `entries` has `n` of them, which outlive the snapshot and all its views.
+    #[inline]
+    pub unsafe fn set_partitions(&mut self, entries: *mut CSiftPartitionEntry, n: c_int) {
+        (self.partitions, self.npartitions) = (entries, n);
+    }
+
+    /// # Safety
+    /// `tails` is null or has a view for each partition, which outlive the snapshot and all its views.
+    #[inline]
+    pub unsafe fn set_tails(&mut self, tails: *const crate::types::CSiftPartTailView) {
+        self.tails = tails;
     }
 
     fn list(&self, pi: usize) -> Option<SiftPlanPartList> {

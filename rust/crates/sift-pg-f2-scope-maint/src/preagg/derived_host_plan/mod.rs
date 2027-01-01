@@ -70,9 +70,6 @@ pub(crate) use crate::shared::CPlanSnapshot;
 const _: () = assert!(size_of::<CPlanSnapshot>() == 608);
 const _: () = assert!(offset_of!(CPlanSnapshot, manifest_version) == 16);
 const _: () = assert!(offset_of!(CPlanSnapshot, total_rows) == 32);
-const _: () = assert!(offset_of!(CPlanSnapshot, npartitions) == 84);
-const _: () = assert!(offset_of!(CPlanSnapshot, partitions) == 88);
-const _: () = assert!(offset_of!(CPlanSnapshot, tails) == 104);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CLookupPlanner {

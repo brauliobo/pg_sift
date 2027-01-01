@@ -138,10 +138,10 @@ pub(super) unsafe fn parts_match(
         let mut found = 0u32;
         for k in 0..plan.npartitions() {
             if settled {
-                if plan.tails.is_null() {
+                if !plan.has_tails() {
                     return false;
                 }
-                let tail = &*plan.tails.add(k);
+                let tail = &plan.tails()[k];
                 if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER {
                     return false;
                 }
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     let pl = unsafe { &*plan };
     let mut deltas = false;
     for i in 0..pl.npartitions() {
-        deltas |= unsafe { (*pl.tails.add(i)).has_col_delta };
+        deltas |= pl.tails()[i].has_col_delta;
         let Ok(flow) = pl.visit_parts(unsafe { &*base }, i, |d| {
             if d.dv_blk != INVALID_BLOCK_NUMBER {
                 core::ops::ControlFlow::Break(())

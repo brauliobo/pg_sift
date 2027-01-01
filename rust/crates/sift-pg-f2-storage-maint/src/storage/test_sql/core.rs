@@ -1,6 +1,5 @@
 use crate::abi::consts::{SEC_SCHEMA, SIFT_CDLA_INDEXED_DIR};
 use crate::abi::sift_types::CSiftCell;
-use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::storage::abi::base::{
     CColIn, SEC_GRANULES, SEC_ZONES, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
@@ -147,9 +146,7 @@ pub fn sql_scan_owns_cddir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     let plan = unsafe { &*c.plan.cast::<CPlanSnap>() };
     let mut indexed = false;
     let mut complete = true;
-    let tails = plan.tails.cast::<CSiftPartTailView>();
-    let tails = unsafe { crate::guard::opt_slice(tails, plan.npartitions as usize) };
-    for tail in tails {
+    for tail in plan.tails() {
         if (tail.col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
             continue;
         }
@@ -171,8 +168,12 @@ pub fn sql_plan_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             core::ops::ControlFlow::Continue::<()>(())
         })?;
     }
-    let v =
-        [d_i32(snap.npartitions), d_i64(nparts), d_i64(snap.total_rows as i64), d_i64(snap.manifest_version as i64)];
+    let v = [
+        d_i32(snap.npartitions() as i32),
+        d_i64(nparts),
+        d_i64(snap.total_rows as i64),
+        d_i64(snap.manifest_version as i64),
+    ];
     srf_put(rsi.cast(), &v, &[false; 4])?;
     Ok(SqlRet::Void)
 }

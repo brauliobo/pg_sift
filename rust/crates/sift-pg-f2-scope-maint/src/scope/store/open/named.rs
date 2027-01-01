@@ -120,7 +120,7 @@ impl<'a> Resolver<'a> {
             _ => None,
         };
         time_leaf < 0
-            || self.plan.raw().tails.is_null()
+            || !self.plan.raw().has_tails()
             || self
                 .plan
                 .tails()
