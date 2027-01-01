@@ -1,3 +1,4 @@
+#[cfg(feature = "testing")]
 use crate::abi::F1SchemaView;
 use crate::abi::consts::TABLE_INSERT_FROZEN;
 use crate::dml::c_prims::scan_off;
