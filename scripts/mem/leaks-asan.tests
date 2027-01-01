@@ -1,6 +1,7 @@
 # The tests scripts/mem/leaks-asan.sh runs after the memcheck leak set (scripts/mem/valgrind/leaks.tests): the Format 2.0 column and table stores and the scope, star, unnest and distinct
 # aggregates and the parallel BM25 scan, too slow for memcheck's 900 s and seconds each natively. NAME<TAB>seconds of the native run (scripts/ci/regress-times.tsv).
 col/f2/compact	3
+col/f2/jsonb_member_short_text	1
 col/f2/mutation	1
 col/f2/scope_live	4
 col/f2/stream_tranche_regress	1

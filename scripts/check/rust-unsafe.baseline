@@ -11,7 +11,7 @@ sift-pg-bm25	2285	1542
 sift-pg-col	1197	808
 sift-pg-core	415	377
 sift-pg-f1	6028	3431
-sift-pg-f2-agg	3148	2461
+sift-pg-f2-agg	3147	2461
 sift-pg-f2-scope	1040	537
 sift-pg-f2-scope-maint	6565	4829
 sift-pg-f2-storage	6406	4474
