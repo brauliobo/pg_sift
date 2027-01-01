@@ -27,6 +27,17 @@ pub(crate) fn col_delta_ops_make<T>(ctx: Option<&mut T>, visible: CdVisibleFn) -
         is_aborted: cdi_op_abort,
     }
 }
+/// A context that says whether the row change of `xid` and `cid` is visible.
+pub(crate) trait CdVisible {
+    fn visible(&mut self, xid: u32, cid: u32) -> bool;
+}
+unsafe extern "C" fn visible_of<T: CdVisible>(ctx: *mut c_void, xid: u32, cid: u32) -> bool {
+    unsafe { (*ctx.cast::<T>()).visible(xid, cid) }
+}
+/// The operations that ask `ctx`: the pointer and the callback that reads it have the one type.
+pub(crate) fn col_delta_ops_of<T: CdVisible>(ctx: &mut T) -> CSiftColDeltaOps {
+    col_delta_ops_make(Some(ctx), visible_of::<T>)
+}
 pub(crate) fn col_delta_ops_init(v: Option<&mut CSiftTblVis>) -> CSiftColDeltaOps {
     col_delta_ops_make(v, cdi_op_vis)
 }

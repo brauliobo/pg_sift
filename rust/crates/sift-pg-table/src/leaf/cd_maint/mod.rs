@@ -73,14 +73,14 @@ const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
 use crate::common::SIFT_CDCOL_KIND_MASK;
+use crate::leaf::cd_exec::CdVisible;
 use sift_pg_base::abi::consts::{SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, SIFT_TIER_P2};
 use sift_pg_base::abi::consts_shared::{SIFT_MK_COMPACT_L2, SIFT_RETRY_TRIES};
-#[repr(C)]
-struct McNewsPrefix {
-    vis: *mut CSiftTblVis,
-    _sk_ctx: *mut c_void,
-    _sk_fn: *mut c_void,
-    settled_through: u32,
+/// What the visibility of a map build reads and keeps.
+#[derive(Debug)]
+pub struct McSeen {
+    pub vis: *mut CSiftTblVis,
+    pub settled_through: u32,
 }
 use sift_table_f2::col_delta::chain::index_max_pages;
 static MC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
@@ -221,21 +221,22 @@ pub unsafe fn cd_mc_map_with_try<'a>(
     drop(_mcxt);
     Ok(unsafe { PgRef::from_raw(sift_col_delta_part_map_share(mcx, m).cast()) })
 }
-pub unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
-    unsafe {
-        let n = &mut *ctx.cast::<McNewsPrefix>();
-        if !delta_visible(&mut *n.vis, x, cid) {
-            return false;
-        }
-        if x >= 3 {
-            let snap = &*(*n.vis).snap;
-            if crate::leaf::snap_type_of(snap) != SNAPSHOT_MVCC || xid_precedes(x, crate::leaf::snap_xmin(snap)) {
-                if n.settled_through == 0 || xid_follows(x, n.settled_through) {
-                    n.settled_through = x;
+impl CdVisible for McSeen {
+    fn visible(&mut self, x: u32, cid: u32) -> bool {
+        unsafe {
+            if !delta_visible(&mut *self.vis, x, cid) {
+                return false;
+            }
+            if x >= 3 {
+                let snap = &*(*self.vis).snap;
+                if crate::leaf::snap_type_of(snap) != SNAPSHOT_MVCC || xid_precedes(x, crate::leaf::snap_xmin(snap)) {
+                    if self.settled_through == 0 || xid_follows(x, self.settled_through) {
+                        self.settled_through = x;
+                    }
                 }
             }
+            true
         }
-        true
     }
 }
 #[derive(Debug)]

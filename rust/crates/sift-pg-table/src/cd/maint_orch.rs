@@ -18,7 +18,7 @@ use sift_table_f2::col_delta::chain::McGenTracker;
 struct McNews {
     sk_ctx: *mut c_void,
     sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
-    settled_through: u32,
+    seen: McSeen,
     c: Option<OwnedCollector>,
     tail: OwnedCollector,
     gens: McGenTracker<OwnedCollector>,
@@ -34,10 +34,10 @@ struct McNews {
     cut_used: u32,
 }
 use crate::host::sift_col_delta_collector_new;
-use crate::leaf::cd_exec::{CSiftColDeltaOps, col_delta_ops_init, col_delta_ops_make};
+use crate::leaf::cd_exec::{CSiftColDeltaOps, col_delta_ops_init, col_delta_ops_of};
 use crate::leaf::cd_fold::{PageVisit, WatchVisitFn};
 use crate::leaf::cd_maint::{
-    CdMcWatchReadReq, cd_mc_map_with_try, cd_mc_watch_read_try, cd_mem_trim, cd_page_chain_pages, mc_s_vis_cb,
+    CdMcWatchReadReq, McSeen, cd_mc_map_with_try, cd_mc_watch_read_try, cd_mem_trim, cd_page_chain_pages,
 };
 use sift_pg_base::pg::borrow::PgRef;
 /// A part map the caller holds a reference on, or none.
@@ -183,7 +183,7 @@ pub(super) unsafe fn mc_build_slot_rs(
         let mut n = McNews {
             sk_ctx,
             sk_fn,
-            settled_through: bst,
+            seen: McSeen { vis: vis.cast(), settled_through: bst },
             c: (spg != 0).then(OwnedCollector::new),
             tail: OwnedCollector::new(),
             gens: McGenTracker::new(),
@@ -198,7 +198,7 @@ pub(super) unsafe fn mc_build_slot_rs(
             cut_blk: 0,
             cut_used: 0,
         };
-        n.ops = col_delta_ops_make(Some(&mut n), mc_s_vis_cb);
+        n.ops = col_delta_ops_of(&mut n.seen);
         n.tail_ops = col_delta_ops_init(vis.cast::<crate::types::CSiftTblVis>().as_mut());
         let tid_bit = 1u64 << ((SIFT_CD_ATT_TID_REMAP as i32) & 63);
         let pr = CSiftColDeltaPrune {
@@ -228,7 +228,7 @@ pub(super) unsafe fn mc_build_slot_rs(
         let mut result = SlotBuild {
             skipped_bloom: r.skipped_bloom,
             cut: !n.cut_pg.is_null(),
-            settled_through: n.settled_through,
+            settled_through: n.seen.settled_through,
             gens: Vec::new(),
             stmt_map: ptr::null_mut(),
         };

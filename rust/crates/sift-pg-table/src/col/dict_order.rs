@@ -239,7 +239,8 @@ pub unsafe extern "C" fn sift_cdict_match(
             return count;
         }
         let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: core::ptr::from_ref(dr).cast() };
-        let range = sift_csorted_range(&order, op, &*c);
+        let Some(value) = c.as_ref() else { return 0 };
+        let range = sift_csorted_range(&order, op, value);
         let count = range.end - range.start;
         for i in range {
             let code = *dr.sorted.add(i as usize);

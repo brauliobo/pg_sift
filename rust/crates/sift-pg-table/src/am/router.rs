@@ -114,14 +114,15 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-pub fn sift_tbl_check(ck: &sift_abi::handles::SiftCheck, relid: u32) {
+pub fn sift_tbl_check(ck: Option<&sift_abi::handles::SiftCheck>, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let r = crate::f2::pg::open_verifiable(relid)?;
             let st = crate::f2::pg::meta_status(r.cast())?;
             let res = if st != SIFT_FMT_EMPTY as i32 {
                 let ops = crate::f2::pg::format_ops(r.cast())?;
-                crate::f2::pg::check(ops, ck.as_ptr(), r.cast()).map(|_| ())
+                crate::f2::pg::check(ops, ck.map_or(ptr::null_mut(), sift_abi::handles::SiftCheck::as_ptr), r.cast())
+                    .map(|_| ())
             } else {
                 Ok(())
             };
