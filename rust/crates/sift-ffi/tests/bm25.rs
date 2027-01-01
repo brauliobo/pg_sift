@@ -360,21 +360,17 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
         assert_eq!(sift_doc_ntokens(doc_ptr.as_ref()), 3);
         assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 1), 2);
         assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 2), 1);
-        assert_eq!(sift_rs_doc_term_tf(doc_ptr, c"fast".as_ptr(), 4, 255), 1);
-        assert_eq!(sift_rs_doc_recheck(analyzed, doc_ptr, 255, &mut matched, &mut eb), SiftStatus::Ok);
-        assert!(matched);
-        assert_eq!(sift_rs_doc_match(doc_ptr, (*analyzed).root, 255, &mut matched, &mut eb), SiftStatus::Ok);
-        assert!(matched);
-        let mut ltf = 0;
+        let doc = &mut *doc_ptr;
+        assert_eq!(sift_rs_doc_term_tf(doc, b"fast", 255), 1);
+        assert!(sift_rs_doc_recheck(&*analyzed, doc, 255).unwrap());
+        assert!(sift_rs_doc_match(doc, &*(*analyzed).root, 255).unwrap());
         let first_child = *(*(*analyzed).root).child;
-        assert_eq!(sift_rs_doc_leaf_tf(doc_ptr, first_child, 255, &mut ltf, &mut eb), SiftStatus::Ok);
+        assert!(sift_rs_doc_leaf_tf(doc, &*first_child, 255).is_ok());
         sift_rs_doc_drop(doc_ptr.cast::<c_void>());
 
         // parse_any + weigh + fuzzy_prepare + leaf_match + dead_prefix
-        let qs = [c"alpha".as_ptr(), c"beta".as_ptr()];
-        let qlens: [c_int; 2] = [5, 4];
         let mut any_q: *mut SiftQuery = ptr::null_mut();
-        assert!(sift_rs_query_parse_any(qs.as_ptr(), qlens.as_ptr(), 2, &lim, true, &mut any_q).is_ok());
+        assert!(sift_rs_query_parse_any(&[b"alpha", b"beta"], &lim, true, &mut any_q).is_ok());
         let fnames = [c"title".as_ptr(), c"body".as_ptr()];
         let fweights = [3.0f64, 1.0f64];
         assert_eq!(

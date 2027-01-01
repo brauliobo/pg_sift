@@ -545,13 +545,11 @@ fn handle_state_flags_low(a: &mut crate::plan::host::operations::ApStarExec) -> 
             *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(esc), is_pw]);
         }
         5 => {
-            let mut len: usize = 0;
-            a.state = (unsafe {
-                pg_try_call(|| sift_index_dir_export(sift_pg_base::pg::held(p1.cast()), (&raw mut len).cast()))
-            }?
-            .cast::<sift_abi::PgNode>())
-            .cast();
-            a.action = len as u64;
+            let data = unsafe {
+                sift_index_dir_export(sift_pg_base::pg::held(p1.cast()), &*sift_pg_base::pg::mcxt_current())?
+            };
+            a.state = data.as_mut_ptr().cast();
+            a.action = data.len() as u64;
         }
         6 => {
             let hp = a.hybrid_fields();

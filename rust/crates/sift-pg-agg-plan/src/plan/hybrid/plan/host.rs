@@ -82,9 +82,13 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         clause: HybPtr,
         text_ix: HybPtr,
     ) -> Result<Option<(HybPtr, bool, bool, bool)>, SiftError> {
-        let Some(q) = match_clause(crate::pg::node_ptr(clause.0), crate::pg::node_ptr(text_ix.0).cast())? else {
+        let (Some(node), Some(index)) = (unsafe { PgRef::from_raw(crate::pg::node_ptr(clause.0).cast()) }, unsafe {
+            PgRef::from_raw(crate::pg::node_ptr(text_ix.0).cast())
+        }) else {
             return Ok(None);
         };
+        let Some(q) = match_clause(node, index)? else { return Ok(None) };
+        let q = q.as_ptr().cast::<sift_abi::PgNode>();
         let rt = hybrid::const_isnull(unsafe { PgRef::from_raw(q.cast()) })? != 0;
         let is_const_nn = pg_fields::tag(q.cast_const()) == 2 && (pg_fields::const_info(q.cast_const()) >> 32) == 0;
         let hp = has_param_tree(u64_p(q))?;

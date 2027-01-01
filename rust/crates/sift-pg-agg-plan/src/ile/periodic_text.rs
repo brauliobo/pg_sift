@@ -287,11 +287,6 @@ fn text_query_given(q: Expr<'_>) -> bool {
         || q.cast::<Const>().is_some_and(|value| !value.constisnull() && value.consttype() == TEXTOID)
 }
 
-fn text_query<'p>(branch: Expr<'p>, index: Index<'p>) -> Result<Option<Expr<'p>>, SiftError> {
-    let query = match_clause(branch.as_ptr().cast(), index.as_ptr().cast())?;
-    Ok(query.and_then(|q| unsafe { PgRef::from_raw(q.cast()) }))
-}
-
 pub(crate) fn text_branches<'p>(
     rel: Relation<'p>,
     clause: Expr<'p>,
@@ -306,7 +301,7 @@ pub(crate) fn text_branches<'p>(
         for index in rel.indexlist().of::<IndexOptInfo>() {
             if text_index(index, am)
                 && leaf::relation_kind(u64::from(index.indexoid()))? == u64::from(RELKIND_INDEX)
-                && let Some(query) = text_query(branch, index)?
+                && let Some(query) = match_clause(branch, index)?
                 && text_query_given(query)
             {
                 if text.is_some_and(|previous| previous.as_ptr() != index.as_ptr()) {
@@ -328,7 +323,7 @@ pub(crate) fn text_branches<'p>(
 fn text_clause(rel: Relation<'_>, restriction: PgRef<'_, RestrictInfo>, am: u64) -> Result<bool, SiftError> {
     let Some(clause) = restriction.clause() else { return Ok(false) };
     for index in rel.indexlist().of::<IndexOptInfo>() {
-        if u64::from(index.relam()) == am && !index.hypothetical() && text_query(clause.node(), index)?.is_some() {
+        if u64::from(index.relam()) == am && !index.hypothetical() && match_clause(clause.node(), index)?.is_some() {
             return Ok(true);
         }
     }

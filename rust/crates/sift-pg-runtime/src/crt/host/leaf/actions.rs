@@ -72,7 +72,7 @@ pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, S
                 None,
             ));
         }
-        index_analyzer_config(idx.as_ptr().cast())
+        index_analyzer_config(&idx)
     }
 }
 pub(crate) fn tokenize_exec(call: &SqlCall<'_>) -> Result<(), SiftError> {

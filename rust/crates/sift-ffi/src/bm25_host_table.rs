@@ -408,11 +408,13 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_pacer_note_foreground: sift_pg_runtime::maint::pacer::sift_pacer_note_foreground,
     #[cfg(feature = "host-pg")]
-    sift_snap_vis_bytes: sift_pg_runtime::root::vis_snapkey::sift_snap_vis_bytes,
+    sift_snap_vis_bytes: |snap| unsafe { sift_pg_runtime::root::vis_snapkey::sift_snap_vis_bytes(snap) },
     #[cfg(feature = "host-pg")]
-    sift_snap_vis_copy: sift_pg_runtime::root::vis_snapkey::sift_snap_vis_copy,
+    sift_snap_vis_copy: |snap, xids| unsafe {
+        sift_pg_runtime::root::vis_snapkey::sift_snap_vis_copy(snap, xids.as_mut_ptr())
+    },
     #[cfg(feature = "host-pg")]
-    sift_snap_vis_equal: sift_pg_runtime::root::vis_snapkey::sift_snap_vis_equal,
+    sift_snap_vis_equal: |key, snap| unsafe { sift_pg_runtime::root::vis_snapkey::sift_snap_vis_equal(key, snap) },
     sift_sw_write_spool: sift_pg_runtime::runtime::stream::sift_sw_write_spool,
     sift_wt_write_seghdr: sift_pg_runtime::runtime::stream::sift_wt_write_seghdr,
     #[cfg(feature = "host-pg")]

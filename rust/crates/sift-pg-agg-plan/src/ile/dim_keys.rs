@@ -164,7 +164,7 @@ pub fn sift_agg_dim_path<'a>(
                 }
             }
 
-            if bm25_scans_only(best.as_ptr().cast())?
+            if bm25_scans_only(best.node())?
                 || !indexed_tbl(root_ref, dim_ref)
                 || !matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI)
             {
@@ -356,7 +356,7 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         let jd = s.dim[d];
         let Some(probe_att) = keyed_attribute(s, &jd)? else { continue };
         if crate::pg::node_ptr(native::path_facts_raw(jd.path)?[7]) != jd.rel.cast()
-            || bm25_scans_only(jd.path.cast())?
+            || bm25_scans_only(unsafe { planner::live(jd.path)? })?
             || !indexed_tbl(live_root, unsafe { planner::live(jd.rel)? })
         {
             continue;
