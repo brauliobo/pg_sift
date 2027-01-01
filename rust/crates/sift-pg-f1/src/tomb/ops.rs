@@ -223,7 +223,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             let msg = format!("Tombstone page {blk} lists {nent} entries, {SIFT_TOMB_CAP} fit.");
             return tomb_corrupt_rs(rel, &msg);
         }
-        let (final_nent, next) = if published && u64::from(nent - from) >= remaining {
+        let (final_nent, next) = if u64::from(nent - from) >= remaining {
             (from + remaining as u32, INVALID_BLOCK_NUMBER)
         } else {
             let nx = ptr::read_unaligned(p.add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());

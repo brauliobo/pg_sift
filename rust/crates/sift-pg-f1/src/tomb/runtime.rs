@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         let mut vis = 0u32;
         let mut rd =
             CSiftTombPageRead { next: INVALID_BLOCK_NUMBER, nent: 0, entries: [CSiftTomb::default(); SIFT_TOMB_CAP] };
-        while blk != INVALID_BLOCK_NUMBER {
+        while blk != INVALID_BLOCK_NUMBER && synced < n {
             let from = if blk == last { lc } else { 0 };
             f1lt_read_tomb_page_rs(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
             vis = vis.saturating_add(1);
