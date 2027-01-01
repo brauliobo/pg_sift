@@ -5,10 +5,9 @@ use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, m
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
 use sift_host::SiftError;
 
-use crate::bridge::{Mapped, SegmentEntry};
 use crate::documents::DocId;
 use crate::files;
-use crate::store::{SegmentPages, Work};
+use crate::store::{Mapped, SegmentEntry, SegmentPages, Work};
 
 /// The format of the segments: documents with their lengths, and a bit for each that lives.
 const FORMAT: u8 = 1;

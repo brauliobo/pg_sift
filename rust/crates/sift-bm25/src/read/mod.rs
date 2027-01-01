@@ -8,19 +8,26 @@ mod liveness;
 mod meta;
 mod phrase;
 mod postings;
+mod rank;
 mod search;
 mod segment;
 mod stream;
 mod terms;
+mod verify;
 mod wide;
 
-pub use docs::{BlockRows, SbDocs};
+pub use docs::{BlockRows, DocCache, SbDocs};
 pub use group::GroupRows;
 pub use list::ListBlocks;
 pub use liveness::{Liveness, StoredLiveness};
 pub use meta::{AttributeSection, FieldTotals, SegmentMeta};
 pub use postings::{Group, Postings, TermInfo};
+pub use rank::{
+    Hit, PendingHit, RankBinding, RankControl, RankOptions, RankShare, RankSpill, RankVerify, RankWork, Ranked,
+    Scoring, Verdict,
+};
 pub use search::{Filter, Matches, Search, SearchOptions, Verify};
 pub use segment::Segment;
 pub use stream::{SegmentSink, stream};
 pub use terms::Terms;
+pub use verify::{VerifiedSegment, verify_segment};

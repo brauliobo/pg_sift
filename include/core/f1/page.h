@@ -469,14 +469,6 @@ typedef struct SiftExtentList
 	int			max;			/* extents a stream may use: what a header page lists, less for tests */
 } SiftExtentList;
 static inline void
-sift_extlist_init(SiftExtentList *l)
-{
-	l->n = 0;
-	l->cap = 8;
-	l->max = SIFT_MAX_EXTENTS;
-	l->ext = palloc_array(SiftExtent, l->cap);
-}
-static inline void
 sift_extlist_add(SiftExtentList *l, BlockNumber blk)
 {
 	SiftExtent *last = l->n > 0 ? &l->ext[l->n - 1] : NULL;
@@ -496,38 +488,6 @@ sift_extlist_add(SiftExtentList *l, BlockNumber blk)
 		l->ext = repalloc_array(l->ext, SiftExtent, l->cap);
 	}
 	l->ext[l->n++] = (SiftExtent) {blk, 1};
-}
-static inline uint64
-sift_extents_pagestart(const SiftExtent *ext, int n, uint32 *pagestart)
-{
-	uint64		total = 0;
-	for (int i = 0; i < n; i++)
-	{
-		pagestart[i] = total;
-		total += ext[i].nblocks;
-	}
-	pagestart[n] = total;
-	return total;
-}
-static inline BlockNumber
-sift_extents_block(const SiftExtent *ext, const uint32 *pagestart, int n, uint32 lpage, int *hint)
-{
-	int			lo = *hint;
-	if (lpage < pagestart[lo] || lpage >= pagestart[lo + 1])
-	{
-		int			hi = n - 1;
-		lo = 0;
-		while (lo < hi)
-		{
-			int			mid = (lo + hi + 1) / 2;
-			if (pagestart[mid] <= lpage)
-				lo = mid;
-			else
-				hi = mid - 1;
-		}
-		*hint = lo;
-	}
-	return ext[lo].start + (lpage - pagestart[lo]);
 }
 typedef struct SiftStreamWriter SiftStreamWriter;
 extern SiftStreamWriter *sift_sw_begin(SiftWriteTarget *wt, uint64 gen);
@@ -580,7 +540,6 @@ extern const void *sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, voi
 extern void sift_sr_prefetch(SiftStreamReader *sr, uint64 off, uint64 len);
 typedef struct SiftSrRange SiftSrRange;
 extern uint64 sift_sr_read_ranges(const SiftStreamReader *sr, const SiftSrRange *r, int n);
-extern void sift_sr_set_strategy(SiftStreamReader *sr, struct BufferAccessStrategyData *bas);
 typedef struct SiftMultiRange
 {
 	const SiftStreamReader *sr;
@@ -604,7 +563,6 @@ extern SiftExtent *sift_store_immutable_extents(Relation index, const SiftSegEnt
 #define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[18])
 #endif
 #endif
-#define SIFT_LIVE_START(nsb)	TYPEALIGN(8, sizeof(SiftLiveHeaderData) + ((nsb) + 7) / 8)
 typedef struct SiftLive
 {
 	Relation	index;
@@ -620,18 +578,12 @@ extern int sift_dir_clear_order(const SiftDirSnapshot *snap, int *order);
 extern void sift_seg_mark_dirty(Relation index, SiftSegEntry *entry);
 extern void sift_live_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint64 nbits, BlockNumber *first, uint32 *npages);
 extern void sift_live_check(const SiftLive *l);
-extern uint8 sift_live_byte(const SiftLive *l, uint64 b, Buffer *buf);
 extern uint8 sift_live_byte_kept(const SiftLive *l, uint64 b, Buffer *pin);
 extern void sift_live_copy(const SiftLive *l, uint64 b, uint64 len, uint8 *out);
 extern void sift_live_dirty(const SiftLive *l, uint8 *out);
 extern uint32 sift_live_ndead(const SiftLive *l);
 extern void sift_live_bits(const SiftLive *l, uint64 rank, uint32 n, uint64 *out, uint32 nwords);
 extern void sift_live_clear(const SiftLive *l, uint32 sbidx, const uint64 *dead, int nd);
-typedef struct SiftLive2RegionRef
-{
-	uint32		after;
-	uint64		end;
-} SiftLive2RegionRef;
 extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, SiftSpool *regions, SiftSpool *rows, bool fields, BlockNumber *first, uint32 *npages);
 extern void sift_live2_header(const SiftLive *l, SiftLive2HeaderData *h);
 extern void sift_live2_dirty(const SiftLive *l, const SiftLive2HeaderData *h, uint8 *out);
@@ -641,17 +593,12 @@ typedef struct SiftLive2Dead
 	uint64		dl;
 	uint64		fdl[SIFT_MAX_FIELDS];
 } SiftLive2Dead;
-static inline uint64
-sift_live2_dirty_start(const SiftLive2HeaderData *h)
-{
-	return h->reg_off - TYPEALIGN(8, (h->nsb + 7) / 8);
-}
 extern bool sift_live2_dead_fields(const SiftLive *l, const SiftLive2HeaderData *h, uint64 *out);
 extern void sift_live2_clear(const SiftLive *l, const SiftLive2HeaderData *h, uint32 sbidx, const uint64 *bits, int nd, SiftLive2Dead *dead);
 extern uint32 sift_live2_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot);
 extern void sift_live2_dead_all(const SiftLive *l, const SiftLive2HeaderData *h, uint32 *out);
 extern void sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot, uint32 nslots, const uint32 *dead);
-#define sift_live2_bounds_checksum ((uint32 (*)(const SiftLive2BoundEntry *entries, uint32 nentries)) sift_vtbl_bm25_host[5])
+#define sift_live2_bounds_checksum ((uint32 (*)(const SiftLive2BoundEntry *entries, uint32 nentries)) sift_vtbl_bm25_host[4])
 extern bool sift_live2_bounds_header(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundsHdr *bh);
 extern uint32 sift_live2_bounds_read(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundEntry **out, MemoryContext mcxt);
 extern void sift_live2_set_bounds(const SiftLive *l, const SiftLive2HeaderData *h, const SiftLive2BoundEntry *entries, uint32 nentries, uint32 ndead);

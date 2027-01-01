@@ -233,6 +233,7 @@ impl Index {
         let mut parts = search();
         let ranges = [0..2, 2..3, 3..5, 5..u32::MAX].map(|range| parts.count(range, &mut table).unwrap());
         assert_eq!(ranges.iter().sum::<u64>(), count);
+        assert_eq!(table.asked, 3 * asked, "each count verifies each candidate once");
         (found, asked)
     }
 
@@ -304,6 +305,31 @@ fn a_search_finds_what_reading_every_text_finds() {
         }
         assert!(found > 100_000, "{found}");
         assert_eq!(asked == 0, positions == [true; 3], "{asked} texts");
+    }
+}
+
+#[test]
+fn common_terms_count_live_keys_once_across_overlapping_segments() {
+    let analyzer = Analyzer::new(AnalyzerConfig::new(true, true, Stemmer::builtin(b"").unwrap()));
+    let mut texts = Texts::new();
+    let segments = [0, 8192].map(|start| {
+        let docs: Vec<_> = (start..start + 16384)
+            .map(|n: u64| {
+                let key = (n / 32) << 16 | (n % 32 + 1);
+                (key, "apple bear cat".to_owned())
+            })
+            .collect();
+        let segment = write(&analyzer, &docs, start + 1, false);
+        texts.extend(docs);
+        segment
+    });
+    let index = Index { analyzer, texts, segments: segments.into() };
+    let dead = Dead([1, (256 << 16) | 3].into_iter().collect());
+    for query in ["apple", "apple OR bear OR cat"] {
+        assert_eq!(index.find(query, &Dead(Default::default()), &AMPLE).0.len(), 24576);
+        let (found, asked) = index.find(query, &dead, &AMPLE);
+        assert_eq!(found.len(), 24576 - 2);
+        assert_eq!(asked, 0);
     }
 }
 

@@ -27,6 +27,11 @@ impl Wide {
         Self { words: words.clone(), window, end: 0, gathered: BTreeMap::new() }
     }
 
+    pub(super) fn rewind(&mut self) {
+        self.end = 0;
+        self.gathered.clear();
+    }
+
     /// Copies the first superblock with documents at or after `sb` to `rows`.
     pub(super) fn seek<S: PageSource + Clone, M: Deref<Target = SegmentMeta>>(
         &mut self,

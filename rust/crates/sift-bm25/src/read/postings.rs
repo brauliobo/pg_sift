@@ -16,11 +16,13 @@ use crate::dict::{
 use crate::posting::pos_driver::{PosCache, PosIoHost, PosMeta, PosReaderState};
 use crate::posting::posblk::SIFT_POS_EVERY;
 use crate::posting::stream_driver::{PostStreamHost, PostStreamState, corrupt_blob};
-use crate::posting::tf::{CTfPos, list_tf_seek, post_blob_len, post_validate_inline, tf_check_bounds};
+use crate::posting::tf::{
+    CGroupBounds, CTfPos, list_tf_seek, post_blob_len, post_bmw128_ub_params, post_validate_inline, tf_check_bounds,
+};
 use crate::posting::{SiftBmw128, list_restart_count};
-use crate::segment::masks::PageMask;
+use crate::segment::masks::{PageMask, PageMasks};
 use crate::varint::{align4, get_varint_n};
-use crate::{SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
 const BITMAP_KINDS: u32 = 0x80;
 const BITMAP_HEAD: usize = 32;
@@ -226,6 +228,187 @@ impl<B: ByteSource> Postings<B> {
         })
     }
 
+    pub const fn term(&self) -> &DecodedTermMeta {
+        &self.term
+    }
+
+    /// Whether `peek_bounds` reads metadata/inline keys without decoding posting lists.
+    pub const fn has_cheap_bounds(&self) -> bool {
+        matches!(self.form, Form::Grouped { .. } | Form::Inline)
+    }
+
+    /// Resets the cursor to the first superblock so it can be scanned again.
+    pub fn rewind(&mut self) {
+        self.current = None;
+        self.ended = false;
+        match &mut self.form {
+            Form::Inline => {}
+            Form::Short(list) => list.blocks.rewind(0),
+            Form::Grouped { next, .. } => *next = 0,
+            Form::List { stream, blocks, len } => {
+                stream.list_span_idx = 0;
+                stream.list_span_lo = 0;
+                stream.list_span_hi = 0;
+                *blocks = ListBlocks::new(0, 0, 0);
+                *len = 0;
+            }
+        }
+    }
+
+    /// The superblock and block score bounds at or after `sb`, without reading payload pages for grouped terms.
+    pub fn peek_bounds(&mut self, sb: u32) -> Result<Option<CGroupBounds>, SiftError> {
+        let mut reads = Reads { bytes: &mut self.bytes, frequencies: &mut [] };
+        match &mut self.form {
+            Form::Inline => Ok(inline_bounds(&self.term, sb)),
+            Form::Grouped { stream, .. } => {
+                let index = stream.window_seek_gid(&mut reads, 0, sb)?;
+                if index >= stream.ng {
+                    return Ok(None);
+                }
+                let slot = stream.ensure_window(&mut reads, index)?;
+                Ok(Some(stream.win[slot].bounds[(index - stream.win[slot].first) as usize]))
+            }
+            Form::Short(_) | Form::List { .. } => {
+                let max_bound = self.term.max_bound;
+                let Some(group) = self.seek(sb)? else {
+                    return Ok(None);
+                };
+                let docs = group.documents();
+                let mut blk_bound = [0u8; SIFT_BLKS_PER_SB];
+                for (b, slot) in blk_bound.iter_mut().enumerate() {
+                    if (docs.pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xFFFF != 0 {
+                        *slot = max_bound;
+                    }
+                }
+                Ok(Some(CGroupBounds { gid: docs.sb, bound: max_bound, blk_bound }))
+            }
+        }
+    }
+
+    /// Tighter BM25 upper bound over `[from_rank, to_rank)` when the term stores BMW128 blocks.
+    pub fn bmw128_ub(
+        &mut self,
+        from_rank: u32,
+        to_rank: u32,
+        k1: f32,
+        b: f32,
+        avgdl: f32,
+        w: f32,
+    ) -> Result<Option<f32>, SiftError> {
+        if self.term.flags & SIFT_TERM_BMW128 == 0 || from_rank >= to_rank {
+            return Ok(None);
+        }
+        let mut reads = Reads { bytes: &mut self.bytes, frequencies: &mut [] };
+        match &mut self.form {
+            Form::Inline => Ok(None),
+            Form::Grouped { stream, .. } | Form::List { stream, .. } => {
+                let ub = stream.bmw128_ub(&mut reads, from_rank, to_rank, k1, b, avgdl, w)?;
+                Ok((ub >= 0.0).then_some(ub))
+            }
+            Form::Short(list) => {
+                let nbmw = self.term.df.div_ceil(128);
+                let Some((b_lo, count, k1_1mb, k1_b_inv)) =
+                    post_bmw128_ub_params(from_rank, to_rank, self.term.df, nbmw, k1, b, avgdl)
+                else {
+                    return Ok(None);
+                };
+                let start = align4(self.term.codec_len) as usize;
+                let raw = list
+                    .blob
+                    .get(start + b_lo as usize * 4..start + (b_lo as usize + count as usize) * 4)
+                    .ok_or_else(|| corrupt_blob(self.term.post_off))?;
+                let blocks: Vec<Bmw128> = raw
+                    .chunks_exact(4)
+                    .map(|c| Bmw128 { max_tf: c[0], flags: c[1], min_dl: u16::from_le_bytes([c[2], c[3]]) })
+                    .collect();
+                let w_scale = w * (1.0_f32 + 1.0_f32 / 4096.0_f32);
+                Ok(Some(bmw128_ub(&blocks, k1_1mb, k1_b_inv, w_scale)))
+            }
+        }
+    }
+
+    /// Seeks to the first group at or after `sb` and fills `masks` directly, returning `(sb, rank, blk_bounds)`.
+    /// Avoids the intermediate byte bitmap + copy for list terms.
+    pub(super) fn seek_masks(
+        &mut self,
+        sb: u32,
+        masks: &mut PageMasks,
+    ) -> Result<Option<(u32, u32, [u8; SIFT_BLKS_PER_SB])>, SiftError> {
+        if self.ended {
+            return Ok(None);
+        }
+        match &mut self.form {
+            Form::Short(ShortList { blob, blocks, head, codec_len, .. }) => {
+                let Some((found, rank, count)) = blocks.seek_masks(&blob[*head..*codec_len], sb, masks)? else {
+                    self.ended = true;
+                    return Ok(None);
+                };
+                self.current = Some(Current {
+                    sb: found,
+                    width: 64,
+                    pages: *masks.pages(),
+                    rank,
+                    count,
+                    index: 0,
+                    in_payload: None,
+                });
+                Ok(Some((found, rank, [self.term.max_bound; SIFT_BLKS_PER_SB])))
+            }
+            Form::List { stream, blocks, len } => {
+                let mut reads = Reads { bytes: &mut self.bytes, frequencies: &mut [] };
+                let span = stream.list_seek_target_span(&mut reads, sb)?;
+                if stream.list_span_idx == 0 || span >= stream.list_span_idx {
+                    load_spans(stream, &mut reads, blocks, len, span)?;
+                }
+                loop {
+                    if let Some((found, mut rank, mut count)) = blocks.seek_masks(&stream.payload[..*len], sb, masks)? {
+                        if blocks.is_at_end()
+                            && stream.list_span_hi < stream.df
+                            && let Some(loaded) = stream.list_extend_spans_for_gid(&mut reads, found)?
+                        {
+                            (*blocks, *len) =
+                                (ListBlocks::new(stream.list_ob.into(), loaded.n, loaded.prev), loaded.len);
+                            let (f2, r2, c2) = blocks
+                                .seek_masks(&stream.payload[..*len], found, masks)?
+                                .ok_or_else(|| corrupt_blob(stream.post_off))?;
+                            if f2 != found {
+                                return Err(corrupt_blob(stream.post_off));
+                            }
+                            (rank, count) = (r2, c2);
+                        }
+                        rank += stream.list_span_lo;
+                        self.current = Some(Current {
+                            sb: found,
+                            width: 64,
+                            pages: *masks.pages(),
+                            rank,
+                            count,
+                            index: 0,
+                            in_payload: None,
+                        });
+                        return Ok(Some((found, rank, [self.term.max_bound; SIFT_BLKS_PER_SB])));
+                    }
+                    if stream.list_span_hi >= stream.df {
+                        self.ended = true;
+                        return Ok(None);
+                    }
+                    let next = stream.list_span_idx;
+                    load_spans(stream, &mut reads, blocks, len, next)?;
+                }
+            }
+            Form::Inline | Form::Grouped { .. } => {
+                let Some(group) = self.seek(sb)? else {
+                    return Ok(None);
+                };
+                let docs = group.documents();
+                let (found, rank) = (docs.sb, docs.rank);
+                docs.copy_to(masks);
+                let bounds = group.blk_bounds();
+                Ok(Some((found, rank, bounds)))
+            }
+        }
+    }
+
     /// The group at or after superblock `sb`. Stays where it is when it is there already.
     pub fn seek(&mut self, sb: u32) -> Result<Option<Group<'_, B>>, SiftError> {
         if !self.ended && self.current.as_ref().is_none_or(|current| current.sb < sb) {
@@ -347,6 +530,20 @@ impl Current {
 }
 
 /// One or two documents that the dictionary holds itself.
+fn inline_bounds(term: &DecodedTermMeta, sb: u32) -> Option<CGroupBounds> {
+    let page_of = |key: u64| (key >> 16) as u32;
+    let keys = &term.inline_keys[..term.df as usize];
+    let first = keys.iter().position(|&key| page_of(key) >> SIFT_SB_SHIFT >= sb)?;
+    let found = page_of(keys[first]) >> SIFT_SB_SHIFT;
+    let mut blk_bound = [0u8; SIFT_BLKS_PER_SB];
+    for &key in keys[first..].iter().take_while(|&&key| page_of(key) >> SIFT_SB_SHIFT == found) {
+        let block = (page_of(key) as usize % SIFT_SB_PAGES) / SIFT_BLK_PAGES;
+        blk_bound[block] = term.max_bound;
+    }
+    Some(CGroupBounds { gid: found, bound: term.max_bound, blk_bound })
+}
+
+/// One or two documents that the dictionary holds itself.
 fn inline_group(term: &DecodedTermMeta, sb: u32, rows: &mut Vec<u8>) -> Option<Current> {
     let page_of = |key: u64| (key >> 16) as u32;
     let keys = &term.inline_keys[..term.df as usize];
@@ -393,6 +590,35 @@ impl<B: ByteSource> Group<'_, B> {
             _ => &self.postings.rows[..],
         };
         GroupRows { sb: *sb, width: *width, pages: *pages, rows, rank: *rank, count: *count }
+    }
+
+    /// The per-block upper bounds of the current group (`blk_bound` for grouped terms, else `max_bound`).
+    fn blk_bounds(&self) -> [u8; SIFT_BLKS_PER_SB] {
+        let at = self.current();
+        if let Form::Grouped { stream, .. } = &self.postings.form {
+            for w in &stream.win {
+                if w.loaded && at.index >= w.first && at.index < w.first + w.n {
+                    return w.bounds[(at.index - w.first) as usize].blk_bound;
+                }
+            }
+        }
+        [self.postings.term.max_bound; SIFT_BLKS_PER_SB]
+    }
+
+    /// Whether every posting in this group has frequency 1.
+    pub fn all_tf1(&mut self) -> Result<bool, SiftError> {
+        let at = self.current().clone();
+        let Postings { bytes, term, form, .. } = &mut *self.postings;
+        if term.flags & SIFT_TERM_ALL_TF1 != 0 {
+            return Ok(true);
+        }
+        match form {
+            Form::Grouped { stream, .. } => {
+                let mut reads = Reads { bytes, frequencies: &mut [] };
+                stream.group_all_tf1(&mut reads, at.index)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// How often the term is in `count` of its documents here, from the `first` one on.
@@ -444,5 +670,171 @@ impl<B: ByteSource> Group<'_, B> {
         let mut stored = Positions { bytes, start: *positions_start };
         position_blocks.positions(&mut stored, position_meta(term), inline_positions, rank + document, positions)?;
         Ok(positions)
+    }
+}
+
+impl<B: ByteSource> Postings<B> {
+    pub(super) fn accounting(&self) -> (u32, u32, u64) {
+        match &self.form {
+            Form::Grouped { stream, .. } | Form::List { stream, .. } => (stream.ng, stream.nrows, stream.fmt11_bytes()),
+            _ => (0, 0, 0),
+        }
+    }
+
+    pub(super) fn remaining_positions(&self) -> u64 {
+        self.records.as_ref().map_or(0, PosReaderState::rest)
+    }
+}
+
+impl<B: ByteSource> Group<'_, B> {
+    pub(super) fn check_position(&mut self, doc: u32, tf: u8, dl: u16, stops: bool) -> Result<(), SiftError> {
+        let rank = self.current().rank + doc;
+        let Postings { bytes, term, inline_positions, positions_start, records, .. } = &mut *self.postings;
+        let reader = records.get_or_insert_with(|| PosReaderState::open(position_meta(term), inline_positions));
+        let mut host = Positions { bytes, start: *positions_start };
+        let checkpoint = reader.ckpt_ok(&mut host, rank)?;
+        let data = reader.record_at(&mut host, rank)?;
+        let valid = crate::posting::phrase::pos_next_record(data).is_some_and(|(used, count, last)| {
+            used == data.len() && crate::walk_verify::verify_pos_record_meta(checkpoint, tf, dl, count, last, stops)
+        });
+        if !valid {
+            return Err(SiftError::corrupt_index(format!("Invalid positions or checkpoint at posting {rank}.")));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Sidecars {
+    nib: u32,
+    esc: u32,
+    rows: u32,
+    checkpoints: u32,
+    restart: u64,
+}
+
+impl<B: ByteSource> Group<'_, B> {
+    pub(super) fn verify_sidecars(
+        &mut self,
+        state: &mut Sidecars,
+        keys: &[u64],
+        tf: &[u8],
+        bounds: &[u8; SIFT_BLKS_PER_SB],
+    ) -> Result<(), SiftError> {
+        use crate::posting::{SIFT_GS_BLKBOUND, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW};
+        let at = self.current().clone();
+        let Postings { bytes, form, term, .. } = &mut *self.postings;
+        let mut reads = Reads { bytes, frequencies: &mut [] };
+        let damaged = || corrupt_blob(term.post_off);
+        if let Form::Grouped { stream, .. } = form {
+            let slot = stream.ensure_window(&mut reads, at.index)?;
+            let w = &stream.win[slot];
+            let i = (at.index - w.first) as usize;
+            let score = w.score[i];
+            if i == 0 && stream.has_windir {
+                let dir = stream.read_windir(&mut reads, at.index / SIFT_POST_WINDOW as u32)?;
+                let n = w.n as usize;
+                if dir.row_prefix != state.rows
+                    || crate::varint::get_u24(dir.last_gid) != w.key[n - 1] >> 8
+                    || Some(dir.max_bound) != w.score[..n].iter().map(|s| s.bound).max()
+                {
+                    return Err(damaged());
+                }
+            }
+            let per_doc: Vec<_> = keys.iter().map(|&key| bounds[crate::walk_verify::key_sb_blk(key)]).collect();
+            let expected = crate::posting::postw_logic::group_score(
+                keys,
+                tf,
+                &per_doc,
+                0,
+                stream.has_windir,
+                at.index,
+                &mut state.nib,
+                &mut state.esc,
+            );
+            let gs = expected.gs;
+            if (score.nib_base, score.esc_base, score.flags, score.blk_mask)
+                != (gs.nib_base, gs.esc_base, gs.flags, gs.blk_mask)
+            {
+                return Err(damaged());
+            }
+            if score.flags & SIFT_GS_BLKBOUND != 0 {
+                state.rows += 1;
+                if stream.has_windir
+                    && w.bounds[i]
+                        .blk_bound
+                        .iter()
+                        .enumerate()
+                        .any(|(j, &bound)| (bound != 0) != (score.blk_mask & (1 << j) != 0))
+                {
+                    return Err(damaged());
+                }
+            }
+            if let Some(ck) = expected.ckpt {
+                let mut raw = [0; 24];
+                reads.bytes.read(stream.tf_ckpts + u64::from(state.checkpoints) * 24, &mut raw)?;
+                if crate::posting::stream_tf::decode_tf_ckpt(&raw) != ck {
+                    return Err(damaged());
+                }
+                state.checkpoints += 1;
+            }
+            if at.index + 1 == stream.ng && (state.rows, state.checkpoints) != (stream.nrows, stream.ntf_ckpts) {
+                return Err(damaged());
+            }
+        } else if !matches!(form, Form::Inline) {
+            for (j, &freq) in tf.iter().enumerate() {
+                state.nib += u32::from(freq > 1);
+                state.esc += u32::from(freq >= 17);
+                let rank = at.rank + j as u32 + 1;
+                if let Form::List { stream, .. } = form
+                    && rank < term.df
+                    && rank.is_multiple_of(SIFT_LIST_RESTART_STEP as u32)
+                {
+                    let rec = stream.read_list_restart(&mut reads, rank / SIFT_LIST_RESTART_STEP as u32 - 1)?;
+                    if rec.codec_off <= state.restart
+                        || rec.prev_key != crate::bitmap::key_of(keys[j], u32::from(stream.list_ob))
+                        || rec.codec_off >= term.codec_len
+                        || (rec.nib_base, rec.esc_base) != (state.nib, state.esc)
+                    {
+                        return Err(damaged());
+                    }
+                    state.restart = rec.codec_off;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<B: ByteSource> Postings<B> {
+    pub(super) fn verify_tf_end(&mut self, state: &Sidecars) -> Result<(), SiftError> {
+        let term = &self.term;
+        let damaged = || corrupt_blob(term.post_off);
+        let (l1, nib, esc) = match &self.form {
+            Form::Inline => return Ok(()),
+            Form::Short(s) => {
+                (term.post_off + s.l1 as u64, term.post_off + s.nibbles as u64, term.post_off + s.escapes as u64)
+            }
+            Form::Grouped { stream, .. } | Form::List { stream, .. } => (stream.l1, stream.nib, stream.esc),
+        };
+        if term.flags & SIFT_TERM_ALL_TF1 != 0 {
+            if l1 != self.positions_start && term.post_off + term.codec_len != self.positions_start {
+                return Err(damaged());
+            }
+        } else {
+            if state.nib != term.nnib || esc + u64::from(state.esc) != self.positions_start {
+                return Err(damaged());
+            }
+            for (end, used) in [(nib, term.df % 8), (esc, term.nnib % 2 * 4)] {
+                if used != 0 {
+                    let mut last = [0];
+                    self.bytes.read(end - 1, &mut last)?;
+                    if last[0] >> used != 0 {
+                        return Err(damaged());
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }

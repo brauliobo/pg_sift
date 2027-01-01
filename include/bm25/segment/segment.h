@@ -140,19 +140,19 @@ typedef struct SiftPostingWriter SiftPostingWriter;
 typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
 typedef void (*SiftPostingHeader)(void *arg, const SiftTermInfo *info);
 typedef struct SiftPostingCursor SiftPostingCursor;
-#define sift_post_open ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[20])
-#define sift_post_open_verified ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[21])
-#define sift_post_cursor ((sift_cur *(*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[17])
-#define sift_post_rewind ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[25])
+#define sift_post_open ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[19])
+#define sift_post_open_verified ((SiftPostingCursor *(*)(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)) sift_vtbl_bm25_host[20])
+#define sift_post_cursor ((sift_cur *(*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[16])
+#define sift_post_rewind ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[24])
 typedef struct SiftGroupBounds
 {
 	uint32		gid;
 	uint8		bound;
 	uint8		blk_bound[SIFT_BLKS_PER_SB];
 } SiftGroupBounds;
-#define sift_post_bounds ((const SiftGroupBounds *(*)(SiftPostingCursor *c, int *n)) sift_vtbl_bm25_host[15])
-#define sift_post_group_tf ((void (*)(SiftPostingCursor *c, uint8 *tf)) sift_vtbl_bm25_host[18])
-#define sift_post_has_positions ((bool (*)(const SiftPostingCursor *c)) sift_vtbl_bm25_host[19])
+#define sift_post_bounds ((const SiftGroupBounds *(*)(SiftPostingCursor *c, int *n)) sift_vtbl_bm25_host[14])
+#define sift_post_group_tf ((void (*)(SiftPostingCursor *c, uint8 *tf)) sift_vtbl_bm25_host[17])
+#define sift_post_has_positions ((bool (*)(const SiftPostingCursor *c)) sift_vtbl_bm25_host[18])
 typedef struct SiftPosBuf
 {
 	uint32	   *v;
@@ -160,11 +160,11 @@ typedef struct SiftPosBuf
 	uint32		cap;
 	MemoryContext mcxt;
 } SiftPosBuf;
-#define sift_post_positions ((void (*)(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)) sift_vtbl_bm25_host[24])
+#define sift_post_positions ((void (*)(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)) sift_vtbl_bm25_host[23])
 typedef struct SiftPosReader SiftPosReader;
-#define sift_post_pos_reader ((SiftPosReader *(*)(SiftPostingCursor *c, MemoryContext mcxt)) sift_vtbl_bm25_host[23])
-#define sift_post_pos_next ((const uint8 *(*)(SiftPosReader *r, uint32 *len)) sift_vtbl_bm25_host[22])
-#define sift_post_check ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[16])
+#define sift_post_pos_reader ((SiftPosReader *(*)(SiftPostingCursor *c, MemoryContext mcxt)) sift_vtbl_bm25_host[22])
+#define sift_post_pos_next ((const uint8 *(*)(SiftPosReader *r, uint32 *len)) sift_vtbl_bm25_host[21])
+#define sift_post_check ((void (*)(SiftPostingCursor *c)) sift_vtbl_bm25_host[15])
 #endif							/* SIFT_POSTING_H */
 typedef struct SiftDocSBRef
 {
@@ -206,8 +206,6 @@ typedef struct SiftSegment
 	uint8		fmt;			/* segment format: SIFT_SEGFMT_* */
 	bool		uncached;		/* read once by a maintenance pass: what it reads is not kept by the backend (bm25/segcache.c) */
 } SiftSegment;
-#define sift_seg_open ((SiftSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_bm25_host[40])
-#define sift_seg_close ((void (*)(SiftSegment *seg)) sift_vtbl_bm25_host[34])	/* releases buffers only */
 extern PGDLLIMPORT int sift_docdir_min_sb;
 typedef enum SiftSegcacheKind
 {
@@ -238,61 +236,6 @@ typedef struct SiftDocDirStats
 } SiftDocDirStats;
 extern SiftDocDirStats sift_docdir_stats;
 #endif
-#define sift_seg_live_docs ((uint64 (*)(SiftSegment *seg)) sift_vtbl_bm25_host[39])
-#define sift_seg_delete_key ((bool (*)(SiftSegment *seg, SiftKey key)) sift_vtbl_bm25_host[38])
-#define SIFT_DF_CLASSES 9
-typedef struct SiftDfClassStats
-{
-	uint64		terms;
-	uint64		postings;
-	uint64		inline_terms;
-	uint64		list_terms;
-	uint64		grouped_terms;
-	uint64		codec_bytes;	/* inline terms: 0 */
-	uint64		sidecar_bytes;	/* group scores, block bounds, tf stream, padding */
-} SiftDfClassStats;
-typedef struct SiftPartStats
-{
-	uint64		docmap_dl;		/* dl rows */
-	uint64		docmap_presence;	/* the codec chunk of each SB's present docs, its headers and padding */
-	uint64		docmap_attr;	/* the INCLUDE values of the SBs */
-	uint64		docmap_dir;		/* SB directory */
-	uint64		list_codec;		/* LIST blobs */
-	uint64		grouped_dir;	/* GROUPED blobs: header, key/poff/base */
-	uint64		grouped_payload;	/* ... the containers */
-	uint64		gscore;			/* SiftGroupScore */
-	uint64		blkbound;		/* block bound rows */
-	uint64		tf_l1;
-	uint64		tf_nib;
-	uint64		tf_esc;
-	uint64		align_pad;		/* between the codec blob and its sidecar */
-	uint64		pos_ckpt;		/* positions of the blobs: checkpoints */
-	uint64		pos_records;	/* ... and records */
-	uint64		dict_terms;		/* front-coded suffixes and their two length bytes */
-	uint64		dict_entries;	/* df, flags, bound and, for a blob, its lengths */
-	uint64		dict_inline_keys;	/* inline keys and tf bytes */
-	uint64		dict_inline_pos;	/* inline position records and their length */
-	uint64		dict_blocks;	/* block headers */
-	uint64		dictidx;		/* DICTIDX and root array */
-	uint64		inline_terms;
-	uint64		blob_terms;
-} SiftPartStats;
-typedef struct SiftSegStats
-{
-	uint64		nterms;
-	uint64		postings;
-	uint64		dict_bytes;		/* DICT + DICTIDX + root */
-	SiftDfClassStats cls[SIFT_DF_CLASSES];
-	SiftPartStats parts;
-} SiftSegStats;
-typedef void (*SiftWalkVisit) (void *arg, const char *term, int len, const SiftTermInfo *info,
-							   const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n);
-#define sift_seg_walk ((void (*)(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegStats *st, SiftWalkVisit visit, void *arg)) sift_vtbl_bm25_host[41])
-typedef struct SiftSegCursor SiftSegCursor;
-typedef struct SiftSegReaders SiftSegReaders;
-#define sift_seg_cursor ((SiftSegCursor *(*)(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen)) sift_vtbl_bm25_host[35])
-#define sift_seg_cursor_doc ((bool (*)(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl)) sift_vtbl_bm25_host[37])
-#define sift_seg_cursor_close ((void (*)(SiftSegCursor *c)) sift_vtbl_bm25_host[36])
 extern PGDLLIMPORT int sift_prefix_gather_kb;
 #define SIFT_MAX_BM25_FIELDS	16
 typedef struct SiftFieldDlRef
@@ -326,11 +269,11 @@ typedef struct SiftPar
 	SiftParShared *sh;
 	dsa_area   *area;
 } SiftPar;
-#define sift_par_estimate ((Size (*)(int nworkers)) sift_vtbl_bm25_host[8])
-#define sift_par_free ((void (*)(SiftParShared *sh, dsa_area *area)) sift_vtbl_bm25_host[9])
-#define sift_par_init ((void (*)(SiftParShared *sh, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[10])
-#define sift_par_reinit ((void (*)(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[11])
-#define sift_par_set_bind ((void (*)(SiftParShared *sh, dsa_area *area, const void *data, Size len)) sift_vtbl_bm25_host[12])
+#define sift_par_estimate ((Size (*)(int nworkers)) sift_vtbl_bm25_host[7])
+#define sift_par_free ((void (*)(SiftParShared *sh, dsa_area *area)) sift_vtbl_bm25_host[8])
+#define sift_par_init ((void (*)(SiftParShared *sh, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[9])
+#define sift_par_reinit ((void (*)(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb)) sift_vtbl_bm25_host[10])
+#define sift_par_set_bind ((void (*)(SiftParShared *sh, dsa_area *area, const void *data, Size len)) sift_vtbl_bm25_host[11])
 extern const void *sift_par_get_bind(const SiftPar *par, Size *len);
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
 #endif							/* SIFT_PARALLEL_H */

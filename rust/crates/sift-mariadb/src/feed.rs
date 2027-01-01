@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use sift_host::SiftError;
 
-use crate::bridge::Mapped;
 use crate::build::Builder;
 use crate::documents::{Change, Documents, Event, Key};
 use crate::files;
 use crate::index::{Feeding, Index, NewSegment};
 use crate::manifest::{MAX_SEGMENTS, Segment, log_file};
+use crate::store::Mapped;
 
 const BUDGET: usize = 128 << 20;
 

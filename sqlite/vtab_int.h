@@ -41,7 +41,6 @@ extern SIFT_INTERNAL bool sq_setting_ok(const char *name, int64_t v);
 extern SIFT_INTERNAL char *shadow(const SqVtab *vt, const char *suffix);
 extern SIFT_INTERNAL char *col_list(const SqVtab *vt, const char *prefix);
 extern SIFT_INTERNAL sqlite3_stmt *source_stmt(SqVtab *vt, SourceQuery kind, int flags);
-extern SIFT_INTERNAL text *fetch_text(SqVtab *vt, int64_t id);
 
 /* cursor.c: the cursor half of sq_sift_module */
 extern SIFT_INTERNAL int sqBestIndex(sqlite3_vtab *pVtab, sqlite3_index_info *info);

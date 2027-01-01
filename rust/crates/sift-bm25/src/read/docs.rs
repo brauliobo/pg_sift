@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock, RwLock};
+
 use sift_abi::bytes::{u32_at, u64_at};
 use sift_host::SiftError;
 use sift_page::ByteSource;
@@ -208,6 +211,10 @@ impl<'s, B: ByteSource> SbDocs<'s, B> {
         Ok(Some(Self { sb: entry.sb, ndocs: entry.ndocs, rank_base: meta.rank(i), meta, bytes, docs }))
     }
 
+    pub(super) fn row_code(&self) -> i32 {
+        self.docs.code
+    }
+
     pub const fn pages(&self) -> &PageMask {
         &self.docs.pages
     }
@@ -303,6 +310,104 @@ impl PackedRow<'_> {
     #[inline]
     pub(super) fn get(&self, offset: usize) -> u16 {
         if offset < self.len { packed_dl(self.stored, offset, self.code) } else { 0 }
+    }
+}
+
+/// Cached decoded document lengths for one superblock, shared across queries on an open segment.
+#[derive(Debug)]
+pub(super) struct CachedSb {
+    pages: PageMask,
+    index: Box<[PageRows; SIFT_SB_PAGES]>,
+    lengths: Vec<u16>,
+    fields: Vec<OnceLock<Vec<u16>>>,
+}
+
+impl CachedSb {
+    pub(super) fn block_lengths(&self, block: usize, want: u16) -> BlockRows<'_> {
+        let page = block * SIFT_BLK_PAGES;
+        let stored = want & (self.pages[page / 64] >> (page % 64)) as u16;
+        BlockRows { lengths: &self.lengths, index: &self.index[page..page + SIFT_BLK_PAGES], want: stored }
+    }
+
+    pub(super) fn block_field_lengths(&self, field: usize, block: usize, want: u16) -> Option<BlockRows<'_>> {
+        let lengths = self.fields.get(field)?.get()?;
+        let page = block * SIFT_BLK_PAGES;
+        let stored = want & (self.pages[page / 64] >> (page % 64)) as u16;
+        Some(BlockRows { lengths, index: &self.index[page..page + SIFT_BLK_PAGES], want: stored })
+    }
+
+    pub(super) fn store_field(&self, field: usize, lengths: Vec<u16>) {
+        if let Some(slot) = self.fields.get(field) {
+            let _ = slot.set(lengths);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct DocCacheInner {
+    used: usize,
+    sbs: HashMap<u32, Arc<CachedSb>>,
+}
+
+/// Memory-bounded cache of decoded superblock document lengths, owned by an open index or segment.
+#[derive(Debug)]
+pub struct DocCache {
+    budget: usize,
+    inner: RwLock<DocCacheInner>,
+}
+
+impl DocCache {
+    /// Creates a cache that holds at most `budget` bytes of decoded document lengths.
+    pub fn new(budget: usize) -> Self {
+        Self { budget, inner: RwLock::new(DocCacheInner::default()) }
+    }
+
+    pub(super) fn get(&self, sb: u32) -> Option<Arc<CachedSb>> {
+        self.inner.read().ok()?.sbs.get(&sb).cloned()
+    }
+
+    pub(super) fn insert(&self, sb: u32, entry: Arc<CachedSb>, bytes: usize) -> Arc<CachedSb> {
+        if let Ok(mut guard) = self.inner.write() {
+            if let Some(existing) = guard.sbs.get(&sb) {
+                return Arc::clone(existing);
+            }
+            if guard.used.saturating_add(bytes) <= self.budget {
+                guard.used += bytes;
+                guard.sbs.insert(sb, Arc::clone(&entry));
+            }
+        }
+        entry
+    }
+}
+
+impl DocBuffers {
+    /// Expands all pages of the currently loaded superblock into a shareable `CachedSb`.
+    pub(super) fn build_cached(&mut self, meta: &SegmentMeta, ndocs: u32) -> Result<(Arc<CachedSb>, usize), SiftError> {
+        self.index(ndocs)?;
+        for page in pages_of(self.pages) {
+            self.expand(page);
+        }
+        let nfields = meta.fields.as_ref().map_or(0, |f| f.sum_dl.len());
+        let fields = (0..nfields).map(|_| OnceLock::new()).collect();
+        let bytes = size_of::<CachedSb>()
+            + size_of::<[PageRows; SIFT_SB_PAGES]>()
+            + nfields * size_of::<OnceLock<Vec<u16>>>()
+            + self.lengths.len() * size_of::<u16>() * (1 + nfields);
+        let cached =
+            Arc::new(CachedSb { pages: self.pages, index: self.index.clone(), lengths: self.lengths.clone(), fields });
+        Ok((cached, bytes))
+    }
+
+    pub(super) fn load_field_vec<B: ByteSource>(
+        &mut self,
+        meta: &SegmentMeta,
+        bytes: &mut B,
+        field: usize,
+        ndocs: u32,
+    ) -> Result<Vec<u16>, SiftError> {
+        self.index(ndocs)?;
+        self.load_field(meta, bytes, field)?;
+        Ok(self.fields[field].lengths.clone())
     }
 }
 

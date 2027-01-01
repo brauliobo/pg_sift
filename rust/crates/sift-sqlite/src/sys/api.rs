@@ -40,6 +40,16 @@ pub struct sqlite3_value {
     _opaque: UnsafeCell<[u8; 0]>,
 }
 
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct BlobHandle<'c>(&'c sqlite3_blob);
+
+impl BlobHandle<'_> {
+    pub fn borrow(&self) -> &sqlite3_blob {
+        self.0
+    }
+}
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct sqlite3_vtab {
@@ -257,7 +267,7 @@ pub struct sqlite3_api_routines {
     pub blob_close: Option<blob_close>,
     pub blob_open: Option<blob_open>,
     pub blob_read: Option<blob_read>,
-    pub blob_write: Slot,
+    pub blob_write: Option<blob_write>,
     pub create_collation_v2: Slot,
     pub file_control: Slot,
     pub memory_highwater: Slot,
@@ -348,7 +358,7 @@ pub type create_module_v2 = unsafe extern "C" fn(
     Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> c_int;
 pub type blob_bytes = extern "C" fn(&sqlite3_blob) -> c_int;
-pub type blob_close = unsafe extern "C" fn(*mut sqlite3_blob) -> c_int;
+pub type blob_close = extern "C" fn(BlobHandle<'_>) -> c_int;
 pub type blob_open = for<'c> unsafe extern "C" fn(
     &'c sqlite3,
     *const c_char,
@@ -356,8 +366,9 @@ pub type blob_open = for<'c> unsafe extern "C" fn(
     *const c_char,
     i64,
     c_int,
-    &mut Option<&'c sqlite3_blob>,
+    &mut Option<BlobHandle<'c>>,
 ) -> c_int;
-pub type blob_read = unsafe extern "C" fn(&sqlite3_blob, *mut c_void, c_int, c_int) -> c_int;
+pub type blob_read = unsafe extern "C" fn(&sqlite3_blob, *mut u8, c_int, c_int) -> c_int;
+pub type blob_write = unsafe extern "C" fn(&sqlite3_blob, *const u8, c_int, c_int) -> c_int;
 pub type blob_reopen = extern "C" fn(&sqlite3_blob, i64) -> c_int;
 pub type malloc64 = extern "C" fn(u64) -> *mut c_void;

@@ -48,6 +48,44 @@ def answers(db, table='t', ranked=True, spread=False):
 
 
 class Cache(TmpDb):
+    def test_repeated_counts_reuse_the_directory(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+        fill(db, 300, per_txn=100)
+        db.execute("SELECT sift_drop_cache('t')")
+
+        def reads():
+            s = stat(db)
+            return s['cache_hits'] + s['cache_misses']
+
+        def count_reads():
+            before = reads()
+            self.assertEqual(db.execute("SELECT sift_count('t','absent')").fetchone(), (0,))
+            return reads() - before
+
+        cold = count_reads()
+        self.assertLess(count_reads(), cold)
+        self.assertEqual(stat(db)['pinned'], 0)
+
+    def test_count_after_reusing_rolled_back_generation(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+        db.execute("INSERT INTO t(rowid,body) VALUES (1,'common')")
+        db.execute('SAVEPOINT point')
+        db.execute("INSERT INTO t(rowid,body) VALUES (2,'common discarded')")
+        self.assertEqual(db.execute("SELECT sift_count('t','discarded')").fetchone(), (1,))
+        db.execute('ROLLBACK TO point')
+        db.execute("INSERT INTO t(rowid,body) VALUES (90000,'common replacement')")
+        self.assertEqual(ids(db, 'replacement'), [90000])
+        db.execute('RELEASE point')
+        other = connect(self.path)
+        other.execute("DELETE FROM t WHERE rowid=1")
+        self.assertEqual(db.execute("SELECT sift_count('t','common')").fetchone(), (1,))
+        other.execute("INSERT INTO t(t) VALUES ('optimize')")
+        self.assertEqual(ids(db, 'common'), [90000])
+        self.assertEqual(ids(db, 'discarded'), [])
+        self.assertEqual(stat(db)['pin_leaks'], 0)
+
     def test_tiny_cache_gives_the_same_answers(self):
         db = connect(self.path)
         db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, chunk=4096)')
@@ -86,6 +124,21 @@ class Cache(TmpDb):
         db.execute("SELECT sift_drop_cache('t')")
         self.assertEqual(stat(db)['cached_bytes'], 0)
         self.assertEqual(len(ids(db, 'w1')), len(ids(db, 'w1')))
+
+    def test_cache_changes_preserve_uncommitted_deletes(self):
+        for action in ("SELECT sift_drop_cache('t')", "INSERT INTO t(t,rank) VALUES ('cache-size',512)"):
+            for finish in ('COMMIT', 'ROLLBACK'):
+                with self.subTest(action=action, finish=finish):
+                    db = connect(':memory:')
+                    db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+                    db.execute("INSERT INTO t(rowid,body) VALUES (1,'term'), (2,'term'), (3,'term')")
+                    db.execute('BEGIN')
+                    db.execute('DELETE FROM t WHERE rowid=2')
+                    db.execute(action).fetchall()
+                    db.execute(finish)
+                    self.assertEqual(ids(db, 'term'), [1, 3] if finish == 'COMMIT' else [1, 2, 3])
+                    db.execute("INSERT INTO t(t, rank) VALUES ('integrity-check', 1)")
+                    db.close()
 
     def test_chunk_sizes_agree(self):
         res = []
@@ -308,6 +361,30 @@ class Parallel(TmpDb):
         self.assertGreater(s['parallel_scans'], 15)
         self.assertEqual(s['pin_leaks'], 0)
         self.assertEqual(s['pinned'], 0)
+
+    def test_parallel_offset_across_ties_after_deletes(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, cache_size=262144, automerge=0)')
+        self.fill(db)
+        db.execute('DELETE FROM t WHERE rowid IN (1, 10001, 20001)')
+        sql = 'SELECT rowid, rank FROM t WHERE t MATCH ? ORDER BY rank LIMIT 17 OFFSET 9990'
+        expected = db.execute(sql, (self.QS[0],)).fetchall()
+        self.assertEqual([row for row, _ in expected], [*range(9992, 10001), *range(10002, 10010)])
+        db.execute("INSERT INTO t(t,rank) VALUES ('parallel',4)")
+        self.assertEqual(db.execute(sql, (self.QS[0],)).fetchall(), expected)
+        self.assertEqual(stat(db)['parallel_scans'], 1)
+        self.assertEqual(stat(db)['pinned'], 0)
+
+    def test_cache_resize_requires_preloading_again(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, chunk=8192, parallel=2, cache_size=262144)')
+        self.fill(db)
+        query = 'c1 OR c2 OR c3 OR c4 OR c5 OR c6'
+        expected = top(db, query)
+        self.assertEqual(stat(db)['parallel_scans'], 1)
+        db.execute("INSERT INTO t(t,rank) VALUES ('cache-size',1)")
+        self.assertEqual(top(db, query), expected)
+        self.assertEqual(stat(db)['parallel_scans'], 1)
 
     def test_small_scans_and_small_caches_stay_serial(self):
         db = connect(self.path)
@@ -573,11 +650,33 @@ class Facets(TmpDb):
 
 
 class Commands(TmpDb):
+    def test_delete_all_after_unflushed_delete(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+        db.execute("INSERT INTO t(rowid,body) VALUES (1,'term'), (2,'term'), (3,'term')")
+        db.execute("INSERT INTO t(rowid,body) VALUES (4,'term')")
+        for finish in ('ROLLBACK', 'COMMIT'):
+            db.execute('BEGIN')
+            db.execute('DELETE FROM t WHERE rowid=2')
+            db.execute("INSERT INTO t(t) VALUES ('delete-all')")
+            db.execute(finish)
+            self.assertEqual(ids(db, 'term'), [] if finish == 'COMMIT' else [1, 2, 3, 4])
+            db.execute("INSERT INTO t(t,rank) VALUES ('integrity-check',1)")
+        db.execute("INSERT INTO t(rowid,body) VALUES (2,'term')")
+        self.assertEqual(ids(db, 'term'), [2])
+
     def test_unknown_command(self):
         db = connect(self.path)
         db.execute('CREATE VIRTUAL TABLE t USING sift(body)')
         with self.assertRaises(sqlite3.Error):
             db.execute("INSERT INTO t(t) VALUES ('frobnicate')")
+
+    def test_integrity_check_allows_positions_across_columns(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(title, body, stemmer=none)')
+        db.execute("INSERT INTO t(title, body) VALUES ('one', 'one two three')")
+        db.execute("INSERT INTO t(t, rank) VALUES ('integrity-check', 1)")
+        self.assertEqual(ids(db, 'body:three'), [1])
 
     def test_integrity_check_finds_damage(self):
         db = connect(self.path)
@@ -593,6 +692,30 @@ class Commands(TmpDb):
         db = connect(self.path)
         with self.assertRaises(sqlite3.Error):
             db.execute("INSERT INTO t(t, rank) VALUES ('integrity-check', 1)")
+
+    def test_integrity_check_reports_manifest_mismatch(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none)')
+        db.execute("INSERT INTO t(rowid,body) VALUES (1,'foo'), (2,'bar'), (3,'foo bar')")
+        db.execute('UPDATE t_segs SET ndocs=4')
+        db.close()
+        with self.assertRaises(sqlite3.DatabaseError) as found:
+            connect(self.path).execute("INSERT INTO t(t) VALUES ('integrity-check')")
+        self.assertEqual(found.exception.sqlite_errorcode, sqlite3.SQLITE_CORRUPT_VTAB)
+        self.assertEqual(str(found.exception), 'sift index "t" segment 1 is corrupted: Header (gen 1, 3 docs, SBs 0-0, '
+                         'avgdl 1.33333) does not match its directory entry.')
+
+    def test_integrity_check_reports_missing_text_in_rowid_order(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+        for base in (100000, 0, 30000):
+            db.executemany("INSERT INTO t(rowid,body) VALUES (?, 'term')", [(base + i,) for i in range(20)])
+            db.commit()
+        db.execute("DELETE FROM t WHERE rowid IN (0, 30001, 100003)")
+        db.execute("INSERT INTO t(t,rank) VALUES ('integrity-check',1)")
+        db.execute("DELETE FROM t_content WHERE id IN (2, 100002)")
+        with self.assertRaisesRegex(sqlite3.Error, r'2 indexed documents are not in the text \(first: rowid 2\)'):
+            db.execute("INSERT INTO t(t,rank) VALUES ('integrity-check',1)")
 
     def test_integrity_check_finds_content_without_index(self):
         db = connect(self.path)

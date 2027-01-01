@@ -8,15 +8,16 @@ use std::sync::Arc;
 
 use sift_bm25::analyze::Analyzer;
 use sift_bm25::query::{QueryLimits, read_query};
-use sift_bm25::read::{Filter, Search, SearchOptions, Segment, SegmentMeta, Verify};
+use sift_bm25::read::{
+    Filter, RankOptions, RankVerify, Ranked, Scoring, Search, SearchOptions, Segment, SegmentMeta, Verdict, Verify,
+};
 use sift_host::{SiftError, SiftErrorKind};
 
-use crate::bridge::{self, Mapped};
 use crate::documents::{DocId, Key, contains};
 use crate::index::{Index, State};
 use crate::live::{self, Live};
 use crate::places::{Dead, Places, document, documents};
-use crate::store::Pages;
+use crate::store::{Mapped, Pages};
 use crate::table::Table;
 
 const TRIES: usize = 8;
@@ -62,10 +63,6 @@ impl View<'_> {
         self.state.segments.iter().chain(live).cloned().collect()
     }
 
-    fn live_dead(&self) -> &[DocId] {
-        self.live.map_or(&[], Live::dead)
-    }
-
     fn places<'d>(&self, docs: &'d [DocId]) -> Places<'d> {
         Places { docs, docs_per_page: self.state.manifest.docs_per_page }
     }
@@ -96,10 +93,34 @@ struct Texts<'a, 't> {
     table: &'a RefCell<Rows<'t>>,
 }
 
-impl Verify for Texts<'_, '_> {
-    fn row(&mut self, key: u64, matches: &mut dyn FnMut(&[u8]) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
+impl Texts<'_, '_> {
+    fn check(
+        &mut self,
+        key: u64,
+        matches: &mut dyn FnMut(&[u8]) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
         let doc = document(key, self.view.state.manifest.docs_per_page);
         text_of(self.view, &mut self.table.borrow_mut(), doc)?.map_or(Ok(false), |text| matches(&text))
+    }
+}
+
+impl Verify for Texts<'_, '_> {
+    fn row(&mut self, key: u64, matches: &mut dyn FnMut(&[u8]) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
+        self.check(key, matches)
+    }
+}
+
+impl RankVerify for Texts<'_, '_> {
+    fn row(
+        &mut self,
+        key: u64,
+        text: Option<&mut dyn FnMut(&[u8]) -> Result<bool, SiftError>>,
+    ) -> Result<Verdict, SiftError> {
+        let kept = match text {
+            Some(matches) => self.check(key, matches)?,
+            None => true,
+        };
+        Ok(if kept { Verdict::Keep(key) } else { Verdict::Reject })
     }
 }
 
@@ -134,7 +155,7 @@ fn part<'a>(
     let entry = segment.entry();
     let lists = [view.state.documents.dead(), view.live.map_or(&[][..], Live::dead)];
     let lists = lists.map(|docs| view.places(view.places(docs).within(entry.sb_lo, entry.sb_hi)));
-    Ok((Segment::new(segment.pages(), segment.meta()?)?, Dead { lists }))
+    Ok((Segment::new(segment.pages(), segment.meta()?)?.with_doc_cache(segment.doc_cache()), Dead { lists }))
 }
 
 impl Query<'_> {
@@ -163,10 +184,16 @@ impl Query<'_> {
         Err(SiftError::invalid(format!("sift: index \"{}\" kept changing while the query ran", index.name)))
     }
 
-    /// `run` for all matches.
-    fn search<T>(
+    fn with_parts<T>(
         self,
-        body: impl Fn(&View<'_>, &mut Found<'_>, &mut Texts<'_, '_>) -> Result<T, SiftError>,
+        body: impl for<'a> Fn(
+            &'a View<'a>,
+            &[sift_bm25::query::Query],
+            &'a Analyzer,
+            &SearchOptions<'a>,
+            Vec<(Segment<Pages<'a>, &'a SegmentMeta>, Dead<'a, 2>)>,
+            &'a RefCell<Rows<'_>>,
+        ) -> Result<T, SiftError>,
     ) -> Result<T, SiftError> {
         let (index, analyzer) = (self.index, self.index.recipe.analyzer());
         let query = [read_query(self.text, &analyzer, &LIMITS)?];
@@ -176,10 +203,18 @@ impl Query<'_> {
             let options = SearchOptions { max_expansions: MAX_EXPANSIONS, budget: WIDE_BUDGET, filter };
             let segments = view.segments();
             let parts = segments.iter().map(|segment| part(view, segment)).collect::<Result<Vec<_>, _>>();
-            let search = parts.and_then(|parts| Search::new(parts, &query, &analyzer, &options));
-            search
-                .and_then(|mut search| body(view, &mut search, &mut Texts { view, table }))
-                .map_err(|e| named(index, e))
+            parts.and_then(|parts| body(view, &query, &analyzer, &options, parts, table)).map_err(|e| named(index, e))
+        })
+    }
+
+    /// `run` for all matches.
+    fn search<T>(
+        self,
+        body: impl Fn(&View<'_>, &mut Found<'_>, &mut Texts<'_, '_>) -> Result<T, SiftError>,
+    ) -> Result<T, SiftError> {
+        self.with_parts(|view, query, analyzer, options, parts, table| {
+            let mut search = Search::new(parts, query, analyzer, options)?;
+            body(view, &mut search, &mut Texts { view, table })
         })
     }
 
@@ -206,28 +241,42 @@ impl Query<'_> {
 
     /// The best `k` matches whose rows exist, best first.
     pub fn best(self, k: usize) -> Result<Vec<Hit>, SiftError> {
-        read_query(self.text, &self.index.recipe.analyzer(), &LIMITS)?;
-        let (engine, recheck, query) = (Arc::clone(&self.index.engine), self.index.recheck, self.text);
-        self.run(|view, only, table| {
-            let mut search = bridge::Search {
-                segments: &view.segments(),
-                dead: [view.state.documents.dead(), view.live_dead()],
-                only,
-                query,
-                text: &mut |doc| text_of(view, &mut table.borrow_mut(), doc),
-            };
-            let mut hits = Vec::new();
-            engine.best(&mut search, k, &mut |docs, scores| {
-                let keys = docs.iter().map(|&doc| view.key(doc)).collect::<Result<Vec<_>, _>>()?;
+        let (recheck, scoring) = (self.index.recheck, Scoring { k1: self.index.recipe.k1, b: self.index.recipe.b });
+        if k == 0 {
+            read_query(self.text, &self.index.recipe.analyzer(), &LIMITS)?;
+            return Ok(Vec::new());
+        }
+        self.with_parts(|view, query, analyzer, search, parts, table| {
+            let options = RankOptions { search: *search, scoring, limit: Some(k as u64), with_ties: false };
+            let mut ranked = Ranked::new(parts, query, analyzer, &options)?;
+            let mut texts = Texts { view, table };
+            let dpp = view.state.manifest.docs_per_page;
+            let mut hits = Vec::with_capacity(k);
+            let mut batch_keys = Vec::with_capacity(k);
+            let mut batch_scores = Vec::with_capacity(k);
+            while hits.len() < k {
+                let need = k - hits.len();
+                batch_keys.clear();
+                batch_scores.clear();
+                for _ in 0..need {
+                    let Some(hit) = ranked.next(&mut texts)? else { break };
+                    let doc = document(hit.key, dpp);
+                    batch_keys.push(view.key(doc)?);
+                    batch_scores.push(hit.score);
+                }
+                if batch_keys.is_empty() {
+                    break;
+                }
                 let exist = match &mut *table.borrow_mut() {
-                    Some(table) if recheck && !keys.is_empty() => table.exist(&keys)?,
-                    _ => vec![true; keys.len()],
+                    Some(table) if recheck => table.exist(&batch_keys)?,
+                    _ => vec![true; batch_keys.len()],
                 };
-                let before = hits.len();
-                let found = keys.iter().zip(scores).zip(exist).filter(|(_, exists)| *exists);
+                let found = batch_keys.iter().zip(&batch_scores).zip(exist).filter(|(_, exists)| *exists);
                 hits.extend(found.map(|((&key, &score), _)| Hit { key, score }));
-                Ok(hits.len() - before)
-            })?;
+                if batch_keys.len() < need {
+                    break;
+                }
+            }
             Ok(hits)
         })
     }

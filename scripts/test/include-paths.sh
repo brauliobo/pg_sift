@@ -47,13 +47,8 @@ check_build unit test/unit CFLAGS \
 
 check_build sqlite sqlite CFLAGS \
 	"include postgres/include shaders" "-I../include -I../postgres/include -I../shaders" "-I../include" \
-	"$T/sqlite/host/stubs.o" \
+	"$T/sqlite/host/core.o" \
 	B="$T/sqlite"
-
-check_build mariadb mariadb CFLAGS \
-	"include postgres/include shaders" "-I$REPO/include -I$REPO/postgres/include -I$REPO/shaders" "-I$REPO/include" \
-	"$T/mariadb/sqhost/stubs.o" \
-	OUT="$T/mariadb"
 
 sift_dirs_refs=$(git -C "$REPO" grep -n -w SIFT_DIRS -- ':(exclude)scripts/test/include-paths.sh' || true)
 [[ -z $sift_dirs_refs ]] || fail "SIFT_DIRS is still referenced: $sift_dirs_refs"

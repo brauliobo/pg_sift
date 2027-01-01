@@ -13,9 +13,25 @@ static int	failed;
 #define BIG		INT64_MAX
 #define BOUNDED(r)	((r) >= 1000000 && (r) <= SQ_RANK_ROWS_MAX)
 
+static void
+pending_bytes(void)
+{
+	SqInv *inv = NULL;
+	SqFailure failure = {0};
+	SqAddCall add = {.text = (const uint8 *) "word", .len = 4, .stemmer = "none"};
+
+	CHECK(sq_inv_bytes(&inv) == 0);
+	sq_inv_op(&inv, (SqInvOp) {SQ_INV_ADD, .add = {sq_key(1), &add, &failure}});
+	CHECK(failure.text[0] == 0);
+	CHECK(sq_inv_postings(&inv) == 1);
+	CHECK(sq_inv_bytes(&inv) > 0);
+	sq_inv_free(&inv);
+}
+
 int
 main(void)
 {
+	pending_bytes();
 	CHECK(sq_rank_rows(10, 0) == 10);
 	CHECK(sq_rank_rows(10, 20) == 30);
 	CHECK(sq_rank_rows(10, -3) == 10);

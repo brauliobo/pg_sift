@@ -9,6 +9,5 @@ pub(crate) use core::{
     seg_page_mask_live_rs, seg_term_stats_rs,
 };
 pub use dead::{
-    sift_rs_r3_count_dead, sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
-    sift_rs_r3_seg_refresh_dead,
+    sift_rs_r3_count_dead, sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead,
 };

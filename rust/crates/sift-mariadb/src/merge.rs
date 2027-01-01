@@ -7,10 +7,10 @@ use std::sync::Arc;
 use sift_bm25::merge_policy::{MergePlanSeg, merge_reducible_counts, pick_merge_plan};
 use sift_host::SiftError;
 
-use crate::bridge::Mapped;
 use crate::index::{Index, NewSegment, State};
 use crate::manifest::{Segment, log_file, segment_file};
 use crate::places::Places;
+use crate::store::Mapped;
 use crate::{files, rewrite};
 
 const SMALLEST_TIER: u64 = 1 << 20;

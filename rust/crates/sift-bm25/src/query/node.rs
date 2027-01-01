@@ -37,7 +37,7 @@ pub(crate) fn term_of(word: &[u8], field: u8, utf8: bool) -> Vec<u8> {
     if field == 0 { word.to_vec() } else { term_encode_field_lim(field, word, utf8, SIFT_MAX_TERM_BYTES) }
 }
 
-fn prefix_term(leaf: &QNode) -> Vec<u8> {
+pub(crate) fn prefix_term(leaf: &QNode) -> Vec<u8> {
     let field = (leaf.field != 0).then(|| field_byte(leaf.field));
     field.into_iter().chain([SIFT_PREFIX_SEP]).chain(leaf.text.iter().copied()).collect()
 }

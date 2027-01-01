@@ -1,28 +1,15 @@
-#include "bm25/runs.h"
 /*
  * write.c - the write path and the upkeep of the SQLite table: the analyzer and the in-memory buffer, flush and merge of segments,
  * xUpdate, the commands (INSERT INTO t(t, rank) VALUES('merge', 4)), rebuild and the integrity check.
  */
 #include "vtab_int.h"
+#include "store_int.h"
 
 SQLITE_EXTENSION_INIT3
 
-/* ---------- analyzer and indexing ---------- */
+/* ---------- indexing ---------- */
 
-SiftAnalyzer *
-sq_vt_analyzer(SqVtab *vt)
-{
-	if (vt->analyzer == NULL)
-	{
-		SiftAnalyzerConfig cfg;
-
-		sift_analyzer_config_from_options(&vt->opts.base, &cfg);
-		vt->acx = AllocSetContextCreate(NULL, "sift analyzer", ALLOCSET_DEFAULT_SIZES);
-		vt->analyzer = sift_analyzer_create(&cfg, vt->acx);
-		sift_analyzer_set_positions(vt->analyzer, vt->opts.base.positions);
-	}
-	return vt->analyzer;
-}
+#define SQ_PENDING_BYTE_LIMIT ((uint64) 128 << 20)
 
 static void
 check_rowid(sqlite3_int64 rowid)
@@ -45,13 +32,12 @@ index_doc(SqVtab *vt, sqlite3_int64 rowid, sqlite3_value **cols)
 			appendStringInfoChar(&buf, SIFT_FIELD_SEP);
 		appendBinaryStringInfo(&buf, sqlite3_value_text(cols[i]), sqlite3_value_bytes(cols[i]));
 	}
-	call = (SqAddCall) {.text = (const uint8 *) buf.data, .len = buf.len, .stemmer = vt->opts.stemmer, .fields = vt->opts.fields,
-		.prefix_len = vt->opts.base.prefix_index, .case_fold = vt->opts.base.case_folding,
-		.accent_fold = vt->opts.base.accent_folding, .keyword = vt->opts.base.analyzer == SIFT_ANALYZER_KEYWORD,
-		.positions = vt->opts.base.positions};
-	sq_inv_op(&vt->pend, SQ_INV_ADD, sq_key(rowid), &call, &failure);
+	call = (SqAddCall) {.text = (const uint8 *) buf.data, .len = buf.len, .opts = &vt->opts};
+	sq_inv_op(&vt->pend, (SqInvOp) {SQ_INV_ADD, .add = {sq_key(rowid), &call, &failure}});
 	pfree(buf.data);
 	sq_failure_check(&failure);
+	if ((int64_t) sq_inv_postings(&vt->pend) > vt->pending_postings || sq_inv_bytes(&vt->pend) > SQ_PENDING_BYTE_LIMIT)
+		sq_vt_flush(vt, false);
 }
 
 /* ---------- segments: flush, merge ---------- */
@@ -119,7 +105,7 @@ sq_vt_flush(SqVtab *vt, bool automerge)
 static bool
 any_dirty(const SqVtab *vt)
 {
-	const SiftDirSnapshot *dir = sq_store_dir(vt->st);
+	const SqDirectory *dir = sq_store_dir(vt->st);
 
 	for (int i = 0; i < dir->nsegs; i++)
 		if (dir->segs[i].flags & SIFT_SEG_DIRTY)
@@ -237,19 +223,24 @@ content_delete(SqVtab *vt, sqlite3_int64 rowid)
 	content_run(vt, q);
 }
 
+static void
+clear_index(SqVtab *vt)
+{
+	const SqDirectory *dir = sq_store_dir(vt->st);
+
+	sq_inv_clear(&vt->pend);
+	sq_store_flush_pages(vt->st);
+	while (dir->nsegs)
+		sq_store_retire(vt->st, dir->segs[0].gen);
+}
+
 /* Reads every document of the content source again: the index is rebuilt from the text */
 static void
 rebuild(SqVtab *vt)
 {
 	sqlite3_stmt *q;
-	SiftDirSnapshot *dir;
 
-	sq_inv_clear(&vt->pend);
-	sq_store_flush_pages(vt->st);
-	dir = sift_dir_copy(sq_store_dir(vt->st));
-	for (int i = 0; i < dir->nsegs; i++)
-		sq_store_retire(vt->st, dir->segs[i].gen);
-	free(dir);
+	clear_index(vt);
 	q = source_stmt(vt, SRC_ALL, 0);
 	while (sqlite3_step(q) == SQLITE_ROW)
 	{
@@ -259,8 +250,6 @@ rebuild(SqVtab *vt)
 			cols[i] = sqlite3_column_value(q, i + 1);
 		check_rowid(sqlite3_column_int64(q, 0));
 		index_doc(vt, sqlite3_column_int64(q, 0), cols);
-		if (((int64_t) sq_inv_postings(&vt->pend) > vt->pending_postings || sq_inv_bytes(&vt->pend) > SQ_INV_BYTES))
-			sq_vt_flush(vt, false);
 	}
 	sqlite3_finalize(q);
 	sq_vt_flush(vt, true);
@@ -270,7 +259,7 @@ rebuild(SqVtab *vt)
 
 #define BAD(...) sq_error_set(ERRCODE_INDEX_CORRUPTED, "sift: integrity-check: " __VA_ARGS__)
 
-static void
+static int64_t
 check_rows(SqVtab *vt, const SiftSegEntry *e)
 {
 	int64_t		lo,
@@ -286,150 +275,74 @@ check_rows(SqVtab *vt, const SiftSegEntry *e)
 	if (rows != (blocks * BLCKSZ + chunk - 1) / chunk || bytes != blocks * BLCKSZ)
 		BAD("segment %llu has %lld chunk rows of %lld bytes, the manifest says %lld blocks", (unsigned long long) e->gen,
 			(long long) rows, (long long) bytes, (long long) blocks);
+	return rows;
 }
 
-static uint64
-check_segment(SqVtab *vt, const SiftSegEntry *e)
-{
-	const SqOptions *o = sq_store_options(vt->st);
-	SiftScoreRef ref = {(float4) o->base.k1, (float4) o->base.b, 0};
-	SiftSegment *seg;
-	SiftSegStats stats;
-	uint64		live;
-
-	check_rows(vt, e);
-	seg = sift_seg_open(sq_store_rel(vt->st), e, CurrentMemoryContext);
-	if (seg->hdr->gen != e->gen || seg->hdr->ndocs != e->ndocs || seg->hdr->sum_dl != e->sum_dl)
-		BAD("segment %llu holds %llu documents, the manifest %llu", (unsigned long long) e->gen,
-			(unsigned long long) seg->hdr->ndocs, (unsigned long long) e->ndocs);
-	sift_seg_walk(seg, &ref, true, &stats, NULL, NULL);
-	live = sift_seg_live_docs(seg);
-	sift_seg_close(seg);
-	return live;
-}
-
-/* The live documents of a segment, in rowid order */
-typedef struct IdxCursor
-{
-	SiftSegment *seg;
-	SiftSegCursor *c;
-	int64_t		id;				/* the rowid it is at */
-} IdxCursor;
-
-static bool
-idx_advance(IdxCursor *x)
-{
-	SiftKey		key;
-	uint16		dl;
-	const uint16 *fdl;
-
-	if (!sift_seg_cursor_doc(x->c, &key, &dl, &fdl))
-		return false;
-	x->id = sq_key_rowid(key);
-	return true;
-}
-
-static void
-heap_down(IdxCursor **h, int n, int i)
-{
-	for (;;)
-	{
-		int			w = i,
-					l = 2 * i + 1;
-
-		if (l < n && h[l]->id < h[w]->id)
-			w = l;
-		if (l + 1 < n && h[l + 1]->id < h[w]->id)
-			w = l + 1;
-		if (w == i)
-			return;
-		IdxCursor  *t = h[i];
-
-		h[i] = h[w];
-		h[w] = t;
-		i = w;
-	}
-}
-
-/* Every live document of the index is in the text, and the text has no others: the segments' rowids, merged by a heap, against the text's in rowid order */
+/* Compare the ordered keys of all segments with the stored text. */
 static void
 check_content(SqVtab *vt, uint64 live)
 {
-	const SiftDirSnapshot *dir = sq_store_dir(vt->st);
-	IdxCursor  *cur = palloc0(Max(dir->nsegs, 1) * sizeof(IdxCursor));
-	IdxCursor **heap = palloc(Max(dir->nsegs, 1) * sizeof(IdxCursor *));
+	SqSearchCall call;
+	SqSearch   *search = NULL;
+	SqFailure	failure = {0};
 	sqlite3_stmt *c = source_stmt(vt, SRC_IDS, 0);
-	int			nheap = 0;
 	uint64		missing = 0;
-	int64_t		first = 0,
-				n = 0,
-				sid = 0;
-	bool		more;
+	int64_t		first = 0, n = 0;
+	bool		more = sqlite3_step(c) == SQLITE_ROW;
 
-	for (int i = 0; i < dir->nsegs; i++)
+	sq_search_call(vt, NULL, 0, &call);
+	for (SiftKey key = sq_search_cursor(&search, &call, NULL, &failure); key;
+		 key = sq_search_cursor(&search, NULL, NULL, &failure))
 	{
-		cur[i].seg = sift_seg_open(sq_store_rel(vt->st), &dir->segs[i], CurrentMemoryContext);
-		cur[i].c = sift_seg_cursor(cur[i].seg, 0, NULL, 0);
-		if (idx_advance(&cur[i]))
-			heap[nheap++] = &cur[i];
-	}
-	for (int i = nheap / 2 - 1; i >= 0; i--)
-		heap_down(heap, nheap, i);
-	more = sqlite3_step(c) == SQLITE_ROW;
-	sid = more ? sqlite3_column_int64(c, 0) : 0;
-	while (more || nheap > 0)
-	{
-		bool		text_first = more && (nheap == 0 || sid <= heap[0]->id),
-					same = text_first && nheap > 0 && sid == heap[0]->id;
+		int64_t		id = sq_key_rowid(key);
 
-		if (text_first)
+		while (more && sqlite3_column_int64(c, 0) < id)
 		{
 			n++;
 			more = sqlite3_step(c) == SQLITE_ROW;
-			sid = more ? sqlite3_column_int64(c, 0) : 0;
+		}
+		if (more && sqlite3_column_int64(c, 0) == id)
+		{
+			n++;
+			more = sqlite3_step(c) == SQLITE_ROW;
 		}
 		else if (missing++ == 0)
-			first = heap[0]->id;
-		if (!text_first || same)
-		{
-			if (!idx_advance(heap[0]))
-				heap[0] = heap[--nheap];
-			heap_down(heap, nheap, 0);
-		}
+			first = id;
+	}
+	while (more)
+	{
+		n++;
+		more = sqlite3_step(c) == SQLITE_ROW;
 	}
 	sqlite3_finalize(c);
-	for (int i = 0; i < dir->nsegs; i++)
-	{
-		sift_seg_cursor_close(cur[i].c);
-		sift_seg_close(cur[i].seg);
-	}
+	sq_search_cursor(&search, NULL, NULL, NULL);
+	sq_failure_check(&failure);
 	if (missing)
 		BAD("%llu indexed documents are not in the text (first: rowid %lld)", (unsigned long long) missing, (long long) first);
 	if (n != (int64_t) live)
 		BAD("the text has %lld documents, the index %llu", (long long) n, (unsigned long long) live);
 }
 
+extern uint64 sq_verify_segment(const SqSnapshot *view, const SiftSegEntry *entry, const SqOptions *opts, SqFailure *failure);
+
 /* The manifest, every segment, the chunk rows and (deep) the text: what the engine reads must be what was written */
 static void
 integrity_check(SqVtab *vt, bool deep)
 {
-	const SiftDirSnapshot *dir = sq_store_dir(vt->st);
+	const SqDirectory *dir = sq_store_dir(vt->st);
 	uint64		live = 0;
 	int64_t		rows = 0;
+	SqSnapshot	view;
+	SqFailure	failure = {0};
 
 	sq_vt_flush(vt, false);
+	view = sq_snapshot(vt->st);
 	for (int i = 0; i < dir->nsegs; i++)
 	{
-		int64_t		lo,
-					hi,
-					n,
-					b;
-
-		live += check_segment(vt, &dir->segs[i]);
-		sq_store_seg_rows(vt->st, &dir->segs[i], &lo, &hi);
-		sq_store_rows_between(vt->st, lo, hi, &n, &b);
-		rows += n;
-		if (dir->segs[i].gen >= dir->meta.next_gen || dir->segs[i].header_blk >= sq_store_hw(vt->st))
+		rows += check_rows(vt, &dir->segs[i]);
+		live += sq_verify_segment(&view, &dir->segs[i], &vt->opts, &failure);
+		sq_failure_check(&failure);
+		if (dir->segs[i].gen >= vt->st->next_gen || dir->segs[i].header_blk >= sq_store_hw(vt->st))
 			BAD("segment %llu is past the high-water mark", (unsigned long long) dir->segs[i].gen);
 	}
 	if (sq_store_rows_total(vt->st) != rows)
@@ -460,12 +373,7 @@ remove_by_command(SqVtab *vt, sqlite3_value *rowid)
 static void
 delete_all(SqVtab *vt)
 {
-	SiftDirSnapshot *dir = sift_dir_copy(sq_store_dir(vt->st));
-
-	sq_inv_clear(&vt->pend);
-	for (int i = 0; i < dir->nsegs; i++)
-		sq_store_retire(vt->st, dir->segs[i].gen);
-	free(dir);
+	clear_index(vt);
 	if (vt->content == SQ_CONTENT_INTERNAL)
 	{
 		char	   *t = shadow(vt, "content"),
@@ -486,8 +394,8 @@ setting(SqVtab *vt, const char *cmd, sqlite3_value *arg)
 		elog(ERROR, "sift: '%s' does not accept %lld in the rank column", cmd, (long long) n);
 	if (strcmp(cmd, "cache-size") == 0)
 	{
+		sq_store_set_cache(vt->st, n);
 		vt->cache_kib = n;
-		sq_store_set_cache(vt->st, vt->cache_kib);
 	}
 	else if (strcmp(cmd, "parallel") == 0)
 		vt->parallel = n;
@@ -549,8 +457,6 @@ insert_doc(SqVtab *vt, sqlite3_int64 oldid, sqlite3_value *newid, sqlite3_value 
 		*rowid = sqlite3_value_int64(newid);
 	check_rowid(*rowid);
 	index_doc(vt, *rowid, cols);
-	if (((int64_t) sq_inv_postings(&vt->pend) > vt->pending_postings || sq_inv_bytes(&vt->pend) > SQ_INV_BYTES))
-		sq_vt_flush(vt, false);
 }
 
 /* INSERT OR REPLACE with a rowid that exists: the old document goes first */

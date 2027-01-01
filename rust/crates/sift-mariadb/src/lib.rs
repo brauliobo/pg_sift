@@ -1,9 +1,5 @@
 //! Full text search for MariaDB: the functions of `mariadb/sql/functions.sql` over indexes kept in files of their own.
 
-#[cfg(feature = "plugin")]
-use old_engine as _;
-
-mod bridge;
 mod build;
 #[cfg(feature = "plugin")]
 mod cli;

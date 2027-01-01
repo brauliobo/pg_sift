@@ -82,10 +82,27 @@ impl Tables {
         let (text, len) = query.map_or((null(), 0), |query| (query.as_ptr().cast(), query.len()));
         let len = c_int::try_from(len).map_err(|_| SiftError::invalid("the query is too long"))?;
         let (mut input, mut failure) = (FacetInput::EMPTY, Failure::NONE);
-        // SAFETY: the names end with a zero, and the query has `len` bytes.
-        unsafe { sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &mut input, &mut failure) };
-        failure.check()?;
-        input.facet_call(connection)
+        // SAFETY: the names end with a zero, the query has `len` bytes, and `sq_facet_input` sets the pointers when there is no failure.
+        let (query_schema, schema, table, segments) = unsafe {
+            sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &mut input, &mut failure);
+            failure.check()?;
+            (
+                text_at(input.query_schema),
+                text_at(input.schema),
+                text_at(input.table),
+                slice_at(input.segments, input.segment_count),
+            )
+        };
+        Ok(FacetCall {
+            schema,
+            table,
+            segments: segments.to_vec(),
+            matches: input.search.matches(connection, &query_schema, input.query_chunk_bytes as usize)?,
+            budget: input.search.budget,
+            content: input.content,
+            chunk_bytes: input.chunk_bytes as usize,
+            blocks: input.blocks,
+        })
     }
 }
 
@@ -103,28 +120,6 @@ impl FacetInput<'_> {
         chunk_bytes: 0,
         blocks: 0,
     };
-
-    fn facet_call(&self, connection: Connection<'_>) -> Result<FacetCall, SiftError> {
-        // SAFETY: `sq_facet_input` set the pointers, and the names end with a zero.
-        let (query_schema, schema, table, segments) = unsafe {
-            (
-                text_at(self.query_schema),
-                text_at(self.schema),
-                text_at(self.table),
-                slice_at(self.segments, self.segment_count),
-            )
-        };
-        Ok(FacetCall {
-            schema,
-            table,
-            segments: segments.to_vec(),
-            matches: self.search.matches(connection, &query_schema, self.query_chunk_bytes as usize)?,
-            budget: self.search.budget,
-            content: self.content,
-            chunk_bytes: self.chunk_bytes as usize,
-            blocks: self.blocks,
-        })
-    }
 }
 
 /// Registers `sift_facets` while SQLite loads the extension. What it is given lives until the connection is closed.

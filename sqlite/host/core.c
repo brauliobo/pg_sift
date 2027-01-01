@@ -1,8 +1,3 @@
-/*
- * host.c - the PostgreSQL backend services the portable sift sources call, over the C library: memory contexts and ereport. The
- * rest is in container.c (StringInfo, List, dynahash, binary heap), mb.c (UTF-8 multibyte and string helpers) and spool.c (spool files).
- * Only what src/ uses.
- */
 #include "core.h"
 
 #include <pthread.h>
@@ -478,34 +473,6 @@ errhint(const char *fmt,...)
 	return 0;
 }
 
-static pthread_mutex_t cache_mutex = PTHREAD_MUTEX_INITIALIZER;
-_Thread_local bool sq_cache_held;
-
-void
-sift_host_cache_lock(void)
-{
-	pthread_mutex_lock(&cache_mutex);
-	sq_cache_held = true;
-}
-
-void
-sift_host_cache_unlock(void)
-{
-	sq_cache_held = false;
-	pthread_mutex_unlock(&cache_mutex);
-}
-
-/* the innermost handler, with the cache lock released when it was taken inside that handler's section */
-static void unwind_to_top(void) pg_attribute_noreturn();
-
-static void
-unwind_to_top(void)
-{
-	if (sq_cache_held && !sq_error_top->cache_held)
-		sift_host_cache_unlock();
-	siglongjmp(sq_error_top->jmp, 1);
-}
-
 void
 errfinish(const char *filename, int lineno, const char *funcname)
 {
@@ -516,7 +483,7 @@ errfinish(const char *filename, int lineno, const char *funcname)
 		fprintf(stderr, "sift: %s (%s:%d)\n", err_msg, filename, lineno);
 		abort();
 	}
-	unwind_to_top();
+	siglongjmp(sq_error_top->jmp, 1);
 }
 
 /* After a cleanup in SQ_CATCH: the same error goes on to the next handler */
@@ -525,7 +492,7 @@ sq_error_rethrow(void)
 {
 	if (sq_error_top == NULL)
 		abort();
-	unwind_to_top();
+	siglongjmp(sq_error_top->jmp, 1);
 }
 
 const char *
@@ -553,36 +520,5 @@ sq_error_set(int code, const char *fmt,...)
 	errfinish(__FILE__, __LINE__, __func__);
 }
 
-#include "core/cachebudget.h"
-/* the memory trackers (core/memtrack.h): this host has no settings to divide, a tracker only names its context and keeps the slice it was given */
-
-Size
-sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
-{
-	return ((Size) 64 << 20) / ((Size) Max(nparticipants, 1) * (Size) Max(noperators, 1));
-}
-
-#include "col/f1/portable.h"
-
-/* the cache budget (core/cachebudget.h): this host evicts nothing, each table bounds its own cache */
-
-int			sift_backend_cache_kb = 16 * 1024;
-
-uint64
-sift_cache_tick(void)
-{
-	static uint64 clock_now;
-
-	return __atomic_add_fetch(&clock_now, 1, __ATOMIC_RELAXED);
-}
-
-void
-sift_cache_register(const SiftCacheKind *kind)
-{
-}
-
-Size
-sift_cache_limit_bytes(void)
-{
-	return (Size) sift_backend_cache_kb * 1024;
-}
+int			maintenance_work_mem = 64 * 1024;
+int			work_mem = 1024 * 1024;

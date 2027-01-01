@@ -1,13 +1,6 @@
 use core::ffi::{CStr, c_char};
 use core::fmt::Write;
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_span_fail_msg(
-    what: *const c_char,
-    need: usize,
-    have: usize,
-    out: *mut c_char,
-    cap: usize,
-) {
+pub unsafe fn sift_rs_span_fail_msg(what: *const c_char, need: usize, have: usize, out: *mut c_char, cap: usize) {
     unsafe {
         if out.is_null() || cap == 0 {
             return;

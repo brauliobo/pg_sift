@@ -80,6 +80,22 @@ impl PageMasks {
         has_page(&self.pages, page).then(|| &self.rows[pages_before(&self.pages, page)])
     }
 
+    /// Slices the stored `OffsetMask` rows that fall inside block `b` (16 pages), paired with their page mask.
+    /// Avoids calling `pages_before` per page inside inner loops.
+    #[inline]
+    pub fn block_slice(&self, b: usize) -> (u16, &[OffsetMask]) {
+        let first_pg = b * crate::SIFT_BLK_PAGES;
+        let word_idx = b >> 2;
+        let shift = (b & 3) * crate::SIFT_BLK_PAGES;
+        let bm = ((self.pages[word_idx] >> shift) & 0xFFFF) as u16;
+        if bm == 0 {
+            return (0, &[]);
+        }
+        let start = pages_before(&self.pages, first_pg);
+        let count = bm.count_ones() as usize;
+        (bm, &self.rows[start..start + count])
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (u8, &OffsetMask)> {
         pages_of(self.pages).map(|page| page as u8).zip(&self.rows)
     }
@@ -89,6 +105,12 @@ impl PageMasks {
         self.pages = pages;
         self.rows.clear();
         self.rows.extend(rows);
+    }
+
+    /// Builder that inserts `(page, offset)` pairs in ascending page order directly into `self`.
+    pub fn start_build(&mut self) -> PageMasksBuilder<'_> {
+        self.clear();
+        PageMasksBuilder { target: self, last_page: u32::MAX, cur_row: OffsetMask::default() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -141,22 +163,19 @@ impl PageMasks {
 }
 
 /// Rows of one superblock that come from several places, with room for every page.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PageUnion {
     pages: PageMask,
-    rows: Box<[OffsetMask; SIFT_SB_PAGES]>,
-}
-
-impl Default for PageUnion {
-    fn default() -> Self {
-        Self { pages: PageMask::default(), rows: Box::new([OffsetMask::default(); SIFT_SB_PAGES]) }
-    }
+    rows: Vec<OffsetMask>,
 }
 
 impl PageUnion {
     pub const MEMORY: usize = size_of::<[OffsetMask; SIFT_SB_PAGES]>();
 
     pub fn add(&mut self, from: &PageMasks) {
+        if self.rows.is_empty() && !from.is_empty() {
+            self.rows.resize(SIFT_SB_PAGES, OffsetMask::default());
+        }
         for (page, rows) in from.iter() {
             let into = &mut self.rows[usize::from(page)];
             if has_page(&self.pages, page.into()) {
@@ -174,6 +193,45 @@ impl PageUnion {
 
     pub fn clear(&mut self) {
         self.pages = PageMask::default();
+    }
+}
+
+/// Incremental builder for [`PageMasks`] receiving `(page, offset)` pairs in ascending page order.
+#[derive(Debug)]
+pub struct PageMasksBuilder<'a> {
+    target: &'a mut PageMasks,
+    last_page: u32,
+    cur_row: OffsetMask,
+}
+
+impl PageMasksBuilder<'_> {
+    #[inline(always)]
+    pub fn add(&mut self, page: u32, offset: u32) -> bool {
+        if page as usize >= SIFT_SB_PAGES || offset as usize >= SIFT_OFFMASK_WORDS * 64 {
+            return false;
+        }
+        if self.last_page != page {
+            if self.last_page != u32::MAX {
+                if page < self.last_page {
+                    return false;
+                }
+                self.target.rows.push(self.cur_row);
+                self.cur_row = OffsetMask::default();
+            }
+            self.last_page = page;
+            self.target.pages[page as usize >> 6] |= 1_u64 << (page & 63);
+        }
+        self.cur_row[offset as usize >> 6] |= 1_u64 << (offset & 63);
+        true
+    }
+}
+
+impl Drop for PageMasksBuilder<'_> {
+    fn drop(&mut self) {
+        if self.last_page != u32::MAX {
+            self.target.rows.push(self.cur_row);
+            self.last_page = u32::MAX;
+        }
     }
 }
 

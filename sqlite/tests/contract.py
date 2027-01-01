@@ -94,6 +94,11 @@ class Arguments(TmpDb):
         self.refused("SELECT sift_simd('mmx')", 'sift_simd: the level is scalar, avx2, avx512 or auto')
         self.assertEqual(self.one("SELECT sift_simd('scalar')"), 'scalar')
         self.assertTrue(self.one('SELECT sift_isa()').startswith('scalar (cpu: '))
+        detected = self.one("SELECT sift_simd('auto')")
+        for level in (None, 'neon', 'avx512', 'auto'):
+            self.assertEqual(self.db.execute('SELECT sift_simd(?)', (level,)).fetchone()[0], detected)
+        self.assertEqual(self.one('SELECT sift_isa()'), f'{detected} (cpu: {detected})')
+        self.assertEqual(self.one("SELECT sift_simd('avx2')"), 'avx2' if detected == 'avx512' else detected)
         self.one("SELECT sift_simd('auto')")
 
     def test_columns_of_a_match(self):

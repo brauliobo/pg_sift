@@ -43,12 +43,9 @@ typedef struct SiftTermFreq
 } SiftTermFreq;
 #define sift_analyzer_config_from_options ((void (*)(const SiftOptions *opts, SiftAnalyzerConfig *cfg)) sift_vtbl_bm25_host[1])
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
-typedef struct SiftTsStem SiftTsStem;
-extern SiftTsStem *sift_ts_open(const char *config, MemoryContext mcxt);
 #define sift_analyzer_create ((SiftAnalyzer *(*)(const SiftAnalyzerConfig *cfg, MemoryContext mcxt)) sift_vtbl_bm25_host[2])
 #define sift_analyzer_reset ((void (*)(SiftAnalyzer *a)) sift_vtbl_bm25_host[3])
 extern int	sift_analyze_tokens(SiftAnalyzer *a, const char *text, int len, SiftToken **out);
-#define sift_analyzer_set_positions ((void (*)(SiftAnalyzer *a, bool on)) sift_vtbl_bm25_host[4])
 #define sift_analyze_doc ((int (*)(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint32 *dl)) sift_vtbl_bm25_host[0])
 #include <stddef.h>
 #include <stdint.h>
@@ -338,12 +335,11 @@ typedef struct SiftQuery
 	bool		analyzed;
 	bool		needs_recheck;	/* contains a phrase */
 } SiftQuery;
-#define sift_query_parse ((SiftQuery *(*)(const char *src, int len)) sift_vtbl_bm25_host[30])
-#define sift_query_analyze ((SiftQuery *(*)(const SiftQuery *raw, SiftAnalyzer *a)) sift_vtbl_bm25_host[26])
-#define sift_query_deparse ((char *(*)(const SiftQuery *q)) sift_vtbl_bm25_host[27])
-#define sift_query_leaf_match ((bool (*)(const SiftQNode *leaf, const char *term, int len)) sift_vtbl_bm25_host[28])
-#define sift_query_match_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[29])
-#define sift_query_recheck_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[31])
+#define sift_query_parse ((SiftQuery *(*)(const char *src, int len)) sift_vtbl_bm25_host[28])
+#define sift_query_analyze ((SiftQuery *(*)(const SiftQuery *raw, SiftAnalyzer *a)) sift_vtbl_bm25_host[25])
+#define sift_query_deparse ((char *(*)(const SiftQuery *q)) sift_vtbl_bm25_host[26])
+#define sift_query_match_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[27])
+#define sift_query_recheck_doc ((bool (*)(const SiftQuery *q, SiftAnalyzer *a, const char *text, int len)) sift_vtbl_bm25_host[29])
 typedef struct SiftPageMatch
 {
 	BlockNumber blk;

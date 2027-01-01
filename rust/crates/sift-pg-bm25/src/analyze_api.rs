@@ -125,11 +125,6 @@ pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
     unsafe { (*analyzer).reset() };
 }
 
-pub unsafe extern "C" fn sift_analyzer_set_positions(analyzer: *mut RsAnalyzer, on: bool) {
-    // SAFETY: the caller passes its analyzer.
-    unsafe { (*analyzer).set_positions(on) };
-}
-
 pub unsafe extern "C" fn sift_analyze_doc(
     analyzer: *mut RsAnalyzer,
     text: *const c_char,

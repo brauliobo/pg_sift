@@ -65,12 +65,11 @@ options_default(SqVtab *vt)
 	SqOptions  *o = &vt->opts;
 
 	memset(o, 0, sizeof(*o));
-	o->base.k1 = SIFT_DEFAULT_K1;
-	o->base.b = SIFT_DEFAULT_B;
-	o->base.case_folding = true;
-	o->base.accent_folding = true;
-	o->base.positions = true;
-	o->base.analyzer = SIFT_ANALYZER_TEXT;
+	o->k1 = SIFT_DEFAULT_K1;
+	o->b = SIFT_DEFAULT_B;
+	o->case_folding = true;
+	o->accent_folding = true;
+	o->positions = true;
 	strcpy(o->stemmer, "english");
 	vt->chunk_bytes = SQ_CHUNK_DEFAULT;
 	vt->cache_kib = SQ_CACHE_DEFAULT_KIB;
@@ -215,24 +214,24 @@ option_set(SqVtab *vt, const char *arg, char **err)
 			*err = sqlite3_mprintf("sift: option %s does not accept \"%s\"", key, val);
 	}
 	else if (strcmp(key, "positions") == 0)
-		o->base.positions = atoi(val) != 0;
+		o->positions = atoi(val) != 0;
 	else if (strcmp(key, "stemmer") == 0 && strlen(val) < sizeof(o->stemmer))
 		strcpy(o->stemmer, strcmp(val, "none") == 0 ? "" : val);
 	else if (strcmp(key, "k1") == 0 || strcmp(key, "b") == 0)
 	{
 		bool		is_k1 = key[0] == 'k';
 
-		if (!parse_real(val, 0.0, is_k1 ? FLT_MAX : 1.0, is_k1 ? &o->base.k1 : &o->base.b))
+		if (!parse_real(val, 0.0, is_k1 ? FLT_MAX : 1.0, is_k1 ? &o->k1 : &o->b))
 			*err = sqlite3_mprintf("sift: option %s does not accept \"%s\"", key, val);
 	}
 	else if (strcmp(key, "case_fold") == 0)
-		o->base.case_folding = atoi(val) != 0;
+		o->case_folding = atoi(val) != 0;
 	else if (strcmp(key, "accent_fold") == 0)
-		o->base.accent_folding = atoi(val) != 0;
+		o->accent_folding = atoi(val) != 0;
 	else if (strcmp(key, "prefix_index") == 0)
-		o->base.prefix_index = atoi(val);
+		o->prefix_index = atoi(val);
 	else if (strcmp(key, "analyzer") == 0 && (strcmp(val, "text") == 0 || strcmp(val, "keyword") == 0))
-		o->base.analyzer = val[0] == 'k' ? SIFT_ANALYZER_KEYWORD : SIFT_ANALYZER_TEXT;
+		o->keyword = val[0] == 'k';
 	else if (strcmp(key, "content") == 0)
 	{
 		vt->content = val[0] ? SQ_CONTENT_EXTERNAL : SQ_CONTENT_NONE;
@@ -263,8 +262,6 @@ free_vtab(SqVtab *vt)
 		sq_store_free(vt->st);
 	if (vt->pend)
 		sq_inv_free(&vt->pend);
-	if (vt->acx)
-		MemoryContextDelete(vt->acx);
 	for (int i = 0; i < vt->ncols; i++)
 		sqlite3_free(vt->cols[i]);
 	sqlite3_free(vt->cols);
@@ -343,7 +340,7 @@ check_args(SqVtab *vt, int argc, const char *const *argv)
 		err = sqlite3_mprintf("sift: a table needs at least one column");
 	if (err == NULL && vt->ncols > SIFT_MAX_FIELDS)
 		err = sqlite3_mprintf("sift: at most %d columns", SIFT_MAX_FIELDS);
-	if (err == NULL && vt->content == SQ_CONTENT_NONE && !vt->opts.base.positions)
+	if (err == NULL && vt->content == SQ_CONTENT_NONE && !vt->opts.positions)
 		err = sqlite3_mprintf("sift: a contentless table needs positions=1 (phrases cannot be rechecked against text)");
 	return err;
 }

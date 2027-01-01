@@ -11,8 +11,6 @@
 #   make hybrid-test             the hybrid search choice and verify rules (tests/hybrid.c); make hybrid-test-asan under ASan+UBSan
 #   make topk-floor-test         the floor of the top-k of the ranked search (tests/topk_floor.c); make topk-floor-test-asan under ASan+UBSan
 #   make cross-aarch64           compiles everything for aarch64 with clang (no execution)
-# The sources of ../src listed in portable.list are compiled unmodified, against the host implementation in host/ (they include
-# only src/core/host.h, which selects it with -DSIFT_HOST_SQLITE), except one mechanical change: bm25/prefix.c's one entry point is renamed so that init.c can serialize it.
 SIFT_ROOT := ..
 INC := ../include
 include ../scripts/build/flags.mk
@@ -50,10 +48,15 @@ endif
 CFLAGS += $(OPT) -g -ffp-contract=off -fwrapv -fno-strict-aliasing -fPIC -Wall -Werror -Wno-misleading-indentation \
 	-Wno-unused-function -Wno-declaration-after-statement -MMD -MP -MQ $@ -D_GNU_SOURCE $(SIFT_PREFIX_MAP) '-DSQ_VERSION="$(SIFT_VERSION)"' $(ISA) $(SIFT_FMV_CPPFLAGS) $(EXTRA) -DSIFT_HOST_SQLITE -Ihost $(SIFT_PORTABLE_INC) -I.. -I.
 LDLIBS := -lm -lpthread
+ifeq ($(shell uname -s),Linux)
+SIFT_RS_LINK_FLAGS += -Wl,--gc-sections
+else ifeq ($(shell uname -s),Darwin)
+SIFT_RS_LINK_FLAGS += -Wl,-dead_strip
+endif
 
 override CC := $(SIFT_CCACHE_CC)$(CC)
 
-OWN := host/core host/container host/mb host/spool host/stubs host/rs host/bm25 host/core_util store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
+OWN := host/core host/container store dir stream build merge vtab content cursor write auxfn auxfn_facets pscan init
 OBJS := $(addprefix $(B)/,$(addsuffix .o,$(OWN)))
 
 all: $(B)/sift.so
@@ -87,8 +90,17 @@ isa-check: all
 $(B)/stress: tests/stress.c $(OBJS) $(SIFT_RS_LIB) | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/stress.c $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS) -lsqlite3
 
-$(B)/col-smoke: tests/col_smoke.c $(OBJS) $(SIFT_RS_LIB) | $(B)
-	$(CC) $(CFLAGS) -o $@ tests/col_smoke.c $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
+TEST_HOST := $(addprefix $(B)/host/,core.o container.o spool.o rs.o core_util.o)
+TEST_LIB := $(SIFT_CARGO_OUT)/libsift_rs.a
+
+ifneq ($(SIFT_RUST_CRATE),sift-ffi)
+$(TEST_LIB): FORCE
+	$(MAKE) SIFT_RUST_CRATE=sift-ffi SIFT_RUST_ARCHIVE=libsift_rs.a SIFT_RUST_HOST_FEATURE=host-embed \
+		SIFT_RS_FLAGS_STAMP=$(SIFT_RS_FLAGS_STAMP)-embed SIFT_RS_PREBUILT= $@
+endif
+
+$(B)/col-smoke: tests/col_smoke.c $(TEST_HOST) $(TEST_LIB) | $(B)
+	$(CC) $(CFLAGS) -o $@ $< $(TEST_HOST) $(TEST_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 col-smoke: $(B)/col-smoke
 	$(B)/col-smoke
@@ -115,8 +127,8 @@ limit-test: $(B)/limit_test
 	$(B)/limit_test
 
 # the floor of the top-k of bm25/kernels (tests/topk_floor.c)
-$(B)/topk_floor_test: tests/topk_floor.c $(OBJS) $(SIFT_RS_LIB) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
+$(B)/topk_floor_test: tests/topk_floor.c $(TEST_HOST) $(TEST_LIB) | $(B)
+	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(TEST_HOST) $(TEST_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 topk-floor-test: $(B)/topk_floor_test
 	$(B)/topk_floor_test

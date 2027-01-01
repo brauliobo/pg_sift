@@ -32,30 +32,35 @@ fn corrupt(detail: &str) -> SiftError {
 pub(super) struct RowBuilder<'a> {
     pub(super) pages: PageMask,
     width: usize,
-    last: Option<u32>,
+    last: u32,
+    row_start: usize,
     rows: &'a mut Vec<u8>,
 }
 
 impl<'a> RowBuilder<'a> {
     pub(super) fn new(width: usize, rows: &'a mut Vec<u8>) -> Self {
         rows.clear();
-        Self { pages: PageMask::default(), width, last: None, rows }
+        if rows.capacity() < 32 * width {
+            rows.reserve(32 * width);
+        }
+        Self { pages: PageMask::default(), width, last: u32::MAX, row_start: 0, rows }
     }
 
+    #[inline]
     pub(super) fn add(&mut self, page: u32, offset: u32) -> Result<(), SiftError> {
         if page as usize >= SIFT_SB_PAGES || offset as usize >= self.width * 8 {
             return Err(corrupt(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP));
         }
-        if self.last != Some(page) {
-            if self.last.is_some_and(|last| page < last) {
+        if self.last != page {
+            if self.last != u32::MAX && page < self.last {
                 return Err(corrupt(&crate::damage::GROUP_ORDER.to_string_lossy()));
             }
-            self.last = Some(page);
+            self.last = page;
             self.pages[page as usize / 64] |= 1 << (page % 64);
-            self.rows.resize(self.rows.len() + self.width, 0);
+            self.row_start = self.rows.len();
+            self.rows.resize(self.row_start + self.width, 0);
         }
-        let row = self.rows.len() - self.width;
-        self.rows[row + offset as usize / 8] |= 1 << (offset % 8);
+        self.rows[self.row_start + (offset as usize >> 3)] |= 1 << (offset & 7);
         Ok(())
     }
 }
@@ -68,12 +73,25 @@ impl<'a> GroupRows<'a> {
 
     /// Copies the documents to `to`.
     pub(super) fn copy_to(&self, to: &mut PageMasks) {
-        let mask = |row: &[u8]| {
+        #[inline]
+        fn mask(row: &[u8]) -> OffsetMask {
             let mut mask = OffsetMask::default();
             mask.iter_mut().zip(row.chunks(8)).for_each(|(word, bytes)| *word = ld_upto8(bytes));
             mask
-        };
-        to.load(self.pages, self.rows.chunks_exact(self.width).map(mask));
+        }
+        fn load<const N: usize>(group: &GroupRows<'_>, to: &mut PageMasks) {
+            to.load(group.pages, group.rows.as_chunks::<N>().0.iter().map(|row| mask(row)));
+        }
+        match self.width {
+            1 => load::<1>(self, to),
+            2 => load::<2>(self, to),
+            4 => load::<4>(self, to),
+            8 => load::<8>(self, to),
+            16 => load::<16>(self, to),
+            32 => load::<32>(self, to),
+            64 => load::<64>(self, to),
+            width => to.load(self.pages, self.rows.chunks_exact(width).map(mask)),
+        }
     }
 
     /// The keys of the documents, ascending.

@@ -86,15 +86,37 @@ impl<'s, S: PageSource> Terms<'s, S> {
 
     /// The next term that stands for one of these words.
     pub(super) fn next_of(&mut self, words: &mut Words) -> Result<Option<TermInfo>, SiftError> {
+        Ok(self.next_entry_of(words)?.map(|(_, info)| info))
+    }
+
+    /// The next term and its bytes that stand for one of these words.
+    pub(super) fn next_entry_of(&mut self, words: &mut Words) -> Result<Option<(Vec<u8>, TermInfo)>, SiftError> {
         loop {
             let skip = |term: &[u8]| Ok(words.skip(term));
             let (_, end) = words.range();
             let Some(entry) = self.at.next_skipping(self.dict, &mut self.pages, end, Some(skip))? else {
                 return Ok(None);
             };
-            if words.matches_term(&self.at.term_buf[..self.at.term_len])? {
-                return Ok(Some(term_info(&entry, &self.at.blk_buf)));
+            let bytes = &self.at.term_buf[..self.at.term_len];
+            if words.matches_term(bytes)? {
+                return Ok(Some((bytes.to_vec(), term_info(&entry, &self.at.blk_buf))));
             }
         }
+    }
+}
+
+impl<S: PageSource> Terms<'_, S> {
+    pub(super) fn fst_bytes(&self) -> u64 {
+        self.dict.fst_len
+    }
+
+    pub(super) fn verify_block_slot(&mut self, block: u64, slot: u32) -> Result<(), SiftError> {
+        let (_, _, base) = self.dict.read_idx(&mut self.pages, block)?;
+        if base != slot {
+            return Err(SiftError::corrupt_index(format!(
+                "Dictionary block {block} starts at slot {base}, expected {slot}."
+            )));
+        }
+        Ok(())
     }
 }

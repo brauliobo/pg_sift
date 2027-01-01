@@ -10,25 +10,20 @@ typedef struct SqWriteCall
 	SqStore    *st;
 	uint64		gen;
 	size_t		budget;
-	float4		k1,
-				b;
+	const SqOptions *opts;
 	uint32		chunk_bytes;
 	uint32		blocks;				/* in: of the table, out: with the new segment */
-	bool		positions;
 	SiftSegEntry entry;				/* out: the generation stays 0 when nothing is left */
 } SqWriteCall;
-
-extern void sq_inv_write_segment(SqInv **inv, SqWriteCall *call, SqFailure *failure);
 
 void
 sq_inv_write(SqInv **inv, SqStore *st)
 {
-	SqWriteCall call = {.st = st, .gen = st->next_gen, .budget = (size_t) maintenance_work_mem * 1024,
-		.k1 = (float4) st->opts.base.k1, .b = (float4) st->opts.base.b, .chunk_bytes = st->chunk_bytes, .blocks = st->hw,
-		.positions = st->opts.base.positions};
+	SqWriteCall call = {.st = st, .gen = st->next_gen, .opts = st->opts, .budget = (size_t) maintenance_work_mem * 1024,
+		.chunk_bytes = st->chunk_bytes, .blocks = st->hw};
 	SqFailure	failure = {0};
 
-	sq_inv_write_segment(inv, &call, &failure);
+	sq_inv_op(inv, (SqInvOp) {SQ_INV_WRITE, .write = {&call, &failure}});
 	sq_failure_check(&failure);
 	if (call.entry.gen != 0)
 	{
@@ -40,25 +35,31 @@ sq_inv_write(SqInv **inv, SqStore *st)
 
 /* ---------- delete ---------- */
 
+typedef struct SqEdit
+{
+	uint32 block;
+	uint16 offset, len;
+	uint8 bytes[4];
+} SqEdit;
+
+extern uint64 sq_inv_delete(const SqSnapshot *view, SiftKey key, SqEdit edits[3], SqFailure *failure);
+
 bool
 sq_delete_key(SqStore *st, SiftKey key)
 {
-	const SiftDirSnapshot *dir = sq_store_dir(st);
-	uint32		sb = sift_block_sb(sift_key_block(key));
+	SqSnapshot view = sq_snapshot(st);
+	SqFailure failure = {0};
+	SqEdit edits[3] = {0};
+	uint64 gen = sq_inv_delete(&view, key, edits, &failure);
+	const SiftSegEntry *entry;
 
-	for (int i = 0; i < dir->nsegs; i++)
-	{
-		SiftSegEntry e = dir->segs[i];
-		SiftSegment *seg;
-		bool		deleted;
-
-		if (sb < e.sb_lo || sb > e.sb_hi)
-			continue;
-		seg = sift_seg_open(sq_store_rel(st), &e, CurrentMemoryContext);
-		deleted = sift_seg_delete_key(seg, key);
-		sift_seg_close(seg);
-		if (deleted)
-			return true;
-	}
-	return false;
+	sq_failure_check(&failure);
+	if (!gen)
+		return false;
+	entry = &st->dir->segs[sq_store_seg_index(st, gen)];
+	if (!(entry->flags & SIFT_SEG_DIRTY))
+		sq_store_set_flags(st, gen, entry->flags | SIFT_SEG_DIRTY);
+	for (int i = 0; i < 3; i++)
+		sq_store_edit(st, edits[i].block, edits[i].offset, edits[i].bytes, edits[i].len);
+	return true;
 }

@@ -22,7 +22,6 @@ def c_inc_args(src_dir):
 EMBED_FFI_FILES = (
     "sqlite/host/core.h",
     "sqlite/host/rs.c",
-    "sqlite/host/f1_live_bridge.c",
     "sqlite/init.c",
     "mariadb/host/rs_store.c",
     "mariadb/bridge.c",

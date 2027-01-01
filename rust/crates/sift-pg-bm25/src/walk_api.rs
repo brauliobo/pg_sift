@@ -423,7 +423,7 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_seg_walk(
+pub unsafe fn sift_seg_walk(
     seg: *mut CSiftSegment,
     ref_p: *const CSiftScoreRef,
     verify: bool,

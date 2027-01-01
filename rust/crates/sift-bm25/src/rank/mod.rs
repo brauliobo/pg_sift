@@ -25,6 +25,28 @@ impl Bm25Params {
     }
 }
 
+/// Blended document frequency across multiple terms of one leaf (`leaf_blended_df`).
+pub fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
+    if ldf.len() == 1 {
+        return ldf[0];
+    }
+    if ndocs <= 0.0 || ldf.is_empty() {
+        return 0.0;
+    }
+    let (mut max_df, mut none) = (0.0_f64, 0.0_f64);
+    for &d in ldf {
+        if d >= ndocs {
+            return ndocs;
+        }
+        if d > max_df {
+            max_df = d;
+        }
+        none += (1.0 - d / ndocs).ln();
+    }
+    let df = ndocs * (1.0 - none.exp());
+    df.max(max_df).min(ndocs)
+}
+
 /// Exact BM25 IDF (`sift_kern_idf`).
 #[inline]
 pub fn bm25_idf(ndocs: f64, df: f64) -> f32 {

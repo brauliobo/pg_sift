@@ -1,9 +1,3 @@
-/*
- * sqlite/host/rs_host.c - Embedded host implementations of src/core/span.h.
- *
- * Used by both SQLite (full file) and MariaDB (compiled with -DSIFT_RS_EXTERNAL_STORE
- * so mariadb/host/rs_store.c supplies the mmap-backed buffer/xlog/page callbacks).
- */
 #include "core/host.h"
 #include "core/f1/page.h"
 #include "core/sift.h"
@@ -175,61 +169,6 @@ sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops)
 
 	return (kb * 1024U) / div;
 }
-
-/* -------------------------------------------------------------------------
- * Page / Buffer I/O (overridden by mariadb/host/rs_store.c on MariaDB)
- * ------------------------------------------------------------------------- */
-#ifndef SIFT_RS_EXTERNAL_STORE
-
-SiftStatus
-sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err)
-{
-	SiftStatus volatile st = SIFT_STATUS_OK;
-
-	out->id = 0;
-	out->page = NULL;
-	out->blkno = 0;
-	out->lock_mode = SIFT_BUF_LOCK_NONE;
-	out->flags = 0;
-	out->_pad = 0;
-
-	SQ_TRY();
-	{
-		Buffer		b = ReadBuffer((Relation) rel, (BlockNumber) blkno);
-
-		out->id = (uint64_t) (uintptr_t) b;
-		out->page = (uint8_t *) BufferGetPage(b);
-		out->blkno = blkno;
-		out->lock_mode = lock_mode;
-	}
-	SQ_CATCH();
-	{
-		st = rs_capture_sq_error(err);
-	}
-	SQ_END();
-	return st;
-}
-
-void
-sift_host_buf_release(HostBuf *buf)
-{
-	Buffer		b;
-
-	if (buf == NULL || buf->page == NULL)
-		return;
-	b = (Buffer) (uintptr_t) buf->id;
-	buf->id = 0;
-	buf->page = NULL;
-	buf->lock_mode = SIFT_BUF_LOCK_NONE;
-	buf->flags = 0;
-	ReleaseBuffer(b);
-}
-
-#endif							/* !SIFT_RS_EXTERNAL_STORE */
-
-/* -------------------------------------------------------------------------
- * Temporary Spill Files (BufFile)
- * ------------------------------------------------------------------------- */
 
 SiftStatus
 sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err)
@@ -408,27 +347,4 @@ sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *))
 {
 	*var = boot;
 	(void) assign;
-}
-
-/* Format 1 liveness host bridge (embedded host; calls Rust f1_live) */
-#include "f1_live_bridge.c"
-
-/* Portable page init and span bounds failure */
-extern void sift_rs_span_fail_msg(const char *what, size_t need, size_t have, char *out, size_t cap);
-
-void
-sift_page_init(Page page, SiftPageType type, uint64 gen)
-{
-	PageInit(page, BLCKSZ, sizeof(SiftPageOpaqueData));
-	SiftPageGetOpaque(page)->type = type;
-	SiftPageGetOpaque(page)->gen = gen;
-}
-
-void
-sift_span_fail(const char *what, size_t need, size_t have)
-{
-	char		msg[256];
-
-	sift_rs_span_fail_msg(what, need, have, msg, sizeof(msg));
-	SIFT_DAMAGE_DATA(NULL, errmsg("%s", msg));
 }

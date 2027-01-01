@@ -45,7 +45,7 @@ CHECKS+=(
 	'changelog-summary	[ "$(sed -n "/^## Unreleased/,/^## [^U]/p" CHANGELOG.md | grep -c "things worth reading")" -le 1 ] || { echo "CHANGELOG.md: Unreleased has two summary entries (\"things worth reading\"); a merge left the old wording beside the new one"; exit 1; }'
 	'testing-regress	scripts/check/lint-cache.sh testing-regress Makefile test/sql include postgres rust scripts/build/testing-regress.mk scripts/build/testing-regress scripts/ci/sql-inputs.py scripts/check/test-settings.sh scripts/check/testing-regress.sh -- scripts/check/testing-regress.sh'
 	'worker-tests	scripts/check/lint-cache.sh worker-tests test/sql scripts/check/worker-tests.sh scripts/check/worker-tests.allow -- scripts/check/worker-tests.sh --selftest && scripts/check/worker-tests.sh'
-	'host-stubs	a=$(mktemp -d) b=$(mktemp -d) && trap "rm -rf $a $b" EXIT && make -s -C sqlite B=$a $a/host/stubs.o && make -s -C mariadb OUT=$b $b/sqhost/stubs.o && echo "host/stubs.c compiles for the SQLite and MariaDB hosts"'
+	'embedded-deps	deps=$(cargo tree --manifest-path rust/Cargo.toml --locked --offline -p sift-sqlite -p sift-mariadb --features extension,plugin --prefix none -e normal) && { if grep -Eq "^sift-(ffi |pg-)" <<<"$deps"; then echo "Keep the embedded extensions independent of the PostgreSQL host by using the shared Rust crates directly"; exit 1; fi; }'
 	'depfile-target	scripts/check/depfile-target.sh'
 	'unit-compile	scripts/check/unit-compile.sh'
 	'neutral	scripts/check/neutral.sh'
@@ -250,7 +250,7 @@ FIRST='pg-includes unit-compile check-limits focus dead-code portable plan-tooli
 
 # the checks the macOS job runs: the shell syntax and the portability of the scripts (the BSD paste, stat, seq, wc and sed; bash 4), the portable core and the stubs of the SQLite and MariaDB hosts
 # (the clang of macOS), the runner and the helpers of the harness that call those tools. The 100 others (python, documents, policy of the sources) give the same answer on every system
-MACOS_CHECKS='syntax exported-symbols runner plan-portability portable host-stubs pgtest-auto-conf port-isa-check isa-scan no-ifunc ci-claim ci-stop ci-ready ci-build-fail ci-summary build-id leakcheck formula-sha'
+MACOS_CHECKS='syntax exported-symbols runner plan-portability portable embedded-deps pgtest-auto-conf port-isa-check isa-scan no-ifunc ci-claim ci-stop ci-ready ci-build-fail ci-summary build-id leakcheck formula-sha'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char 
         out
     }
 }
-pub unsafe extern "C" fn sift_query_leaf_match(leaf: *const SiftQNode, term: *const c_char, len: c_int) -> bool {
+pub unsafe fn sift_query_leaf_match(leaf: *const SiftQNode, term: *const c_char, len: c_int) -> bool {
     let mut matched = false;
     checked_call(|eb| unsafe { sift_rs_query_leaf_match(leaf, term, len, is_utf8(), &mut matched, eb) });
     matched

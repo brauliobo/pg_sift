@@ -100,7 +100,6 @@ typedef struct SiftOptions
 	int			dead_rewrite_pct; /* percent of dead documents above which maintenance rewrites a lone segment (maintenance only, not part of the format) */
 	bool		vacuum_truncate; /* VACUUM gives the free blocks at the end of the file back (maintenance only, not part of the format) */
 } SiftOptions;
-#define SIFT_ANALYZER_TEXT		0
 #define SIFT_ANALYZER_KEYWORD	1
 #define SIFT_MAX_PREFIX_INDEX	15
 #define SIFT_FIELD_SEP		'\x1D'

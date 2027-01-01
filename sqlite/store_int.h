@@ -9,6 +9,12 @@
 
 #define SQ_PAGE			BLCKSZ
 
+typedef struct SqDirtyPage
+{
+	const char *page;
+	uint32		block;
+} SqDirtyPage;
+
 typedef struct SqSlot
 {
 	uint32		chunk;					/* unit held */
@@ -17,7 +23,6 @@ typedef struct SqSlot
 	uint8		ref;
 	uint8		valid;
 	uint8		dirty;					/* bit per block of the unit edited since the last write-back */
-	uint8		queued;					/* in the dirty list */
 } SqSlot;
 
 typedef struct SqCache
@@ -39,6 +44,10 @@ typedef struct SqCache
 	uint64		hits,
 				misses,
 				evictions;
+	/* what sq_store_preload last saw resident: the same cache epoch, directory and eviction count means still so */
+	uint64		resident_epoch,
+				resident_evictions;
+	uint32		resident_version;
 } SqCache;
 
 struct SqStore
@@ -47,8 +56,8 @@ struct SqStore
 	char	   *schema;
 	char	   *name;
 	char	   *chunks_name;			/* <name>_chunks, for sqlite3_blob_open */
-	SqOptions	opts;
-	RelationData rel;
+	const SqOptions *opts;
+
 	int			chunk_bytes;
 	uint32		unit;					/* bytes of a cache unit */
 	uint32		P;						/* blocks per unit */
@@ -56,11 +65,11 @@ struct SqStore
 	int			cache_kib;
 	SqCache    *cache;
 	bool		shared;					/* parallel readers: lookups only */
-	uint32	   *dirty;					/* units with edited blocks */
+	SqDirtyPage *dirty;
 	int			ndirty,
 				dirty_cap;
 	/* directory */
-	SiftDirSnapshot *dir;				/* with room for SIFT_DIR_POLICY_MAX entries */
+	SqDirectory *dir;				/* with room for SIFT_DIR_POLICY_MAX entries */
 	uint32		lversion;
 	BlockNumber hw;
 	uint64		next_gen;
@@ -72,21 +81,26 @@ struct SqStore
 	/* statements */
 	sqlite3_stmt *put,
 			   *ver;
-	sqlite3_blob *blob,
-			   *wblob;
+	sqlite3_blob *blob;
 	int			cursors;				/* open cursors: their statements need the blob handles */
-	/* what sq_store_preload last saw resident: the same cache epoch, directory and eviction count means still so */
-	uint64		resident_epoch,
-				resident_evictions;
-	uint32		resident_version;
-	/* the segments sq_delete_key has open: a run of deletes opens each once (closed where the blobs are, sq_store_close_del_segs) */
-	MemoryContext del_cx;
-	SiftSegment *del_seg[SIFT_DIR_POLICY_MAX];
-	int			ndel_segs;
 	/* fault injection */
 	int			fault_mode;
 	int64_t		fault_after;
 };
+
+typedef struct SqSnapshot
+{
+	SqStore *store;
+	const char *schema, *name;
+	const SiftSegEntry *segments;
+	uint32 count, blocks;
+} SqSnapshot;
+
+static inline SqSnapshot
+sq_snapshot(SqStore *st)
+{
+	return (SqSnapshot) {st, st->schema, st->name, st->dir->segs, st->dir->nsegs, st->hw};
+}
 
 #define CHECK(st, rc) \
 	do { \
@@ -96,12 +110,13 @@ struct SqStore
 	} while (0)
 
 /* store.c */
+extern SIFT_INTERNAL void sq_store_edit(SqStore *st, BlockNumber block, uint32 offset, const void *bytes, size_t len);
+extern SIFT_INTERNAL void sq_exec_sql(SqStore *st, char *sql);
 extern SIFT_INTERNAL char *tbl(const SqStore *st, const char *suffix);
 extern SIFT_INTERNAL sqlite3_stmt *prep(SqStore *st, sqlite3_stmt **slot, const char *fmt, const char *suffix);
 extern SIFT_INTERNAL void set_geometry(SqStore *st, int chunk_bytes);
 extern SIFT_INTERNAL bool chunk_size_ok(int c);
 extern SIFT_INTERNAL void cache_free(SqCache *c);
-extern SIFT_INTERNAL void cache_invalidate(SqStore *st);
 extern SIFT_INTERNAL void cache_drop_unit(SqStore *st, uint32 unit);
 
 /* dir.c */
@@ -110,15 +125,11 @@ extern SIFT_INTERNAL int sq_store_seg_index(const SqStore *st, uint64 gen);
 
 SQLITE_EXTENSION_INIT3
 
-extern SIFT_INTERNAL void sq_store_close_del_segs(SqStore *st);
-
 static inline void
 close_blobs(SqStore *st)
 {
-	sq_store_close_del_segs(st);
 	sqlite3_blob_close(st->blob);
-	sqlite3_blob_close(st->wblob);
-	st->blob = st->wblob = NULL;
+	st->blob = NULL;
 }
 
 #endif							/* SIFT_SQ_STORE_INT_H */

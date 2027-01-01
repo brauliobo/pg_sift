@@ -10,19 +10,16 @@ publish.workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [features]
-# The entry points that the C half calls, and today's engine, which needs the C of sqlite/ and sqlite/host/: what `make -C sqlite` builds.
-extension = ["dep:old-engine"]
-simd-none = ["old-engine?/simd-none"]
+extension = []
+simd-none = ["sift-simd/simd-none"]
 
 [dependencies]
 sift-abi.workspace = true
 sift-bm25.workspace = true
+sift-f1-store.workspace = true
 sift-host.workspace = true
 sift-page.workspace = true
-old-engine = { package = "sift-ffi", path = "../sift-ffi", optional = true, default-features = false, features = ["host-embed"] }
-
-[dev-dependencies]
-sift-f1-store.workspace = true
+sift-simd.workspace = true
 
 # The interface of SQLite: `src/sys` is the only module that allows unsafe code.
 [lints.rust]

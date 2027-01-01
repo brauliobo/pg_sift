@@ -46,9 +46,7 @@ struct SqVtab
 	int64_t		pending_postings;		/* the buffer is written as a segment above this */
 	int			parallel;				/* threads of a scan, below 2 = serial */
 	int64_t		par_scans;				/* scans that ran in parallel */
-	MemoryContext acx;					/* analyzer */
-	SiftAnalyzer *analyzer;
-	SqInv	   *pend;					/* documents not yet in a segment */
+	SqInv	   *pend;					/* pending documents and search metadata */
 	int			ncursors;
 	bool		in_txn;
 	sqlite3_stmt *rowstmt;				/* reusable SELECT of one content row */
@@ -64,7 +62,7 @@ typedef struct SqQuery
 	int			len;
 } SqQuery;
 
-/* rust/crates/sift-sqlite/src/sys/search.rs: the matches of queries, in rowid order or only their number */
+/* rust/crates/sift-sqlite/src/sys/search.rs: the matches of queries, in rowid or rank order, or only their number */
 typedef struct SqSearch SqSearch;
 
 typedef struct SqSearchCall
@@ -76,27 +74,41 @@ typedef struct SqSearchCall
 	const SqQuery *queries;
 	size_t		nqueries;
 	const char *name;
-	const char *stemmer;
-	const char *fields;
+	const SqOptions *opts;
 	size_t		budget;
 	uint32		blocks;
 	int			parallel;
-	int			prefix_len;
-	bool		case_fold;
-	bool		accent_fold;
-	bool		keyword;
+	int64_t		limit;
+	const SqInv *state;
 } SqSearchCall;
 
 extern void sq_search_call(SqVtab *vt, const SqQuery *queries, int n, SqSearchCall *call);
-extern SiftKey sq_search_cursor(SqSearch **search, const SqSearchCall *call, SqFailure *failure);
-extern uint64 sq_search_count(const SqSearchCall *call, uint32 *next, uint32 end, uint64 *count, SqFailure *failure);
-extern bool sq_count_in_parallel(const SqSearchCall *call, uint64 *count, SqFailure *failure);
+extern SiftKey sq_search_cursor(SqSearch **search, const SqSearchCall *call, double *score, SqFailure *failure);
 
-typedef struct SqHit
+typedef struct SqWork SqWork;
+extern void sq_participate(const SqSearchCall *call, const SqWork *work, uint32 end, SqFailure *failure);
+extern bool sq_parallel(const SqSearchCall *call, const SqWork *work, SqFailure *failure);
+
+typedef struct SqHighlightInit
 {
-	int64_t		rowid;
-	float4		score;
-} SqHit;
+	const SqQuery *queries;
+	size_t		nqueries;
+	const SqOptions *opts;
+} SqHighlightInit;
+
+typedef struct SqHighlightRender
+{
+	const sqlite3_api_routines *routines;
+	sqlite3    *db;
+	sqlite3_context *context;
+	SqQuery		parts[4];			/* text, open, close, ellipsis */
+	int			col;
+	int			ntokens;
+	bool		snippet;
+} SqHighlightRender;
+
+typedef struct SqMatchIndex SqMatchIndex;
+extern void sq_highlight(SqMatchIndex **slot, const SqHighlightInit *init, const SqHighlightRender *render, SqFailure *failure);
 
 typedef struct SqCursor
 {
@@ -104,17 +116,10 @@ typedef struct SqCursor
 	SqVtab	   *vt;
 	MemoryContext cx;
 	enum {SC_EOF, SC_RANK, SC_ITER, SC_ROWS} mode;
-	SiftIndexState *state;
-	SiftPlan   *plan;
-	SiftRanker *ranker;
 	SqSearch   *search;
 	SqQuery    *texts;					/* the MATCH queries */
-	SiftQuery **qs;						/* analyzed, for a ranked scan and for sift_highlight and sift_snippet */
 	int			nqs;
 	struct SqMatchIndex *mi;			/* what sift_highlight and sift_snippet look tokens up in, made by the first call of the scan */
-	SqHit	   *hits;					/* a ranked scan that ran on worker threads: its result */
-	int64_t		nhits,
-				hitpos;
 	int64_t		rowid;
 	double		score;
 	sqlite3_stmt *rows;
@@ -128,16 +133,11 @@ extern const sqlite3_module sq_sift_module;
 extern MemoryContext sq_enter(void);
 extern void sq_leave(MemoryContext old);
 
-extern bool sq_vt_verify(void *arg, ItemPointer tid, bool want_doc, text **doc);
 extern SqVtab *sq_find_table(SqConn *conn, const char *name);
 extern void sq_vt_flush(SqVtab *vt, bool automerge);
-extern SiftAnalyzer *sq_vt_analyzer(SqVtab *vt);
 
-/* The text of column col (-1: all columns joined by a space) of the document, NULL when the table keeps none */
-extern char *sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, int *len);
-
-/* cursor.c */
-extern void sq_analyze_queries(SqCursor *c);
+/* Indexed text or display text of column col (-1: all columns). */
+extern SqQuery sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, bool indexed);
 
 /* auxfn.c */
 extern int	sq_aux_init(sqlite3 *db, SqConn *conn);
@@ -145,10 +145,5 @@ extern int	sq_aux_init(sqlite3 *db, SqConn *conn);
 extern int	sq_facets_init(const sqlite3_api_routines *api, sqlite3 *db, SqConn *conn);
 extern int	sq_aux_find_function(sqlite3_vtab *pVtab, int nArg, const char *zName,
 								 void (**pxFunc) (sqlite3_context *, int, sqlite3_value **), void **ppArg);
-
-/* pscan.c */
-extern int	sq_par_available(SqVtab *vt, SiftPlan *plan, const SqQuery *q, int nq);
-/* plan: the bound plan of the query, which every participant scores from (exported, not bound again) */
-extern SqHit *sq_par_rank(SqVtab *vt, const SiftPlan *plan, const SqQuery *q, int nq, int64_t k, int64_t *nhits);
 
 #endif							/* SQVTAB_H */

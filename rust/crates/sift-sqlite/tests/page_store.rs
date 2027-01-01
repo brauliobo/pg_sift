@@ -90,3 +90,25 @@ fn a_page_in_use_is_kept_and_an_old_one_goes() {
     // Page 0 goes at most when the hand finds that all pages were used since its last round.
     assert!(stats.hits >= 35, "{stats:?}");
 }
+
+#[test]
+fn changed_sectors_form_minimal_runs() {
+    let before = [0; 4096];
+    for mask in 0u16..256 {
+        let mut after = before;
+        for i in 0..8 {
+            after[i * 512 + 511] = ((mask >> i) & 1) as u8;
+        }
+        let mut copy = before;
+        let mut runs = 0;
+        let mut bytes = 0;
+        for range in sift_sqlite::store::changes(&before, &after) {
+            runs += 1;
+            bytes += range.len();
+            copy[range.clone()].copy_from_slice(&after[range]);
+        }
+        assert_eq!(copy, after);
+        assert_eq!(runs, (mask & !(mask << 1)).count_ones());
+        assert_eq!(bytes, mask.count_ones() as usize * 512);
+    }
+}

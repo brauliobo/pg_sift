@@ -1,58 +1,15 @@
-use core::ffi::{CStr, c_int};
-use core::ptr;
+use core::ffi::{c_char, c_int};
 use std::ffi::CString;
 
 use sift_host::SiftError;
 
-use super::{Connection, api};
+use super::{Connection, Failure, api, slice_at, text_at};
 use crate::store::ChunkRows;
+use sift_page::PageBytes;
 
-/// An open blob of a column `data`.
-#[derive(Debug)]
-struct Blob<'c> {
-    connection: Connection<'c>,
-    handle: &'c api::sqlite3_blob,
-}
-
-impl<'c> Blob<'c> {
-    fn open(
-        connection: Connection<'c>,
-        schema: &CStr,
-        table: &CStr,
-        row: i64,
-    ) -> Result<Option<Self>, (c_int, String)> {
-        let mut handle = None;
-        let (open, column) = (connection.functions.blob_open, c"data".as_ptr());
-        // SAFETY: the names end with a zero.
-        let code = unsafe { open(connection.db, schema.as_ptr(), table.as_ptr(), column, row, 0, &mut handle) };
-        connection.check(code)?;
-        Ok(handle.map(|handle| Self { connection, handle }))
-    }
-
-    /// Moves to another row. A blob that cannot move is closed.
-    fn reopen(self, row: i64) -> Result<Option<Self>, (c_int, String)> {
-        self.connection.check((self.connection.functions.blob_reopen)(self.handle, row))?;
-        Ok(Some(self))
-    }
-
-    fn len(&self) -> Option<usize> {
-        usize::try_from((self.connection.functions.blob_bytes)(self.handle)).ok()
-    }
-
-    /// Fills `dst` from the start of the blob.
-    fn read(&self, dst: &mut [u8]) -> Result<(), (c_int, String)> {
-        let len = c_int::try_from(dst.len()).unwrap_or(c_int::MAX);
-        // SAFETY: `dst` has room for `len` bytes.
-        let code = unsafe { (self.connection.functions.blob_read)(self.handle, dst.as_mut_ptr().cast(), len, 0) };
-        self.connection.check(code)
-    }
-}
-
-impl Drop for Blob<'_> {
-    fn drop(&mut self) {
-        // SAFETY: the blob is open and not used after this.
-        unsafe { (self.connection.functions.blob_close)(ptr::from_ref(self.handle).cast_mut()) };
-    }
+enum Transfer<'a> {
+    Read(&'a mut [u8]),
+    Write(&'a [u8]),
 }
 
 /// The rows of a chunk table, read through one blob that moves from row to row.
@@ -62,7 +19,7 @@ pub struct ChunkBlobs<'c> {
     schema: CString,
     table: CString,
     name: String,
-    blob: Option<Blob<'c>>,
+    blob: Option<api::BlobHandle<'c>>,
 }
 
 impl<'c> ChunkBlobs<'c> {
@@ -74,18 +31,40 @@ impl<'c> ChunkBlobs<'c> {
         Ok(Self { connection, schema, table, name: name.to_owned(), blob: None })
     }
 
-    /// The blob of a row. SQLite reports a missing one as a plain error.
-    fn seek(&mut self, row: i64) -> Result<Option<&Blob<'c>>, SiftError> {
-        let moved = match self.blob.take() {
-            None => Blob::open(self.connection, &self.schema, &self.table, row),
-            Some(blob) => blob.reopen(row),
+    fn seek(&mut self, row: i64, write: bool) -> Result<(), (c_int, String)> {
+        let f = self.connection.functions;
+        let code = match &self.blob {
+            Some(blob) => (f.blob_reopen)(blob.borrow(), row),
+            // SAFETY: names are terminated and SQLite initializes the handle on success.
+            None => unsafe {
+                (f.blob_open)(
+                    self.connection.db,
+                    self.schema.as_ptr(),
+                    self.table.as_ptr(),
+                    c"data".as_ptr(),
+                    row,
+                    write.into(),
+                    &mut self.blob,
+                )
+            },
         };
-        match moved {
-            Ok(blob) => self.blob = blob,
-            Err((api::ERROR, _)) => {}
-            Err((_, message)) => return Err(self.unreadable(row, &message)),
+        let result = self.connection.check(code);
+        if result.is_err() {
+            self.release();
         }
-        Ok(self.blob.as_ref())
+        result
+    }
+
+    fn transfer(&self, blob: &api::sqlite3_blob, offset: c_int, data: Transfer<'_>) -> Result<(), (c_int, String)> {
+        let f = self.connection.functions;
+        // SAFETY: SQLite copies the slice synchronously. Chunk sizes fit in a C int.
+        let code = unsafe {
+            match data {
+                Transfer::Read(dst) => (f.blob_read)(blob, dst.as_mut_ptr(), dst.len() as c_int, offset),
+                Transfer::Write(src) => (f.blob_write)(blob, src.as_ptr(), src.len() as c_int, offset),
+            }
+        };
+        self.connection.check(code)
     }
 
     fn unreadable(&self, row: i64, reason: &str) -> SiftError {
@@ -95,10 +74,15 @@ impl<'c> ChunkBlobs<'c> {
 
 impl ChunkRows for ChunkBlobs<'_> {
     fn read(&mut self, row: i64, dst: &mut [u8]) -> Result<Option<usize>, SiftError> {
-        let Some(blob) = self.seek(row)? else { return Ok(None) };
-        let stored = blob.len().and_then(|len| dst.get_mut(..len));
+        match self.seek(row, false) {
+            Ok(()) => {}
+            Err((api::ERROR, _)) => return Ok(None),
+            Err((_, message)) => return Err(self.unreadable(row, &message)),
+        }
+        let Some(blob) = self.blob.as_ref().map(api::BlobHandle::borrow) else { return Ok(None) };
+        let stored = dst.get_mut(..(self.connection.functions.blob_bytes)(blob) as usize);
         let Some(stored) = stored else { return Err(self.unreadable(row, "it is longer than a chunk")) };
-        match blob.read(stored) {
+        match self.transfer(blob, 0, Transfer::Read(stored)) {
             Ok(()) => Ok(Some(stored.len())),
             Err((_, message)) => Err(self.unreadable(row, &message)),
         }
@@ -110,6 +94,71 @@ impl ChunkRows for ChunkBlobs<'_> {
 
     /// An open blob keeps the read lock of SQLite after its statement has ended.
     fn release(&mut self) {
-        self.blob = None;
+        if let Some(blob) = self.blob.take() {
+            (self.connection.functions.blob_close)(blob);
+        }
     }
+}
+
+impl Drop for ChunkBlobs<'_> {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct DirtyPage<'c> {
+    page: &'c PageBytes,
+    block: u32,
+}
+
+impl ChunkBlobs<'_> {
+    fn flush(&mut self, pages: &[DirtyPage<'_>], row_bytes: usize) -> Result<(), SiftError> {
+        let mut old = [0; size_of::<PageBytes>()];
+        for &DirtyPage { page, block } in pages {
+            let block = block as usize;
+            let unit = block / (row_bytes / page.len()).max(1);
+            for (i, part) in page.chunks(row_bytes).enumerate() {
+                let pos = block as u64 * page.len() as u64 + (i * row_bytes) as u64;
+                let row = (pos / row_bytes as u64) as i64;
+                let offset = (pos % row_bytes as u64) as c_int;
+                let failed = |name: &str, action: &str, (_, message): (c_int, String)| {
+                    SiftError::invalid(format!(r#"sift: cannot {action} chunk {unit} of "{name}": {message}"#))
+                };
+                self.seek(row, true).map_err(|e| failed(&self.name, "read", e))?;
+                let blob = self.blob.as_ref().ok_or_else(|| SiftError::invariant("missing writable blob"))?.borrow();
+                let before = &mut old[..part.len()];
+                self.transfer(blob, offset, Transfer::Read(before)).map_err(|e| failed(&self.name, "read", e))?;
+                for range in crate::store::changes(before, part) {
+                    self.transfer(blob, offset + range.start as c_int, Transfer::Write(&part[range]))
+                        .map_err(|e| failed(&self.name, "write", e))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct Flush<'c> {
+    schema: *const c_char,
+    name: *const c_char,
+    pages: *const DirtyPage<'c>,
+    count: usize,
+    chunk_bytes: u32,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sq_flush(
+    api: &api::sqlite3_api_routines,
+    db: &api::sqlite3,
+    call: &Flush<'_>,
+    failure: &mut Failure,
+) {
+    // SAFETY: SqFlush borrows terminated names and the dirty pages held by the cache for this call.
+    let (schema, name, pages) = unsafe { (text_at(call.schema), text_at(call.name), slice_at(call.pages, call.count)) };
+    let writer = Connection::require(api, db).and_then(|db| ChunkBlobs::new(db, &schema, &name));
+    failure.of(writer.and_then(|mut rows| rows.flush(pages, call.chunk_bytes as usize)));
 }

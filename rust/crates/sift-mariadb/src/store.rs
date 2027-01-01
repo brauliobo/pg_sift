@@ -2,14 +2,17 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use sift_abi::bytes::put_u16_at;
+pub use sift_abi::engine::CSiftSegEntry as SegmentEntry;
+use sift_bm25::read::{DocCache, SegmentMeta};
 use sift_bm25::write::{TemporaryFile, Workspace};
 use sift_host::{BlockNo, SiftError};
 use sift_page::{Extent, Fork, PageAt, PageBytes, PageSink, PageSource, PinnedPage};
 
 use crate::files::failed;
+use crate::server::MappedFile;
 
 pub const PAGE: usize = size_of::<PageBytes>();
 /// The blocks of a slot, 4 GB. The first block of a segment is its slot times this.
@@ -102,6 +105,93 @@ impl PageSink for SegmentPages {
 /// The pages of a segment in memory.
 #[derive(Copy, Clone, Debug)]
 pub struct Pages<'m>(pub &'m [u8]);
+
+#[derive(Debug)]
+enum Backing {
+    File(MappedFile),
+    Memory(Vec<u8>),
+}
+
+impl Backing {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::File(file) => file.as_slice(),
+            Self::Memory(bytes) => bytes,
+        }
+    }
+}
+
+/// Budget for cached decoded document lengths per mapped segment (4 MiB).
+const DOC_CACHE_BUDGET: usize = 4 << 20;
+
+/// A segment in memory: a mapped immutable file, or the live segment.
+#[derive(Debug)]
+pub struct Mapped {
+    entry: SegmentEntry,
+    slot: u32,
+    backing: Backing,
+    meta: OnceLock<SegmentMeta>,
+    doc_cache: Arc<DocCache>,
+}
+
+impl Mapped {
+    pub fn open(path: &str, entry: SegmentEntry, slot: u32) -> Result<Self, SiftError> {
+        let max_bytes = SLOT_BLOCKS as usize * PAGE;
+        let file = MappedFile::open(path, PAGE, max_bytes)?;
+        Ok(Self {
+            entry,
+            slot,
+            backing: Backing::File(file),
+            meta: OnceLock::new(),
+            doc_cache: Arc::new(DocCache::new(DOC_CACHE_BUDGET)),
+        })
+    }
+
+    pub fn of_memory(pages: &[u8], entry: SegmentEntry, slot: u32) -> Result<Self, SiftError> {
+        let max_bytes = SLOT_BLOCKS as usize * PAGE;
+        if !(PAGE..=max_bytes).contains(&pages.len()) {
+            return Err(crate::server::map_failed());
+        }
+        Ok(Self {
+            entry,
+            slot,
+            backing: Backing::Memory(pages.to_vec()),
+            meta: OnceLock::new(),
+            doc_cache: Arc::new(DocCache::new(DOC_CACHE_BUDGET)),
+        })
+    }
+
+    pub fn doc_cache(&self) -> Arc<DocCache> {
+        Arc::clone(&self.doc_cache)
+    }
+
+    pub fn pages(&self) -> Pages<'_> {
+        let raw = self.backing.as_slice();
+        let aligned = (raw.len() / PAGE) * PAGE;
+        Pages(&raw[..aligned])
+    }
+
+    /// The header and the directory of the segment, read and checked at the first call.
+    pub fn meta(&self) -> Result<&SegmentMeta, SiftError> {
+        if let Some(meta) = self.meta.get() {
+            return Ok(meta);
+        }
+        let read = SegmentMeta::open(self.pages(), self.entry())?;
+        Ok(self.meta.get_or_init(|| read))
+    }
+
+    pub const fn entry(&self) -> &SegmentEntry {
+        &self.entry
+    }
+
+    pub const fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    pub fn bytes(&self) -> i64 {
+        ((self.backing.as_slice().len() / PAGE) * PAGE) as i64
+    }
+}
 
 #[derive(Debug)]
 pub struct Page<'m>(&'m PageBytes);

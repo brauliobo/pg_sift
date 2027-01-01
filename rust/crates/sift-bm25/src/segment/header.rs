@@ -97,8 +97,12 @@ impl SegmentHeader {
         }
         if !self.matches(entry) {
             return Err(SiftError::corrupt_index(format!(
-                "Header: gen {}, {} docs, SBs {} to {}, avgdl {}.",
-                self.generation, self.ndocs, self.sb_lo, self.sb_hi, self.avgdl_ref
+                "Header (gen {}, {} docs, SBs {}-{}, avgdl {}) does not match its directory entry.",
+                self.generation,
+                self.ndocs,
+                self.sb_lo,
+                self.sb_hi,
+                average_length(self.avgdl_ref)
             )));
         }
         if !self.sections_tile(stream_len) {
@@ -124,6 +128,19 @@ impl SegmentHeader {
             && Some(self.dict.off) == self.postings.off.checked_add(self.postings.len)
             && root_end.is_some_and(|end| end <= stream_len)
     }
+}
+
+/// The on-disk header diagnostic prints avgdl with six significant digits (%g).
+fn average_length(value: f32) -> String {
+    let scientific = format!("{value:.5e}");
+    let Some((mantissa, exponent)) = scientific.split_once('e') else { return scientific.to_lowercase() };
+    let exponent = exponent.parse::<i32>().unwrap_or_default();
+    if !(-4..6).contains(&exponent) {
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        return format!("{mantissa}e{exponent:+03}");
+    }
+    let fixed = format!("{value:.*}", (5 - exponent) as usize);
+    if fixed.contains('.') { fixed.trim_end_matches('0').trim_end_matches('.').to_owned() } else { fixed }
 }
 
 fn section_at(used: &[u8], i: usize) -> CSiftSectionRef {

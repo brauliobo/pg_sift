@@ -18,9 +18,9 @@ pub(crate) use document::Document;
 pub use match_doc::{
     code_points, first_char_len, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match,
 };
-pub(crate) use node::{Node, Phrase, term_of};
+pub(crate) use node::{Node, Phrase, prefix_term, term_of};
 pub use parse::{QueryLimits, deparse_query_with_fmt, parse_query_bytes_with_limits};
-pub(crate) use words::Words;
+pub use words::Words;
 
 use crate::dict::nfa::Nfa;
 

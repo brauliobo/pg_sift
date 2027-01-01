@@ -11,16 +11,16 @@ name = "sift_udf"
 crate-type = ["staticlib", "rlib"]
 
 [features]
-# The symbols the server looks for, and today's engine, which needs the C of mariadb/ and sqlite/host/: what `make -C mariadb` builds.
-plugin = ["dep:old-engine"]
-simd-none = ["old-engine?/simd-none"]
+# The symbols the server looks for: what `make -C mariadb` builds.
+plugin = []
+simd-none = ["sift-simd/simd-none"]
 
 [dependencies]
 sift-abi.workspace = true
 sift-bm25.workspace = true
 sift-host.workspace = true
 sift-page.workspace = true
-old-engine = { package = "sift-ffi", path = "../sift-ffi", optional = true, default-features = false, features = ["host-embed"] }
+sift-simd.workspace = true
 
 # The interface of the server: `src/server` is the only module that allows unsafe code.
 [lints.rust]

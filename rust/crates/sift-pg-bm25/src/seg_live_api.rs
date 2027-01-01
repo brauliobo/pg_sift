@@ -2,11 +2,9 @@ use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::host::{alloc_cur_pair, unwrap_or_raise};
 use crate::liveness::{
     seg_live_mask_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
-    sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
+    sift_rs_r3_seg_live_docs,
 };
-use crate::livestream::{
-    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
-};
+use crate::livestream::{sift_rs_r3_seg_cursor, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};
 use crate::query_api::checked_call;
 use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegSink, CSiftSegment};
 use crate::seg_api::sift_seg_docs_next;
@@ -89,15 +87,10 @@ pub unsafe fn sift_seg_lookup(
 ) -> bool {
     unwrap_or_raise(unsafe { seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info) })
 }
-pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_delete_key(seg, key, &mut ok, eb)) };
-    ok
-}
 pub unsafe fn count_dead(seg: *mut CSiftSegment, h: *const CSiftLive2HeaderData, dead: *mut u32) {
     unsafe { checked_call(|eb| sift_rs_r3_count_dead(&mut *seg, &*h, dead, eb)) };
 }
-pub unsafe extern "C" fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
+pub unsafe fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
     let mut n = 0u64;
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_docs(seg, &mut n, eb)) };
     n
@@ -110,7 +103,7 @@ pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
 pub unsafe fn sift_seg_stream(seg: *mut CSiftSegment, budget: usize, sink: *const CSiftSegSink, arg: *mut c_void) {
     unsafe { checked_call(|eb| sift_rs_r3_seg_stream(seg, budget, sink, arg, eb)) };
 }
-pub unsafe extern "C" fn sift_seg_cursor(
+pub unsafe fn sift_seg_cursor(
     seg: *mut CSiftSegment,
     pool: *mut SiftSegReaders,
     lo: *const c_char,
@@ -121,14 +114,4 @@ pub unsafe extern "C" fn sift_seg_cursor(
         checked_call(|eb| sift_rs_r3_seg_cursor(seg, pool.cast(), lo.cast::<u8>(), lolen, (&raw mut c).cast(), eb))
     };
     c
-}
-pub unsafe extern "C" fn sift_seg_cursor_doc(
-    c: *mut SiftSegCursor,
-    key: *mut u64,
-    dl: *mut u16,
-    fdl: *mut *const u16,
-) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_cursor_doc(c.cast(), key, dl, fdl, &mut ok, eb)) };
-    ok
 }

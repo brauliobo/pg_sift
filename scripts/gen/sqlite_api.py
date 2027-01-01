@@ -12,18 +12,19 @@ from pathlib import Path
 import re
 import sys
 
-USED = """blob_bytes blob_close blob_open blob_read blob_reopen create_module_v2 declare_vtab errmsg free malloc64 result_int64 result_text value_bytes value_int64
+USED = """blob_bytes blob_close blob_open blob_read blob_reopen blob_write create_module_v2 declare_vtab errmsg free malloc64 result_int64 result_text value_bytes value_int64
 value_text""".split()
 CALLBACKS = "xConnect xBestIndex xDisconnect xOpen xClose xFilter xNext xEof xColumn xRowid".split()
 CONSTANTS = "OK ERROR CONSTRAINT INDEX_CONSTRAINT_EQ".split()
 OPAQUE = "sqlite3 sqlite3_blob sqlite3_context sqlite3_value".split()
-OBJECTS = {f"*mut {name}": f"&{name}" for name in OPAQUE} | {"*mut *mut sqlite3_blob": "&mut Option<&'c sqlite3_blob>", "*const sqlite3_module": "Slot"}
+OBJECTS = {f"*mut {name}": f"&{name}" for name in OPAQUE} | {"*mut *mut sqlite3_blob": "&mut Option<BlobHandle<'c>>", "*const sqlite3_module": "Slot"}
 MADE = OBJECTS | {
     "*mut sqlite3_vtab": "&T", "*mut *mut sqlite3_vtab": "&mut MaybeUninit<Box<T>>", "*mut sqlite3_vtab_cursor": "&mut C",
     "*mut *mut sqlite3_vtab_cursor": "&mut MaybeUninit<Box<C>>", "*mut c_void": "&D", "*mut sqlite3_index_info": "&mut sqlite3_index_info", "*mut i64": "&mut i64",
     "*mut *mut sqlite3_value": "*const &sqlite3_value"}
 OWN = {"xDisconnect": {"*mut sqlite3_vtab": "Box<T>"}, "xClose": {"*mut sqlite3_vtab_cursor": "Box<C>"},
-       "blob_close": {"*mut sqlite3_blob": "*mut sqlite3_blob"},                             # ends the object
+       "blob_close": {"*mut sqlite3_blob": "BlobHandle<'_>"},
+       "blob_read": {"*mut c_void": "*mut u8"}, "blob_write": {"*const c_void": "*const u8"},
        "result_text": {"Option<unsafe extern \"C\" fn(*mut c_void)>": "Slot"}}              # a function, or TRANSIENT
 FIELDS = {"pModule": "Slot", "nRef": "Cell<c_int>", "zErrMsg": "Cell<*mut c_char>"}      # SQLite changes the last two while a callback has the table
 STRUCTS = "sqlite3_vtab sqlite3_vtab_cursor sqlite3_index_constraint sqlite3_index_orderby sqlite3_index_constraint_usage sqlite3_index_info sqlite3_module".split()
@@ -104,6 +105,16 @@ def main(headers):
         print(f"pub const {name}: c_int = {value};")
     for name in OPAQUE:
         print(f"\n#[repr(C)]\n#[derive(Debug)]\npub struct {name} {{\n    _opaque: UnsafeCell<[u8; 0]>,\n}}")
+    print("""
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct BlobHandle<'c>(&'c sqlite3_blob);
+
+impl BlobHandle<'_> {
+    pub fn borrow(&self) -> &sqlite3_blob {
+        self.0
+    }
+}""")
     for name in STRUCTS:
         print(f"\n#[repr(C)]\n#[derive(Debug)]\npub struct {name}{'<T, C, D>' if name == 'sqlite3_module' else ''} {{")
         typed = lambda field, kind: kind if "fn(" not in kind or field in CALLBACKS else "Slot"

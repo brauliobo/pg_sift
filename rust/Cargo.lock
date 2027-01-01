@@ -368,9 +368,9 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-bm25",
- "sift-ffi",
  "sift-host",
  "sift-page",
+ "sift-simd",
 ]
 
 [[package]]
@@ -943,9 +943,9 @@ dependencies = [
  "sift-abi",
  "sift-bm25",
  "sift-f1-store",
- "sift-ffi",
  "sift-host",
  "sift-page",
+ "sift-simd",
 ]
 
 [[package]]

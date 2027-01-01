@@ -14,7 +14,7 @@ use crate::query::{Document, Node, Query};
 use crate::segment::masks::{OffsetMask, PageMask, PageMasks, PageUnion, bits_of, pages_of};
 
 /// Terms that all words of a query together may be expanded to and still be read side by side.
-const MAX_OPEN_TERMS: usize = 65_536;
+pub(super) const MAX_OPEN_TERMS: usize = 65_536;
 
 /// The documents that a search may find, from outside the query.
 pub trait Filter {
@@ -126,6 +126,46 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>, L: Liveness> Part<S,
         self.found.as_mut().map_or(Ok(None), |found| found.seek(&mut self.segment, sb))
     }
 
+    fn candidate(&mut self, from: u32, counting: bool) -> Result<Option<(u32, Option<u32>)>, SiftError> {
+        if counting
+            && self.sure.is_none()
+            && let Some(term) = self.found.as_mut().and_then(Cursor::single_term)
+            && term.has_cheap_bounds()
+        {
+            return Ok(term.seek(from)?.map(|group| {
+                let docs = group.documents();
+                (docs.sb, Some(docs.count))
+            }));
+        }
+        Ok(self.seek(from)?.map(|sb| (sb, None)))
+    }
+
+    fn count_groups(parts: &mut [Self], sb: u32, groups: &[(usize, u32)]) -> Result<Option<u64>, SiftError> {
+        if let [(part, n)] = groups {
+            return Ok(parts[*part].live.is_clean(sb)?.then_some(u64::from(*n)));
+        }
+        let mut words = [0; crate::SIFT_SB_PAGES];
+        for &(index, _) in groups {
+            let part = &mut parts[index];
+            let Some(term) = part.found.as_mut().and_then(Cursor::single_term) else { return Ok(None) };
+            let group = term.here();
+            let docs = group.documents();
+            if docs.width > 8 || !part.live.is_clean(sb)? {
+                return Ok(None);
+            }
+            if docs.width == 4 {
+                for (page, row) in pages_of(docs.pages).zip(docs.rows.as_chunks::<4>().0) {
+                    words[page] |= u64::from(u32::from_le_bytes(*row));
+                }
+            } else {
+                for (page, row) in docs.pages() {
+                    words[page] |= crate::bitmap::ld_upto8(row);
+                }
+            }
+        }
+        Ok(Some(sift_simd::bits::bits_count(&words)))
+    }
+
     /// Leaves in `rows` the documents of the superblock the part is at.
     fn collect(&mut self, sb: u32, filter: Option<&dyn Filter>) -> Result<(), SiftError> {
         let Self { live, found, rows, .. } = self;
@@ -217,7 +257,7 @@ where
 
     /// The first superblock at or after `from` with documents that match or may match.
     pub fn next(&mut self, from: u32) -> Result<Option<Matches<'_>>, SiftError> {
-        let found = self.advance(from)?;
+        let found = self.advance(from..u32::MAX, None)?;
         Ok(found.map(|sb| Matches { sb, rows: &self.rows, open: &self.open }))
     }
 
@@ -227,64 +267,95 @@ where
         mut from: u32,
         verify: &mut dyn Verify,
     ) -> Result<Option<(u32, &PageMasks)>, SiftError> {
-        while let Some(sb) = self.advance(from)? {
-            if !self.open.is_empty() {
-                let Self { analyzer, query, rows, open, .. } = self;
-                let rejected = &mut *open;
-                rejected.edit(|pages, masks| {
-                    refused(sb, pages, masks, &mut |key| {
-                        verify.row(key, &mut |text| Document::read(text, analyzer)?.confirms(query))
-                    })
-                })?;
-                rows.subtract(rejected);
-            }
+        while let Some(sb) = self.advance(from..u32::MAX, None)? {
+            self.verify(sb, verify)?;
             if !self.rows.is_empty() {
                 return Ok(Some((sb, &self.rows)));
             }
-            let Some(next) = sb.checked_add(1) else { break };
-            from = next;
+            from = sb + 1;
         }
         Ok(None)
     }
 
+    fn verify(&mut self, sb: u32, verify: &mut dyn Verify) -> Result<(), SiftError> {
+        let Self { analyzer, query, rows, open, .. } = self;
+        if !open.is_empty() {
+            open.edit(|pages, masks| {
+                refused(sb, pages, masks, &mut |key| {
+                    verify.row(key, &mut |text| Document::read(text, analyzer)?.confirms(query))
+                })
+            })?;
+            rows.subtract(open);
+        }
+        Ok(())
+    }
+
     /// Counts the documents that match in these superblocks. A search counts ranges in ascending order.
-    pub fn count(&mut self, superblocks: Range<u32>, verify: &mut dyn Verify) -> Result<u64, SiftError> {
-        let (mut from, mut count) = (superblocks.start, 0);
-        let within = |found: &(u32, &PageMasks)| found.0 < superblocks.end;
-        while let Some((sb, rows)) = self.next_verified(from, verify)?.filter(within) {
-            count += rows.count();
-            from = sb + 1;
+    pub fn count(&mut self, mut superblocks: Range<u32>, verify: &mut dyn Verify) -> Result<u64, SiftError> {
+        let mut count = 0;
+        while let Some(sb) = self.advance(superblocks.clone(), Some(&mut count))? {
+            self.verify(sb, verify)?;
+            count += self.rows.count();
+            superblocks.start = sb + 1;
         }
         Ok(count)
     }
 
-    fn advance(&mut self, mut from: u32) -> Result<Option<u32>, SiftError> {
-        loop {
+    fn advance(&mut self, mut range: Range<u32>, mut count: Option<&mut u64>) -> Result<Option<u32>, SiftError> {
+        let mut groups = Vec::new();
+        while let Some(mut from) = range.next() {
             if let Some(filter) = self.filter {
-                let Some(allowed) = filter.next(from) else { return Ok(None) };
+                let Some(allowed) = filter.next(from) else { break };
                 from = allowed;
             }
-            let mut first: Option<u32> = None;
-            for part in &mut self.parts {
-                first = first.into_iter().chain(part.seek(from)?).min();
+            let mut sb = range.end;
+            let mut grouped = true;
+            groups.clear();
+            for (index, part) in self.parts.iter_mut().enumerate() {
+                if part.segment.meta().header.sb_lo > sb || part.segment.meta().header.sb_hi < from {
+                    continue;
+                }
+                if let Some((at, n)) = part.candidate(from, count.is_some() && self.filter.is_none())?
+                    && at <= sb
+                {
+                    if at < sb {
+                        groups.clear();
+                        grouped = true;
+                        sb = at;
+                    }
+                    if let Some(n) = n {
+                        groups.push((index, n));
+                    } else {
+                        grouped = false;
+                    }
+                }
             }
-            let Some(sb) = first else { return Ok(None) };
-            if self.filter.is_none_or(|filter| filter.next(sb) == Some(sb)) {
+            if sb >= range.end {
+                break;
+            }
+            if let Some(total) = count.as_deref_mut()
+                && grouped
+                && let Some(n) = Part::count_groups(&mut self.parts, sb, &groups)?
+            {
+                *total += n;
+            } else if self.filter.is_none_or(|filter| filter.next(sb) == Some(sb)) {
                 self.gather(sb)?;
                 if !self.rows.is_empty() {
                     return Ok(Some(sb));
                 }
             }
-            let Some(next) = sb.checked_add(1) else { return Ok(None) };
-            from = next;
+            range.start = sb + 1;
         }
+        Ok(None)
     }
 
     fn gather(&mut self, sb: u32) -> Result<(), SiftError> {
         self.gathered.clear();
         self.gathered_open.clear();
         for part in &mut self.parts {
-            if part.seek(sb)? == Some(sb) {
+            if (part.segment.meta().header.sb_lo..=part.segment.meta().header.sb_hi).contains(&sb)
+                && part.seek(sb)? == Some(sb)
+            {
                 part.collect(sb, self.filter)?;
                 self.gathered.add(&part.rows);
                 part.leave_open(sb)?;

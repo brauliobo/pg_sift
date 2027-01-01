@@ -4,10 +4,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 
 use sift_host::SiftError;
+use sift_simd::cpu::{SimdMode, rebind_mode};
 
 use crate::index::{self, Index};
 use crate::store::TEMPORARY_DIR;
-use crate::{bridge, files, merge, server};
+use crate::{files, merge, server};
 
 const MAX_OPEN: usize = 256;
 
@@ -16,8 +17,9 @@ static OPEN: RwLock<Vec<Arc<Index>>> = RwLock::new(Vec::new());
 static BASE: OnceLock<Result<String, SiftError>> = OnceLock::new();
 
 fn set_up(base: String, temporary: &str) -> Result<String, SiftError> {
+    let mode = std::env::var("SIFT_SIMD").ok().and_then(|s| SimdMode::parse(&s)).unwrap_or(SimdMode::Auto);
+    let _ = rebind_mode(mode);
     std::fs::create_dir_all(&base).map_err(files::failed("create", &base))?;
-    bridge::set_temp_dir(temporary)?;
     TEMPORARY_DIR.get_or_init(|| temporary.to_owned());
     Ok(base)
 }

@@ -1,9 +1,9 @@
 # pg_sift for SQLite: design, correctness and measurements
 
 Internals of the SQLite extension (`sift` for SQLite, release artifact `sift-sqlite`). Usage, installation and the headline numbers are in
-[README.md](README.md). The extension compiles the portable core of `../src` (the files of `src/portable.list`: codec, dictionary, segment writer and reader, BM25 scoring
-with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the host implementation in `host/` (`host.h`, `host.c`, `regex.c`) that
-`src/core/host.h` selects with `-DSIFT_HOST_SQLITE`; the storage, write path, merge driver, virtual table, snippets, facets and parallel scans are new (`sq*.c`).
+[README.md](README.md). The extension links `sift-sqlite` directly to the shared Rust crates for analysis, indexing, search, verification
+and CPU dispatch. The C virtual table provides the manifest, chunk cache and worker pool. Only the standalone column and top-k
+tests link the portable C interface in `sift-ffi`.
 
 ## Design
 
@@ -20,7 +20,7 @@ with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the
   shadow tables (`xShadowName` declares them); `DROP TABLE` removes them.
 - **Page cache.** A bounded slab of 64-byte-aligned slots (`cache_size`, default 64 MiB; at least 64 units), a hash and
   CLOCK eviction that never takes a pinned or dirty slot. A miss is one `sqlite3_blob_read` of the row straight into the
-  slot (one copy). Every pointer the engine holds is a pinned buffer (`ReadBuffer`/`ReleaseBuffer` count pins; a pin left
+  slot (one copy). Every pointer the engine holds is a pinned buffer (a pin left
   after a call is counted in `pin_leaks` and recovered). Edits to the liveness pages (delete) are written back with
   `sqlite3_blob_write` in the same transaction; a rollback drops every cached edit. SQLite's read lock is not held
   between statements (blob handles are closed when no cursor or transaction needs them).
@@ -35,16 +35,11 @@ with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the
   inputs retired in one SQLite transaction: a rollback, an error or a killed process leaves the old segments valid
   (tests inject a fault and `_exit` in the middle of the write). Merging purges deleted documents from df/N/avgdl, so
   ranked scores of a table with deletes move at the merge, not before (as in pg_sift until vacuum).
-- **Threads.** The shim's allocation and error state is thread-local; the engine's two process-global mutable objects are
-  made safe (the scan limit of `bm25/bitmap/bitmap.c` is `_Thread_local` when the build defines `SIFT_HOST_SQLITE` or `SIFT_HOST_MARIADB`,
-  the wide-prefix cache of `bm25/prefix.c` is behind a mutex that the build adds around its entry point). Each connection has its own
-  tables, cache and statements, so threads with their own connections, and one connection shared by threads in
-  serialized mode, work (stress test, below). The loader sets `sqlite3_api` once under a lock.
-- **Parallel scans** (`parallel=N`, default off). A ranked top-k or a count of a phrase runs on N participants: the
-  caller and threads of a process-wide pool, all over the same segments, using the engine's own distribution
-  (`bm25/parallel.c`: morsels of units, shared threshold, last finisher merges; result identical to the serial one). It
-  needs the index resident in the page cache and no document text, and is used only when the estimated postings are
-  100,000 or more; otherwise the scan is serial. See the measurements for what it buys.
+- **Threads.** Allocation and error state are thread-local. Each connection has its own tables, cache and statements.
+  The loader sets `sqlite3_api` once under a lock.
+- **Parallel scans** (`parallel=N`, default off). The connection thread loads the snapshot into its cache before starting
+  workers. Workers pin resident pages, share a score threshold for ranked searches and return candidates to the leader.
+  Small scans and scans that need uncached pages run serially.
 - **SIMD.** AVX2/AVX-512 kernels are chosen at load from the CPU (`sift_isa()`), capped by `SIFT_SIMD=scalar|avx2|avx512`
   (environment) or `sift_simd(level)`; `make SIMD=none` links no vector code at all (the vector levels dispatch to the
   scalar tables). Other architectures build as `SIMD=none` automatically. Scores are bit-identical across paths

@@ -27,33 +27,31 @@ tbl(const SqStore *st, const char *suffix)
 	return sqlite3_mprintf("\"%w\".\"%w_%s\"", st->schema, st->name, suffix);
 }
 
-/* fmt gets the quoted shadow table suffix as %s, and optionally one more string */
-static void
-exec(SqStore *st, const char *fmt, const char *suffix, const char *extra)
+void
+sq_exec_sql(SqStore *st, char *sql)
 {
-	char	   *t = tbl(st, suffix),
-			   *sql = sqlite3_mprintf(fmt, t, extra);
 	int			rc = sqlite3_exec(st->db, sql, NULL, NULL, NULL);
 
 	sqlite3_free(sql);
-	sqlite3_free(t);
 	CHECK(st, rc);
 }
 
 sqlite3_stmt *
 prep(SqStore *st, sqlite3_stmt **slot, const char *fmt, const char *suffix)
 {
-	if (*slot == NULL)
-	{
-		char	   *t = tbl(st, suffix),
-				   *sql = sqlite3_mprintf(fmt, t);
-		int			rc = sqlite3_prepare_v3(st->db, sql, -1, SQLITE_PREPARE_PERSISTENT, slot, NULL);
+	sqlite3_stmt *q;
+	char	   *sql;
+	int			rc;
 
-		sqlite3_free(sql);
-		sqlite3_free(t);
-		CHECK(st, rc);
-	}
-	return *slot;
+	if (slot && *slot)
+		return *slot;
+	sql = sqlite3_mprintf(fmt, tbl(st, suffix));
+	rc = sqlite3_prepare_v3(st->db, sql, -1, slot ? SQLITE_PREPARE_PERSISTENT : 0, &q, NULL);
+	sqlite3_free(sql);
+	CHECK(st, rc);
+	if (slot)
+		*slot = q;
+	return q;
 }
 
 static void
@@ -270,35 +268,25 @@ cache_get(SqStore *st, uint32 unit)
 	return s;
 }
 
-/* All units go; the caller holds no pin */
+/* Only a reload after rollback or another connection's changes can discard edited pages. */
 void
-cache_invalidate(SqStore *st)
+sq_store_invalidate(SqStore *st, bool discard_edits)
 {
 	SqCache    *c = st->cache;
 
 	if (c)
 		c->all_held = false;
 	for (uint32 i = 0; c && i < c->hard; i++)
-		if (c->slot[i].valid && c->slot[i].pins <= 0)
+		if (c->slot[i].valid && c->slot[i].pins <= 0 && (discard_edits || !c->slot[i].dirty))
 		{
-			c->slot[i].dirty = 0;
-			c->slot[i].queued = 0;
 			cache_unlink(c, i);
 			madvise(slot_data(st, i), st->unit, MADV_DONTNEED);
 		}
 	if (c)
 		cache_recount_held(c);
-	st->ndirty = 0;
-	sq_store_close_del_segs(st);
-	sift_host_segcache_drop_rel(st->rel.rd_locator.relNumber);
+	if (discard_edits)
+		st->ndirty = 0;
 	st->epoch++;
-	st->rel.rd_locator.relNumber = (st->serial << 12) + (st->epoch & 0xFFF);
-}
-
-void
-sq_store_invalidate(SqStore *st)
-{
-	cache_invalidate(st);
 }
 
 void
@@ -318,20 +306,10 @@ cache_drop_unit(SqStore *st, uint32 unit)
 void
 sq_store_set_cache(SqStore *st, int cache_kib)
 {
+	sq_store_flush_pages(st);
 	cache_free(st->cache);
 	st->cache = NULL;
-	st->ndirty = 0;
 	st->cache_kib = cache_kib;
-}
-
-void
-sq_store_close_del_segs(SqStore *st)
-{
-	for (int i = 0; i < st->ndel_segs; i++)
-		sift_seg_close(st->del_seg[i]);
-	st->ndel_segs = 0;
-	if (st->del_cx)
-		MemoryContextReset(st->del_cx);
 }
 
 void
@@ -352,13 +330,13 @@ sq_store_recover(SqStore *st)
 bool
 sq_store_preload(SqStore *st)
 {
-	const SiftDirSnapshot *d = st->dir;
+	const SqDirectory *d = st->dir;
 	uint64		missing = 0;
 
 	if (st->cache == NULL)
 		st->cache = cache_new(st);
-	if (st->resident_epoch == st->epoch + 1 && st->resident_version == d->version &&
-		st->resident_evictions == st->cache->evictions)
+	if (st->cache->resident_epoch == st->epoch + 1 && st->cache->resident_version == d->version &&
+		st->cache->resident_evictions == st->cache->evictions)
 		return true;
 	for (int i = 0; i < d->nsegs; i++)
 		missing += d->segs[i].header_blk / st->P - d->segs[i].reserved / st->P + 1;
@@ -373,9 +351,9 @@ sq_store_preload(SqStore *st)
 	for (int i = 0; i < d->nsegs; i++)
 		for (uint32 u = d->segs[i].reserved / st->P; u <= d->segs[i].header_blk / st->P; u++)
 			cache_get(st, u);
-	st->resident_epoch = st->epoch + 1;
-	st->resident_version = d->version;
-	st->resident_evictions = st->cache->evictions;
+	st->cache->resident_epoch = st->epoch + 1;
+	st->cache->resident_version = d->version;
+	st->cache->resident_evictions = st->cache->evictions;
 	return true;
 }
 
@@ -394,20 +372,17 @@ sq_store_new(sqlite3 *db, const char *schema, const char *name, const SqOptions 
 {
 	SqStore    *st = calloc(1, sizeof(SqStore));
 
-	st->dir = sift_dir_alloc(SIFT_DIR_POLICY_MAX);
+	st->dir = calloc(1, sizeof(*st->dir));
 	st->db = db;
 	st->schema = strdup(schema);
 	st->name = strdup(name);
 	st->chunks_name = sqlite3_mprintf("%s_chunks", name);
-	st->opts = *opts;
+	st->opts = opts;
 	st->cache_kib = cache_kib;
 	st->serial = __atomic_add_fetch(&store_serial, 1, __ATOMIC_RELAXED);
 	set_geometry(st, chunk_bytes);
 	st->hw = 2;								/* blocks 0 and 1 stay unused, as the metapage and directory of an index */
 	st->next_gen = 1;
-	snprintf(st->rel.relname, sizeof(st->rel.relname), "%s", name);
-	st->rel.store = st;
-	st->rel.rd_locator.relNumber = st->serial << 12;
 	return st;
 }
 
@@ -415,10 +390,6 @@ void
 sq_store_free(SqStore *st)
 {
 	finalize_all(st);
-	sq_store_close_del_segs(st);
-	if (st->del_cx)
-		MemoryContextDelete(st->del_cx);
-	sift_host_segcache_drop_rel(st->rel.rd_locator.relNumber);
 	cache_free(st->cache);
 	free(st->dir);
 	free(st->dirty);
@@ -426,18 +397,6 @@ sq_store_free(SqStore *st)
 	free(st->name);
 	sqlite3_free(st->chunks_name);
 	free(st);
-}
-
-Relation
-sq_store_rel(SqStore *st)
-{
-	return &st->rel;
-}
-
-const SqOptions *
-sq_store_options(const SqStore *st)
-{
-	return &st->opts;
 }
 
 int
@@ -449,28 +408,25 @@ sq_store_chunk_bytes(const SqStore *st)
 void
 sq_store_create_tables(SqStore *st)
 {
-	char	   *chunk = sqlite3_mprintf("%d", st->chunk_bytes);
-
 	if (!chunk_size_ok(st->chunk_bytes))
 		elog(ERROR, "sift: chunk must be a power of two from 4096 to 65536");
-	exec(st, "CREATE TABLE %s(id INTEGER PRIMARY KEY, data BLOB)", "chunks", NULL);
-	exec(st, "CREATE TABLE %s(gen INTEGER PRIMARY KEY, header_blk, first_blk, sb_lo, sb_hi, ndocs, sum_dl, bytes, flags)", "segs", NULL);
-	exec(st, "CREATE TABLE %s(id INTEGER PRIMARY KEY, version, lversion, hw, next_gen)", "meta", NULL);
-	exec(st, "CREATE TABLE %s(k PRIMARY KEY, v) WITHOUT ROWID", "config", NULL);
-	exec(st, "INSERT INTO %s VALUES(1, 1, 1, 2, 1)", "meta", NULL);		/* version, lversion, hw, next_gen */
+	sq_exec_sql(st, sqlite3_mprintf("CREATE TABLE %z(id INTEGER PRIMARY KEY, data BLOB)", tbl(st, "chunks")));
+	sq_exec_sql(st, sqlite3_mprintf("CREATE TABLE %z(gen INTEGER PRIMARY KEY, header_blk, first_blk, sb_lo, sb_hi, ndocs, sum_dl, bytes, flags)", tbl(st, "segs")));
+	sq_exec_sql(st, sqlite3_mprintf("CREATE TABLE %z(id INTEGER PRIMARY KEY, version, lversion, hw, next_gen)", tbl(st, "meta")));
+	sq_exec_sql(st, sqlite3_mprintf("CREATE TABLE %z(k PRIMARY KEY, v) WITHOUT ROWID", tbl(st, "config")));
+	sq_exec_sql(st, sqlite3_mprintf("INSERT INTO %z VALUES(1, 1, 1, 2, 1)", tbl(st, "meta")));		/* version, lversion, hw, next_gen */
 	sq_store_config_set(st, "format", SQ_STORE_FORMAT);
 	sq_store_config_set(st, "chunk", st->chunk_bytes);
-	sqlite3_free(chunk);
 }
 
 void
 sq_store_drop_tables(SqStore *st)
 {
 	finalize_all(st);
-	exec(st, "DROP TABLE IF EXISTS %s", "chunks", NULL);
-	exec(st, "DROP TABLE IF EXISTS %s", "segs", NULL);
-	exec(st, "DROP TABLE IF EXISTS %s", "meta", NULL);
-	exec(st, "DROP TABLE IF EXISTS %s", "config", NULL);
+	sq_exec_sql(st, sqlite3_mprintf("DROP TABLE IF EXISTS %z", tbl(st, "chunks")));
+	sq_exec_sql(st, sqlite3_mprintf("DROP TABLE IF EXISTS %z", tbl(st, "segs")));
+	sq_exec_sql(st, sqlite3_mprintf("DROP TABLE IF EXISTS %z", tbl(st, "meta")));
+	sq_exec_sql(st, sqlite3_mprintf("DROP TABLE IF EXISTS %z", tbl(st, "config")));
 }
 
 void
@@ -481,21 +437,14 @@ sq_store_rename(SqStore *st, const char *newname)
 	st->name = strdup(newname);
 	sqlite3_free(st->chunks_name);
 	st->chunks_name = sqlite3_mprintf("%s_chunks", newname);
-	snprintf(st->rel.relname, sizeof(st->rel.relname), "%s", newname);
 }
 
 int64_t
 sq_store_config_get(SqStore *st, const char *key, int64_t dflt)
 {
-	sqlite3_stmt *q;
-	char	   *t = tbl(st, "config"),
-			   *sql = sqlite3_mprintf("SELECT v FROM %s WHERE k = ?1", t);
-	int			rc = sqlite3_prepare_v2(st->db, sql, -1, &q, NULL);
+	sqlite3_stmt *q = prep(st, NULL, "SELECT v FROM %z WHERE k = ?1", "config");
 	int64_t		v = dflt;
 
-	sqlite3_free(sql);
-	sqlite3_free(t);
-	CHECK(st, rc);
 	sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
 	if (sqlite3_step(q) == SQLITE_ROW)
 		v = sqlite3_column_int64(q, 0);
@@ -506,14 +455,9 @@ sq_store_config_get(SqStore *st, const char *key, int64_t dflt)
 void
 sq_store_config_set(SqStore *st, const char *key, int64_t value)
 {
-	sqlite3_stmt *q;
-	char	   *t = tbl(st, "config"),
-			   *sql = sqlite3_mprintf("INSERT OR REPLACE INTO %s VALUES(?1, ?2)", t);
-	int			rc = sqlite3_prepare_v2(st->db, sql, -1, &q, NULL);
+	sqlite3_stmt *q = prep(st, NULL, "INSERT OR REPLACE INTO %z VALUES(?1, ?2)", "config");
+	int			rc;
 
-	sqlite3_free(sql);
-	sqlite3_free(t);
-	CHECK(st, rc);
 	sqlite3_bind_text(q, 1, key, -1, SQLITE_STATIC);
 	sqlite3_bind_int64(q, 2, value);
 	rc = sqlite3_step(q);
@@ -579,7 +523,6 @@ sq_store_stats(SqStore *st, SqStoreStats *out)
 
 /* ---------- pages ---------- */
 
-/* The store the calling thread is working for: ReleaseBuffer has no relation argument */
 static _Thread_local SqStore *cur_store;
 
 SqStore *
@@ -629,10 +572,9 @@ slot_index(const SqStore *st, Buffer buf)
 	return (uint32) ((buf - st->cache->base) / st->unit);
 }
 
-Buffer
-ReadBuffer(Relation rel, BlockNumber blkno)
+static Buffer
+pin(SqStore *st, BlockNumber blkno)
 {
-	SqStore    *st = rel->store;
 	uint32		s = cache_get(st, blkno / st->P);
 	SqSlot	   *sl = &st->cache->slot[s];
 
@@ -657,13 +599,6 @@ unpin(SqStore *st, Buffer buf)
 	}
 }
 
-void
-sq_unpin(Buffer buf)
-{
-	if (buf != NULL)
-		unpin(cur_store, buf);
-}
-
 /* A page for the searches of rust/crates/sift-sqlite/src/sys/search.rs, which no error may jump over; NULL when failure is set */
 const char *
 sq_page_pin(SqStore *st, uint32 blkno, SqFailure *failure)
@@ -671,7 +606,7 @@ sq_page_pin(SqStore *st, uint32 blkno, SqFailure *failure)
 	Buffer volatile buf = NULL;
 
 	SQ_TRY();
-	buf = ReadBuffer(&st->rel, blkno);
+	buf = pin(st, blkno);
 	SQ_CATCH();
 	sq_failure_keep(failure);
 	if (!st->shared)
@@ -686,134 +621,60 @@ sq_page_unpin(SqStore *st, const char *page)
 	unpin(st, (Buffer) page);
 }
 
-BlockNumber
-BufferGetBlockNumber(Buffer buf)
+void
+sq_store_edit(SqStore *st, BlockNumber block, uint32 offset, const void *bytes, size_t len)
 {
-	SqStore    *st = cur_store;
-	uint32		s = slot_index(st, buf);
-
-	return st->cache->slot[s].chunk * st->P + (uint32) ((buf - slot_data(st, s)) / SQ_PAGE);
-}
-
-GenericXLogState *
-GenericXLogStart(Relation rel)
-{
-	return (GenericXLogState *) rel;
-}
-
-Page
-GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buf, int flags)
-{
-	SqStore    *st = ((Relation) state)->store;
-	uint32		s = slot_index(st, buf);
+	uint32		s = cache_get(st, block / st->P);
 	SqSlot	   *sl = &st->cache->slot[s];
+	uint32		pg = block % st->P;
+	Buffer		buf = slot_data(st, s) + (size_t) pg * SQ_PAGE;
 
+	memcpy(buf + offset, bytes, len);
 	if (!slot_held(sl))
 		st->cache->nheld++;
-	sl->dirty |= 1 << ((buf - slot_data(st, s)) / SQ_PAGE);
-	st->changed = true;				/* a rollback must drop the edit */
-	if (!sl->queued)
+	if (sl->dirty & (1u << pg))
+		return;
+	if (st->ndirty == st->dirty_cap)
 	{
-		sl->queued = 1;
-		if (st->ndirty == st->dirty_cap)
-		{
-			st->dirty_cap = st->dirty_cap ? st->dirty_cap * 2 : 64;
-			st->dirty = realloc(st->dirty, st->dirty_cap * sizeof(uint32));
-		}
-		st->dirty[st->ndirty++] = s;
+		st->dirty_cap = st->dirty_cap ? st->dirty_cap * 2 : 64;
+		st->dirty = realloc(st->dirty, st->dirty_cap * sizeof(*st->dirty));
 	}
-	return buf;
+	st->dirty[st->ndirty++] = (SqDirtyPage) {buf, block};
+	sl->dirty |= 1u << pg;
+	st->changed = true;
 }
 
-void
-GenericXLogFinish(GenericXLogState *state)
+typedef struct SqFlush
 {
-}
+	const char *schema, *name;
+	const SqDirtyPage *pages;
+	size_t		count;
+	uint32		chunk_bytes;
+} SqFlush;
 
-void
-GenericXLogAbort(GenericXLogState *state)
-{
-}
-
-/* Reads (src NULL) or writes the byte range [off, off + len) of a unit in its rows, in place; dst/src are len bytes */
-static void
-range_io(SqStore *st, uint32 unit, uint32 off, uint32 len, char *dst, const char *src)
-{
-	for (uint32 j = off / st->chunk_bytes; j <= (off + len - 1) / st->chunk_bytes; j++)
-	{
-		uint32		lo = Max(off, j * (uint32) st->chunk_bytes),
-					hi = Min(off + len, (j + 1) * (uint32) st->chunk_bytes);
-		int64_t		row = (int64_t) unit * st->R + j;
-		int			rc;
-
-		if (st->wblob)
-			rc = sqlite3_blob_reopen(st->wblob, row);
-		else
-			rc = sqlite3_blob_open(st->db, st->schema, st->chunks_name, "data", row, 1, &st->wblob);
-		if (rc == SQLITE_OK)
-			rc = src ? sqlite3_blob_write(st->wblob, src + (lo - off), hi - lo, lo - j * st->chunk_bytes)
-				: sqlite3_blob_read(st->wblob, dst + (lo - off), hi - lo, lo - j * st->chunk_bytes);
-		if (rc != SQLITE_OK)
-		{
-			sqlite3_blob_close(st->wblob);
-			st->wblob = NULL;
-			elog(ERROR, "sift: cannot %s chunk %u of \"%s\": %s", src ? "write" : "read", unit, st->name, sqlite3_errmsg(st->db));
-		}
-	}
-}
-
-#define SQ_DIRTY_SLICE	512
-
-/* STOR[STOR-PORT-05]: coalesce dirty byte range in sq_store_flush_pages (avoids full 8KiB/2-3 WAL pg write) */
-/*
- * Writes back the 512-byte slices of an edited page that differ from the stored ones, a run of them at a time: a liveness flip changes a few bytes, and SQLite
- * logs every page of its overflow chain that a blob write touches
- */
-static void
-write_page_diff(SqStore *st, uint32 unit, uint32 pg, const char *page)
-{
-	char		old[SQ_PAGE];
-	uint32		base = pg * SQ_PAGE;
-
-	range_io(st, unit, base, SQ_PAGE, old, NULL);
-	for (uint32 at = 0, run; at < SQ_PAGE; at = run)
-	{
-		run = at;
-		while (run < SQ_PAGE && memcmp(page + run, old + run, SQ_DIRTY_SLICE) != 0)
-			run += SQ_DIRTY_SLICE;
-		if (run > at)
-			range_io(st, unit, base + at, run - at, NULL, page + at);
-		else
-			run = at + SQ_DIRTY_SLICE;
-	}
-}
+extern void sq_flush(const sqlite3_api_routines *api, sqlite3 *db, const SqFlush *call, SqFailure *failure);
 
 void
 sq_store_flush_pages(SqStore *st)
 {
-	bool		wrote = false;
+	SqFlush call = {st->schema, st->name, st->dirty, st->ndirty, st->chunk_bytes};
+	SqFailure failure = {0};
 
 	close_blobs(st);
+	if (!st->ndirty)
+		return;
+	sq_flush(sqlite3_api, st->db, &call, &failure);
+	sq_failure_check(&failure);
 	for (int i = 0; i < st->ndirty; i++)
 	{
-		SqSlot	   *sl = &st->cache->slot[st->dirty[i]];
+		SqDirtyPage *page = &st->dirty[i];
+		SqSlot	   *sl = &st->cache->slot[slot_index(st, (Buffer) page->page)];
 
-		for (uint32 pg = 0; pg < st->P; pg++)
-			if (sl->dirty >> pg & 1)
-			{
-				write_page_diff(st, sl->chunk, pg, slot_data(st, st->dirty[i]) + (size_t) pg * SQ_PAGE);
-				wrote = true;
-			}
-		sl->dirty = 0;
-		sl->queued = 0;
+		sl->dirty &= ~(1u << (page->block % st->P));
 		if (!slot_held(sl))
 			st->cache->nheld--;
 	}
-	if (st->ndirty)
-		st->cache->all_held = false;
+	st->cache->all_held = false;
 	st->ndirty = 0;
-	sqlite3_blob_close(st->wblob);
-	st->wblob = NULL;
-	if (wrote)
-		persist_meta(st, true);
+	persist_meta(st, true);
 }

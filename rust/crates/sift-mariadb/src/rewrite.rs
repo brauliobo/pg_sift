@@ -4,11 +4,11 @@ use sift_bm25::segment::masks::{OffsetMask, PageMask};
 use sift_bm25::write::{Run, merge_runs};
 use sift_host::SiftError;
 
-use crate::bridge::SegmentEntry;
 use crate::build::{FIELDS, Recipe, WORK};
 use crate::documents::DocId;
 use crate::files;
 use crate::places::Places;
+use crate::store::SegmentEntry;
 use crate::store::{SegmentFile, SegmentPages};
 
 /// Takes the dead documents out of what is read, and notes those that were there.

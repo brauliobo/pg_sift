@@ -83,8 +83,7 @@ pub unsafe extern "C" fn sift_filter_create(mcxt: *mut HostMemCtx) -> *mut SiftF
         f_ptr
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
+pub unsafe fn sift_rs_filter_add_tbm_page(
     f: *mut SiftFilter,
     blockno: u32,
     lossy_in: bool,

@@ -96,8 +96,7 @@ pub unsafe fn sift_segw_adopt_range(
 pub unsafe fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_finish(w, entry) });
 }
-/* ---- Segment Reader & DocMap C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_seg_open(
+pub unsafe fn sift_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,

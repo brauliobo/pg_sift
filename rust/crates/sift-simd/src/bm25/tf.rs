@@ -83,14 +83,73 @@ pub(super) const fn bits_of(bytes: &[u8; 9], shift: usize) -> u64 {
     u64::from_le_bytes([a, b, c, d, e, f, g, h]) >> shift | (last as u64) << 1 << (63 - shift)
 }
 
+/// Counts set bits in `bytes` over the bit range `[start, end)`.
+fn count_bits_range(bytes: &[u8], start: usize, end: usize) -> u32 {
+    if start >= end {
+        return 0;
+    }
+    let first_byte = start / 8;
+    let last_byte = (end - 1) / 8;
+    if first_byte == last_byte {
+        let lo = start & 7;
+        let len = end - start;
+        let mask = ((1_u16 << len) - 1) as u8;
+        return ((bytes[first_byte] >> lo) & mask).count_ones();
+    }
+    let mut total = (bytes[first_byte] >> (start & 7)).count_ones();
+    let mid = &bytes[first_byte + 1..last_byte];
+    let (chunks, rem) = mid.as_chunks::<8>();
+    for chunk in chunks {
+        total += u64::from_le_bytes(*chunk).count_ones();
+    }
+    for &b in rem {
+        total += b.count_ones();
+    }
+    let tail_bits = (end - 1) & 7;
+    let tail_mask = (1_u16 << (tail_bits + 1)).wrapping_sub(1) as u8;
+    total + (bytes[last_byte] & tail_mask).count_ones()
+}
+
+/// Counts nibbles equal to `0xF` in `bytes` over nibble indices `[start, end)`.
+fn count_full_nibbles(bytes: &[u8], start: usize, end: usize) -> u32 {
+    if start >= end {
+        return 0;
+    }
+    let mut total = 0_u32;
+    let mut i = start;
+    if i & 1 != 0 {
+        total += u32::from((bytes[i / 2] >> 4) == ESCAPE);
+        i += 1;
+    }
+    let end_even = end & !1;
+    if i < end_even {
+        let mid = &bytes[i / 2..end_even / 2];
+        let (chunks, rem) = mid.as_chunks::<8>();
+        for chunk in chunks {
+            let x = u64::from_le_bytes(*chunk);
+            let eq = x & (x >> 1) & (x >> 2) & (x >> 3) & 0x1111_1111_1111_1111;
+            total += eq.count_ones();
+        }
+        for &b in rem {
+            total += u32::from((b & ESCAPE) == ESCAPE) + u32::from((b >> 4) == ESCAPE);
+        }
+    }
+    if end & 1 != 0 {
+        total += u32::from((bytes[end_even / 2] & ESCAPE) == ESCAPE);
+    }
+    total
+}
+
 /// The position after `count` more frequencies. Panics when a stream ends before its padding does.
 pub(super) fn position_after(streams: TfStreams<'_>, at: TfPosition, count: usize) -> TfPosition {
-    let end = at.rank as usize + count;
+    let start = at.rank as usize;
+    let end = start + count;
     let ones = &streams.ones[..end.div_ceil(8) + TF_PAD];
-    let set = (at.rank as usize..end).filter(|rank| ones[rank / 8] >> (rank % 8) & 1 != 0).count() as u32;
-    let nibbles = &streams.nibbles[..(at.nibble + set).div_ceil(2) as usize + TF_PAD];
-    let full = |i: u32| nibbles[i as usize / 2] >> (i % 2 * 4) & ESCAPE == ESCAPE;
-    let escape = at.escape + (at.nibble..at.nibble + set).filter(|&i| full(i)).count() as u32;
+    let set = count_bits_range(ones, start, end);
+    let nib_start = at.nibble as usize;
+    let nib_end = nib_start + set as usize;
+    let nibbles = &streams.nibbles[..nib_end.div_ceil(2) + TF_PAD];
+    let escape = at.escape + count_full_nibbles(nibbles, nib_start, nib_end);
     assert!(streams.escapes.len() >= escape as usize + TF_PAD, "the escape bytes end before their padding");
     TfPosition { rank: end as u32, nibble: at.nibble + set, escape }
 }

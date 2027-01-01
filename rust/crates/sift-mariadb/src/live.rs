@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use sift_host::SiftError;
 
-use crate::bridge::Mapped;
 use crate::build::Builder;
 use crate::documents::{Change, DocId, Key, KeyMap, contains, union};
 use crate::files;
 use crate::index::Index;
+use crate::store::Mapped;
 use crate::table::{QueueRow, Table, Waiting};
 
 const BUDGET: usize = 64 << 20;

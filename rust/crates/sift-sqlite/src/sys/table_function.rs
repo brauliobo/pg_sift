@@ -217,11 +217,7 @@ impl<F: TableFunction> Callbacks<F> {
         match rows.map_or(Cell::Null, |rows| rows.cell(cursor.at, column as usize)) {
             Cell::Null => {}
             Cell::Integer(value) => (cursor.functions.result_int64)(context, value),
-            Cell::Text(text) => {
-                let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
-                // SAFETY: SQLite copies the `len` bytes before it returns.
-                unsafe { (cursor.functions.result_text)(context, text.as_ptr().cast(), len, api::TRANSIENT) };
-            }
+            Cell::Text(text) => super::result_text(cursor.functions, context, text),
         }
         api::OK
     }

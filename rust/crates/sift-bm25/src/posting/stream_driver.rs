@@ -453,7 +453,7 @@ impl PostStreamState {
         Ok(())
     }
 
-    fn read_windir<H: PostStreamHost>(&self, host: &mut H, win_idx: u32) -> Result<CWinDirEnt, SiftError> {
+    pub(crate) fn read_windir<H: PostStreamHost>(&self, host: &mut H, win_idx: u32) -> Result<CWinDirEnt, SiftError> {
         let mut raw = [0u8; 8];
         read_meta(host, self.windir + u64::from(win_idx) * 8, &mut raw)?;
         Ok(decode_windir_ent(&raw))

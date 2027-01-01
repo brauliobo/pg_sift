@@ -108,7 +108,9 @@ impl<S: PageSource + Clone> Layout<S> {
             return Ok(Self::Ranks { live, stream, docs: DocBuffers::default() });
         }
         let mut live = RegionLive::open(run, superblocks, header.ndocs)?;
-        if meta.fields.is_some() != (region_dirty_start(&live.header) != HEADER_BYTES) {
+        if (meta.format >= crate::seg_abi_consts::SIFT_SEGFMT_FIELDLIVE && meta.fields.is_some())
+            != (region_dirty_start(&live.header) != HEADER_BYTES)
+        {
             return Err(live.run.corrupt(crate::damage::FIELD_SUMS.to_string_lossy().into_owned()));
         }
         live.dirty(dirty)?;
@@ -266,4 +268,120 @@ fn live_of(bits: &[u64], mut rank: usize, mut word: u64) -> u64 {
         word &= word - 1;
     }
     live
+}
+
+impl<S: PageSource + Clone> StoredLiveness<S, &SegmentMeta> {
+    pub(super) fn for_verification<'a>(
+        source: S,
+        meta: &'a SegmentMeta,
+    ) -> Result<StoredLiveness<S, &'a SegmentMeta>, SiftError> {
+        let mut dirty = Vec::new();
+        let layout = Layout::open(source, meta, &mut dirty)?;
+        Ok(StoredLiveness { meta, layout, dirty, loaded: None, region: Vec::new(), bits: Vec::new() })
+    }
+
+    pub(super) fn verified_rows(
+        &mut self,
+        sb: u32,
+        pages: PageMask,
+        rows: &[OffsetMask],
+    ) -> Result<Vec<OffsetMask>, SiftError> {
+        let mut kept = rows.to_vec();
+        self.retain(sb, &pages, &mut kept)?;
+        if matches!(self.layout, Layout::Regions(_)) {
+            if self.region.is_empty() || region_pages(&self.region) != pages {
+                return Err(SiftError::corrupt_index(format!("The live rows of SB {sb} are not those of its pages.")));
+            }
+            let width = u32_at(&self.region, 0) as usize;
+            for (row, stored) in kept.iter().zip(self.region[REGION_HEAD..].chunks_exact(width)) {
+                for (word, &bits) in row.iter().enumerate() {
+                    if word * 8 < width && bits != u64_at(stored, word * 8) {
+                        return Err(SiftError::corrupt_index(
+                            "Live row contains offsets absent from the document map.",
+                        ));
+                    }
+                }
+            }
+            if rows.iter().any(|row| row[width / 8..].iter().any(|&w| w != 0)) {
+                return Err(SiftError::corrupt_index("Live row is shorter than its document mask."));
+            }
+        }
+        if kept != rows && self.is_clean(sb)? {
+            return Err(SiftError::corrupt_index(format!("SB {sb} has dead documents and no dirty bit.")));
+        }
+        Ok(kept)
+    }
+
+    pub(super) fn verify_slot(&mut self, slot: u32, dead: u32) -> Result<(), SiftError> {
+        if let Layout::Regions(live) = &mut self.layout
+            && live.header.tbl_ndead == live.header.ndead
+            && live.slot_dead(slot)? != dead
+        {
+            return Err(SiftError::corrupt_index(format!("Dead posting count differs for slot {slot}.")));
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_totals(
+        &mut self,
+        dirty_flag: bool,
+        dead: u64,
+        dead_dl: u64,
+        slots: u32,
+    ) -> Result<(), SiftError> {
+        let h = &self.meta.header;
+        if dead != self.dead_docs()? || (!dirty_flag && (dead != 0 || self.dirty.iter().any(|&b| b != 0))) {
+            return Err(SiftError::corrupt_index("Dead document count or dirty flag differs from the live rows."));
+        }
+        match &mut self.layout {
+            Layout::Ranks { live, .. } => {
+                let len = h.ndocs.div_ceil(8);
+                if h.ndocs % 8 != 0 {
+                    let mut tail = [0];
+                    live.run.read((8 + live.nsb.div_ceil(8) as u64).next_multiple_of(8) + len - 1, &mut tail)?;
+                    if tail[0] >> (h.ndocs % 8) != 0 {
+                        return Err(SiftError::corrupt_index("Bits set past the last live document."));
+                    }
+                }
+            }
+            Layout::Regions(live) => {
+                let header = live.header;
+                if header.dead_dl != dead_dl || (header.tbl_ndead == header.ndead && header.nslots != slots) {
+                    return Err(SiftError::corrupt_index(
+                        "Live header disagrees with document lengths or dictionary slots.",
+                    ));
+                }
+                let mut end = header.rows_off;
+                for entry in &self.meta.dir {
+                    let region = live.region(entry.sb - h.sb_lo)?;
+                    if region.start != end {
+                        return Err(SiftError::corrupt_index("Live rows do not follow the document map."));
+                    }
+                    end = region.end;
+                }
+                if end != header.tbl_off {
+                    return Err(SiftError::corrupt_index("Live row size differs from the header."));
+                }
+                if let Some(bh) = live.bounds_header::<32>()?
+                    && bh.nentries > 0
+                {
+                    let entries = live
+                        .bounds::<32>()?
+                        .ok_or_else(|| SiftError::corrupt_index("Bound override checksum mismatch."))?;
+                    let mut prev = None;
+                    for raw in entries {
+                        let key = (u64_at(&raw, 0), u32_at(&raw, 8));
+                        if !(h.sb_lo..=h.sb_hi).contains(&key.1) || prev.is_some_and(|p| p >= key) {
+                            return Err(SiftError::corrupt_index(
+                                "Bound override entries outside the segment or out of order.",
+                            ));
+                        }
+                        prev = Some(key);
+                    }
+                }
+            }
+            Layout::Clean => return Err(SiftError::invariant("Verification requires stored liveness.")),
+        }
+        Ok(())
+    }
 }

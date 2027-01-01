@@ -14,27 +14,26 @@
 
 SQLITE_EXTENSION_INIT1
 
-int			sift_max_expansions = 512;
+extern SiftRsCpu sq_simd(int level);
 
-/* ---------- engine: once per process ---------- */
-
-static SiftSimdLevel
-set_level(SiftSimdLevel level)
+static int
+simd_level(const char *name)
 {
-	static const int isa[] = {SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512};
-	SiftRsCpu	rs_cpu;
+	if (!name || !strcmp(name, "auto") || !strcmp(name, "avx512") || !strcmp(name, "neon"))
+		return 2;
+	if (!strcmp(name, "avx2"))
+		return 1;
+	return !strcmp(name, "scalar") ? 0 : -1;
+}
 
-	if (level > sift_cpu.detected)
-		level = sift_cpu.detected;
-	sift_cpu.active = level;
-	sift_kern = sift_kernels_for(level);
-	for (int l = level; !sift_set_isa(isa[l]); l--)
-		;
-	rs_cpu.flags = sift_cpu.flags;
-	rs_cpu.detected = (uint32_t) sift_cpu.detected;
-	rs_cpu.active = (uint32_t) sift_cpu.active;
-	sift_rs_cpu_rebind(&rs_cpu);
-	return level;
+static const char *
+level_name(uint32 level)
+{
+#ifdef __aarch64__
+	return level ? "neon" : "scalar";
+#else
+	return level == 2 ? "avx512" : level ? "avx2" : "scalar";
+#endif
 }
 
 static pthread_once_t engine_once = PTHREAD_ONCE_INIT;
@@ -42,25 +41,10 @@ static pthread_once_t engine_once = PTHREAD_ONCE_INIT;
 static void
 engine_init(void)
 {
-	int			level = sift_cpu_parse_level(getenv("SIFT_SIMD"));
-	SiftRsCpu	rs_cpu;
-	SiftErrBuf	eb;
+	int			level = simd_level(getenv("SIFT_SIMD"));
 
 	sq_mem_init();
-	sift_cpu_init();
-#ifdef SQ_SIMD_NONE
-	sift_cpu.detected = SIFT_SIMD_SCALAR;
-#endif
-	rs_cpu.flags = sift_cpu.flags;
-	rs_cpu.detected = (uint32_t) sift_cpu.detected;
-	rs_cpu.active = (uint32_t) sift_cpu.active;
-	memset(&eb, 0, sizeof(eb));
-	if (sift_rs_abi_version() != SIFT_RS_ABI_VERSION ||
-		sift_rs_init(&rs_cpu, &eb) != SIFT_STATUS_OK)
-		abort();
-	sift_init();
-	sift_kernels_init();
-	set_level(level < 0 ? SIFT_SIMD_TOP : level);
+	sq_simd(level < 0 ? 2 : level);
 }
 
 /* ---------- SQL functions ---------- */
@@ -105,21 +89,8 @@ fn_count(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 			sq_store_refresh(vt->st, true);
 		sq_vt_flush(vt, false);
 		sq_search_call(vt, &query, 1, &call);
-		n = sq_search_count(&call, NULL, 0, NULL, &failure);
+		n = sq_search_cursor(NULL, &call, NULL, &failure);
 		sq_failure_check(&failure);
-		if ((uint64) n == UINT64_MAX)
-		{
-			uint64		total = 0;
-
-			if (!sq_count_in_parallel(&call, &total, &failure))
-			{
-				sq_failure_check(&failure);
-				call.parallel = 1;
-				total = sq_search_count(&call, NULL, 0, NULL, &failure);
-			}
-			sq_failure_check(&failure);
-			n = (int64) total;
-		}
 	}
 	SQ_CATCH();
 	failed = true;
@@ -139,7 +110,7 @@ fn_stat(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 {
 	SqVtab	   *vt = table_arg(ctx, argv[0], "sift_stat");
 	SqStoreStats s;
-	const SiftDirSnapshot *d;
+	const SqDirectory *d;
 	char	   *msg;
 
 	if (vt == NULL)
@@ -148,7 +119,7 @@ fn_stat(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 	sq_store_stats(vt->st, &s);
 	msg = sqlite3_mprintf("segments=%d docs=%llu chunks=%llu bytes=%llu chunk=%d cache_slots=%u cached_bytes=%llu "
 						  "cache_hits=%llu cache_misses=%llu evictions=%llu pinned=%u pin_leaks=%llu pending_postings=%llu parallel_scans=%llu",
-						  d->nsegs, (unsigned long long) d->meta.ndocs, (unsigned long long) s.chunks_total,
+						  d->nsegs, (unsigned long long) d->ndocs, (unsigned long long) s.chunks_total,
 						  (unsigned long long) s.bytes_total, sq_store_chunk_bytes(vt->st), s.slots,
 						  (unsigned long long) s.cached_bytes, (unsigned long long) s.hits, (unsigned long long) s.misses,
 						  (unsigned long long) s.evictions, s.pinned, (unsigned long long) s.pin_leaks,
@@ -162,13 +133,14 @@ fn_drop_cache(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 	SqVtab	   *vt = table_arg(ctx, argv[0], "sift_drop_cache");
 
 	if (vt)
-		sq_store_invalidate(vt->st);
+		sq_store_invalidate(vt->st, false);
 }
 
 static void
 fn_isa(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 {
-	char	   *msg = sqlite3_mprintf("%s (cpu: %s)", sift_simd_level_name(sift_cpu.active), sift_simd_level_name(sift_cpu.detected));
+	SiftRsCpu	cpu = sq_simd(-1);
+	char	   *msg = sqlite3_mprintf("%s (cpu: %s)", level_name(cpu.active), level_name(cpu.detected));
 
 	sqlite3_result_text(ctx, msg, -1, sqlite3_free);
 }
@@ -177,12 +149,12 @@ fn_isa(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 static void
 fn_simd(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 {
-	int			level = sift_cpu_parse_level((const char *) sqlite3_value_text(argv[0]));
+	int			level = simd_level((const char *) sqlite3_value_text(argv[0]));
 
 	if (level < 0)
 		sqlite3_result_error(ctx, "sift_simd: the level is scalar, avx2, avx512 or auto", -1);
 	else
-		sqlite3_result_text(ctx, sift_simd_level_name(set_level(level)), -1, SQLITE_STATIC);
+		sqlite3_result_text(ctx, level_name(sq_simd(level).active), -1, SQLITE_STATIC);
 }
 
 /* sift_work_mem([kB]): the memory a statement's search may hold (the hits of a ranked search without a LIMIT, a sift_facets call), for the whole process; returns it */

@@ -24,7 +24,7 @@ fn decode_list_restart(raw: &[u8]) -> CListRestart {
     }
 }
 
-fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
+pub(crate) fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
     CTfCkpt {
         group_idx: u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]),
         nib_rel: [[raw[4], raw[5], raw[6]], [raw[7], raw[8], raw[9]], [raw[10], raw[11], raw[12]]],

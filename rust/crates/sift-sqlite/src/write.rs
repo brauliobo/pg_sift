@@ -3,10 +3,15 @@ use std::mem::size_of;
 
 use sift_abi::engine::CSiftSegEntry;
 use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch};
+use sift_bm25::read::{Segment, SegmentMeta};
 use sift_bm25::segment::batch::{DocBatch, Positions, PostingBatch};
+use sift_bm25::segment::masks::pages_before;
 use sift_bm25::write::{SegmentSpec, SegmentWriter};
-use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
-use sift_host::SiftError;
+use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT};
+use sift_f1_store::live_audit::{LIVE_HDR_SIZE, live_start};
+use sift_f1_store::store_host_wire_types::SIFT_PT_LIVE;
+use sift_host::{BlockNo, SIFT_PAGE_DATA_OFFSET, SiftError};
+use sift_page::{PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, payload};
 
 use crate::merge::{Work, Written};
 use crate::store::{NewPages, NewRows};
@@ -261,4 +266,92 @@ impl Pending {
         self.clear();
         Ok(Some(Written { entry: CSiftSegEntry { reserved: first, ..entry }, blocks }))
     }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct Edit {
+    block: u32,
+    offset: u16,
+    len: u16,
+    bytes: [u8; 4],
+}
+
+/// Clears the liveness bit of `key` in whichever `SIFT_SEGFMT_RANKBITS` segment holds it live.
+/// Returns the edits of the row bit, the superblock bit and the dead count.
+pub fn delete_key<S: PageSource + Clone>(
+    pages: &S,
+    segments: &[CSiftSegEntry],
+    key: u64,
+) -> Result<Option<(u64, [Edit; 3])>, SiftError> {
+    let blk = (key >> 16) as u32;
+    let sb = blk >> SIFT_SB_SHIFT;
+    let page = (blk & ((1u32 << SIFT_SB_SHIFT) - 1)) as u8;
+    let Some(off) = ((key & 0xFFFF) as usize).checked_sub(1) else {
+        return Ok(None);
+    };
+    if off >= SIFT_OFFMASK_WORDS * 64 {
+        return Ok(None);
+    }
+    let payload_sz = SIFT_PAGE_PAYLOAD as u64;
+    let data_off = SIFT_PAGE_DATA_OFFSET as usize;
+
+    for entry in segments {
+        if sb < entry.sb_lo || sb > entry.sb_hi {
+            continue;
+        }
+        let meta = SegmentMeta::open(pages.clone(), entry)?;
+        let mut seg = Segment::new(pages.clone(), &meta)?;
+        let Some(mut docs) = seg.docs_from(sb)? else {
+            continue;
+        };
+        if docs.sb != sb {
+            continue;
+        }
+        let Some(before_page) = docs.docs_before(page)? else { continue };
+        let om = docs.rows()[pages_before(docs.pages(), usize::from(page))];
+        let (word, bit) = (off / 64, off % 64);
+        if (om[word] >> bit) & 1 == 0 {
+            continue;
+        }
+        let before_in_page: u32 =
+            om[..word].iter().map(|w| w.count_ones()).sum::<u32>() + (om[word] & ((1u64 << bit) - 1)).count_ones();
+        let rank = docs.rank_base + u64::from(before_page) + u64::from(before_in_page);
+        drop(docs);
+        seg.release();
+
+        let h = &meta.header;
+        let nsb = h.sb_hi - h.sb_lo + 1;
+        let slot = u64::from(sb - h.sb_lo);
+        let id = PageId::new(SIFT_PT_LIVE as u16, entry.generation);
+        let corrupt = || pages.refuse(None, id, SiftError::corrupt_index("Invalid LIVE run."));
+        let read = |pos: u64, len: usize| -> Result<Edit, SiftError> {
+            let page = u32::try_from(pos / payload_sz).map_err(|_| corrupt())?;
+            let block = h.live_first.checked_add(page).filter(|_| page < h.live_npages).ok_or_else(corrupt)?;
+            let at = PageAt::main(block);
+            let pinned = pages.pin(at)?;
+            let raw = pinned.read()?;
+            let used = payload(BlockNo::new(block), &*raw, id).map_err(|err| pages.refuse(Some(at), id, err))?;
+            let offset = (pos % payload_sz) as usize;
+            let mut bytes = [0; 4];
+            bytes[..len].copy_from_slice(used.get(offset..offset + len).ok_or_else(corrupt)?);
+            Ok(Edit { block, offset: (data_off + offset) as u16, len: len as u16, bytes })
+        };
+        let mut live = read(live_start(nsb) as u64 + rank / 8, 1)?;
+        let mask = 1 << (rank % 8);
+        if live.bytes[0] & mask == 0 {
+            continue;
+        }
+        live.bytes[0] &= !mask;
+        let mut dirty = read(LIVE_HDR_SIZE as u64 + slot / 8, 1)?;
+        dirty.bytes[0] |= 1 << (slot % 8);
+        let mut count = read(4, 4)?;
+        let dead = u32::from_le_bytes(count.bytes).checked_add(1).ok_or_else(corrupt)?;
+        if u64::from(dead) > h.ndocs {
+            return Err(corrupt());
+        }
+        count.bytes = dead.to_le_bytes();
+        return Ok(Some((entry.generation, [live, dirty, count])));
+    }
+    Ok(None)
 }

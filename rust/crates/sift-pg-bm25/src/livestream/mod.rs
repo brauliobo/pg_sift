@@ -107,7 +107,7 @@ pub unsafe fn doccache_release(dc: *mut CDocCache) {
 pub unsafe fn sift_seg_cursor_nfields(c: *const CSiftSegCursor) -> c_int {
     unsafe { (*c).s.nf }
 }
-pub unsafe extern "C" fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
+pub unsafe fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
     unsafe {
         term_close(&mut *c);
         pg_mcxt_delete((*c).cxt);

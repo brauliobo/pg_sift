@@ -89,7 +89,7 @@ fn a_header_must_fit_its_entry_and_its_stream() {
         |h| h.dict_root_off = u64::MAX,
     ];
     for (damages, reason) in
-        [(&of_the_header[..], "Header: gen"), (&of_the_sections[..], "Sections do not tile the stream.")]
+        [(&of_the_header[..], "Header (gen"), (&of_the_sections[..], "Sections do not tile the stream.")]
     {
         for damage in damages {
             let mut damaged = header();

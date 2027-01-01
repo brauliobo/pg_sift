@@ -1,6 +1,6 @@
 //! Where documents stand in the superblocks of a segment.
 use sift_bm25::read::{Filter, Liveness};
-use sift_bm25::segment::masks::{OffsetMask, PageMask, PageMasks, has_page, pages_before};
+use sift_bm25::segment::masks::{OffsetMask, PageMask, PageMasks, pages_of};
 use sift_host::SiftError;
 
 use crate::documents::DocId;
@@ -30,12 +30,19 @@ impl<'d> Places<'d> {
 
     /// Shows those that are in `rows`, the masks of the pages set in `pages`: the mask, the word of it and the bit.
     pub fn each_in(&self, sb: u32, pages: &PageMask, mut each: impl FnMut(DocId, usize, usize, u64)) {
-        for &doc in self.within(sb, sb) {
-            let (page, row) =
-                (doc.cast_unsigned() / u64::from(self.docs_per_page), doc % i64::from(self.docs_per_page));
-            let page = (page % PAGES_PER_SUPERBLOCK) as usize;
-            if has_page(pages, page) {
-                each(doc, pages_before(pages, page), row as usize / 64, 1 << (row % 64));
+        let mut docs = self.within(sb, sb).iter().copied().peekable();
+        let width = u64::from(self.docs_per_page);
+        let base = u64::from(sb) * self.docs_per_superblock();
+        for (index, page) in pages_of(*pages).enumerate() {
+            let first = base + page as u64 * width;
+            while let Some(doc) = docs.next_if(|doc| doc.cast_unsigned() < first + width) {
+                if doc.cast_unsigned() >= first {
+                    let row = (doc.cast_unsigned() - first) as usize;
+                    each(doc, index, row / 64, 1 << (row % 64));
+                }
+            }
+            if docs.peek().is_none() {
+                break;
             }
         }
     }

@@ -82,30 +82,6 @@ source_stmt(SqVtab *vt, SourceQuery kind, int flags)
 	return q;
 }
 
-/* The text the index holds for the document: the columns joined by the field separator */
-text *
-fetch_text(SqVtab *vt, int64_t id)
-{
-	sqlite3_stmt *q = row_stmt(vt);
-	StringInfoData buf;
-
-	sqlite3_bind_int64(q, 1, id);
-	if (sqlite3_step(q) != SQLITE_ROW)
-	{
-		row_stmt_give_back(vt, q);
-		elog(ERROR, "sift: document %lld has no stored text", (long long) id);
-	}
-	initStringInfo(&buf);
-	for (int i = 0; i < vt->ncols; i++)
-	{
-		if (i)
-			appendStringInfoChar(&buf, SIFT_FIELD_SEP);
-		appendBinaryStringInfo(&buf, sqlite3_column_text(q, i), sqlite3_column_bytes(q, i));
-	}
-	row_stmt_give_back(vt, q);
-	return cstring_to_text_with_len(buf.data, buf.len);
-}
-
 /* The text of a document for the searches of rust/crates/sift-sqlite/src/sys/search.rs: returns its length, and copies it when there is room */
 size_t
 sq_row_text(SqVtab *vt, SiftKey key, char *dst, size_t room, SqFailure *failure)
@@ -115,11 +91,11 @@ sq_row_text(SqVtab *vt, SiftKey key, char *dst, size_t room, SqFailure *failure)
 
 	SQ_TRY();
 	{
-		text	   *t = fetch_text(vt, sq_key_rowid(key));
+		SqQuery	row = sq_vt_doc_text(vt, sq_key_rowid(key), -1, true);
 
-		len = VARSIZE_ANY_EXHDR(t);
+		len = row.len;
 		if (len <= room)
-			memcpy(dst, VARDATA_ANY(t), len);
+			memcpy(dst, row.text, len);
 	}
 	SQ_CATCH();
 	sq_failure_keep(failure);
@@ -132,48 +108,41 @@ sq_row_text(SqVtab *vt, SiftKey key, char *dst, size_t room, SqFailure *failure)
 void
 sq_search_call(SqVtab *vt, const SqQuery *queries, int n, SqSearchCall *call)
 {
-	const SiftDirSnapshot *dir = sq_store_dir(vt->st);
+	const SqDirectory *dir = sq_store_dir(vt->st);
+	SqInvOp		op = {.tag = SQ_INV_PREPARE, .prepare.bytes = (size_t) vt->cache_kib * 1024};
 
+	sq_store_content(vt->st, op.prepare.content);
+	sq_inv_op(&vt->pend, op);
 	*call = (SqSearchCall) {.vt = vt, .st = vt->st, .segs = dir->segs, .nsegs = dir->nsegs, .queries = queries, .nqueries = n,
-		.name = vt->name, .stemmer = vt->opts.stemmer, .fields = vt->opts.fields, .budget = (size_t) work_mem * 1024, .blocks = sq_store_hw(vt->st),
-		.parallel = vt->parallel, .prefix_len = vt->opts.base.prefix_index, .case_fold = vt->opts.base.case_folding,
-		.accent_fold = vt->opts.base.accent_folding, .keyword = vt->opts.base.analyzer == SIFT_ANALYZER_KEYWORD};
+		.name = vt->name, .opts = &vt->opts, .budget = (size_t) work_mem * 1024, .blocks = sq_store_hw(vt->st), .parallel = vt->parallel,
+		.state = vt->pend};
 }
 
-char *
-sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, int *len)
+SqQuery
+sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, bool indexed)
 {
 	sqlite3_stmt *q;
 	StringInfoData buf;
 
-	if (vt->content == SQ_CONTENT_NONE)
-		return NULL;
+	if (!indexed && vt->content == SQ_CONTENT_NONE)
+		return (SqQuery) {0};
 	q = row_stmt(vt);
 	sqlite3_bind_int64(q, 1, rowid);
 	if (sqlite3_step(q) != SQLITE_ROW)
 	{
 		row_stmt_give_back(vt, q);
-		return NULL;
+		if (indexed)
+			elog(ERROR, "sift: document %lld has no stored text", (long long) rowid);
+		return (SqQuery) {0};
 	}
 	initStringInfo(&buf);
 	for (int i = 0; i < vt->ncols; i++)
 		if (col < 0 || col == i)
 		{
-			if (buf.len)
-				appendStringInfoChar(&buf, ' ');
+			if (indexed ? i : buf.len)
+				appendStringInfoChar(&buf, indexed ? SIFT_FIELD_SEP : ' ');
 			appendBinaryStringInfo(&buf, sqlite3_column_text(q, i), sqlite3_column_bytes(q, i));
 		}
 	row_stmt_give_back(vt, q);
-	*len = buf.len;
-	return buf.data;
-}
-
-bool
-sq_vt_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
-{
-	SqVtab	   *vt = arg;
-
-	if (want_doc)
-		*doc = fetch_text(vt, sq_rowid(ItemPointerGetBlockNumberNoCheck(tid), ItemPointerGetOffsetNumberNoCheck(tid)));
-	return true;
+	return (SqQuery) {buf.data, buf.len};
 }

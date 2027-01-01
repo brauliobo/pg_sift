@@ -4,11 +4,13 @@ use sift_abi::varint::put_varint;
 use sift_abi::varint::varint_len;
 use sift_host::SiftError;
 
+use crate::SIFT_SB_PAGES;
 use crate::bitmap::{
     BlobKind, ContainerType, EncodeOpts, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES,
     SIFT_LIST_BLOCK, SiftTid, ef_highs, ef_l, ef_lows, grouped_table_bytes, key_of, ld_upto8, nbits64, packed_bytes,
     packed_type, sift_tid, tf_quant, tid_blk, tid_gid, tid_off, w_for,
 };
+use crate::segment::masks::PageMasksBuilder;
 
 /// Packs one Elias-Fano block (`ef_pack` in `kern.h`).
 pub(crate) fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8], highs: &mut [u8]) {
@@ -53,7 +55,49 @@ pub(crate) fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8
     }
 }
 
-/// Decodes one Elias-Fano block into `out`.
+/// Decodes one Elias-Fano block in ascending key order.
+#[inline(always)]
+fn ef_decode_with(
+    x0: u64,
+    cnt: u32,
+    l: u32,
+    lows: &[u8],
+    highs: &[u8],
+    mut emit: impl FnMut(u64) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let mask = if l == 64 { u64::MAX } else { (1u64 << l) - 1 };
+    let nw = highs.len().div_ceil(8);
+    let mut k = 0u32;
+    let mut lp = 0u64;
+    let l64 = u64::from(l);
+    for wi in 0..nw {
+        if k >= cnt {
+            break;
+        }
+        let h_off = wi * 8;
+        let mut w = ld_upto8(&highs[h_off..]);
+        let bit_base = (wi as u64) * 64;
+        while w != 0 && k < cnt {
+            let bit = bit_base + u64::from(w.trailing_zeros());
+            let low = if l == 0 {
+                0
+            } else {
+                let lo_off = (lp >> 3) as usize;
+                let word = ld_upto8(&lows[lo_off..]);
+                (word >> (lp & 7)) & mask
+            };
+            emit(x0 + (((bit - u64::from(k)) << l) | low))?;
+            w &= w - 1;
+            k += 1;
+            lp += l64;
+        }
+    }
+    if k != cnt {
+        return Err(SiftError::corrupt_data("LIST block high bits do not count its postings"));
+    }
+    Ok(())
+}
+
 pub(crate) fn ef_decode(
     x0: u64,
     cnt: u32,
@@ -63,29 +107,31 @@ pub(crate) fn ef_decode(
     highs: &[u8],
     out: &mut Vec<SiftTid>,
 ) -> Result<(), SiftError> {
-    let mask = if l == 64 { u64::MAX } else { (1u64 << l) - 1 };
     let omask = (1u64 << ob) - 1;
-    let nw = highs.len().div_ceil(8);
-    let mut k = 0u32;
-    for wi in 0..nw {
-        if k >= cnt {
-            break;
+    out.reserve(cnt as usize);
+    ef_decode_with(x0, cnt, l, lows, highs, |x| {
+        out.push(sift_tid((x >> ob) as u32, ((x & omask) + 1) as u16));
+        Ok(())
+    })
+}
+
+/// Decodes an Elias-Fano LIST block whose keys all lie in one superblock directly into `masks`.
+pub(crate) fn ef_decode_masks(
+    x0: u64,
+    cnt: u32,
+    l: u32,
+    ob: u32,
+    streams: (&[u8], &[u8]),
+    masks: &mut PageMasksBuilder<'_>,
+) -> Result<(), SiftError> {
+    let omask = (1u64 << ob) - 1;
+    let page_mask = (SIFT_SB_PAGES as u32) - 1;
+    ef_decode_with(x0, cnt, l, streams.0, streams.1, |x| {
+        if !masks.add(((x >> ob) as u32) & page_mask, (x & omask) as u32) {
+            return Err(SiftError::corrupt_data(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP));
         }
-        let mut w = ld_upto8(&highs[wi * 8..]);
-        while w != 0 && k < cnt {
-            let bit = (wi as u64) * 64 + u64::from(w.trailing_zeros());
-            let lp = u64::from(k) * u64::from(l);
-            let low = if l == 0 { 0 } else { (ld_upto8(&lows[(lp >> 3) as usize..]) >> (lp & 7)) & mask };
-            let x = x0 + (((bit - u64::from(k)) << l) | low);
-            out.push(sift_tid((x >> ob) as u32, ((x & omask) + 1) as u16));
-            w &= w - 1;
-            k += 1;
-        }
-    }
-    if k != cnt {
-        return Err(SiftError::corrupt_data("LIST block high bits do not count its postings"));
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Incremental `LIST` encoder matching `sift_list_enc` / `sift_list_head` / `sift_list_block`.

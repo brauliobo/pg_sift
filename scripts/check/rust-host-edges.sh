@@ -3,15 +3,14 @@
 # until a file allows it, so this lists the files that may.
 #   scripts/check/rust-host-edges.sh              exit 1 and the list of the files that may not
 #   scripts/check/rust-host-edges.sh --selftest
-# bridge.rs is today's text engine behind safe types and goes with it.
-EDGES='rust/crates/(sift-sqlite/src/sys/|sift-mariadb/src/(server/|bridge\.rs:))'
+EDGES='rust/crates/(sift-sqlite/src/sys/|sift-mariadb/src/server/)'
 outside() { grep -E 'allow\([^)]*unsafe_code|expect\([^)]*unsafe_code' | grep -vE "^$EDGES"; }
 if [[ ${1:-} == --selftest ]]; then
 	line='1:#![allow(unsafe_code)]'
-	for file in sift-sqlite/src/sys/chunks.rs sift-mariadb/src/server/mod.rs sift-mariadb/src/bridge.rs; do
+	for file in sift-sqlite/src/sys/chunks.rs sift-mariadb/src/server/mod.rs; do
 		! outside <<<"rust/crates/$file:$line" || { echo "FAIL: $file is an edge"; exit 1; }
 	done
-	for file in sift-sqlite/src/facets.rs sift-sqlite/src/system.rs sift-mariadb/src/index.rs sift-mariadb/src/bridge.rs.rs; do
+	for file in sift-sqlite/src/facets.rs sift-sqlite/src/system.rs sift-mariadb/src/index.rs sift-mariadb/src/bridge.rs; do
 		outside <<<"rust/crates/$file:$line" >/dev/null || { echo "FAIL: $file is no edge"; exit 1; }
 	done
 	echo 'rust-host-edges selftest ok'

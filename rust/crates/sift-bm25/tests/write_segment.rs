@@ -178,3 +178,109 @@ fn a_segment_without_live_documents_gives_no_run() {
     let mut dead = Dead(docs.iter().map(|doc| doc.key).collect());
     assert!(Run::from_segment(&stored, &meta, 0, &mut dead, &work).expect("read").is_none());
 }
+
+#[test]
+fn field_lengths_predate_the_live_field_totals() {
+    use sift_bm25::read::{Liveness, StoredLiveness};
+    for format in 6..=9 {
+        let (_, mut entry, pages) =
+            write(&docs(8, false, true), spec(format, false, 2), &Work::new(AMPLE)).expect("write");
+        entry.flags |= sift_bm25::abi_consts::SIFT_SEG_DIRTY;
+        let meta = SegmentMeta::open(&pages, &entry).expect("metadata");
+        let mut live = StoredLiveness::new(&pages, &meta, &entry).expect("live rows");
+        assert_eq!(live.dead_docs().expect("count"), 0);
+    }
+}
+
+#[test]
+fn verifying_walk_checks_the_manifest_and_reads_all_postings() {
+    use sift_bm25::read::verify_segment;
+    for (format, fields) in
+        [(1, 0), (2, 0), (3, 0), (4, 0), (6, 2), (7, 2), (8, 2), (9, 2), (10, 0), (11, 0), (10, 2), (11, 2)]
+    {
+        for positions in [false, true] {
+            let mut input = docs(420, positions, fields != 0);
+            for doc in &mut input {
+                if positions && fields == 0 {
+                    for (_, tf, record) in &mut doc.terms {
+                        *record = encode_pos_record(&(0..u32::from(*tf)).collect::<Vec<_>>());
+                    }
+                }
+            }
+            let (_, mut entry, pages) =
+                write(&input, spec(format, positions, fields), &Work::new(AMPLE)).expect("write");
+            let stats = verify_segment(&pages, &entry, 1.2, 0.75, false)
+                .unwrap_or_else(|e| panic!("format {format} positions {positions}: {e:?}"));
+            assert_eq!(stats.live_docs, input.len() as u64);
+            assert_eq!(stats.postings, input.iter().map(|d| d.terms.len() as u64).sum::<u64>());
+            entry.ndocs += 1;
+            let error = verify_segment(&pages, &entry, 1.2, 0.75, false).unwrap_err();
+            assert!(format!("{error:?}").contains("Header (gen 9, 420 docs, SBs"));
+        }
+    }
+}
+
+#[test]
+fn verifying_walk_rejects_bad_positions_bounds_and_field_totals() {
+    use sift_bm25::read::verify_segment;
+    use sift_page::page::SIFT_PAGE_DATA_OFFSET;
+    let doc = Doc { key: 1, length: 1, terms: vec![(b"needle".to_vec(), 1, encode_pos_record(&[0]))] };
+    let (_, entry, mut pages) = write(&[doc], spec(11, true, 0), &Work::new(AMPLE)).expect("write");
+    verify_segment(&pages, &entry, 1.2, 0.75, false).expect("valid inline posting");
+    let meta = SegmentMeta::open(&pages, &entry).expect("open");
+    let page = meta.header.extents[0].start as usize;
+    let dict = SIFT_PAGE_DATA_OFFSET + meta.header.dict.off as usize;
+    let after = dict + pages.0[page][dict..].windows(6).position(|w| w == b"needle").expect("term") + 6;
+    // Packed entry after the term: flags/df, bound, key, record length, record.
+    for (offset, byte, message) in [(1, 0, "score bounds"), (4, encode_pos_record(&[1])[0], "positions")] {
+        let saved = pages.0[page][after + offset];
+        pages.0[page][after + offset] = byte;
+        let error = verify_segment(&pages, &entry, 1.2, 0.75, false).unwrap_err();
+        assert!(error.to_string().contains(message), "{error:?}");
+        pages.0[page][after + offset] = saved;
+    }
+    let (_, entry, mut pages) = write(&docs(8, false, true), spec(11, false, 2), &Work::new(AMPLE)).expect("write");
+    let meta = SegmentMeta::open(&pages, &entry).expect("open");
+    let map = meta.header.docmap;
+    let page = meta.header.extents[0].start as usize;
+    let trailer = SIFT_PAGE_DATA_OFFSET + (map.off + map.len) as usize
+        - 16
+        - 16 * sift_bm25::seg_abi_consts::SIFT_MAX_BM25_FIELDS;
+    pages.0[page][trailer] ^= 1;
+    let error = verify_segment(&pages, &entry, 1.2, 0.75, false).unwrap_err();
+    assert!(error.to_string().contains("Field totals"), "{error:?}");
+}
+
+#[test]
+fn verifying_walk_checks_seeks_and_counts_live_documents() {
+    use sift_bm25::read::verify_segment;
+    use sift_page::page::SIFT_PAGE_DATA_OFFSET;
+    for sparse in [false, true] {
+        let input: Vec<_> = (0..12_000u64)
+            .map(|i| {
+                let key =
+                    if sparse { (i * 4) << 16 | 1 } else { (i / 1000) << 24 | (i % 1000 / 100) << 16 | (i % 100 + 1) };
+                let freq = (i % 29 + 1) as u8;
+                Doc { key, length: freq.into(), terms: vec![(b"word".to_vec(), freq, vec![])] }
+            })
+            .collect();
+        let (_, mut entry, mut pages) = write(&input, spec(11, false, 0), &Work::new(AMPLE)).expect("write");
+        let result = verify_segment(&pages, &entry, 1.2, 0.75, false).expect("verify seeks");
+        assert_eq!(result.live_docs, 12000);
+        if sparse {
+            assert!(result.parts.list_codec > 0);
+        } else {
+            assert!(result.parts.grouped_dir > 0);
+        }
+        let meta = SegmentMeta::open(&pages, &entry).expect("open");
+        let live = &mut pages.0[meta.header.live_first as usize][SIFT_PAGE_DATA_OFFSET..];
+        let rows = sift_abi::bytes::u64_at(live, 32) as usize;
+        live[4] = 1;
+        live[8] = 1;
+        live[48] = 1;
+        live[rows + 40] &= !1;
+        assert!(verify_segment(&pages, &entry, 1.2, 0.75, false).is_err());
+        entry.flags |= sift_bm25::abi_consts::SIFT_SEG_DIRTY;
+        assert_eq!(verify_segment(&pages, &entry, 1.2, 0.75, false).expect("one deletion").live_docs, 11999);
+    }
+}

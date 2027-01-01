@@ -63,7 +63,12 @@ impl PhraseCheck {
         })
     }
 
-    fn holds<B: ByteSource>(&mut self, terms: &mut [Term<B>], page: usize, offset: usize) -> Result<bool, SiftError> {
+    pub(super) fn holds<B: ByteSource>(
+        &mut self,
+        terms: &mut [Term<B>],
+        page: usize,
+        offset: usize,
+    ) -> Result<bool, SiftError> {
         let Self { parts, starts } = self;
         for (i, &(term, after)) in parts.iter().enumerate() {
             let Term { postings, rows, before, .. } = &mut terms[term];

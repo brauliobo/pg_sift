@@ -9,16 +9,17 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::analyze::{AnalyzerConfig, Stemmer};
 use sift_host::SiftError;
 
-use crate::bridge::{Engine, Mapped, Options, SegmentEntry};
 use crate::build::Recipe;
 use crate::definition::Definition;
 use crate::documents::{Documents, Event};
 use crate::files;
 use crate::live::Live;
 use crate::manifest::{MAX_DOCS_PER_PAGE, Manifest, SLOTS, Segment, log_file, segment_file};
+use crate::store::{Mapped, SegmentEntry};
 
 const DEFAULT_DOCS_PER_PAGE: f64 = 256.0;
 const DEFAULT_FAN_IN: f64 = 6.0;
@@ -54,7 +55,6 @@ pub struct Index {
     pub name: String,
     pub dir: String,
     pub definition: Definition,
-    pub engine: Arc<Engine>,
     pub recipe: Recipe,
     /// Queries read the queue, so they see rows that no drain has taken yet.
     pub fresh: bool,
@@ -70,31 +70,44 @@ pub struct Index {
     pub wants_merge: AtomicBool,
 }
 
-fn options(definition: &Definition) -> Options {
-    let text = |key| definition.value(key).unwrap_or_default().to_owned();
-    Options {
-        k1: definition.number("k1", 1.2),
-        b: definition.number("b", 0.75),
-        stemmer: text("stemmer"),
-        fields: text("fields"),
-        prefix_index: definition.number("prefix_index", 0.0) as i32,
-        case_folding: definition.flag("case_folding", true),
-        accent_folding: definition.flag("accent_folding", true),
-        positions: definition.flag("positions", true),
-        keyword: definition.value("analyzer") == Some("keyword"),
-    }
-}
-
 fn recipe(definition: &Definition, docs_per_page: u32) -> Result<Recipe, SiftError> {
-    let options = options(definition);
-    let stemmer = Stemmer::builtin(options.stemmer.as_bytes())
-        .ok_or_else(|| SiftError::invalid(format!("sift: no stemmer has the name \"{}\"", options.stemmer)))?;
-    let mut analyzer = AnalyzerConfig::new(options.case_folding, options.accent_folding, stemmer);
-    analyzer.prefix_len = options.prefix_index as u8;
-    analyzer.fields = options.fields.split(',').filter(|name| !name.is_empty()).map(str::to_owned).collect();
-    analyzer.keyword = options.keyword;
+    let k1 = definition.number("k1", 1.2);
+    if !k1.is_finite() || !(0.0..=10.0).contains(&k1) {
+        return Err(SiftError::invalid("sift: k1 must be between 0 and 10"));
+    }
+    let b = definition.number("b", 0.75);
+    if !b.is_finite() || !(0.0..=1.0).contains(&b) {
+        return Err(SiftError::invalid("sift: b must be between 0 and 1"));
+    }
+    let prefix_index = definition.number("prefix_index", 0.0) as i32;
+    if !(0..=8).contains(&prefix_index) {
+        return Err(SiftError::invalid("sift: prefix_index must be between 0 and 8"));
+    }
+    let stemmer_name = definition.value("stemmer").unwrap_or_default();
+    let stemmer = Stemmer::builtin(stemmer_name.as_bytes())
+        .ok_or_else(|| SiftError::invalid(format!("sift: no stemmer has the name \"{stemmer_name}\"")))?;
+    let fields: Vec<String> = definition
+        .value("fields")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if fields.len() > SIFT_MAX_FIELDS {
+        return Err(SiftError::invalid(format!("sift: at most {SIFT_MAX_FIELDS} fields are supported")));
+    }
+    let keyword = match definition.value("analyzer") {
+        None | Some("" | "text") => false,
+        Some("keyword") => true,
+        Some(other) => return Err(SiftError::invalid(format!("sift: unknown analyzer \"{other}\""))),
+    };
+    let mut analyzer =
+        AnalyzerConfig::new(definition.flag("case_folding", true), definition.flag("accent_folding", true), stemmer);
+    analyzer.prefix_len = prefix_index as u8;
+    analyzer.fields = fields;
+    analyzer.keyword = keyword;
     analyzer.refresh_hash();
-    Ok(Recipe { analyzer, docs_per_page, positions: options.positions, k1: options.k1 as f32, b: options.b as f32 })
+    Ok(Recipe { analyzer, docs_per_page, positions: definition.flag("positions", true), k1: k1 as f32, b: b as f32 })
 }
 
 /// A lock after a panic: what it guards is replaced as a whole or not at all, so it is as good as before.
@@ -114,7 +127,7 @@ pub fn create(name: &str, dir: &str, text: String) -> Result<(), SiftError> {
     if definition.number("merge_fanin", DEFAULT_FAN_IN) < 2.0 {
         return Err(SiftError::invalid("sift: merge_fanin must be at least 2"));
     }
-    Engine::open(name, dir, docs_per_page, &options(&definition), true)?;
+    recipe(&definition, docs_per_page)?;
     fs::create_dir_all(dir).map_err(files::failed("create", dir))?;
     if exists(dir) {
         return Err(SiftError::invalid(format!("sift: index \"{name}\" already exists")));
@@ -138,7 +151,6 @@ impl Index {
             .map_err(|_| SiftError::invalid(format!("sift: index \"{name}\" does not exist ({path})")))?;
         let (manifest, definition) = Manifest::decode(name, &path, &bytes)?;
         remove_orphans(dir, &manifest)?;
-        let engine = Arc::new(Engine::open(name, dir, manifest.docs_per_page, &options(&definition), false)?);
         let map = |segment: &Segment| {
             let file = format!("{dir}/{}", segment.file());
             Mapped::open(&file, segment.entry, segment.slot).map(Arc::new)
@@ -156,7 +168,6 @@ impl Index {
             fan_in: definition.number("merge_fanin", DEFAULT_FAN_IN) as i32,
             recipe: recipe(&definition, manifest.docs_per_page)?,
             definition,
-            engine,
             merging: Mutex::default(),
             publishing: Mutex::default(),
             state: RwLock::new(State { manifest, segments, documents, epoch: 0, merges: 0, dropped: false }),

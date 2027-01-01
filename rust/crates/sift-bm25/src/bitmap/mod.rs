@@ -259,6 +259,9 @@ pub(crate) const fn key_of(t: SiftTid, ob: u32) -> u64 {
 
 #[inline]
 pub(crate) fn ld_upto8(src: &[u8]) -> u64 {
+    if let Some(word) = src.first_chunk() {
+        return u64::from_le_bytes(*word);
+    }
     let mut buf = [0u8; 8];
     let n = src.len().min(8);
     buf[..n].copy_from_slice(&src[..n]);

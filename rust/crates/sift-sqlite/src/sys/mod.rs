@@ -4,6 +4,7 @@
 mod api;
 mod chunks;
 pub(crate) mod engine;
+mod highlight;
 mod merge;
 mod search;
 mod table_function;
@@ -14,10 +15,22 @@ use core::ffi::{CStr, c_char, c_int};
 use core::slice;
 use std::sync::OnceLock;
 
+use sift_bm25::analyze::{AnalyzerConfig, Stemmer};
 use sift_host::{SiftError, SiftErrorKind};
 
 pub(crate) use chunks::ChunkBlobs;
 pub(crate) use table_function::{Arguments, Cell, RowSet, TableFunction, register};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sq_simd(level: c_int) -> sift_abi::SiftRsCpu {
+    use sift_simd::cpu::{SimdMode, cpu_state, rebind_mode};
+    match level {
+        0 => rebind_mode(SimdMode::Scalar),
+        1 => rebind_mode(SimdMode::Avx2),
+        2 => rebind_mode(SimdMode::Auto),
+        _ => cpu_state().snapshot(),
+    }
+}
 
 /// The functions of SQLite that this crate calls.
 #[derive(Debug)]
@@ -29,6 +42,7 @@ struct Functions {
     blob_reopen: api::blob_reopen,
     blob_bytes: api::blob_bytes,
     blob_read: api::blob_read,
+    blob_write: api::blob_write,
     blob_close: api::blob_close,
     declare_vtab: api::declare_vtab,
     create_module: api::create_module_v2,
@@ -58,6 +72,7 @@ impl<'c> Connection<'c> {
             blob_reopen: table.blob_reopen?,
             blob_bytes: table.blob_bytes?,
             blob_read: table.blob_read?,
+            blob_write: table.blob_write?,
             blob_close: table.blob_close?,
             declare_vtab: table.declare_vtab?,
             create_module: table.create_module_v2?,
@@ -70,6 +85,10 @@ impl<'c> Connection<'c> {
         Some(Self { db, functions: FUNCTIONS.get_or_init(|| functions) })
     }
 
+    fn require(table: &api::sqlite3_api_routines, db: &'c api::sqlite3) -> Result<Self, SiftError> {
+        Self::new(table, db).ok_or_else(|| SiftError::invariant("sift: this SQLite lacks a function"))
+    }
+
     /// The error is a result code with the message that SQLite has for it now.
     fn check(&self, code: c_int) -> Result<(), (c_int, String)> {
         if code == api::OK { Ok(()) } else { Err((code, self.message())) }
@@ -78,6 +97,51 @@ impl<'c> Connection<'c> {
     fn message(&self) -> String {
         // SAFETY: SQLite keeps the text until the next call, and it is copied before.
         unsafe { text_at((self.functions.errmsg)(self.db)) }
+    }
+}
+
+fn result_text(functions: &Functions, context: &api::sqlite3_context, text: &[u8]) {
+    let len = c_int::try_from(text.len()).unwrap_or(c_int::MAX);
+    // SAFETY: SQLite copies the `len` bytes before it returns.
+    unsafe { (functions.result_text)(context, text.as_ptr().cast(), len, api::TRANSIENT) };
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct Options {
+    k1: f64,
+    b: f64,
+    prefix_index: c_int,
+    case_folding: bool,
+    accent_folding: bool,
+    keyword: bool,
+    positions: bool,
+    stemmer: [u8; 16],
+    fields: [u8; sift_bm25::analyze::SIFT_FIELDS_BYTES],
+}
+
+impl Options {
+    fn analyzer(&self) -> Result<AnalyzerConfig, SiftError> {
+        let name = |bytes| CStr::from_bytes_until_nul(bytes).map_err(|_| SiftError::invariant("unterminated option"));
+        let stemmer = Stemmer::builtin(name(&self.stemmer)?.to_bytes())
+            .ok_or_else(|| SiftError::invariant("a stemmer that this build does not have"))?;
+        let mut analyzer = AnalyzerConfig::new(self.case_folding, self.accent_folding, stemmer);
+        analyzer.prefix_len = self.prefix_index as u8;
+        analyzer.fields =
+            name(&self.fields)?.to_string_lossy().split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        analyzer.keyword = self.keyword;
+        Ok(analyzer)
+    }
+
+    fn segment(&self, generation: u64, positions: bool) -> sift_bm25::write::SegmentSpec {
+        sift_bm25::write::SegmentSpec {
+            generation,
+            format: sift_bm25::seg_abi_consts::SIFT_SEGFMT_RANKBITS,
+            positions,
+            k1: self.k1 as f32,
+            b: self.b as f32,
+            fields: 0,
+        }
     }
 }
 

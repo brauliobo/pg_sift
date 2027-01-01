@@ -80,7 +80,7 @@ impl At {
 }
 
 impl<S: PageSource> Term<Bytes<S>> {
-    const fn new(postings: Postings<Bytes<S>>) -> Self {
+    pub(super) const fn new(postings: Postings<Bytes<S>>) -> Self {
         Self { postings, rows: PageMasks::new(), before: Before::new(), at: At::Start }
     }
 
@@ -88,12 +88,8 @@ impl<S: PageSource> Term<Bytes<S>> {
         if let Some(known) = self.at.answers(sb) {
             return Ok(known);
         }
-        let group = self.postings.seek(sb)?;
-        let found = group.map(|group| {
-            let documents = group.documents();
-            documents.copy_to(&mut self.rows);
-            documents.sb
-        });
+        self.before = Before::new();
+        let found = self.postings.seek_masks(sb, &mut self.rows)?.map(|(found, _, _)| found);
         Ok(self.at.set(found))
     }
 }
@@ -101,6 +97,11 @@ impl<S: PageSource> Term<Bytes<S>> {
 impl<S: PageSource + Clone> All<S> {
     const fn of(terms: Vec<Term<Bytes<S>>>) -> Self {
         Self { terms, others: Vec::new(), without: Vec::new(), phrases: Vec::new(), deferred: false }
+    }
+
+    fn single_term(&mut self) -> Option<&mut Postings<Bytes<S>>> {
+        let [term] = self.terms.as_mut_slice() else { return None };
+        (self.others.is_empty() && self.without.is_empty() && self.phrases.is_empty()).then_some(&mut term.postings)
     }
 
     fn check_phrases(&mut self, rows: &mut PageMasks) -> Result<(), SiftError> {
@@ -144,6 +145,9 @@ impl<S: PageSource + Clone> All<S> {
         mut from: u32,
         rows: &mut PageMasks,
     ) -> Result<Option<u32>, SiftError> {
+        if let Some(term) = self.single_term() {
+            return Ok(term.seek_masks(from, rows)?.map(|(sb, _, _)| sb));
+        }
         while let Some(sb) = self.align(segment, from)? {
             let mut parts = self.terms.iter().map(|term| &term.rows).chain(self.others.iter().map(|other| &other.rows));
             if let Some(first) = parts.next() {
@@ -177,6 +181,11 @@ impl<S: PageSource + Clone> Cursor<S> {
         Self::of(Kind::All(All::of(vec![Term::new(postings)])))
     }
 
+    pub(super) fn single_term(&mut self) -> Option<&mut Postings<Bytes<S>>> {
+        let Kind::All(all) = &mut self.kind else { return None };
+        all.single_term()
+    }
+
     /// The documents where the cursor is.
     pub(super) const fn rows(&self) -> &PageMasks {
         &self.rows
@@ -200,13 +209,24 @@ impl<S: PageSource + Clone> Cursor<S> {
             Kind::All(all) => all.seek(segment, sb, rows)?,
             Kind::Any(cursors, union) => {
                 let mut first = None;
-                for cursor in &mut *cursors {
-                    let at = cursor.seek(segment, sb)?;
-                    first = first.into_iter().chain(at).min();
-                }
                 union.clear();
-                let here = cursors.iter().filter(|cursor| first.is_some_and(|sb| cursor.at == At::Superblock(sb)));
-                here.for_each(|cursor| union.add(&cursor.rows));
+                for cursor in cursors {
+                    if cursor.at.answers(sb).is_none() {
+                        core::mem::swap(rows, &mut cursor.rows);
+                    }
+                    let Some(at) = cursor.seek(segment, sb)? else { continue };
+                    if first.is_none_or(|old| at < old) {
+                        first = Some(at);
+                        union.clear();
+                    }
+                    if first == Some(at) {
+                        union.add(&cursor.rows);
+                    }
+                    if at == sb {
+                        core::mem::swap(rows, &mut cursor.rows);
+                        cursor.at = At::Start;
+                    }
+                }
                 union.copy_to(rows);
                 first
             }
@@ -239,6 +259,42 @@ impl<S: PageSource + Clone> Cursor<S> {
         match &mut self.kind {
             Kind::All(all) if all.deferred => all.check_phrases(rows),
             _ => Ok(()),
+        }
+    }
+
+    /// Ranked candidates arrive in page order within the current superblock.
+    pub(super) fn matches_phrases(&mut self, page: usize, offset: usize) -> Result<bool, SiftError> {
+        if let Kind::All(all) = &mut self.kind
+            && all.deferred
+        {
+            for phrase in &mut all.phrases {
+                if !phrase.holds(&mut all.terms, page, offset)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    pub(super) fn rewind(&mut self) {
+        self.at = At::Start;
+        self.rows.clear();
+        match &mut self.kind {
+            Kind::Everything => {}
+            Kind::All(all) => {
+                for term in &mut all.terms {
+                    term.postings.rewind();
+                    term.rows.clear();
+                    term.at = At::Start;
+                }
+                all.others.iter_mut().for_each(Self::rewind);
+                all.without.iter_mut().for_each(Self::rewind);
+            }
+            Kind::Any(cursors, union) => {
+                cursors.iter_mut().for_each(Self::rewind);
+                union.clear();
+            }
+            Kind::Wide(wide) => wide.rewind(),
         }
     }
 }
@@ -276,7 +332,7 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Opening<'_, S, M> {
                 for node in nodes {
                     cursors.extend(self.open(node, may)?);
                 }
-                Ok(any(cursors))
+                Ok(any(cursors, self.segment.meta().header.ndocs))
             }
         }
     }
@@ -304,29 +360,18 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Opening<'_, S, M> {
         }
         self.expansions -= found.len();
         let open = |term| self.postings_of(term).map(Cursor::of_term);
-        Ok(any(found.into_iter().map(open).collect::<Result<_, _>>()?))
+        Ok(any(found.into_iter().map(open).collect::<Result<_, _>>()?, self.segment.meta().header.ndocs))
     }
 
     fn phrase(&mut self, phrase: &Phrase, may: bool) -> Result<Option<Cursor<S>>, SiftError> {
-        let mut found: Vec<(&[u8], TermInfo)> = Vec::new();
-        for word in &phrase.words {
-            if !found.iter().any(|(known, _)| known == word) {
-                let Some(term) = self.segment.term(&term_of(word, phrase.field, self.utf8))? else {
-                    return Ok(None);
-                };
-                found.push((word, term));
-            }
-        }
-        found.sort_by_key(|(_, term)| term.meta.df);
-        let decides = found.iter().all(|(_, term)| term.meta.flags & SIFT_TERM_POS != 0);
+        let Some((found, parts, decides)) = lookup_phrase(self.segment, phrase, self.utf8)? else {
+            return Ok(None);
+        };
         self.undecided |= !decides;
         if !decides && !may {
             return Ok(None);
         }
-        let numbered = |(word, &after)| found.iter().position(|(known, _)| known == word).map(|term| (term, after));
-        let mut parts: Vec<_> = phrase.words.iter().zip(&phrase.offsets).filter_map(numbered).collect();
-        parts.sort_unstable();
-        let open = |(_, term)| self.postings_of(term).map(Term::new);
+        let open = |term| self.postings_of(term).map(Term::new);
         let mut all = All::of(found.into_iter().map(open).collect::<Result<_, _>>()?);
         all.phrases.extend(decides.then(|| PhraseCheck::new(parts)));
         Ok(Some(Cursor::of(Kind::All(all))))
@@ -365,6 +410,35 @@ impl<S: PageSource> All<S> {
     }
 }
 
-fn any<S: PageSource + Clone>(mut cursors: Vec<Cursor<S>>) -> Option<Cursor<S>> {
+pub(super) fn lookup_phrase<S: PageSource + Clone, M: Deref<Target = SegmentMeta>>(
+    segment: &mut Segment<S, M>,
+    phrase: &Phrase,
+    utf8: bool,
+) -> Result<Option<(Vec<TermInfo>, Vec<(usize, u32)>, bool)>, SiftError> {
+    let mut found: Vec<(&[u8], TermInfo)> = Vec::new();
+    for word in &phrase.words {
+        if !found.iter().any(|(known, _)| known == word) {
+            let Some(term) = segment.term(&term_of(word, phrase.field, utf8))? else {
+                return Ok(None);
+            };
+            found.push((word, term));
+        }
+    }
+    found.sort_by_key(|(_, term)| term.meta.df);
+    let decides = found.iter().all(|(_, term)| term.meta.flags & SIFT_TERM_POS != 0);
+    let numbered = |(word, &after)| found.iter().position(|(known, _)| known == word).map(|term| (term, after));
+    let mut parts: Vec<_> = phrase.words.iter().zip(&phrase.offsets).filter_map(numbered).collect();
+    parts.sort_unstable();
+    let infos = found.into_iter().map(|(_, term)| term).collect();
+    Ok(Some((infos, parts, decides)))
+}
+
+fn any<S: PageSource + Clone>(mut cursors: Vec<Cursor<S>>, ndocs: u64) -> Option<Cursor<S>> {
+    if let Some(at) = cursors
+        .iter_mut()
+        .position(|cursor| cursor.single_term().is_some_and(|term| u64::from(term.term().df) == ndocs))
+    {
+        return Some(cursors.swap_remove(at));
+    }
     if cursors.len() <= 1 { cursors.pop() } else { Some(Cursor::of(Kind::Any(cursors, PageUnion::default()))) }
 }

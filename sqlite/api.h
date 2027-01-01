@@ -11,7 +11,6 @@
 
 #include "core/sift.h"
 #include "core/f1/page.h"
-#include "core/f1/page.h"
 #include "bm25/query/query.h"
 #include "bm25/segment/segment.h"
 
@@ -44,10 +43,11 @@ sq_key_rowid(SiftKey key)
 	return sq_rowid(sift_key_block(key), key & 0xFFFF);
 }
 
-/* Options of the virtual table, as the portable sources see an index's reloptions */
 typedef struct SqOptions
 {
-	SiftOptions base;
+	double		k1, b;
+	int			prefix_index;
+	bool		case_folding, accent_folding, keyword, positions;
 	char		stemmer[16];
 	char		fields[SIFT_FIELDS_BYTES];
 } SqOptions;
@@ -78,13 +78,17 @@ sq_failure_check(const SqFailure *f)
 		sq_error_set(f->corrupt ? ERRCODE_INDEX_CORRUPTED : ERRCODE_INTERNAL_ERROR, "%s", f->text);
 }
 
-/* ---------- store.c, dir.c, stream.c ---------- */
+typedef struct SqDirectory
+{
+	uint32		version;
+	int			nsegs;
+	uint64		ndocs;
+	SiftSegEntry segs[SIFT_DIR_POLICY_MAX];
+} SqDirectory;
 
 extern SqStore *sq_store_new(sqlite3 *db, const char *schema, const char *name, const SqOptions *opts, int chunk_bytes,
 							 int cache_kib);
 extern void sq_store_free(SqStore *st);
-extern Relation sq_store_rel(SqStore *st);
-extern const SqOptions *sq_store_options(const SqStore *st);
 extern int	sq_store_chunk_bytes(const SqStore *st);
 extern void sq_store_create_tables(SqStore *st);
 extern void sq_store_drop_tables(SqStore *st);
@@ -95,12 +99,10 @@ extern void sq_store_set_cache(SqStore *st, int cache_kib);
 
 /* Loads (or reloads) the directory; with changed_only, only when the committed version moved. true when it did */
 extern bool sq_store_refresh(SqStore *st, bool changed_only);
-extern const SiftDirSnapshot *sq_store_dir(const SqStore *st);
-extern uint64 sq_store_new_gen(SqStore *st);
+extern const SqDirectory *sq_store_dir(const SqStore *st);
 extern BlockNumber sq_store_hw(const SqStore *st);
 /* Names what the pages hold now: every commit, edit, rollback and reload gives another value */
 extern void sq_store_content(const SqStore *st, uint64 content[2]);
-extern BlockNumber sq_wt_first(const SiftWriteTarget *wt);
 
 /* Reads and writes the persistent settings of <t>_config */
 extern int64_t sq_store_config_get(SqStore *st, const char *key, int64_t dflt);
@@ -112,7 +114,7 @@ extern void sq_store_retire(SqStore *st, uint64 gen);
 extern void sq_store_set_flags(SqStore *st, uint64 gen, uint16 flags);
 extern void sq_store_flush_pages(SqStore *st);
 extern void sq_store_rollback(SqStore *st, bool final);
-extern void sq_store_invalidate(SqStore *st);
+extern void sq_store_invalidate(SqStore *st, bool discard_edits);
 
 /* After an ERROR inside the engine: forgets the pins its readers held, closes the blob handles */
 extern void sq_store_recover(SqStore *st);
@@ -124,7 +126,7 @@ extern SqStore *sq_store_enter(SqStore *st);
 extern void sq_store_leave(SqStore *old);
 
 /* Parallel scans read a fully cached store from several threads: loads every chunk of the live segments (false when they
- * do not fit the cache) and, while on, makes ReadBuffer lookup-only */
+ * do not fit the cache) and, while on, makes page access lookup-only */
 extern bool sq_store_preload(SqStore *st);
 extern void sq_store_set_shared(SqStore *st, bool on);
 
@@ -159,43 +161,35 @@ typedef struct SqAddCall
 {
 	const uint8 *text;
 	size_t		len;
-	const char *stemmer;
-	const char *fields;
-	int			prefix_len;
-	bool		case_fold;
-	bool		accent_fold;
-	bool		keyword;
-	bool		positions;
+	const SqOptions *opts;
 } SqAddCall;
 
-enum
+typedef struct SqInvOp
 {
-	SQ_INV_FREE = 0,
-	SQ_INV_CLEAR = 1,
-	SQ_INV_EMPTY = 2,
-	SQ_INV_POSTINGS = 3,
-	SQ_INV_BYTES = 4,
-	SQ_INV_REMOVE = 5,
-	SQ_INV_ADD = 6
-};
+	enum { SQ_INV_FREE, SQ_INV_CLEAR, SQ_INV_EMPTY, SQ_INV_POSTINGS, SQ_INV_BYTES, SQ_INV_REMOVE, SQ_INV_ADD, SQ_INV_WRITE, SQ_INV_PREPARE } tag;
+	union
+	{
+		SiftKey key;
+		struct { SiftKey key; const SqAddCall *doc; SqFailure *failure; } add;
+		struct { struct SqWriteCall *call; SqFailure *failure; } write;
+		struct { uint64 content[2]; size_t bytes; } prepare;
+	};
+} SqInvOp;
 
-extern uint64 sq_inv_op(SqInv **inv, int op, SiftKey key, const SqAddCall *add, SqFailure *failure);
+extern uint64 sq_inv_op(SqInv **inv, SqInvOp op);
 
-#define SQ_INV_BYTES	((uint64) 128 << 20)
-
-static inline void sq_inv_free(SqInv **inv) { sq_inv_op(inv, SQ_INV_FREE, 0, NULL, NULL); }
-static inline bool sq_inv_empty(SqInv **inv) { return sq_inv_op(inv, SQ_INV_EMPTY, 0, NULL, NULL) != 0; }
-static inline uint64 sq_inv_postings(SqInv **inv) { return sq_inv_op(inv, SQ_INV_POSTINGS, 0, NULL, NULL); }
-static inline uint64 sq_inv_bytes(SqInv **inv) { return sq_inv_op(inv, SQ_INV_BYTES, 0, NULL, NULL); }
-static inline bool sq_inv_remove(SqInv **inv, SiftKey key) { return sq_inv_op(inv, SQ_INV_REMOVE, key, NULL, NULL) != 0; }
-static inline void sq_inv_clear(SqInv **inv) { sq_inv_op(inv, SQ_INV_CLEAR, 0, NULL, NULL); }
+static inline void sq_inv_free(SqInv **inv) { sq_inv_op(inv, (SqInvOp) {.tag = SQ_INV_FREE}); }
+static inline bool sq_inv_empty(SqInv **inv) { return sq_inv_op(inv, (SqInvOp) {.tag = SQ_INV_EMPTY}) != 0; }
+static inline uint64 sq_inv_postings(SqInv **inv) { return sq_inv_op(inv, (SqInvOp) {.tag = SQ_INV_POSTINGS}); }
+static inline uint64 sq_inv_bytes(SqInv **inv) { return sq_inv_op(inv, (SqInvOp) {.tag = SQ_INV_BYTES}); }
+static inline bool sq_inv_remove(SqInv **inv, SiftKey key) { return sq_inv_op(inv, (SqInvOp) {SQ_INV_REMOVE, .key = key}) != 0; }
+static inline void sq_inv_clear(SqInv **inv) { sq_inv_op(inv, (SqInvOp) {.tag = SQ_INV_CLEAR}); }
 
 /* Writes the live content of inv as one new segment and publishes it */
 extern void sq_inv_write(SqInv **inv, SqStore *st);
 
 /* Clears the liveness bit of key in whichever segment holds it; true when it was live */
 extern bool sq_delete_key(SqStore *st, SiftKey key);
-/* The segment of e, open for a run of deletes: the first call opens it, the blobs closing (store_int.h) closes it */
 
 /* ---------- merge.c ---------- */
 

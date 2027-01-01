@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use sift_bm25::bitmap::blob::encode_blob;
 use sift_bm25::bitmap::{BlobKind, EncodeOpts, sift_tid};
 use sift_bm25::read::{GroupRows, ListBlocks};
+use sift_bm25::segment::masks::{PageMasks, rows_of};
 use sift_host::SiftError;
 
 type Keys = BTreeSet<(u32, u16)>;
@@ -38,21 +39,33 @@ fn keys_of(group: &GroupRows<'_>) -> Keys {
 
 fn read(bits: u32, count: usize, bytes: &[u8], step: u32) -> Result<Keys, SiftError> {
     let (mut list, mut rows) = (ListBlocks::new(bits, count as u32, 0), Vec::new());
+    let mut direct = list.clone();
+    let mut masks = PageMasks::new();
     let (mut found, mut from) = (Keys::new(), 0);
     while let Some(group) = list.seek(bytes, from, &mut rows)? {
         assert!(group.sb >= from && group.count > 0);
         let keys = keys_of(&group);
         assert_eq!(keys.len(), group.count as usize);
+        let expected = Some((group.sb, group.rank, group.count));
+        assert_eq!(direct.seek_masks(bytes, from, &mut masks)?, expected);
+        let mut actual = Keys::new();
+        for (page, mask) in masks.iter() {
+            actual.extend(rows_of(mask).map(|row| (group.sb * 256 + u32::from(page), row as u16 + 1)));
+        }
+        assert_eq!(actual, keys);
         found.extend(keys);
         from = group.sb + step;
     }
+    assert_eq!(direct.seek_masks(bytes, from, &mut masks)?, None);
     Ok(found)
 }
 
 #[test]
 fn every_group_comes_back_at_any_step() {
     for (seed, (count, blocks, offsets)) in
-        [(1, 9, 1), (300, 100, 30), (5000, 3000, 8), (900, 4_000_000, 291), (600, 1 << 31, 512)].into_iter().enumerate()
+        [(1, 9, 1), (300, 100, 30), (2000, 520, 128), (5000, 3000, 8), (900, 4_000_000, 291), (600, 1 << 31, 512)]
+            .into_iter()
+            .enumerate()
     {
         let keys = random_keys(seed as u64 + 1, count, blocks, offsets);
         let (bits, bytes) = stored(&keys);

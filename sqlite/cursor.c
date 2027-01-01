@@ -114,16 +114,10 @@ cursor_reset(SqCursor *c)
 	if (c->cx)
 		MemoryContextDelete(c->cx);
 	c->cx = NULL;
-	c->state = NULL;
-	c->plan = NULL;
-	c->ranker = NULL;
-	sq_search_cursor(&c->search, NULL, NULL);
+	sq_search_cursor(&c->search, NULL, NULL, NULL);
 	c->texts = NULL;
-	c->qs = NULL;
 	c->nqs = 0;
-	c->mi = NULL;
-	c->hits = NULL;
-	c->nhits = c->hitpos = 0;
+	sq_highlight(&c->mi, NULL, NULL, NULL);
 	sqlite3_finalize(c->rows);
 	c->rows = NULL;
 	if (c->row)
@@ -151,35 +145,12 @@ sqEof(sqlite3_vtab_cursor *cur)
 }
 
 static void
-ranked_next(SqCursor *c)
-{
-	ItemPointerData tid;
-	float4		score;
-
-	if (c->hits)
-	{
-		c->eof = c->hitpos >= c->nhits;
-		if (!c->eof)
-		{
-			c->rowid = c->hits[c->hitpos].rowid;
-			c->score = c->hits[c->hitpos++].score;
-		}
-		return;
-	}
-	c->eof = !sift_rank_next(c->ranker, &tid, &score);
-	if (!c->eof)
-	{
-		c->rowid = sq_rowid(ItemPointerGetBlockNumberNoCheck(&tid), ItemPointerGetOffsetNumberNoCheck(&tid));
-		c->score = score;
-	}
-}
-
-static void
-iter_next(SqCursor *c)
+match_next(SqCursor *c, const SqSearchCall *call)
 {
 	SqFailure	failure = {0};
-	SiftKey		key = sq_search_cursor(&c->search, NULL, &failure);
+	SiftKey		key;
 
+	key = sq_search_cursor(&c->search, call, c->mode == SC_RANK ? &c->score : NULL, &failure);
 	sq_failure_check(&failure);
 	c->eof = key == 0;
 	if (!c->eof)
@@ -221,20 +192,11 @@ ranked_limit(int idx, int *a, sqlite3_value **argv)
 	return sq_rank_rows(limit, offset);
 }
 
-/* The queries for the scan and the functions that still run in the old engine, made in the cursor's memory */
-void
-sq_analyze_queries(SqCursor *c)
-{
-	c->state = sift_state_open(sq_store_rel(c->vt->st), c->cx);
-	c->qs = palloc(c->nqs * sizeof(SiftQuery *));
-	for (int i = 0; i < c->nqs; i++)
-		c->qs[i] = sift_state_query(c->state, c->texts[i].text, c->texts[i].len);
-}
-
 static void
 start_match(SqCursor *c, int idx, sqlite3_value **argv)
 {
 	SqVtab	   *vt = c->vt;
+	SqSearchCall call;
 	int			nmatch = idx >> IDX_NSHIFT,
 				a = nmatch;
 
@@ -251,35 +213,11 @@ start_match(SqCursor *c, int idx, sqlite3_value **argv)
 		text[len] = '\0';
 		c->texts[i] = (SqQuery) {text, len};
 	}
-	if (idx & IDX_RANK)
-	{
-		int64_t		k = ranked_limit(idx, &a, argv);
-
-		sq_analyze_queries(c);
-		c->plan = sift_plan_bind(c->state, c->qs, nmatch, SIFT_BIND_SCORE);
-		c->mode = SC_RANK;
-		if (k == 0)
-		{
-			c->eof = true;
-			return;
-		}
-		if (k > 0 && sq_par_available(vt, c->plan, c->texts, nmatch))
-			c->hits = sq_par_rank(vt, c->plan, c->texts, nmatch, k, &c->nhits);
-		if (c->hits == NULL)
-			c->ranker = sift_rank_begin(c->plan, k, sq_vt_verify, vt);
-		ranked_next(c);
-	}
-	else
-	{
-		SqFailure	failure = {0};
-		SqSearchCall call;
-
-		sq_search_call(vt, c->texts, nmatch, &call);
-		sq_search_cursor(&c->search, &call, &failure);
-		sq_failure_check(&failure);
-		c->mode = SC_ITER;
-		iter_next(c);
-	}
+	sq_search_call(vt, c->texts, nmatch, &call);
+	c->mode = idx & IDX_RANK ? SC_RANK : SC_ITER;
+	if (c->mode == SC_RANK)
+		call.limit = ranked_limit(idx, &a, argv);
+	match_next(c, &call);
 }
 
 static void
@@ -337,10 +275,8 @@ sqNext(sqlite3_vtab_cursor *cur)
 			row_stmt_give_back(vt, c->row);
 			c->row = NULL;
 		}
-		if (c->mode == SC_RANK)
-			ranked_next(c);
-		else if (c->mode == SC_ITER)
-			iter_next(c);
+		if (c->mode == SC_RANK || c->mode == SC_ITER)
+			match_next(c, NULL);
 		else if (c->mode == SC_ROWS)
 			rows_next(c);
 	}

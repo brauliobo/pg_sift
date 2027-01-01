@@ -27,7 +27,7 @@ enum Pattern {
 
 /// The words that a prefix, a pattern, a fuzzy word or a regular expression stands for.
 #[derive(Clone, Debug)]
-pub(crate) struct Words {
+pub struct Words {
     text: Vec<u8>,
     pub(crate) field: u8,
     utf8: bool,
@@ -40,7 +40,12 @@ fn failed(why: RegexError) -> SiftError {
 }
 
 impl Words {
-    pub(crate) fn of(leaf: &QNode, utf8: bool) -> Result<Self, SiftError> {
+    pub(crate) fn prefix(prefix: &[u8], field: u8) -> Result<Self, SiftError> {
+        let terms = TermMatcherState::new(QKind::Prefix as i32, prefix, field, &[])?;
+        Ok(Self { text: prefix.to_vec(), field, utf8: true, pattern: Pattern::Prefix, terms })
+    }
+
+    pub fn of(leaf: &QNode, utf8: bool) -> Result<Self, SiftError> {
         let text = &leaf.text;
         let (pattern, start) = match leaf.kind {
             QKind::Prefix => (Pattern::Prefix, Vec::new()),
@@ -80,7 +85,7 @@ impl Words {
     }
 
     /// `matches` for a word of a text. With a field a long word is stored shortened.
-    pub(crate) fn matches_word(&mut self, word: &[u8]) -> Result<bool, SiftError> {
+    pub fn matches_word(&mut self, word: &[u8]) -> Result<bool, SiftError> {
         if self.field == 0 || word.len() < SIFT_MAX_TERM_BYTES {
             return self.matches(word);
         }

@@ -15,12 +15,11 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<43> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
     crate::analyze_api::sift_analyzer_reset as *const (),
-    crate::analyze_api::sift_analyzer_set_positions as *const (),
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::merge::sift_merge_pick as *const (),
     crate::merge::sift_merge_pick_dead as *const (),
@@ -44,20 +43,11 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<43> = sift_pg_base::FnTabl
     crate::posting_tf_api::sift_post_rewind as *const (),
     crate::query_api::sift_query_analyze as *const (),
     crate::query_api::sift_query_deparse as *const (),
-    crate::query_api::sift_query_leaf_match as *const (),
     crate::query_api::sift_query_match_doc as *const (),
     crate::query_api::sift_query_parse as *const (),
     crate::query_api::sift_query_recheck_doc as *const (),
     crate::rank_api::sift_rank_dead_tid as *const (),
     crate::rank_api::sift_rank_parallel as *const (),
-    crate::segment::sift_seg_close as *const (),
-    crate::seg_live_api::sift_seg_cursor as *const (),
-    crate::livestream::sift_seg_cursor_close as *const (),
-    crate::seg_live_api::sift_seg_cursor_doc as *const (),
-    crate::seg_live_api::sift_seg_delete_key as *const (),
-    crate::seg_live_api::sift_seg_live_docs as *const (),
-    crate::seg_api::sift_seg_open as *const (),
-    crate::walk_api::sift_seg_walk as *const (),
     crate::wbind::scoring::sift_shared_dir as *const (),
 ]);
 #[cfg(feature = "host-pg")]

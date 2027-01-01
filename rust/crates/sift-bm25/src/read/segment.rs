@@ -1,11 +1,12 @@
 use core::fmt;
 use core::ops::Deref;
+use std::sync::Arc;
 
 use sift_host::SiftError;
 use sift_host::pg_consts_shared::SIFT_PT_DATA;
 use sift_page::{ByteSource, PageId, PageSource, StreamReader};
 
-use super::docs::{DocBuffers, SbDocs};
+use super::docs::{BlockRows, CachedSb, DocBuffers, DocCache, SbDocs};
 use super::meta::SegmentMeta;
 use super::postings::{Postings, TermInfo};
 use super::terms::{self, DictPages, Terms, term_info};
@@ -17,7 +18,8 @@ pub struct Segment<S: PageSource, M> {
     source: S,
     stream: StreamReader<S>,
     meta: M,
-    docs: DocBuffers,
+    docs: Option<DocBuffers>,
+    doc_cache: Option<Arc<DocCache>>,
     dict: Option<DictReaderState>,
 }
 
@@ -34,7 +36,52 @@ pub(super) fn stream_of<S: PageSource>(source: S, header: &SegmentHeader) -> Res
 impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Segment<S, M> {
     pub fn new(source: S, meta: M) -> Result<Self, SiftError> {
         let stream = stream_of(source.clone(), &meta.header)?;
-        Ok(Self { source, stream, meta, docs: DocBuffers::default(), dict: None })
+        Ok(Self { source, stream, meta, docs: None, doc_cache: None, dict: None })
+    }
+
+    /// Attaches a shared, memory-bounded document-length cache owned by the open index or segment.
+    pub fn with_doc_cache(mut self, cache: Arc<DocCache>) -> Self {
+        self.doc_cache = Some(cache);
+        self
+    }
+
+    /// Cached decoded document lengths for exact superblock `sb`, when a `DocCache` is attached.
+    pub(super) fn cached_sb(&mut self, sb: u32) -> Result<Option<Arc<CachedSb>>, SiftError> {
+        let Some(cache) = self.doc_cache.clone() else {
+            return Ok(None);
+        };
+        if let Some(hit) = cache.get(sb) {
+            return Ok(Some(hit));
+        }
+        let Some(docs) = self.docs_from(sb)?.filter(|d| d.sb == sb) else {
+            return Ok(None);
+        };
+        let ndocs = docs.ndocs;
+        let (built, bytes) = self.docs.get_or_insert_default().build_cached(&self.meta, ndocs)?;
+        Ok(Some(cache.insert(sb, built, bytes)))
+    }
+
+    pub(super) fn cached_field<'a>(
+        &mut self,
+        cached: &'a CachedSb,
+        sb: u32,
+        field: usize,
+        block: usize,
+        pages: u16,
+    ) -> Result<BlockRows<'a>, SiftError> {
+        if let Some(rows) = cached.block_field_lengths(field, block, pages) {
+            return Ok(rows);
+        }
+        let docs = self
+            .docs_from(sb)?
+            .filter(|d| d.sb == sb)
+            .ok_or_else(|| SiftError::corrupt_data("A posting lies in a superblock without docs."))?;
+        let ndocs = docs.ndocs;
+        let buffers = self.docs.get_or_insert_default();
+        cached.store_field(field, buffers.load_field_vec(&self.meta, &mut self.stream, field, ndocs)?);
+        cached
+            .block_field_lengths(field, block, pages)
+            .ok_or_else(|| SiftError::invariant(format!("the segment has no field {field}")))
     }
 
     pub fn meta(&self) -> &SegmentMeta {
@@ -43,7 +90,7 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Segment<S, M> {
 
     /// The documents of the first superblock at or after `sb`.
     pub fn docs_from(&mut self, sb: u32) -> Result<Option<SbDocs<'_, StreamReader<S>>>, SiftError> {
-        let found = SbDocs::load(&self.meta, &mut self.stream, &mut self.docs, sb);
+        let found = SbDocs::load(&self.meta, &mut self.stream, self.docs.get_or_insert_default(), sb);
         found.map_err(|e| self.source.refuse(None, PageId::new(SIFT_PT_DATA, self.meta.header.generation), e))
     }
 

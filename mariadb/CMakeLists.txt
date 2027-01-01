@@ -1,7 +1,7 @@
 # sift for MariaDB with CMake: the same library as the Makefile (libsift_udf.so), built against the installed headers.
 #   cmake -S mariadb -B /tmp/sift-cmake -DCMAKE_BUILD_TYPE=Release && nice cmake --build /tmp/sift-cmake -j4
 # Finds the MariaDB server headers with mariadb_config / mysql_config (or -DMDB_INC=<dir with mysql_version.h>) and needs cargo.
-# The plugin is the crate rust/crates/sift-mariadb, linked with bridge.c and the C host of today's text engine.
+# The plugin is the crate rust/crates/sift-mariadb.
 cmake_minimum_required(VERSION 3.16)
 project(sift_mariadb C)
 add_compile_options(-Werror)
@@ -37,32 +37,8 @@ message(STATUS "MariaDB headers: ${MDB_INC} (${MDB_VER})")
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION SIFT_VERSION LIMIT_COUNT 1)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
-set(SIFT_INCDIRS ${ROOT}/include ${ROOT})
 
-# the host: the C library vocabulary of sqlite/host, the mapped store and the glue
-set(HOST ${ROOT}/sqlite/host/core.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
-  ${ROOT}/sqlite/host/rs.c ${ROOT}/sqlite/host/bm25.c ${ROOT}/sqlite/host/core_util.c host/store.c host/stubs.c host/rs_store.c)
-set_source_files_properties(${ROOT}/sqlite/host/rs.c PROPERTIES COMPILE_DEFINITIONS SIFT_RS_EXTERNAL_STORE)
-
-add_library(sift_engine OBJECT ${HOST} bridge.c)
-target_include_directories(sift_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR} ${SIFT_INCDIRS})
-target_compile_definitions(sift_engine PRIVATE _GNU_SOURCE SIFT_HOST_MARIADB)
-target_compile_options(sift_engine PRIVATE -O2 -ffp-contract=off -fwrapv -fno-strict-aliasing -Wall -Wno-declaration-after-statement
-  -Wno-unused-function -Wno-misleading-indentation -fvisibility=hidden)
-# the portable baseline: x86-64, or armv8-a on Linux/AArch64 (NEON, no LSE or crypto); -march=x86-64 is an error on other architectures
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
-  target_compile_options(sift_engine PRIVATE -march=x86-64 -mtune=generic)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|ARM64)$")
-  target_compile_options(sift_engine PRIVATE -march=armv8-a -mtune=generic)
-endif()
-
-# function multi-versioning of the hot loops: OFF compiles the baseline body only
-option(SIFT_FMV "Compile the hot loops as multi-versioned functions" ON)
-if(NOT SIFT_FMV)
-  target_compile_definitions(sift_engine PRIVATE SIFT_FMV_DISABLE=1)
-endif()
-
-# The plugin and the Rust part of the engine as one static library.
+# The plugin as one static library.
 set(SIFT_CARGO_TARGET ${CMAKE_CURRENT_BINARY_DIR}/cargo)
 set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_udf.a)
 file(GLOB_RECURSE SIFT_RS_SRCS
@@ -97,7 +73,8 @@ add_library(sift_server_abi OBJECT server_abi.c)
 target_include_directories(sift_server_abi PRIVATE ${MDB_INC} ${MDB_INC}/private)
 target_compile_options(sift_server_abi PRIVATE -w)
 
-add_library(sift_udf SHARED $<TARGET_OBJECTS:sift_engine>)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/empty.c "")
+add_library(sift_udf SHARED ${CMAKE_CURRENT_BINARY_DIR}/empty.c)
 add_dependencies(sift_udf sift_rs_build sift_server_abi)
 set_target_properties(sift_udf PROPERTIES PREFIX "lib" OUTPUT_NAME sift_udf LINKER_LANGUAGE C)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

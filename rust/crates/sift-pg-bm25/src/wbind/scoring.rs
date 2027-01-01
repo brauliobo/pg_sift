@@ -11,28 +11,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::rank::leaf_blended_df;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
-    if ldf.len() == 1 {
-        return ldf[0];
-    }
-    if ndocs <= 0.0 || ldf.is_empty() {
-        return 0.0;
-    }
-    let (mut max_df, mut none) = (0.0f64, 0.0f64);
-    for &d in ldf {
-        if d >= ndocs {
-            return ndocs;
-        }
-        if d > max_df {
-            max_df = d;
-        }
-        none += (1.0 - d / ndocs).ln();
-    }
-    let df = ndocs * (1.0 - none.exp());
-    df.max(max_df).min(ndocs)
-}
 fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
     unsafe {
         let l_ptr = p.leaves.add(leaf_idx);
