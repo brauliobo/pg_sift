@@ -2,8 +2,7 @@ use crate::f2::consts::SEC_DICTS;
 pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub(crate) use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD};
 use crate::f2::storage::abi::base::{
-    CColIn, CGranuleDesc, CPartDict, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
-    sift_f2d_part_section,
+    CColIn, CGranuleDesc, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 use crate::f2::storage::abi::granule::CGranuleView;
@@ -30,24 +29,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_col::host::types::CPartCodecs;
-/// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftDictsEntry {
-    pub col: u16,
-    pub _pad: [u8; 6],
-    pub off: u64,
-    pub len: u64,
-}
-/// C-ABI mirror of `SiftPartDicts` (`src/col/granule/granule.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftPartDicts {
-    pub n: c_int,
-    pub _pad: u32,
-    pub d: *mut CPartDict,
-    pub dir: *mut CSiftDictsEntry,
-}
+pub(crate) use sift_pg_col::host::types::part::CPartDicts as CSiftPartDicts;
 /// C-ABI mirror of `SiftChunk` (`src/col/granule/filter.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -68,7 +50,7 @@ pub(crate) struct CSiftChunk {
     pub _pad5: u32,
 }
 sift_pg_base::from_zeros!(CSiftChunk);
-const _: () = assert!(size_of::<CSiftDictsEntry>() == 24);
+
 const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftChunk>() == 88);
 #[inline]
@@ -100,10 +82,7 @@ pub(crate) unsafe fn hyb_adopt_codecs(
     dicts: &mut HybridDicts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(ds) = pg_try(move || {
-            crate::host::sift_part_codec_dicts(rel.as_ptr().cast(), dom_part.cast()).cast::<CSiftPartDicts>()
-        })?
-        .as_ref() else {
+        let Some(ds) = pg_try(move || crate::host::sift_part_codec_dicts(rel, &*dom_part))? else {
             return Ok(());
         };
         let nc = dicts.ncols();

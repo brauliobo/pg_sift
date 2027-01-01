@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_host_derived_check_preagg_part(
         if !lookup.is_null() {
             sift_derived_list_close(lookup);
         }
-        sift_part_dicts_verify(index, part);
+        crate::host::sift_part_dicts_verify(&*index, &*part);
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_proj_part(

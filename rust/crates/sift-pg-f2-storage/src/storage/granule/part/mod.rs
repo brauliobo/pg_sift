@@ -125,7 +125,6 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
     unsafe { sift_vers_v2_decode_slice(pal.cast(), pal_n, bw, packed, bit_off, u32::from(nrows), out.cast()) }
 }
 pub use crate::host::{
-    sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load, sift_r3_gp_fsst_read_table,
-    sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try, sift_r3_gp_visit_tids_cb_try,
-    sift_r3_gp_zstd_create_ddict_try,
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_count_gdir_load, sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit,
+    sift_r3_gp_visit_read_ranges_try, sift_r3_gp_visit_tids_cb_try, sift_r3_gp_zstd_create_ddict_try,
 };

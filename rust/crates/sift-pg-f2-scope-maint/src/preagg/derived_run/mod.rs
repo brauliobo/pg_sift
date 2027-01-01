@@ -111,13 +111,9 @@ struct CollectBaseCtx {
     descs: *mut SiftPartDesc,
     pids: *mut u32,
 }
-use crate::pg::externs::{ReadNextFullTransactionId, bms_free};
-#[inline]
-unsafe fn sift_part_dicts_verify(rel: *mut sift_abi::HostRel, part: *mut sift_pg_col::host::types::CSiftPart) {
-    unsafe { crate::host::sift_part_dicts_verify(rel.cast(), part.cast_const()) };
-}
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::common::{MemoryContextDelete, bms_is_member};
+use crate::pg::externs::{ReadNextFullTransactionId, bms_free};
 #[inline]
 unsafe fn sift_manifest_read_parts(
     base: *mut sift_abi::HostRel,

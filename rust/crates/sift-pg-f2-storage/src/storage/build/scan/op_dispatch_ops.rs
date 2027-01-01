@@ -394,12 +394,7 @@ pub(super) fn scan_part_open_desc<'a>(
     unsafe { p.as_mut() }.ok_or_else(|| SiftError::corrupt_data("part_open_desc returned null"))
 }
 pub(super) fn scan_part_read_gdesc(rel: &HostRel, part: &CSiftPart, g: u32) -> Result<CGranuleDesc, SiftError> {
-    unsafe {
-        pg_try(move || {
-            let r = host::sift_part_read_gdesc(rel.as_ptr().cast(), from_ref(part).cast(), g);
-            ptr::read(&raw const r)
-        })
-    }
+    unsafe { pg_try(move || host::sift_part_read_gdesc(rel, part, g)) }
 }
 pub(super) fn scan_pin_is_cached(rel: &HostRel, desc: &CSiftPartDesc) -> Result<bool, SiftError> {
     unsafe {

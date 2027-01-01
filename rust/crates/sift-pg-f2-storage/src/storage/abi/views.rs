@@ -9,7 +9,7 @@ use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColDef, CExtent, CPartHeaderData, CSecDirEntry};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, CPartDicts};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc};
-use crate::f2::storage::granule::part::{CDictsEntry, CPartDict, sift_r3_gp_chunk_context};
+use crate::f2::storage::granule::part::{CDictsEntry, CPartDict};
 use crate::f2::storage::part::base::SecDecoded;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
 use crate::f2::storage::part::base::wide::CWidePart;
@@ -426,7 +426,9 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub(crate) fn context(&self) -> &'a HostMemCtx {
         // SAFETY: `extents` is an allocation, so it has a context, which lives as long as the part.
-        unsafe { &*sift_r3_gp_chunk_context(self.raw.as_ref().extents_ptr().cast()).cast() }
+        unsafe {
+            &*sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(self.raw.as_ref().extents_ptr().cast()).cast()
+        }
     }
 
     /// The slot that may hold the page `block`.

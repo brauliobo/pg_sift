@@ -7,7 +7,7 @@ use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::stor::stor_mcxt_alloc_zero;
 use crate::host::{
     sift_cache_create_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
-    sift_host_mcxt_register_cb, sift_r3_gp_chunk_context,
+    sift_host_mcxt_register_cb,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -33,7 +33,7 @@ pub(crate) use sift_pg_table::types::{SlabEnv, TidIndex};
 unsafe fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
         let p = ptr::from_mut(ix);
-        let cx = sift_r3_gp_chunk_context(p.cast());
+        let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast());
         ptr::drop_in_place(p);
         crate::host::sift_cache_delete_context(cx.cast());
     }

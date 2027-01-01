@@ -10,11 +10,16 @@ use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::epoch::epoch_of_granule;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid::splice::sift_hybrid_same_cubes;
+use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
+pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
 use crate::f2::storage::compact::runner::part_io::sift_compact_open_input;
+pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read_section_bytes};
 use crate::f2::storage::part::marks::sift_f2_key_spec;
 use crate::f2::storage::root::entry::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
+use crate::host::sift_part_dicts;
+pub(crate) use crate::host::sift_part_read_vers;
 use crate::storage::compact::runner::hybrid::dict_api::{
     CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
 };
@@ -29,14 +34,6 @@ use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
 use sift_abi::handles::{SiftPreaggPart, SiftRangeZone};
 use sift_host::SiftError;
 #[inline]
-unsafe fn sift_part_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const CSiftPartDicts {
-    (unsafe { crate::host::sift_part_dicts(rel.cast(), part.cast()) }).cast()
-}
-use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
-pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
-pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
-pub(crate) use crate::host::sift_part_read_vers;
-#[inline]
 unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut SiftPreaggPart {
     (unsafe { crate::host::sift_preagg_part_open(rel, part) }).cast()
 }
@@ -49,9 +46,9 @@ use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_hyb_copy_preagg_plan
 pub(crate) use crate::host::sift_rows_granule_len;
 use crate::storage::compact::runner::pg_leaves::{sift_f2c_hyb_fold_granule, sift_f2c_hyb_set_io_seq};
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
-unsafe fn dict_range(ds: *const CSiftPartDicts, col: c_int, kind: u8) -> Option<(u64, u64)> {
+unsafe fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64, u64)> {
     unsafe {
-        let ds = ds.as_ref()?;
+        let ds = ds?;
         let entries = sift_pg_base::guard::opt_slice(ds.d, ds.n.max(0) as usize);
         let i = entries.iter().position(|di| c_int::from(di.col) == col && u16::from(di.kind) == u16::from(kind))?;
         let entry = &*ds.dir.add(i);
@@ -66,8 +63,8 @@ unsafe fn part_codec_entry_matches(
     kind: u8,
 ) -> bool {
     unsafe {
-        let da = sift_part_dicts(rel.as_ptr(), a);
-        let db = sift_part_dicts(rel.as_ptr(), b);
+        let da = sift_part_dicts(rel, &*a);
+        let db = sift_part_dicts(rel, &*b);
         let Some((off_b, len_b)) = dict_range(db, col, kind) else {
             return true;
         };
@@ -112,7 +109,9 @@ pub(crate) unsafe fn codec_differences(hx: *const CSiftHybridCtx, p: usize, c: c
             let h = &*hx;
             let (dom, part) = ((*h.in_parts.add(h.dp.dominant as usize)).part, (*h.in_parts.add(p)).part);
             let same = |kind| part_codec_entry_matches(&*h.rel, dom, part, c, kind);
-            let has_strings = |part| dict_range(sift_part_dicts(h.rel, part), c, SIFT_DICT_KIND_STR as u8).is_some();
+            let has_strings = |part: *const CSiftPart| {
+                dict_range(sift_part_dicts(&*h.rel, &*part), c, SIFT_DICT_KIND_STR as u8).is_some()
+            };
             let tables = u8::from(!same(SIFT_DICT_KIND_ZSTD as u8) || !same(SIFT_DICT_KIND_FSST as u8));
             tables
                 | match (has_strings(dom), has_strings(part)) {

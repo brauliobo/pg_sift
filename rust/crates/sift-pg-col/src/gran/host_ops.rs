@@ -18,11 +18,6 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::codec::SiftFsst;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
-pub unsafe fn sift_r3_gp_chunk_context(ptr: *const u8) -> *mut c_void {
-    let c_res = unsafe { granules::sift_cm_col_rel_rowcxt(ptr as *mut _) };
-    c_res
-}
-#[inline]
 pub fn sift_r3_gp_phase_visit(which: c_int) {
     // SAFETY: `sift_cm_gp_phase_visit` takes a plain integer flag.
     unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };

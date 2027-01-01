@@ -203,7 +203,11 @@ impl WriteHost for PgCompact<'_> {
         let adopted = match dominant.map(|input| inputs.part(input).0) {
             // SAFETY: the part stays open until `end_sink`, and its dictionaries as long.
             Some(part) => pg_try(|| unsafe {
-                AdoptedDicts::new(crate::host::sift_part_codec_dicts(rel.as_ptr().cast(), part.cast()), ptr::null_mut())
+                AdoptedDicts::new(
+                    crate::host::sift_part_codec_dicts(rel, &*part.cast())
+                        .map_or(ptr::null(), |ds| ptr::from_ref(ds).cast()),
+                    ptr::null_mut(),
+                )
             })?,
             None => AdoptedDicts::NONE,
         };
