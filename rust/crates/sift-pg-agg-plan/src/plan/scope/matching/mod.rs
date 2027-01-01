@@ -30,10 +30,6 @@ use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_scope_plan::join_graph::classify_pairs_sjs;
 use sift_scope_plan::match_core::{classify_arm_roles, key_equality_ok, key_operand_ok, plain_select_flags_ok};
-#[inline]
-pub fn scope_quals(quals: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(if quals.is_null() { 0 } else { (nodes::ands_implicit(quals)?) as usize as u64 })
-}
 fn plain_select(q: Query<'_>, allow_sublinks: bool, allow_distinct: bool) -> bool {
     plain_select_flags_ok(
         q.command_type() == sys::CmdType::CMD_SELECT,

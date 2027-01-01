@@ -1,6 +1,7 @@
 use super::backend;
 use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
+use super::is_widening_int_cast;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, list_first, list_len, list_nth,
@@ -15,7 +16,6 @@ use crate::plan::consts::{
 use crate::plan::consts::{TAG_CONST, TAG_PARAM, TAG_SUBLINK, TAG_WINDOWFUNC};
 use crate::plan::host::pg;
 use crate::plan::pb::core::group_exprs_of_rs;
-use crate::plan::pb::leaf::is_widening_int_cast;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ};

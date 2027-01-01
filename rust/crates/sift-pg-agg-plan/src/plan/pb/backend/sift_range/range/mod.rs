@@ -3,11 +3,9 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node
 use crate::plan::host::inlines::pack;
 use crate::plan::host::pg;
 use core::ffi::c_void;
+use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
-pub(crate) fn range_dimension(
-    dm: *mut sift_abi::PgNode,
-    rn: *mut sift_abi::PgNode,
-) -> Result<Option<*mut sift_abi::PgNode>, sift_host::SiftError> {
+pub(crate) fn range_dimension(dm: *mut PgNode, rn: *mut PgNode) -> Result<Option<*mut PgNode>, sift_host::SiftError> {
     let rk = fd_get(dm, FD_RELOPTINFO_RTEKIND);
     let sr = fd_ptr(dm, FD_RELOPTINFO_SUBROOT);
     let bri = fd_ptr(dm, FD_RELOPTINFO_BASERESTRICTINFO);
@@ -44,7 +42,7 @@ pub(crate) fn range_dimension(
                     let vn = fd_get(v, FD_VAR_VARNO);
                     let va = fd_get(v, FD_VAR_VARATTNO);
                     let rte = list_node(rt.cast(), vn as i64 - 1);
-                    let mut ls = ptr::null_mut::<sift_abi::PgNode>();
+                    let mut ls = ptr::null_mut::<PgNode>();
                     if unsafe {
                         sift_agg_range_join_list_vals(sr.cast(), rte.cast(), va as i32, true, (&raw mut ls).cast())
                     }? {
@@ -130,10 +128,7 @@ pub(crate) fn range_dimension(
     }
     Ok(None)
 }
-pub(crate) fn range_var(
-    root: *mut sift_abi::PgNode,
-    variable: *mut sift_abi::PgNode,
-) -> Result<Option<*mut sift_abi::PgNode>, sift_host::SiftError> {
+pub(crate) fn range_var(root: *mut PgNode, variable: *mut PgNode) -> Result<Option<*mut PgNode>, sift_host::SiftError> {
     let rn_no = fd_get(variable, FD_VAR_VARNO);
     let rn_att = fd_get(variable, FD_VAR_VARATTNO);
     let ecs = field_pointer(root, FD_PLANNERINFO_EQ_CLASSES);
@@ -161,13 +156,13 @@ pub(crate) fn range_var(
     }
     Ok(None)
 }
-fn constant_list(value: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn constant_list(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if read::const_isnull(value) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
 }
 pub(crate) fn range_clause_selec(
-    rt: *mut sift_abi::PgNode,
-    rl: *mut sift_abi::PgNode,
-    ri: *mut sift_abi::PgNode,
+    rt: *mut PgNode,
+    rl: *mut PgNode,
+    ri: *mut PgNode,
 ) -> Result<(), sift_host::SiftError> {
     let cl = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE);
     let ns = fd_get(ri, FD_RESTRICTINFO_NORM_SELEC);
@@ -200,7 +195,7 @@ pub(crate) fn range_clause_selec(
         return Ok(());
     }
     let rta = pg::planner_rte(rt.cast(), rn_no)?;
-    let mut rgs: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut rgs: *mut PgNode = ptr::null_mut();
     if unsafe { sift_agg_range_join_list_vals(rt.cast(), rta.cast(), (rn_att) as i32, (0) != 0, (&raw mut rgs).cast()) }
         .map(u64::from)?
         == 0
@@ -208,7 +203,7 @@ pub(crate) fn range_clause_selec(
     {
         return Ok(());
     }
-    let sel = |l: *mut sift_abi::PgNode| -> Result<f64, SiftError> {
+    let sel = |l: *mut PgNode| -> Result<f64, SiftError> {
         pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())
     };
     let bs = if !rs.is_null() { sel(rs)? } else { 1.0 };
@@ -308,7 +303,7 @@ pub(crate) fn range_clause_selec(
     Ok(())
 }
 pub(crate) fn range_stats(
-    relation: *mut sift_abi::PgNode,
+    relation: *mut PgNode,
     leaf: u64,
     column: u64,
 ) -> Result<(u64, u64, i64, i64), sift_host::SiftError> {
@@ -317,10 +312,7 @@ pub(crate) fn range_stats(
     let r = op_d(4, 4, ap)?;
     Ok((r.action, r.hook, r.kind, r.index))
 }
-pub(crate) fn range_bound(
-    r: *mut sift_abi::PgNode,
-    ft: u64,
-) -> Result<Option<Option<(i64, i64)>>, sift_host::SiftError> {
+pub(crate) fn range_bound(r: *mut PgNode, ft: u64) -> Result<Option<Option<(i64, i64)>>, sift_host::SiftError> {
     let rty = fd_get(r, FD_CONST_CONSTTYPE);
     let rnl = fd_get(r, FD_CONST_CONSTISNULL);
     let rv = fd_get(r, FD_CONST_CONSTVALUE);
@@ -351,11 +343,11 @@ pub(crate) fn range_bound(
     Ok(Some((lv <= hv).then_some((lv, hv))))
 }
 pub(crate) fn merge_clause(
-    rt: *mut sift_abi::PgNode,
-    cl: *mut sift_abi::PgNode,
-    mg: *mut sift_abi::PgNode,
+    rt: *mut PgNode,
+    cl: *mut PgNode,
+    mg: *mut PgNode,
     count: usize,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+) -> Result<*mut PgNode, sift_host::SiftError> {
     let vt = fd_get(cl, FD_VAR_VARTYPE);
     let vm = fd_get(cl, FD_VAR_VARTYPMOD);
     let vc = fd_get(cl, FD_VAR_VARCOLLID);
@@ -405,14 +397,14 @@ pub(crate) enum RangeIndexHit {
     Share(f64),
 }
 pub(crate) fn range_index(
-    rt: *mut sift_abi::PgNode,
-    rl: *mut sift_abi::PgNode,
+    rt: *mut PgNode,
+    rl: *mut PgNode,
     ix: *mut sift_abi::HostIndexOptInfo,
-    xd: *mut sift_abi::PgNode,
-    vw: *mut sift_abi::PgNode,
+    xd: *mut PgNode,
+    vw: *mut PgNode,
     granules: f64,
 ) -> Result<RangeIndexHit, sift_host::SiftError> {
-    let ix = ix.cast::<sift_abi::PgNode>();
+    let ix = ix.cast::<PgNode>();
     let la = if !ix.is_null() && granules > 1.0 { unsafe { sift_agg_lead_heap_att(ix.cast()) }? as i64 } else { 0 };
     if la <= 0 || vw.is_null() {
         return Ok(RangeIndexHit::None);
@@ -478,18 +470,17 @@ pub(crate) fn range_index(
                 if ono == rl_id || ono == 0 || ono as i64 >= sras as i64 {
                     continue;
                 }
-                let ore = unsafe { *srtes.cast::<*mut sift_abi::PgNode>().add(ono as usize) };
+                let ore = unsafe { *srtes.cast::<*mut PgNode>().add(ono as usize) };
                 let (mut qs, mut qr, mut qa) = (ptr::null_mut(), ono, oatt);
                 if !ore.is_null() {
                     let ork = read::rte_kind(ore);
                     if ork == 0 {
-                        let orel = unsafe { *srels.cast::<*mut sift_abi::PgNode>().add(ono as usize) };
+                        let orel = unsafe { *srels.cast::<*mut PgNode>().add(ono as usize) };
                         if !orel.is_null() {
                             qs = field_pointer(orel, FD_RELOPTINFO_BASERESTRICTINFO);
                         }
                     } else if ork == 6 {
-                        let bd = unsafe { sift_agg_cte_root(rt.cast(), ore.cast()) }
-                            .map(|p| p.cast::<sift_abi::PgNode>())?;
+                        let bd = unsafe { sift_agg_cte_root(rt.cast(), ore.cast()) }.map(|p| p.cast::<PgNode>())?;
                         if !bd.is_null() {
                             let bq = read::planner_parse(bd).cast::<c_void>();
                             let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);
@@ -623,14 +614,14 @@ pub(crate) fn range_index(
     Ok(RangeIndexHit::None)
 }
 fn range_clause(
-    var: *mut sift_abi::PgNode,
+    var: *mut PgNode,
     op: u64,
     ty: u64,
     coll: u64,
     typmod: i64,
     value: u64,
     info: &pg::ApTypeLayout,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let bound = pg::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
     pg::make_op(op, 16, 0, var, bound, 0, coll, 0)
 }

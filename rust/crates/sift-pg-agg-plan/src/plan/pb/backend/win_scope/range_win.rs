@@ -4,11 +4,9 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
 use core::ffi::c_void;
-pub(crate) fn periods(
-    s: *mut sift_abi::PgNode,
-    keys: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+use sift_abi::PgNode;
+use sift_host::SiftError;
+pub(crate) fn periods(s: *mut PgNode, keys: *mut PgNode, extra: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut ex = ptr::null_mut();
     if !extra.is_null() {
         let ntd = fd_get(s, FD_SCOPESPEC_NTOPK_DIMS);
@@ -37,7 +35,7 @@ pub(crate) fn periods(
     };
     pg::list5(keys, mm, dp, pl, ex)
 }
-pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut PgNode, SiftError> {
     let sp = pg::alloc_zero(672)?;
     fd_set_ptr(sp, FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1).cast::<c_void>());
     fd_set_ptr(sp, FD_SCOPESPEC_PERIOD_LABELS, list_ptr(pk, 3).cast::<c_void>());
@@ -46,7 +44,7 @@ pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNod
     unsafe { unpack_dimensions(PgListRef::from_raw(d.cast()), &mut *sp.cast())? };
     Ok(sp)
 }
-pub(crate) fn set_periods(s: *mut sift_abi::PgNode, ex: *mut sift_abi::PgNode) -> i64 {
+pub(crate) fn set_periods(s: *mut PgNode, ex: *mut PgNode) -> i64 {
     let n = list_length(ex.cast());
     fd_set_ptr(s, FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.cast(), 2).cast::<c_void>());
     for (index, field) in
@@ -57,16 +55,12 @@ pub(crate) fn set_periods(s: *mut sift_abi::PgNode, ex: *mut sift_abi::PgNode) -
     }
     fd_get(s, FD_SCOPESPEC_NPERIODS) as i64
 }
-pub(crate) fn window_dimension_quals(spec: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode, count: i64) {
+pub(crate) fn window_dimension_quals(spec: *mut PgNode, quals: *mut PgNode, count: i64) {
     for (k, qual) in crate::plan::host::client::list_ptrs(quals).take(count as usize).enumerate() {
         fd_set_ptr(bridge::topk_dimension(spec, k as i64), FD_SCOPETOPKDIM_QUALS, qual);
     }
 }
-pub(crate) fn find_indexes(
-    relation: *mut sift_abi::PgNode,
-    first_am: u64,
-    second_am: u64,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn find_indexes(relation: *mut PgNode, first_am: u64, second_am: u64) -> Result<*mut PgNode, SiftError> {
     let il = pg::relation_indexes(relation)?;
     let mut ixs = ptr::null_mut();
     for ix in list_oids(il) {
@@ -81,14 +75,13 @@ pub(crate) fn find_indexes(
     }
     Ok(ixs)
 }
-pub(crate) fn compare_type(operator: u64, type_id: u64) -> Result<i64, sift_host::SiftError> {
+pub(crate) fn compare_type(operator: u64, type_id: u64) -> Result<i64, SiftError> {
     let tc = pg::type_cache(type_id, 0x200)?;
     if tc.btree_family != 0 { Ok(pg::operator_strategy(operator, tc.btree_family)? as i64) } else { Ok(0) }
 }
-pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize), sift_host::SiftError> {
+pub(crate) fn range_relation(oid: u64) -> Result<(*mut PgNode, usize), SiftError> {
     let hp = pg::relation_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
-    let ixs =
-        unsafe { sift_scope_read_indexes(&*hp.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<sift_abi::PgNode>())?;
+    let ixs = unsafe { sift_scope_read_indexes(&*hp.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<PgNode>())?;
     let buf = pg::alloc(192 * 8)?;
     let out_p: *mut [u64; 3] = buf.cast();
     let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };
@@ -103,10 +96,7 @@ pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize),
     pg::relation_close(hp, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok((buf, cnt))
 }
-pub(crate) fn window_target(
-    sa: *mut sift_abi::PgNode,
-    te: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn window_target(sa: *mut PgNode, te: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let te_ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
     let rno = fd_get(te, FD_TARGETENTRY_RESNO);
     let et = pg::expression_info(te_ex)?;
@@ -133,10 +123,7 @@ pub(crate) fn window_target(
     fd_set(inn, FD_SUBLINK_LOCATION, (-1i64) as u64);
     Ok(inn)
 }
-pub(crate) fn window_expr(
-    inn: *mut sift_abi::PgNode,
-    lhs: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn window_expr(inn: *mut PgNode, lhs: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let te = fd_ptr(inn, FD_SUBLINK_TESTEXPR);
     let ss = fd_get(inn, FD_SUBLINK_SUBSELECT);
     let opno = fd_get(te, FD_OPEXPR_OPNO);
@@ -158,7 +145,7 @@ pub(crate) fn window_expr(
     fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
     Ok(sa)
 }
-pub(crate) fn datum_layout(datum: u64, type_id: u64) -> Result<u64, sift_host::SiftError> {
+pub(crate) fn datum_layout(datum: u64, type_id: u64) -> Result<u64, SiftError> {
     let (mut ln, mut bv) = (-1i64, 0i64);
     if type_id != 0 {
         let ti = pg::type_layout(type_id as u32)?;

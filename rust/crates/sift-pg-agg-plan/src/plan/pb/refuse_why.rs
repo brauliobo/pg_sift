@@ -19,16 +19,17 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
 use crate::plan::scope::route_plan::{scope_placed, scope_planned, scope_scan_planned, scope_unread};
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::PlannedStmt;
 use sift_plan_ir::plan_arm_from_name;
 pub fn plan_has_rs(
-    p: *const sift_abi::PgNode,
+    p: *const PgNode,
     subplans: *const sift_abi::PgList,
-    test: &dyn Fn(*const sift_abi::PgNode) -> Result<bool, SiftError>,
+    test: &dyn Fn(*const PgNode) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
@@ -102,7 +103,7 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
                 a.used = if a.candidate_oid != 0 {
                     used_oids.contains(&a.candidate_oid)
                 } else {
-                    let am = pg::index_am(a.name.as_ptr() as *mut sift_abi::PgNode, a.name.len() as u64)?;
+                    let am = pg::index_am(a.name.as_ptr() as *mut PgNode, a.name.len() as u64)?;
                     used_ams.contains(&(am as u32))
                 };
                 if a.used && a.candidate_oid != 0 && !winners.iter().any(|w| w.name == a.name) {
@@ -175,7 +176,7 @@ fn tables_have_source(ps: *const sift_pg_sys::pg::PlannedStmt, amoid: u32) -> Re
     }
     Ok(false)
 }
-fn reads_index(p: *const sift_abi::PgNode, amoid: u32) -> Result<bool, SiftError> {
+fn reads_index(p: *const PgNode, amoid: u32) -> Result<bool, SiftError> {
     let tag = node_tag(p.cast());
     if tag == TAG_CUSTOM_SCAN {
         return Ok(is_agg_scan_rs(p.cast()));
@@ -190,9 +191,9 @@ fn reads_index(p: *const sift_abi::PgNode, amoid: u32) -> Result<bool, SiftError
 }
 fn why_index_arm(
     raw: *mut u8,
-    sql: *const c_char,
+    sql: Option<&CStr>,
     ps: *const sift_pg_sys::pg::PlannedStmt,
-    ptypes: *const sift_abi::PgNode,
+    ptypes: *const PgNode,
     nparams: i32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
@@ -237,9 +238,9 @@ fn why_index_arm(
 }
 fn why_select(
     raw: *mut u8,
-    sql: *const c_char,
+    sql: Option<&CStr>,
     ps: *const sift_pg_sys::pg::PlannedStmt,
-    ptypes: *const sift_abi::PgNode,
+    ptypes: *const PgNode,
     nparams: i32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
@@ -276,7 +277,7 @@ fn why_select(
 }
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let [raw, sql, stmt, store, desc, cur_cx] = backend::run::explain_input(fcinfo)?;
-    let sql = sql.cast::<c_char>();
+    let query = (!sql.is_null()).then(|| unsafe { CStr::from_ptr(sql.cast()) });
     let saved_explain = {
         let gf = query::guc_flags();
         (gf.flags & (1 << 8)) != 0
@@ -293,7 +294,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
         if node_tag(stmt.cast()) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
                 backend::run::prepared_plan(stmt, sql.cast())?;
-            let qstr = qstr.cast::<c_char>();
+            let qstr = (!qstr.is_null()).then(|| unsafe { CStr::from_ptr(qstr.cast()) });
             let mut inner_res = Ok(());
             for ps in crate::plan::host::client::list_ptrs((stmt_list).cast()) {
                 let psi = query::tail::pstmt_info(ps.cast());
@@ -312,7 +313,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
             for ps in crate::plan::host::client::list_ptrs((stmts).cast()) {
                 let psi = query::tail::pstmt_info(ps.cast());
                 if psi.command == CMD_SELECT {
-                    why_select(again_raw.cast(), sql, ps.cast(), ptr::null(), 0, ptr::null_mut())?;
+                    why_select(again_raw.cast(), query, ps.cast(), ptr::null(), 0, ptr::null_mut())?;
                 }
             }
             Ok(())
@@ -330,19 +331,12 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
     let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
     let mut i: c_int = 1;
     while let Some(row) = sift_agg_refusal_row(i) {
-        backend::run::path_properties::explain_row(
-            store.cast(),
-            desc.cast(),
-            row.slug.as_ptr(),
-            row.text.as_ptr(),
-            row.action.as_ptr(),
-            row.limit,
-        )?;
+        backend::run::path_properties::explain_row(store.cast(), desc.cast(), row)?;
         i += 1;
     }
     Ok(())
 }
-pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn explain_take_rs() -> Result<*mut PgNode, SiftError> {
     explain_planned_rs(ptr::null())?;
     let (notes, cx, oids) = REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -358,8 +352,8 @@ pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
         return Ok(notes);
     }
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    let mut kept: *mut sift_abi::PgNode = ptr::null_mut();
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut kept: *mut PgNode = ptr::null_mut();
+    let res = (|| -> Result<*mut PgNode, SiftError> {
         for note in crate::plan::host::client::list_ptrs((notes).cast()) {
             let (slug_ptr, coid) = backend::run::path_properties::note_candidate(note)?;
             let slug_p = slug_ptr.cast::<c_char>();

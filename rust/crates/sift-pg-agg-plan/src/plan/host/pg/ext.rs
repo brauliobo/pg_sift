@@ -456,5 +456,5 @@ pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?))
 }
 pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(path.cast())))
+    Ok(u64::from(crate::plan::pb::misc_plan::is_agg_path_rs(path.cast())))
 }

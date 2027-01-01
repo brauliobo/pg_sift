@@ -1,3 +1,4 @@
+use crate::plan::pb::opt_ptr as ptr_of;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod range_win;
@@ -21,10 +22,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 pub fn is_marker(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     let Some(n) = n else {

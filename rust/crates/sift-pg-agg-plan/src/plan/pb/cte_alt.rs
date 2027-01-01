@@ -1,9 +1,8 @@
 use super::backend;
 use super::backend::query;
 use super::cte::{
-    CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs,
-    plan_in_cx, plan_postgres_rs, plan_with_fences, save_arms_ref, stmt_total_cost, trial_discard, trial_refresh,
-    trial_reset_arms,
+    CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx,
+    plan_postgres_rs, plan_with_fences, save_arms_ref, stmt_total_cost, trial_discard, trial_refresh, trial_reset_arms,
 };
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::rules_cte::cte_rewrite_rs;
@@ -310,7 +309,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
                 }
             }
             let (p_stmt, p_cx) =
-                plan_in_cx(PlannerParams { parse: orig_parse, ..pp }, caller, "sift plain plan", true)?;
+                plan_in_cx(PlannerParams { parse: orig_parse, ..pp }, caller, c"sift plain plan", true)?;
             plain = p_stmt;
             own_plain = true;
             if let (Some(po), Some(pc)) = (plain_out, plain_cx) {
@@ -492,7 +491,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     if !query_has_setops_walk(unsafe { PgRef::from_raw(ptr_of(pp.parse).cast()) })? {
         return Ok(None);
     }
-    let cx = backend::cte_gsets::named_context(caller, "sift union buckets plan")?;
+    let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, c"sift union buckets plan")?;
     let mut trial = CteTrial { cx, ..Default::default() };
     let (alt, ok, max_arms) = {
         let _trial_guard = switch_cx(trial.cx);
@@ -515,7 +514,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
         trial_refresh(t, result)
     };
     if max_arms < 4 {
-        let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", false)?;
+        let (plain, pcx) = plan_in_cx(pp, caller, c"sift union buckets base", false)?;
         run_trial_base(&mut trial)?;
         let mut plain_cost = stmt_total_cost(plain);
         if trial.has_agg
@@ -543,7 +542,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     if agg_force {
         return Ok(trial.stmt);
     }
-    let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", true)?;
+    let (plain, pcx) = plan_in_cx(pp, caller, c"sift union buckets base", true)?;
     let mut plain_cost = stmt_total_cost(plain);
     if plan_no_costlier_plain_rs(ptr_of(trial.stmt).cast_const(), ptr_of(plain), 1.0, Some(&mut plain_cost))? {
         if let Some(pcx) = pcx {

@@ -1,3 +1,4 @@
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
@@ -39,7 +40,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct AdviceCtx {
     natts: i64,
-    indkeys: *mut sift_abi::PgNode,
+    indkeys: *mut PgNode,
     remap: bool,
     valid: bool,
 }
@@ -79,7 +80,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             if tg == 8 || tg == 27 {
                 q.valid = false;
             }
-            out = (pg::mutate_expr(n.cast(), advice_qual_mut as *mut sift_abi::PgNode, ctx.cast())?).cast();
+            out = (pg::mutate_expr(n.cast(), advice_qual_mut as *mut PgNode, ctx.cast())?).cast();
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -88,10 +89,7 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-pub fn members_flags(
-    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    ok: bool,
-) -> Result<u64, SiftError> {
+pub fn members_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>, ok: bool) -> Result<u64, SiftError> {
     let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     let jm = fd_ptr(sp, FD_SIFTAGGSPEC_JMEMBERS);
@@ -119,7 +117,7 @@ pub fn members_flags(
         | (u64::from(!vq.is_null() || (nf as i64) > 0 || !ext.is_null() || !txt.is_null()) << 6))
 }
 pub(crate) fn walk_statement(
-    statement: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    statement: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
 ) -> Result<bool, SiftError> {
     ast_helpers::stmt_walk_impl(
         statement.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
@@ -128,9 +126,7 @@ pub(crate) fn walk_statement(
         true,
     )
 }
-pub(crate) fn statement_flags(
-    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-) -> Result<u64, SiftError> {
+pub(crate) fn statement_flags(p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>) -> Result<u64, SiftError> {
     let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
     let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
@@ -141,7 +137,7 @@ pub(crate) fn statement_flags(
 }
 pub(crate) fn copy_reader<'a>(
     pp: crate::plan::pb::cte::PlannerParams<'a>,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>, SiftError> {
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>, SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     ap.set_p_slice(
         0,
@@ -156,27 +152,16 @@ pub(crate) fn copy_reader<'a>(
     // SAFETY: `out` is null or a live `PlannedStmt` returned by the planner hook.
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(out) })
 }
-pub(crate) fn move_readers(
-    query: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-) -> Result<(), SiftError> {
+pub(crate) fn move_readers(query: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     let query = query.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     sift_plan_ir::cte::scan_driver::run_move_readers(
         &mut crate::plan::bridge::pg_ast::PgCteHost,
         crate::plan::bridge::pg_ast::from_ptr(query.cast()),
     )
 }
-pub(crate) fn named_context<'a>(
-    parent: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostMemCtx>>,
-    name: &str,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostMemCtx>>, SiftError> {
-    let nm = pg::duplicate_n(name.as_ptr().cast(), name.len() as u64)?;
-    let cx = pg::create_context(crate::plan::pb::opt_ptr(parent).cast(), nm)?.cast();
-    // SAFETY: `cx` is a newly created live PostgreSQL memory context.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cx) })
-}
 pub(crate) fn init_walk<'a>(
-    query: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-    w: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
+    query: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    w: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
     scope_only: bool,
 ) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
     let (query_p, w_p) = (
@@ -185,8 +170,8 @@ pub(crate) fn init_walk<'a>(
     );
     fd_set_ptr(w_p, FD_CTEWALK_TOP, query_p);
     fd_set(w_p, FD_CTEWALK_SCOPE_ONLY, u64::from(scope_only));
-    fd_set_ptr(w_p, FD_CTEWALK_PROOF_CX, ptr::null_mut::<sift_abi::PgNode>());
-    fd_set_ptr(w_p, FD_CTEWALK_FOLDED_CACHE, ptr::null_mut::<sift_abi::PgNode>());
+    fd_set_ptr(w_p, FD_CTEWALK_PROOF_CX, ptr::null_mut::<PgNode>());
+    fd_set_ptr(w_p, FD_CTEWALK_FOLDED_CACHE, ptr::null_mut::<PgNode>());
     let uc = fd_get(w_p, FD_CTEWALK_UNION_COLLAPSED);
     let km = fd_ptr(w_p, FD_CTEWALK_KEEP_MATERIALIZED);
     if uc != 0 && !km.is_null() {
@@ -207,9 +192,9 @@ pub(crate) struct ReadCteResult<'a> {
     pub(crate) copies: i32,
 }
 pub(crate) fn read_cte<'a>(
-    cte: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-    rd: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-    wk: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
+    cte: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    rd: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    wk: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
 ) -> Result<Option<ReadCteResult<'a>>, SiftError> {
     let (cte, rd, wk) = (
         cte.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
@@ -257,10 +242,10 @@ pub(crate) fn read_cte<'a>(
     Ok(Some(ReadCteResult { bc, be, body, copies }))
 }
 pub(crate) fn inline_cte(
-    q: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    cte: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    rd: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    wk: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    q: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    cte: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    rd: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    wk: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
     mc: i64,
     pagg: bool,
     er: bool,
@@ -296,12 +281,8 @@ pub(crate) fn inline_cte(
     let w_jo = fd_ptr(wk, FD_CTEWALK_JOIN_ORIGINS);
     let w_sl = fd_get(wk, FD_CTEWALK_SHARE_LATERAL);
     let w_lse = fd_get(wk, FD_CTEWALK_LATERAL_SHARE_ELIGIBLE);
-    let (mut bar, mut fn_, mut df, mut es) = (
-        ptr::null_mut::<sift_abi::PgNode>(),
-        ptr::null_mut::<sift_abi::PgNode>(),
-        ptr::null_mut::<sift_abi::PgNode>(),
-        ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    let (mut bar, mut fn_, mut df, mut es) =
+        (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
     let (mut sh, mut sk, mut le, mut ns) = (false, false, false, false);
     let mut copies: c_int = 0;
     let rcnt_i = rcnt as i64;

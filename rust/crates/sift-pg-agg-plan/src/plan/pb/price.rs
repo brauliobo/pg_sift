@@ -15,6 +15,8 @@ use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
@@ -40,7 +42,7 @@ pub(super) fn index_view<'a>(ix: *const sift_abi::HostIndexOptInfo) -> Result<Op
 }
 fn var_correlation(
     root: *mut sift_abi::HostPlannerInfo,
-    var: *mut sift_abi::PgNode,
+    var: *mut PgNode,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
@@ -59,7 +61,7 @@ pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
     let rest = pg::operator_info(opno as u64)?.restriction; // get_oprrest
     Ok(matches!(rest, F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL))
 }
-fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn zone_answers(clause: *const PgNode) -> Result<bool, SiftError> {
     match node_tag(clause.cast()) {
         TAG_BOOLEXPR => {
             let mi = query::node_fields::boolean_expr(clause.cast_mut());
@@ -84,7 +86,7 @@ fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 fn clause_share(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
-    ri: *mut sift_abi::PgNode,
+    ri: *mut PgNode,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
@@ -93,7 +95,7 @@ fn clause_share(
     if !zone_answers(cl.cast())? {
         return Ok(1.0);
     }
-    let mut only_var: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut only_var: *mut PgNode = ptr::null_mut();
     if node_tag(cl.cast()) == TAG_OPEXPR {
         let oi = query::tail::op_func_info(cl.cast());
         if list_len(oi.args) == 2 {
@@ -175,12 +177,7 @@ pub(crate) fn key_skew_or_excess(
         Ok(res)
     }
 }
-pub fn sets_groups_rs(
-    p: *const sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgList,
-    rows: f64,
-    use_card: bool,
-) -> Result<f64, SiftError> {
+pub fn sets_groups_rs(p: *const PgNode, group_exprs: *mut PgList, rows: f64, use_card: bool) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let root = api.root;
     let rel = api.rel;
@@ -192,7 +189,7 @@ pub fn sets_groups_rs(
     let nkeys = sp.keys;
     let nsets = sp.sets_count as usize;
     let mut total = 0.0f64;
-    let est_one = |exprs: *mut sift_abi::PgList| -> Result<f64, SiftError> {
+    let est_one = |exprs: *mut PgList| -> Result<f64, SiftError> {
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
@@ -213,7 +210,7 @@ pub fn sets_groups_rs(
                 total += 1.0;
                 continue;
             }
-            let mut set_exprs: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut set_exprs: *mut PgNode = ptr::null_mut();
             for (j, expr) in crate::plan::host::client::list_ptrs((group_exprs).cast()).enumerate() {
                 if (mask & (1u32 << j)) != 0 {
                     set_exprs = pg_lappend(set_exprs, expr)?;
@@ -230,11 +227,7 @@ pub fn sets_groups_rs(
     }
     Ok(if lock_k > 0 { total.min(lock_k as f64) } else { total })
 }
-pub(super) fn reported_groups_rs(
-    p: *const sift_abi::PgNode,
-    group_exprs: *mut sift_abi::PgList,
-    groups: f64,
-) -> Result<f64, SiftError> {
+pub(super) fn reported_groups_rs(p: *const PgNode, group_exprs: *mut PgList, groups: f64) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let sp = query::node_fields::spec_info(api.spec);
     let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
@@ -292,7 +285,7 @@ sift_pg_base::pg_backend_local! {
 pub(crate) fn table_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
-    clauses: *const sift_abi::PgList,
+    clauses: *const PgList,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
     let gf = query::guc_flags();
@@ -408,7 +401,7 @@ pub fn f_prune(
 ) -> Result<f64, SiftError> {
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
-    let mut ixc: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut ixc: *mut PgNode = ptr::null_mut();
     for ri in clauses.iter().flatten() {
         let ri = ri.as_ptr().cast();
         if clause_indexed(relid, ix, view.is_some(), ri)? {
@@ -433,7 +426,7 @@ pub fn index_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    clauses: *mut sift_abi::PgList,
+    clauses: *mut PgList,
 ) -> Result<f64, SiftError> {
     let view = index_view(ix)?;
     let ri = query::rel_info(rel.cast());
@@ -458,17 +451,13 @@ pub(crate) fn parts_open_cost_rs(
     let gc = query::guc_costs();
     Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }
-pub(super) fn export_var_clustered(
-    r: *mut sift_abi::PgNode,
-    v: *mut sift_abi::PgNode,
-    ld: i16,
-) -> Result<f64, SiftError> {
+pub(super) fn export_var_clustered(r: *mut PgNode, v: *mut PgNode, ld: i16) -> Result<f64, SiftError> {
     let c = var_correlation(r.cast(), v.cast(), ld, true)?;
     Ok(var_clustered(c, false))
 }
 pub fn clause_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    clauses: *const sift_abi::PgList,
+    clauses: *const PgList,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
     clauses_prune(root, ptr::null(), unsafe { PgListRef::from_raw(clauses.cast()) }, lead_att, true)

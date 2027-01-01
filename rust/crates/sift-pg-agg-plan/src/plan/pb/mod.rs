@@ -1,3 +1,6 @@
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 pub use sift_plan_ir::pb_consts::*;
 pub mod backend;
 mod callbacks;
@@ -16,7 +19,6 @@ pub mod fuse;
 pub mod gsets;
 pub mod join_safety;
 pub mod join_star;
-pub mod leaf;
 pub mod misc;
 pub mod misc_plan;
 pub mod price;
@@ -211,7 +213,7 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
     pg::ast_check_stack().map(|_| ())
 }
 #[inline]
-pub(crate) fn switch_cx(cx: Option<sift_pg_base::pg::borrow::PgRef<'_, HostMemCtx>>) -> sift_pg_base::pg::PgMcxtGuard {
+pub(crate) fn switch_cx(cx: Option<PgRef<'_, HostMemCtx>>) -> sift_pg_base::pg::PgMcxtGuard {
     // SAFETY: `cx` is null or a live PostgreSQL memory context.
     unsafe { sift_pg_base::pg::PgMcxtGuard::switch(opt_ptr(cx)) }
 }
@@ -221,61 +223,73 @@ pub(crate) fn bms_members<'a>(bms: *const PgBitmapset) -> sift_pg_base::pg::ast:
     unsafe { bms_iter(bms.cast()) }
 }
 #[inline]
-pub(crate) fn opt_ptr<T>(r: Option<sift_pg_base::pg::borrow::PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr)
+pub(crate) fn opt_ptr<T>(r: Option<PgRef<'_, T>>) -> *mut T {
+    r.map_or(ptr::null_mut(), PgRef::as_ptr)
 }
 #[inline]
-pub(crate) fn opt_abi<'a, T>(
-    r: Option<sift_pg_base::pg::borrow::PgRef<'a, T>>,
-) -> Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>> {
+pub(crate) fn opt_abi<'a, T>(r: Option<PgRef<'a, T>>) -> Option<PgRef<'a, sift_abi::PgNode>> {
     // SAFETY: `r` is null or a live PostgreSQL/planner object; `PgNode` is an opaque node handle.
-    r.and_then(|r| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.as_ptr().cast()) })
+    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) })
 }
-pub(crate) fn pg_copy_ref<'a, T>(
-    node: Option<sift_pg_base::pg::borrow::PgRef<'a, T>>,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, T>>, SiftError> {
+pub(crate) fn pg_copy_ref<'a, T>(node: Option<PgRef<'a, T>>) -> Result<Option<PgRef<'a, T>>, SiftError> {
     let copied = pg_copy_object(opt_ptr(node).cast())?;
     // SAFETY: `pg_copy_object` returns null or a live copy of the same node type `T`.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(copied.cast()) })
+    Ok(unsafe { PgRef::from_raw(copied.cast()) })
 }
 pub(crate) fn pg_lappend_ref<'a>(
-    list: sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>,
-    item: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
-) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sift_pg_sys::pg::Node>, SiftError> {
+    list: PgListRef<'a, sys::Node>,
+    item: Option<PgRef<'a, sys::Node>>,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let next = pg_lappend(list.as_ptr().cast(), opt_ptr(item).cast())?;
     // SAFETY: `pg_lappend` returns NIL or a live PG `List`.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(next.cast()) })
+    Ok(unsafe { PgListRef::from_raw(next.cast()) })
 }
 pub(crate) fn pg_expr_walk_ref<'a>(
-    node: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
-    f: &mut dyn FnMut(Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError>,
+    node: Option<PgRef<'a, sys::Node>>,
+    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     pg_expr_walk(opt_ptr(node).cast(), &mut |child| {
         // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        f(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()) })
+        f(unsafe { PgRef::from_raw(child.cast()) })
     })
 }
 pub(crate) fn pg_expr_mut_ref<'a>(
-    node: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
-    f: &mut dyn FnMut(
-        Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
-    ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>, SiftError>,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>, SiftError> {
+    node: Option<PgRef<'a, sys::Node>>,
+    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<Option<PgRef<'a, sys::Node>>, SiftError>,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     // SAFETY: `child` and `out` are null or live PG nodes passed through `pg_expr_mut`.
     unsafe {
-        let out = pg_expr_mut(opt_ptr(node).cast(), &mut |child| {
-            Ok(opt_ptr(f(sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()))?).cast())
-        })?;
-        Ok(sift_pg_base::pg::borrow::PgRef::from_raw(out.cast()))
+        let out =
+            pg_expr_mut(opt_ptr(node).cast(), &mut |child| Ok(opt_ptr(f(PgRef::from_raw(child.cast()))?).cast()))?;
+        Ok(PgRef::from_raw(out.cast()))
     }
 }
 pub(crate) fn pg_query_walk_ref<'a>(
-    q: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Query>,
+    q: PgRef<'a, sys::Query>,
     flags: i32,
-    f: &mut dyn FnMut(Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError>,
+    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     pg_query_walk(q.as_ptr().cast(), flags, &mut |child| {
         // SAFETY: `child` is null or a live PG node passed by `pg_query_walk`.
-        f(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()) })
+        f(unsafe { PgRef::from_raw(child.cast()) })
     })
+}
+use crate::plan::consts::{
+    F_FLOAT8_FLOAT4, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_INT4_INT2, F_INT8_INT2, F_INT8_INT4,
+    F_NUMERIC_INT2, F_NUMERIC_INT4, F_NUMERIC_INT8,
+};
+#[inline]
+fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
+    matches!(
+        funcid,
+        F_INT8_INT4
+            | F_INT8_INT2
+            | F_INT4_INT2
+            | F_NUMERIC_INT2
+            | F_NUMERIC_INT4
+            | F_NUMERIC_INT8
+            | F_FLOAT8_INT2
+            | F_FLOAT8_INT4
+            | F_FLOAT8_INT8
+    ) || (include_float4 && funcid == F_FLOAT8_FLOAT4)
 }

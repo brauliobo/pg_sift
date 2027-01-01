@@ -14,6 +14,7 @@ use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, card_estimate_buf, card_sample_kept_buf};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
@@ -100,7 +101,7 @@ fn or_clause_kept(
     sv: CardStatsView<'_>,
     out_kept: &mut [bool],
 ) -> Result<bool, SiftError> {
-    let mi = query::node_fields::boolean_expr(or_expr as *mut sift_abi::PgNode);
+    let mi = query::node_fields::boolean_expr(or_expr as *mut PgNode);
     let arms = mi.args;
     if arms.is_null() {
         return Ok(false);
@@ -137,7 +138,7 @@ pub fn card_prune_rs(
     ix: *const sift_abi::HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     clauses: PgListRef<'_, Node>,
-) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
+) -> Result<(f64, *mut PgNode), SiftError> {
     let Some(sv) = view else {
         return Ok((-1.0, clauses.as_ptr().cast()));
     };
@@ -146,8 +147,8 @@ pub fn card_prune_rs(
     }
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
-    let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
-    let mut ors: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut plain: *mut PgNode = ptr::null_mut();
+    let mut ors: *mut PgNode = ptr::null_mut();
     for ri in clauses.iter().flatten() {
         let ri = ri.as_ptr().cast();
         let rii = query::restrict_info(ri);
@@ -208,9 +209,9 @@ pub fn card_shape_prune_rs(
     ix: *const sift_abi::HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     clauses: PgListRef<'_, Node>,
-) -> Result<(f64, *mut sift_abi::PgNode), SiftError> {
+) -> Result<(f64, *mut PgNode), SiftError> {
     let mut share = 1.0f64;
-    let mut others: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut others: *mut PgNode = ptr::null_mut();
     let leak = may_leak(root, rel)?;
     let rel_i = query::rel_info(rel.cast());
     let relid = rel_i.relid as u32;
@@ -343,7 +344,7 @@ pub(super) unsafe fn rel_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut sift_abi::PgNode,
+    rte: *mut PgNode,
 ) -> Result<(), SiftError> {
     let rti_info = query::rte_info(rte.cast());
     if (rti_info.flags & 1) != 0 {
@@ -359,13 +360,13 @@ pub(super) unsafe fn rel_paths_rs(
     }?;
     Ok(())
 }
-pub(crate) fn export_const_array_len(e: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub(crate) fn export_const_array_len(e: *mut PgNode) -> Result<u64, SiftError> {
     Ok(const_array_len_rs(e)? as u64)
 }
 pub(super) fn export_card_query(
-    cl: *mut sift_abi::PgNode,
+    cl: *mut PgNode,
     ix: *mut sift_abi::HostIndexOptInfo,
-    o: *mut sift_abi::PgNode,
+    o: *mut PgNode,
     ri: u32,
 ) -> Result<(), SiftError> {
     let cq = build_card_query(cl.cast(), ri, ix)?;

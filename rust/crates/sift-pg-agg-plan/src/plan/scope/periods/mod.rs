@@ -13,10 +13,7 @@ use crate::plan::scope::compile::scope_col_slot;
 use crate::plan::scope::keys_cube::KIND_PERIOD;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth, list_ptrs, p2u, raw,
-    strip_relabel, tag, u2p,
-};
+use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, lappend, list_ptrs, p2u, raw, strip_relabel, tag, u2p};
 use crate::plan::scope::plan_path::{fact_attno, opfamily};
 use core::ffi::c_int;
 use core::ptr;
@@ -334,18 +331,6 @@ pub fn is_not_null(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     }
     let nt = nodes::nulltest_arg_fields(n)?;
     Ok(nt.1 == 1 && nt.2 == 0 && is_var_att(nt.0, varno, attno)?)
-}
-#[inline]
-pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
-    let o = nodes::op_expr_fields(op)?;
-    if list_len(o.0)? != 2 {
-        return Ok(false);
-    }
-    let l = list_first(o.0)?;
-    let r = list_nth(o.0, 1)?;
-    let lt = expr_type_mod_coll(l)?.0;
-    let rt = expr_type_mod_coll(r)?.0;
-    Ok(is_int_type(lt) && is_int_type(rt) && nodes::operator_strategy(o.1, 1976)? == 3)
 }
 pub fn is_int_type(t: u32) -> bool {
     t == 20 || t == 21 || t == 23

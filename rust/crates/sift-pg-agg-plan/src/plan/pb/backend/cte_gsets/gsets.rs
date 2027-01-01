@@ -7,6 +7,7 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, pg};
+use crate::plan::pb::opt_ptr as ptr_of;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -16,10 +17,6 @@ use sift_pg_sys::pg as sys;
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 type RelOpt<'a> = Option<PgRef<'a, sys::RelOptInfo>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 pub(crate) struct GroupPlan<'a> {
     pub root: RootOpt<'a>,

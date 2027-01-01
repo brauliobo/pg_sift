@@ -15,6 +15,7 @@ use crate::plan::consts::{BTREE_AM_OID, RTE_RELATION_WORD as RTE_RELATION, SIFT_
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_cost::{
     cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops, dim_seq_cost_exact as dim_seq_cost,
     dim_size_exceeds_fact, fetch_cost_exact as fetch_cost, native_btree_read_cost_exact as native_btree_read_cost,
@@ -43,7 +44,7 @@ pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, Sif
     let spc_seq = tc.sequential;
     Ok(rel_read_cost(pages, spc_seq, restrict_startup, tuples, restrict_per_tuple, &p))
 }
-fn index_qual_path(scan: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+fn index_qual_path(scan: *const PgNode) -> *const PgNode {
     if node_tag(scan) == TAG_BITMAP_HEAP_PATH {
         let pe = query::tail::path_extra(scan);
         pe.outer
@@ -51,7 +52,7 @@ fn index_qual_path(scan: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
         scan
     }
 }
-fn scan_collate_ops(scan: *const sift_abi::PgNode) -> Result<f64, SiftError> {
+fn scan_collate_ops(scan: *const PgNode) -> Result<f64, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan);
     let parent = pi.parent;
@@ -72,7 +73,7 @@ fn scan_collate_ops(scan: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     };
     Ok(collate_ops(non_c, tuples))
 }
-fn cached_index_cost(scan: *const sift_abi::PgNode, rows: f64, descents: f64) -> Result<f64, SiftError> {
+fn cached_index_cost(scan: *const PgNode, rows: f64, descents: f64) -> Result<f64, SiftError> {
     let p = pg_cost_params();
     let pi = query::tail::path_info(scan);
     let (parent, scan_total) = (pi.parent, pi.total);
@@ -91,7 +92,7 @@ fn cached_index_cost(scan: *const sift_abi::PgNode, rows: f64, descents: f64) ->
     let extra = scan_collate_ops(scan)?;
     Ok(cached_probe_cost(pages, rows, descents, scan_total, extra, per_tuple, &p))
 }
-fn under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+fn under_wrappers(mut p: *const PgNode) -> *const PgNode {
     for _ in 0..32 {
         match node_tag(p) {
             TAG_LIMIT_PATH | TAG_PROJ_PATH | TAG_SUBQUERY_PATH | TAG_SORT_PATH | TAG_INCSORT_PATH
@@ -104,7 +105,7 @@ fn under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     }
     p
 }
-fn btree_scan_of(p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+fn btree_scan_of(p: *const PgNode) -> *const PgNode {
     let q = index_qual_path(p);
     if node_tag(q) != TAG_INDEX_PATH {
         return ptr::null();
@@ -152,7 +153,7 @@ pub fn native_read_cost_rs(
     }
     Ok(best)
 }
-fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn param_keyed(scan: *const PgNode) -> Result<bool, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan);
     if !pi.params.is_null() {
@@ -172,7 +173,7 @@ fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
+fn in_list_keys(ip: *const PgNode) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip);
     let indexclauses = pe.inner;
@@ -187,7 +188,7 @@ fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     }
     Ok(keys)
 }
-pub fn probe_run_cost_rs(inner: *const sift_abi::PgNode) -> Result<f64, SiftError> {
+pub fn probe_run_cost_rs(inner: *const PgNode) -> Result<f64, SiftError> {
     let scan = under_wrappers(inner);
     let ipi = query::tail::path_info(inner);
     if ipi.params.is_null() {
@@ -206,7 +207,7 @@ pub fn probe_run_cost_rs(inner: *const sift_abi::PgNode) -> Result<f64, SiftErro
         + if descents > 1.0 { descents * (cpu_idx + cpu_tup) } else { 0.0 }
         + if scan != inner { SIFT_SUBSELECT_RUN_OPS * cpu_op } else { 0.0 })
 }
-fn passed_on(child: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+fn passed_on(child: *const PgNode) -> *const PgNode {
     match node_tag(child) {
         TAG_PROJ_PATH
         | TAG_SORT_PATH
@@ -221,7 +222,7 @@ fn passed_on(child: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
         _ => ptr::null(),
     }
 }
-fn whole_index_only(ip: *const sift_abi::PgNode) -> bool {
+fn whole_index_only(ip: *const PgNode) -> bool {
     let pi = query::tail::path_info(ip);
     if pi.tag != TAG_INDEX_ONLY_SCAN {
         return false;
@@ -263,7 +264,7 @@ fn rel_scannable(
 }
 pub fn dim_price(
     root: *const sift_abi::HostPlannerInfo,
-    child: *const sift_abi::PgNode,
+    child: *const PgNode,
     keyed: bool,
     fact_relid: u32,
     fact: *const sift_abi::HostRelOptInfo,

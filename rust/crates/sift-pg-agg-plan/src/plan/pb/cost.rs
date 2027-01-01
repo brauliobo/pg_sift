@@ -16,6 +16,7 @@ use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
 use core::ffi::{CStr, c_char};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::group_spill_cost_exact;
@@ -90,7 +91,7 @@ pub fn group_spill_cost_rs(
 ) -> Result<f64, SiftError> {
     unsafe {
         let p = PgCostParams::from(snapshot_cost_params());
-        let sp = backend::sift_range::index_paths::cost_settings(spec as *mut sift_abi::PgNode)?;
+        let sp = backend::sift_range::index_paths::cost_settings(spec as *mut PgNode)?;
         let (nkeys, naggs) = (sp.keys as i32, sp.aggregates as i32);
         let (slot64_bytes, acc_bytes) = (sp.slot64_bytes as usize, sp.acc_bytes as usize);
         let relid = sp.relid as u32;
@@ -151,7 +152,7 @@ pub fn group_spill_cost_rs(
         Ok(cost)
     }
 }
-fn probe_qual_mut(node: *mut sift_abi::PgNode, relid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn probe_qual_mut(node: *mut PgNode, relid: u32) -> Result<*mut PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -179,7 +180,7 @@ pub fn preagg_answered_rs(
         root.cast(),
         rel.cast_mut(),
         ix.cast_mut(),
-        spec as *mut sift_abi::PgNode,
+        spec as *mut PgNode,
     )?;
     if ca == 0 {
         return Ok(0.0);
@@ -187,19 +188,15 @@ pub fn preagg_answered_rs(
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let rli = query::rel_lists(rel.cast());
-    let mut quals: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut quals: *mut PgNode = ptr::null_mut();
     for item in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(item.cast());
         quals = pg_lappend(quals, probe_qual_mut(rii.clause.cast(), relid)?)?;
     }
-    let ans = backend::sift_range::index_paths::index_selectivity(
-        ix.cast_mut(),
-        spec as *mut sift_abi::PgNode,
-        quals.cast(),
-    )?;
+    let ans = backend::sift_range::index_paths::index_selectivity(ix.cast_mut(), spec as *mut PgNode, quals.cast())?;
     Ok(ans)
 }
-pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgNode) -> *mut sift_abi::HostPlannerInfo {
+pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut PgNode) -> *mut sift_abi::HostPlannerInfo {
     unsafe {
         let rti = query::rte_info(rte.cast());
         let levelsup = rti.levelsup;
@@ -219,7 +216,7 @@ pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgN
         let pi = query::planner_info(owner);
         let ql = query::query_lists(pi.parse.cast());
         let ctes = ql.ctes;
-        for (ndx, cte) in list_iter_ptr::<sift_abi::PgNode>(ctes.cast()).enumerate() {
+        for (ndx, cte) in list_iter_ptr::<PgNode>(ctes.cast()).enumerate() {
             let ci = query::node_fields::cte(cte);
             let nm = ci.name.cast::<c_char>();
             if !nm.is_null() && CStr::from_ptr(nm).to_bytes() == target {
@@ -232,7 +229,7 @@ pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgN
         ptr::null_mut()
     }
 }
-fn filter_counted(root: *mut sift_abi::HostPlannerInfo, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn filter_counted(root: *mut sift_abi::HostPlannerInfo, ri: *const PgNode) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let tag = node_tag(cl);
@@ -293,7 +290,7 @@ fn lookup_counted(
     }
     Ok(true)
 }
-fn scan_filtered_bases(p: *const sift_abi::PgNode, relids: *const sift_abi::PgBitmapset) -> (bool, f64) {
+fn scan_filtered_bases(p: *const PgNode, relids: *const sift_abi::PgBitmapset) -> (bool, f64) {
     let pi = query::planner_info(p as *mut _);
     let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);

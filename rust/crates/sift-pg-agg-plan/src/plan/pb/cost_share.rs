@@ -14,9 +14,10 @@ use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_host::SiftError;
-fn same_var(n: *const sift_abi::PgNode, vno: u32, vatt: i16) -> bool {
+fn same_var(n: *const PgNode, vno: u32, vatt: i16) -> bool {
     let a = range_join_strip_var(n);
     if a.is_null() {
         return false;
@@ -24,11 +25,7 @@ fn same_var(n: *const sift_abi::PgNode, vno: u32, vatt: i16) -> bool {
     let vi = query::var_info(a);
     vi.varno as u32 == vno && vi.attno as i16 == vatt
 }
-fn const_keys_clause(
-    ri: *const sift_abi::PgNode,
-    vno: u32,
-    vatt: i16,
-) -> Result<Option<(*mut sift_abi::PgNode, f64)>, SiftError> {
+fn const_keys_clause(ri: *const PgNode, vno: u32, vatt: i16) -> Result<Option<(*mut PgNode, f64)>, SiftError> {
     let rii = query::restrict_info(ri);
     let c = rii.clause;
     let tag = node_tag(c);
@@ -60,8 +57,8 @@ fn cte_keys_clause(
     root: *mut sift_abi::HostPlannerInfo,
     dim: *mut sift_abi::HostRelOptInfo,
     resno: i16,
-    fvar: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, f64)>, SiftError> {
+    fvar: *const PgNode,
+) -> Result<Option<(*mut PgNode, f64)>, SiftError> {
     let dri = query::rel_info(dim.cast());
     if dri.kind != RELOPT_BASEREL {
         return Ok(None);
@@ -148,9 +145,9 @@ pub(super) fn join_key_share_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::HostRelOptInfo,
     lead: i16,
-    fvar: *const sift_abi::PgNode,
+    fvar: *const PgNode,
     dim: *mut sift_abi::HostRelOptInfo,
-    dvar: *const sift_abi::PgNode,
+    dvar: *const PgNode,
 ) -> Result<(f64, f64), SiftError> {
     let fvi = query::var_info(fvar);
     let dvi = query::var_info(dvar);
@@ -171,11 +168,11 @@ pub(super) fn join_key_share_rs(
     let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
-fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut PgNode, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
     let rli = query::rel_lists(rel.cast());
-    let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut rest: *mut PgNode = ptr::null_mut();
     for r in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(r);
         let ex = pg::ast_varattnos(rii.clause, relid)?;
@@ -240,7 +237,7 @@ pub fn off_key_prune_rs(
 }
 pub fn stat_int_span_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    v: *const sift_abi::PgNode,
+    v: *const PgNode,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
     let stats = pg::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
@@ -259,7 +256,7 @@ pub(super) fn base_lead_att(relid: u32, table: bool, index: *mut sift_abi::HostI
 }
 pub(super) fn stat_int_span(
     root: *mut sift_abi::HostPlannerInfo,
-    var: *const sift_abi::PgNode,
+    var: *const PgNode,
     unique: bool,
 ) -> Result<(bool, i64, i64, f64, bool), SiftError> {
     if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
@@ -269,10 +266,10 @@ pub(super) fn stat_int_span(
     Ok((false, i64::MAX, i64::MIN, stats.distinct_count, stats.default_estimate != 0))
 }
 pub(crate) fn export_lookups_guess(
-    r: *mut sift_abi::PgNode,
+    r: *mut PgNode,
     l: *mut sift_abi::HostRelOptInfo,
-    at: *mut sift_abi::PgNode,
-    lk: *mut sift_abi::PgNode,
+    at: *mut PgNode,
+    lk: *mut PgNode,
     n: c_int,
     ir: f64,
 ) -> Result<f64, SiftError> {
@@ -284,22 +281,14 @@ pub(crate) fn export_lookups_guess(
     };
     lookups_guess_rs(r.cast(), l, atts, lookups, ir)
 }
-pub(crate) fn export_cte_root(
-    r: *mut sift_abi::PgNode,
-    t: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn export_cte_root(r: *mut PgNode, t: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(cte_root_rs(r.cast(), t).cast())
 }
-pub(crate) fn export_group_spill_cost(
-    s: *mut sift_abi::PgNode,
-    nb: *mut f64,
-    g: f64,
-    r: f64,
-) -> Result<f64, SiftError> {
+pub(crate) fn export_group_spill_cost(s: *mut PgNode, nb: *mut f64, g: f64, r: f64) -> Result<f64, SiftError> {
     Ok(group_spill_cost_rs(s.cast_const().cast(), g, r, nb)?)
 }
 pub(crate) fn export_lookup_keys_guess(
-    r: *mut sift_abi::PgNode,
+    r: *mut PgNode,
     l: *mut sift_abi::HostRelOptInfo,
     lk: *mut sift_abi::HostRelOptInfo,
     a: i16,

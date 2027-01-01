@@ -132,14 +132,14 @@ pub(crate) fn keystore_find_code(vs: PgRef<'_, SiftKeyStore>, s: &[u8]) -> Resul
         pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_find_code(vs.as_ptr(), s.as_ptr().cast(), s.len() as u32))
     }
 }
-pub(crate) fn keystore_string(vs: PgRef<'_, SiftKeyStore>, code: u32) -> Result<(*const c_char, u32), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            let mut len = 0u32;
-            let p = sift_pg_col::ks_catalog::sift_keystore_string(vs.as_ptr(), code, &raw mut len);
-            (p, len)
-        })
-    }
+pub(crate) fn with_keystore_bytes<T>(
+    vs: PgRef<'_, SiftKeyStore>,
+    code: u32,
+    read: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let mut len = 0;
+    let data = unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_string(vs.as_ptr(), code, &mut len))? };
+    read(unsafe { crate::guard::opt_slice(data.cast(), len as usize) })
 }
 pub(crate) fn keystore_need(keys: PgListRef<'_, sys::Node>, rel: &HostRel, att: i16) -> Result<*mut PgList, SiftError> {
     unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_need(keys, rel, att)) }

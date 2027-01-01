@@ -184,7 +184,7 @@ pub fn scope_shape_why_rs(
     Ok(None)
 }
 pub fn marker_take_rs(p: NodeOpt<'_>, ri: Option<PgRef<'_, sys::RestrictInfo>>) -> Result<bool, SiftError> {
-    let cl = ri.and_then(|ri| ri.clause()).and_then(|c| unsafe { PgRef::from_raw(c.as_ptr().cast()) });
+    let cl = super::opt_abi(ri.and_then(|ri| ri.clause()));
     let (has_marker, is_top) = backend::win_scope::scope_summary::marker_flags(cl)?;
     if !has_marker {
         return Ok(false);

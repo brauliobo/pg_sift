@@ -17,6 +17,7 @@ use crate::plan::cost::model::SiftColCardStats;
 use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
 use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
@@ -33,7 +34,7 @@ fn own_quals_sel(
 ) -> Result<f64, SiftError> {
     let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
-    let mut own: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut own: *mut PgNode = ptr::null_mut();
     for ri in list_ptrs(baserestrict.cast()) {
         let rii = query::restrict_info(ri.cast());
         let ex = backend::run::expression_vars(rii.clause.cast())?;
@@ -73,7 +74,7 @@ fn span_groups(
     rel: *mut sift_abi::HostRelOptInfo,
     v_type: u32,
     v_attno: i16,
-    e: *const sift_abi::PgNode,
+    e: *const PgNode,
     lo: i64,
     hi: i64,
     ndv: f64,
@@ -97,11 +98,7 @@ fn span_groups(
     }
     Ok(if ndv >= 0.0 { n.min(ndv.max(1.0)) } else { n })
 }
-fn strip_other_vars(
-    node: *mut sift_abi::PgNode,
-    relid: u32,
-    ok: &mut bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn strip_other_vars(node: *mut PgNode, relid: u32, ok: &mut bool) -> Result<*mut PgNode, SiftError> {
     if node.is_null() || !*ok {
         return Ok(node.cast());
     }
@@ -123,14 +120,14 @@ fn calendar_groups(
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
-    e: *const sift_abi::PgNode,
+    e: *const PgNode,
     dim_key_rels: PgSet<'_>,
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let ex = backend::run::expression_vars(e.cast_mut())?;
     let vars = ex;
-    let mut v: *const sift_abi::PgNode = ptr::null();
+    let mut v: *const PgNode = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
     let mut ok = true;
     for x in list_ptrs(vars) {
@@ -217,7 +214,7 @@ fn modulo_groups(
     rel: *const sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
     sv: CardStatsView<'_>,
-    e: *const sift_abi::PgNode,
+    e: *const PgNode,
     rows: f64,
 ) -> Result<f64, SiftError> {
     if node_tag(e.cast()) != TAG_OPEXPR {
@@ -259,7 +256,7 @@ fn key_groups(
     ix: *const sift_abi::HostIndexOptInfo,
     view: Option<CardStatsView<'_>>,
     cq: &CardQueryBuf,
-    e: *const sift_abi::PgNode,
+    e: *const PgNode,
     rows: f64,
     dim_key_rels: PgSet<'_>,
 ) -> Result<f64, SiftError> {

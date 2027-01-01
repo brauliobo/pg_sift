@@ -1,5 +1,6 @@
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::inspect;
+use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod path_properties;
@@ -94,21 +95,15 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
         out.cast()
     }
 }
-pub fn vars_within(
-    root: *mut sift_abi::PgNode,
-    expr: *mut sift_abi::PgNode,
-    relids: *mut PgBitmapset,
-) -> Result<bool, SiftError> {
+pub fn vars_within(root: *mut PgNode, expr: *mut PgNode, relids: *mut PgBitmapset) -> Result<bool, SiftError> {
     use crate::plan::host::client::bitmap;
     Ok(bitmap(pg::ast_varnos(expr, root)?.cast()).subset(bitmap(relids)))
 }
-pub fn clause_vars(
-    clauses: *mut sift_abi::PgList,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+pub fn clause_vars(clauses: *mut sift_abi::PgList) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let actual = pg::ast_actual_clauses(clauses.cast(), 0)?;
     Ok((expression_vars(actual)?, actual))
 }
-pub fn unique_vars(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn unique_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let vars = expression_vars(expr)?;
     let mut unique = ptr::null_mut();
     for var in crate::plan::host::client::list_ptrs(vars) {
@@ -116,7 +111,7 @@ pub fn unique_vars(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode,
     }
     Ok(unique)
 }
-pub fn array_column_count(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn array_column_count(expr: *mut PgNode) -> Result<u64, SiftError> {
     let vars = pull_vars(expr, 0)?;
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
@@ -128,21 +123,17 @@ pub fn array_column_count(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError>
     }
     Ok(crate::plan::host::client::bitmap(columns.cast()).count())
 }
-pub fn remap_columns(
-    expr: *mut sift_abi::PgNode,
-    columns: *mut PgBitmapset,
-    relid: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn remap_columns(expr: *mut PgNode, columns: *mut PgBitmapset, relid: u64) -> Result<*mut PgNode, SiftError> {
     let attrs = pg::ast_varattnos(expr, 1)?;
     let result = if columns.is_null() { attrs } else { pg::bms_add_members(columns.cast(), attrs)? };
     pg::ast_change_vars(expr, 1, relid, 0)?;
     Ok(result)
 }
-pub fn sort_group_ref(target: *mut sift_abi::PgNode, index: i64) -> u64 {
+pub fn sort_group_ref(target: *mut PgNode, index: i64) -> u64 {
     let refs = fd_ptr(target, FD_PATHTARGET_SORTGROUPREFS);
     if refs.is_null() { 0 } else { arr_rw(refs, 4, index as u64, false, 0) }
 }
-pub(crate) fn grouping_func(expr: *mut sift_abi::PgNode, reference: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn grouping_func(expr: *mut PgNode, reference: u32) -> Result<*mut PgNode, SiftError> {
     Ok({
         let gf = pg::make_or_copy(38, core::ptr::null_mut())?;
         let cp = pg::ast_copy(expr)?;
@@ -154,10 +145,7 @@ pub(crate) fn grouping_func(expr: *mut sift_abi::PgNode, reference: u32) -> Resu
         gf
     })
 }
-pub(crate) fn grouped_key(
-    grouping: *mut sift_abi::PgNode,
-    key: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn grouped_key(grouping: *mut PgNode, key: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok({
         let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
         let h = pg::make_op(96, 16, 0, grouping, zero, 0, 0, 1)?;
@@ -165,7 +153,7 @@ pub(crate) fn grouped_key(
         u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, cp)?)
     })
 }
-pub(crate) fn copy_base_var(var: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn copy_base_var(var: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok({
         let v = pg::ast_copy(var)?;
         fd_set(v, FD_VAR_VARNO, 1);
@@ -173,7 +161,7 @@ pub(crate) fn copy_base_var(var: *mut sift_abi::PgNode) -> Result<*mut sift_abi:
         v
     })
 }
-pub(crate) fn parameter_value(param: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn parameter_value(param: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok({
         let pt = fd_get(param, FD_PARAM_PARAMTYPE);
         let pm = fd_get(param, FD_PARAM_PARAMTYPMOD);
@@ -181,7 +169,7 @@ pub(crate) fn parameter_value(param: *mut sift_abi::PgNode) -> Result<*mut sift_
         let ti = pg::type_layout(pt as u32)?;
         let (len, bv) = (ti.len, ti.byval != 0);
         let val = if pt == 25 || pt == 1043 || pt == 1042 {
-            let ta = pg::text_datum(c"".as_ptr() as *mut sift_abi::PgNode)?;
+            let ta = pg::text_datum(c"".as_ptr() as *mut PgNode)?;
             ta
         } else if pt == 2950 {
             (pg::alloc_zero(16)?) as usize as u64
@@ -196,21 +184,19 @@ pub(crate) fn parameter_value(param: *mut sift_abi::PgNode) -> Result<*mut sift_
         pg::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
     })
 }
-pub(crate) fn scope_error(text: *mut sift_abi::PgNode, err: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(crate) fn scope_error(text: *mut PgNode, err: *mut PgNode) -> Result<(), SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((text, err));
     op_d(1, 9, ap)?;
     Ok(())
 }
-pub fn expression_vars(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn expression_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pull_vars(expr, PVC_RECURSE_PLACEHOLDERS)
 }
-pub fn window_vars(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn window_vars(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pull_vars(expr, PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)
 }
-pub fn param_ids(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (crate::plan::pb::backend::sift_range::pull_paramids(expr.cast())).cast::<sift_abi::PgNode>())
-    }?)
+pub fn param_ids(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(unsafe { pg_try_call(|| (crate::plan::pb::backend::sift_range::pull_paramids(expr.cast())).cast::<PgNode>()) }?)
 }
 pub(crate) fn append_bytes(
     buf: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::StringInfoData>,
@@ -243,16 +229,13 @@ pub(crate) fn array_column_stats(
     let stats = pg::lookup_column_stats(table, att, 0)?;
     Ok((stats.found != 0).then_some(stats))
 }
-pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut sift_abi::PgNode, u32, *mut sift_abi::PgNode), SiftError> {
+pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut PgNode, u32, *mut PgNode), SiftError> {
     let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
     Ok((rel, ra.action as u32, pg::relation_indexes(rel)?))
 }
-pub(crate) fn not_null_indexes(
-    oid: u64,
-    att: i64,
-) -> Result<(*mut sift_abi::PgNode, bool, *mut sift_abi::PgNode), SiftError> {
+pub(crate) fn not_null_indexes(oid: u64, att: i64) -> Result<(*mut PgNode, bool, *mut PgNode), SiftError> {
     let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let valid = att > 0
         && att <= inspect::relation_info(rel).natts as i64
@@ -261,7 +244,7 @@ pub(crate) fn not_null_indexes(
     let indexes = if valid { pg::relation_indexes(rel)? } else { ptr::null_mut() };
     Ok((rel, valid, indexes))
 }
-pub(crate) fn literal_bytes(value: *mut sift_abi::PgNode) -> Result<(*mut u8, u32), SiftError> {
+pub(crate) fn literal_bytes(value: *mut PgNode) -> Result<(*mut u8, u32), SiftError> {
     let ap = pg::packed_bytes(fd_get(value, FD_CONST_CONSTVALUE))?;
     let ln = ap.len as u32;
     let dst = pg::alloc(u64::from(ln.max(1)))?;
@@ -270,13 +253,13 @@ pub(crate) fn literal_bytes(value: *mut sift_abi::PgNode) -> Result<(*mut u8, u3
     }
     Ok((dst.cast(), ln))
 }
-pub(crate) fn constant_double(value: *mut sift_abi::PgNode) -> Result<(bool, f64), SiftError> {
+pub(crate) fn constant_double(value: *mut PgNode) -> Result<(bool, f64), SiftError> {
     let number = pg::finite_double(fd_ptr(value, FD_CONST_CONSTVALUE))?;
     Ok((number.finite != 0, number.value))
 }
 pub(crate) fn interval_origin(
-    stride: *mut sift_abi::PgNode,
-    origin: *mut sift_abi::PgNode,
+    stride: *mut PgNode,
+    origin: *mut PgNode,
 ) -> Result<Option<(i32, i32, i64, i64)>, SiftError> {
     let cnl = fd_get(stride, FD_CONST_CONSTISNULL);
     let cty = fd_get(stride, FD_CONST_CONSTTYPE);
@@ -290,10 +273,7 @@ pub(crate) fn interval_origin(
         Ok(None)
     }
 }
-pub(crate) fn constant_array(
-    ac: *mut sift_abi::PgNode,
-    expression: Option<*mut sift_abi::PgNode>,
-) -> Result<Option<Vec<i64>>, SiftError> {
+pub(crate) fn constant_array(ac: *mut PgNode, expression: Option<*mut PgNode>) -> Result<Option<Vec<i64>>, SiftError> {
     if read::const_isnull(ac) != 0 {
         return Ok(None);
     }
@@ -331,10 +311,7 @@ pub(crate) fn constant_array(
     }
     Ok(Some(values))
 }
-pub(crate) fn plan_queries(
-    raw: *mut sift_abi::PgNode,
-    sql: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn plan_queries(raw: *mut PgNode, sql: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let qts = unsafe {
         pg_try_call(|| {
             (pg_analyze_and_rewrite_fixedparams(
@@ -344,20 +321,17 @@ pub(crate) fn plan_queries(
                 (0) as i32,
                 core::ptr::null_mut(),
             ))
-            .cast::<sift_abi::PgNode>()
+            .cast::<PgNode>()
         })
     }?;
     unsafe { pg_try_call(|| pg_plan_queries(qts.cast(), sql.cast(), 2048, core::ptr::null_mut()).cast()) }
 }
-pub(crate) fn explain_input(fcinfo: *mut sift_abi::HostCallInfo) -> Result<[*mut sift_abi::PgNode; 6], SiftError> {
+pub(crate) fn explain_input(fcinfo: *mut sift_abi::HostCallInfo) -> Result<[*mut PgNode; 6], SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((fcinfo,));
     let r = op_d(0, 1, ap)?;
     Ok([r.query.cast(), r.sql.cast(), r.statement.cast(), r.store.cast(), r.descriptor.cast(), r.context.cast()])
 }
-pub(crate) fn prepared_plan(
-    stmt: *mut sift_abi::PgNode,
-    sql: *mut sift_abi::PgNode,
-) -> Result<([*mut sift_abi::PgNode; 7], i32), SiftError> {
+pub(crate) fn prepared_plan(stmt: *mut PgNode, sql: *mut PgNode) -> Result<([*mut PgNode; 7], i32), SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt, sql));
     let plan = op_d(0, 2, ap)?;
     let [raw, query, stmts, types, params, cached, estate] = [
@@ -372,27 +346,24 @@ pub(crate) fn prepared_plan(
     Ok(([raw, query, stmts, types, params, cached, estate], plan.kind as i32))
 }
 pub(crate) fn replan(
-    raw: *mut sift_abi::PgNode,
-    sql: *const core::ffi::c_char,
-    types: *mut sift_abi::PgNode,
-    params: *mut sift_abi::PgNode,
+    raw: *mut PgNode,
+    sql: Option<&core::ffi::CStr>,
+    types: *mut PgNode,
+    params: *mut PgNode,
     count: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((raw, sql.cast_mut(), types, params))
+        .ptrs((raw, sql.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()), types, params))
         .with_i(&[i64::from(count)]);
     Ok(op_d(0, 0, ap)?.query.cast())
 }
-pub(crate) fn array_count(value: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+pub(crate) fn array_count(value: *mut PgNode) -> Result<u32, SiftError> {
     Ok(pg::array_info(fd_get(value, FD_CONST_CONSTVALUE))?.count.max(0) as u32)
 }
-pub(crate) fn constant_text(value: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn constant_text(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
 }
-pub(crate) fn release_plan(
-    cached: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
-) -> Result<(), SiftError> {
+pub(crate) fn release_plan(cached: *mut PgNode, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     op_d(0, 3, crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)))?;
     Ok(())
 }

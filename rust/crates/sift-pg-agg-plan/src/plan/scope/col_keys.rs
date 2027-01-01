@@ -14,6 +14,9 @@ pub extern "C" fn sift_scope_word_type(typid: u32) -> bool {
 pub unsafe extern "C" fn sift_member_hash_bytes(s: *const c_char, len: u32) -> u64 {
     let bytes =
         if len == 0 || s.is_null() { &[] } else { unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) } };
+    hash_member(bytes)
+}
+pub(super) fn hash_member(bytes: &[u8]) -> u64 {
     #[cfg(feature = "testing")]
     let bits = sift_test_member_hash_bits.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]

@@ -17,6 +17,7 @@ use crate::plan::pb::core::{
     AggSpecExt, AggSpecRef, CardStatsExt, CardStatsView, sift_agg_choose_workers, snapshot_cost_params,
 };
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
 use sift_cost::{
@@ -206,7 +207,7 @@ fn pg_qual_cost(root: *mut sift_abi::HostPlannerInfo, pg_vquals: PgListRef<'_, N
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
     for clause in pg_vquals.iter().flatten() {
-        let clause: *mut sift_abi::PgNode = clause.as_ptr().cast();
+        let clause: *mut PgNode = clause.as_ptr().cast();
         let qc = pg::qual_cost(clause, root.cast(), 0)?;
         let ex = backend::run::array_column_count(clause)?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
@@ -222,7 +223,7 @@ pub(super) fn in_lists_cost(
     let mut ops = 0.0;
     let total_gran = view.map_or(1.0, |sv| sv.get().total_granules.max(1) as f64);
     for n in clauses.iter().flatten() {
-        let n: *mut sift_abi::PgNode = n.as_ptr().cast();
+        let n: *mut PgNode = n.as_ptr().cast();
         let cl = if node_tag(n.cast()) == TAG_RINFO {
             let rii = query::restrict_info(n.cast());
             rii.clause
@@ -270,7 +271,7 @@ pub(super) fn in_lists_cost(
     let gc = query::guc_costs();
     Ok(ops * gc.operator_cost)
 }
-fn match_walk(node: *mut sift_abi::PgNode, ops: &mut f64) -> Result<bool, SiftError> {
+fn match_walk(node: *mut PgNode, ops: &mut f64) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -306,7 +307,7 @@ fn pg_qual_rows_cost(
     }
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let mut pg: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut pg: *mut PgNode = ptr::null_mut();
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut ops = 0.0;
     for own_src in crate::plan::host::client::list_ptrs((pg_vquals).cast()) {
@@ -589,7 +590,7 @@ pub(crate) fn scan_price_rs(
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
     key: i16,
-    vqual: *const sift_abi::PgNode,
+    vqual: *const PgNode,
 ) -> Result<(f64, f64), SiftError> {
     let _ri = query::rel_info(rel.cast());
     let rli = query::rel_lists(rel.cast());
@@ -643,9 +644,6 @@ pub(crate) fn scan_price_rs(
     }
     Ok((open, total))
 }
-pub(crate) fn export_in_lists_cost(
-    ix: *mut sift_abi::HostIndexOptInfo,
-    cl: *mut sift_abi::PgNode,
-) -> Result<f64, SiftError> {
+pub(crate) fn export_in_lists_cost(ix: *mut sift_abi::HostIndexOptInfo, cl: *mut PgNode) -> Result<f64, SiftError> {
     Ok(in_lists_cost(index_view(ix)?, ix, false, unsafe { PgListRef::from_raw(cl.cast()) })?)
 }

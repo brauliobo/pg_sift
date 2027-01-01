@@ -117,10 +117,10 @@ pub fn plan_postgres_rs<'a>(pp: PlannerParams<'a>) -> Result<NodeOpt<'a>, SiftEr
 pub fn plan_in_cx<'a>(
     pp: PlannerParams<'a>,
     caller: CxOpt<'a>,
-    name: &str,
+    name: &'static CStr,
     postgres_only: bool,
 ) -> Result<(NodeOpt<'a>, CxOpt<'a>), SiftError> {
-    let cx = backend::cte_gsets::named_context(caller, name)?;
+    let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, name)?;
     let _mcxt = switch_cx(cx);
     let q = copy_node(pp.parse)?;
     let qpp = PlannerParams { parse: q, ..pp };
@@ -220,7 +220,7 @@ pub fn cte_plan_plain_in_rs<'a>(
     isolate: bool,
 ) -> Result<NodeOpt<'a>, SiftError> {
     let _mcxt = if isolate {
-        let cx = backend::cte_gsets::named_context(caller, "sift plain plan")?;
+        let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, c"sift plain plan")?;
         *plain_cx = cx;
         Some(switch_cx(cx))
     } else {
@@ -241,7 +241,7 @@ pub fn cte_plan_plain_in_rs<'a>(
 pub(crate) fn cte_prepare_variant_guard<'a>(
     parse: NodeOpt<'a>,
     caller: CxOpt<'a>,
-    cx_name: &CStr,
+    cx_name: &'static CStr,
     has_cte: bool,
     mark_dimensions: bool,
     w: NodeOpt<'a>,

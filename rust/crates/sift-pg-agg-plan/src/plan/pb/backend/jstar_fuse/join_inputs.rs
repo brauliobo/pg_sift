@@ -4,6 +4,7 @@ use crate::ile::safety::rinfos_may_raise_impl;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
+use crate::plan::pb::opt_ptr as ptr_of;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::pg_try_call;
@@ -11,10 +12,6 @@ use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 pub(crate) enum BlockingStep<'a> {
     No,

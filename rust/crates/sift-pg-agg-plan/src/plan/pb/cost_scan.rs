@@ -14,6 +14,8 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
 use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
 use sift_cost::model::CostPair;
 use sift_cost::{
@@ -47,11 +49,11 @@ pub(crate) fn scan_cost(i: &CSiftAggCostIn) -> CostPair {
         &p,
     )
 }
-pub fn range_prune_rs(indexoid: u32, quals: *const sift_abi::PgList) -> Result<f64, SiftError> {
+pub fn range_prune_rs(indexoid: u32, quals: *const PgList) -> Result<f64, SiftError> {
     if quals.is_null() {
         return Ok(1.0);
     }
-    let ca = backend::sift_range::index_paths::range_prune(quals as *mut sift_abi::PgNode, indexoid as u64)?;
+    let ca = backend::sift_range::index_paths::range_prune(quals as *mut PgNode, indexoid as u64)?;
     Ok(ca)
 }
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
@@ -69,20 +71,16 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 }
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut PgNode, SiftError> {
     if attno <= 0 {
         return Ok(bms.cast());
     }
     pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)
 }
-fn bms_add_member_raw(bms: *mut sift_abi::PgBitmapset, member: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn bms_add_member_raw(bms: *mut sift_abi::PgBitmapset, member: i32) -> Result<*mut PgNode, SiftError> {
     pg::bms_add_member(bms.cast(), member as i64)
 }
-fn pull_attnos_into(
-    node: *mut sift_abi::PgNode,
-    varno: u64,
-    cols: *mut sift_abi::PgBitmapset,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn pull_attnos_into(node: *mut PgNode, varno: u64, cols: *mut sift_abi::PgBitmapset) -> Result<*mut PgNode, SiftError> {
     if node.is_null() {
         return Ok(cols.cast());
     }
@@ -138,7 +136,7 @@ pub fn spec_cols_keys_derive_rs(
     filter = pull_attnos_into(sp.filter.cast(), INDEX_VAR, filter)?.cast();
     let virt = pull_attnos_into(sp.vqual.cast(), SIFT_AGG_BQ_RELID, ptr::null_mut())?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
-        let vj = backend::sift_range::index_paths::json_leaf(spec.as_ptr() as *mut sift_abi::PgNode, i64::from(att))?;
+        let vj = backend::sift_range::index_paths::json_leaf(spec.as_ptr() as *mut PgNode, i64::from(att))?;
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
@@ -193,7 +191,7 @@ pub fn spec_cols_keys_derive_rs(
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
                 root.cast(),
-                spec.as_ptr() as *mut sift_abi::PgNode,
+                spec.as_ptr() as *mut PgNode,
                 read,
                 i as i64,
             )?;
@@ -222,7 +220,7 @@ pub fn spec_cols_keys_derive_rs(
 }
 pub(crate) fn quals_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    quals: *mut sift_abi::PgList,
+    quals: *mut PgList,
     var_relid: i32,
 ) -> Result<f64, SiftError> {
     let mut unest = 0u64;
@@ -315,7 +313,7 @@ pub(super) fn distinct_sort_cost_rs(root: *mut sift_abi::HostPlannerInfo, group_
 }
 fn cheap_native_path(
     rel: *const sift_abi::HostRelOptInfo,
-    mut path: *const sift_abi::PgNode,
+    mut path: *const PgNode,
     is_table: bool,
 ) -> Result<bool, SiftError> {
     while !path.is_null() && node_tag(path.cast()) == TAG_PROJ_PATH {
@@ -362,12 +360,7 @@ fn cheap_native_path(
     }
     Ok(false)
 }
-fn row_search_walk(
-    node: *mut sift_abi::PgNode,
-    match_op: u64,
-    match_fn: u64,
-    match_idx_fn: u64,
-) -> Result<bool, SiftError> {
+fn row_search_walk(node: *mut PgNode, match_op: u64, match_fn: u64, match_idx_fn: u64) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -401,7 +394,7 @@ pub fn open_cost_rs(
         || (!qi.limit_count.is_null()
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup.cast(), is_table)?);
-    let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec as *mut sift_abi::PgNode)?;
+    let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec as *mut PgNode)?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;
@@ -428,7 +421,7 @@ pub fn open_cost_rs(
     let gc = query::guc_costs();
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
-pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
+pub(super) fn two_shared_savings_rs(arm_paths: *const PgList) -> f64 {
     let iter = crate::plan::host::client::list_ptrs((arm_paths).cast());
     if iter.len() <= 1 {
         return 0.0;
@@ -459,7 +452,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
     }
     two_shared_savings(&owns)
 }
-fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_pg_sys::pg::Path {
+fn unwrap_dim_scan(mut p: *const PgNode) -> *const sift_pg_sys::pg::Path {
     while !p.is_null()
         && matches!(
             node_tag(p.cast()),
@@ -475,7 +468,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
     for item in arm_paths.iter().flatten() {
-        let mut p: *mut sift_abi::PgNode = item.as_ptr().cast();
+        let mut p: *mut PgNode = item.as_ptr().cast();
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p.cast_const());
             p = pe.outer;

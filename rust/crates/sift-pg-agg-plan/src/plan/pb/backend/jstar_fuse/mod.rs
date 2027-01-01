@@ -1,5 +1,7 @@
+use sift_abi::PgNode;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
 pub mod fuse;
 #[cfg(feature = "host-pg")]
@@ -32,7 +34,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
 use sift_host::SiftError;
-pub fn make_null_test(arg: *mut sift_abi::PgNode, ntt: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn make_null_test(arg: *mut PgNode, ntt: u64) -> Result<*mut PgNode, SiftError> {
     let nt = new_node(
         9,
         [
@@ -43,11 +45,7 @@ pub fn make_null_test(arg: *mut sift_abi::PgNode, ntt: u64) -> Result<*mut sift_
     )?;
     Ok(nt)
 }
-pub fn member_flags(
-    p: *mut sift_abi::PgNode,
-    c: *mut sift_abi::PgNode,
-    rs: &mut *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn member_flags(p: *mut PgNode, c: *mut PgNode, rs: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
     *rs = ptr::null_mut();
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
@@ -55,7 +53,7 @@ pub fn member_flags(
     let ms = unnest_path_members_inner(c.cast(), rs)?;
     let mut fl = ptr::null_mut();
     for i_item in crate::plan::host::client::list_ptrs((ms).cast()) {
-        let q = unsafe { unnest_test_qual_impl(&*p.cast(), i_item.cast())? }.cast::<sift_abi::PgNode>();
+        let q = unsafe { unnest_test_qual_impl(&*p.cast(), i_item.cast())? }.cast::<PgNode>();
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -63,7 +61,7 @@ pub fn member_flags(
     }
     Ok(fl)
 }
-pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
+pub fn rel_opf(rel: *mut PgNode, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
     if !tb {
         let mut r2 = crate::plan::host::operations::ApStarExec::default();
         host_op!(r2, star_exec, u = [2], p = [rel], i = [2])?;
@@ -71,7 +69,7 @@ pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Resul
     }
     let relation_info = inspect::relation_info(rel);
     let rid = relation_info.oid;
-    let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<sift_abi::PgNode>();
+    let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>();
     if !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
@@ -95,13 +93,13 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
     Ok(datum::type_native(type_id)? || ti > 0)
 }
 pub(crate) fn star_keys<'a>(
-    root: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-    index: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-    keys: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ScanKeyData>>,
+    root: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    index: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+    keys: Option<sift_pg_base::pg::borrow::PgRef<'a, sys::ScanKeyData>>,
     node: Option<sift_pg_base::pg::borrow::PgRef<'a, i32>>,
     mode: u64,
     count: i64,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ScanKeyData>>, SiftError> {
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sys::ScanKeyData>>, SiftError> {
     let out = bridge::tail::star_keys(
         root.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
         index.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
@@ -114,9 +112,9 @@ pub(crate) fn star_keys<'a>(
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(out.cast()) })
 }
 pub(crate) fn series_plan(
-    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    sr: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    fn_: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    p: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    sr: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    fn_: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
     left: bool,
 ) -> Result<bool, SiftError> {
     let (p, sr, fn_) = (
@@ -179,7 +177,7 @@ pub(crate) fn series_plan(
     }
     Ok(true)
 }
-pub(crate) fn series_column(p: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode, output: *mut sift_abi::PgNode) -> bool {
+pub(crate) fn series_column(p: *mut PgNode, v: *mut PgNode, output: *mut PgNode) -> bool {
     let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
     let ok = !srel.is_null()
         && read::var_no(v) == read::relopt_relid(srel)
@@ -197,13 +195,13 @@ pub(crate) fn series_column(p: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode, 
     ok
 }
 pub(crate) fn join_inputs<'a>(
-    rt: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::PlannerInfo>,
-    other: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>,
-    ex: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>>, SiftError> {
+    rt: sift_pg_base::pg::borrow::PgRef<'a, sys::PlannerInfo>,
+    other: sift_pg_base::pg::borrow::PgRef<'a, sys::RelOptInfo>,
+    ex: Option<sift_pg_base::pg::borrow::PgRef<'a, PgNode>>,
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sys::RelOptInfo>>, SiftError> {
     let (rt_p, ot, ex_p) = (
-        rt.as_ptr().cast::<sift_abi::PgNode>(),
-        other.as_ptr().cast::<sift_abi::PgNode>(),
+        rt.as_ptr().cast::<PgNode>(),
+        other.as_ptr().cast::<PgNode>(),
         ex.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
     );
     let ctp = field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH);
@@ -226,7 +224,7 @@ pub(crate) fn join_inputs<'a>(
     }
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
     unsafe {
-        for (on, e) in list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) {
+        for (on, e) in list_iter_oid(sop.cast()).zip(list_iter_ptr::<PgNode>(sre.cast())) {
             let on = u64::from(on);
             let et = pg::expression_info(e)?;
             let hc = pg::hash_operators(on)?;
@@ -241,18 +239,18 @@ pub(crate) fn join_inputs<'a>(
     }
 }
 pub(crate) fn semi_join(
-    rt: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    jr: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    ot: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    rl: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
-    ex: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    rt: sift_pg_base::pg::borrow::PgRef<'_, sys::PlannerInfo>,
+    jr: sift_pg_base::pg::borrow::PgRef<'_, sys::RelOptInfo>,
+    ot: sift_pg_base::pg::borrow::PgRef<'_, sys::RelOptInfo>,
+    rl: sift_pg_base::pg::borrow::PgRef<'_, sys::RelOptInfo>,
+    ex: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
     join_type: u64,
 ) -> Result<(), SiftError> {
     let (rt, jr, ot, rl, ex) = (
-        rt.as_ptr().cast::<sift_abi::PgNode>(),
-        jr.as_ptr().cast::<sift_abi::PgNode>(),
-        ot.as_ptr().cast::<sift_abi::PgNode>(),
-        rl.as_ptr().cast::<sift_abi::PgNode>(),
+        rt.as_ptr().cast::<PgNode>(),
+        jr.as_ptr().cast::<PgNode>(),
+        ot.as_ptr().cast::<PgNode>(),
+        rl.as_ptr().cast::<PgNode>(),
         ex.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
     );
     let rlist = fd_ptr(ex, FD_JOINPATHEXTRADATA_RESTRICTLIST);
@@ -342,11 +340,11 @@ pub(crate) fn semi_join(
     Ok(())
 }
 pub(crate) fn rte_safety(
-    root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
-    relation: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>,
-    entry: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-    quals: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
-    context: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Query>>,
+    root: Option<sift_pg_base::pg::borrow::PgRef<'_, sys::PlannerInfo>>,
+    relation: Option<sift_pg_base::pg::borrow::PgRef<'_, sys::RangeTblEntry>>,
+    entry: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    quals: Option<sift_pg_base::pg::borrow::PgRef<'_, sys::PlannerInfo>>,
+    context: Option<sift_pg_base::pg::borrow::PgRef<'_, sys::Query>>,
     is_subquery: bool,
 ) -> Result<bool, SiftError> {
     let root_p = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
@@ -362,13 +360,13 @@ pub(crate) fn rte_safety(
             }))
 }
 pub(crate) fn equivalences(
-    rt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    rt: Option<sift_pg_base::pg::borrow::PgRef<'_, sys::PlannerInfo>>,
     relation: sift_pg_base::pg::borrow::PgSet<'_>,
 ) -> Result<bool, SiftError> {
-    let rt = rt.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>());
+    let rt = rt.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
     let relation = relation.as_ptr();
     let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
-    let mut exprs: sift_host::StackVec<*mut sift_abi::PgNode, 32> = sift_host::StackVec::new();
+    let mut exprs: sift_host::StackVec<*mut PgNode, 32> = sift_host::StackVec::new();
     let mut rz = false;
     let rl_bms = crate::plan::host::client::bitmap(relation.cast());
     for &ec_u in crate::plan::host::client::ptr_list_slice(ecs.cast()) {

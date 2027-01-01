@@ -2,6 +2,7 @@ use super::*;
 use crate::plan::cte::scan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::pg;
+use crate::plan::pb::opt_ptr as ptr_of;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
@@ -11,10 +12,6 @@ use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 pub(crate) struct WalkFlags {
     pub(crate) fences: i64,
@@ -118,7 +115,7 @@ pub(crate) fn tag_inputs(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<(), si
     // SAFETY: `origins` is null or a live PG node.
     sift_cte_tag_join_inputs(query, unsafe { PgRef::from_raw(origins) })
 }
-pub(crate) fn reader_context<'a>(parent: CxOpt<'a>, name: &CStr) -> Result<CxOpt<'a>, sift_host::SiftError> {
+pub(crate) fn reader_context<'a>(parent: CxOpt<'a>, name: &'static CStr) -> Result<CxOpt<'a>, sift_host::SiftError> {
     let cx = pg::create_context(ptr_of(parent).cast(), name.as_ptr().cast_mut().cast())?.cast();
     // SAFETY: `cx` is a newly created live PostgreSQL memory context.
     Ok(unsafe { PgRef::from_raw(cx) })

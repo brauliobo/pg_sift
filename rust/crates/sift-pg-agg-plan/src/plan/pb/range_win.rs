@@ -32,6 +32,8 @@ use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
@@ -250,10 +252,7 @@ pub(super) fn win_rolling_frame_rs(wc: *const sift_abi::PgNode, out: *mut sift_a
     )?;
     Ok(true)
 }
-fn win_clause_prefix_of(
-    pref: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    full: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<bool, SiftError> {
+fn win_clause_prefix_of(pref: PgListRef<'_, sys::Node>, full: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
     if pref.len() > full.len() {
         return Ok(false);
     }
@@ -267,8 +266,8 @@ fn win_clause_prefix_of(
     Ok(true)
 }
 pub(super) fn win_compat_order_rs(
-    wcs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-    target_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    wcs: PgListRef<'_, sys::Node>,
+    target_exprs: PgListRef<'_, sys::Node>,
 ) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
     let mut best = wcs.get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let get_wc = |w: *mut sift_abi::PgNode| {
@@ -285,10 +284,10 @@ pub(super) fn win_compat_order_rs(
         }
     }
     let (_, best_ord, best_part, _) = get_wc(best);
-    let best_ord_l = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(best_ord.cast()) };
+    let best_ord_l = unsafe { PgListRef::from_raw(best_ord.cast()) };
     for wc in wcs.iter().flatten() {
         let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());
-        let ord_l = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ord.cast()) };
+        let ord_l = unsafe { PgListRef::from_raw(ord.cast()) };
         if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord_l, best_ord_l)? {
             return Ok(None);
         }
