@@ -133,7 +133,7 @@ pub(crate) fn batch_resize_rows_inner(b: &mut SiftColBatchC, rowcap: u32) {
         }
     }
 }
-fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) -> Result<(), SiftError> {
+fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: u32) -> Result<(), SiftError> {
     let c = cap as usize;
     unsafe {
         v.key = host_realloc(v.key.cast(), c * size_of::<i64>()).cast::<i64>();
@@ -145,7 +145,7 @@ fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) -> Result<(), SiftErr
         if !v.voff.is_null() {
             v.voff = host_realloc(v.voff.cast(), (c + 1) * size_of::<u32>()).cast::<u32>();
             v.vcap = vcap;
-            v.vb = host_realloc(v.vb.cast(), vcap.max(1)).cast::<c_char>();
+            v.vb = host_realloc(v.vb.cast(), vcap as usize).cast::<c_char>();
         }
     }
     v.cap = cap;
@@ -185,7 +185,7 @@ pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
                 + v.nulls.bytes()
                 + v.ovf.bytes()
                 + if !v.eoff.is_null() { ((br.rowcap as usize) + 1) * size_of::<u32>() } else { 0 }
-                + if !v.voff.is_null() { v.vcap + ((v.cap as usize) + 1) * size_of::<u32>() } else { 0 };
+                + if !v.voff.is_null() { v.vcap as usize + ((v.cap as usize) + 1) * size_of::<u32>() } else { 0 };
         }
         m
     }
@@ -206,8 +206,7 @@ pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) -> Result<(), 
             if v.n == 0 || v.cap <= v.n {
                 continue;
             }
-            let vcap =
-                if !v.voff.is_null() { (opt_slice(v.voff, v.n as usize + 1)[v.n as usize] as usize).max(1) } else { 0 };
+            let vcap = if !v.voff.is_null() { opt_slice(v.voff, v.n as usize + 1)[v.n as usize].max(1) } else { 0 };
             cvals_shrink(v, v.n, vcap)?;
         }
     }
@@ -358,20 +357,20 @@ pub(crate) fn vals_put_var_inner(
             v.voff = host_realloc(v.voff.cast(), ((next_cap as usize) + 1) * size_of::<u32>()).cast::<u32>();
         }
         vals_put_inner(mcxt, v, i64::from(len), isnull, ovf, tag)?;
-        let need = (start as usize) + bytes.len();
+        let need = start + len;
         if v.vb.is_null() || need > v.vcap {
             v.vcap = (v.vcap * 2).max(1024).max(need);
             v.vb = if v.vb.is_null() {
-                host_alloc(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr), v.vcap, 8, false)
+                host_alloc(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr), v.vcap as usize, 8, false)
             } else {
-                host_realloc(v.vb.cast(), v.vcap)
+                host_realloc(v.vb.cast(), v.vcap as usize)
             }
             .cast();
         }
         if !bytes.is_empty() {
             opt_slice_mut(v.vb.cast::<u8>().add(start as usize), bytes.len()).copy_from_slice(bytes);
         }
-        opt_slice_mut(v.voff, v.cap as usize + 1)[v.n as usize] = start + len;
+        opt_slice_mut(v.voff, v.cap as usize + 1)[v.n as usize] = need;
         Ok(())
     }
 }

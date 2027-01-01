@@ -463,7 +463,7 @@ pub struct SiftCValsC {
     pub eoff: *mut u32,
     pub voff: *mut u32,
     pub vb: *mut c_char,
-    pub vcap: usize,
+    pub vcap: u32,
     pub str_bytes: u64,
     pub str_long: bool,
     pub noted: bool,
