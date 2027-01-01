@@ -76,6 +76,13 @@ macro_rules! or_raise {
         }
     };
 }
+macro_rules! compress_pending {
+    ($t:ident) => {
+        if $t.nbuf > 0 {
+            or_raise!(compress_in_place($t));
+        }
+    };
+}
 unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
     // SAFETY: caller guarantees `td.cents[..td.ncents]` and `td.buf[..td.nbuf]` are initialized.
     let (cents_s, buf_s) = unsafe { (c_slice(td.cents, td.ncents as usize), c_slice(td.buf, td.nbuf as usize)) };
@@ -277,9 +284,7 @@ pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> 
         let Some(t) = td.as_mut() else {
             return f64::NAN;
         };
-        if t.nbuf > 0 {
-            or_raise!(compress_in_place(t));
-        }
+        compress_pending!(t);
         let cents = c_slice(t.cents, t.ncents as usize);
         eval_quantile(&t.meta(), cents, q)
     }
@@ -289,9 +294,7 @@ pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 
         let Some(t) = td.as_mut() else {
             return f64::NAN;
         };
-        if t.nbuf > 0 {
-            or_raise!(compress_in_place(t));
-        }
+        compress_pending!(t);
         let cents = c_slice(t.cents, t.ncents as usize);
         eval_disc(&t.meta(), cents, q)
     }
@@ -302,9 +305,7 @@ pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usiz
         let Some(t) = td.as_mut() else {
             return 0;
         };
-        if t.nbuf > 0 {
-            or_raise!(compress_in_place(t));
-        }
+        compress_pending!(t);
         TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
     }
 }
@@ -313,9 +314,7 @@ pub unsafe extern "C" fn sift_tdigest_encode(td: *mut SiftTDigest, dst: *mut u8,
         let (Some(t), out) = (td.as_mut(), c_slice_mut(dst, cap)) else {
             return 0;
         };
-        if t.nbuf > 0 {
-            or_raise!(compress_in_place(t));
-        }
+        compress_pending!(t);
         let cents = c_slice(t.cents, t.ncents as usize);
         encode_wire(&t.meta(), cents, out)
     }
