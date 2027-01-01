@@ -252,7 +252,7 @@ pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
     let val = pred_value(&vv, idx, s.kind);
     in_set_has(s, &val)
 }
-unsafe fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
+fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize, text_matches: impl FnOnce(&[u8]) -> bool) -> bool {
     let nan = v.is_nan(r);
     let valid = v.is_valid(r);
     if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
@@ -285,16 +285,7 @@ unsafe fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     if p.kind == SPK_F64 {
         return op_holds(p.op, cmp_f64_i32(v.f64s()[r], p.f));
     }
-    let bytes = v.str_at(r);
-    if p.op == SPO_LIKE {
-        return unsafe { p.needle.view() }.shape_holds(p.like, bytes);
-    }
-    let eq = bytes.len() == p.s.len as usize
-        && (bytes.is_empty() || {
-            let pb = unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) };
-            bytes == pb
-        });
-    eq == (p.op == FILTER_SPO_EQ)
+    text_matches(v.str_at(r))
 }
 pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     c.predicates().iter().any(|p| p.vec == vec)
@@ -416,12 +407,21 @@ fn evaluate<'a, E>(
                 };
                 eval_scalar_cmp_mask(words, v.raw().all_valid, valid, col, p.op, p.i, p.f, &res, &mut any);
             } else {
+                let needle = (p.op == SPO_LIKE).then(|| unsafe { p.needle.view() });
+                let text_matches = |bytes: &[u8]| {
+                    if let Some(nd) = &needle {
+                        return nd.shape_holds(p.like, bytes);
+                    }
+                    let eq = bytes.len() == p.s.len as usize
+                        && bytes == unsafe { crate::guard::opt_slice(p.s.bytes, bytes.len()) };
+                    eq == (p.op == FILTER_SPO_EQ)
+                };
                 for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
                     let mut rows = rw & !*aw;
                     while rows != 0 {
                         let bit = rows.trailing_zeros() as usize;
                         rows &= rows - 1;
-                        if pred_holds(p, &v, 64 * w + bit) {
+                        if pred_holds(p, &v, 64 * w + bit, text_matches) {
                             *aw |= 1u64 << bit;
                         }
                     }
