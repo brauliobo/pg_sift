@@ -57,7 +57,7 @@ fn extract_lookup_keys(
                     *inexact = true;
                     return Ok(None);
                 }
-                let Some(td) = (unsafe { pg_lookup_dict_text(sc, dv as u32) })? else {
+                let Some(td) = pg_lookup_dict_text(sc, dv as u32)? else {
                     return Ok(None);
                 };
                 tk[j] = td;

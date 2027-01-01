@@ -19,7 +19,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 /// A type as the catalog has it.
 pub(super) fn datum_type(typid: u32) -> Result<DatumType, SiftError> {
     // SAFETY: a catalog lookup by value.
-    let (_, len, byval) = unsafe { type_ops(typid)? };
+    let (_, len, byval) = type_ops(typid)?;
     Ok(DatumType { typid, len, byval })
 }
 
@@ -184,7 +184,7 @@ fn slot_datum(typid: u32, value: &CellValue<'_>) -> Result<Option<usize>, SiftEr
         CellValue::Null => None,
         CellValue::Bits(bits) => Some(sift_abi::datum::from_int(typid, *bits)),
         // SAFETY: the text is borrowed for the call.
-        CellValue::Text(text) => Some(unsafe { cstring_to_text(text)? }),
+        CellValue::Text(text) => Some(cstring_to_text(text)?),
         // SAFETY: a value of the type it is held with.
         CellValue::Datum(v) => Some(unsafe { datum_copy(v.datum(), v.typ().byval, v.typ().len)?.0 }),
     })

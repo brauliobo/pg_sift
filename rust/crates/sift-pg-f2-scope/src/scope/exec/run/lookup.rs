@@ -74,7 +74,7 @@ impl LookupHost {
     ) -> Result<(Self, LookupInputs<'a>), SiftError> {
         let meta = unsafe { css_meta(css) };
         let layout = unsafe { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
-        let (text, _, _) = unsafe { type_ops(TEXTOID)? };
+        let (text, _, _) = type_ops(TEXTOID)?;
         let memory = unsafe { PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")? };
         let budget = unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) };
         Ok((
@@ -197,16 +197,12 @@ impl LookupHost {
 
     /// Looks up the types of the groups that lookups give; false when a key of them cannot be hashed.
     pub(crate) fn load_groups(&mut self, inputs: &LookupInputs<'_>) -> Result<bool, SiftError> {
-        // SAFETY: the scope describes as many groups as it counts; their types are looked up in the catalog.
-        unsafe {
-            let sp = inputs.spec;
-            for lg in SpecView::new(sp).lookup_plan().groups {
-                let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
-                if lg.is_key && ops.is_none() {
-                    return Ok(false);
-                }
-                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, ops });
+        for lg in SpecView::new(inputs.spec).lookup_plan().groups {
+            let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
+            if lg.is_key && ops.is_none() {
+                return Ok(false);
             }
+            self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, ops });
         }
         Ok(true)
     }
@@ -261,8 +257,8 @@ impl LookupHost {
     }
 }
 
-pub(crate) unsafe fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<Datum>, SiftError> {
-    unsafe { scope_dict_text(sc.meta(), code) }
+pub(crate) fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<Datum>, SiftError> {
+    scope_dict_text(sc.meta(), code)
 }
 
 pub(crate) unsafe fn pg_lookup_emit_zero(

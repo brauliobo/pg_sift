@@ -5,8 +5,8 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
-    ArrayElements, child_next, eval_expr, pg_alloc, scope_dict_count, scope_dict_find, scope_dict_get_raw,
-    scope_l2_find, scube_free, slot_col, with_array,
+    child_next, eval_expr, scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, slot_col,
+    with_array,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::exec::views::SpecView;
@@ -91,8 +91,7 @@ unsafe fn prepare_set(
     if isnull {
         return Ok(());
     }
-    let read = |elem_type, array: ArrayElements<'_>| {
-        let elems = array.iter();
+    let read = |elem_type, elems: &mut dyn ExactSizeIterator<Item = Option<Datum>>| {
         let n = elems.len();
         set.empty = n == 0;
         if funcid == 0 {
@@ -117,9 +116,7 @@ unsafe fn prepare_set(
                 }
             }
             let u = sort_dedup(&mut vals);
-            let out = unsafe { pg_alloc(u.max(1) * size_of::<i64>(), false) }?.cast::<i64>();
-            unsafe { sift_pg_base::guard::write_slice(out, &vals[..u]) };
-            set.vals = out;
+            set.vals = sift_pg_base::pg::mem::alloc_slice_current(&vals[..u])?;
             set.n = u as i32;
             return Ok(());
         }
@@ -162,9 +159,7 @@ unsafe fn prepare_set(
                 }
             }
         }
-        let out = unsafe { pg_alloc(matched.len().max(1) * size_of::<i64>(), false) }?.cast::<i64>();
-        unsafe { sift_pg_base::guard::write_slice(out, matched.as_ref()) };
-        set.vals = out;
+        set.vals = sift_pg_base::pg::mem::alloc_slice_current(&matched)?;
         set.n = matched.len() as i32;
         Ok(())
     };

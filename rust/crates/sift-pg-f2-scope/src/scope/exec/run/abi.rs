@@ -216,7 +216,7 @@ impl CScopeStateTail {
             let cap = if idx == 0 { 16 } else { idx * 2 };
             let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
                 if old.is_null() {
-                    return unsafe { crate::scope::exec::run::pg::pg_alloc(bytes, false) };
+                    return crate::scope::exec::run::pg::pg_alloc(bytes, false);
                 }
                 crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
                     let p = unsafe { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };

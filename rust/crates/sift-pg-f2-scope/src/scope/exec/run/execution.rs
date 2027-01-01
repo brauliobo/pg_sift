@@ -129,16 +129,14 @@ pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     unsafe { date_utc_bucket_safe(grain, bucket) }.unwrap_or(false)
 }
 
-pub(crate) unsafe fn pg_scope_dim_group_datum(
+pub(crate) fn pg_scope_dim_group_datum(
     sp_p: &CScopeSpec,
     sc: &ScopeHandle,
     s: i32,
     gkey: i64,
 ) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        let dg = &SpecView::new(sp_p).dimensions().groups[s as usize];
-        dim_input_datum(sc, dg.dim, dg.r#type, gkey)
-    }
+    let dg = &SpecView::new(sp_p).dimensions().groups[s as usize];
+    dim_input_datum(sc, dg.dim, dg.r#type, gkey)
 }
 
 pub(crate) unsafe fn dimension_groups(ext: Option<&CSiftScopeDimExt>, n: usize) -> &[CSiftScopeDimGroupExec] {
@@ -186,7 +184,7 @@ impl<'a> DerivedDim<'a> {
     }
 }
 
-pub(crate) unsafe fn eval_derived_dim(
+pub(crate) fn eval_derived_dim(
     sc: &ScopeHandle,
     dim: DerivedDim<'_>,
     keys: &[i64],
@@ -201,7 +199,7 @@ pub(crate) unsafe fn eval_derived_dim(
             *inexact = true;
             return Ok(None);
         }
-        unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv) }.map(Some)
+        dim_input_datum(sc, inp.dim, inp.in_type, dv).map(Some)
     })
 }
 

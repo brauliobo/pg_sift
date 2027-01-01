@@ -85,7 +85,7 @@ impl AskedKeys {
         }
         unsafe {
             with_array(value, |_, array| {
-                let mut keys = array.iter().flatten().map(|v| int_key_of(elem, v));
+                let mut keys = array.flatten().map(|v| int_key_of(elem, v));
                 Ok(match keys.next() {
                     None => Self::None,
                     Some(first) if keys.all(|key| key == first) => Self::One(first),

@@ -75,7 +75,7 @@ pub unsafe fn scope_key_list(
                     named.push(scope_key_code(key_type, km.as_deref_mut(), d)?);
                 } else {
                     with_array(d, |_, array| {
-                        for v in array.iter().flatten() {
+                        for v in array.flatten() {
                             named.push(scope_key_code(key_type, km.as_deref_mut(), v)?);
                         }
                         Ok(())

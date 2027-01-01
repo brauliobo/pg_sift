@@ -288,7 +288,7 @@ fn resolve_one_dim_group(
             return Ok(false);
         }
         let dim = inputs.derived(su).ok_or_else(|| sift_host::SiftError::invariant("missing derived dimension"))?;
-        let r = unsafe { eval_derived_dim(sc, dim, keys, dim_slot, inexact)? };
+        let r = eval_derived_dim(sc, dim, keys, dim_slot, inexact)?;
         if *inexact {
             return Ok(false);
         }
@@ -298,7 +298,7 @@ fn resolve_one_dim_group(
             *inexact = true;
             return Ok(false);
         }
-        unsafe { pg_scope_dim_group_datum(sp, sc, s, dv)? }
+        pg_scope_dim_group_datum(sp, sc, s, dv)?
     } else {
         let attr_idx = gm.attr - 2;
         let hit = if dv != SIFT_SCOPE_DIM_NULL { gm.table.as_ref().and_then(|v| v.lookup(dv, attr_idx)) } else { None };

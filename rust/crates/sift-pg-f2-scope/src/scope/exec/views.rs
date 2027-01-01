@@ -11,7 +11,7 @@ use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin,
 };
-use sift_pg_base::guard::opt_slice;
+use sift_pg_agg_plan::plan::views::ScopeSpecView;
 
 use crate::f2::scope::common::{ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
@@ -63,29 +63,20 @@ impl<'a> ExecScopeSpecView<'a> {
 
     #[inline]
     pub(crate) fn output(&self) -> (&'a [c_int], &'a [CSiftAggCall]) {
-        let s = self.raw;
-        let cols = unsafe { opt_slice(s.col, s.ncols.max(0) as usize) };
-        let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
-        (cols, aggs)
+        let plan = ScopeSpecView::new(self.raw);
+        (plan.cols(), plan.aggs())
     }
 
     #[inline]
     pub(crate) fn dimensions(&self) -> SpecDimensions<'a> {
-        let s = self.raw;
-        SpecDimensions {
-            filters: unsafe { opt_slice(s.dim_filters, s.ndim_filters.max(0) as usize) },
-            groups: unsafe { opt_slice(s.dim_groups, s.ngroup_dims.max(0) as usize) },
-            joins: unsafe { opt_slice(s.dim_joins, s.ndim_joins.max(0) as usize) },
-        }
+        let plan = ScopeSpecView::new(self.raw);
+        SpecDimensions { filters: plan.dim_filters(), groups: plan.dim_groups(), joins: plan.dim_joins() }
     }
 
     #[inline]
     pub(crate) fn lookup_plan(&self) -> SpecLookups<'a> {
-        let s = self.raw;
-        SpecLookups {
-            joins: unsafe { opt_slice(s.lookups, s.nlookups.max(0) as usize) },
-            groups: unsafe { opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize) },
-        }
+        let plan = ScopeSpecView::new(self.raw);
+        SpecLookups { joins: plan.lookups(), groups: plan.lookup_groups() }
     }
 
     #[inline]
@@ -95,20 +86,21 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn topk_dims(&self) -> &'a [super::run::abi::CScopeTopkDim] {
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.topk_dims, self.raw.ntopk_dims.max(0) as usize) }
+        ScopeSpecView::new(self.raw).topk_dims()
     }
 
     pub(crate) unsafe fn lists(&self) -> SpecLists<'a> {
         let s = self.raw;
+        let list = |ptr: *mut PgList| unsafe { ptr.as_ref() };
         SpecLists {
-            map_measures: unsafe { s.map_meas.as_ref() },
-            map_slots: unsafe { s.map_slot_vals.as_ref() },
-            periods: unsafe { s.period_labels.as_ref() },
-            bands: unsafe { s.bin_band_vals.as_ref() },
-            join_filters: unsafe { s.join_filter_refs.as_ref() },
-            dimensions: unsafe { s.dim_strs.as_ref() },
-            topk_exprs: unsafe { s.topk_dim_exprs.as_ref() },
-            filter_values: unsafe { s.lc_filter_vals.as_ref() },
+            map_measures: list(s.map_meas),
+            map_slots: list(s.map_slot_vals),
+            periods: list(s.period_labels),
+            bands: list(s.bin_band_vals),
+            join_filters: list(s.join_filter_refs),
+            dimensions: list(s.dim_strs),
+            topk_exprs: list(s.topk_dim_exprs),
+            filter_values: list(s.lc_filter_vals),
         }
     }
 

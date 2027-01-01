@@ -16,7 +16,8 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExprContext, PgList, SiftStatus};
 use sift_host::SiftError;
-pub use sift_pg_base::pg::mcxt::pg_mcxt_reset;
+use sift_pg_base::pg::executor::{Executor, ScanNode};
+pub use sift_pg_base::pg::mcxt::{pg_alloc_cur as pg_alloc, pg_mcxt_reset};
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 
 use sift_pg_f2_storage::storage::leaf;
@@ -71,24 +72,6 @@ impl<T> Drop for PfreeGuard<T> {
             unsafe { crate::c::sift_host_free(self.0) };
         }
     }
-}
-
-#[inline]
-pub unsafe fn pg_alloc_aligned(bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    call_host_init(ptr::null_mut(), |out, err| {
-        let p = unsafe { crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes.max(1), align, zero, err) };
-        if p.is_null() {
-            SiftStatus::ErrHostPropagate
-        } else {
-            *out = p.cast();
-            SiftStatus::Ok
-        }
-    })
-}
-
-#[inline]
-pub unsafe fn pg_alloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    unsafe { pg_alloc_aligned(bytes, 8, zero) }
 }
 
 pub use crate::host::pg_list_len as list_len;
@@ -177,16 +160,16 @@ pub unsafe fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
 pub unsafe fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
     let meta = unsafe { leaf::custom_scan::Spec::new(css.as_ptr().cast()).query() };
     let tail = unsafe { &mut *meta.arg0.cast::<CScopeStateTail>() };
-    let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg4: ec, arg5: snap, arg6: ps, .. } =
-        meta;
+    let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg6: ps, .. } = meta;
+    let [ps_list, expr_list, tlist] = [ps_list, expr_list, tlist].map(|list| unsafe { list.as_ref() });
     let inputs = CssMeta {
         nps: meta.index0,
         nexprs: meta.index1,
-        ps_list: unsafe { ps_list.cast::<PgList>().as_ref() },
-        expr_list: unsafe { expr_list.cast::<PgList>().as_ref() },
-        tlist: unsafe { tlist.cast::<PgList>().as_ref() },
-        ec: unsafe { ec.cast::<PgExprContext>().as_ref() },
-        snap: unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
+        ps_list,
+        expr_list,
+        tlist,
+        ec: css.expressions().ok(),
+        snap: css.executor().ok().and_then(Executor::snapshot),
         ps: ps.cast(),
     };
     (tail, inputs)
@@ -315,7 +298,7 @@ impl GroupOps {
     }
 }
 
-pub(crate) unsafe fn type_ops(typid: u32) -> Result<(Option<GroupOps>, i16, bool), SiftError> {
+pub(crate) fn type_ops(typid: u32) -> Result<(Option<GroupOps>, i16, bool), SiftError> {
     let ops = call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, err| unsafe { r.call(err) })?;
     let ty = call_host_init(leaf::primitives::GetTyplenbyval::new(typid), |r, err| unsafe { r.call(err) })?;
     let pair = match (ops.flag0, ptr::NonNull::new(ops.arg0.cast()), ptr::NonNull::new(ops.arg1.cast())) {
@@ -353,10 +336,9 @@ pub unsafe fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usiz
 }
 
 #[inline]
-pub unsafe fn cstring_to_text(s: &[u8]) -> Result<Datum, SiftError> {
-    call_host_init(0usize, |out, err| unsafe {
-        f2s_pg_datum_op(7, 0.0, 0, 0, s.len() as i32, 0, 0, s.as_ptr().cast(), out, err)
-    })
+pub fn cstring_to_text(s: &[u8]) -> Result<Datum, SiftError> {
+    let len = i32::try_from(s.len()).map_err(|_| SiftError::invalid("scope text too long"))?;
+    call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s.as_ptr().cast(), out, err) })
 }
 
 #[inline]

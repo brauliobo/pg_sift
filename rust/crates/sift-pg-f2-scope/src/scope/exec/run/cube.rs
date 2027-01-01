@@ -209,11 +209,9 @@ pub unsafe fn scope_excl_cube_checked(
     Ok(got)
 }
 
-pub unsafe fn scope_dict_text(meta: &SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
-    unsafe {
-        let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta, code)?;
-        text.map(|s| cstring_to_text(s)).transpose()
-    }
+pub fn scope_dict_text(meta: &SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
+    let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta, code)?;
+    text.map(cstring_to_text).transpose()
 }
 
 pub fn scope_dict_find(meta: &SiftScopeMetaC, s: &[u8]) -> Result<i64, SiftError> {

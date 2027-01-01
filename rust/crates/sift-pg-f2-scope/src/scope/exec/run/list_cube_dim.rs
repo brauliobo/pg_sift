@@ -781,7 +781,7 @@ pub(super) unsafe fn emit_dim_tables(
     ctx: &LcDimEmitCtx<'_>,
     seen_buckets: &mut Vec<i32>,
 ) -> Result<(), SiftError> {
-    let mut to_text = |s: &[u8]| unsafe { cstring_to_text(s) };
+    let mut to_text = |s: &[u8]| cstring_to_text(s);
     for (eval_id, tab) in tables.iter().enumerate() {
         if tab.keys.is_empty() {
             continue;

@@ -556,13 +556,13 @@ pub unsafe fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result
     }
 }
 
-pub unsafe fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Result<(Datum, bool), SiftError> {
+pub fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Result<(Datum, bool), SiftError> {
     let kind = sc.meta().dim_desc[dim as usize].kind;
     if u32::from(kind) == SIFT_SDIM_DICT {
         if gkey == SIFT_SCOPE_DIM_DICT_NULL {
             return Ok((0, true));
         }
-        return match unsafe { scope_dict_text(sc.meta(), gkey as u32)? } {
+        return match scope_dict_text(sc.meta(), gkey as u32)? {
             Some(d) => Ok((d, false)),
             None => Ok((0, true)),
         };
