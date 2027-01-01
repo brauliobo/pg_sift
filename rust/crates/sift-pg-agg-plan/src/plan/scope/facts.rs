@@ -24,7 +24,7 @@ pub fn compile_facts(
     out: *mut PgNode,
 ) -> Result<bool, SiftError> {
     let part = plan.leaf.filter(|_| plan.spec.is_table);
-    let columns = part.map(|leaf| table_attnos(plan.root, leaf, plan.fact)).transpose()?;
+    let columns = part.map(|leaf| table_attnos(plan.root, leaf, plan.fact)).transpose()?.flatten();
     let facts: *mut CAggPlan = pg_alloc_typed(1, false)?;
     // SAFETY: the new plan is in the memory of the planner, and only this function uses it.
     unsafe {
@@ -35,7 +35,7 @@ pub fn compile_facts(
             (*facts).out = out.cast();
             (*facts).relid = plan.spec.relid;
             (*facts).index = plan.index.map_or(ptr::null_mut(), |index| index.as_ptr().cast());
-            (*facts).tab_att = columns.unwrap_or_default();
+            (*facts).tab_att = columns.map_or(ptr::null(), <[i16]>::as_ptr);
         };
         start();
         let irel = plan.irel;
@@ -60,17 +60,17 @@ pub fn compile_facts(
                 };
         }
         let spec = &mut (*facts).spec;
-        if !found || (columns.is_some() && !crate::ile::host_spec::sift_agg_spec_renames(spec)?) {
+        if !found || (part.is_some() && !crate::ile::host_spec::sift_agg_spec_renames(spec)?) {
             return Ok(false);
         }
         plan.fact_tlist = (*facts).scan_tlist;
         plan.scan_top = *ptr::from_ref(spec).cast();
         plan.scan_spec = plan.scan_top;
-        if let Some(columns) = columns {
+        if part.is_some() {
             let part = [CSiftAggPart { relid: plan.spec.relid, is_table: true }];
             let mut mapped = *spec;
             mapped.parts = CountedArray::from_slice(&part)?;
-            let atts = sift_pg_base::guard::opt_slice(columns, plan.fact.max_attr() as usize);
+            let atts = columns.unwrap_or_default();
             mapped.part_atts = CountedArray::from_slice(atts)?;
             plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(&raw const mapped, 0))?.cast();
             plan.scan_spec.parts = CountedArray::default();

@@ -611,13 +611,16 @@ pub fn index_as_parent<'p>(
     Ok(unsafe { PgRef::from_raw(index as *const sys::IndexOptInfo) })
 }
 /// The columns of a partition by those of its parent `top`.
-pub fn table_attnos(
-    root: PgRef<'_, sys::PlannerInfo>,
-    leaf: PgRef<'_, sys::RelOptInfo>,
-    top: PgRef<'_, sys::RelOptInfo>,
-) -> Result<*const i16, SiftError> {
+pub fn table_attnos<'a>(
+    root: PgRef<'a, sys::PlannerInfo>,
+    leaf: PgRef<'a, sys::RelOptInfo>,
+    top: PgRef<'a, sys::RelOptInfo>,
+) -> Result<Option<&'a [i16]>, SiftError> {
     let args = [root.as_ptr() as u64, leaf.as_ptr() as u64, top.as_ptr() as u64];
-    Ok(run_part_rw(19, None, &args)? as *const i16)
+    let map = run_part_rw(19, None, &args)? as *const i16;
+    let n = top.max_attr().max(0) as usize;
+    // SAFETY: the partition driver allocates one entry per parent attribute in the planner context.
+    Ok((!map.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(map, n) }))
 }
 pub(crate) fn fact_paths(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
