@@ -1,6 +1,8 @@
 -- The head page of a part list that does not name the partition of the directory: the reader of the list reports the index, with the hint, and takes it out of service
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
+-- Format 1 keeps no part list in pages of its own
+SET sift.test_create_format1 = off;
 CREATE FUNCTION diag(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	h text;
