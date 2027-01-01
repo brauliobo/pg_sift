@@ -13,7 +13,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     all: &mut SiftScopeCubeAccC,
     months: Option<&mut SiftScopeMonthTableC>,
     days: Option<&mut SiftScopeDayTableC>,
-    excl: &mut *mut SiftKeyExclC,
+    excl: &mut crate::cube::KeyExclusion,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
@@ -67,8 +67,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             pos += hdr.days_len as usize;
         }
         if hdr.excl_len > 0 && dual_excl {
-            crate::cube::ensure_key_excl(excl, shape)?;
-            let ex = &mut **excl;
+            let ex = excl.ensure(shape)?;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
             let eok = l1_excl_fold_inner(
                 &bytes[pos..][..hdr.excl_len as usize],
@@ -86,7 +85,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
+pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     bytes: &[u8],
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -94,7 +93,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
     days: Option<&mut SiftScopeDayTableC>,
-    excl: &mut *mut SiftKeyExclC,
+    excl: &mut crate::cube::KeyExclusion,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -115,7 +114,7 @@ pub(crate) struct ColdTables {
     pub(crate) all: *mut SiftScopeCubeAccC,
     pub(crate) months: *mut SiftScopeMonthTableC,
     pub(crate) days: *mut SiftScopeDayTableC,
-    pub(crate) excl: *mut SiftKeyExclC,
+    pub(crate) excl: crate::cube::KeyExclusion,
 }
 impl Drop for ColdTables {
     fn drop(&mut self) {
@@ -124,7 +123,6 @@ impl Drop for ColdTables {
             free_pg_table(self.all, sift_scube_free);
             free_pg_table(self.months, sift_smonth_free);
             free_pg_table(self.days, sift_sday_free);
-            sift_pcontrib_free_excl(&mut self.excl);
         }
     }
 }
@@ -230,8 +228,8 @@ pub(crate) unsafe fn load_cold_opts(
                 if !tables.days.is_null() {
                     crate::f2::cube::dayblock::sift_sday_clear(&mut *tables.days);
                 }
-                if !tables.excl.is_null() {
-                    crate::f2::cube::dayblock::sift_sday_clear(&mut (&mut *tables.excl).days);
+                if let Some(ex) = tables.excl.as_mut() {
+                    crate::f2::cube::dayblock::sift_sday_clear(&mut ex.days);
                 }
                 if !source.fold(&mut tables, false)? {
                     return Ok(None);
@@ -244,9 +242,9 @@ pub(crate) unsafe fn load_cold_opts(
         if !tables.days.is_null() {
             sift_sday_sort(&mut *tables.days);
         }
-        if !tables.excl.is_null() {
-            sift_smonth_sort(&mut (*tables.excl).months);
-            sift_sday_sort(&mut (*tables.excl).days);
+        if let Some(ex) = tables.excl.as_mut() {
+            sift_smonth_sort(&mut ex.months);
+            sift_sday_sort(&mut ex.days);
         }
         Ok(Some(tables))
     }

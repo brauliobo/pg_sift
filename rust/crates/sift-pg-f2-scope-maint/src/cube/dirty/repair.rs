@@ -151,8 +151,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                 sift_rs_f2a_sday_merge(&mut r.days, l2r.l1_sh, &node.days)?;
             }
             if need_ex && let Some(nex) = node.excl.as_ref() {
-                crate::cube::ensure_key_excl(&mut r.excl, r.shape)?;
-                let rex = &mut *r.excl;
+                let rex = crate::cube::ensure_key_excl(&mut r.excl, r.shape)?;
                 scube_merge_inner(&mut rex.all, &nex.all)?;
                 sift_rs_f2a_smonth_merge(&mut rex.months, l2r.l1_sh, &nex.months)?;
                 sift_rs_f2a_sday_merge(&mut rex.days, l2r.l1_sh, &nex.days)?;
@@ -269,15 +268,9 @@ impl ColdSource<'_> {
                         }
                     }
                     if self.dual && node.excl_len > 0 {
-                        crate::cube::ensure_key_excl(&mut tables.excl, self.shape)?;
+                        let dst = tables.excl.ensure(self.shape)?;
                         ok = false;
-                        sift_rs_f2a_scope_fold_node_days(
-                            &*self.old,
-                            &node,
-                            true,
-                            &mut (&mut *tables.excl).days,
-                            &mut ok,
-                        )?;
+                        sift_rs_f2a_scope_fold_node_days(&*self.old, &node, true, &mut dst.days, &mut ok)?;
                         if !ok {
                             return Ok(false);
                         }
@@ -309,8 +302,7 @@ impl ColdSource<'_> {
             if self.dual
                 && let Some(src) = state.excl.as_ref()
             {
-                crate::cube::ensure_key_excl(&mut tables.excl, shape)?;
-                let dst = &mut *tables.excl;
+                let dst = tables.excl.ensure(shape)?;
                 scube_merge_inner(&mut dst.all, &src.all)?;
                 sift_rs_f2a_smonth_merge(&mut dst.months, shape, &src.months)?;
                 sift_rs_f2a_sday_merge(&mut dst.days, shape, &src.days)?;

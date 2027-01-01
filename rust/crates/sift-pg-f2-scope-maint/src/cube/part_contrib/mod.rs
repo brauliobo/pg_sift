@@ -3,13 +3,12 @@ use crate::cube::object::part_at;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL,
-    SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftKeyExclC, SiftPartContribWriterC, SiftScopeCubeAccC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
-    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC,
-    SiftScopeShapeC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
-    sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_create,
-    sift_f2a_phase_visit_pcontrib, sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_set_ready,
-    sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
+    SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftPartContribWriterC, SiftScopeCubeAccC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePartContribEntryC,
+    SiftScopePartContribHdrC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
+    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_merge_job_pcontrib_info,
+    sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_create, sift_f2a_phase_visit_pcontrib, sift_f2a_sbld_ensure_excl,
+    sift_f2a_sbld_pcontrib_set_ready, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -20,8 +19,8 @@ use crate::f2::cube::native_v3::{sift_rs_f2a_v3_granule_part_id, sift_rs_f2a_v3_
 use crate::f2::cube::native_v3_read::{ContribCube, ContribCursor, ContribDir};
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::part_contrib_codec::{
-    pcontrib_hdr, sift_pcontrib_free_excl, sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_encode_l2,
-    sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_single_part_id,
+    pcontrib_hdr, sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_encode_l2, sift_rs_f2a_pcontrib_fold_blob,
+    sift_rs_f2a_pcontrib_single_part_id,
 };
 use crate::f2::cube::pool::sort::{
     sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scsort_close,

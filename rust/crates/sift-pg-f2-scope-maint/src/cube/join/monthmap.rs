@@ -19,15 +19,12 @@ pub(crate) unsafe fn merge_and_free_days(
 }
 unsafe fn merge_excl_into(
     shape: SiftScopeShapeC,
-    dstp: &mut *mut SiftKeyExclC,
+    dstp: &mut crate::cube::KeyExclusion,
     ea: &SiftScopeCubeAccC,
     em: &SiftScopeMonthTableC,
     ed: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    let dst = unsafe {
-        crate::cube::ensure_key_excl(dstp, shape)?;
-        &mut *(*dstp)
-    };
+    let dst = unsafe { dstp.ensure(shape) }?;
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
     unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em) }?;
     unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed) }
@@ -37,20 +34,20 @@ pub(super) unsafe fn decode_node_block(
     spec_flags: u32,
     meta: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    blk: *const c_char,
-    blk_len: u32,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
+    blk: &[u8],
+    all: Option<&mut SiftScopeCubeAccC>,
+    mut months: Option<&mut SiftScopeMonthTableC>,
+    mut days: Option<&mut SiftScopeDayTableC>,
+    excl: Option<&mut crate::cube::KeyExclusion>,
     c_shape: SiftScopeShapeC,
-    c_all: *mut SiftScopeCubeAccC,
-    c_months: *mut SiftScopeMonthTableC,
-    c_days: *mut SiftScopeDayTableC,
-    c_excl: *mut *mut SiftKeyExclC,
+    c_all: Option<&mut SiftScopeCubeAccC>,
+    mut c_months: Option<&mut SiftScopeMonthTableC>,
+    mut c_days: Option<&mut SiftScopeDayTableC>,
+    c_excl: Option<&mut crate::cube::KeyExclusion>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let bsec = Section::from(sift_pg_base::guard::opt_slice(blk.cast::<u8>(), blk_len as usize));
+        let blk_len = blk.len() as u32;
+        let bsec = Section::from(blk);
         let base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
         let cbase = if (nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
         let read_blk_cube = |off: u32,
@@ -73,13 +70,13 @@ pub(super) unsafe fn decode_node_block(
             read_blk_cube(nd.all_cube_off, nd.all_cube_len, base, "scope join: a node whose cube does not read")?;
         let mut merge_st: Result<(), sift_host::SiftError> = Ok(());
         for dst in [all, c_all] {
-            if merge_st.is_ok() && !dst.is_null() {
+            if let Some(dst) = dst.filter(|_| merge_st.is_ok()) {
                 merge_st = sift_rs_f2a_scube_merge(&mut *dst, &c);
             }
         }
         sift_scube_free(&mut c);
         merge_st?;
-        if nd.nmonths > 0 && (!months.is_null() || !c_months.is_null()) {
+        if nd.nmonths > 0 && (months.is_some() || c_months.is_some()) {
             let csz = size_of::<SiftScopeMonthCellC>();
             let dir_bytes = u32::from(nd.nmonths) * (csz as u32);
             if !block_fits(base, blk_len, nd.month_dir_off, dir_bytes) {
@@ -88,14 +85,8 @@ pub(super) unsafe fn decode_node_block(
                     "scope join: level-1 month directory outside block",
                 ));
             }
-            let dir = blk.add((nd.month_dir_off - base) as usize);
             for j in 0..usize::from(nd.nmonths) {
-                let mut cell = SiftScopeMonthCellC::default();
-                sift_pg_base::guard::copy_opt(
-                    dir.add(j * csz).cast::<u8>(),
-                    ptr::from_mut(&mut cell).cast::<u8>(),
-                    csz,
-                );
+                let cell: SiftScopeMonthCellC = bsec.read(u64::from(nd.month_dir_off - base) + (j * csz) as u64)?;
                 let mut mc = match read_blk_cube(
                     cell.cube_off,
                     cell.cube_len,
@@ -106,8 +97,8 @@ pub(super) unsafe fn decode_node_block(
                     Err(st) => return Err(st),
                 };
                 let mut mst: Result<(), sift_host::SiftError> = Ok(());
-                for (dst, sh) in [(months, spec_shape), (c_months, c_shape)] {
-                    if mst.is_ok() && !dst.is_null() {
+                for (dst, sh) in [(months.as_deref_mut(), spec_shape), (c_months.as_deref_mut(), c_shape)] {
+                    if let Some(dst) = dst.filter(|_| mst.is_ok()) {
                         mst = sift_rs_f2a_smonth_merge_cube(&mut *dst, sh, cell.month_id, &mc);
                     }
                 }
@@ -115,19 +106,14 @@ pub(super) unsafe fn decode_node_block(
                 mst?;
             }
         }
-        let need_mo = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 && (!months.is_null() || !c_months.is_null());
-        if nd.day_len > 0 && (!days.is_null() || !c_days.is_null() || need_mo) {
+        let need_mo = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 && (months.is_some() || c_months.is_some());
+        if nd.day_len > 0 && (days.is_some() || c_days.is_some() || need_mo) {
             if !block_fits(base, blk_len, nd.day_off, nd.day_len) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 day block outside block"));
             }
-            let dbytes =
-                sift_pg_base::guard::opt_slice(blk.add((nd.day_off - base) as usize).cast(), nd.day_len as usize);
-            let direct_dst = if !need_mo && days.is_null() != c_days.is_null() {
-                if !days.is_null() { days } else { c_days }
-            } else {
-                ptr::null_mut()
-            };
-            if !direct_dst.is_null() {
+            let dbytes = &blk[(nd.day_off - base) as usize..][..nd.day_len as usize];
+            let direct = if need_mo { None } else { days.as_deref_mut().xor(c_days.as_deref_mut()) };
+            if let Some(direct_dst) = direct {
                 let mut dok = false;
                 crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     dbytes,
@@ -154,14 +140,19 @@ pub(super) unsafe fn decode_node_block(
                 if st.is_ok() && !dok {
                     st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }
-                if st.is_ok() && need_mo && !months.is_null() {
+                if st.is_ok()
+                    && need_mo
+                    && let Some(months) = months
+                {
                     st = sift_rs_f2a_smonth_from_days(&mut *months, spec_shape, &td);
                 }
-                if st.is_ok() && !days.is_null() {
+                if st.is_ok()
+                    && let Some(days) = days
+                {
                     st = sift_rs_f2a_sday_merge(&mut *days, spec_shape, &td);
                 }
                 let st2 = if st.is_ok() {
-                    merge_and_free_days(&mut td, c_shape, c_months.as_mut().filter(|_| need_mo), c_days.as_mut())
+                    merge_and_free_days(&mut td, c_shape, c_months.filter(|_| need_mo), c_days)
                 } else {
                     sift_sday_free(&mut td);
                     st
@@ -169,7 +160,7 @@ pub(super) unsafe fn decode_node_block(
                 st2?;
             }
         }
-        if (spec_flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 && (!excl.is_null() || !c_excl.is_null()) {
+        if (spec_flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 && (excl.is_some() || c_excl.is_some()) {
             if !block_fits(base, blk_len, nd.excl_off, nd.excl_len) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 excl block"));
             }
@@ -178,7 +169,7 @@ pub(super) unsafe fn decode_node_block(
             let mut ed = SiftScopeDayTableC::default();
             let mut eok = false;
             let mut st = sift_rs_f2a_l1_excl_read(
-                sift_pg_base::guard::opt_slice(blk.add((nd.excl_off - base) as usize).cast(), nd.excl_len as usize),
+                &blk[(nd.excl_off - base) as usize..][..nd.excl_len as usize],
                 &mut ea,
                 &mut em,
                 &mut ed,
@@ -187,10 +178,10 @@ pub(super) unsafe fn decode_node_block(
             if st.is_ok() && !eok {
                 st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 excl block"));
             }
-            if let Some(excl) = excl.as_mut().filter(|_| st.is_ok()) {
+            if let Some(excl) = excl.filter(|_| st.is_ok()) {
                 st = merge_excl_into(spec_shape, excl, &ea, &em, &ed);
             }
-            if let Some(c_excl) = c_excl.as_mut().filter(|_| st.is_ok()) {
+            if let Some(c_excl) = c_excl.filter(|_| st.is_ok()) {
                 st = merge_excl_into(c_shape, c_excl, &ea, &em, &ed);
             }
             if eok {

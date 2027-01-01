@@ -121,30 +121,57 @@ pub(crate) unsafe fn resolve_root_ord(
     }
     object::sift_rs_f2a_scope_root_ordinal(m, &*root)
 }
-pub(crate) unsafe fn ensure_key_excl(
-    ex: &mut *mut abi::SiftKeyExclC,
-    shape: abi::SiftScopeShapeC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !ex.is_null() {
-            return Ok(());
-        }
-        let p =
-            sift_pg_base::pg::palloc0_checked(core::mem::size_of::<abi::SiftKeyExclC>())?.cast::<abi::SiftKeyExclC>();
-        let excl = &mut *p;
-        let st = cube::scube_init_inner(&mut excl.all, shape);
-        if !st.is_ok() {
-            pfree(p);
-            return st;
-        }
-        *ex = p;
-        Ok(())
+#[derive(Default)]
+pub(crate) struct KeyExclusion(*mut abi::SiftKeyExclC);
+impl KeyExclusion {
+    pub(crate) fn as_mut(&mut self) -> Option<&mut abi::SiftKeyExclC> {
+        unsafe { self.0.as_mut() }
     }
+    pub(crate) fn as_ref(&self) -> Option<&abi::SiftKeyExclC> {
+        unsafe { self.0.as_ref() }
+    }
+    pub(crate) unsafe fn ensure(&mut self, shape: abi::SiftScopeShapeC) -> Result<&mut abi::SiftKeyExclC, SiftError> {
+        if self.0.is_null() {
+            let p = sift_pg_base::pg::alloc_typed::<abi::SiftKeyExclC>(1, true)?;
+            if let Err(e) = unsafe { cube::scube_init_inner(&mut (*p).all, shape) } {
+                unsafe { pfree(p) };
+                return Err(e);
+            }
+            self.0 = p;
+        }
+        Ok(unsafe { &mut *self.0 })
+    }
+    pub(crate) fn transfer(mut self, dst: &mut *mut abi::SiftKeyExclC) {
+        *dst = core::mem::take(&mut self.0);
+    }
+}
+impl Drop for KeyExclusion {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(ex) = self.0.as_mut() {
+                free_excl_tables(&mut ex.all, Some(&mut ex.years), &mut ex.months, &mut ex.days, self.0.cast());
+            }
+        }
+    }
+}
+pub(crate) unsafe fn key_excl_free(slot: &mut *mut abi::SiftKeyExclC) {
+    drop(KeyExclusion(core::mem::take(slot)));
+}
+pub(crate) unsafe fn ensure_key_excl(
+    slot: &mut *mut abi::SiftKeyExclC,
+    shape: abi::SiftScopeShapeC,
+) -> Result<&mut abi::SiftKeyExclC, SiftError> {
+    if slot.is_null() {
+        let mut owned = KeyExclusion::default();
+        unsafe { owned.ensure(shape) }?;
+        owned.transfer(slot);
+    }
+    Ok(unsafe { &mut **slot })
 }
 #[inline]
 pub(crate) unsafe fn free_excl_tables(
     all: &mut abi::SiftScopeCubeAccC,
-    years: Option<*mut abi::SiftScopeYearTableC>,
+    years: Option<&mut abi::SiftScopeYearTableC>,
     months: &mut abi::SiftScopeMonthTableC,
     days: &mut abi::SiftScopeDayTableC,
     owner: *mut c_void,

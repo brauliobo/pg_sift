@@ -99,52 +99,42 @@ unsafe fn pcw_merge_group(
         let off = (*dst).len;
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
-        let mut excl: *mut SiftKeyExclC = ptr::null_mut();
-        let st = scube_init_inner(&mut all, shape);
-        if !st.is_ok() {
-            drop(_mcxt);
-            sift_f2a_mcxt_reset(merge_cx.as_ptr());
-            return st;
-        }
-        sift_f2a_phase_visit_pcontrib(7);
-        let (all, months) = (&mut all, &mut months);
-        for i in g_lo..g_hi {
-            let e = match pcw_sorted_at(sorted, i) {
-                Ok(v) => v,
-                Err(e) => {
-                    drop(_mcxt);
-                    sift_f2a_mcxt_reset(merge_cx.as_ptr());
-                    return Err(e);
-                }
-            };
-            let bytes = match src_sec.view(e.cube_off, u64::from(e.cube_len)) {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    drop(_mcxt);
-                    sift_f2a_mcxt_reset(merge_cx.as_ptr());
-                    return Err(e);
-                }
-            };
-            let mut ok = false;
-            let st = sift_rs_f2a_pcontrib_fold_blob(
-                &bytes, shape, has_time, dual_excl, all, months, None, &mut excl, &mut ok,
-            );
-            drop(bytes);
-            if !st.is_ok() || !ok {
-                drop(_mcxt);
-                sift_f2a_mcxt_reset(merge_cx.as_ptr());
-                return if !st.is_ok() {
-                    st
-                } else {
-                    Err(crate::err_of(SiftStatus::ErrInvariant, "scope part contrib: damaged contribution blob"))
-                };
-            }
-        }
         let mut blob = Vec::new();
-        let st = crate::cube::part_contrib_codec::sift_rs_f2a_pcontrib_encode_state_with_days(
-            all, months, None, &mut excl, &mut blob,
-        )
-        .and_then(|()| (*dst).append(&blob));
+        let st = (|| {
+            let mut excl = crate::cube::KeyExclusion::default();
+            scube_init_inner(&mut all, shape)?;
+            sift_f2a_phase_visit_pcontrib(7);
+            for i in g_lo..g_hi {
+                let e = pcw_sorted_at(sorted, i)?;
+                let bytes = src_sec.view(e.cube_off, u64::from(e.cube_len))?;
+                let mut ok = false;
+                sift_rs_f2a_pcontrib_fold_blob(
+                    &bytes,
+                    shape,
+                    has_time,
+                    dual_excl,
+                    &mut all,
+                    &mut months,
+                    None,
+                    &mut excl,
+                    &mut ok,
+                )?;
+                if !ok {
+                    return Err(crate::err_of(
+                        SiftStatus::ErrInvariant,
+                        "scope part contrib: damaged contribution blob",
+                    ));
+                }
+            }
+            crate::cube::part_contrib_codec::sift_rs_f2a_pcontrib_encode_state_with_days(
+                &mut all,
+                &mut months,
+                None,
+                excl,
+                &mut blob,
+            )?;
+            dst.append(&blob)
+        })();
         drop(_mcxt);
         sift_f2a_mcxt_reset(merge_cx.as_ptr());
         st?;

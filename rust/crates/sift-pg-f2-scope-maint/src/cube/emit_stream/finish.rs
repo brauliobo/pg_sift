@@ -392,7 +392,7 @@ pub unsafe fn sift_key_rec_free(rec: &mut SiftKeyRecC, free_node_blocks: bool) {
             sift_sday_free(&mut *rr.l2_days);
             pfree(rr.l2_days);
         }
-        key_excl_free(&mut rr.excl);
+        crate::cube::key_excl_free(&mut rr.excl);
         *rec = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

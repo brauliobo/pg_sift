@@ -166,7 +166,7 @@ pub unsafe fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
         sift_scube_free(&mut s.all);
         sift_smonth_free(&mut s.months);
         sift_sday_free(&mut s.days);
-        key_excl_free(&mut s.excl);
+        crate::cube::key_excl_free(&mut s.excl);
     }
 }
 #[repr(transparent)]
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             if !tables.days.is_null() {
                 sift_rs_f2a_sday_merge(&mut l2r.days, l2r.shape, &*tables.days)?;
             }
-            l2r.excl = core::mem::take(&mut tables.excl);
+            core::mem::take(&mut tables.excl).transfer(&mut l2r.excl);
             return Ok(true);
         }
         if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut *l2, all.shape, has_time, dual_excl, null_filt) {
@@ -341,7 +341,9 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             sift_f2a_dayblocks_unpack_key(old, ord, &mut l2r.days)?;
         }
         if l2r.dual_excl && oldr.excl.len() > 0 {
-            sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut l2r.excl)?;
+            let mut excl = crate::cube::KeyExclusion::default();
+            sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut excl)?;
+            excl.transfer(&mut l2r.excl);
         }
         Ok(true)
     }

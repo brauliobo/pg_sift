@@ -6,11 +6,10 @@ use crate::f2::cube::abi::{
     SIFT_SEC_LZ4, SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_L2_ONLY, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA,
     SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, Section, SiftEmitC, SiftEmitStreamStitchC,
-    SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftParShardFooterC, SiftScopeDayBlockEntryC,
-    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC,
-    SiftScopeYearCellC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_temp_file_limit,
+    SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftParShardFooterC, SiftScopeDayBlockEntryC, SiftScopeExclFooterC,
+    SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopePoolBudgetC,
+    SiftScopePoolC, SiftScopeSecEntryC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC, SiftScopeYearCellC,
+    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
@@ -50,23 +49,6 @@ pub use topk::{
 #[inline]
 const fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     ((r.reserved0 as u64) << 32) | (r.topk_off as u64)
-}
-#[inline]
-pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
-    let p = *e;
-    if !p.is_null() {
-        unsafe {
-            let excl = &mut *p;
-            crate::f2::cube::free_excl_tables(
-                &mut excl.all,
-                Some(&mut excl.years),
-                &mut excl.months,
-                &mut excl.days,
-                p.cast(),
-            );
-            *e = ptr::null_mut();
-        }
-    }
 }
 #[derive(Debug, Default)]
 pub struct SiftEmitStreamState {

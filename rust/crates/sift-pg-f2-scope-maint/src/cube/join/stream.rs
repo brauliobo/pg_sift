@@ -15,7 +15,8 @@ unsafe fn coalesce_run(
     out: &mut SiftKeyNodeRecC,
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
-    rec: &mut SiftKeyRecC,
+    mut days: Option<&mut SiftScopeDayTableC>,
+    excl: &mut crate::cube::KeyExclusion,
     end_k_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -32,7 +33,7 @@ unsafe fn coalesce_run(
         scube_init_inner(&mut c_all, l1_sh)?;
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
-        let mut c_excl: *mut SiftKeyExclC = ptr::null_mut();
+        let mut c_excl = crate::cube::KeyExclusion::default();
         out.node.flags = SIFT_L1_ALL_PURE;
         out.node.member_lo = ns[start].nd.member_lo;
         out.node.member_hi = ns[start].nd.member_hi;
@@ -75,17 +76,16 @@ unsafe fn coalesce_run(
                 spec_flags,
                 &*ns[k].meta,
                 nd,
-                cur.blk,
-                cur.blk_len,
-                if l1_meas { ptr::null_mut() } else { all },
-                if l1_meas { ptr::null_mut() } else { months },
-                if l1_meas { ptr::null_mut() } else { rec.l2_days },
-                if l1_meas { ptr::null_mut() } else { &mut rec.excl },
+                sift_pg_base::guard::opt_slice(cur.blk.cast(), cur.blk_len as usize),
+                if l1_meas { None } else { Some(&mut *all) },
+                if l1_meas { None } else { Some(&mut *months) },
+                if l1_meas { None } else { days.as_deref_mut() },
+                if l1_meas { None } else { Some(&mut *excl) },
                 l1_sh,
-                &raw mut c_all,
-                &raw mut c_months,
-                &raw mut c_days,
-                &mut c_excl,
+                Some(&mut c_all),
+                Some(&mut c_months),
+                Some(&mut c_days),
+                Some(&mut c_excl),
             );
             if !status.is_ok() {
                 break;
@@ -161,7 +161,7 @@ unsafe fn coalesce_run(
         {
             pfree(cmembers);
             pfree(cbloom);
-            key_excl_free(&mut c_excl);
+
             sift_scube_free(&mut c_all);
             sift_smonth_free(&mut c_months);
             sift_sday_free(&mut c_days);
@@ -275,6 +275,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = &mut rec;
+        let mut excl = crate::cube::KeyExclusion::default();
         if spec_time_leaf >= 0 && !part_local {
             rec.l2_days = palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
         }
@@ -286,7 +287,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 &mut all,
                 &mut months,
                 rec.l2_days.as_mut(),
-                &mut rec.excl,
+                &mut excl,
             );
         }
         let mut cur = NodeLoaded::new();
@@ -380,7 +381,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     nr,
                     &mut all,
                     &mut months,
-                    rec,
+                    rec.l2_days.as_mut(),
+                    &mut excl,
                     &mut next_i,
                 );
                 i = next_i;
@@ -405,17 +407,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                         spec_flags,
                         &*ns[i].meta,
                         &ns[i].nd,
-                        cur.blk,
-                        cur.blk_len,
-                        &raw mut all,
-                        &raw mut months,
-                        rec.l2_days,
-                        &mut rec.excl,
+                        sift_pg_base::guard::opt_slice(cur.blk.cast(), cur.blk_len as usize),
+                        Some(&mut all),
+                        Some(&mut months),
+                        rec.l2_days.as_mut(),
+                        Some(&mut excl),
                         spec_shape,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                        None,
+                        None,
+                        None,
+                        None,
                     );
                 }
                 i += 1;
@@ -429,6 +430,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             out_nnodes += 1;
             members += u64::from(nr.node.member_count);
         }
+        excl.transfer(&mut rec.excl);
         if status.is_ok() && !rec.excl.is_null() {
             status = sift_rs_f2a_syear_from_months(&mut (&mut *rec.excl).years, spec_shape, &mut (*rec.excl).months);
         }

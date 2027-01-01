@@ -5,11 +5,11 @@ use crate::f2::cube::abi::{
     SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME,
     SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_L2_SINGLE_L1, SIFT_SCOPE_INLINE_SCAN,
     SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY,
-    SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SiftJoinSrcC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC,
-    SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
-    SiftScopeNewestC, SiftScopeShapeC, SiftScopeYearTableC, SiftTopKHeapC, sift_f2a_phase_visit_join,
-    sift_f2a_spec_join_full_info, sift_f2a_src_map_gidx,
+    SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SiftJoinSrcC, SiftKeyNodeRecC, SiftKeyRecC, SiftMonthMapAccC,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
+    SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeNewestC,
+    SiftScopeShapeC, SiftScopeYearTableC, SiftTopKHeapC, sift_f2a_phase_visit_join, sift_f2a_spec_join_full_info,
+    sift_f2a_src_map_gidx,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
@@ -24,7 +24,7 @@ use crate::f2::cube::emit::{
     shift_u32_checked, sift_block_end, sift_rs_f2a_l2_block_ex, sift_rs_f2a_put_refs, sift_scope_months_cover,
 };
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, key_excl_free, sift_emit_stream_opt, sift_key_rec_free, sift_rs_f2a_emit_stream_key_begin,
+    SiftEmitStreamState, sift_emit_stream_opt, sift_key_rec_free, sift_rs_f2a_emit_stream_key_begin,
     sift_rs_f2a_emit_stream_key_finish, sift_rs_f2a_emit_stream_l1_node,
 };
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_release};

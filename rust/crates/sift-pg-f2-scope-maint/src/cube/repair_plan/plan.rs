@@ -150,6 +150,7 @@ unsafe fn psub_find_or_load<'c>(
                 }
             };
             let mut ok = false;
+            let mut excl = crate::cube::KeyExclusion::default();
             let res = sift_rs_f2a_pcontrib_fold_blob(
                 &bytes,
                 ctx.shape,
@@ -158,10 +159,11 @@ unsafe fn psub_find_or_load<'c>(
                 &mut entry.st.all,
                 &mut entry.st.months,
                 Some(&mut entry.st.days),
-                &mut entry.st.excl,
+                &mut excl,
                 &mut ok,
             );
             drop(bytes);
+            excl.transfer(&mut entry.st.excl);
             if res.is_err() || !ok {
                 sift_scope_sub_state_free(&mut entry.st);
                 res?;

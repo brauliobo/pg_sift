@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         for i in span {
             let e = dir.entry(i)?;
             let bytes = dir.cubes.view(e.off, u64::from(e.len))?;
-            let mut ex = ptr::null_mut();
+            let mut ex = crate::cube::KeyExclusion::default();
             let mut fok = false;
             let st = sift_rs_f2a_pcontrib_fold_blob(
                 &bytes,
@@ -85,34 +85,16 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 &mut fok,
             );
             drop(bytes);
-            if !st.is_ok() {
-                if !ex.is_null() {
-                    sift_pcontrib_free_excl(&mut ex);
-                }
-                return st.map(|()| false);
-            }
+            st?;
             if !fok {
-                if !ex.is_null() {
-                    sift_pcontrib_free_excl(&mut ex);
-                }
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged partition contribution"));
             }
-            if !ex.is_null() {
-                let st = sift_f2a_sbld_ensure_excl(&*b, k);
-                if !st.is_ok() {
-                    sift_pcontrib_free_excl(&mut ex);
-                    return st.map(|()| false);
-                }
-                let (kex, exr) = (&mut *k.excl, &*ex);
-                let mut mst = scube_merge_inner(&mut kex.all, &exr.all);
-                if mst.is_ok() {
-                    mst = sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months);
-                }
-                if mst.is_ok() {
-                    mst = sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days);
-                }
-                sift_pcontrib_free_excl(&mut ex);
-                mst?;
+            if let Some(exr) = ex.as_ref() {
+                sift_f2a_sbld_ensure_excl(&*b, k)?;
+                let kex = &mut *k.excl;
+                scube_merge_inner(&mut kex.all, &exr.all)?;
+                sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months)?;
+                sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days)?;
             }
             if !out_pcw.is_null() && nparts >= 2 {
                 sift_rs_f2a_pcw_copy_section(&mut *out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
@@ -452,7 +434,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             pr.kept_cube = core::mem::take(&mut tables.all);
             pr.kept_months = core::mem::take(&mut tables.months);
             pr.kept_days = core::mem::take(&mut tables.days);
-            pr.kept_excl = core::mem::take(&mut tables.excl);
+            core::mem::take(&mut tables.excl).transfer(&mut pr.kept_excl);
         }
         for (i, &pid) in node_pids.iter().enumerate() {
             if dparts.binary_search(&pid).is_ok() {

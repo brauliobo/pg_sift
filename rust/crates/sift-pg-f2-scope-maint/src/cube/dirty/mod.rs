@@ -2,9 +2,9 @@ use crate::cube::object::{node_at, root_at};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
     SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET,
-    SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthCellC,
+    SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeL1NodeC,
+    SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthCellC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC, SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC,
     sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
     sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_part_id,
@@ -16,17 +16,16 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::scube_read_slice;
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
-    sift_sday_free, sift_syear_free,
+    sift_sday_free,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dim::{sift_sdim_group_for, sift_sdim_search, sift_sdim_sort};
 use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_has_member};
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
+use crate::f2::cube::palloc;
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
-use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_f2_storage::host::SectionBytes;
 #[inline]
@@ -346,19 +345,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         *out = dd;
         *n_out = nd as u32;
         Ok(())
-    }
-}
-pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
-    if !e.is_null() {
-        unsafe {
-            let ex = &mut **e;
-            sift_scube_free(&mut ex.all);
-            sift_syear_free(&mut ex.years);
-            sift_smonth_free(&mut ex.months);
-            sift_sday_free(&mut ex.days);
-            pfree(*e);
-        }
-        *e = ptr::null_mut();
     }
 }
 pub(crate) mod repair;

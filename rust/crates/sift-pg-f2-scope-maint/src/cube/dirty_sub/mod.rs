@@ -326,8 +326,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
-            crate::cube::ensure_key_excl(&mut dr.excl, dr.shape)?;
-            let ex = &mut *dr.excl;
+            let ex = crate::cube::ensure_key_excl(&mut dr.excl, dr.shape)?;
             (&mut ex.all, &mut ex.months, &mut ex.days)
         } else {
             (&mut dr.all, &mut dr.months, &mut dr.days)
