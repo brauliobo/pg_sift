@@ -234,7 +234,7 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
             if !p.u.pull.is_null() {
                 sift_r3_rs_pull_end(p.u.pull)?;
             }
-            if let Some(map) = p.offers.stored.get().filter(|map| !map.is_null()) {
+            if let Some(map) = p.offers.stored.get().and_then(core::ptr::NonNull::new) {
                 u_pg_map_end(map)?;
             }
             sift_f2_unnest_close((&raw mut p.u).cast());

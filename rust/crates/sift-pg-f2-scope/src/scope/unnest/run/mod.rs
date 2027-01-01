@@ -727,7 +727,7 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
                         }
                     }
                     unnest_pull_end_inner(u)?;
-                    if !map.is_null() {
+                    if let Some(map) = core::ptr::NonNull::new(map) {
                         u_pg_map_end(map)?;
                     }
                     Ok(())

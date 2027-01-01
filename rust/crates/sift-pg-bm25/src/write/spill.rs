@@ -31,7 +31,7 @@ impl Overflow {
 
 /// The leader can use the build arena for whole blocks beyond a spool's local budget.
 #[derive(Debug)]
-pub(crate) struct Spill<'a> {
+pub(crate) struct BuildSpool<'a> {
     /// The bytes after those in the file.
     memory: Vec<u8>,
     limit: usize,
@@ -40,7 +40,7 @@ pub(crate) struct Spill<'a> {
     stored: u64,
 }
 
-impl<'a> Spill<'a> {
+impl<'a> BuildSpool<'a> {
     pub(super) fn new(memory: usize, arena: Option<&'a SiftSpoolArena>) -> Self {
         Self { memory: Vec::new(), limit: memory.max(WRITTEN_AT_ONCE), arena, file: None, stored: 0 }
     }
@@ -59,7 +59,7 @@ impl<'a> Spill<'a> {
     }
 }
 
-impl ByteSink for Spill<'_> {
+impl ByteSink for BuildSpool<'_> {
     fn tell(&self) -> u64 {
         self.stored + self.memory.len() as u64
     }
@@ -70,7 +70,7 @@ impl ByteSink for Spill<'_> {
     }
 }
 
-impl Spool for Spill<'_> {
+impl Spool for BuildSpool<'_> {
     type Reader<'s>
         = SpillReader<'s>
     where
@@ -94,7 +94,7 @@ impl Spool for Spill<'_> {
 
 #[derive(Debug)]
 pub(crate) struct SpillReader<'s> {
-    of: &'s Spill<'s>,
+    of: &'s BuildSpool<'s>,
     from: u64,
     block: Vec<u8>,
     held: Option<u64>,

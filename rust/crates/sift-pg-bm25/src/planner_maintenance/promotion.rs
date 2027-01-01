@@ -17,7 +17,7 @@ use crate::index_access::{check_interrupts, in_context};
 use crate::inv_driver::buffer_terms;
 use crate::seg_abi::CSiftScoreRef;
 use crate::text_index::TextIndex;
-use crate::write::{IndexWorkspace, Spill, TableColumns, TargetPages, segment_spec};
+use crate::write::{BuildSpool, IndexWorkspace, TableColumns, TargetPages, segment_spec};
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::{mem, ptr};
 use sift_abi::HostWriteTarget;
@@ -50,7 +50,7 @@ struct GatheredDocs<'t> {
     fields: usize,
     spec: SegmentSpec,
     buffer: InvertedBuffer,
-    runs: Vec<Run<Spill<'t>>>,
+    runs: Vec<Run<BuildSpool<'t>>>,
 }
 
 impl<'t> GatheredDocs<'t> {

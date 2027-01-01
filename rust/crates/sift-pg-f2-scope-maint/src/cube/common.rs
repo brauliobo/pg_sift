@@ -27,7 +27,7 @@ pub(crate) unsafe fn try_regrow_in(
     if let Some(nn) = core::ptr::NonNull::new(out) {
         return Ok(nn);
     }
-    Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, unsafe { &*eb.as_mut_ptr() }))
+    Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb))
 }
 #[inline]
 pub(crate) unsafe fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {

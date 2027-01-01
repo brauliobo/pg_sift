@@ -547,8 +547,8 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 }
                 unnest_pull_end_inner(ui)?;
             }
-            if !maps[i].is_null() {
-                u_pg_map_end(maps[i])?;
+            if let Some(map) = core::ptr::NonNull::new(maps[i]) {
+                u_pg_map_end(map)?;
             }
             sift_f2_unnest_close(core::ptr::from_mut(ui).cast());
         }

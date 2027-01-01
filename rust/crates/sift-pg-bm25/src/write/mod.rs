@@ -17,7 +17,7 @@ use sift_host::SiftError;
 
 pub(crate) use columns::TableColumns;
 pub(crate) use pages::TargetPages;
-pub(crate) use spill::Spill;
+pub(crate) use spill::BuildSpool;
 
 /// The memory of a write, and the table that has the stored columns of its documents.
 pub(crate) struct IndexWorkspace<'t> {
@@ -34,14 +34,14 @@ impl IndexWorkspace<'_> {
 }
 
 impl<'t> Workspace for IndexWorkspace<'t> {
-    type Spool = Spill<'t>;
+    type Spool = BuildSpool<'t>;
 
     fn budget(&self) -> usize {
         self.budget
     }
 
     fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError> {
-        Ok(Spill::new(memory, self.arena))
+        Ok(BuildSpool::new(memory, self.arena))
     }
 
     fn check(&self) -> Result<(), SiftError> {

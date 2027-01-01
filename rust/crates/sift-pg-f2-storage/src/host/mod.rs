@@ -285,7 +285,7 @@ pub struct F2StorageHost {
     pub csys: CsysHost,
     pub maint: MaintHost,
     pub root: RootHost,
-    pub runtime: RuntimeHost,
+    pub runtime: StorageRuntimeHost,
     pub shm: ShmHost,
 }
 #[cfg(feature = "host-pg")]

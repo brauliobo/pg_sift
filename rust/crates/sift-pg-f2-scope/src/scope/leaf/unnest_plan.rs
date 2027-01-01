@@ -159,8 +159,8 @@ pub(crate) unsafe fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result
 pub(crate) unsafe fn u_pg_map_begin(u: *mut CUnRun) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe { crate::host::sift_rs_map_preagg_begin(u.cast()) }.map(|map| map.cast())
 }
-pub(crate) unsafe fn u_pg_map_end(map: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::sift_rs_map_preagg_end(map.cast()) }
+pub(crate) unsafe fn u_pg_map_end(map: NonNull<c_void>) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::host::sift_rs_map_preagg_end(map.as_ptr().cast()) }
 }
 pub(crate) unsafe fn u_pg_star_scan_keys(
     star: *mut c_void,
