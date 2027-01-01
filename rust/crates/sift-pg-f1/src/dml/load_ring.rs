@@ -12,6 +12,7 @@ use crate::host::{sift_mem_budget_bytes, sift_wait_event};
 use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -448,10 +449,9 @@ pub(crate) fn ring_start(
         )?;
         if setup_ok {
             // SAFETY: `parallel_setup` initialized `ldr->shared` with `head + ns * cap` bytes.
-            let rg = unsafe {
-                let lp = &*ldr.cast::<F1ParLeader>();
-                let p = lp.shared.cast::<CLoadRing>();
-                &mut *p
+            let (ring, rg) = unsafe {
+                let ring = (*ldr.cast::<F1ParLeader>()).shared.cast::<CLoadRing>();
+                (ring, &mut *ring)
             };
             let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
             rg.common.fill(0);
@@ -467,12 +467,14 @@ pub(crate) fn ring_start(
                 sl.claim.store(0, Ordering::Release);
                 sl.done.store(0, Ordering::Release);
             }
-            if (crate::table::f2::pg::launch_workers(ldr)? as u64) > 0 {
-                // SAFETY: `launch_workers` populated `ldr->pcxt->nworkers_launched`.
-                let launched = unsafe { (*(*ldr.cast::<F1ParLeader>()).pcxt).nworkers_launched };
-                let dst = rg.slot_rows_ptr(0);
-                // SAFETY: `dst` has room for `cap >= rows_buf.len()` bytes in slot 0.
-                unsafe { sift_pg_base::guard::write_slice(dst, rows_buf) };
+            let launched = crate::table::f2::pg::launch_workers(ldr)?;
+            if launched > 0 {
+                // SAFETY: the leader retains the mapping. Workers cannot claim slot zero until publication.
+                let rg = unsafe {
+                    let rg = &*ring;
+                    sift_pg_base::guard::write_slice(rg.slot_rows_ptr(0), rows_buf);
+                    rg
+                };
                 let rl = LoadRingLeader {
                     mapping: RingMapping {
                         leader: NonNull::new(ldr.cast())
@@ -504,7 +506,7 @@ pub(crate) fn ring_start(
 fn take_shared_groups(
     sh: &CLoadShared,
     rows: &[u8],
-    parts: &mut [CSiftSegEntry],
+    parts: &[Cell<CSiftSegEntry>],
     rel: &HostRel,
 ) -> Result<(), SiftError> {
     let ng = sh.ngroups;
@@ -513,7 +515,8 @@ fn take_shared_groups(
         if g >= ng {
             break;
         }
-        parts[g as usize] = load_write_group(&sh.run, rows, rel, g)?;
+        // Each fetch reserves a distinct result until the leader waits for all workers.
+        parts[g as usize].set(load_write_group(&sh.run, rows, rel, g)?);
     }
     Ok(())
 }
@@ -544,9 +547,13 @@ pub(crate) fn par_run_groups(
         )?;
         if setup_ok {
             // SAFETY: `parallel_setup` allocated `size_of::<CLoadShared>() + rowsz` in `ldr->shared`.
-            let sh_ptr = unsafe { (*ldr.cast::<F1ParLeader>()).shared.cast::<CLoadShared>() };
+            let (sh_ptr, results) = unsafe {
+                let leader = &*ldr.cast::<F1ParLeader>();
+                (leader.shared.cast::<CLoadShared>(), leader.parts.cast::<CSiftSegEntry>())
+            };
             // SAFETY: before `parallel_launch`, the leader has exclusive access to `sh_ptr`.
             let sh_rows = unsafe {
+                sift_pg_base::guard::write_slice(results, &segs);
                 let sh = &mut *sh_ptr;
                 let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
                 sh.run = *r;
@@ -560,14 +567,14 @@ pub(crate) fn par_run_groups(
                 opt_slice(dst.cast_const(), rowsz)
             };
             if crate::table::f2::pg::parallel_launch(ldr, c"sift_table".as_ptr().cast_mut(), rel_ptr, nw)? {
-                // SAFETY: `ldr->parts` holds `ng` `CSiftSegEntry` slots in DSM; each `g` is claimed uniquely.
-                let (sh_ref, parts_sl) = unsafe {
-                    let parts_p: *mut CSiftSegEntry = (*ldr.cast::<F1ParLeader>()).parts.cast();
-                    (&*sh_ptr, opt_slice_mut(parts_p, ng.max(0) as usize))
-                };
-                take_shared_groups(sh_ref, sh_rows, parts_sl, rel)?;
+                // SAFETY: setup allocated one initialized cell per group. Only its claimant writes it.
+                let cells: *const Cell<CSiftSegEntry> = results.cast();
+                let (shared, outputs) = unsafe { (&*sh_ptr, opt_slice(cells, segs.len())) };
+                take_shared_groups(shared, sh_rows, outputs, rel)?;
                 crate::table::f2::pg::parallel_wait(ldr)?;
-                segs.copy_from_slice(parts_sl);
+                for (entry, result) in segs.iter_mut().zip(outputs) {
+                    *entry = result.get();
+                }
                 crate::table::f2::pg::parallel_end(ldr)?;
                 ran_par = true;
             }
@@ -613,8 +620,8 @@ pub(crate) fn worker_main_rs(toc: &F1WorkerToc, is_ring: bool) -> Result<(), Sif
                 let sh = &*sh_ptr;
                 let rowsz = sh.run.uoff[sh.run.units.max(0) as usize];
                 let rows_p: *const u8 = sh_ptr.add(1).cast();
-                let parts_p: *mut CSiftSegEntry = w.parts.cast();
-                (sh, opt_slice(rows_p, rowsz), opt_slice_mut(parts_p, sh.ngroups.max(0) as usize))
+                let parts_p: *const Cell<CSiftSegEntry> = w.parts.cast();
+                (sh, opt_slice(rows_p, rowsz), opt_slice(parts_p, sh.ngroups.max(0) as usize))
             };
             take_shared_groups(sh, rows, parts, rel)?;
         } else {
