@@ -33,13 +33,13 @@ struct JoinPeriodBound<'a> {
     inclusive: bool,
 }
 #[derive(Default, Clone, Copy)]
-struct Period<'a> {
+struct JoinPeriodClauses<'a> {
     range: Option<Clause<'a>>,
     bounds: [Option<JoinPeriodBound<'a>>; 2],
 }
 #[derive(Default)]
 pub(super) struct DimensionPeriods<'a> {
-    entries: [Period<'a>; SIFT_STAR_MAX_DIMS],
+    entries: [JoinPeriodClauses<'a>; SIFT_STAR_MAX_DIMS],
 }
 fn role(shape: &Shape, var: Var<'_>) -> Result<i32, SiftError> {
     join_role(shape, var.as_ptr().cast())
