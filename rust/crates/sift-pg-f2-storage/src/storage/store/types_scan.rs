@@ -61,7 +61,6 @@ pub struct CRowVis {
     pub row: Option<unsafe extern "C" fn(*mut CSiftStorePart, u16) -> bool>,
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
-/// Mirror of `SiftStoreScan` (4528 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStoreScan {
@@ -102,8 +101,9 @@ pub struct CSiftStoreScan {
     pub _pad2: u32,
     pub run: *mut sift_abi::PgList,
     pub pxs: *mut sift_abi::PgList,
+    pub source: sift_pg_table::types::CSiftSourceCursor,
+    pub pending: *mut sift_abi::HostPendingIndex,
 }
-const _: () = assert!(size_of::<CSiftStoreScan>() == 4528);
 const _: () = assert!(offset_of!(CSiftStoreScan, lf) == 4264);
 const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4496);
 const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4520);

@@ -119,7 +119,7 @@ impl CSiftPlanSnapshot {
         Some(unsafe { *self.partlists.add(pi) })
     }
 
-    fn cached(&self, pi: usize) -> Option<&[CSiftPartDesc]> {
+    pub fn cached_parts(&self, pi: usize) -> Option<&[CSiftPartDesc]> {
         let list = self.list(pi)?;
         if list.parts.is_null() {
             return None;
@@ -154,7 +154,7 @@ impl CSiftPlanSnapshot {
         if self.partition_nparts(pi) == 0 {
             return Ok(ControlFlow::Continue(()));
         }
-        if let Some(parts) = self.cached(pi) {
+        if let Some(parts) = self.cached_parts(pi) {
             return Ok(parts.iter().try_for_each(f));
         }
         let Some(&visitor) = PLAN_PARTLIST_VISITOR.get() else {
@@ -206,7 +206,7 @@ impl CSiftPlanSnapshot {
         if pj >= self.partition_nparts(pi) {
             return Ok(None);
         }
-        if let Some(parts) = self.cached(pi) {
+        if let Some(parts) = self.cached_parts(pi) {
             return Ok(parts.get(pj).copied());
         }
         let mut idx = 0usize;

@@ -16,6 +16,8 @@ use super::types::{
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES, cd_att_bit,
     pg_alloc, pg_alloc0, pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
+use crate::f2::manifest::mf::io::CSiftSourcePage;
+use crate::f2::manifest::mf::rt_parts::{sift_source_begin, source_next_inner};
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
@@ -62,7 +64,7 @@ unsafe fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, Sift
         Ok(view)
     }
 }
-unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError> {
+unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int, whole: bool) -> Result<(), SiftError> {
     unsafe {
         let sr = &*s;
         let v = &*sr.view;
@@ -71,18 +73,46 @@ unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), Si
         let tv = &crate::guard::opt_slice(v.tails, n)[i];
         let mut dirty = [false; 2];
         store_partition_dirty_impl(tv, &mut dirty);
-        if !store_partition_in_window_impl(sr, tv, e, &dirty) {
+        if sr.source.ordinal == 0 && !store_partition_in_window_impl(sr, tv, e, &dirty) {
             return Ok(());
         }
-        let px = pending_index(sr, e.part_id, tv.pd_head)?;
-        (*s).pxs = super::op_dispatch_scan::append((*s).pxs, px)?;
-        let _ = v.try_visit_parts(&*(*sr.o).rel, i, |d| {
+        let rel = &*(*sr.o).rel;
+        let entry = ptr::from_ref(e).cast();
+        if (*s).source.ordinal == 0 {
+            let px = pending_index(&*s, e.part_id, tv.pd_head)?;
+            (*s).pxs = super::op_dispatch_scan::append((*s).pxs, px)?;
+            (*s).pending = px;
+            if !whole && v.cached_parts(i).is_none() {
+                sift_source_begin(&raw mut (*s).source, entry);
+            }
+        }
+        let px = (*s).pending;
+        let add = move |d: &CSiftPartDesc| {
             if store_part_wanted_impl(&*s, tv.has_col_delta, d, &dirty)? {
                 let p = part_new(s, e, d, px)?;
                 (*s).run = super::op_dispatch_scan::append((*s).run, p.cast())?;
             }
             Ok(core::ops::ControlFlow::Continue::<()>(()))
-        })?;
+        };
+        if whole {
+            let _ = v.try_visit_parts(rel, i, add)?;
+        } else if let Some(parts) = v.cached_parts(i) {
+            let start = (*s).source.ordinal as usize;
+            let end = (start + sift_f2_manifest::batch::SIFT_SOURCE_PAGE_PARTS).min(parts.len());
+            for d in &parts[start..end] {
+                let _ = add(d)?;
+            }
+            (*s).source.ordinal = if end == parts.len() { 0 } else { end as u32 };
+        } else {
+            let mut page = CSiftSourcePage::new_zeroed();
+            if source_next_inner(rel, entry, &raw mut (*s).source, &mut page)? {
+                for d in &page.parts[..page.n as usize] {
+                    let _ = add(&*ptr::from_ref(d).cast())?;
+                }
+            } else {
+                (*s).source.ordinal = 0;
+            }
+        }
         Ok(())
     }
 }
@@ -287,10 +317,8 @@ fn morsel_end(s: &mut CSiftStoreScan) {
         *(m as *mut CMorselPart) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-unsafe fn drain_run_and_pxs(s_ptr: *mut CSiftStoreScan) {
+unsafe fn release_indexes(s: &mut CSiftStoreScan) {
     unsafe {
-        dlist_foreach_parts(s_ptr, |p| part_close(p));
-        let s = &mut *s_ptr;
         if !s.pxs.is_null() {
             let pxs = s.pxs;
             let _ = super::op_dispatch_scan::release_indexes(pxs, s.staged_px.cast_mut());
@@ -298,6 +326,12 @@ unsafe fn drain_run_and_pxs(s_ptr: *mut CSiftStoreScan) {
                 crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(pxs));
             s.pxs = ptr::null_mut();
         }
+    }
+}
+unsafe fn drain_run(s_ptr: *mut CSiftStoreScan) {
+    unsafe {
+        dlist_foreach_parts(s_ptr, |p| part_close(p));
+        let s = &mut *s_ptr;
         if !s.run.is_null() {
             let run = s.run;
             let _ =
@@ -387,19 +421,21 @@ pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool)
         run_store(ptr::null_mut(), ptr::null_mut(), || {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
-                drain_run_and_pxs(s);
+                drain_run(s);
+                let whole = ordered || !(*(*s).o).bound.is_null();
                 while (*s).run.is_null() && (*s).possible {
-                    let view = scan_view(s)?;
-                    let nparts = (*view).npartitions;
-                    if (*s).next >= nparts {
-                        break;
+                    if (*s).source.ordinal == 0 {
+                        release_indexes(&mut *s);
+                        let view = scan_view(s)?;
+                        if (*s).next >= (*view).npartitions {
+                            break;
+                        }
                     }
-                    let first = {
-                        let cur = (*s).next;
+                    let first = (*s).next;
+                    run_add_partition(s, first, whole)?;
+                    if (*s).source.ordinal == 0 {
                         (*s).next += 1;
-                        cur
-                    };
-                    run_add_partition(s, first)?;
+                    }
                     while ordered && (*s).next < (*(*s).view).npartitions {
                         let nxt = (*s).next;
                         let same = {
@@ -411,7 +447,7 @@ pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool)
                             break;
                         }
                         (*s).next += 1;
-                        run_add_partition(s, nxt)?;
+                        run_add_partition(s, nxt, true)?;
                     }
                     pg_check_interrupts()?;
                 }
@@ -431,7 +467,8 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
             if !((*s).morsel.is_null()) {
                 morsel_end(&mut *(s));
             }
-            drain_run_and_pxs(s);
+            drain_run(s);
+            release_indexes(&mut *s);
             let cx = (*s).cx;
             super::op_dispatch::delete_context(cx)
         });
