@@ -80,32 +80,45 @@ pub unsafe extern "C" fn sift_f1_src_fetch_row(s: *mut SiftF1SrcC, tag: u64) -> 
     }
     out
 }
-unsafe fn src_fetch_via_base(
+pub(super) enum Document {
+    Missing,
+    Null,
+    Value(usize),
+}
+unsafe fn fetch_columns<const N: usize>(
     s: &mut SiftF1SrcC,
     tag: u64,
-    atts: *const i16,
-    n: c_int,
-    vals: *mut usize,
-    nulls: *mut bool,
+    atts: &[i16],
+    vals: &mut [usize; N],
+    nulls: &mut [bool; N],
 ) -> Result<bool, SiftError> {
+    if atts.len() > N {
+        return Err(SiftError::invariant("too many document columns"));
+    }
     let r = unsafe {
-        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base), u64s_0: tag, p1: atts.cast_mut(), i32s_3: n, p2: vals, p3: nulls).try_run()?
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base), u64s_0: tag,
+            p1: atts.as_ptr().cast_mut(), i32s_3: atts.len() as c_int, p2: vals.as_mut_ptr(), p3: nulls.as_mut_ptr())
+        .try_run()?
     };
     Ok(r.b3)
 }
-pub(crate) fn src_fetch_doc_impl(
-    s: &mut SiftF1SrcC,
-    tag: u64,
-    att: c_int,
-    doc: &mut usize,
-    isnull: &mut bool,
-) -> Result<bool, SiftError> {
+unsafe fn heap_column(s: &mut SiftF1SrcC, tag: u64, att: i16) -> Result<Document, SiftError> {
+    let (mut vals, mut nulls) = ([0], [false]);
+    Ok(if !unsafe { fetch_columns(s, tag, &[att], &mut vals, &mut nulls)? } {
+        Document::Missing
+    } else if nulls[0] {
+        Document::Null
+    } else {
+        Document::Value(vals[0])
+    })
+}
+pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC, tag: u64, att: c_int) -> Result<Document, SiftError> {
     let heapatt = unsafe { sift_f1_att_heap_column(s.lay, att) };
     if heapatt != 0 {
-        return unsafe { src_fetch_via_base(s, tag, &heapatt, 1, doc, isnull) };
+        return unsafe { heap_column(s, tag, heapatt) };
     }
     if !src_fetch_row_impl(s, tag)? {
-        return Ok(false);
+        return Ok(Document::Missing);
     }
     if s.doc_estate.is_null() {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cx) };
@@ -140,9 +153,7 @@ pub(crate) fn src_fetch_doc_impl(
     let rev = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: exprs[idx], p1: ec, p2: s.fslot).try_run()?
     };
-    *doc = rev.u64s_0 as usize;
-    *isnull = rev.b0;
-    Ok(true)
+    Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
 }
 unsafe fn doc_type(doc: usize, path: *mut sift_abi::PgNode) -> Result<u8, SiftError> {
     let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path).try_run()? };
@@ -167,13 +178,11 @@ unsafe fn fetch_types(
             let t = tids[j];
             let blk = (u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo);
             let tag = (blk << 16) | u64::from(t.ip_posid);
-            let (mut doc, mut isnull) = (0usize, false);
-            if src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? {
-                let tg = if isnull { JT_NONE } else { doc_type(doc, l.path)? };
-                tags_sl[row as usize] = tg;
-            } else {
-                let r = row as usize;
-                bits_sl[r >> 6] &= !(1u64 << (r & 63));
+            let r = row as usize;
+            match fetch_doc(s, tag, l.attno)? {
+                Document::Missing => bits_sl[r >> 6] &= !(1u64 << (r & 63)),
+                Document::Null => tags_sl[r] = JT_NONE,
+                Document::Value(doc) => tags_sl[r] = doc_type(doc, l.path)?,
             }
         }
         Ok(())
@@ -272,13 +281,14 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
         let bn = b.n as usize;
         let nw = nwords(c_int::from(b.n));
         let b_tags = opt_slice(b.tag, bn);
+        let atts = s.doc_att;
         let mut vals = [0usize; SIFT_AGG_MAX_COLS];
         let mut nulls = [false; SIFT_AGG_MAX_COLS];
         for (r, &tag) in b_tags.iter().enumerate() {
             if !b.mask.is_null() && !src_bit(b.mask, r) {
                 continue;
             }
-            let found = src_fetch_via_base(s, tag, s.doc_att.as_ptr(), s.ndocs, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
+            let found = fetch_columns(s, tag, &atts[..nd], &mut vals, &mut nulls)?;
             if !found {
                 return Err(SiftError::invariant("a row the aggregate scan keeps is there when its document is read"));
             }
@@ -303,14 +313,14 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
 }
 fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_void, SiftError> {
     unsafe {
-        let (mut doc, mut isnull) = (0usize, false);
         let l = &*s.col_leaf[i];
-        if !src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? {
-            return Err(SiftError::invariant("a row the aggregate scan keeps is there when its document is read"));
-        }
-        if isnull {
-            return Ok(ptr::null());
-        }
+        let doc = match fetch_doc(s, tag, l.attno)? {
+            Document::Missing => {
+                return Err(SiftError::invariant("a row the aggregate scan keeps is there when its document is read"));
+            }
+            Document::Null => return Ok(ptr::null()),
+            Document::Value(doc) => doc,
+        };
         if list_len(l.path.cast()) == 1 {
             let rm =
                 pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path).try_run()?;
@@ -431,8 +441,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAgg
             let s = &mut *base.cast::<SiftF1SrcC>();
             let c = col as usize;
             if !s.col_mem[c].is_null() {
-                let (mut doc, mut isnull) = (0usize, false);
-                if src_fetch_doc_impl(s, tag, i32::from(s.mem_att[c]), &mut doc, &mut isnull)? && !isnull {
+                if let Document::Value(doc) = fetch_doc(s, tag, i32::from(s.mem_att[c]))? {
                     sift_rs_f1_member_raise(&*s.col_mem[c], doc, McxtRef::from_raw(s.batch_cx))?;
                 }
             } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
@@ -490,16 +499,13 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                             opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }
                     } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
-                        let mut d = 0usize;
-                        let mut isnull = false;
                         let att = (&*s.col_leaf[i]).attno as i16;
-                        let found = src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?;
-                        if !found || isnull {
+                        let Document::Value(d) = heap_column(s, s.tag[r], att)? else {
                             return Err(SiftError::invariant(format!(
                                 "row {} of relation {} has the NaN its leaf holds",
                                 s.tag[r], s.r#in.indexoid
                             )));
-                        }
+                        };
                         if s.r#in.col[i].r#type == SVEC_F64 as c_int {
                             let fv = if (&*s.col_leaf[i]).typid == FLOAT4OID {
                                 f4_datum_wide(d as u64)
@@ -536,15 +542,14 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     continue;
                 }
                 s.reread[r >> 6] |= 1u64 << (r & 63);
-                let mut doc = 0usize;
-                let mut isnull = false;
-                if !src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)? {
+                let value = fetch_doc(s, tag, i32::from(s.mem_att[i]))?;
+                if matches!(value, Document::Missing) {
                     return Err(SiftError::invariant(
                         "a row the aggregate scan keeps is there when its document is read",
                     ));
                 }
                 let mut ok_doc = false;
-                if !isnull {
+                if let Document::Value(doc) = value {
                     sift_rs_f1_member_doc(
                         s.col_mem[i],
                         doc,

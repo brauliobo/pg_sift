@@ -6,9 +6,9 @@ use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_orch::{codes_from_bits, keep_codes, keep_tags, undecided_rows};
 pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX, RELKIND_MATVIEW,
+    BOOLOID, Document, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX, RELKIND_MATVIEW,
     RELKIND_RELATION, SIFT_SB_PAGES, SIFT_SRC_DICT_ENTRY, SIFT_SRC_JT_PRESENT, SIFT_VEC_LEN, SiftTextQualC, TEXTOID,
-    nwords, sift_f1_src_fetch_row, src_bit, src_fetch_doc_impl,
+    fetch_doc, nwords, sift_f1_src_fetch_row, src_bit,
 };
 use crate::engine::{
     F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_PREFIX,
@@ -93,8 +93,7 @@ unsafe fn test_documents(
         let tids = crate::engine::pg::src_docs::row_tids(s, rows.as_ptr(), rows.len())?;
         for (&row, t) in rows.iter().zip(&tids) {
             let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16) | u64::from(t.ip_posid);
-            let (mut doc, mut isnull) = (0usize, false);
-            if src_fetch_doc_impl(s, tag, attno, &mut doc, &mut isnull)? && !isnull {
+            if let Document::Value(doc) = fetch_doc(s, tag, attno)? {
                 let re = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: key)
                     .try_run()?;
                 passed[row as usize >> 6] |= u64::from(re.b0) << (row & 63);
