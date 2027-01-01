@@ -12,9 +12,10 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::ast::{list_iter_int, list_iter_ptr};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgArray, PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 
 use sift_abi::pg::{BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
 use sift_host::SiftError;
@@ -385,7 +386,8 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::Pg
     }
     let m3 = crate::pg::node_ptr(num_mut_step(expr.cast(), expr_case_aggregate)?);
     let m4 = crate::pg::node_ptr(num_mut_step(m3, expr_null_aggregate)?);
-    Ok(ast::collapse_offset_sums(m4)?)
+    // SAFETY: both mutation passes return nodes owned by this expression context.
+    crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(unsafe { PgRef::from_raw(m4.cast()) })
 }
 
 pub fn derive_vec_type(spec: &CSiftAggSpec, derive: &CSiftAggDerive) -> Result<u32, SiftError> {
@@ -559,9 +561,13 @@ pub fn has_float_sum_avg(s: &CSiftAggSpec) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub fn sift_vn_derive_of_rs(rs: *const PgNode, e: *const PgNode, d: &mut CSiftAggDerive) -> Result<bool, SiftError> {
+pub(crate) fn sift_vn_derive_of_rs(
+    rs: &crate::plan::host::scope::run::SiftAggResolver,
+    e: PgRef<'_, sys::Node>,
+    d: &mut CSiftAggDerive,
+) -> Result<bool, SiftError> {
     let max_fac = ast::store_settings()? as usize;
-    let Some((facs, cols, scale)) = expr_num_derive(u64_p(rs), u64_p(e), max_fac)? else {
+    let Some((facs, cols, scale)) = expr_num_derive(ptr::from_ref(rs) as u64, e.as_ptr() as u64, max_fac)? else {
         return Ok(false);
     };
     let n = facs.len();
@@ -622,15 +628,17 @@ pub(crate) fn vn_rewrite_tlist_opts_impl(tlist: *mut PgList, rewrite: bool) -> R
     pg_list_from_ptrs(&out_nodes)
 }
 pub(crate) fn vn_rewrite_target_opts_impl(
-    target: *mut sift_abi::PgNode,
+    target: Option<PgRef<'_, sys::PathTarget>>,
     rewrite: bool,
 ) -> Result<*mut PgNode, SiftError> {
-    let exprs = ast::pathtarget_exprs(target)?.cast::<PgList>();
-    let iter = unsafe { list_iter_ptr::<PgNode>(exprs.cast()) };
-    let mut out_nodes = Vec::with_capacity(iter.len());
-    for (i, e) in iter.enumerate() {
-        let sgref = ast::pathtarget_exprs_fields(target, i as i64)?;
-        out_nodes.push(if sgref != 0 { e } else { vn_rewrite_aggs(e.cast(), rewrite)? });
+    let Some(target) = target else { return Ok(ptr::null_mut()) };
+    let exprs = target.exprs();
+    // SAFETY: when present, sortgrouprefs has one entry per target expression.
+    let refs = unsafe { PgArray::from_raw(target.sortgrouprefs(), exprs.len() as i32) };
+    let mut out_nodes = Vec::with_capacity(exprs.len());
+    for (i, expr) in exprs.iter().enumerate() {
+        let e = expr.map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+        out_nodes.push(if refs.get(i).unwrap_or_default() != 0 { e } else { vn_rewrite_aggs(e, rewrite)? });
     }
     pg_list_from_ptrs(&out_nodes)
 }

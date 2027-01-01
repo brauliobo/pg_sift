@@ -41,7 +41,8 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg::{
-    copy_object, expr_type_mod_coll, list_first, list_len, list_make1, list_nth, pg_equal, tag_of,
+    copy_object, expr_type_mod_coll, list_first, list_len, list_make1, list_nth,
+    pg_equal, tag_of,
 };
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR};

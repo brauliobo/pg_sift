@@ -15,6 +15,7 @@ use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg::{lappend_oid, list_copy_head, list_first, list_nth, pg_equal, run_pg, tag_of};
 use crate::plan::consts::{AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE};
 use crate::plan::cte::cols_api;
+use crate::plan::expr::compile::vn_rewrite_target_opts_impl;
 use crate::plan::fuse::api::fuse_plan_paths;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::set;
@@ -29,7 +30,6 @@ use crate::plan::rewrites::path_build::spec_collect_params_impl;
 pub use crate::plan::rewrites::plan_compile::*;
 pub use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
 pub use crate::plan::rewrites::plan_paths::*;
-use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::payload::group_key_resno;
 use crate::plan::tail::order_paths::OwnedAggSpec;
@@ -168,7 +168,7 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
         Some(_) => true,
     };
     Ok(unsafe { sift_agg_const_keys_as_written(ptr::from_ref(ap).cast_mut().cast()) }.map(u64::from)? != 0
-        && pg_equal(sift_vn_rewrite_target_opts(target.as_ptr().cast(), !ap.no_rewrite)?, exprs.as_ptr().cast())?
+        && pg_equal(vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?, exprs.as_ptr().cast())?
         && having_ok)
 }
 pub fn compile_head_impl(
@@ -179,8 +179,8 @@ pub fn compile_head_impl(
     unsafe {
         let inputs = ap.inputs();
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
-        let target = super::node_ptr(inputs.output.and_then(|r| r.reltarget()));
-        let exprs = crate::plan::expr::compile::vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
+        let target = inputs.output.and_then(|r| r.reltarget());
+        let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
         let h_in = extra.map_or(ptr::null_mut(), |ex| nodes::group_having(ex.as_ptr().cast())[0]);
         let having = if h_in.is_null() {
             ptr::null_mut()

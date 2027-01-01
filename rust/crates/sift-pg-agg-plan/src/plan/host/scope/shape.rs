@@ -16,6 +16,7 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
+use crate::plan::expr::compile::vn_rewrite_target_opts_impl;
 use crate::plan::expr::compile::{case_count_pred, vn_rewrite_aggs_opts_impl};
 use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, read, struct_size};
@@ -36,7 +37,6 @@ use crate::plan::qual::filter::{guarded_qual_impl, sift_agg_doc_present_var};
 use crate::plan::qual::scan_bounds::{
     sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, table_elems_seed, two_const_double,
 };
-use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::columns;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
@@ -280,7 +280,10 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 35 => a.root = u2p(crate::plan::tail::rows_out::below_join_strip_mut(p0.cast())?).cast(),
                 36 => a.root = crate::plan::tail::rows_out::placeholder_unwrap_impl(p0.cast(), p1.cast())?.cast(),
                 37 => a.action = u64::from(placeholder_is_expr(p0.cast(), p1.cast())?),
-                38 => a.root = sift_vn_rewrite_target_opts(p0.cast(), true)?.cast(),
+                38 => {
+                    let target = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p0.cast()) };
+                    a.root = vn_rewrite_target_opts_impl(target, true)?.cast();
+                }
                 39 => a.root = vn_rewrite_aggs_opts_impl(p0.cast(), true)?.cast(),
                 41 => a.root = exists_test_dim_of_impl(p0.cast(), p1.cast())?.cast_mut().cast(),
                 42 => a.root = test_dim_of_sp_impl(p0.cast(), p1.cast())?.cast_mut().cast(),

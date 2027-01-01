@@ -73,9 +73,7 @@ pub use crate::plan::pb::refuse::sift_agg_arms_noted;
 pub use crate::plan::qual::exports::{
     sift_agg_json_doc_att, sift_agg_json_presence, sift_agg_qual_private_strategy, sift_agg_rel_leaves,
 };
-pub use crate::plan::s1::exports::{
-    sift_agg_pgexpr_vars, sift_vn_derive_of, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts,
-};
+pub use crate::plan::s1::exports::{sift_agg_pgexpr_vars, sift_vn_rewrite_aggs_opts};
 pub use crate::plan::spill::ht::sift_genkey_supported;
 pub use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;

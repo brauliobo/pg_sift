@@ -3,7 +3,6 @@ use crate::hooks::sift_agg_osa_eligible;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
-use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{fd_get, fd_set, list_length, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
@@ -15,7 +14,6 @@ use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
@@ -154,14 +152,6 @@ pub fn copy_entry(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Resul
     let cp = pg::copy_entry(a0)?;
     fd_set_ptr(cp, FD_TARGETENTRY_EXPR, a1);
     Ok(cp)
-}
-pub fn pathtarget_exprs_fields(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
-    if i1 < 0 {
-        Ok(fd_get(a0, FD_PATHTARGET_EXPRS))
-    } else {
-        let sgr = fd_ptr(a0, FD_PATHTARGET_SORTGROUPREFS);
-        Ok(if !sgr.is_null() { ap_host::arr_rw(sgr, 4, i1 as u64, false, 0) } else { 0 })
-    }
 }
 pub fn numeric_key(a0: u64, i0: i64) -> Result<(u64, u64), SiftError> {
     let ap = pg::numeric_key(a0, 0, i0)?;
@@ -598,9 +588,6 @@ pub fn list_int(a0: *mut sift_abi::PgNode, i0: i64) -> Result<u64, SiftError> {
 pub fn parallel_safe(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     pg::parallel_safe(a0, a1)
 }
-pub fn collapse_offset_sums(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(unsafe { PgRef::from_raw(a0.cast()) })
-}
 pub fn aggresolver_elem_relid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_SIFTAGGRESOLVER_ELEM_RELID))
 }
@@ -609,9 +596,6 @@ pub fn list2(a0: u64, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode
 }
 pub fn append(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::append(a0, a1)
-}
-pub fn pathtarget_exprs(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_PATHTARGET_EXPRS))
 }
 pub fn copy_list(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::copy_list(a0)

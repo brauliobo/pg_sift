@@ -6,15 +6,16 @@ use crate::plan::bridge::pg::{
     make_null_const, make_opclause, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::consts::{F_COUNT_ANY, SVD_NUM_EXPR};
+use crate::plan::consts::F_COUNT_ANY;
+use crate::plan::expr::compile::sift_vn_derive_of_rs;
 use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::scope::run::SiftAggResolver;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
-use crate::plan::s1::exports::sift_vn_derive_of;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -34,7 +35,7 @@ fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
 }
 enum RwState<'a> {
     Column(&'a mut CSiftAggCol),
-    Derive(&'a mut CSiftAggDerive),
+    Derive(&'a SiftAggResolver, Option<PgRef<'a, sys::Node>>, &'a mut CSiftAggDerive),
 }
 fn rw_ext_dispatch(
     rc: Option<&mut RwState<'_>>,
@@ -251,12 +252,11 @@ fn rw_ext_dispatch(
             ];
         }
         611 | 612 => {
-            if let Some(RwState::Derive(dst)) = rc {
+            if let Some(RwState::Derive(rs, expr, dst)) = rc {
                 if op == 611 {
                     write_derive_rs(dst, in_u64, io_u8, c);
-                } else if sift_vn_derive_of(a_p.cast(), b_p.cast(), dst)? {
-                    dst.kind = SVD_NUM_EXPR;
-                    out[0] = 1;
+                } else if let Some(e) = *expr {
+                    out[0] = u64::from(sift_vn_derive_of_rs(rs, e, dst)?);
                 }
             }
         }
@@ -351,14 +351,14 @@ pub fn date_trunc_bin_impl(
     Ok((ok != 0, stride as i64, date != 0))
 }
 pub fn sift_agg_derive_of(
-    rs: &crate::plan::host::scope::run::SiftAggResolver,
+    rs: &SiftAggResolver,
     e: Option<PgRef<'_, sys::Node>>,
     key: bool,
     d: Option<&mut CSiftAggDerive>,
 ) -> Result<Option<u32>, sift_host::SiftError> {
     let mut state = d.map(|dst| {
         *dst = FromZeros::new_zeroed();
-        RwState::Derive(dst)
+        RwState::Derive(rs, e, dst)
     });
     let [ok, typid, _] =
         run_rw(13, state.as_mut(), &[ptr::from_ref(rs) as u64, super::node_ptr(e) as u64, u64::from(key)])?;
