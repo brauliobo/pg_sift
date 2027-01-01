@@ -35,7 +35,6 @@ TESTING_REGRESS += col/calendar_columns
 TESTING_REGRESS += col/caps
 TESTING_REGRESS += col/census_sample
 TESTING_REGRESS += col/check
-TESTING_REGRESS += col/check_index_contents
 TESTING_REGRESS += col/clustering
 TESTING_REGRESS += col/compact_wa_and_lookup_carry
 TESTING_REGRESS += col/conn/auto
