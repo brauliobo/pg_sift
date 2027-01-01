@@ -328,6 +328,7 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError>
         }
     }
     sift_scpool_close(&mut s.pool[active]);
+    s.active = next as u32;
     s.runs = s.runs.div_ceil(2);
     Ok(())
 }
