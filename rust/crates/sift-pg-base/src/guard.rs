@@ -17,10 +17,19 @@ use sift_host::SiftError;
 
 static PANIC_HOOK_ONCE: Once = Once::new();
 
+/// The texts with which `core` panics right before the process aborts: stable Rust cannot ask a hook whether its panic unwinds.
+const ABORTING: [&str; 3] = [
+    "panic in a function that cannot unwind",
+    "panic in a destructor during cleanup",
+    "unsafe precondition(s) violated",
+];
+
 /// Installs the process-wide panic hook once during `sift_rs_init()`.
 ///
 /// Captures panic payload and file:line into thread-local storage without
-/// writing unstructured noise to the host's stderr.
+/// writing unstructured noise to the host's stderr. A panic that aborts the
+/// process is written there, after the panic that led to it: nothing reads the
+/// storage of a dead process.
 pub fn install_panic_hook() {
     PANIC_HOOK_ONCE.call_once(|| {
         panic::set_hook(Box::new(|info| {
@@ -36,6 +45,9 @@ pub fn install_panic_hook() {
             } else {
                 out.push_str("rust panic");
             }
+            if ABORTING.iter().any(|text| out.contains(text)) {
+                report_abort(&out);
+            }
             LAST_PANIC.with(|cell| {
                 if let Ok(mut buf) = cell.try_borrow_mut() {
                     buf.clear();
@@ -44,6 +56,14 @@ pub fn install_panic_hook() {
             });
         }));
     });
+}
+
+#[cold]
+#[inline(never)]
+fn report_abort(panic: &str) {
+    use std::io::Write;
+    let before = LAST_PANIC.with(|cell| cell.try_borrow().map(|text| text.clone()).unwrap_or_default());
+    let _ = writeln!(std::io::stderr(), "sift fatal: {panic}; the panic before it: {before}");
 }
 
 /// Non-generic core of [`run_ffi`] so `catch_unwind` and error-reporting glue

@@ -138,7 +138,6 @@
 5	fn	gorder_str
 15	fn	gorder_tids
 17	fn	gorder_tids_groups
-10	fn	group_locate_rs
 2	fn	gscan_cursor_rs
 3	fn	hash_combine64
 7	fn	hash_u32
