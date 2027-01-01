@@ -109,7 +109,7 @@ unsafe fn with_match_cache<R>(
     let mut owned = unsafe {
         if args.fn_extra.is_null() {
             let fn_cx = McxtRef::from_raw(args.fn_mcxt);
-            let mcxt = super::create_child_mcxt(fn_cx.as_ptr(), c"sift match", false)?;
+            let mcxt = super::create_child_mcxt(sift_pg_base::pg::context(fn_cx.as_ptr()), c"sift match", false)?;
             let owned = fn_cx.own(MatchCache {
                 mcxt,
                 index: 0,

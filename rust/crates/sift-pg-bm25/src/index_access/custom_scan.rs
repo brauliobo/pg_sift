@@ -129,7 +129,21 @@ impl CScanState {
         sift_pg_base::guard::host_out((ptr::null_mut(), 0, false), |(out_ptr, out_int, out_bool), eb| {
             // SAFETY: `handles`, `rcx`, `a`, `b` belong to this scan's active keyed round.
             unsafe {
-                cscan_keyed_op_rs(op as c_int, handles, rcx, a, b, tid, score, mp, held, out_ptr, out_int, out_bool, eb)
+                cscan_keyed_op_rs(
+                    op as c_int,
+                    handles,
+                    rcx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    a,
+                    b,
+                    tid,
+                    score,
+                    mp,
+                    held,
+                    out_ptr,
+                    out_int,
+                    out_bool,
+                    eb,
+                )
             }
         })
     }

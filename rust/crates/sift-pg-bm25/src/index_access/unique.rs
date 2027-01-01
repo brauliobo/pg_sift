@@ -516,9 +516,10 @@ impl Prober {
         cx: McxtRef<'_>,
     ) -> Result<*mut Self, SiftError> {
         cx.switch(|| {
-            let segcx = super::create_child_mcxt(cx.as_ptr(), c"sift unique segments", true)?;
+            let parent = unsafe { sift_pg_base::pg::context(cx.as_ptr()) };
+            let segcx = super::create_child_mcxt(parent, c"sift unique segments", true)?;
             let prober = Self::open(heap, index, NonNull::new(segcx))?;
-            let cleanup = super::create_child_mcxt(cx.as_ptr(), c"sift unique probe cleanup", false)?;
+            let cleanup = super::create_child_mcxt(parent, c"sift unique probe cleanup", false)?;
             // SAFETY: the context is new, and goes before the ones that the prober uses.
             Ok(unsafe { sift_pg_base::pg::mcxt::pg_own_box(cleanup, prober) }?.0)
         })

@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_r3_state_open_dir(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::host::res_out_to_status(crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir), out, err)
+        crate::host::res_out_to_status(crate::dispatch::eval::eval_state_open_dir_raw(&*index, mcxt, dir), out, err)
     }
 }
 pub unsafe fn sift_rs_r3_state_query(

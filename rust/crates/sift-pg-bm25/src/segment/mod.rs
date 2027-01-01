@@ -31,7 +31,7 @@ pub(super) const ATTR_POINT_MIN: usize = 8192;
 #[cold]
 #[inline(never)]
 pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) -> SiftError {
-    match unsafe { seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr()) } {
+    match unsafe { seg_corrupt_msg(&*seg.index, seg.entry.seg_gen, msg.as_ptr()) } {
         Err(e) => e,
         Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_r3_seg_open(
                 return Err(seg_corrupt_err(seg, c"The segment is not immutable."));
             }
             if ent.format > SIFT_BM25_SEGFMT_MAX {
-                seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
+                seg_bad_format_err(&*index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
             }
             seg.hdr = seg_read_header(index, entry)?;
             seg.uncached = once;
@@ -150,7 +150,15 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || !avg_ok
                 || h.live_npages == 0
             {
-                seg_corrupt_hdr(seg.index, seg.entry.seg_gen, h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.avgdl_ref)?;
+                seg_corrupt_hdr(
+                    sift_pg_base::pg::held(seg.index),
+                    seg.entry.seg_gen,
+                    h.seg_gen,
+                    h.ndocs,
+                    h.sb_lo,
+                    h.sb_hi,
+                    h.avgdl_ref,
+                )?;
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
             seg_sr_init(&raw mut seg.sr, index, ext_ptr, h.nextents as i32, ent.seg_gen)?;

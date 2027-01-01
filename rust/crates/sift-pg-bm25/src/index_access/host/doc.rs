@@ -128,9 +128,9 @@ pub(crate) fn bm25a_unique_seg_open_try(
     // SAFETY: `index` is open and `cx` is a live memory context.
     crate::index_access::guarded_call(|| unsafe {
         let seg = if once {
-            crate::seg_api::sift_seg_open_once(index.as_ptr(), entry, cx.as_ref())
+            crate::seg_api::sift_seg_open_once(&*index.as_ptr(), entry, cx.as_ref())
         } else {
-            crate::seg_api::sift_seg_open(index.as_ptr(), entry, cx)
+            crate::seg_api::sift_seg_open(&*index.as_ptr(), entry, cx)
         };
         (seg.cast(), (*seg).mcxt)
     })

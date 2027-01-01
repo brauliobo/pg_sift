@@ -111,7 +111,7 @@ unsafe extern "C" fn call_step<F: FnMut(&HostWriteTarget) -> Result<(), SiftErro
     step: *mut c_void,
 ) {
     // SAFETY: `run_step` passes its closure, and the write is live while the step runs.
-    unsafe { call_void(index, || (*step.cast::<F>())(&*writer)) }
+    unsafe { call_void(index.cast::<sift_abi::HostRel>().as_ref(), || (*step.cast::<F>())(&*writer)) }
 }
 
 /// Runs `step` in a subtransaction. After an error, the next step can still run: the error is a warning and

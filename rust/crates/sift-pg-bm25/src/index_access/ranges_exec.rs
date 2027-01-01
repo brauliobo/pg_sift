@@ -187,7 +187,7 @@ unsafe fn rwrite_terms(sh: &BuildShare, idx: &HostRel, i: c_int, rw: *mut CSiftS
         let seg_entries = seg_ptr.cast::<SiftSegEntry>();
         let cxt = pg_mcxt_current();
         for s in 0..(rinfo.nsegs as usize) {
-            segs[s] = sift_seg_open_once(idx.as_ptr(), seg_entries.add(s), cxt.as_ref());
+            segs[s] = sift_seg_open_once(&*idx.as_ptr(), seg_entries.add(s), cxt.as_ref());
         }
         sift_segs_write_range(segs.as_mut_ptr(), rinfo.nsegs, budget, lo, hi, rw);
         for s in 0..(rinfo.nsegs as usize) {

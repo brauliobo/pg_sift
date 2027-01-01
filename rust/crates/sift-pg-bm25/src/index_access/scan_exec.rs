@@ -339,7 +339,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     Ok(())
                 }));
             } else {
-                let dir = unwrap_or_raise(eval_dir_read((*h).index));
+                let dir = unwrap_or_raise(eval_dir_read(&*((*h).index)));
                 let mut len = 0usize;
                 let b = sift_dir_export(dir, &mut len);
                 sift_par_set_bind(par.sh.cast(), par.area.cast(), b.cast(), len);
@@ -524,7 +524,7 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
 pub(crate) unsafe fn cscan_keyed_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
-    round_cx: *mut HostMemCtx,
+    round_cx: Option<&HostMemCtx>,
     pa: *mut c_void,
     pb: *mut c_void,
     tid_io: *mut u64,
@@ -604,7 +604,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
         }
         let mut a = requests::KeyAction {
             scan: pg_handles.as_ptr().cast(),
-            slot: round_cx.cast(),
+            slot: round_cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
             key: pa.cast(),
             data: pb.cast(),
             output: crate::host::ffi_input(mask),

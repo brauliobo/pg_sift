@@ -513,8 +513,10 @@ fn handle_state_flags_low(
         }
         5 => {
             let mut len: usize = 0;
-            a.state = (unsafe { pg_try_call(|| sift_index_dir_export(p1.cast(), (&raw mut len).cast())) }?
-                .cast::<sift_abi::PgNode>())
+            a.state = (unsafe {
+                pg_try_call(|| sift_index_dir_export(sift_pg_base::pg::held(p1.cast()), (&raw mut len).cast()))
+            }?
+            .cast::<sift_abi::PgNode>())
             .cast();
             a.action = len as u64;
         }

@@ -64,7 +64,7 @@ fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
 pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
     unsafe {
         let seg = &*seg;
-        sift_rs_deadkeys_has_bounds(pg_rel_locator(seg.index), seg.entry.seg_gen)
+        sift_rs_deadkeys_has_bounds(pg_rel_locator(&*seg.index), seg.entry.seg_gen)
     }
 }
 pub(crate) unsafe fn sift_deadkeys_note_bound(seg: *const CSiftSegment, term_off: u64, sb: u32, b: c_int, bound: u8) {
@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(seg: *const CSiftSegment, term_off
         let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note_bound(
-                pg_rel_locator(seg.index),
+                pg_rel_locator(&*seg.index),
                 seg.entry.seg_gen,
                 term_off,
                 sb,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
     unsafe {
         let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
-            sift_rs_deadkeys_note(pg_rel_locator(seg.index), seg.entry.seg_gen, key, limit, tick, stress);
+            sift_rs_deadkeys_note(pg_rel_locator(&*seg.index), seg.entry.seg_gen, key, limit, tick, stress);
         });
     }
 }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_deadkeys_clear(
 ) -> bool {
     unsafe {
         let seg = &*seg;
-        sift_rs_deadkeys_clear(pg_rel_locator(seg.index), seg.entry.seg_gen, sb, b, res, pg_cache_tick())
+        sift_rs_deadkeys_clear(pg_rel_locator(&*seg.index), seg.entry.seg_gen, sb, b, res, pg_cache_tick())
     }
 }
 pub(crate) unsafe fn sift_deadkeys_apply_bounds(
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_deadkeys_apply_bounds(
     unsafe {
         let seg = &*seg;
         sift_rs_deadkeys_apply_bounds(
-            pg_rel_locator(seg.index),
+            pg_rel_locator(&*seg.index),
             seg.entry.seg_gen,
             term_off,
             sb,

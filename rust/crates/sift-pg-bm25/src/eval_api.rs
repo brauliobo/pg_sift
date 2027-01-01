@@ -213,7 +213,7 @@ pub unsafe fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_voi
     unsafe { checked_call(|eb| sift_rs_r3_dir_export(dir, len, &mut r, eb)) };
     r
 }
-pub unsafe fn sift_index_dir_export(index: *mut HostRel, len: *mut usize) -> *mut c_void {
+pub unsafe fn sift_index_dir_export(index: &HostRel, len: *mut usize) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
     r
@@ -224,7 +224,7 @@ pub unsafe fn sift_state_open_shared(
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_open_shared(index, mcxt, shared, &mut s, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_open_shared(&*index, mcxt, shared, &mut s, eb)) };
     s
 }
 /* ---- Eval fields & probability estimation (`bm25/eval/fields.c`) ---- */
@@ -384,14 +384,14 @@ pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
     e.postings
 }
 pub unsafe fn sift_eval_estimate_src(
-    index: *mut HostRel,
+    index: &HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx| {
-            let st = sift_state_open(index, cx.as_ptr());
+            let st = sift_state_open(index.as_ptr(), cx.as_ptr());
             let nq = nqueries.max(0) as usize;
             let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), nq, false, false);
             let q_sl = opt_slice_mut(q, nq);

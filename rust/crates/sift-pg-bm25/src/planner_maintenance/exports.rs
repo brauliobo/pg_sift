@@ -13,13 +13,17 @@ use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg;
 #[inline]
-pub(super) unsafe fn call_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, f)) };
+pub(super) unsafe fn call_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
+    unsafe { pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| run_ffi(eb, f)) };
 }
 #[inline]
-pub(super) unsafe fn call_val<T>(rel: *mut sift_abi::HostRel, init: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub(super) unsafe fn call_val<T>(
+    rel: Option<&sift_abi::HostRel>,
+    init: T,
+    f: impl FnOnce() -> Result<T, SiftError>,
+) -> T {
     unsafe {
-        pg_rs_call_out(rel, init, |out, eb| {
+        pg_rs_call_out(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), init, |out, eb| {
             run_ffi(eb, || {
                 *out = f()?;
                 Ok(())
@@ -40,7 +44,7 @@ unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn bm25_flush_stages() {
-    unsafe { call_void(ptr::null_mut(), wbuf::flush_all_stages) }
+    unsafe { call_void(None, wbuf::flush_all_stages) }
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]
@@ -51,10 +55,10 @@ pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> 
 ]);
 macro_rules! bm25_exports {
     ($($(#[$m:meta])* $v:vis unsafe $(extern $abi:literal)? fn $n:ident($($a:ident: $t:ty),* $(,)?) => void($rel:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) { unsafe { call_void($rel, || $b) } })*
+        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) { unsafe { call_void({ let _h: *const sift_abi::HostRel = $rel; _h.as_ref() }, || $b) } })*
     };
     ($($(#[$m:meta])* $v:vis unsafe $(extern $abi:literal)? fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => val($rel:expr, $init:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) -> $r { unsafe { call_val($rel, $init, || $b) } })*
+        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) -> $r { unsafe { call_val({ let _h: *const sift_abi::HostRel = $rel; _h.as_ref() }, $init, || $b) } })*
     };
 }
 pub(super) use bm25_exports;

@@ -232,8 +232,8 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel).run() }.p1.cast()
+pub(crate) unsafe fn pg_rel_locator(rel: &HostRel) -> *const CRelFileLocator {
+    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel.as_ptr()).run() }.p1.cast()
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
@@ -317,8 +317,8 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn pg_seg_index_nfields_pg(index: *mut HostRel) -> Result<c_int, SiftError> {
-    unsafe { Ok(c_int::from(index_analyzer_config(index)?.nfields)) }
+pub(crate) unsafe fn pg_seg_index_nfields_pg(index: &HostRel) -> Result<c_int, SiftError> {
+    unsafe { Ok(c_int::from(index_analyzer_config(index.as_ptr())?.nfields)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_budget_check_label(

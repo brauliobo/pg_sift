@@ -69,19 +69,19 @@ unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usi
     unsafe { memory_context_alloc_aligned(cx, size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM).cast() }
 }
 #[inline]
-unsafe fn pg_semi_snapshot_ok(snap: *mut sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
+unsafe fn pg_semi_snapshot_ok(snap: Option<&sift_abi::HostSnap>, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 1;
-    a.context = snap.cast();
+    a.context = snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast();
     let _ = unsafe { a.call(ptr::null_mut()) };
     *xmax_out = a.value;
     a.success
 }
-unsafe fn pg_semi_vis_eq(vis: *const c_void, snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { crate::bm25::sift_snap_vis_equal(vis.cast(), snap) }
+unsafe fn pg_semi_vis_eq(vis: *const c_void, snap: Option<&sift_abi::HostSnap>) -> bool {
+    unsafe { crate::bm25::sift_snap_vis_equal(vis.cast(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
 }
 #[inline]
-unsafe fn pg_semi_vis_copy(snap: *mut sift_abi::HostSnap, cx: McxtRef<'_>, xbytes: usize) -> *mut c_void {
+unsafe fn pg_semi_vis_copy(snap: Option<&sift_abi::HostSnap>, cx: McxtRef<'_>, xbytes: usize) -> *mut c_void {
     unsafe {
         let vis =
             crate::pg::server::MemoryContextAlloc(cx.as_ptr(), size_of::<sift_pg_base::abi::engine::SiftSnapVisKey>())
@@ -91,7 +91,7 @@ unsafe fn pg_semi_vis_copy(snap: *mut sift_abi::HostSnap, cx: McxtRef<'_>, xbyte
         } else {
             ptr::null_mut()
         };
-        *vis = crate::bm25::sift_snap_vis_copy(snap, xids);
+        *vis = crate::bm25::sift_snap_vis_copy(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), xids);
         vis.cast()
     }
 }
@@ -240,7 +240,7 @@ pub unsafe fn sift_semi_cache_get(
     dim: u32,
     attno: i16,
     quals: *const c_char,
-    snapshot: *mut sift_abi::HostSnap,
+    snapshot: Option<&sift_abi::HostSnap>,
     into: Option<&sift_abi::HostMemCtx>,
     set: &mut *mut i64,
     nset: &mut c_int,
@@ -269,7 +269,7 @@ pub unsafe fn sift_semi_cache_put(
     dim: u32,
     attno: i16,
     quals: *const c_char,
-    snapshot: *mut sift_abi::HostSnap,
+    snapshot: Option<&sift_abi::HostSnap>,
     set: *const i64,
     nset: c_int,
 ) {
@@ -278,7 +278,7 @@ pub unsafe fn sift_semi_cache_put(
         if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
             return;
         }
-        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
+        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
         let quals = sift_pg_base::cstr::cstr_bytes(quals);
         let sees_same = |vis| pg_semi_vis_eq(vis, snapshot);
         let need = quals.len() + 1 + (nset.max(0) as usize) * size_of::<i64>() + xbytes;
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_segcache_get(
                 pg_cache_register_extra(2, c"bm25_segcache".as_ptr(), seg_oldest_cb, seg_evict_cb, None, None);
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
-            let key = seg_key(*pg_rel_locator(sr.index).cast(), sr, kind, id, size);
+            let key = seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size);
             let mut pinned = sift_rs_segcache_lookup_pin(&key, pg_cache_tick());
             if pinned.is_none() && crate::bm25::sift_cache_room(size) {
                 let fresh = pg_cache_alloc_aligned_no_oom(&*scx.cast::<sift_abi::HostMemCtx>(), size, SIFT_SIMD_ALIGN);
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_segcache_get(
 pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
         let sr = &*sr;
-        sift_rs_segcache_has(&seg_key(*pg_rel_locator(sr.index).cast(), sr, kind, id, size))
+        sift_rs_segcache_has(&seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size))
     }
 }
 pub unsafe fn sift_segcache_drop_file(loc: *const CRelFileLocator) {

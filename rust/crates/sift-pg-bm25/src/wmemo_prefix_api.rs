@@ -63,7 +63,7 @@ fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*m
             pos += src.len();
         };
         let segs = opt_slice(p.seg, nsegs);
-        let rel = *pg_rel_locator((&*segs[0]).index);
+        let rel = *pg_rel_locator(sift_pg_base::pg::held((&*segs[0]).index));
         put(&rel.spc_oid.to_ne_bytes());
         put(&rel.db_oid.to_ne_bytes());
         put(&rel.rel_number.to_ne_bytes());
@@ -243,7 +243,7 @@ fn make_prefix_probe(
     unsafe {
         let h = &*seg.hdr;
         PrefixProbe {
-            rel: pg_rel_locator(seg.index),
+            rel: pg_rel_locator(&*seg.index),
             seg_gen: seg.entry.seg_gen,
             header_blk: seg.entry.header_blk,
             live_ndocs,
@@ -336,7 +336,7 @@ pub(crate) unsafe fn prefix_union(
                 sift_rs_prefix_bytes,
             );
             sift_rs_prefix_cache_put(
-                pg_rel_locator(seg_ref.index),
+                pg_rel_locator(sift_pg_base::pg::held(seg_ref.index)),
                 seg_ref.entry.seg_gen,
                 seg_ref.entry.header_blk,
                 live_ndocs,

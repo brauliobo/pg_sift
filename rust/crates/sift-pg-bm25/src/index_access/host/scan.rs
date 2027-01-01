@@ -151,7 +151,7 @@ pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     }?;
     Ok((a.total_cost, a.tuples, a.rows, a.operator_cost, f64::from_bits(a.tuple_cost_bits)))
 }
-pub(crate) unsafe fn bm25a_fb_publish_finish_try(rel: *mut HostRel, startup: f64, total: f64) -> Result<(), SiftError> {
-    unsafe { requests::PublishPath { startup, total, relation: rel.cast() }.invoke() }?;
+pub(crate) unsafe fn bm25a_fb_publish_finish_try(rel: &HostRel, startup: f64, total: f64) -> Result<(), SiftError> {
+    unsafe { requests::PublishPath { startup, total, relation: rel.as_ptr().cast() }.invoke() }?;
     Ok(())
 }

@@ -298,7 +298,7 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
                 r.sb, h0, h1
             ))
             .unwrap_or_else(|_| c"DOCMAP record has invalid header or chunk length.".to_owned());
-            seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr())?;
+            seg_corrupt_msg(&*seg.index, seg.entry.seg_gen, msg.as_ptr())?;
         }
         if dm.dlcode > 2 {
             return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));

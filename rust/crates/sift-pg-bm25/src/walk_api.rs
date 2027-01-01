@@ -99,7 +99,11 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     out.b[out.n] = 0;
     unsafe {
         let seg_ref = &*seg;
-        crate::host::unwrap_or_raise(seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, out.b.as_ptr().cast()));
+        crate::host::unwrap_or_raise(seg_corrupt_msg(
+            sift_pg_base::pg::held(seg_ref.index),
+            seg_ref.entry.seg_gen,
+            out.b.as_ptr().cast(),
+        ));
     }
     sift_pg_base::guard::diverge_abort("walk_corrupt_fmt")
 }

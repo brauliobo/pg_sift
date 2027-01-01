@@ -163,12 +163,13 @@ pub(crate) fn build_begin<'a>(
 ) -> Result<BuildCtx<'a>, SiftError> {
     unsafe {
         let parent_cx = bm25a_mcxt_current();
-        let cxt = super::create_child_mcxt(parent_cx, c"sift build", false)?;
+        let cxt = super::create_child_mcxt(sift_pg_base::pg::context(parent_cx), c"sift build", false)?;
         let res = with_mcxt(cxt, || {
             let cfg = index_analyzer_config(index.as_ptr())?;
-            let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
-            let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
-            let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
+            let scancxt = super::create_child_mcxt(sift_pg_base::pg::context(cxt), c"sift build scan", false)?;
+            let tmpcxt = super::create_child_mcxt(sift_pg_base::pg::context(scancxt), c"sift build tuple", false)?;
+            let streamcxt =
+                super::create_child_mcxt(sift_pg_base::pg::context(scancxt), c"sift build document run", false)?;
             let positions = info.positions && !cfg.keyword;
             let key_space = bm25a_build_key_space(index);
             let analyzer = build_analyzer(cfg, positions, scan_budget)?;
@@ -252,7 +253,16 @@ fn build_key(bs: &mut BuildCtx<'_>, blk: u32, off: u16, key: u64) -> Result<(), 
     if let Some(shared) = bs.shared {
         let p = (key as usize) % bs.unique_partitions;
         unsafe {
-            build_unique_spool_write_rs(shared, bs.cxt, bs.worker, p as i32, &mut bs.unique_keys[p], key, blk, off)
+            build_unique_spool_write_rs(
+                shared,
+                sift_pg_base::pg::context(bs.cxt),
+                bs.worker,
+                p as i32,
+                &mut bs.unique_keys[p],
+                key,
+                blk,
+                off,
+            )
         }
     } else if let Some(ub) = bs.uniq.as_mut() {
         ub.add(blk, off, key)
@@ -520,7 +530,8 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         let res = with_mcxt(build_cxt, || {
             let mut unique_cxt = ptr::null_mut();
             if unique && ldr.is_null() {
-                unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
+                unique_cxt =
+                    super::create_child_mcxt(sift_pg_base::pg::context(bs.cxt), c"sift build unique keys", false)?;
                 // SAFETY: the keys are checked before the context is deleted.
                 bs.uniq = Some(UniqueBuilder::begin(heap, index, McxtRef::from_raw(unique_cxt), reserve)?);
             }
@@ -535,7 +546,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
                 }
             } else {
                 let mut nblocks = 0u32;
-                bm25a_vis_nblocks_try(heap.as_ptr(), &mut nblocks)?;
+                bm25a_vis_nblocks_try(sift_pg_base::pg::held(heap.as_ptr()), &mut nblocks)?;
                 bs.bounds = build_bounds(nblocks, idx_info.build_segments.max(0) as usize);
                 build_wt_begin_rs(index, false, total_budget / 16, bs.cfg.hash, bs.cfg.tsconfig.as_ptr(), &mut bs.wt)?;
             }
@@ -558,7 +569,12 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
                 bs.free_inv()?;
                 shared.add_counts(heap_tuples, bs.indexed)?;
                 export_keys(&mut bs)?;
-                build_par_adopt_runs_rs(ldr, bs.cxt, adopt_run_cb, (&raw mut bs).cast())?;
+                build_par_adopt_runs_rs(
+                    ldr,
+                    bs.cxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    adopt_run_cb,
+                    (&raw mut bs).cast(),
+                )?;
                 let sinfo = shared.info()?;
                 heap_tuples = sinfo.reltuples;
                 index_tuples = sinfo.indexed;
@@ -571,7 +587,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
             }
             bs.scanned = true;
             bs.write_docs = index_tuples as u64;
-            let hblocks = bm25a_rel_nblocks_try(heap.as_ptr())?;
+            let hblocks = bm25a_rel_nblocks_try(sift_pg_base::pg::held(heap.as_ptr()))?;
             bs.write_blocks = u64::from(hblocks.max(1));
             end_segment(&mut bs)?;
             let mut _dummy = ptr::null_mut();

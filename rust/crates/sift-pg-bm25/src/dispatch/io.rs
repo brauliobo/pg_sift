@@ -119,12 +119,7 @@ pub(crate) unsafe fn cur_group_read_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn cur_group_peek_try(
-    c: *const SiftCur,
-    off: u64,
-    out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn cur_group_peek_try(c: *const SiftCur, off: u64, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
             if let Some(f) = (*c).group_peek {
@@ -165,10 +160,10 @@ pub(crate) unsafe fn pg_walk_visit_try(
 #[inline]
 pub(crate) unsafe fn pg_call_mostly_dead_try(
     cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
-    index: *mut HostRel,
+    index: &HostRel,
     e: *const SiftSegEntry,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { crate::dispatch::host_try(|| cb(index.cast(), e)) }
+    unsafe { crate::dispatch::host_try(|| cb(index.as_ptr().cast(), e)) }
 }
 #[inline]
 pub(crate) unsafe fn pos_sr_read_try(

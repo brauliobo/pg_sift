@@ -49,7 +49,7 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
             if seg_ref.fmt >= SIFT_SEGFMT_FIELDDL {
                 unwrap_or_raise(seg_nfields_rs(&mut *seg))
             } else {
-                unwrap_or_raise(pg_seg_index_nfields_pg(seg_ref.index))
+                unwrap_or_raise(pg_seg_index_nfields_pg(sift_pg_base::pg::held(seg_ref.index)))
             }
         }
     }
@@ -224,7 +224,7 @@ unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo)
                         page
                     );
                     let seg_ref = &*lf.seg;
-                    seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
+                    seg_corrupt_msg(sift_pg_base::pg::held(seg_ref.index), seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
                 }
                 let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
                 let slot = &mut dl_sl[rank * nf_u + f];

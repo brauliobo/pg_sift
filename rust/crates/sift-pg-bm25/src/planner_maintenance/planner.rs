@@ -125,7 +125,12 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
     // SAFETY: `idx` is open and `srcs` points to live detoasted texts in `query_vecs`.
     let (est, random_cost, sc) = pg_try(|| unsafe {
         let (mut est, mut rc, mut sc) = (CSiftEstimate::default(), 0.0f64, 0.0f64);
-        sift_estimate_cached_src(idx.as_ptr(), srcs.as_ptr().cast_mut(), srcs.len() as c_int, &mut est);
+        sift_estimate_cached_src(
+            sift_pg_base::pg::held(idx.as_ptr()),
+            srcs.as_ptr().cast_mut(),
+            srcs.len() as c_int,
+            &mut est,
+        );
         get_tablespace_page_costs(tablespace as u32, &mut rc, &mut sc);
         (est, rc, sc)
     })?;

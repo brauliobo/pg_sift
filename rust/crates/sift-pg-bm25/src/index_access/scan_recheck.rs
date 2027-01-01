@@ -255,7 +255,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                     roid,
                     att,
                     key,
-                    snap.cast(),
+                    snap.cast::<sift_abi::HostSnap>().as_ref(),
                     qcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
                     &mut set,
                     &mut nset,
@@ -316,7 +316,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                     }
                 });
                 if !key.is_null() {
-                    sift_semi_cache_put(roid, att, key, snap.cast(), set, nset);
+                    sift_semi_cache_put(roid, att, key, snap.cast::<sift_abi::HostSnap>().as_ref(), set, nset);
                 }
             }
             *col_out = col;

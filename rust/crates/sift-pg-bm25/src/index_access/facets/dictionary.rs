@@ -115,7 +115,7 @@ impl<'a> Segments<'a> {
         let mut segments = Self { open: Vec::new(), scratch: child_context(cx, c"sift facet value")?, work_mem };
         for entry in state.segments().iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
             // SAFETY: the state keeps the index open for `'a`.
-            let segment = guard(|| unsafe { sift_seg_open(state.get().index, entry, cx.as_ptr()) })?;
+            let segment = guard(|| unsafe { sift_seg_open(&*state.get().index, entry, cx.as_ptr()) })?;
             segments.open.push(DictionarySegment {
                 segment,
                 dirty: entry.flags & SIFT_SEG_DIRTY != 0,

@@ -39,12 +39,12 @@ use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, 
 use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::pg_cache_register_extra;
 unsafe fn pg_eval_estimate_with_errctx(
-    index: *mut HostRel,
+    index: &HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
-    let relid = unsafe { (*index).oid() };
+    let relid = index.oid();
     let mut ctx = [0u64; 25];
     unsafe {
         crate::bm25::sift_errctx_push(ctx.as_mut_ptr().cast(), relid);
@@ -53,11 +53,11 @@ unsafe fn pg_eval_estimate_with_errctx(
     }
 }
 static EST_REG: AtomicBool = AtomicBool::new(false);
-fn build_estimate_key(index: *mut HostRel, srcs: *const CSiftQuerySrc, nqueries: c_int) -> Option<Vec<u8>> {
+fn build_estimate_key(index: &HostRel, srcs: *const CSiftQuerySrc, nqueries: c_int) -> Option<Vec<u8>> {
     unsafe {
         let head = EstimateKeyHead {
             locator: *pg_rel_locator(index),
-            dirver: crate::bm25::sift_dir_version(index),
+            dirver: crate::bm25::sift_dir_version(index.as_ptr()),
             max_expansions: eval_max_expansions(),
         };
         let mut buf = Vec::with_capacity(128);
@@ -108,7 +108,7 @@ pub unsafe fn sift_estimate_cached(
                 slot.texts = queries.add(i);
             }
             {
-                sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est)
+                sift_estimate_cached_src(&*index, srcs.as_ptr(), nqueries, est)
             };
             return;
         }
@@ -120,12 +120,12 @@ pub unsafe fn sift_estimate_cached(
         for i in 0..n {
             *ptr_s.add(i) = CSiftQuerySrc { texts: queries.add(i), ntexts: 1, any: false };
         }
-        sift_estimate_cached_src(index, ptr_s, nqueries, est);
+        sift_estimate_cached_src(&*index, ptr_s, nqueries, est);
         pg_pfree(raw);
     }
 }
 pub unsafe fn sift_estimate_cached_src(
-    index: *mut HostRel,
+    index: &HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,

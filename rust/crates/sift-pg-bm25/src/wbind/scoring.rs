@@ -104,7 +104,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
 pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     unsafe {
         let (mut k1, mut b) = (0.0f32, 0.0f32);
-        eval_index_k1_b((*p.st).index, &raw mut k1, &raw mut b);
+        eval_index_k1_b(&*((*p.st).index), &raw mut k1, &raw mut b);
         let avgdl = if p.stats.avgdl > 0.0 { p.stats.avgdl as f32 } else { 1.0f32 };
         sift_kern_bm25_init(&raw mut p.bm, k1, b, avgdl);
         crate::eval_api::bind_field_params(p, k1, b);
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_r3_dir_export(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_index_dir_export(
-    index: *mut HostRel,
+    index: &HostRel,
     len_out: *mut usize,
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_r3_index_dir_export(
     }
 }
 pub unsafe fn sift_rs_r3_state_open_shared(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: Option<&sift_abi::HostMemCtx>,
     shared: *const c_void,
     out: &mut *mut CSiftIndexState,

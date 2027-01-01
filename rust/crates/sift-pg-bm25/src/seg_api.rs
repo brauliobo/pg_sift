@@ -96,22 +96,18 @@ pub unsafe fn sift_segw_adopt_range(
 pub unsafe fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_finish(w, entry) });
 }
-pub unsafe fn sift_seg_open(
-    index: *mut HostRel,
-    entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
-) -> *mut CSiftSegment {
+pub unsafe fn sift_seg_open(index: &HostRel, entry: *const SiftSegEntry, mcxt: *mut HostMemCtx) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt.as_ref(), false, &mut seg, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index.as_ptr(), entry, mcxt.as_ref(), false, &mut seg, eb)) };
     seg
 }
 pub unsafe fn sift_seg_open_once(
-    index: *mut HostRel,
+    index: &HostRel,
     entry: *const SiftSegEntry,
     mcxt: Option<&HostMemCtx>,
 ) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, true, &mut seg, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index.as_ptr(), entry, mcxt, true, &mut seg, eb)) };
     seg
 }
 #[unsafe(no_mangle)]

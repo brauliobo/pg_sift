@@ -114,7 +114,7 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
 }
 pub(crate) fn build_forget_file_rs(index: &HostRel) {
     unsafe {
-        let loc = crate::dispatch::live::pg_rel_locator(index.as_ptr());
+        let loc = crate::dispatch::live::pg_rel_locator(&*index.as_ptr());
         if !loc.is_null() {
             crate::entry::cache_api::sift_segcache_drop_file(loc);
             crate::prefix_cache::sift_prefix_drop_file(loc);
@@ -164,7 +164,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
 }
 pub(crate) unsafe fn build_par_adopt_runs_rs(
     ldr: *mut sift_abi::HostParallelLeader,
-    cxt: *mut sift_abi::HostMemCtx,
+    cxt: Option<&sift_abi::HostMemCtx>,
     emit: unsafe fn(*mut c_void, *mut c_void),
     emit_ctx: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -183,7 +183,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                     unwrap_or_raise(spool_read(mf, (&raw mut m).cast(), size_of::<CBuildRun>()));
                     let nf = (m.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
                     let r = unwrap_or_raise(pg_alloc_res::<CSiftRun>(
-                        cxt.as_ref(),
+                        cxt,
                         size_of::<CSiftRun>() + nf * size_of::<u64>(),
                         true,
                         false,
@@ -220,7 +220,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
     shared: &BuildShare,
-    cxt: *mut sift_abi::HostMemCtx,
+    cxt: &sift_abi::HostMemCtx,
     worker: c_int,
     part: c_int,
     spool_slot: &mut *mut c_void,
@@ -233,7 +233,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
             if (*spool_slot).is_null() {
                 let BuildStorage { fs, arena, .. } = shared.storage();
                 let mut name = [0u8; 40];
-                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.as_ptr());
                 let res = spool_shared_named(arena, fs, fmt_ufile(&mut name, worker, part));
                 drop(_old_mcxt);
                 *spool_slot = unwrap_or_raise(res);

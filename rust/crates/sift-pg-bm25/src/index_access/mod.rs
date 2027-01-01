@@ -90,14 +90,10 @@ pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_stack_try()) }
 }
 pub(crate) fn create_sub_mcxt(name: &core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
-    let parent = unsafe { crate::index_access::host::system::bm25a_mcxt_current() };
+    let parent = unsafe { sift_pg_base::pg::context(crate::index_access::host::system::bm25a_mcxt_current()) };
     create_child_mcxt(parent, name, tracked)
 }
-fn create_child_mcxt(
-    parent: *mut HostMemCtx,
-    name: &core::ffi::CStr,
-    tracked: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
+fn create_child_mcxt(parent: &HostMemCtx, name: &core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
     unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
 }
 pub(crate) fn child_context<'p>(
@@ -112,9 +108,12 @@ fn new_context<'p>(
     name: &'static core::ffi::CStr,
     tracked: bool,
 ) -> Result<PgMemCtx<'p>, SiftError> {
-    let cx = create_child_mcxt(parent.as_ptr(), name, tracked)?;
-    // SAFETY: the new context belongs to this owner, and its parent lives for `'p`.
-    unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
+    // SAFETY: `parent` is valid for `'p`, and the new context belongs to this owner.
+    unsafe {
+        let cx = create_child_mcxt(sift_pg_base::pg::context(parent.as_ptr()), name, tracked)?;
+        PgMemCtx::from_owned(cx)
+    }
+    .ok_or_else(|| SiftError::invariant("no memory context"))
 }
 /// Runs `body` with the memory context that is current.
 pub(crate) fn with_current<T>(body: impl FnOnce(McxtRef<'_>) -> T) -> T {

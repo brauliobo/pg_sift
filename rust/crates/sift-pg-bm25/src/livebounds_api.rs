@@ -169,7 +169,7 @@ unsafe fn sb_dirty_blocks_res(seg: *mut CSiftSegment, dm: &mut CDocMap, i: i64) 
         if !pages_match {
             let seg_ref = &*seg;
             let msg = format!("The live rows of SB {sb} are not those of its pages.\0");
-            seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
+            seg_corrupt_msg(sift_pg_base::pg::held(seg_ref.index), seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
         }
         let rows = &*rows_ptr;
         let ix = &*dm.ix;

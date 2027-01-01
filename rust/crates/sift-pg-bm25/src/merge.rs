@@ -213,7 +213,11 @@ unsafe fn pick_into(
         let segs = pg_dir_segs(snap, &mut nsegs);
         let segs = opt_slice(segs, nsegs.max(0) as usize);
         let picked = pick(&mut MergeQueue::new(segs, pol.max_merge_bytes), segs, &mut |entry| match pol.mostly_dead {
-            Some(test) => pg_call_mostly_dead_try(test, ptr::from_ref(index).cast_mut(), entry),
+            Some(test) => pg_call_mostly_dead_try(
+                test,
+                sift_pg_base::pg::held(ptr::from_ref(index).cast::<sift_abi::HostRel>()),
+                entry,
+            ),
             None => segment_mostly_dead(index, entry, pol.dead_pct),
         })?;
         opt_slice_mut(sel, picked.len()).copy_from_slice(&picked);

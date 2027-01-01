@@ -47,7 +47,7 @@ pub struct CBm25VerifyWrap {
 /* ---- Planner C-ABI exports + callbacks ---- */
 pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
     unsafe {
-        call_void(ptr::null_mut(), || {
+        call_void(None, || {
             let r = &mut *refs;
             r.found = plan_match::score_walker_collect(
                 PlanNode::from_raw(node.cast()),
@@ -72,7 +72,7 @@ unsafe fn verify_step(
 ) {
     // SAFETY: the caller's; the check holds its index open.
     unsafe {
-        call_void(check.index, || {
+        call_void(check.index.cast::<sift_abi::HostRel>().as_ref(), || {
             let seen = (*check.seen).as_mut().ok_or_else(|| SiftError::invariant("a check has not begun"))?;
             step(check, TextIndex::from_raw(check.index), seen)
         });
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(check: *mut c_void) {
     // SAFETY: as in `verify_step`; the snapshot lives as long as the check.
     unsafe {
         let check = &mut *check.cast::<CBm25VerifyWrap>();
-        call_void(check.index, || {
+        call_void(check.index.cast::<sift_abi::HostRel>().as_ref(), || {
             check.snap = pg_try(|| {
                 sift_store_verify(check.index);
                 sift_dir_read(check.index)
@@ -119,17 +119,17 @@ pub(crate) use segment_diagnostics::mem_track_rs as mem_track;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mem_sample() {
-    unsafe { call_void(ptr::null_mut(), segment_diagnostics::mem_sample_rs) };
+    unsafe { call_void(None, segment_diagnostics::mem_sample_rs) };
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { call_void(ptr::null_mut(), || segment_diagnostics::mem_watch_rs(cx.cast(), ptr::null_mut())) };
+    unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(cx.cast(), ptr::null_mut())) };
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
     unsafe {
         let cx = (*tracker).root_cx;
-        call_void(ptr::null_mut(), || segment_diagnostics::mem_watch_rs(cx.cast(), tracker.cast()));
+        call_void(None, || segment_diagnostics::mem_watch_rs(cx.cast(), tracker.cast()));
     }
 }
 #[cfg(feature = "testing")]
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
-    unsafe { call_void(ptr::null_mut(), || segment_diagnostics::test_merge_term_rs(nterms, df)) };
+    unsafe { call_void(None, || segment_diagnostics::test_merge_term_rs(nterms, df)) };
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

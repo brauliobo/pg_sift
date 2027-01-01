@@ -44,13 +44,15 @@ unsafe extern "C" {
 }
 /* ---- Segment error reporters (op 30) ---- */
 #[inline]
-pub(crate) unsafe fn seg_corrupt_msg(index: *mut HostRel, seg_gen: u64, msg: *const c_char) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index, u0: seg_gen, p1: msg.cast_mut()).try_call() }
+pub(crate) unsafe fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: *const c_char) -> Result<(), SiftError> {
+    unsafe {
+        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.cast_mut()).try_call()
+    }
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_corrupt_hdr(
-    index: *mut HostRel,
+    index: &HostRel,
     seg_gen: u64,
     h_gen: u64,
     ndocs: u64,
@@ -59,14 +61,15 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     avgdl_ref: f32,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index, u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
+        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index.as_ptr(), u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
         .try_call()
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_bad_format_err(index: *mut HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index, u0: u64::from(fmt), u1: u64::from(max_fmt)).try_call()
+        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index.as_ptr(), u0: u64::from(fmt), u1: u64::from(max_fmt))
+            .try_call()
     }
 }
 /* ---- Stream writer & reader (direct under pg_try) ---- */

@@ -150,16 +150,16 @@ unsafe extern "C" {
     fn embed_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> c_int;
 }
 #[inline]
-pub(crate) unsafe fn eval_dir_read(index: *mut HostRel) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
         host_try(|| {
             #[cfg(feature = "host-pg")]
             {
-                crate::bm25::sift_dir_read(index).cast()
+                crate::bm25::sift_dir_read(index.as_ptr()).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {
-                embed_dir_read(index)
+                embed_dir_read(index.as_ptr())
             }
         })
     }
@@ -173,8 +173,8 @@ pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut f32) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index).run() };
+pub(crate) unsafe fn eval_index_k1_b(index: &HostRel, k1: *mut f32, b: *mut f32) {
+    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr()).run() };
     unsafe {
         *k1 = c.f0 as f32;
         *b = c.f1 as f32;
@@ -185,7 +185,7 @@ pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int) -> Result<(), Sift
     unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 0, i1: i64::from(max_leaves)).try_call() }
 }
 pub(crate) unsafe fn eval_state_open_dir_raw(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: Option<&HostMemCtx>,
     dir: *const c_void,
 ) -> Result<*mut CSiftIndexState, SiftError> {
@@ -197,18 +197,19 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             if !dir.is_null() {
                 crate::bm25::sift_dir_copy(dir.cast()).cast()
             } else {
-                crate::bm25::sift_dir_read_memo(index)
+                crate::bm25::sift_dir_read_memo(index.as_ptr())
             }
             #[cfg(not(feature = "host-pg"))]
-            if !dir.is_null() { embed_dir_copy(dir.cast()) } else { embed_dir_read_memo(index) }
+            if !dir.is_null() { embed_dir_copy(dir.cast()) } else { embed_dir_read_memo(index.as_ptr()) }
         })?;
-        let cfg = index_analyzer_config(index)?;
-        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: dir_ptr, u0: u64::from(cfg.hash)).try_call()?;
+        let cfg = index_analyzer_config(index.as_ptr())?;
+        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index.as_ptr(), p1: dir_ptr, u0: u64::from(cfg.hash))
+            .try_call()?;
         let analyzer = analyzer_in(RsAnalyzer::open(cfg)?, mcxt).cast();
         let nsegs = eval_dir_nsegs(dir_ptr.cast()).max(1) as usize;
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
         s.write(CSiftIndexState {
-            index,
+            index: index.as_ptr(),
             mcxt: crate::host::context_ptr(mcxt),
             dir: dir_ptr.cast(),
             nfields: c_int::from(cfg.nfields),

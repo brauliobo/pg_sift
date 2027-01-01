@@ -73,15 +73,15 @@ pub(crate) unsafe fn bm25a_pfree(ptr: *mut u8) {
 }
 pub(crate) use crate::host::pg_mem_sample as bm25a_mem_sample;
 pub(crate) unsafe fn bm25a_mcxt_create_try(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: *const c_char,
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     guarded_call(|| unsafe {
         if tracked {
-            crate::bm25::sift_mem_allocset_create(parent, name)
+            crate::bm25::sift_mem_allocset_create(parent.as_ptr(), name)
         } else {
-            sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name, 0, 1024, 8192).cast()
+            sift_pg_sys::pg::AllocSetContextCreateInternal(parent.as_ptr().cast(), name, 0, 1024, 8192).cast()
         }
     })
 }
@@ -132,11 +132,11 @@ pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
 pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
 }
-pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { *out = sift_vis_nblocks(heap) })
+pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: &HostRel, out: &mut u32) -> Result<(), SiftError> {
+    guarded_call(|| unsafe { *out = sift_vis_nblocks(heap.as_ptr()) })
 }
-pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: *mut HostRel) -> Result<u32, SiftError> {
-    guarded_call(|| unsafe { RelationGetNumberOfBlocksInFork(rel, 0) })
+pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: &HostRel) -> Result<u32, SiftError> {
+    guarded_call(|| unsafe { RelationGetNumberOfBlocksInFork(rel.as_ptr(), 0) })
 }
 #[inline]
 pub(crate) unsafe fn varlena_slice(t: *const u8) -> (*const u8, usize) {
