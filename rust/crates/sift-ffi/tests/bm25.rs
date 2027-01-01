@@ -390,8 +390,9 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
 fn bm25_bmw128_live2_and_posblk_roundtrip() {
     let mut eb = SiftErrBuf::default();
     let cpu_scalar = SiftRsCpu { flags: 0, detected: SIFT_SIMD_SCALAR, active: SIFT_SIMD_SCALAR };
-    let arr: Vec<SiftBmw128> =
-        (0..19u16).map(|i| SiftBmw128 { max_tf: ((i % 7) + 1) as u8, flags: 0, min_dl: 10 + i * 5 }).collect();
+    let arr: Vec<[u8; 4]> = (0..19u16)
+        .map(|i| SiftBmw128 { max_tf: ((i % 7) + 1) as u8, flags: 0, min_dl: 10 + i * 5 }.to_le_bytes())
+        .collect();
     // SAFETY: valid CPU & BMW128 slice.
     let scalar_ub = unsafe {
         assert_eq!(sift_rs_init(&cpu_scalar, &mut eb), SiftStatus::Ok);

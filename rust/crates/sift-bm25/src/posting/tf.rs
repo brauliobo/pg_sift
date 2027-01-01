@@ -4,7 +4,7 @@
 //! and exhaustive `sift_post_check` verification drained from
 //! `src/bm25/posting/{tf.h,window.h}`.
 
-use super::stream_tf::decode_list_restart;
+use super::stream_tf::{decode_list_restart, decode_tf_ckpt};
 use crate::SIFT_BLKS_PER_SB;
 use crate::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 use crate::posting::postw_logic::{CGroupScore, CListRestart, CTfCkpt, CWinDirEnt};
@@ -94,15 +94,13 @@ pub fn l1_count(l1: &[u8], mut r: u32, mut n: u32) -> u32 {
 
 /// Binary searches `ckpts` for `group_idx == gidx`.
 #[must_use]
-pub(crate) fn tf_ckpt_find(ckpts: &[CTfCkpt], gidx: u32) -> Option<CTfCkpt> {
-    if ckpts.is_empty() {
-        return None;
-    }
-    if (gidx as usize) < ckpts.len() && ckpts[gidx as usize].group_idx == gidx {
-        return Some(ckpts[gidx as usize]);
-    }
-    let idx = ckpts.partition_point(|c| c.group_idx < gidx);
-    if idx < ckpts.len() && ckpts[idx].group_idx == gidx { Some(ckpts[idx]) } else { None }
+pub(crate) fn tf_ckpt_find(ckpts: &[[u8; 24]], gidx: u32) -> Option<CTfCkpt> {
+    let group = |record: &[u8; 24]| u32::from_le_bytes([record[0], record[1], record[2], record[3]]);
+    let at = match ckpts.get(gidx as usize) {
+        Some(record) if group(record) == gidx => gidx as usize,
+        _ => ckpts.partition_point(|record| group(record) < gidx),
+    };
+    ckpts.get(at).filter(|record| group(record) == gidx).map(|record| decode_tf_ckpt(record))
 }
 
 /// Seeks a resident LIST TF stream to rank `r`, using Format 11 `restarts` if closer than `next`.
@@ -166,7 +164,7 @@ pub fn grouped_block_tf_seek(
     blk_rank: u32,
     gs: &CGroupScore,
     gidx: u32,
-    ckpts: &[CTfCkpt],
+    ckpts: &[[u8; 24]],
     l1: &[u8],
     nib: &[u8],
     nnib: u32,

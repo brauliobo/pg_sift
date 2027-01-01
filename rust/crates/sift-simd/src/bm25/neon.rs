@@ -1,6 +1,6 @@
 //! AArch64 NEON BM25 kernels.
 
-use super::{Bmw128, bmw128_ub_scalar, tids_below_scalar, ub_accum_scalar};
+use super::{bmw128_ub_scalar, tids_below_scalar, ub_accum_scalar};
 use crate::blocks::map_chunks;
 use crate::vec_neon::{load_bmw128, load_f32, load_u64, store_f32};
 
@@ -8,7 +8,7 @@ use crate::vec_neon::{load_bmw128, load_f32, load_u64, store_f32};
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub fn bmw128_ub_neon(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+pub fn bmw128_ub_neon(arr: &[[u8; 4]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     use core::arch::aarch64::{
         vaddq_f32, vandq_u32, vbslq_f32, vcgtq_f32, vcvtq_f32_u32, vdivq_f32, vdupq_n_f32, vdupq_n_u32, vmaxq_f32,
         vmaxvq_f32, vmulq_f32, vshrq_n_u32,

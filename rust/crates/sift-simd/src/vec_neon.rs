@@ -49,9 +49,8 @@ neon_io! {
 
 #[inline]
 #[target_feature(enable = "neon")]
-pub(crate) fn load_bmw128(src: &[crate::bm25::Bmw128; 4]) -> uint32x4_t {
-    const { assert!(size_of::<[crate::bm25::Bmw128; 4]>() == 16) };
-    // SAFETY: `Bmw128` is 4-byte `#[repr(C)]`, so 4 elements are 16 readable bytes.
+pub(crate) fn load_bmw128(src: &[[u8; 4]; 4]) -> uint32x4_t {
+    // SAFETY: 4 records are 16 readable bytes.
     unsafe { vld1q_u32(src.as_ptr().cast()) }
 }
 

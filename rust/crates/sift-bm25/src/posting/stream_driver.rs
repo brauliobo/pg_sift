@@ -15,7 +15,7 @@ use crate::posting::tf::CGroupBounds;
 use crate::posting::tf::CTfPos;
 use crate::posting::tf::expand_bounds;
 use crate::posting::tf::stream_finish_layout;
-use crate::posting::{SIFT_GS_BLKBOUND, SIFT_POST_WINDOW, SiftBmw128, list_restart_count};
+use crate::posting::{SIFT_GS_BLKBOUND, SIFT_POST_WINDOW, list_restart_count};
 use crate::varint::{get_u24, get_varint_n};
 
 pub(crate) const SIFT_KERN_PAD: usize = 64;
@@ -43,7 +43,7 @@ pub trait PostStreamHost {
     fn on_stream_bytes(&mut self, _bytes: usize) {}
     fn on_tf_decode(&mut self, _is_block: bool, _cnt: u32) {}
     fn decode_tf(&mut self, l1: &[u8], nib: &[u8], esc: &[u8], pos: &mut CTfPos, cnt: u32);
-    fn bmw128_ub_scan(&mut self, arr: &[SiftBmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32;
+    fn bmw128_ub_scan(&mut self, arr: &[[u8; 4]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32;
 }
 
 /// One decoded 8-group metadata window (`SiftPostWindow`).

@@ -237,28 +237,30 @@ pub(crate) unsafe fn seg_block_dl_rs<'a>(
     block: usize,
     want: u32,
 ) -> Result<[Option<&'a [u16]>; SIFT_BLK_PAGES], SiftError> {
+    const { assert!(64 % SIFT_BLK_PAGES == 0) };
     unsafe {
-        let dm = core::ptr::from_mut(indexed_rs(seg, dc)?);
-        let mut rows = [None; SIFT_BLK_PAGES];
-        for pg in 0..SIFT_BLK_PAGES {
-            let page = block * SIFT_BLK_PAGES + pg;
-            let hit = ((want >> pg) & 1) != 0 && (((*dm).pagemask[page / 64] >> (page % 64)) & 1) != 0;
-            if hit {
-                let _ = dl_row_rs(&mut *dm, page)?;
+        let dm = indexed_rs(seg, dc)?;
+        let first = block * SIFT_BLK_PAGES;
+        let present = (dm.pagemask[first / 64] >> (first % 64)) & ((1u64 << SIFT_BLK_PAGES) - 1);
+        let hits = u64::from(want) & present;
+        // Every expansion comes before the first borrow of a row: the first one may move the expanded rows.
+        if dm.dlcode != 0 {
+            let mut left = hits & !(dm.xdone[first / 64] >> (first % 64));
+            while left != 0 {
+                expand_row_rs(dm, first + left.trailing_zeros() as usize)?;
+                left &= left - 1;
             }
         }
-        for pg in 0..SIFT_BLK_PAGES {
-            let page = block * SIFT_BLK_PAGES + pg;
-            let hit = ((want >> pg) & 1) != 0 && (((*dm).pagemask[page / 64] >> (page % 64)) & 1) != 0;
-            if hit {
-                let ix = &*(*dm).ix;
-                let row = if (*dm).dlcode == 0 {
-                    ix.rows[page].cast()
-                } else {
-                    (*dm).xdl.add(ix.xoff[page] as usize).cast_const()
-                };
-                rows[pg] = Some(crate::guard::opt_slice(row, usize::from(ix.rowlen[page])));
-            }
+        let mut rows = [None; SIFT_BLK_PAGES];
+        let ix = &*dm.ix;
+        let mut left = hits;
+        while left != 0 {
+            let pg = left.trailing_zeros() as usize;
+            let page = first + pg;
+            let row =
+                if dm.dlcode == 0 { ix.rows[page].cast() } else { dm.xdl.add(ix.xoff[page] as usize).cast_const() };
+            rows[pg] = Some(crate::guard::opt_slice(row, usize::from(ix.rowlen[page])));
+            left &= left - 1;
         }
         Ok(rows)
     }

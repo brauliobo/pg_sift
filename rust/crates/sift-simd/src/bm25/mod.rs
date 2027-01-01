@@ -55,9 +55,9 @@ pub(super) const fn nbits64(x: u64) -> u32 {
 }
 
 /// Upper-bound reduction over 128-doc BMW headers (strictly non-FMA IEEE `f32`).
-pub fn bmw128_ub_scalar(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+pub fn bmw128_ub_scalar(arr: &[[u8; Bmw128::WIRE_SIZE]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     let mut best = 0.0f32;
-    for item in arr {
+    for item in arr.iter().map(|&record| Bmw128::from_le_bytes(record)) {
         let tf = f32::from(item.max_tf);
         let denom = (tf + k1_1mb) + (k1_b_inv * f32::from(item.min_dl));
         let s = if denom > 0.0 { (w_scale * tf) / denom } else { w_scale };
@@ -151,7 +151,7 @@ pub fn and_wide_scalar(dst: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     acc != 0
 }
 
-pub fn bmw128_ub(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+pub fn bmw128_ub(arr: &[[u8; Bmw128::WIRE_SIZE]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     dispatch!(
         bmw128_ub_scalar(arr, k1_1mb, k1_b_inv, w_scale),
         x86 use_avx2 => bmw128_ub_avx2,

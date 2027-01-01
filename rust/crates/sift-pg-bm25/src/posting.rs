@@ -8,6 +8,7 @@ use sift_abi::varint::get_varint_upto;
 use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::bitmap::{check_blob_cstr, grouped_table_bytes};
 use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
+use sift_bm25::posting::stream_tf::decode_tf_ckpt;
 use sift_bm25::posting::tf::{post_check_mem, post_count_blkbound_rows, post_fmt11_bytes, stream_finish_layout};
 use sift_bm25::posting::{SIFT_POST_WINDOW, SiftBmw128, list_restart_count};
 use sift_bm25::varint::align4;
@@ -83,15 +84,6 @@ fn decode_score(raw: &[u8]) -> CGroupScore {
 fn decode_window(raw: &[u8]) -> CWinDirEnt {
     CWinDirEnt { last_gid: [raw[0], raw[1], raw[2]], max_bound: raw[3], row_prefix: u32_at(raw, 4) }
 }
-fn decode_ckpt(raw: &[u8]) -> CTfCkpt {
-    CTfCkpt {
-        group_idx: u32_at(raw, 0),
-        nib_rel: [[raw[4], raw[5], raw[6]], [raw[7], raw[8], raw[9]], [raw[10], raw[11], raw[12]]],
-        esc_rel: [[raw[13], raw[14], raw[15]], [raw[16], raw[17], raw[18]], [raw[19], raw[20], raw[21]]],
-        reserved: u16::from_le_bytes([raw[22], raw[23]]),
-    }
-}
-
 impl Resident {
     pub(super) fn fmt11_bytes(&self, flags: u8) -> u64 {
         post_fmt11_bytes(
@@ -122,7 +114,7 @@ impl Resident {
         (0..self.score_count()).map(|i| self.score(i)).collect()
     }
     pub(super) fn checkpoints_decoded(&self) -> Vec<CTfCkpt> {
-        self.checkpoints.chunks_exact(24).map(decode_ckpt).collect()
+        self.checkpoints.chunks_exact(24).map(decode_tf_ckpt).collect()
     }
     fn windows_decoded(&self) -> Vec<CWinDirEnt> {
         self.windows.chunks_exact(8).map(decode_window).collect()

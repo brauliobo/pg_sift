@@ -33,11 +33,14 @@ fn bm25_bmw128_and_tids_parity() {
 
     for &n in EDGE_LENS {
         let mut s = 0x50000 + n as u64;
-        let bmw: Vec<Bmw128> = (0..n)
-            .map(|i| Bmw128 {
-                max_tf: if i == 0 { 0 } else { ((rng_u64(&mut s) % 255) + 1) as u8 },
-                flags: 0,
-                min_dl: (rng_u64(&mut s) & 0x0FFF) as u16,
+        let bmw: Vec<[u8; 4]> = (0..n)
+            .map(|i| {
+                Bmw128 {
+                    max_tf: if i == 0 { 0 } else { ((rng_u64(&mut s) % 255) + 1) as u8 },
+                    flags: 0,
+                    min_dl: (rng_u64(&mut s) & 0x0FFF) as u16,
+                }
+                .to_le_bytes()
             })
             .collect();
         let mut tids = Vec::with_capacity(n);

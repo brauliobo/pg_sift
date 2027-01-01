@@ -40,7 +40,22 @@ pub fn encode_chunk(pm: &GroupPages, om: &[u64]) -> Vec<u8> {
 pub(crate) fn mask_writer(buf: &mut [core::mem::MaybeUninit<u8>]) -> impl FnMut(&[u8]) + '_ {
     let mut written = 0;
     move |mask| {
-        buf[written..written + mask.len()].write_copy_of_slice(mask);
+        copy_row(&mut buf[written..written + mask.len()], mask);
         written += mask.len();
+    }
+}
+/// Copies a row of a group. The narrow widths are single stores instead of calls to `memcpy`.
+#[inline]
+fn copy_row(dst: &mut [core::mem::MaybeUninit<u8>], src: &[u8]) {
+    #[inline]
+    fn fixed<const N: usize>(dst: &mut [core::mem::MaybeUninit<u8>], src: &[u8]) {
+        dst[..N].write_copy_of_slice(&src[..N]);
+    }
+    match src.len() {
+        1 => fixed::<1>(dst, src),
+        2 => fixed::<2>(dst, src),
+        4 => fixed::<4>(dst, src),
+        8 => fixed::<8>(dst, src),
+        _ => _ = dst.write_copy_of_slice(src),
     }
 }

@@ -65,13 +65,15 @@ fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), &'static CStr>
         }
         ls.bi = ls.cstart + k;
         let take = ls.cw.min(b.count - k);
-        ls.bn = 0;
+        let mut slots = ls.blk.iter_mut();
         ls.cpos = b
             .decode_slice(bytes, ls.ob, k, pos, take, |tid| {
-                ls.blk[ls.bn as usize] = tid;
-                ls.bn += 1;
+                if let Some(slot) = slots.next() {
+                    *slot = tid;
+                }
             })
             .map_err(|e| bitmap_err_cstr(&e))?;
+        ls.bn = (SIFT_LIST_BLOCK - slots.len()) as u32;
         ls.ck = k + ls.bn;
         if ls.cw < SIFT_LIST_BLOCK as u32 {
             ls.cw *= 2;
@@ -79,16 +81,20 @@ fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), &'static CStr>
     }
     Ok(())
 }
-fn ls_at(ls: &mut super::SiftCurLs, i: &mut u32, target: u32) -> Result<u64, &'static CStr> {
+/// The postings at hand from posting `i` on, none after the last one. Skips blocks that end before `target`.
+fn ls_window<'a>(ls: &'a mut super::SiftCurLs, i: &mut u32, target: u32) -> Result<&'a [u64], &'static CStr> {
+    if *i >= ls.n {
+        return Ok(&[]);
+    }
     if !ls.tids.is_empty() {
-        return Ok(ls.tids[*i as usize]);
+        return Ok(&ls.tids[*i as usize..]);
     }
     while *i >= ls.bi + ls.bn {
         let mut start = ls.bi + ls.bn;
         if ls.ck < ls.cb.count {
             start = ls.cstart + ls.ck;
         } else if start >= ls.n {
-            return Ok(u64::MAX);
+            return Ok(&[]);
         } else {
             ls.cb = ls.block(ls.cb.end, ls.prev, start)?;
             ls.prev = ls.cb.last_key();
@@ -104,7 +110,7 @@ fn ls_at(ls: &mut super::SiftCurLs, i: &mut u32, target: u32) -> Result<u64, &'s
             ls.bn = 0;
             *i = ls.bi;
             if *i >= ls.n {
-                return Ok(u64::MAX);
+                return Ok(&[]);
             }
             continue;
         }
@@ -113,7 +119,7 @@ fn ls_at(ls: &mut super::SiftCurLs, i: &mut u32, target: u32) -> Result<u64, &'s
             *i = ls.bi;
         }
     }
-    Ok(ls.blk[(*i - ls.bi) as usize])
+    Ok(&ls.blk[(*i - ls.bi) as usize..ls.bn as usize])
 }
 impl SiftCur {
     pub(super) fn init_list(&mut self, n: u32, ob: u32, w: u32) {
@@ -146,50 +152,40 @@ impl SiftCur {
 pub(super) unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32) -> Result<bool, &'static CStr> {
     unsafe {
         let ls = &mut c.u.ls;
-        let (mut i, n) = (ls.i, ls.n);
+        let mut i = ls.i;
         if !ls.tids.is_empty() {
             i = gallop_tid(&ls.tids[..], i, target);
         }
-        loop {
-            if i >= n {
-                break;
+        let gid = loop {
+            let window = ls_window(ls, &mut i, target)?;
+            let Some(&last) = window.last() else { return Ok(cur_ended(c)) };
+            if tid_gid(last) >= target {
+                let at = window.partition_point(|&tid| tid_gid(tid) < target);
+                i += at as u32;
+                break tid_gid(window[at]);
             }
-            let tid = ls_at(ls, &mut i, target)?;
-            if tid_gid(tid) >= target {
-                break;
-            }
-            i += 1;
-        }
-        if i >= n {
-            return Ok(cur_ended(c));
-        }
+            i += window.len() as u32;
+        };
         let base = i;
-        let first_tid = ls_at(ls, &mut i, target)?;
-        let gid = tid_gid(first_tid);
         let dst = c.buf.bytes();
         let w = ls.w;
         let mut b = sift_bm25::bitmap::ffi_wrap::GroupBuilder::new(w as usize, super::chunk::mask_writer(dst))?;
-        loop {
-            let is_raw = !ls.tids.is_empty();
-            let (t_sl, o, end) =
-                if is_raw { (&ls.tids[..], 0u32, n) } else { (&ls.blk[..ls.bn as usize], ls.bi, ls.bi + ls.bn) };
-            for idx in i..end {
-                let x = t_sl[(idx - o) as usize];
-                if tid_gid(x) != gid {
-                    break;
+        'group: loop {
+            let window = ls_window(ls, &mut i, target)?;
+            if window.is_empty() {
+                break;
+            }
+            let mut taken = 0;
+            for &tid in window {
+                if tid_gid(tid) != gid {
+                    i += taken;
+                    break 'group;
                 }
-                let pg = tid_blk(x) & (crate::seg_abi::SIFT_SB_PAGES as u32 - 1);
-                let off = tid_off(x) - 1;
-                b.add(pg, off)?;
-                i = idx + 1;
+                let pg = tid_blk(tid) & (crate::seg_abi::SIFT_SB_PAGES as u32 - 1);
+                b.add(pg, tid_off(tid) - 1)?;
+                taken += 1;
             }
-            if i < end || i == n {
-                break;
-            }
-            let next_tid = ls_at(ls, &mut i, target)?;
-            if tid_gid(next_tid) != gid {
-                break;
-            }
+            i += taken;
         }
         let pages = b.finish();
         let buf = dst.as_ptr().cast();

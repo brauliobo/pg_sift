@@ -1,4 +1,3 @@
-use crate::SiftBmw128;
 use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::c::sift_host_limit_get;
 use crate::host::{
@@ -189,7 +188,7 @@ impl PostStreamHost for PostCursorHost<'_> {
         }
     }
 
-    fn bmw128_ub_scan(&mut self, blocks: &[SiftBmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+    fn bmw128_ub_scan(&mut self, blocks: &[[u8; 4]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
         sift_post_bmw128_ub_scan(blocks, k1_1mb, k1_b_inv, w_scale)
     }
 }
@@ -241,7 +240,7 @@ unsafe fn post_attach<'a>(
         }
         c.nck = nck;
         c.ng = resident.score_count() as u32;
-        c.nbmw = (resident.bmw.len() / core::mem::size_of::<SiftBmw128>()) as u32;
+        c.nbmw = (resident.bmw.len() / core::mem::size_of::<crate::SiftBmw128>()) as u32;
         c.resident = resident;
         sift_post_rewind(c_ptr);
     }

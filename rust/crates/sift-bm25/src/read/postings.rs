@@ -4,7 +4,7 @@ use core::ops::Range;
 use sift_abi::bytes::range_within;
 use sift_host::SiftError;
 use sift_page::ByteSource;
-use sift_simd::bm25::{Bmw128, TF_BLOCK, TF_PAD, TfPosition, TfStreams, bmw128_ub, tf_decode};
+use sift_simd::bm25::{TF_BLOCK, TF_PAD, TfPosition, TfStreams, bmw128_ub, tf_decode};
 
 use super::group::GroupRows;
 use super::list::ListBlocks;
@@ -13,13 +13,13 @@ use crate::dict::block::DecodedTermMeta;
 use crate::dict::{
     SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
 };
+use crate::posting::list_restart_count;
 use crate::posting::pos_driver::{PosCache, PosIoHost, PosMeta, PosReaderState};
 use crate::posting::posblk::SIFT_POS_EVERY;
 use crate::posting::stream_driver::{PostStreamHost, PostStreamState, corrupt_blob};
 use crate::posting::tf::{
     CGroupBounds, CTfPos, list_tf_seek, post_blob_len, post_bmw128_ub_params, post_validate_inline, tf_check_bounds,
 };
-use crate::posting::{SiftBmw128, list_restart_count};
 use crate::segment::masks::{PageMask, PageMasks};
 use crate::varint::{align4, get_varint_n};
 use crate::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT};
@@ -67,10 +67,8 @@ impl<B: ByteSource> PostStreamHost for Reads<'_, B> {
         *pos = CTfPos { rank: end.rank, nib: end.nibble, esc: end.escape };
     }
 
-    fn bmw128_ub_scan(&mut self, blocks: &[SiftBmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
-        let blocks: Vec<Bmw128> =
-            blocks.iter().map(|b| Bmw128 { max_tf: b.max_tf, flags: b.flags, min_dl: b.min_dl }).collect();
-        bmw128_ub(&blocks, k1_1mb, k1_b_inv, w_scale)
+    fn bmw128_ub_scan(&mut self, blocks: &[[u8; 4]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+        bmw128_ub(blocks, k1_1mb, k1_b_inv, w_scale)
     }
 }
 
@@ -317,12 +315,8 @@ impl<B: ByteSource> Postings<B> {
                     .blob
                     .get(start + b_lo as usize * 4..start + (b_lo as usize + count as usize) * 4)
                     .ok_or_else(|| corrupt_blob(self.term.post_off))?;
-                let blocks: Vec<Bmw128> = raw
-                    .chunks_exact(4)
-                    .map(|c| Bmw128 { max_tf: c[0], flags: c[1], min_dl: u16::from_le_bytes([c[2], c[3]]) })
-                    .collect();
                 let w_scale = w * (1.0_f32 + 1.0_f32 / 4096.0_f32);
-                Ok(Some(bmw128_ub(&blocks, k1_1mb, k1_b_inv, w_scale)))
+                Ok(Some(bmw128_ub(raw.as_chunks().0, k1_1mb, k1_b_inv, w_scale)))
             }
         }
     }

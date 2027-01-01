@@ -12,7 +12,7 @@ use crate::posting::tf::CTfPos;
 use crate::posting::tf::post_fmt11_bytes;
 use crate::posting::tf::stream_tf_after_l1;
 use crate::posting::tf::stream_tf_after_nib;
-use crate::posting::{SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128};
+use crate::posting::{SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP};
 use crate::varint::{get_u24, get_varint_n};
 
 pub(crate) fn decode_list_restart(raw: &[u8; 24]) -> CListRestart {
@@ -25,7 +25,7 @@ pub(crate) fn decode_list_restart(raw: &[u8; 24]) -> CListRestart {
     }
 }
 
-pub(crate) fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
+pub fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
     CTfCkpt {
         group_idx: u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]),
         nib_rel: [[raw[4], raw[5], raw[6]], [raw[7], raw[8], raw[9]], [raw[10], raw[11], raw[12]]],
@@ -327,16 +327,12 @@ impl PostStreamState {
         let k1_1mb = k1 * (1.0 - b);
         let k1_b_inv = if avgdl > 0.0 { k1 * b / avgdl } else { 0.0 };
         let mut best = 0.0f32;
-        let mut raw = [0u8; 64 * 4];
-        let mut buf = [SiftBmw128::default(); 64];
+        let mut raw = [[0u8; 4]; 64];
         let mut i = blo;
         while i <= bhi {
             let n = (bhi - i + 1).min(64) as usize;
-            host.read_bytes(self.bmw + u64::from(i) * 4, &mut raw[..n * 4])?;
-            for j in 0..n {
-                buf[j] = SiftBmw128::from_le_bytes([raw[j * 4], raw[j * 4 + 1], raw[j * 4 + 2], raw[j * 4 + 3]]);
-            }
-            let s = host.bmw128_ub_scan(&buf[..n], k1_1mb, k1_b_inv, w_scale);
+            host.read_bytes(self.bmw + u64::from(i) * 4, raw[..n].as_flattened_mut())?;
+            let s = host.bmw128_ub_scan(&raw[..n], k1_1mb, k1_b_inv, w_scale);
             if s > best {
                 best = s;
             }

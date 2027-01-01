@@ -16,7 +16,7 @@ pub(crate) trait Lane: Copy + Default {}
 macro_rules! lanes {
     ($($t:ty),*) => { $(impl Lane for $t {})* };
 }
-lanes!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, crate::bm25::Bmw128);
+lanes!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [u8; 4]);
 
 macro_rules! unaligned_io {
     ($feature:literal, $bytes:literal, $vec:ty, $load:ident = $loadu:ident, $store:ident = $storeu:ident) => {

@@ -1,5 +1,4 @@
 use sift_bm25::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_POS, SIFT_TERM_SPARSE};
-use sift_bm25::posting::SiftBmw128;
 use sift_bm25::posting::pos_driver::{PosCache, PosIoHost, PosMeta};
 use sift_bm25::posting::stream_driver::{PostStreamHost, PostStreamState};
 use sift_bm25::posting::tf::CTfPos;
@@ -28,7 +27,7 @@ impl PostStreamHost for Stored {
         unreachable!()
     }
 
-    fn bmw128_ub_scan(&mut self, _: &[SiftBmw128], _: f32, _: f32, _: f32) -> f32 {
+    fn bmw128_ub_scan(&mut self, _: &[[u8; 4]], _: f32, _: f32, _: f32) -> f32 {
         unreachable!()
     }
 }

@@ -1,7 +1,7 @@
 //! x86_64 AVX2 and AVX-512 BM25 kernels.
 
 use super::tf::{ESCAPE_BASE, EXPAND, TfRun, bits_of};
-use super::{Bmw128, ExpandPdep, bmw128_ub_scalar, nbits64, om_scan_from, tids_below_scalar, ub_accum_scalar};
+use super::{ExpandPdep, bmw128_ub_scalar, nbits64, om_scan_from, tids_below_scalar, ub_accum_scalar};
 use crate::blocks::map_chunks;
 use crate::vec_x86::{
     load64, load128, load256, load256f, load512, load512f, store128, store256, store256f, store512f, sum_chunks,
@@ -12,7 +12,7 @@ use crate::vec_x86::{
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub fn bmw128_ub_avx2(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
+pub fn bmw128_ub_avx2(arr: &[[u8; 4]], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     use core::arch::x86_64::{
         _CMP_GT_OQ, _mm_cvtss_f32, _mm_max_ps, _mm_max_ss, _mm_movehl_ps, _mm_shuffle_ps, _mm256_add_ps,
         _mm256_and_si256, _mm256_blendv_ps, _mm256_castps256_ps128, _mm256_cmp_ps, _mm256_cvtepi32_ps, _mm256_div_ps,

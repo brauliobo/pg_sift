@@ -109,7 +109,9 @@ impl EfBlock {
         count: u32,
         mut emit: impl FnMut(u64) -> Result<(), SiftError>,
     ) -> Result<u64, SiftError> {
-        let (lows, highs) = self.streams(bytes);
+        let highs = self.streams(bytes).1;
+        // The mask drops what a load takes past the low bits, so a load may run on into the high bits.
+        let lows = &bytes[self.lows..];
         let mask = (1u64 << self.low_bits) - 1;
         let end = k + count;
         let start = (pos / 64) as usize;

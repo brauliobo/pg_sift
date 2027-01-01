@@ -109,8 +109,8 @@ pub fn chunk_encode_with_scan(
 #[derive(Debug)]
 pub struct GroupBuilder<F> {
     pages: [u64; 4],
-    mask: [u8; SIFT_MAX_W],
-    last: Option<u32>,
+    row: [u64; SIFT_MAX_W / 8],
+    page: u32,
     width: usize,
     emit: F,
 }
@@ -120,31 +120,51 @@ impl<F: FnMut(&[u8])> GroupBuilder<F> {
         if !super::group_width_ok(width) {
             return Err(c"GROUPED group width is invalid");
         }
-        Ok(Self { pages: [0; 4], mask: [0; SIFT_MAX_W], last: None, width, emit })
+        Ok(Self { pages: [0; 4], row: [0; SIFT_MAX_W / 8], page: u32::MAX, width, emit })
     }
 
+    /// Runs once for every posting, `turn` once for every page.
+    #[inline(always)]
     pub fn add(&mut self, page: u32, offset: u32) -> Result<(), &'static CStr> {
         if page as usize >= SIFT_GROUP_PAGES || offset as usize >= self.width * 8 {
             return Err(c"GROUPED array entry lies outside its page bitmap");
         }
-        if self.last != Some(page) {
-            if let Some(last) = self.last {
-                if page < last {
-                    return Err(crate::damage::GROUP_ORDER);
-                }
-                (self.emit)(&self.mask[..self.width]);
-                self.mask[..self.width].fill(0);
-            }
-            self.last = Some(page);
-            self.pages[(page >> 6) as usize] |= 1u64 << (page & 63);
+        if page != self.page {
+            self.turn(page)?;
         }
-        self.mask[(offset >> 3) as usize] |= 1 << (offset & 7);
+        self.row[(offset >> 6) as usize % (SIFT_MAX_W / 8)] |= 1 << (offset & 63);
         Ok(())
     }
 
+    #[inline(always)]
+    fn turn(&mut self, page: u32) -> Result<(), &'static CStr> {
+        if self.page != u32::MAX {
+            if page < self.page {
+                return Err(crate::damage::GROUP_ORDER);
+            }
+            self.flush();
+        }
+        self.page = page;
+        self.pages[(page >> 6) as usize] |= 1u64 << (page & 63);
+        Ok(())
+    }
+
+    /// Both arms have lengths known to the compiler, so neither one calls `memcpy` or `memset`.
+    #[inline(always)]
+    fn flush(&mut self) {
+        if self.width <= 8 {
+            (self.emit)(&self.row[0].to_le_bytes()[..self.width]);
+            self.row[0] = 0;
+        } else {
+            (self.emit)(&self.row.map(u64::to_le_bytes).as_flattened()[..self.width]);
+            self.row = [0; SIFT_MAX_W / 8];
+        }
+    }
+
+    #[inline]
     pub fn finish(mut self) -> [u64; 4] {
-        if self.last.is_some() {
-            (self.emit)(&self.mask[..self.width]);
+        if self.page != u32::MAX {
+            self.flush();
         }
         self.pages
     }
