@@ -740,7 +740,8 @@ pub(crate) unsafe fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> 
 }
 pub(crate) unsafe fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_host::SiftError> {
     unsafe {
-        let idx = crate::leaf::helpers::b2_start_xact_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK))?;
+        pg::run(|err| pg::raw::set_current_statement_start_timestamp(err))?;
+        let idx = pg::run(|err| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), err))?;
         let mut freed = 0i64;
         sift_pg_base::guard::call_host(|eb| {
             if !idx.is_null() {

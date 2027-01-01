@@ -1,15 +1,16 @@
-use crate::abi::ws::{SiftCRunC, SiftColLeafMemoC, SiftColUnitC, SiftColWTestC, SiftSrcBoundC, SiftSrcDictC};
-use crate::col::pg_prim::sift_cpg_mcxt_create;
+use crate::abi::ws::{SIFT_SRC_MAX_BOUNDS, SiftCRunC, SiftColUnitC, SiftColWTestC, SiftSrcBoundC, SiftSrcDictC};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::{SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::leaf::pg;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgList, PgTupleDesc, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgTupleDesc, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+/// The C function that fills a deferred dictionary.
+type DictFull = unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC);
 const B3_COLS_STR: u8 = 4;
 const B3_COLT_BYTEA: u8 = 9;
 const B3_COLT_UUID: u8 = 13;
@@ -19,43 +20,21 @@ const B3_COLT_MACADDR: u8 = 20;
 const B3_COLT_MACADDR8: u8 = 21;
 const B3_COLT_TIMETZ: u8 = 22;
 const B3_COLD_SHAPE: u16 = 0x0004;
-use crate::core::wide::sift_col_w128_to_decimal;
 use crate::table::col::runs::sift_crun_head_counts;
-pub(crate) unsafe fn allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    out: *mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_cpg_mcxt_create(parent, name, false, out, err) }
-}
 #[inline]
-pub(crate) unsafe fn rel_tuples(rel: &HostRel) -> f64 {
+pub(crate) fn rel_tuples(rel: &HostRel) -> f64 {
     unsafe { sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as f64 }
 }
 #[inline]
-pub(crate) fn dict_full_cb() -> unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC) {
+pub(crate) fn dict_full_cb() -> DictFull {
     unsafe {
         let p = pg::a_dict_full_cb() as usize;
-        *(ptr::from_ref(&p).cast::<unsafe extern "C" fn(*const c_void, *mut SiftSrcDictC)>())
+        *(ptr::from_ref(&p).cast::<DictFull>())
     }
 }
-pub(crate) unsafe fn srcdict_get_try(
-    dict: *const SiftSrcDictC,
-    code: u32,
-    len: *mut u32,
-    buf: *mut c_char,
-) -> Result<*const c_char, sift_host::SiftError> {
-    let c = unsafe { pg::dict_get(dict.cast(), u64::from(code), len.cast(), buf.cast()) }?;
-    Ok(c as *const c_char)
-}
-#[inline]
-pub(crate) unsafe fn w128_to_decimal(hi: i64, lo: i64, scale: c_int, out: *mut c_char) {
-    let v = (i128::from(hi) << 64) | i128::from((lo as u64) ^ (1u64 << 63));
-    let _ = unsafe { sift_col_w128_to_decimal(crate::core::wide::SiftW128C::from_i128(v), scale, out) };
-}
-pub(crate) unsafe fn text_numeric_try(txt: *const c_char, out: *mut u8) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::numeric_input(txt, out.cast()) }?;
+/// The stored form of the numeric that the text `txt` writes, into `out`.
+pub(crate) unsafe fn text_numeric_try(txt: &core::ffi::CStr, out: &mut [u8]) -> Result<u32, sift_host::SiftError> {
+    let c = unsafe { pg::numeric_input(txt.as_ptr(), out.as_mut_ptr().cast()) }?;
     Ok(c as u32)
 }
 pub(crate) unsafe fn ctest_make_try(
@@ -111,50 +90,46 @@ pub(crate) fn numeric_wide_key_try(
     Ok((c as i64 as c_int, hi, lo))
 }
 pub(crate) unsafe fn datum_values_try(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     d: usize,
-    lanes: *mut SiftColValueC,
+    lanes: &mut [SiftColValueC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_datum_values(def.cast(), d as u64, lanes.cast()) }
+    assert!(lanes.len() >= usize::from(def.lanes));
+    unsafe { pg::col_datum_values(ptr::from_ref(def).cast(), d as u64, lanes.as_mut_ptr().cast()) }
 }
-pub(crate) unsafe fn interval_lanes_try(
-    d: usize,
-    l0: *mut i64,
-    l1: *mut i64,
-    l2: *mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn interval_lanes_try(d: usize) -> Result<[i64; 3], sift_host::SiftError> {
+    let mut lanes = [0i64; 3];
+    let [l0, l1, l2] = lanes.each_mut().map(ptr::from_mut);
     unsafe { pg::col_interval_lanes(d as u64, l0.cast(), l1.cast(), l2.cast()) };
-    Ok(())
+    Ok(lanes)
 }
-pub(crate) unsafe fn numeric_image_try(
-    d: usize,
-    len: *mut u32,
-    dscale: *mut i32,
-) -> Result<*const u8, sift_host::SiftError> {
-    let c = unsafe { pg::col_numeric_image(d as u64, len.cast(), dscale.cast()) }?;
-    Ok(c as *const u8)
+/// The address, length and display scale of the image of a numeric datum.
+pub(crate) unsafe fn numeric_image_try(d: usize) -> Result<(usize, u32, i32), sift_host::SiftError> {
+    let (mut len, mut dscale) = (0u32, 0i32);
+    let image = unsafe { pg::col_numeric_image(d as u64, (&raw mut len).cast(), (&raw mut dscale).cast()) }?;
+    Ok((image as usize, len, dscale))
 }
 pub(crate) unsafe fn shape_test_try(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     typid: u32,
     op: c_int,
     d: usize,
     mcxt: &HostMemCtx,
-    t: *mut SiftColWTestC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg::raw::col_shape_test(def.cast(), u64::from(typid), i64::from(op), d as u64, mcxt.as_ptr(), t.cast(), err)
-    }
-    .0
+    t: &mut SiftColWTestC,
+) -> Result<(), SiftError> {
+    let def = ptr::from_ref(def).cast();
+    pg::run(|err| unsafe {
+        let (typid, op, t) = (u64::from(typid), i64::from(op), ptr::from_mut(t).cast());
+        pg::raw::col_shape_test(def, typid, op, d as u64, mcxt.as_ptr(), t, err)
+    })
 }
 pub(crate) unsafe fn shape_apply_try(
     unit: &SiftColUnitC,
-    t: *const SiftColWTestC,
-    sel: *mut crate::abi::ws::SiftColSelC,
+    t: &SiftColWTestC,
+    sel: &mut crate::abi::ws::SiftColSelC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::col_shape_apply(core::ptr::from_ref(unit).cast(), t.cast(), sel.cast()) }?;
-    Ok(c != 0)
+    let (unit, t, sel) = (ptr::from_ref(unit).cast(), ptr::from_ref(t).cast(), ptr::from_mut(sel).cast());
+    Ok(unsafe { pg::col_shape_apply(unit, t, sel) }? != 0)
 }
 #[inline]
 pub(crate) fn def_is_wide(def: &SiftColDef) -> bool {
@@ -206,30 +181,16 @@ pub(crate) unsafe fn def_typid_try(
     let c = unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) };
     Ok(c as u32)
 }
-pub(crate) unsafe fn list_append_str_try(list: *mut PgList, s: &[u8]) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, true, s.as_ptr().cast(), s.len() as u64) }?;
-    Ok(c.cast())
-}
-pub(crate) unsafe fn list_append_ptr_try(
-    list: *mut PgList,
-    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
-) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, false, p.map_or(ptr::null(), |expr| expr.as_ptr().cast()), 0) }?;
-    Ok(c.cast())
-}
+/// The table, attributes, columns and tuple descriptor of an index.
 pub(crate) unsafe fn index_meta_copy_try(
     index: &HostRel,
-) -> Result<(u32, c_int, c_int, *const SiftColDef, *const PgTupleDesc), SiftError> {
+) -> Result<(u32, c_int, &[SiftColDef], &PgTupleDesc), SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let m = *sift_pg_col::am::index_api::sift_col_index_defs(index.as_ptr());
-            (
-                m.heapoid,
-                m.natts,
-                m.ncols,
-                m.cols.cast_const().cast(),
-                sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()).cast_const().cast(),
-            )
+            let cols = opt_slice(m.cols.cast_const().cast(), m.ncols.max(0) as usize);
+            let desc = sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()).cast_const();
+            (m.heapoid, m.natts, cols, &*desc.cast())
         })
     }
 }
@@ -247,22 +208,13 @@ pub(crate) unsafe fn col_att_expr_try(
 pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
-pub(crate) unsafe fn col_index_meta_try(
-    index: &HostRel,
-    memo: *mut SiftColLeafMemoC,
-    stats_out: *mut [u8; 80],
-) -> Result<(c_int, *const SiftColDef), SiftError> {
-    let c =
-        pg::run(|err| unsafe { pg::raw::col_index_meta(index.as_ptr().cast(), memo.cast(), stats_out.cast(), err) })?;
-    Ok((c.0 as c_int, c.1.cast()))
-}
 pub(crate) unsafe fn col_scan_note_try(
     index: &HostRel,
     cs: &mut crate::abi::src::SiftColSourceC,
 ) -> Result<(), SiftError> {
     let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
     if settings.8 && settings.9 {
-        pg::run(|err| unsafe { pg::raw::scans_note(index.as_ptr().cast(), cs, err) })?;
+        pg::run(|err| unsafe { pg::raw::scans_note(index.as_ptr().cast(), core::ptr::from_mut(cs).cast(), err) })?;
     }
     Ok(())
 }
@@ -270,45 +222,40 @@ pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), s
     unsafe { pg::col_maint_tick(u64::from(indexoid), dirty_rows) }
 }
 pub(crate) unsafe fn srczone_preds_try(
-    zones: *mut SiftSrcZoneTestsC,
+    zones: &mut SiftSrcZoneTestsC,
     mcxt: &HostMemCtx,
-    prune: *const SiftSrcPruneC,
-    nprune: c_int,
-    preds: *mut SiftColPredC,
+    prune: &[SiftSrcPruneC],
+    preds: &mut [SiftColPredC],
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::core::src_zone::sift_srczone_preds(
-                zones.cast(),
+                ptr::from_mut(zones).cast(),
                 mcxt.as_ptr(),
                 ptr::null(),
                 ptr::null(),
-                prune.cast(),
-                nprune,
-                preds.cast(),
+                prune.as_ptr().cast(),
+                prune.len() as c_int,
+                preds.as_mut_ptr().cast(),
             )
         })
     }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
-    quals: *const sift_abi::PgList,
-    bound: *mut SiftSrcBoundC,
+    quals: &sift_abi::PgList,
+    bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srcfold_range(false, quals.cast(), 0, 0, bound.cast()) }?;
+    let quals = ptr::from_ref(quals).cast();
+    let c = unsafe { pg::srcfold_range(false, quals, 0, 0, bound.as_mut_ptr().cast()) }?;
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn srcfold_range_try(
-    quals: *const sift_abi::PgList,
+    quals: &sift_abi::PgList,
     set: c_int,
     idx: c_int,
-    bd: *mut SiftSrcBoundC,
+    bound: &mut [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS],
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srcfold_range(true, quals.cast(), i64::from(set), i64::from(idx), bd.cast()) }?;
+    let quals = ptr::from_ref(quals).cast();
+    let c = unsafe { pg::srcfold_range(true, quals, i64::from(set), i64::from(idx), bound.as_mut_ptr().cast()) }?;
     Ok(c as i64 as c_int)
-}
-pub(crate) unsafe fn rd_nsb_try(
-    rd: &crate::leaf::reader_vtables::SiftF1ReaderOpsC,
-    src: *mut u8,
-) -> Result<u32, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| (rd.nsb)(src.cast())) }
 }

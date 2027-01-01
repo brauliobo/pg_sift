@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
 fn unit_cx(r: &mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {
         if r.hcx.is_null() {
-            sift_pg_base::host_result!(allocset_create(r.cxt, c"sift f1 histogram".as_ptr(), &mut r.hcx))?;
+            r.hcx = crate::common::allocset_create(r.cxt, c"sift f1 histogram")?;
         }
         sift_r3_mcxt_reset(r.hcx);
         Ok(())

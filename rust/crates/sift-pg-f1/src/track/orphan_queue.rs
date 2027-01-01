@@ -15,7 +15,7 @@ use sift_pg_base::host_result;
 pub(super) struct OrphanTable(NonNull<OrphanShmC>);
 impl OrphanTable {
     pub(super) fn attach() -> Option<Self> {
-        NonNull::new(unsafe { pg::orphan_shm_get() as *mut OrphanShmC }).map(Self)
+        NonNull::new(pg::orphan_shm_get() as *mut OrphanShmC).map(Self)
     }
     pub(super) fn lock(self) -> OrphanSpinGuard {
         unsafe { pg::spin_acquire(self.0.as_ptr().cast()) };
@@ -263,7 +263,7 @@ pub(super) fn drop_cci() -> Result<(), SiftError> {
 }
 
 pub(super) fn drop_top_xid() -> Result<u32, SiftError> {
-    Ok(unsafe { pg::get_top_transaction_id()? } as u32)
+    Ok(pg::get_top_transaction_id()? as u32)
 }
 
 #[inline]
@@ -278,23 +278,23 @@ pub(super) fn drop_stmt_start_ts() -> i64 {
 
 #[inline]
 pub(super) fn drop_xact_is_pre_end(event: c_int) -> bool {
-    unsafe { pg::xact_is_pre_end(i64::from(event)) != 0 }
+    pg::xact_is_pre_end(i64::from(event)) != 0
 }
 
 pub(super) fn drop_rel_exists(oid: u32) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::search_sys_cache_exists1(u64::from(oid))? } != 0)
+    Ok(pg::search_sys_cache_exists1(u64::from(oid))? != 0)
 }
 
 pub(super) fn drop_finish_concurrent(heapoid: u32) -> Result<(), SiftError> {
-    unsafe { pg::note_drop(u64::from(heapoid)) }
+    pg::note_drop(u64::from(heapoid))
 }
 
 pub(super) fn drop_finish_keystore() -> Result<bool, SiftError> {
-    Ok(unsafe { pg::keystore_finish_drops()? } != 0)
+    Ok(pg::keystore_finish_drops()? != 0)
 }
 
 pub(super) fn drop_test_gate_and_mutant() -> Result<bool, SiftError> {
-    Ok(unsafe { pg::orphan_gate()? } != 0)
+    Ok(pg::orphan_gate()? != 0)
 }
 
 pub(super) fn drop_init_callbacks() -> Result<(bool, i64), SiftError> {

@@ -150,7 +150,7 @@ impl SiftColDeadRs {
     fn write_records(&self) -> Result<Option<Vec<u64>>, SiftError> {
         let parent_cx = self.cxt_ref()?;
         let tmp_raw: *mut HostMemCtx =
-            unsafe { crate::leaf::helpers::create_context(parent_cx.as_ptr(), c"sift dead addresses lookup", false)? };
+            crate::common::allocset_create(parent_cx.as_ptr(), c"sift dead addresses lookup")?;
         let tmp_guard = unsafe { PgMemCtx::from_owned(tmp_raw) }
             .ok_or_else(|| SiftError::invariant("null dead-address lookup context"))?;
         let tmp_mcxt = tmp_guard.mcxt();
@@ -296,11 +296,8 @@ pub unsafe fn sift_rs_col_dead_begin(
 ) -> Result<Box<SiftColDeadRs>, SiftError> {
     unsafe {
         let init = dv_init(index, old_rel)?;
-        let cxt_raw = crate::leaf::helpers::create_context(
-            sift_pg_agg_exec::sift_host_current_mcxt(),
-            c"sift dead addresses",
-            false,
-        )?;
+        let cxt_raw =
+            crate::common::allocset_create(sift_pg_agg_exec::sift_host_current_mcxt(), c"sift dead addresses")?;
         Ok(Box::new(SiftColDeadRs::new(index, log, init, PgMemCtx::from_owned(cxt_raw))))
     }
 }

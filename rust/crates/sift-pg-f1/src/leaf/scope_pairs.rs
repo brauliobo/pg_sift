@@ -50,7 +50,7 @@ impl SiftScopeSpecsC {
         })
     }
 }
-unsafe fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
+fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     unsafe {
         let rel =
             crate::common::host_out(ptr::null_mut(), |out, err| sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, err))?;

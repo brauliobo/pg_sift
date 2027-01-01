@@ -193,7 +193,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize
             return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-        let cx = allocset_cache_try(sift_pg_base::pg::context(parent), c"sift cache write buffer leaf")?;
+        let cx = allocset_cache_try(sift_pg_base::pg::context(parent), c"sift cache write buffer leaf")?.as_ptr();
         let ptr_lf = pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
         let lfr = &mut *ptr_lf;
         lfr.cx = cx;
@@ -378,13 +378,13 @@ pub(crate) unsafe fn sift_rs_cwbuf_bulkdelete(
 ) -> Result<i64, SiftError> {
     wbuf_flush_for_read_impl(index)?;
     let hs = wbuf_hs(u16::from(entry.format));
-    unsafe { lane_bulkdelete_try(index, entry, hs, dead, stats.map_or(ptr::null_mut(), |s| s.as_ptr())) }
+    unsafe { lane_bulkdelete_try(index, entry, hs, dead, stats.map(core::ptr::NonNull::from)) }
 }
 pub fn sift_rs_cwbuf_pages(index: &HostRel, entry: &SiftSegEntryC) -> Result<(c_int, *mut c_void), SiftError> {
     wbuf_flush_for_read_impl(index)?;
     // SAFETY: `index` is open and `entry` is one of its segments.
-    let (n, out) = unsafe { lane_extents_try(index, entry)? };
-    Ok((n, out.cast()))
+    let extents = unsafe { lane_extents_try(index, entry)? };
+    Ok((extents.len() as c_int, extents.as_mut_ptr().cast()))
 }
 pub fn sift_rs_cwbuf_summary(index: &HostRel, entry: &SiftSegEntryC) -> Result<(u64, u64), SiftError> {
     wbuf_flush_for_read_impl(index)?;

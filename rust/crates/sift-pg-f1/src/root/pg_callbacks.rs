@@ -97,7 +97,7 @@ pub unsafe fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo, SiftError> {
     })
 }
 pub(crate) fn rel_exists(oid: u32) -> bool {
-    unsafe { crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0 }
+    crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0
 }
 pub(crate) unsafe fn opt_str(rel: &HostRel, which: i32) -> *const c_char {
     let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.as_ptr(), i32s_2: which);

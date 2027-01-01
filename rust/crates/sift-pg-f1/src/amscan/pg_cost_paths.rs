@@ -1,13 +1,14 @@
-use crate::abi::pg_req::F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO;
 use crate::abi::pg_req::F1A_TAG_CONST as TAG_CONST;
 use crate::abi::pg_req::F1A_TAG_NULL_TEST as TAG_NULL_TEST;
 use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
 use crate::abi::pg_req::F1A_TAG_SAO_EXPR as TAG_SAO_EXPR;
 use crate::abi::pg_req::{ParallelWorker, RootOptions};
-use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
+use crate::amscan::cost_ranges::{CostInput, CostQual};
+use crate::amscan::plan_view::{Attnos, PlanIndex, PlanRel, plan_index, plan_rel};
 use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
+use crate::core::store_card::SiftColZonesC;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{list_pair, opt_str, palloc_cur};
@@ -15,16 +16,18 @@ use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
 use crate::table::col_am::rel::sift_rs_col_plan_memo;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf};
 use sift_col_am::preds::COL_STRAT_LIKE;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::Node;
 const COL_STRAT_STARTS_WITH: i32 = 8;
 const SIFT_COST_COL_US_PER_UNIT: f64 = 1.75;
 const F1_CGORD_OL_WHOLE: u8 = 1;
@@ -63,7 +66,7 @@ pub(super) struct CostEnv {
     pub col_am_oid: u32,
 }
 pub(super) fn cost_env() -> CostEnv {
-    let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
+    let r = pg::col_am_oid().unwrap_or_default();
     CostEnv {
         seq_page_cost: r.1,
         cpu_tuple_cost: r.2,
@@ -85,20 +88,16 @@ pub(super) unsafe fn is_scope_journal_rel(rel: &HostRel) -> Result<bool, SiftErr
 pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     sift_rs_scope_journal_managed(oid)
 }
-pub(super) unsafe fn pull_varattnos(
-    bm: *mut sift_abi::PgNode,
-    node: *mut sift_abi::PgNode,
-    varno: u32,
-) -> Result<*mut c_void, SiftError> {
-    let r = unsafe { pg::pull_varattnos(bm.cast(), node.cast(), varno) }?;
-    Ok(r.cast())
-}
-pub(super) unsafe fn node_inspect<'a>(
+pub(super) fn node_inspect<'a>(
     node: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
 ) -> pg::NodeInfo<'a> {
-    unsafe { pg::inspect_node(node) }.unwrap_or_default()
+    pg::inspect_node(node).unwrap_or_default()
 }
-fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
+/// The values of an array constant, sorted, kept for the plan that reads them.
+///
+/// # Safety
+/// The values are not used past planning.
+unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftError> {
     unsafe {
         let (mut plan, mut cx) = (0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::default();
@@ -125,7 +124,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 None
             });
             if let Some(pair) = hit {
-                return Ok(pair);
+                return Ok(crate::guard::opt_slice(pair.0, pair.1.max(0) as usize));
             }
         }
         let rd = pg::datum_get_array_type_p(const_datum, true)?;
@@ -172,85 +171,76 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 });
             }
         }
-        Ok((vals, m as i32))
+        Ok(crate::guard::opt_slice(vals, m))
     }
 }
-unsafe fn clause_range(
-    root: *mut sift_abi::HostPlannerInfo,
+/// The range, or the sorted set of values, that a clause confines a column to.
+#[derive(Copy, Clone)]
+struct ClauseRange<'p> {
+    lo: i64,
+    hi: i64,
+    set: Option<&'p [i64]>,
+}
+unsafe fn clause_range<'p>(
+    root: &HostPlannerInfo,
     opfamily: u32,
-    clause: *mut sift_abi::PgNode,
-    lo: &mut i64,
-    hi: &mut i64,
-    set: &mut *const i64,
-    nset: &mut c_int,
-) -> Result<bool, SiftError> {
-    *lo = i64::MIN;
-    *hi = i64::MAX;
-    *set = ptr::null();
-    *nset = 0;
-    let ni = unsafe { node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(clause.cast())) };
+    clause: Option<PgRef<'p, Node>>,
+) -> Result<Option<ClauseRange<'p>>, SiftError> {
+    let ni = node_inspect(clause);
     let tag = ni.0;
     if tag != TAG_OPER_EXPR && tag != TAG_SAO_EXPR {
-        return Ok(false);
+        return Ok(None);
     }
     let opno = ni.1;
-    let args = ni.args().as_ptr();
-    let (left, right0) = unsafe { list_pair(sift_pg_base::pg::borrow::PgListRef::from_raw(args.cast())) };
-    let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
-    let re = unsafe { pg::estimate_expression_value(root, right0.cast()) }?;
-    let right = re;
-    let ri = unsafe { node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(right.cast())) };
+    let (left, right) = list_pair(ni.args());
+    let strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
+    let right = unsafe { pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.cast()) }?;
+    let ri = unsafe { node_inspect(PgRef::from_raw(right.cast())) };
     if ri.0 != TAG_CONST || ri.4 {
-        return Ok(false);
+        return Ok(None);
     }
-    let ctype = ri.1;
-    let cval = ri.6;
+    let (ctype, cval) = (ri.1, ri.6);
     let ltype = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::exprType(left.cast())) }?;
     let rtype = if tag == TAG_OPER_EXPR { ctype } else { unsafe { pg::get_element_type(ctype) }? };
+    let mut range = ClauseRange { lo: i64::MIN, hi: i64::MAX, set: None };
     let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
     if rx.0 {
         if tag != TAG_OPER_EXPR {
-            return Ok(false);
+            return Ok(None);
         }
         let rxb = unsafe { pg::xtime_pair(ltype, ctype, true, cval, strat) }?;
         if rxb.1 != 1 {
-            return Ok(false);
+            return Ok(None);
         }
-        strat = rxb.2;
-        let v = rxb.3;
-        apply_bound(strat, v, lo, hi);
-        return Ok(true);
+        apply_bound(rxb.2, rxb.3, &mut range.lo, &mut range.hi);
+        return Ok(Some(range));
     }
     if tag == TAG_OPER_EXPR {
         let v = match ctype {
             INT2OID => (cval as i16) as i64,
             INT4OID | DATEOID => (cval as i32) as i64,
             INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => cval as i64,
-            _ => return Ok(false),
+            _ => return Ok(None),
         };
-        apply_bound(strat, v, lo, hi);
-        return Ok(true);
+        apply_bound(strat, v, &mut range.lo, &mut range.hi);
+        return Ok(Some(range));
     }
-    let ra = unsafe { pg::datum_get_array_type_p(cval, false) }?;
-    let et = ra.1;
+    let et = unsafe { pg::datum_get_array_type_p(cval, false) }?.1;
     if strat != BT_EQUAL || !matches!(et, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
-        return Ok(false);
+        return Ok(None);
     }
-    let (keys, nk) = sorted_keys(cval, et)?;
-    *set = keys;
-    *nset = nk;
-    Ok(true)
+    range.set = Some(unsafe { sorted_keys(cval, et)? });
+    Ok(Some(range))
 }
-unsafe fn prefix_clause(args: *mut sift_abi::PgList, strategy: i32) -> Result<bool, SiftError> {
+fn prefix_clause(args: PgListRef<'_, Node>, strategy: i32) -> Result<bool, SiftError> {
     unsafe {
         if strategy != i32::from(COL_STRAT_LIKE) && strategy != COL_STRAT_STARTS_WITH {
             return Ok(false);
         }
-        if crate::pg::list_len(args) != 2 {
+        if args.len() != 2 {
             return Ok(false);
         }
-        let snd = crate::pg::list_nth::<sift_abi::PgNode>(args.cast(), 1).unwrap_or(core::ptr::null_mut());
-        let ci = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(snd.cast()));
+        let ci = node_inspect(args.get(1));
         if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
             return Ok(false);
         }
@@ -266,230 +256,185 @@ unsafe fn prefix_clause(args: *mut sift_abi::PgList, strategy: i32) -> Result<bo
         Ok(b0 != b'%' && b0 != b'_' && b0 != b'\\')
     }
 }
-fn ios_var_columns(ii_r: &pg::IndexInfo, rel_r: &pg::RelationInfo) -> Result<c_int, SiftError> {
-    let relid = rel_r.6;
-    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.0.cast(), relid)? };
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rel_r.1.cast()) } {
-        let rri = unsafe { pg::pseudoconstant(&*ri.cast()) };
-        used =
-            unsafe { pull_varattnos(used.cast(), rri.0.map_or(core::ptr::null_mut(), |n| n.as_ptr()).cast(), relid)? };
-    }
-    let nk = ii_r.9;
-    let keys = ii_r.3;
-    let colls = ii_r.4.cast::<u32>();
-    let mut n = 0;
-    for col in 0..nk as usize {
-        let (coll, k) = unsafe { (*colls.add(col), *keys.add(col)) };
-        if coll != 0 && unsafe { sift_pg_base::pg::externs::bms_is_member(k - FIRST_LOW_INVALID_ATTNO, used.cast()) } {
-            n += 1;
-        }
-    }
-    Ok(n)
+fn ios_var_columns(index: &PlanIndex<'_>, rel: &PlanRel<'_>) -> Result<c_int, SiftError> {
+    let used = Attnos::read_by(rel, rel.relid)?;
+    let text = index.collations.iter().zip(index.keys).filter(|(coll, key)| **coll != 0 && used.contains(**key));
+    Ok(text.count() as c_int)
 }
+/// The selectivity of the restrictions of `path` taken together.
 pub(crate) unsafe fn sift_cpg_amcost_range_sel(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
-    ris: *const *mut c_void,
-    nris: c_int,
-    out_sel: &mut f64,
-) -> Result<(), SiftError> {
-    let rp = unsafe { pg::path_info(&*path.cast()) };
-    let rii = unsafe { pg::index_info(rp.index.as_ptr(), false, false) };
-    let rrel = unsafe { pg::scan_relation_info(rii.0, false, core::ptr::null_mut()) };
-    let mut lst = ptr::null_mut();
-    for i in 0..nris as usize {
-        lst = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(lst, *ris.add(i))) }?;
-    }
-    let mut rs: f64 = Default::default();
-    let sel_res = {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::server::clauselist_selectivity(
-                    root,
-                    lst.cast(),
-                    rrel.6 as i32,
-                    0,
-                    core::ptr::null_mut(),
-                )
-            })
+    root: &HostPlannerInfo,
+    path: PgRef<'_, Node>,
+    clauses: &[PgRef<'_, Node>],
+) -> Result<f64, SiftError> {
+    unsafe {
+        let info = pg::path_info(&*path.as_ptr().cast());
+        let index = pg::index_info(info.index.as_ptr(), false, false);
+        let relid = pg::scan_relation_info(index.0, false, ptr::null_mut()).6;
+        let mut list = ptr::null_mut();
+        for &clause in clauses {
+            list = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, clause.as_ptr().cast()))?;
         }
-        .map(|value| {
-            rs = value;
-        })
-    };
-    unsafe { crate::pg::ast::list_free(lst.cast()) };
-    sel_res?;
-    *out_sel = rs;
-    Ok(())
+        let root = ptr::from_ref(root).cast_mut();
+        let selectivity = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::clauselist_selectivity(root, list.cast(), relid as i32, 0, ptr::null_mut())
+        });
+        crate::pg::ast::list_free(list.cast());
+        selectivity
+    }
 }
-pub(crate) unsafe fn sift_cpg_amcost_extract(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
+/// What the cost of a scan of `path` is computed from.
+pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
+    root: &'p HostPlannerInfo,
+    path: PgRef<'p, Node>,
     loop_count: f64,
-    out: &mut CostPlanInC,
-) -> Result<(), SiftError> {
+) -> Result<CostInput<'p>, SiftError> {
     unsafe {
         let env = cost_env();
-        let rp = pg::path_info(&*path.cast());
-        let rii = pg::index_info(rp.index.as_ptr(), false, false);
-        let rrel = pg::scan_relation_info(rii.0, false, core::ptr::null_mut());
-        let indexoid = rii.7;
-        let irel = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
-        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr());
-        if is_scope_journal_rel(&irel)? || scope_journal_managed(indexoid)? {
-            (*out).skip_stale = true;
-            return Ok(());
+        let info = pg::path_info(&*path.as_ptr().cast());
+        let index_node = PgRef::from_raw(info.index.as_ptr().cast::<Node>());
+        let index = plan_index(index_node.ok_or_else(|| SiftError::invariant("a path without its index"))?)?;
+        let rel = plan_rel(index.rel.cast());
+        let root_ptr = ptr::from_ref(root).cast_mut();
+        let irel = OpenRel::<IndexRel>::open(index.oid, LockMode::ACCESS_SHARE)?;
+        let mut options = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr());
+        let mut out = CostInput::default();
+        if is_scope_journal_rel(&irel)? || scope_journal_managed(index.oid)? {
+            out.skip_stale = true;
+            return Ok(out);
         }
-        rcr.try_call()?;
-        if rcr.b4 {
-            (*out).skip_stale = true;
-            return Ok(());
+        options.try_call()?;
+        if options.b4 {
+            out.skip_stale = true;
+            return Ok(out);
         }
-        let rgc = pg::genericcostestimate(root, path.cast(), loop_count)?;
-        let mut num_index_tuples = rgc.0;
-        let mut index_sel = rgc.1;
-        let num_sa_scans = rgc.2;
+        let generic = pg::genericcostestimate(root_ptr, path.as_ptr().cast(), loop_count)?;
+        let (mut num_index_tuples, mut index_sel, num_sa_scans) = generic;
         let mut handed = 0.0f64;
         let mut eb = SiftErrBuf::default();
-        let st = sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb);
+        let st = sift_rs_col_handed_sel(root_ptr.cast(), path.as_ptr().cast(), false, &mut handed, &mut eb);
         check_host_st(st, &eb)?;
         if index_sel > 0.0 {
             num_index_tuples *= handed / index_sel;
         }
         index_sel = handed;
-        let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
-        let o = &mut *out;
-        o.scale = scale;
-        o.num_index_tuples = num_index_tuples;
-        o.index_selectivity = index_sel;
-        o.num_sa_scans = num_sa_scans;
-        o.rel_pages = rrel.8;
-        o.rel_tuples = rrel.9;
-        o.index_pages = rii.11;
-        o.seq_page_cost = env.seq_page_cost;
-        o.cpu_tuple_cost = env.cpu_tuple_cost;
-        o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
-        o.nkeycolumns = rii.9;
-        o.is_index_scan = rp.scan;
-        o.is_index_only = rp.only;
-        let scandir = rp.direction;
-        let pathkeys = rp.keys.as_ptr();
-        if scandir != 0 && !pathkeys.is_null() {
+        out.scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
+        out.num_index_tuples = num_index_tuples;
+        out.index_selectivity = index_sel;
+        out.num_sa_scans = num_sa_scans;
+        out.rel_pages = rel.pages;
+        out.rel_tuples = rel.tuples;
+        out.index_pages = index.pages;
+        out.seq_page_cost = env.seq_page_cost;
+        out.cpu_tuple_cost = env.cpu_tuple_cost;
+        out.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
+        out.nkeycolumns = index.nkeys as c_int;
+        out.is_index_scan = info.scan;
+        out.is_index_only = info.only;
+        if info.direction != 0 && !info.keys.as_ptr().is_null() {
             let mut pair = false;
-            let mut te0_expr = ptr::null_mut();
-            if !rii.1.is_null() {
-                let te0 = crate::pg::list_nth::<sift_abi::PgNode>(rii.1.cast(), 0).unwrap_or(core::ptr::null_mut());
-                let rte = pg::resname(&*te0.cast());
-                te0_expr = rte.0.map_or(core::ptr::null_mut(), |n| n.as_ptr());
-                if let Some(nm) = rte.1 {
-                    pair = nm.to_bytes() == b"sift_ordered_pair_scan";
-                }
+            let mut first_expr = ptr::null_mut();
+            if let Some(te) = index.targets.get(0) {
+                let (expr, name) = pg::resname(&*te.as_ptr().cast());
+                first_expr = expr.map_or(ptr::null_mut(), |n| n.as_ptr());
+                pair = name.is_some_and(|name| name.to_bytes() == b"sift_ordered_pair_scan");
             }
-            let first_ptr = rcr.p7.cast::<c_int>();
-            let leaf = *first_ptr.add(1);
-            let pagg = rcr.p4.cast::<SiftCPaggSpecC>();
-            o.is_ordered = true;
-            o.ordered_whole =
+            let leaf = *options.p7.cast::<c_int>().add(1);
+            let pagg = options.p4.cast::<SiftCPaggSpecC>();
+            out.is_ordered = true;
+            out.ordered_whole =
                 pair || (leaf >= 0 && !pagg.is_null() && (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE);
-            o.ordered_groups = if pair && !rp.clauses.is_empty() {
+            out.ordered_groups = if pair && !info.clauses.is_empty() {
                 1.0
             } else if pair {
-                let rng = pg::group_count(root, te0_expr.cast(), rrel.9.max(1.0))?;
-                rng.min(num_index_tuples)
+                pg::group_count(root_ptr, first_expr.cast(), rel.tuples.max(1.0))?.min(num_index_tuples)
             } else {
                 0.0
             };
-            return Ok(());
+            return Ok(out);
         }
-        let nk = rii.9 as usize;
-        let first_copy = palloc_cur((nk + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
-        sift_pg_base::guard::copy_opt(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
-        o.first = first_copy;
-        o.nleaves = rcr.i32s_5;
-        let (ls0, z0, _, _) = leaf_cache_entry(&irel, None)?;
-        o.ls = ls0;
-        o.z = z0.cast();
+        let keys = index.nkeys + 1;
+        let first = palloc_cur(keys * size_of::<c_int>(), false)?.cast::<c_int>();
+        sift_pg_base::guard::copy_opt(options.p7.cast::<c_int>(), first, keys);
+        out.first = crate::guard::opt_slice(first, keys);
+        let (stats, zones, _, _) = leaf_cache_entry(&irel, None)?;
+        out.ls = crate::guard::opt_slice(stats, options.i32s_5.max(0) as usize);
+        out.z = zones.cast::<SiftColZonesC>().as_ref();
         drop(irel);
-        o.ios_var_cols = if o.is_index_only { ios_var_columns(&rii, &rrel)? } else { 0 };
-        let rroot = pg::query_info(&*root);
-        let ic_list = rp.clauses.as_ptr();
-        if rroot.unplanned_parent {
-            for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
-                let ric = pg::indexquals(ic);
-                for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
-                    let rri = pg::pseudoconstant(&*ri.cast());
-                    if pg::f1a1_exec_param_of_parent(rri.0.map_or(core::ptr::null_mut(), |n| n.as_ptr()).cast(), root)?
-                    {
-                        o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
+        out.ios_var_cols = if out.is_index_only { ios_var_columns(&index, &rel)? } else { 0 };
+        let query = pg::query_info(root);
+        if query.unplanned_parent {
+            for ic in info.clauses.iter().flatten() {
+                let (_, quals) = pg::indexquals(ic.as_ptr().cast());
+                for ri in PgListRef::<Node>::from_raw(quals.cast()).iter().flatten() {
+                    let (clause, ..) = pg::pseudoconstant(&*ri.as_ptr().cast());
+                    let clause = clause.map_or(ptr::null_mut(), |n| n.as_ptr());
+                    if pg::f1a1_exec_param_of_parent(clause.cast(), root_ptr)? {
+                        out.rescan = 0.9 * (rel.pages * env.seq_page_cost + rel.tuples * env.cpu_tuple_cost);
                     }
                 }
             }
         }
-        let mut total_q = 0usize;
-        for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
-            let ric = pg::indexquals(ic);
-            total_q += (crate::pg::list_len(ric.1.cast()) as i32).max(0) as usize;
+        for ic in info.clauses.iter().flatten() {
+            let (col, quals) = pg::indexquals(ic.as_ptr().cast());
+            let (leaf, opfamily) = (out.first[(col + 1) as usize], index.opfamilies[col as usize]);
+            for ri in PgListRef::<Node>::from_raw(quals.cast()).iter().flatten() {
+                out.quals.push(cost_qual(root, &rel, &out, ri, col, leaf, opfamily)?);
+            }
         }
-        let qs = if total_q > 0 {
-            palloc_cur(total_q * size_of::<CostQualC>(), true)?.cast::<CostQualC>()
-        } else {
-            ptr::null_mut()
+        Ok(out)
+    }
+}
+/// One restriction `ri` on the column `col`.
+unsafe fn cost_qual<'p>(
+    root: &HostPlannerInfo,
+    rel: &PlanRel<'_>,
+    input: &CostInput<'p>,
+    ri: PgRef<'p, Node>,
+    col: c_int,
+    leaf: c_int,
+    opfamily: u32,
+) -> Result<CostQual<'p>, SiftError> {
+    unsafe {
+        let root_ptr = ptr::from_ref(root).cast_mut();
+        let (clause, ..) = pg::pseudoconstant(&*ri.as_ptr().cast());
+        let clause = clause.and_then(|n| PgRef::from_raw(n.as_ptr().cast::<Node>()));
+        let ci = node_inspect(clause);
+        let tag = ci.0;
+        let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR { ci.1 } else { 0 };
+        let is_op = tag == TAG_OPER_EXPR;
+        let is_sao = tag == TAG_SAO_EXPR;
+        let strategy = if opno != 0 { pg::get_op_opfamily_strategy(opno, opfamily)? as i32 } else { 0 };
+        let mut q = CostQual {
+            col,
+            leaf,
+            strategy,
+            is_op,
+            is_sao,
+            is_nulltest: tag == TAG_NULL_TEST,
+            use_or: is_sao && ci.4,
+            is_prefix: is_op && prefix_clause(ci.args(), strategy)?,
+            sel: pg::clause_selectivity(root_ptr, ri.as_ptr().cast(), rel.relid)?,
+            arr_len: 1.0,
+            ri: Some(ri),
+            ..Default::default()
         };
-        let opfams = rii.2.cast::<u32>();
-        let mut qi = 0usize;
-        for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
-            let ric = pg::indexquals(ic);
-            let col = ric.0;
-            let leaf = *first_copy.add((col + 1) as usize);
-            let opf = *opfams.add(col as usize);
-            for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
-                let rri = pg::pseudoconstant(&*ri.cast());
-                let cl = rri.0.map_or(core::ptr::null_mut(), |n| n.as_ptr());
-                let ci = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(cl.cast()));
-                let tag = ci.0;
-                let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR { ci.1 } else { 0 };
-                let q = &mut *qs.add(qi);
-                qi += 1;
-                q.col = col;
-                q.leaf = leaf;
-                q.ri_ptr = ri;
-                q.is_op = tag == TAG_OPER_EXPR;
-                q.is_sao = tag == TAG_SAO_EXPR;
-                q.is_nulltest = tag == TAG_NULL_TEST;
-                q.use_or = q.is_sao && ci.4;
-                q.strategy = if opno != 0 { pg::get_op_opfamily_strategy(opno, opf)? as i32 } else { 0 };
-                q.is_prefix = q.is_op && prefix_clause(ci.args().as_ptr().cast(), q.strategy)?;
-                let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
-                q.sel = rcs;
-                q.arr_len = if q.is_sao {
-                    let snd = crate::pg::list_nth::<sift_abi::PgNode>(ci.args().as_ptr().cast(), 1)
-                        .unwrap_or(core::ptr::null_mut());
-                    pg::array_length(root, snd.cast())?
-                } else {
-                    1.0
-                };
-                if !o.z.is_null() {
-                    let zref = &*o.z;
-                    if leaf >= 0 && leaf < zref.ncols && !(*zref.lo.add(leaf as usize)).is_null() {
-                        let mut set_p = ptr::null();
-                        q.has_range =
-                            clause_range(root, opf, cl.cast(), &mut q.lo, &mut q.hi, &mut set_p, &mut q.nset)?;
-                        q.set = set_p;
-                        if !q.has_range && q.is_op && ci.args().len() == 2 && q.strategy == BT_EQUAL {
-                            let (p0, p1) = list_pair(ci.args());
-                            let a0 = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(p0.cast()));
-                            let a1 = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(p1.cast()));
-                            if a0.0 != TAG_CONST && a1.0 != TAG_CONST {
-                                q.is_param_eq = true;
-                            }
-                        }
-                    }
-                }
-            }
+        if is_sao {
+            let values = ci.args().get(1).map_or(ptr::null_mut(), |n| n.as_ptr());
+            q.arr_len = pg::array_length(root_ptr, values.cast())?;
         }
-        o.quals = qs;
-        o.nquals = qi as i32;
-        Ok(())
+        let Some(zones) = input.z else { return Ok(q) };
+        if leaf < 0 || leaf >= zones.ncols || (*zones.lo.add(leaf as usize)).is_null() {
+            return Ok(q);
+        }
+        (q.lo, q.hi) = (i64::MIN, i64::MAX);
+        if let Some(range) = clause_range(root, opfamily, clause)? {
+            (q.has_range, q.lo, q.hi, q.set) = (true, range.lo, range.hi, range.set);
+        } else if q.is_op && ci.args().len() == 2 && q.strategy == BT_EQUAL {
+            let varies = |at| node_inspect(ci.args().get(at)).0 != TAG_CONST;
+            q.is_param_eq = varies(0) && varies(1);
+        }
+        Ok(q)
     }
 }
 fn apply_bound(strat: i32, v: i64, lo: &mut i64, hi: &mut i64) {

@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{allocset_create, cseg_zone_try, sift_r3_mcxt_reset};
+use crate::abi::ws::{cseg_zone_try, sift_r3_mcxt_reset};
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};

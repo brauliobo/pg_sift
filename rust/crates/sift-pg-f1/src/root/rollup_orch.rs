@@ -5,7 +5,6 @@ use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_FORMAT_PRESENCE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_ROLLUPS};
-use crate::leaf::helpers::create_context;
 use crate::pagg::opt::{calendar_columns, dim_ok_inner};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -24,7 +23,6 @@ use sift_f1_col::choices_logic::format_col_caps;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
-pub type LeafLabelFn = unsafe fn(index: &sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
 pub type IsDoneFn = unsafe fn(index: &sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
@@ -37,7 +35,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
 ) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = create_context(cur, c"sift_col refresh census", false)?;
+        let cx = crate::common::allocset_create(cur, c"sift_col refresh census")?;
         let max_fmt =
             if format_minor >= SIFT_COL_FORMAT_PRESENCE { SIFT_COL_FORMAT_MAX_READ as u8 } else { format_minor as u8 };
         let mut gens = Vec::new();
@@ -70,6 +68,14 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
         Ok(gens)
     }
 }
+/// The path of a column, or the name of its attribute.
+fn leaf_label<'a>(index: &'a sift_abi::HostRel, def: &'a SiftColDef) -> &'a str {
+    // SAFETY: a column's path is a string of its schema, and its attribute one of the index.
+    unsafe {
+        let own = !def.path.is_null() && *def.path != 0;
+        cstr_or_empty(if own { def.path } else { crate::leaf::pg::attname(index, def.attno).as_ptr() })
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
     index: &sift_abi::HostRel,
@@ -77,7 +83,6 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     sp: &SiftCPaggSpecC,
     segs: &[SiftSegEntry],
     format_minor: c_int,
-    label_fn: LeafLabelFn,
     add_fn: &mut dyn FnMut(&CStr, &CStr),
 ) -> Result<(), SiftError> {
     unsafe {
@@ -94,7 +99,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     }
                 }
                 if !have && def.parent < 0 && dim_ok_inner(schema, def) {
-                    let lbl = cstr_or_empty(label_fn(index, def));
+                    let lbl = leaf_label(index, def);
                     if nleft > 0 {
                         left.push_str(", ");
                     }
@@ -116,7 +121,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
             return Ok(());
         }
         let cur = sift_cpg_mcxt_current();
-        let cx = create_context(cur, c"sift_col cap report", false)?;
+        let cx = crate::common::allocset_create(cur, c"sift_col cap report")?;
         let (mut units, mut sets_units, mut pres_units) = (0u32, 0u32, 0u32);
         let mut rows_units = 0u32;
         let mut with_dim = [0u32; SIFT_PAGG_MAX_DIMS];
@@ -192,8 +197,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
             let ndims = sp.ndims.max(0) as usize;
             let nrollups = sp.nrollups.max(0) as usize;
             let dim_lbls: Vec<&str> =
-                (0..ndims).map(|d| cstr_or_empty(label_fn(index, &sc_cols[sp.dim[d].leaf as usize]))).collect();
-            let col_lbls: Vec<&str> = sc_cols.iter().map(|def| cstr_or_empty(label_fn(index, def))).collect();
+                (0..ndims).map(|d| leaf_label(index, &sc_cols[sp.dim[d].leaf as usize])).collect();
+            let col_lbls: Vec<&str> = sc_cols.iter().map(|def| leaf_label(index, def)).collect();
             let mut roll_strs = Vec::with_capacity(nrollups);
             let mut roll_is_rows = [false; SIFT_PAGG_MAX_ROLLUPS];
             for r in 0..nrollups {
@@ -204,7 +209,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         if j > 0 {
                             s.push_str(", ");
                         }
-                        s.push_str(cstr_or_empty(label_fn(index, &sc_cols[sp.rollup[r].dim[j] as usize])));
+                        s.push_str(leaf_label(index, &sc_cols[sp.rollup[r].dim[j] as usize]));
                     }
                     roll_strs.push(s);
                 } else {
@@ -241,7 +246,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    what.push_str(cstr_or_empty(label_fn(index, &sc_cols[c])));
+                    what.push_str(leaf_label(index, &sc_cols[c]));
                 }
             }
             if !what.is_empty() {

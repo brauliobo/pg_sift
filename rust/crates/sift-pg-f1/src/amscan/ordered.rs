@@ -9,7 +9,7 @@ use crate::amscan::{
     ord_work_mem_kb, tid_to_key_d,
 };
 use crate::common::{allocset_create, regrow_huge_in};
-use crate::scan::ggroups_gfree::{SiftColGroupsC, sift_rs_col_gorder_groups_next, sift_rs_col_gorder_groups_open};
+use crate::scan::ggroups_gfree::{SiftColGroupsC, sift_rs_col_gorder_groups_open};
 use crate::scan::source::{sift_rs_col_close, sift_rs_col_open};
 use crate::scan::{GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, bit_test};
 use core::ffi::c_int;
@@ -45,10 +45,10 @@ impl<T: Copy> OrdBuf<T> {
     }
     /// # Safety
     /// `cx` is the context of the earlier calls, and lives as long as this array is used.
-    unsafe fn grow(&mut self, cx: *mut HostMemCtx, room: usize) -> Result<(), SiftError> {
+    unsafe fn grow(&mut self, cx: McxtRef<'static>, room: usize) -> Result<(), SiftError> {
         let cur = if self.room == 0 { ptr::null_mut() } else { self.chunk.as_ptr().cast() };
         // SAFETY: `cur` is the chunk of this array.
-        let raw = unsafe { regrow_huge_in(cx, cur, room * size_of::<T>())? };
+        let raw = unsafe { regrow_huge_in(cx.as_ptr(), cur, room * size_of::<T>())? };
         self.chunk = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?;
         self.room = room;
         Ok(())
@@ -132,7 +132,7 @@ impl Marks {
                 self.base = 0;
             } else {
                 // SAFETY: forwarded from the caller.
-                unsafe { self.mem.grow(cx.as_ptr(), cap)? };
+                unsafe { self.mem.grow(cx, cap)? };
             }
         }
         match &mut self.file {
@@ -198,7 +198,7 @@ pub(crate) struct OrdScan {
     gleaf: c_int,
     kleaf: c_int,
     gcur: i64,
-    cursor: *mut SiftColGroupsC,
+    cursor: Option<&'static mut SiftColGroupsC>,
     bygroup: bool,
     groups: [*mut HostMemCtx; 2],
     gsel: usize,
@@ -230,7 +230,7 @@ impl OrdScan {
             self.spill()?;
             return Ok(false);
         }
-        let cx = self.cx.as_ptr();
+        let cx = self.cx;
         // SAFETY: the arrays live with the scan, in its context.
         unsafe { buf(self).grow(cx, grown)? };
         Ok(true)
@@ -304,18 +304,13 @@ impl OrdScan {
     unsafe fn next_group(&mut self) -> Result<bool, SiftError> {
         let prev = self.merge.take();
         self.ahead = None;
-        let mut found = false;
-        if !self.cursor.is_null() {
-            // SAFETY: the cursor is open.
-            unsafe { host_result!(sift_rs_col_gorder_groups_next(self.cursor, &mut self.gcur, &mut found))? };
-        }
-        // SAFETY: both group contexts are live, and the merge in the reset one is no longer referenced.
-        unsafe {
-            if !found {
-                sift_r3_mcxt_reset(self.groups[self.gsel]);
-                return Ok(false);
-            }
-        }
+        let next = self.cursor.as_mut().map_or(Ok(None), |c| c.next())?;
+        let Some(group) = next else {
+            // SAFETY: the context is live, and the merge in it is no longer referenced.
+            unsafe { sift_r3_mcxt_reset(self.groups[self.gsel]) };
+            return Ok(false);
+        };
+        self.gcur = group;
         let mut b = <SiftOrdBoundC as FromZeros>::new_zeroed();
         b.npin = 1;
         b.pinleaf[0] = self.gleaf;
@@ -350,25 +345,18 @@ impl OrdScan {
             PairKey::Value(v) => Some(v),
         };
         // SAFETY: the source and the context outlive the cursor.
-        unsafe {
-            host_result!(sift_rs_col_gorder_groups_open(
-                self.src.as_mut(),
-                self.gleaf,
-                self.kleaf,
-                only.as_ref().map_or(ptr::null(), ptr::from_ref),
-                self.desc,
-                self.cx,
-                &mut self.cursor
-            ))?;
-        }
-        if !self.cursor.is_null() {
+        self.cursor = unsafe {
+            let (gleaf, kleaf) = (self.gleaf, self.kleaf);
+            sift_rs_col_gorder_groups_open(self.src.as_mut(), gleaf, kleaf, only, self.desc, self.cx)?
+        };
+        if self.cursor.is_some() {
             self.bygroup = true;
             // SAFETY: the cursor is open.
             unsafe { self.next_group()? };
             if !self.bad {
                 return Ok(());
             }
-            self.cursor = ptr::null_mut();
+            self.cursor = None;
             self.bygroup = false;
             self.bad = false;
         }
@@ -423,7 +411,7 @@ impl OrdScan {
             gleaf: 0,
             kleaf: 0,
             gcur: 0,
-            cursor: ptr::null_mut(),
+            cursor: None,
             bygroup: false,
             groups: [ptr::null_mut(); 2],
             gsel: 0,

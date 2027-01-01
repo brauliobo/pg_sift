@@ -101,7 +101,7 @@ impl<'a> NodeInfo<'a> {
         self.3.and_then(PgRef::list).unwrap_or(PgListRef::NIL)
     }
 }
-pub(crate) unsafe fn inspect_node(node: Option<PgRef<'_, Node>>) -> Result<NodeInfo<'_>, SiftError> {
+pub(crate) fn inspect_node(node: Option<PgRef<'_, Node>>) -> Result<NodeInfo<'_>, SiftError> {
     let Some(node) = node else { return Ok(Default::default()) };
     let ptr = node.as_ptr();
     let l = pg_sys::pg_layout();
@@ -213,7 +213,6 @@ pub(crate) unsafe fn path_info(path: &IndexPath) -> F1PathInfo<'_> {
     }
 }
 pub(crate) struct F1PlannerInfo<'a> {
-    pub root: &'a HostPlannerInfo,
     pub targets: PgListRef<'a, Node>,
     pub join: Option<PgRef<'a, Node>>,
     pub having: Option<PgRef<'a, Node>>,
@@ -225,7 +224,7 @@ pub(crate) struct F1PlannerInfo<'a> {
     pub topn: bool,
     pub subquery_or_rls: bool,
 }
-pub(crate) unsafe fn query_info(planner: &HostPlannerInfo) -> F1PlannerInfo<'_> {
+pub(crate) fn query_info(planner: &HostPlannerInfo) -> F1PlannerInfo<'_> {
     unsafe {
         let root = ptr::from_ref(planner).cast::<pg_sys::PlannerInfo>();
         let q = pg_sys::pg_planner_parse(root);
@@ -250,7 +249,6 @@ pub(crate) unsafe fn query_info(planner: &HostPlannerInfo) -> F1PlannerInfo<'_> 
             && (!pg_sys::pg_query_limit_count(q).is_null() || !pg_sys::pg_query_limit_offset(q).is_null());
         let has_sub_or_rls = pg_sys::pg_query_has_sub_links(q) || pg_sys::pg_query_has_row_security(q);
         F1PlannerInfo {
-            root: planner,
             targets: PgListRef::from_raw(pg_sys::pg_query_target_list(q).cast()),
             join: PgRef::from_raw(jt.cast()),
             having: PgRef::from_raw(pg_sys::pg_query_having_qual(q).cast()),

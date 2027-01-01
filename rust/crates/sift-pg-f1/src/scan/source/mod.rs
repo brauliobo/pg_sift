@@ -13,9 +13,9 @@ use crate::scan::unit::{ScanUnit, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
-    SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, check_access_try, close_pg_try, cseg_dict_search_try,
-    cseg_live_try, cseg_unit_sb, host_fail, jitter, open_pg_try, open_table_pg_try, result_to_status, sb_pages,
-    set_ones, sr_ahead_attach, status_out, test_no_roots,
+    SiftColCountersC, bit_test, bits_count, check_access_try, close_pg_try, cseg_dict_search_try, cseg_live_try,
+    cseg_unit_sb, host_fail, jitter, open_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out,
+    test_no_roots,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};

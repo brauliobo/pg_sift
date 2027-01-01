@@ -5,7 +5,6 @@ use crate::host::{
     sift_cseg_dict_nokeep, sift_cseg_dict_peek, sift_cseg_dict_spent, sift_cseg_gordh_find, sift_cseg_gordh_grew,
     sift_cseg_gordh_keep,
 };
-use crate::leaf::helpers::create_context;
 use crate::seg::dict::cseg_dict;
 use crate::seg::dict_exports::dict_get;
 use crate::seg::gorder::core::{gord_probe_ok, gorder_slot};
@@ -70,7 +69,7 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
         }
     }
     // SAFETY: `seg.mcxt` is live; `cx` owns `raw` and `hd`.
-    let cx = unsafe { create_context(seg.mcxt, c"sift cache segment order head", true)? };
+    let cx = unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(seg.mcxt, c"sift cache segment order head")? };
     let memory = unsafe { McxtRef::from_raw(cx) };
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
     unsafe { sift_r3_sr_point(seg) };

@@ -46,7 +46,7 @@ pub(super) fn drop_worker_drop_one(trig_oid: u32, relid: u32, funcoid: u32) -> R
 }
 
 pub(super) fn drop_worker_nap(nap_ms: c_int) -> Result<(), SiftError> {
-    unsafe { pg::worker_nap(i64::from(nap_ms)) }
+    pg::worker_nap(i64::from(nap_ms))
 }
 
 pub(super) fn drop_worker_leave() -> Result<(), SiftError> {

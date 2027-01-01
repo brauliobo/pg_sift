@@ -64,11 +64,8 @@ unsafe fn keep_tids(
     }
     let mut kept = 0;
     for i in 0..tids.len() {
-        let mut hides = false;
-        unsafe {
-            host_result!(tomb_hides_pg_try(so, snap, &tids[i], &mut hides))?;
-        }
-        if !hides {
+        // SAFETY: the log is the one of the scan.
+        if !unsafe { tomb_hides_pg_try(so, snap, &tids[i])? } {
             tids[kept] = tids[i];
             kept += 1;
         }
@@ -86,9 +83,7 @@ unsafe fn keep_unit(
         let rows: Vec<_> = (0..sel.n).filter(|&i| bit_test(sel.bits, i)).collect();
         let tids = sift_rs_col_row_tids(unit, &rows)?;
         for (i, tid) in rows.into_iter().zip(tids) {
-            let mut hides = false;
-            host_result!(tomb_hides_pg_try(so, snap, &tid, &mut hides))?;
-            if hides {
+            if tomb_hides_pg_try(so, snap, &tid)? {
                 bit_clear(sel.bits, i);
             } else {
                 kept += 1;
@@ -231,9 +226,7 @@ unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> R
                 }
             }
             if !so.log.is_null() {
-                let mut hides = false;
-                host_result!(tomb_hides_pg_try(so, ord_snapshot(scan), so.tids.add(so.pos as usize), &mut hides))?;
-                if hides {
+                if tomb_hides_pg_try(so, ord_snapshot(scan), &*so.tids.add(so.pos as usize))? {
                     so.pos += 1;
                     continue;
                 }
@@ -247,8 +240,8 @@ unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> R
 }
 pub unsafe fn sift_rs_col_getbitmap_inner(
     scan: &HostIndexScan,
-    tbm: *mut sift_pg_base::sys::pg::TIDBitmap,
-    out: *mut i64,
+    tbm: &mut sift_pg_base::sys::pg::TIDBitmap,
+    out: &mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -260,7 +253,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
             let mut ntids = 0i64;
             so.ndtids = keep_tids(so, snap, sift_pg_base::guard::opt_slice_mut(so.dtids, so.ndtids as usize))?;
             if so.ndtids > 0 {
-                host_result!(tbm_add_tuples_try(tbm.cast(), so.dtids, so.ndtids as i32, true))?;
+                tbm_add_tuples_try(tbm, crate::guard::opt_slice(so.dtids, so.ndtids as usize), true)?;
                 ntids += so.ndtids as i64;
             }
             let mut unit = <SiftColUnitC as FromZeros>::new_zeroed();
@@ -281,7 +274,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                 if sel.count == 0 {
                     continue;
                 }
-                host_result!(tbm_add_tuples_try(tbm.cast(), so.tids, sel.count as i32, so.recheck))?;
+                tbm_add_tuples_try(tbm, crate::guard::opt_slice(so.tids, sel.count as usize), so.recheck)?;
                 ntids += sel.count as i64;
             }
             Ok(ntids)
@@ -311,15 +304,12 @@ pub unsafe fn sift_rs_col_gettuple_inner(
 }
 pub unsafe fn sift_rs_col_amrescan(
     scan: &HostIndexScan,
-    keys: *const sift_pg_base::sys::pg::ScanKeyData,
-    _nkeys: c_int,
-    _orderbys: *const sift_pg_base::sys::pg::ScanKeyData,
-    _norderbys: c_int,
+    keys: &[sift_pg_base::sys::pg::ScanKeyData],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
-        result_to_status(err, col_scan_end_impl(so, true).map(|()| amrescan_copy_keys(scan, keys.cast())))
+        result_to_status(err, col_scan_end_impl(so, true).map(|()| amrescan_copy_keys(scan, keys)))
     }
 }
 pub unsafe fn sift_rs_col_amendscan(scan: &HostIndexScan, err: &mut SiftErrBuf) -> SiftStatus {
@@ -339,8 +329,8 @@ pub unsafe fn sift_rs_col_amendscan(scan: &HostIndexScan, err: &mut SiftErrBuf) 
         )
     }
 }
-pub unsafe fn sift_col_returns_str(desc: *const sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
-    unsafe { returns_str_pg(desc.cast(), a, nleaves, json) }
+pub unsafe fn sift_col_returns_str(desc: &sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
+    unsafe { returns_str_pg(desc, a, nleaves, json) }
 }
 pub unsafe fn sift_rs_col_ammarkpos(scan: &HostIndexScan, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {

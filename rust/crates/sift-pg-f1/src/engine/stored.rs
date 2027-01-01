@@ -8,7 +8,6 @@ use crate::engine::cube_abi::{SiftF1UnitSinkC, zero_hist, zero_rollup, zero_unit
 use crate::engine::pg::cube_rd;
 use crate::engine::pg::unnest::{sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_has_rollup};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
-use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
@@ -301,7 +300,7 @@ impl Scratch {
     /// # Safety
     /// `parent` is a live context that outlives the value.
     pub(crate) unsafe fn new(parent: *mut HostMemCtx, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
-        unsafe { create_context(parent, name, false) }.map(Self)
+        crate::common::allocset_create(parent, name).map(Self)
     }
     pub(crate) fn reset(&mut self) -> Result<(), SiftError> {
         unsafe { host_mcxt_reset(self.0) }

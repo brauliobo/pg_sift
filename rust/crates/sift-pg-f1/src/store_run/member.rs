@@ -1,10 +1,10 @@
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
     JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
-    SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, agg_json_exc_raise_try, agg_json_exc_read_try, const_val,
-    f8_exact_int, list_last_str, list_length, list_path_prefix_eq_try, member_payload_try,
+    SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
+use crate::leaf::pg;
 use crate::store_run::elem::f1_strview_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -12,6 +12,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
 #[derive(Debug)]
@@ -36,6 +37,10 @@ fn child_of(leaves: &[SiftSrcLeafC], group: c_int, name: &[u8]) -> Option<usize>
 #[inline]
 fn is_value_leaf(l: &SiftSrcLeafC) -> bool {
     if l.vtype == SCV_F64 { l.typid == FLOAT8OID && !l.astext } else { l.vtype == SCV_CODE && l.typid == TEXTOID }
+}
+fn f8_exact_int(f: f64) -> bool {
+    const F8_INT_LIM: f64 = 9_007_199_254_740_992.0;
+    f > -F8_INT_LIM && f < F8_INT_LIM && f == (f as i64 as f64)
 }
 pub fn sift_f1_member_batch(m: &mut SiftF1MemberC) {
     m.poison = [0; SIFT_VEC_WORDS];
@@ -98,10 +103,18 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
         let plen = path.len() as c_int;
         for (g, l) in leaves.iter().enumerate() {
-            if l.kind != SCL_OBJECT || l.attno != att || l.parent >= 0 || list_length(l.path.cast()) != plen - 1 {
+            if l.kind != SCL_OBJECT
+                || l.attno != att
+                || l.parent >= 0
+                || PgListRef::<sift_pg_sys::pg::Node>::from_raw(l.path.cast()).len() as c_int != plen - 1
+            {
                 continue;
             }
-            if !list_path_prefix_eq_try(path.as_ptr().cast(), l.path.cast())? {
+            if !sift_pg_base::pg::pg_try_call(|| {
+                let lpath = path.as_ptr();
+                let prefix = sift_pg_base::pg::server::list_copy_head(lpath.cast(), plen - 1);
+                sift_pg_base::pg::server::equal(prefix.cast(), l.path.cast())
+            })? {
                 continue;
             }
             if let (Some(key), Some(value)) =
@@ -140,7 +153,7 @@ pub(super) unsafe fn open_member(
     sp.col_mem[i] = cx.alloc(SiftF1MemberC {
         slot,
         path: col.path,
-        key: unsafe { list_last_str(col.path) },
+        key: unsafe { pg::str_val(col.path) } as *const c_char,
         typid,
         numeric_match: col.numeric_match.cast(),
         dict_id: ptr::null(),
@@ -250,7 +263,7 @@ pub(crate) unsafe fn f1_member_put_impl(
         } else {
             let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el));
             if !m.numeric_match.is_null() {
-                let wanted = const_val(m.numeric_match) as i64;
+                let wanted = sift_pg_base::sys::pg_const_value(m.numeric_match.cast()) as i64;
                 let (matched, exact) = sift_f1_num_match(fv, wanted);
                 ptr::write_unaligned(data.cast::<i64>().add(n), matched);
                 if !exact {
@@ -273,10 +286,13 @@ unsafe fn fetch_member_payload<'a>(
     member: &SiftF1MemberC,
     cx: McxtRef<'a>,
 ) -> Result<Option<&'a [u8]>, SiftError> {
-    let (mut pay, mut plen) = (ptr::null(), 0u32);
-    let found =
-        unsafe { member_payload_try(doc, member.path, sift_pg_base::pg::context(cx.as_ptr()), &mut pay, &mut plen) }?;
-    Ok(found.then(|| unsafe { opt_slice(pay.cast(), plen as usize) }))
+    let (mut pay, mut plen) = (ptr::null::<c_char>(), 0u32);
+    // SAFETY: the document is a live jsonb datum, and the payload is read from the memory of `cx`.
+    unsafe {
+        let out = (&raw mut pay).cast();
+        let found = pg::datum_get_jsonb_p(doc as u64, member.path, cx.as_ptr().cast(), out, (&raw mut plen).cast())?;
+        Ok((found != 0).then(|| opt_slice(pay.cast(), plen as usize)))
+    }
 }
 pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
     unsafe {
@@ -291,20 +307,21 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
                 0
             } else {
                 crate::col::shred::exports::kept_jsonb_len(payload.len() as u32)?;
-                sift_f1_num_match_payload(const_val(mr.numeric_match.cast()) as i64, payload)?
+                sift_f1_num_match_payload(sift_pg_base::sys::pg_const_value(mr.numeric_match.cast()) as i64, payload)?
             };
             ptr::write_unaligned(data.cast::<i64>().add(n), matched);
             return Ok(true);
         }
         let mut v = SiftAggJsonValueC { text: ptr::null(), tlen: 0, value: 0 };
-        let x = agg_json_exc_read_try(
-            mr.typid,
+        let x = pg::agg_json_exception_raise(
+            false,
+            u64::from(mr.typid),
             mr.jsonb_cast,
             payload.as_ptr().cast(),
-            payload.len() as u32,
-            sift_pg_base::pg::context(cx.as_ptr()),
-            &mut v,
-        )?;
+            payload.len() as u64,
+            cx.as_ptr().cast(),
+            (&raw mut v).cast(),
+        )? as i64 as c_int;
         if x == JSON_EXTRACT_RAISES as c_int {
             *s.raises[i].add(n >> 6) |= 1u64 << (n & 63);
             s.has_raises = true;
@@ -325,12 +342,14 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
 pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         if let Some(payload) = fetch_member_payload(doc, mr, cx)? {
-            agg_json_exc_raise_try(
-                mr.typid,
+            pg::agg_json_exception_raise(
+                true,
+                u64::from(mr.typid),
                 mr.jsonb_cast,
                 payload.as_ptr().cast(),
-                payload.len() as u32,
-                sift_pg_base::pg::context(cx.as_ptr()),
+                payload.len() as u64,
+                cx.as_ptr().cast(),
+                ptr::null_mut(),
             )?;
         }
         Ok(())

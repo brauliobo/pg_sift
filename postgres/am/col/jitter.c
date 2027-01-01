@@ -131,7 +131,6 @@ static SiftAggSource *open_zone_cb(void *arg, const SiftAggInput *in, const Sift
 	scan.cube = o->cube, scan.texts = texts;
 	return sift_f1_source_open(o->cx, o->snap, in, quals, &scan);
 }
-static bool bound_keys_cb(int leaf, const void *arg, int64 *lo, int64 *hi, bool *null) { return sift_rs_b3_cb_u64(3, (void *) arg, lo, hi, (uint64) (int64) leaf, (uint64) (uintptr_t) null) != 0; }
 static void rollup_init(SIFT_DSM_INIT_ARGS) {
 	sift_rs_b3_cb_void(10, ptr, NULL, NULL, 0, 0);
 	SpinLockInit((slock_t *) ptr);
@@ -372,7 +371,7 @@ SiftStatus sift_pg_f1_parallel_context(void *args, bool flag, SiftErrBuf *err) {
 	sift_srcfold_finish(f);
 	MemoryContextDelete(cx));
 }
-SiftStatus sift_pg_f1_parallel_scan(void *ptr, void *ptr2, void *cohort, void *ptr3, void *ptr4, void *heap, uint64 keys, int64 nkeys, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_parallel_scan(void *ptr, void *ptr2, void *cohort, void *ptr3, void *ptr4, void *heap, void *keys, int64 nkeys, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 zone arms");
 	F1Open		o = {.cx = cx, .snap = ptr, .scan = ptr2};
 	sift_srcfold_arms(cohort, ptr3, &(SiftSrcFoldArgs){.host = ptr4 ? ptr4 : heap, .is_table = ptr4 == NULL, .quals = ptr4 ? sift_srcfold_scankey_quals(ptr4, (ScanKey) (uintptr_t) keys, (int) nkeys) : NIL}, open_zone_cb, &o);
@@ -416,7 +415,6 @@ SiftStatus sift_pg_f1_delta_close(void *ptr, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
 	f1_store_ops.delta->close(&s->delta));
 }
-SiftStatus sift_pg_f1_reader_col_key_range_by(void *ptr, void *ptr2, void *keys_out, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_col_key_range_by(ptr, bound_keys_cb, ptr2, keys_out)); }
 SiftStatus sift_pg_f1_col_or_consts(void *ptr, uint64 *out_result, uint64 *out_value, void **out_ptr2, int64 *out_num, int64 *out_num2, uint64 *out_value2, SiftErrBuf *err) {
 	CF_TRY(err, Oid			opno = InvalidOid;
 	Datum	   *vals = NULL;

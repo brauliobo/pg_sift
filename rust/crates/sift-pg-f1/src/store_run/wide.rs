@@ -1,11 +1,11 @@
 use crate::abi::ws::{
     SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_to_text, sift_host_current_mcxt,
-    text_numeric_try, w128_to_decimal,
+    text_numeric_try,
 };
 use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::table::col::api::SiftColDef;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 use sift_f1_col::wide_num::{encode_image_numeric, encode_nan_numeric, encode_w128_numeric, wide_join, wide_key_hash};
@@ -153,7 +153,10 @@ fn numeric_entry(
             if tlen == 0 {
                 return Err(corrupt_data_err("sift_col: a numeric image is damaged"));
             }
-            return text_numeric_try(w.txt, out.as_mut_ptr());
+            let txt = opt_slice(w.txt.cast::<u8>(), tlen as usize + 1);
+            let txt =
+                core::ffi::CStr::from_bytes_until_nul(txt).map_err(|_| corrupt_data_err("a decimal has no end"))?;
+            return text_numeric_try(txt, out);
         }
         let (hi, lo) = (opt_slice(lanes[0].i, i + 1)[i], opt_slice(lanes[1].i, i + 1)[i]);
         let v128 = wide_join(hi, lo);
@@ -161,9 +164,11 @@ fn numeric_entry(
         if len != 0 {
             return Ok(len);
         }
-        let mut txt: [c_char; SIFT_COL_W128_TEXT] = [0; SIFT_COL_W128_TEXT];
-        w128_to_decimal(hi, lo, c_int::from(def.scale), txt.as_mut_ptr());
-        text_numeric_try(txt.as_ptr(), out.as_mut_ptr())
+        let mut txt = [0u8; SIFT_COL_W128_TEXT + 1];
+        let v = (i128::from(hi) << 64) | i128::from((lo as u64) ^ (1u64 << 63));
+        sift_f1_col::wide_codec::w128_to_decimal(v, c_int::from(def.scale), &mut txt[..SIFT_COL_W128_TEXT]);
+        let txt = core::ffi::CStr::from_bytes_until_nul(&txt).map_err(|_| corrupt_data_err("a decimal has no end"))?;
+        text_numeric_try(txt, out)
     }
 }
 pub(crate) unsafe fn srcwide_build_impl(

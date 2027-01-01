@@ -91,7 +91,7 @@ impl<'s> SegmentHeapProbe<'s> {
             &[]
         };
         // SAFETY: the checked heap stays open until the probe is consumed.
-        let Some((rel, nblocks)) = (unsafe { sift_r3_probe_open_rel(gr.hrel)? }) else { return Ok(None) };
+        let Some((rel, nblocks)) = sift_r3_probe_open_rel(gr.hrel)? else { return Ok(None) };
         Ok(Some(Self { rel, seg, dead, nblocks, att: gr.hatt, wide, two }))
     }
     pub(crate) fn close(self) -> Result<(), SiftError> {

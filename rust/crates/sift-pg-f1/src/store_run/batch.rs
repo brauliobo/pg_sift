@@ -3,16 +3,15 @@ use crate::abi::ws::{
     PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT,
     SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC, SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC,
-    agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f8_datum,
-    get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try, rd_split_try, rd_tids_try,
-    rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fill_docs_try, src_filter_key_try,
-    src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try, src_read_types_try,
-    src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
+    agg_in_vec_fill, delta_next_try, f8_datum, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try,
+    rd_split_try, rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_put_f8_int_try,
+    src_put_num_match_try, src_read_presence_try, src_read_types_try, src_text_pass_try,
 };
 use crate::common::bit_test as src_bit;
 use crate::common::row_mask;
 use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
+use crate::leaf::pg;
 use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
 use crate::store_run::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
 use core::ffi::{c_char, c_int, c_void};
@@ -39,11 +38,14 @@ unsafe fn types_pass(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
         let mut bits = row_mask(sp.bits, sp.unit.nrow as usize)?;
         for t in 0..ntypes {
             let tt = sp.types[t];
-            let ok = if tt.key {
-                src_filter_key_try(sp, &tt, &mut bits)?
-            } else {
-                src_filter_types_try(sp, (*lay).leaf.add(tt.leaf as usize), tt.types, &mut bits)?
-            };
+            let ok = sift_pg_base::pg::pg_try_call(|| {
+                if tt.key {
+                    crate::engine::pg::src_jsonb::sift_f1_src_filter_key(sp, &tt, &mut bits)
+                } else {
+                    let leaf = &*(*lay).leaf.add(tt.leaf as usize);
+                    crate::engine::pg::src_docs::sift_f1_src_filter_types(sp, leaf, tt.types, &mut bits)
+                }
+            })?;
             if !ok {
                 return Ok(false);
             }
@@ -60,7 +62,8 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             if !delta_next_try(sp)? {
                 return Ok(false);
             }
-            if !cube.is_null() && cube_offer_try(cube, rd, src, &mut sp.unit)? {
+            let (rd_ptr, unit_ptr) = (ptr::from_ref(rd).cast(), ptr::from_ref(&sp.unit).cast());
+            if !cube.is_null() && pg::offer(cube.cast(), rd_ptr, src.cast(), unit_ptr)? != 0 {
                 continue;
             }
             let unit = sp.unit;
@@ -72,7 +75,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
                 continue;
             }
             let nw = (unit.nrow as usize).div_ceil(64);
-            let bits = delta_changes_try(sp, unit.sb)?;
+            let bits = pg::delta_changes(ptr::from_mut(sp).cast(), u64::from(unit.sb))? as *mut u64;
             let vet_unit = rd_vet_needed_try(rd, src, &sp.unit)?;
             sp.bits = bits;
             sp.vet_unit = vet_unit;
@@ -149,8 +152,10 @@ pub(crate) fn srcdict_lookup<'a>(
             return Ok(opt_slice(dict.bytes.wrapping_add(o0).cast(), o1 - o0));
         }
         let mut l = 0u32;
-        let ptr_out = srcdict_get_try(dict, code, &mut l, buf.insert([0; SIFT_SRC_DICT_ENTRY]).as_mut_ptr())?;
-        Ok(opt_slice(ptr_out.cast(), l as usize))
+        let buf = buf.insert([0; SIFT_SRC_DICT_ENTRY]).as_mut_ptr();
+        let dict = ptr::from_ref(dict).cast();
+        let text = pg::dict_get(dict, u64::from(code), (&raw mut l).cast(), buf.cast())?;
+        Ok(opt_slice(text as *const u8, l as usize))
     }
 }
 unsafe fn src_vet_batch(sp: &mut SiftF1SrcC, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
@@ -190,7 +195,10 @@ unsafe fn code_datum(
             return Ok(dst as usize);
         }
         if get_base_type_try(typid)? != NAMEOID {
-            return cstring_to_text_datum_try(bytes.as_ptr().cast(), bytes.len() as u32);
+            let (text, len) = (bytes.as_ptr().cast(), bytes.len() as i32);
+            return sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::server::cstring_to_text_with_len(text, len) as usize
+            });
         }
         let name = pg_alloc(batch_cx.as_ptr(), NAMEDATALEN, 8, true)?;
         sift_pg_base::guard::write_slice(name.cast(), &bytes[..bytes.len().min(NAMEDATALEN - 1)]);
@@ -260,7 +268,9 @@ unsafe fn put_col(sp: &mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
         let valid =
             (v.isnull.is_null() || opt_slice(v.isnull, r as usize + 1)[r as usize] == 0 || float_nan) && !keyed && !nan;
         if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
-            let attname = get_attname_try(indexoid, l.attno as i16)?;
+            let attname = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_exec::abi::pg_sys::get_attname(indexoid, l.attno as i16, false)
+            })?;
             let nm = sift_pg_base::cstr::cstr_lossy(attname);
             return Err(unsupported_err(
                 format!("column \"{nm}\" holds a value the stored form cannot hold"),
@@ -519,16 +529,20 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     if vet_from >= 0 && !src_vet_batch(sp, out)? {
                         continue;
                     }
-                    src_fill_docs_try(sp, out)?;
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::engine::pg::src_docs::sift_f1_src_fill_docs(Some(sp), Some(out))
+                    })?;
                 }
                 if !quals.is_null() {
-                    let kept = vexpr_filter_try(sp, out)?;
+                    let kept = pg::agg_vexpr_cover(ptr::from_mut(sp).cast(), ptr::from_mut(out).cast())? as i64;
                     if kept == 0 {
                         continue;
                     }
                     out.mask = sp.mask.as_ptr();
                 }
-                if tid_range && !src_tid_narrow_try(sp, out)? {
+                if tid_range
+                    && !sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(sp, out))?
+                {
                     continue;
                 }
                 if !docs_before_quals && vet_from >= 0 && !src_vet_batch(sp, out)? {

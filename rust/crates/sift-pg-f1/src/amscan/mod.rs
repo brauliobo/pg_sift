@@ -16,6 +16,7 @@ pub mod pg;
 pub mod pg_cost_paths;
 pub mod pg_ord_hooks;
 pub mod pg_scan_itup;
+pub(crate) mod plan_view;
 pub use crate::consts::SIFT_CGORD_STR_MAX;
 pub const GORD_TREE_MIN: c_int = 4;
 pub use crate::consts::INDEX_MAX_KEYS;

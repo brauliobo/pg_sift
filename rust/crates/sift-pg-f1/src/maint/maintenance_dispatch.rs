@@ -56,7 +56,7 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
     let index = relation.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = crate::leaf::helpers::create_context(cur, c"sift_col adopt partitions", true)?;
+        let cx = sift_pg_base::pg::mcxt::mcxt_create_small(cur, c"sift_col adopt partitions")?;
         let guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut out = AdoptPrepOut {
             cx,

@@ -27,7 +27,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
             return Ok(true);
         }
         if sigcx.is_null() {
-            sift_pg_base::host_result!(allocset_create(mcxt, c"sift column keep cache".as_ptr(), &mut sigcx))?;
+            sigcx = crate::common::allocset_create(mcxt, c"sift column keep cache")?;
             src.sigcx = sigcx;
         } else {
             sift_r3_mcxt_reset(sigcx);

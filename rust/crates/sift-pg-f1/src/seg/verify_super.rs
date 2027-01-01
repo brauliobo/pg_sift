@@ -8,7 +8,6 @@ use crate::c::CAbiHost;
 use crate::common::zero_si;
 use crate::core::unit_read::unit_chunk;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
-use crate::leaf::helpers::create_context;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{
@@ -240,7 +239,7 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
         };
         let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
-        let cx = create_context(cur, c"sift col verify superunits", false)?;
+        let cx = crate::common::allocset_create(cur, c"sift col verify superunits")?;
         let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {

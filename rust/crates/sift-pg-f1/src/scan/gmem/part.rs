@@ -1,204 +1,162 @@
 use super::*;
 use crate::leaf::pg;
+use crate::scan::gorder::ColGOrdMemC;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::RelFields;
 use std::hash::{DefaultHasher, Hash, Hasher};
-unsafe fn gkept_current(
+unsafe fn gkept_current<'a>(
     src: &mut SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
+    of: MemKey,
     collid: u32,
-) -> Result<*mut GOrdKept, SiftError> {
+) -> Result<Option<&'a mut GOrdKept>, SiftError> {
     unsafe {
-        let k = gkept_find(src, leaf, gleaf, gval, collid);
-        if k.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let wtok: *const SiftCWbufTokenC = src.wtok;
-        let mut same = true;
-        for t in 0..(*k).ntok as usize {
-            if (*(*k).tok.add(t)).fills != (*wtok.add(t)).fills {
-                same = false;
-                break;
-            }
-        }
-        if same {
+        let Some(k) = gkept_find(src, of, collid) else { return Ok(None) };
+        let wtok = opt_slice(src.wtok, src.nwtok as usize);
+        if k.tok.as_deref().is_some_and(|t| t.iter().map(|t| t.fills).eq(wtok.iter().map(|t| t.fills))) {
             gkept_stat_bump(0);
-            return Ok(k);
+            return Ok(Some(k));
         }
-        if (*k).refs == 0 && gkept_extend(src, k)? {
-            return Ok(k);
+        if k.refs == 0 && gkept_extend(src, k)? {
+            return Ok(Some(k));
         }
         gkept_drop(k);
-        Ok(ptr::null_mut())
+        Ok(None)
     }
 }
-unsafe fn gkept_keep(k: *mut GOrdKept) -> Result<(), SiftError> {
+unsafe fn gkept_keep<'a>(mut k: PgBox<'static, GOrdKept>) -> Result<&'a mut GOrdKept, SiftError> {
     unsafe {
         let parent = gkept_context()?;
-        crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx, parent);
-        for slot in &GKEPT {
-            let e = slot.load(Ordering::Relaxed);
-            if !e.is_null()
-                && (*e).db == (*k).db
-                && (*e).rel == (*k).rel
-                && (*e).leaf == (*k).leaf
-                && (*e).gleaf == (*k).gleaf
-                && ((*k).gleaf < 0 || (*e).gval == (*k).gval)
-                && (*e).collid == (*k).collid
-                && ((*e).nfree > 0) == ((*k).nfree > 0)
+        crate::leaf::write_buffer_hooks::MemoryContextSetParent(k.cx, parent.as_ptr());
+        let frees = |k: &GOrdKept| k.free.as_ref().is_some_and(|f| !f.is_empty());
+        for e in GKEPT.iter().filter_map(kept_in) {
+            if (e.db, e.rel, e.leaf, e.gleaf, e.collid) == (k.db, k.rel, k.leaf, k.gleaf, k.collid)
+                && (k.gleaf < 0 || e.gval == k.gval)
+                && frees(e) == frees(&k)
             {
                 gkept_drop(e);
             }
         }
-        let mut slot_i = 0usize;
-        for (i, slot) in GKEPT.iter().enumerate() {
-            let e = slot.load(Ordering::Relaxed);
-            if e.is_null() {
-                slot_i = i;
-                break;
-            }
-            let cur = GKEPT[slot_i].load(Ordering::Relaxed);
-            if !cur.is_null() && (*e).used < (*cur).used {
-                slot_i = i;
-            }
-        }
-        let prev = GKEPT[slot_i].load(Ordering::Relaxed);
-        if !prev.is_null() {
+        let slot = GKEPT
+            .iter()
+            .find(|slot| slot.load(Ordering::Relaxed).is_null())
+            .or_else(|| GKEPT.iter().min_by_key(|slot| kept_in(slot).map_or(0, |e| e.used)))
+            .unwrap_or(&GKEPT[0]);
+        if let Some(prev) = kept_in(slot) {
             gkept_drop(prev);
         }
-        GKEPT[slot_i].store(k, Ordering::Relaxed);
-        (*k).kept = true;
-        Ok(())
+        k.kept = true;
+        // The slot owns the record until its context goes, which `gkept_drop` does after it left the slot.
+        let k = k.into_raw();
+        slot.store(k, Ordering::Relaxed);
+        Ok(&mut *k)
     }
 }
-#[allow(clippy::too_many_arguments)]
+/// A record of the order `g`, which the context `cx` holds, that later statements can use.
 unsafe fn gkept_new(
     src: &SiftColSourceC,
-    cx: &HostMemCtx,
-    g: *mut ColGOrdMemC,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
+    cx: McxtRef<'static>,
+    g: NonNull<ColGOrdMemC>,
+    of: MemKey,
     collid: u32,
-) -> Result<*mut GOrdKept, SiftError> {
+) -> Result<PgBox<'static, GOrdKept>, SiftError> {
     unsafe {
-        let k = alloc_zero_in_typed::<GOrdKept>(cx.as_ptr(), 1)?;
         let loc = src.storage().locator();
-        (*k).cx = cx.as_ptr();
-        (*k).db = loc.db_oid;
-        (*k).rel = loc.rel_number;
-        (*k).leaf = leaf;
-        (*k).gleaf = gleaf;
-        (*k).gval = gval;
-        (*k).collid = collid;
-        (*k).g = g;
-        (*k).nbuilt = (*g).n;
-        Ok(k)
+        let kept = GOrdKept {
+            cx: cx.as_ptr(),
+            ext_cx: ptr::null_mut(),
+            db: loc.db_oid,
+            rel: loc.rel_number,
+            tok: None,
+            leaf: of.leaf,
+            gleaf: of.gleaf,
+            gval: of.gval,
+            collid,
+            g,
+            covered: None,
+            nbuilt: g.as_ref().n,
+            free: None,
+            used: 0,
+            refs: 0,
+            kept: false,
+        };
+        cx.boxed(kept)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn gkept_store(
     src: &mut SiftColSourceC,
-    cx: &HostMemCtx,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
+    cx: McxtRef<'static>,
+    of: MemKey,
     collid: u32,
     v: usize,
 ) -> Result<(), SiftError> {
     unsafe {
+        let Some(g) = NonNull::new(src.gmem[v]) else { return Ok(()) };
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
         }
-        let g = src.gmem[v];
-        let k = gkept_new(src, cx, g, leaf, gleaf, gval, collid)?;
-        copy_wbuf_cov_and_tokens(&mut *k, src, cx)?;
-        gkept_keep(k)?;
-        src.gmem[v] = gkept_use_impl(src, k)?;
+        let mut k = gkept_new(src, cx, g, of, collid)?;
+        copy_wbuf_cov_and_tokens(&mut k, src, cx)?;
+        let k = gkept_keep(k)?;
+        src.gmem[v] = gkept_use_impl(src, k)?.as_ptr();
         Ok(())
     }
 }
-pub(crate) unsafe fn gkept_find_free_impl(
+pub(crate) unsafe fn gkept_find_free_impl<'a>(
     src: &SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
-    tok: *const GFreeTokC,
-    n: c_int,
-) -> *mut GOrdKept {
-    unsafe {
-        if !src.dvov.is_null() {
-            return ptr::null_mut();
-        }
-        let loc = src.storage().locator();
-        let want = crate::guard::opt_slice(tok, n.max(0) as usize);
-        for slot in &GKEPT {
-            let k = slot.load(Ordering::Relaxed);
-            if !k.is_null()
-                && (*k).nfree == n
-                && (*k).db == loc.db_oid
-                && (*k).rel == loc.rel_number
-                && (*k).leaf == leaf
-                && (*k).gleaf == gleaf
-                && (gleaf < 0 || (*k).gval == gval)
-                && crate::guard::opt_slice((*k).ftok, n.max(0) as usize) == want
-            {
-                return k;
-            }
-        }
-        ptr::null_mut()
+    of: MemKey,
+    tok: &[GFreeTokC],
+) -> Option<&'a mut GOrdKept> {
+    if !src.dvov.is_null() {
+        return None;
     }
+    let loc = src.storage().locator();
+    GKEPT.iter().filter_map(kept_in).find(|k| {
+        (k.db, k.rel, k.leaf, k.gleaf) == (loc.db_oid, loc.rel_number, of.leaf, of.gleaf)
+            && (of.gleaf < 0 || k.gval == of.gval)
+            && k.free.as_deref() == Some(tok)
+    })
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
     src: &mut SiftColSourceC,
-    cx: &HostMemCtx,
-    g: *mut ColGOrdMemC,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
-    tok: *const GFreeTokC,
-    n: c_int,
-    v: c_int,
+    cx: McxtRef<'static>,
+    g: PgBox<'static, ColGOrdMemC>,
+    of: MemKey,
+    tok: &[GFreeTokC],
+    v: usize,
 ) -> Result<(), SiftError> {
     unsafe {
         if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES || !src.dvov.is_null() {
-            src.gfmem[v as usize] = g;
+            src.gfmem[v] = g.into_raw();
             return Ok(());
         }
-        let k = gkept_new(src, cx, g, leaf, gleaf, gval, 0)?;
-        (*k).nfree = n;
-        (*k).ftok = alloc_in_typed::<GFreeTokC>(cx.as_ptr(), n as usize)?;
-        sift_pg_base::guard::copy_opt(tok, (*k).ftok, n.max(0) as usize);
-        gkept_keep(k)?;
-        src.gfmem[v as usize] = gkept_use_impl(src, k)?;
+        let g = NonNull::new_unchecked(g.into_raw());
+        let mut k = gkept_new(src, cx, g, of, 0)?;
+        k.free = Some(cx.copy_slice(tok)?);
+        let k = gkept_keep(k)?;
+        src.gfmem[v] = gkept_use_impl(src, k)?.as_ptr();
         Ok(())
     }
 }
 #[inline]
 unsafe fn gdirect_tok(src: &SiftColSourceC) -> u64 {
     unsafe {
-        let nwtok: c_int = src.nwtok;
-        let wtok: *const SiftCWbufTokenC = src.wtok;
         let mut hash = DefaultHasher::new();
-        opt_slice(wtok, nwtok as usize).hash(&mut hash);
+        opt_slice(src.wtok, src.nwtok as usize).hash(&mut hash);
         hash.finish()
     }
 }
-unsafe fn gdirect_same(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
+unsafe fn gdirect_same(src: &SiftColSourceC, of: MemKey) -> bool {
     let (loc, tok) = unsafe { (src.storage().locator(), gdirect_tok(src)) };
     let gd = GDIRECT.with(Cell::get);
-    gd.db == loc.db_oid && gd.rel == loc.rel_number && gd.leaf == leaf && gd.gleaf == gleaf && gd.tok == tok
+    (gd.db, gd.rel, gd.leaf, gd.gleaf, gd.tok) == (loc.db_oid, loc.rel_number, of.leaf, of.gleaf, tok)
 }
-unsafe fn gdirect_count(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) {
+unsafe fn gdirect_count(src: &SiftColSourceC, of: MemKey) {
     unsafe {
-        if !gdirect_same(src, leaf, gleaf) {
+        if !gdirect_same(src, of) {
             let (loc, tok) = (src.storage().locator(), gdirect_tok(src));
-            GDIRECT.with(|g| {
-                g.set(GDirect { db: loc.db_oid, rel: loc.rel_number, leaf, gleaf, tok, n: 0 });
-            });
+            let (leaf, gleaf) = (of.leaf, of.gleaf);
+            GDIRECT.with(|g| g.set(GDirect { db: loc.db_oid, rel: loc.rel_number, leaf, gleaf, tok, n: 0 }));
         }
         GDIRECT.with(|g| {
             let mut cur = g.get();
@@ -207,271 +165,230 @@ unsafe fn gdirect_count(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) {
         });
     }
 }
-#[inline]
-unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
-    unsafe {
-        let mut i = (((val as u64).wrapping_mul(11_400_714_819_323_198_485u64) >> 32) as u32 & (*p).mask) as usize;
-        while *(*p).gid.add(i) != 0 && *(*p).gval.add(i) != val {
-            i = (i + 1) & (*p).mask as usize;
-        }
-        i
+/// The slot of the group `val`, empty when the group has no row.
+fn gpart_slot(gid: &[u32], gval: &[i64], mask: u32, val: i64) -> usize {
+    let mut i = (((val as u64).wrapping_mul(11_400_714_819_323_198_485u64) >> 32) as u32 & mask) as usize;
+    while gid[i] != 0 && gval[i] != val {
+        i = (i + 1) & mask as usize;
     }
+    i
 }
-#[inline]
-fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
-    unsafe { bit_test(v.nulls, r) }
-}
-unsafe fn gpart_build(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<*mut GOrdPart, SiftError> {
+/// Partitions the buffered rows by group, in `cx`; `None` when a row cannot be ordered.
+unsafe fn gpart_fill(
+    src: &SiftColSourceC,
+    cx: McxtRef<'static>,
+    leaf: c_int,
+    gleaf: c_int,
+) -> Result<Option<PgBox<'static, GOrdPart>>, SiftError> {
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
-        let cx = pg::cache_create_context_in(sift_host_current_mcxt(), c"sift cache write buffer groups".as_ptr())?;
-        let body = (|| -> Result<*mut GOrdPart, SiftError> {
-            let slots = (2 * n).next_power_of_two().max(1024) as u32;
-            let p = alloc_zero_in_typed::<GOrdPart>(cx, 1)?;
-            let row = alloc_in_typed::<u32>(cx, n + 1)?;
-            let cv = alloc_zero_in_typed::<u32>(cx, n + 2)?;
-            let cn = alloc_zero_in_typed::<u32>(cx, n + 2)?;
-            let loc = src.storage().locator();
-            (*p).cx = cx;
-            (*p).db = loc.db_oid;
-            (*p).rel = loc.rel_number;
-            (*p).leaf = leaf;
-            (*p).gleaf = gleaf;
-            (*p).mask = slots - 1;
-            (*p).gval = alloc_in_typed::<i64>(cx, slots as usize)?;
-            (*p).gid = alloc_zero_in_typed::<u32>(cx, slots as usize)?;
-            let sv = crate::abi::F1SourceView::from_ref(src);
-            let (mut ng, mut at) = (0u32, 0usize);
-            for cm in sv.mems() {
-                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
-                let b = bv.raw();
-                let bcols = bv.cols();
-                let v = &bcols[leaf as usize];
-                let gv = &bcols[gleaf as usize];
-                let tids = bv.tids();
-                for (r_idx, &kr) in tids.iter().enumerate() {
-                    let r = r_idx as u32;
-                    if cbatch_dead(b, r) {
-                        *row.add(at) = u32::MAX;
-                        at += 1;
-                        continue;
-                    }
-                    if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF || bit_test(gv.ovf, r) {
-                        return Ok(ptr::null_mut());
-                    }
-                    if gpart_isnull(gv, r) {
-                        *row.add(at) = u32::MAX;
-                        at += 1;
-                        continue;
-                    }
-                    let gkey = *gv.key.add(r_idx);
-                    let s = gpart_slot(p, gkey);
-                    if *(*p).gid.add(s) == 0 {
-                        *(*p).gval.add(s) = gkey;
-                        ng += 1;
-                        *(*p).gid.add(s) = ng;
-                    }
-                    let gid = *(*p).gid.add(s) - 1;
-                    *row.add(at) = gid;
-                    if gpart_isnull(v, r) {
-                        *cn.add(gid as usize) += 1;
-                    } else {
-                        *cv.add(gid as usize) += 1;
-                    }
-                    at += 1;
+        let slots = (2 * n).next_power_of_two().max(1024) as u32;
+        let mask = slots - 1;
+        let mut gval = ctx_slice(cx, slots as usize, 0i64)?;
+        let mut gid = ctx_slice(cx, slots as usize, 0u32)?;
+        let mut row = vec![u32::MAX; n + 1];
+        let (mut values, mut nulls) = (vec![0u32; n + 2], vec![0u32; n + 2]);
+        let sv = crate::abi::F1SourceView::from_ref(src);
+        let (mut ng, mut at) = (0u32, 0usize);
+        for cm in sv.mems() {
+            let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+            let b = bv.raw();
+            let bcols = bv.cols();
+            let (v, gv) = (&bcols[leaf as usize], &bcols[gleaf as usize]);
+            for (r, &kr) in (0u32..).zip(bv.tids()) {
+                at += 1;
+                if cbatch_dead(b, r) {
+                    continue;
                 }
-            }
-            (*p).vs = alloc_in_typed::<u32>(cx, ng as usize + 1)?;
-            (*p).ns = alloc_in_typed::<u32>(cx, ng as usize + 1)?;
-            let (mut fv, mut fn_) = (0u32, 0u32);
-            for g in 0..ng as usize {
-                *(*p).vs.add(g) = fv;
-                *(*p).ns.add(g) = fn_;
-                fv += *cv.add(g);
-                fn_ += *cn.add(g);
-                *cv.add(g) = *(*p).vs.add(g);
-                *cn.add(g) = *(*p).ns.add(g);
-            }
-            *(*p).vs.add(ng as usize) = fv;
-            *(*p).ns.add(ng as usize) = fn_;
-            (*p).pv = alloc_in_typed::<GOrdPairC>(cx, fv as usize + 1)?;
-            (*p).pn = alloc_in_typed::<GOrdPairC>(cx, fn_ as usize + 1)?;
-            at = 0;
-            for cm in sv.mems() {
-                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
-                let v = &bv.cols()[leaf as usize];
-                for (r_idx, &kr) in bv.tids().iter().enumerate() {
-                    let r = r_idx as u32;
-                    let gid = *row.add(at);
-                    at += 1;
-                    if gid == u32::MAX {
-                        continue;
-                    }
-                    if gpart_isnull(v, r) {
-                        let dst = *cn.add(gid as usize) as usize;
-                        *cn.add(gid as usize) += 1;
-                        *(*p).pn.add(dst) = GOrdPairC { key: 0, tid: kr };
-                    } else {
-                        let dst = *cv.add(gid as usize) as usize;
-                        *cv.add(gid as usize) += 1;
-                        *(*p).pv.add(dst) = GOrdPairC { key: *v.key.add(r_idx), tid: kr };
-                    }
+                if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF || bit_test(gv.ovf, r) {
+                    return Ok(None);
                 }
-            }
-            pg_free(row);
-            pg_free(cv);
-            pg_free(cn);
-            let nwtok: c_int = src.nwtok;
-            let tok = alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize)?;
-            (*p).ntok = nwtok;
-            (*p).tok = tok;
-            sift_pg_base::guard::copy_opt(src.wtok, (*p).tok, nwtok.max(0) as usize);
-            let parent = gkept_context()?;
-            sift_cache_adopt_in(cx, parent);
-            Ok(p)
-        })();
-        match body {
-            Ok(p) if !p.is_null() => Ok(p),
-            Ok(_) => {
-                sift_cache_delete_context(cx);
-                Ok(ptr::null_mut())
-            }
-            Err(e) => {
-                sift_cache_delete_context(cx);
-                Err(e)
+                if bit_test(gv.nulls, r) {
+                    continue;
+                }
+                let gkey = *gv.key.add(r as usize);
+                let s = gpart_slot(&gid, &gval, mask, gkey);
+                if gid[s] == 0 {
+                    gval[s] = gkey;
+                    ng += 1;
+                    gid[s] = ng;
+                }
+                let group = gid[s] - 1;
+                row[at - 1] = group;
+                if bit_test(v.nulls, r) {
+                    nulls[group as usize] += 1;
+                } else {
+                    values[group as usize] += 1;
+                }
             }
         }
+        let mut vs = ctx_slice(cx, ng as usize + 1, 0u32)?;
+        let mut ns = ctx_slice(cx, ng as usize + 1, 0u32)?;
+        let (mut fv, mut fn_) = (0u32, 0u32);
+        for g in 0..ng as usize {
+            (vs[g], ns[g]) = (fv, fn_);
+            fv += values[g];
+            fn_ += nulls[g];
+            (values[g], nulls[g]) = (vs[g], ns[g]);
+        }
+        (vs[ng as usize], ns[ng as usize]) = (fv, fn_);
+        let mut pv = ctx_slice(cx, fv as usize + 1, GOrdPairC { key: 0, tid: 0 })?;
+        let mut pn = ctx_slice(cx, fn_ as usize + 1, 0u64)?;
+        let mut at = 0;
+        for cm in sv.mems() {
+            let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+            let v = &bv.cols()[leaf as usize];
+            for (r, &kr) in (0u32..).zip(bv.tids()) {
+                let group = row[at];
+                at += 1;
+                if group == u32::MAX {
+                    continue;
+                }
+                if bit_test(v.nulls, r) {
+                    let dst = &mut nulls[group as usize];
+                    pn[*dst as usize] = kr;
+                    *dst += 1;
+                } else {
+                    let dst = &mut values[group as usize];
+                    pv[*dst as usize] = GOrdPairC { key: *v.key.add(r as usize), tid: kr };
+                    *dst += 1;
+                }
+            }
+        }
+        let loc = src.storage().locator();
+        let tok = cx.copy_slice(opt_slice(src.wtok, src.nwtok.max(0) as usize))?;
+        let (db, rel, used) = (loc.db_oid, loc.rel_number, 0);
+        let cx_ptr = cx.as_ptr();
+        let part = GOrdPart { cx: cx_ptr, used, db, rel, tok, leaf, gleaf, mask, gval, gid, vs, ns, pv, pn };
+        Ok(Some(cx.boxed(part)?))
     }
 }
-unsafe fn gpart_get(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<*mut GOrdPart, SiftError> {
+unsafe fn gpart_build<'a>(
+    src: &SiftColSourceC,
+    leaf: c_int,
+    gleaf: c_int,
+) -> Result<Option<&'a mut GOrdPart>, SiftError> {
+    unsafe {
+        let cx = pg::cache_create_context_in(sift_host_current_mcxt(), c"sift cache write buffer groups".as_ptr())?;
+        let built = gpart_fill(src, sift_pg_base::pg::context(cx), leaf, gleaf).and_then(|part| {
+            if part.is_some() {
+                sift_cache_adopt_in(cx, gkept_context()?.as_ptr());
+            }
+            Ok(part)
+        });
+        if !matches!(built, Ok(Some(_))) {
+            sift_cache_delete_context(cx);
+        }
+        // The partition goes with its context, which `gpart_free` deletes.
+        Ok(built?.map(|part| &mut *part.into_raw()))
+    }
+}
+/// The partition of the buffered rows by group, built when the same pair is asked often enough.
+unsafe fn gpart_get<'a>(src: &SiftColSourceC, of: MemKey) -> Result<Option<&'a GOrdPart>, SiftError> {
     unsafe {
         if !gkept_named(src) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let p = GPART.load(Ordering::Relaxed);
         let loc = src.storage().locator();
-        let nwtok: c_int = src.nwtok;
-        let wtok: *const SiftCWbufTokenC = src.wtok;
-        if !p.is_null()
-            && (*p).db == loc.db_oid
-            && (*p).rel == loc.rel_number
-            && (*p).leaf == leaf
-            && (*p).gleaf == gleaf
-            && (*p).ntok == nwtok
-            && opt_slice((*p).tok, nwtok as usize) == opt_slice(wtok, nwtok as usize)
+        let wtok = opt_slice(src.wtok, src.nwtok as usize);
+        if let Some(p) = GPART.load(Ordering::Relaxed).as_mut()
+            && (p.db, p.rel, p.leaf, p.gleaf) == (loc.db_oid, loc.rel_number, of.leaf, of.gleaf)
+            && *p.tok == *wtok
         {
-            (*p).used = crate::host::sift_cache_tick();
-            return Ok(p);
+            p.used = crate::host::sift_cache_tick();
+            return Ok(Some(p));
         }
-        if !gdirect_same(src, leaf, gleaf)
+        if !gdirect_same(src, of)
             || GDIRECT.with(Cell::get).n < GPART_AFTER
             || gord_mem_rows_impl(src) > (GKEPT_BYTES / 64) as u64
         {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         gpart_free();
-        let np = gpart_build(src, leaf, gleaf)?;
-        GPART.store(np, Ordering::Relaxed);
-        if !np.is_null() {
-            (*np).used = crate::host::sift_cache_tick();
-        }
-        Ok(np)
+        let Some(part) = gpart_build(src, of.leaf, of.gleaf)? else { return Ok(None) };
+        GPART.store(part, Ordering::Relaxed);
+        part.used = crate::host::sift_cache_tick();
+        Ok(Some(part))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn gord_mem_part(
     src: &mut SiftColSourceC,
-    p: *const GOrdPart,
-    leaf: c_int,
-    gleaf: c_int,
-    gval: i64,
+    p: &GOrdPart,
+    of: MemKey,
     v: usize,
-    mc: &HostMemCtx,
+    cx: McxtRef<'static>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let s = gpart_slot(p, gval);
-        let (mut nv, mut nn, mut g) = (0u32, 0u32, 0usize);
-        if *(*p).gid.add(s) != 0 {
-            g = (*(*p).gid.add(s) - 1) as usize;
-            nv = *(*p).vs.add(g + 1) - *(*p).vs.add(g);
-            nn = *(*p).ns.add(g + 1) - *(*p).ns.add(g);
+    let s = gpart_slot(&p.gid, &p.gval, p.mask, of.gval);
+    let (values, nulls) = match p.gid[s] {
+        0 => (&[][..], &[][..]),
+        id => {
+            let g = id as usize - 1;
+            (&p.pv[p.vs[g] as usize..p.vs[g + 1] as usize], &p.pn[p.ns[g] as usize..p.ns[g + 1] as usize])
         }
-        let (pv, pn) = alloc_pair_scratch(nv as usize, nn as usize)?;
-        if nv > 0 {
-            sift_pg_base::guard::copy_opt((*p).pv.add(*(*p).vs.add(g) as usize), pv, nv as usize);
-        }
-        if nn > 0 {
-            sift_pg_base::guard::copy_opt((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
-        }
-        let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn)?;
-        src.gmem[v] = mem;
-        pg_free(pn);
-        Ok(())
-    }
+    };
+    let mut sorted = PgVec::with_capacity_in(cx, nulls.len())?;
+    sorted.extend_from_slice(nulls)?;
+    sorted.sort_unstable();
+    src.gmem[v] = ColGOrdMemC::build(cx, of, values, sorted.iter().copied(), None)?.into_raw();
+    Ok(())
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gord_mem_impl(
     src: &mut SiftColSourceC,
-    leaf: c_int,
+    of: MemKey,
     rows: u64,
-    gleaf: c_int,
-    gval: i64,
     v: c_int,
     collid: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let MemKey { leaf, gleaf, gval } = of;
         let vi = v as usize;
-        let g = src.gmem[vi];
         let non_c = collid != 0 && !collate_is_c(collid);
         if gord_mem_rows_impl(src) > cgord_mem_cap(non_c, rows) {
             src.gmem[vi] = ptr::null_mut();
             return Ok(false);
         }
-        if !g.is_null()
-            && (*g).leaf == leaf
-            && (*g).gleaf == gleaf
-            && (gleaf < 0 || (*g).gval == gval)
-            && (!(*g).str_arr.is_null()) == (collid != 0)
+        if let Some(g) = src.gmem[vi].as_ref()
+            && (g.leaf, g.gleaf) == (leaf, gleaf)
+            && (gleaf < 0 || g.gval == gval)
+            && g.text.is_some() == (collid != 0)
         {
             return Ok(true);
         }
-        let k = gkept_current(src, leaf, gleaf, gval, collid)?;
-        if !k.is_null() {
-            src.gmem[vi] = gkept_use_impl(src, k)?;
-            if mcxt_mem_allocated(sift_pg_base::pg::context((*k).cx)) as usize > GKEPT_BYTES {
+        if let Some(k) = gkept_current(src, of, collid)? {
+            src.gmem[vi] = gkept_use_impl(src, k)?.as_ptr();
+            if mcxt_mem_allocated(sift_pg_base::pg::context(k.cx)) as usize > GKEPT_BYTES {
                 gkept_drop(k);
             }
             return Ok(true);
         }
-        if !g.is_null() && !(*g).own.is_null() {
-            sift_r3_mcxt_delete((*g).own);
+        if let Some(g) = src.gmem[vi].as_ref().filter(|g| !g.own.is_null()) {
+            sift_r3_mcxt_delete(g.own);
             src.gmem[vi] = ptr::null_mut();
         }
         let gcx = gorder_cx_impl(src)?;
-        let cx = allocset_create(gcx, c"sift cache write buffer order")?;
-        if collid == 0 && gleaf >= 0 {
-            let part = gpart_get(src, leaf, gleaf)?;
-            if !part.is_null() {
-                gord_mem_part(src, part, leaf, gleaf, gval, vi, sift_pg_base::pg::context(cx))?;
-                (*src.gmem[vi]).own = cx;
-                return Ok(true);
+        let cx = sift_pg_base::pg::context(allocset_create(gcx.as_ptr(), c"sift cache write buffer order")?);
+        if collid == 0
+            && gleaf >= 0
+            && let Some(part) = gpart_get(src, of)?
+        {
+            gord_mem_part(src, part, of, vi, cx)?;
+            if let Some(g) = src.gmem[vi].as_mut() {
+                g.own = cx.as_ptr();
             }
+            return Ok(true);
         }
-        let ok = if collid != 0 {
-            gord_mem_text_impl(src, leaf, collid, vi, sift_pg_base::pg::context(cx))?
-        } else {
-            gord_mem_num(src, leaf, gleaf, gval, vi, sift_pg_base::pg::context(cx))?
-        };
+        let ok =
+            if collid != 0 { gord_mem_text_impl(src, leaf, collid, vi, cx)? } else { gord_mem_num(src, of, vi, cx)? };
         if !ok {
             src.gmem[vi] = ptr::null_mut();
-            sift_r3_mcxt_delete(cx);
+            sift_r3_mcxt_delete(cx.as_ptr());
             return Ok(false);
         }
         gkept_stat_bump(2);
         if gleaf >= 0 && gkept_named(src) {
-            gdirect_count(src, leaf, gleaf);
+            gdirect_count(src, of);
         }
-        gkept_store(src, sift_pg_base::pg::context(cx), leaf, gleaf, gval, collid, vi)?;
+        gkept_store(src, cx, of, collid, vi)?;
         Ok(true)
     }
 }

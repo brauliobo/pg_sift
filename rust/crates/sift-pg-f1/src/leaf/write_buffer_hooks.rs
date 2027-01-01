@@ -78,19 +78,19 @@ pub(crate) unsafe fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
     unsafe { pg::write_buffer_key(index.as_ptr().cast()) as i64 as c_int }
 }
 #[inline]
-pub(crate) unsafe fn rel_tablespace(index: &HostRel) -> u32 {
+pub(crate) fn rel_tablespace(index: &HostRel) -> u32 {
     unsafe {
         sift_pg_base::sys::pg_pg_class_tablespace(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) as u32
     }
 }
 #[inline]
-pub(crate) unsafe fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
     unsafe {
         sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(index.as_ptr().cast())) == b'p'
     }
 }
 #[inline]
-pub(crate) unsafe fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
     unsafe { pg::relation_uses_local_buffers(index) }
 }
 pub(crate) unsafe fn rel_schema_and_hint<'a>(
@@ -106,7 +106,7 @@ pub(crate) unsafe fn rel_schema_and_hint<'a>(
 pub(crate) unsafe fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index.as_ptr().cast(), ptr::from_ref(hint).cast()) };
 }
-pub(crate) unsafe fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
+pub(crate) fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err) })
 }
 pub(crate) unsafe fn flag_overflow_try(
@@ -371,7 +371,7 @@ pub(crate) fn ref_fetch_try(
         res.and(end_res)
     }
 }
-pub(crate) unsafe fn ref_rebuild_gate_try() -> Result<(), SiftError> {
+pub(crate) fn ref_rebuild_gate_try() -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::test_gate(err) })
 }
 pub(crate) use crate::leaf::arena_sort::*;

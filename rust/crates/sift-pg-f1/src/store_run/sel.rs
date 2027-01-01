@@ -1,15 +1,16 @@
 use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32,
     SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC,
-    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_vet_try,
-    dict_full_cb, sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets,
-    sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all,
-    sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
+    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_vet_try, dict_full_cb,
+    sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets, sift_rs_col_point_narrow,
+    sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc,
+    sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, host_out};
 use crate::common::{pg_free, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
+use crate::scan::filter::sift_rs_col_filter_types;
 use crate::table::col::dict::SiftColDictC;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
@@ -116,7 +117,7 @@ pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC, cu: &SiftColUnitC) ->
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
         a.nrow = a.sel.n;
-        let kept = host_out(false, |output, err| sift_rs_col_filter_tids(cu, a.keep, &mut a.sel, output, err))?;
+        let kept = sift_rs_col_filter_tids(cu, &*a.keep.cast(), &mut a.sel)?;
         if !kept {
             a.units_skipped += 1;
             return Ok(None);
@@ -409,9 +410,8 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     let mut known = true;
     unsafe {
         srcsel_stored(a, cu, bits, |vs| {
-            sift_pg_base::guard::call_host(|__err| {
-                col_filter_types_try(cu, col, mask, deftag, astext, vs, &mut known, __err)
-            })
+            known = sift_rs_col_filter_types(cu, col, mask, deftag, astext, vs)?;
+            Ok(())
         })?;
     }
     Ok(known)

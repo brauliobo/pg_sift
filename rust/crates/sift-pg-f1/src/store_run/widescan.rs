@@ -307,7 +307,7 @@ fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, 
         *v = FromZeros::new_zeroed();
         if def_is_image(def) {
             let mut lanes: [SiftColValueC; SIFT_COL_MAX_LANES as usize] = FromZeros::new_zeroed();
-            datum_values_try(def, d, lanes.as_mut_ptr())?;
+            datum_values_try(def, d, &mut lanes)?;
             *v = lanes[0];
             return Ok(true);
         }
@@ -316,16 +316,14 @@ fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, 
             return Ok(true);
         }
         if def.col_type == SIFT_COLT_INTERVAL {
-            let (mut l0, mut l1, mut l2) = (0i64, 0i64, 0i64);
-            interval_lanes_try(d, &mut l0, &mut l1, &mut l2)?;
+            let [l0, l1, _] = interval_lanes_try(d)?;
             v.v = l0 as usize;
             v.lo = l1;
             return Ok(true);
         }
         if def.store == SIFT_COLS_STR {
-            let (mut len, mut dscale) = (0u32, 0i32);
-            let img = numeric_image_try(d, &mut len, &mut dscale)?;
-            v.v = img as usize;
+            let (image, len, _) = numeric_image_try(d)?;
+            v.v = image;
             v.len = len;
             return Ok(true);
         }
@@ -473,7 +471,7 @@ pub unsafe fn sift_rs_colw_test(
             t_ref.verdict = SIFT_COLW_NONE;
         } else if op >= SIFT_COLW_SHAPE_FIRST {
             let d = vals.first().copied().unwrap_or(0);
-            host_result!(shape_test_try(def_ref, typid, op, d, sift_pg_base::pg::context(mcxt.as_ptr()), t_ref))?;
+            shape_test_try(def_ref, typid, op, d, mcxt, t_ref)?;
         } else if op == SIFT_COLW_ISNULL || op == SIFT_COLW_NOTNULL {
             set_test_pred(
                 t_ref,

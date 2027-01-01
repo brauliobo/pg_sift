@@ -1,6 +1,6 @@
 use crate::abi::ws::{
-    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att, rd_begin_try,
-    rd_close_try, rd_next_try, rd_nsb_try, rd_open_try, rd_view_size, rd_zone_try,
+    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, rd_begin_try, rd_close_try, rd_next_try,
+    rd_open_try, rd_zone_try,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
@@ -45,8 +45,8 @@ pub unsafe fn sift_rs_f1_par_plan(
         let index = index.map_or(ptr::null_mut(), HostRel::as_ptr);
         let src =
             rd_open_try(rd, heap, index, snap.map_or(ptr::null_mut(), HostSnap::as_ptr), cx.as_ptr(), ptr::null())?;
-        let nsb = rd_nsb_try(rd, src.cast())?;
-        let bytes = rd_view_size(rd, src.cast());
+        let nsb = sift_pg_base::pg::pg_try_call(|| (rd.nsb)(src))?;
+        let bytes = (rd.view_size)(src);
         let memory = McxtRef::from_raw(mcxt_current());
         let header = memory.alloc(CSiftParPartHdr { ngranules: nsb, ..Default::default() })?;
         let mut plan = SiftParPlanC::new_zeroed();
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
     unsafe {
         let Some(index) = s.index.as_ref() else { return Ok(false) };
         let rd = super::reader_for(false);
-        let leaf = col_rel_first_att(index, attno);
+        let leaf = crate::leaf::pg::reader_col_rel(index.as_ptr().cast(), i64::from(attno)) as i64 as c_int;
         if rd.zone.is_none() || leaf < 0 {
             return Ok(false);
         }

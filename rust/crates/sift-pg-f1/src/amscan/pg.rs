@@ -12,7 +12,7 @@ pub(super) use crate::scan::{
 use crate::store::eng_tbl::sift_col_maint_tick;
 use crate::table::col::api::SiftColDef;
 pub(super) use crate::track::SIFT_TOMB_LOCK;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
 use sift_abi::HostIndexScan;
@@ -20,11 +20,11 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
 pub(super) const SIFT_TOMB_DELETES: i32 = 1;
 #[inline]
-pub fn status_from_res(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn status_from_res(res: Result<(), SiftError>, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || res) }
 }
 #[inline]
@@ -86,23 +86,43 @@ fn ord_key_put(otype: u32, dst: &mut [u8], key: i64) {
         _ => dst[..8].copy_from_slice(&key.to_ne_bytes()),
     }
 }
+/// What the relcache holds of an index for a scan: its leaf columns, and for each attribute its first leaf, its
+/// number of leaves, whether it is a `name` and whether its strings can be returned.
+pub(super) struct RelScanInfo<'a> {
+    pub defs: &'a [SiftColDef],
+    pub first: &'a [c_int],
+    pub nleaves: &'a [c_int],
+    pub name: &'a [bool],
+    pub ret: &'a [bool],
+    pub natts: c_int,
+    pub rowkey: bool,
+}
 #[inline]
-pub(super) unsafe fn col_rel_scan_info(
-    index: &HostRel,
-) -> Result<(*const SiftColDef, *const c_int, *const c_int, *const bool, *const bool, c_int, c_int, bool), SiftError> {
-    let r = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()? };
-    Ok((r.p1.cast(), r.p2.cast(), r.p3.cast(), r.p4.cast(), r.p5.cast(), r.i32s_2, r.i32s_3, r.b0))
+pub(super) unsafe fn col_rel_scan_info(index: &HostRel) -> Result<RelScanInfo<'_>, SiftError> {
+    unsafe {
+        let r = pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()?;
+        let n = r.i32s_2.max(0) as usize + 1;
+        Ok(RelScanInfo {
+            defs: opt_slice(r.p1.cast(), r.i32s_3.max(0) as usize),
+            first: opt_slice(r.p2.cast(), n),
+            nleaves: opt_slice(r.p3.cast(), n),
+            name: opt_slice(r.p4.cast(), n),
+            ret: opt_slice(r.p5.cast(), n),
+            natts: r.i32s_2,
+            rowkey: r.b0,
+        })
+    }
 }
 pub(crate) fn gbuf_register() {
-    unsafe {
+    {
         let _ = pg::scan_cache_register();
     };
 }
 pub(crate) fn noskip_enabled() -> bool {
-    unsafe { pg::no_skip() }
+    pg::no_skip()
 }
 pub(crate) fn gdead_stat_add(delta: u64) {
-    let _ = unsafe { pg::count_dead(delta) };
+    let _ = pg::count_dead(delta);
 }
 /// The condition of an ordered pair scan on its first column.
 pub(super) enum PairKey {
@@ -216,13 +236,13 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
         let rm = rel_meta_info(idx)?;
         so.open_heap(rm.indrelid)?;
         if so.first.is_null() {
-            let (_, first, _, _, _, natts, _, _) = col_rel_scan_info(idx)?;
-            let n = (natts + 1) as usize;
+            let first = col_rel_scan_info(idx)?.first;
+            let n = first.len();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
             let mem_res = palloc_cur(n * size_of::<c_int>(), false);
             drop(_old_mcxt);
             let dst = mem_res?.cast::<c_int>();
-            sift_pg_base::guard::copy_opt(first, dst, n);
+            sift_pg_base::guard::copy_opt(first.as_ptr(), dst, n);
             so.first = dst;
         }
         Ok(())
@@ -280,11 +300,11 @@ pub(super) unsafe fn ord_heap_key_pg_try(
     }
 }
 pub(crate) fn ord_work_mem_kb() -> usize {
-    let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
+    let r = pg::col_am_oid().unwrap_or_default();
     r.0 as usize
 }
 pub(crate) fn ord_spill_visit() {
-    unsafe {
+    {
         let _ = pg::scan_phase_visit();
     };
 }
@@ -359,9 +379,10 @@ pub(crate) unsafe fn fetch_end_pg(so: &mut ColScanOpaqueC) {
         }
     }
 }
-pub(crate) unsafe fn amrescan_copy_keys(scan: &HostIndexScan, keys: *const c_void) {
+pub(crate) unsafe fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) {
+    let keys = if keys.is_empty() { ptr::null_mut() } else { keys.as_ptr().cast_mut().cast() };
     unsafe {
-        let _ = pg::scan_keys(scan.as_ptr(), keys.cast_mut());
+        let _ = pg::scan_keys(scan.as_ptr(), keys);
     };
 }
 pub(crate) unsafe fn amendscan_finish_pg_try(

@@ -25,23 +25,6 @@ pub unsafe fn col_vet_try(cu: *const SiftColUnitC, sel: *mut SiftColSelC, err: &
     let mut dummy = false;
     unsafe { crate::scan::filter::sift_rs_col_vet(cu, sel, &mut dummy, err) }
 }
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn col_filter_types_try(
-    cu: *const SiftColUnitC,
-    col: c_int,
-    tagmask: u32,
-    deftag: u8,
-    astext: bool,
-    sel: *mut SiftColSelC,
-    known: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut dummy = false;
-    unsafe {
-        crate::scan::filter::sift_rs_col_filter_types(&*cu, col, tagmask, deftag, astext, sel, known, &mut dummy, err)
-    }
-}
 pub(crate) use crate::scan::filter::{sift_rs_col_filter, sift_rs_col_filter_lane};
 pub(crate) use crate::scan::read::ops::sift_rs_col_group_offsets;
 pub(crate) use crate::scan::unit::seg::sift_rs_col_zone;

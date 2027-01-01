@@ -15,7 +15,6 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
-use crate::leaf::helpers::create_context;
 use crate::seg::dict::cseg_dict_release;
 use crate::seg::segment::{Segment, SegmentReader, Stream, stored_bytes};
 use crate::seg::unitbuf::{UnitHold, unit_room};
@@ -319,7 +318,7 @@ pub(crate) unsafe fn cseg_open_impl<'s>(
             let hr = if let Some(head) = found {
                 head
             } else {
-                let cx = create_context(mcxt.as_ptr(), c"sift cache segment head", true)?;
+                let cx = sift_pg_base::pg::mcxt::mcxt_create_small(mcxt.as_ptr(), c"sift cache segment head")?;
                 let hd = head_read(stream, McxtRef::from_raw(cx))?;
                 hd.mirror_sound.set(pvr.mirror_sound.get());
                 if cached {

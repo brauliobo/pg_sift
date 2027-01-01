@@ -16,7 +16,6 @@ use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::xstamp::{SiftXStampC, sift_xstamp_union};
 pub(crate) use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::keycols::report::sift_rs_col_pagg_rewrite;
-use crate::leaf::helpers::create_context;
 #[cfg(feature = "testing")]
 use crate::maint::maint_after_build;
 use crate::maint::merge::driver::merge_switch_impl;
@@ -205,7 +204,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 })?
                 .0
             };
-            let wcx = create_context(cx_raw, c"sift_col merge window", false)?;
+            let wcx = crate::common::allocset_create(cx_raw, c"sift_col merge window")?;
             let win = sift_rs_mw_begin(&*wcx, &*schema, n, mb / 5);
             let _drop_slot = host_out(ptr::null_mut(), |output, err| {
                 sift_cpg_mcxt_register_drop(wcx, win.cast(), sift_rs_mw_free, output, err)
@@ -312,7 +311,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             if part.is_some_and(|pr| !pr.win.is_null()) && opts.part_bytes == 0 {
                 o.parts = opts.window_parts;
             } else if build && lr > 0 {
-                let pcx = create_context(cx_raw, c"sift_col merge row probe", false)?;
+                let pcx = crate::common::allocset_create(cx_raw, c"sift_col merge row probe")?;
                 let pcx_g = PgMemCtx::from_owned(pcx);
                 let b = sift_cbatch_create(pcx, (&*seg[0]).schema);
                 let ii = (0..in_sl.len().saturating_sub(1))

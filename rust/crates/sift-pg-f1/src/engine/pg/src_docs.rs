@@ -453,10 +453,8 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
                         let wanted = s.r#in.col[i].numeric_match;
                         if let Some(m) = exception_member(s, i, s.tag[r])? {
-                            let v = sift_f1_num_match_payload(
-                                crate::leaf::predicate_hooks::const_val(wanted.cast()) as i64,
-                                m,
-                            )?;
+                            let v =
+                                sift_f1_num_match_payload(sift_pg_base::sys::pg_const_value(wanted.cast()) as i64, m)?;
                             ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
                             opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }

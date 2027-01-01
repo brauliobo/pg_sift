@@ -1,9 +1,8 @@
 use crate::abi::src::SiftColIndexStatsC;
 use crate::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES, SiftColLeafMemoC,
-    col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head, def_arrlen_lane, def_is_image, def_lane_tested,
-    def_typid_try, index_meta_copy_try, inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
-    sift_scope_time_leaf, tupdesc_attname,
+    col_att_expr_try, col_ovf_bit, def_arrlen_head, def_arrlen_lane, def_is_image, def_lane_tested, def_typid_try,
+    index_meta_copy_try, inval_counter, sift_col_plan_memo, sift_scope_time_leaf, tupdesc_attname,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -64,6 +63,12 @@ fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
 fn leaf_hidden(def: &SiftColDef) -> bool {
     (def.lane > 0 && !def_arrlen_lane(def)) || (def.flags & SIFT_COLD_FOUND) != 0
 }
+/// `list` with a copy of the string `s` at its end.
+macro_rules! append_str {
+    ($list:expr, $s:expr) => {
+        crate::leaf::pg::lappend($list, true, $s.as_ptr().cast(), $s.len() as u64).map(|list| list.cast())
+    };
+}
 unsafe fn path_below(path: &[u8], att: &[u8], leaf: &mut SiftSrcLeafC) -> Result<(), SiftError> {
     if path.is_empty() {
         leaf.path = ptr::null_mut();
@@ -84,7 +89,7 @@ unsafe fn path_below(path: &[u8], att: &[u8], leaf: &mut SiftSrcLeafC) -> Result
             .position(|(at, &ch)| matches!(ch, b'.' | b'[' | b'#' | b'*') || rest[at..].starts_with(b"->"))
             .unwrap_or(rest.len());
         if n > 0 {
-            keys = unsafe { list_append_str_try(keys, &rest[..n])? };
+            keys = unsafe { append_str!(keys, &rest[..n])? };
         }
         let Some(next) = rest[n..].strip_prefix(b".").or_else(|| rest[n..].strip_prefix(b"->")) else { break };
         rest = next;
@@ -153,8 +158,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
             if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {
                 path_below(path_bytes, att, l)?;
             } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
-                let list = list_append_str_try(ptr::null_mut(), path_bytes)?;
-                l.path = list.cast();
+                l.path = append_str!(ptr::null_mut(), path_bytes)?;
             }
             if is_map {
                 let nm: &[u8] = if contains_bytes(path_bytes, b"#key") { b"key" } else { b"value" };
@@ -177,23 +181,24 @@ pub(crate) unsafe fn src_def_leaf_impl(
 }
 unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
-        let (heapoid, natts, ncols, cols, tupdesc) = index_meta_copy_try(index)?;
+        let (heapoid, natts, cols, tupdesc) = index_meta_copy_try(index)?;
+        let ncols = cols.len() as c_int;
         let lay = pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
         let mut attexprs = ptr::null_mut();
         for a in 1..=natts {
             let expr = col_att_expr_try(index, a)?;
-            attexprs = list_append_ptr_try(attexprs, expr)?;
+            let expr = expr.map_or(ptr::null(), |e| e.as_ptr().cast());
+            attexprs = crate::leaf::pg::lappend(attexprs, false, expr, 0)?.cast();
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
         let leaf_arr = pg_alloc(ptr::null_mut(), (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)?
             as *mut SiftSrcLeafC;
         (*lay).leaf = leaf_arr;
-        let cols = opt_slice(cols, ncols as usize);
         for i in 0..cols.len() {
-            src_def_leaf_impl(cols, i, &*tupdesc, &mut *leaf_arr.add(i))?;
+            src_def_leaf_impl(cols, i, tupdesc, &mut *leaf_arr.add(i))?;
         }
         PgRef::from_raw(lay).ok_or_else(|| invariant_err("missing source layout"))
     }
@@ -322,7 +327,11 @@ unsafe fn fetch_col_index_meta(
 ) -> Result<(SiftColLeafMemoC, &[SiftColDef], SiftColIndexStatsC), SiftError> {
     let mut memo = SiftColLeafMemoC { leaves: ptr::null(), scope_leaves: ptr::null() };
     let mut stats = SiftColIndexStatsC::default();
-    let (ncols, cols) = unsafe { col_index_meta_try(index, &mut memo, (&raw mut stats).cast::<[u8; 80]>())? };
+    let (memo_ptr, stats_ptr) = ((&raw mut memo).cast(), (&raw mut stats).cast());
+    let (ncols, cols) = crate::leaf::pg::run(|err| unsafe {
+        crate::leaf::pg::raw::col_index_meta(index.as_ptr().cast(), memo_ptr, stats_ptr, err)
+    })
+    .map(|c| (c.0 as c_int, c.1.cast()))?;
     Ok((memo, unsafe { opt_slice(cols, ncols.max(0) as usize) }, stats))
 }
 pub(crate) unsafe fn f1_idx_stats_impl(

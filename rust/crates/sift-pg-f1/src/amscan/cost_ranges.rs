@@ -3,21 +3,21 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::core::store_card::SiftColZonesC;
 use crate::scan::{SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS};
 use crate::seg::SiftColLeafStatsC;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 use sift_abi::HostPlannerInfo;
 pub use sift_f1_col::scan_cost::{
     COL_SCAN_EMIT, COL_SCAN_EMIT_IOS, COL_SCAN_EMIT_IOS_COL, COL_SCAN_EMIT_IOS_VAR, COL_SCAN_FETCH, COL_SCAN_FETCH_ROW,
     COL_SCAN_FIXED, COL_SCAN_FIXED_TID, COL_SCAN_IOS_PROBE, COL_SCAN_KEY, COL_SCAN_KEY_UNITS, COL_SCAN_PROBE,
     COL_SCAN_UNIT, COL_SCAN_UNIT_PAGES, COL_SCAN_UNIT_RESCAN, COL_SCAN_WALK, COL_SCAN_WORD,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CostQualC {
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::Node;
+/// One restriction of an index scan, as the cost reads it.
+#[derive(Default)]
+pub(crate) struct CostQual<'p> {
     pub col: c_int,
     pub leaf: c_int,
     pub strategy: c_int,
-    pub nset: c_int,
     pub is_op: bool,
     pub is_sao: bool,
     pub is_nulltest: bool,
@@ -25,27 +25,23 @@ pub struct CostQualC {
     pub is_prefix: bool,
     pub has_range: bool,
     pub is_param_eq: bool,
-    pub _pad: u8,
     pub lo: i64,
     pub hi: i64,
-    pub set: *const i64,
+    pub set: Option<&'p [i64]>,
     pub sel: f64,
     pub arr_len: f64,
-    pub ri_ptr: *mut c_void,
+    pub ri: Option<PgRef<'p, Node>>,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CostPlanInC {
+/// What the cost of a scan is computed from.
+#[derive(Default)]
+pub(crate) struct CostInput<'p> {
     pub skip_stale: bool,
     pub is_ordered: bool,
     pub ordered_whole: bool,
     pub is_index_scan: bool,
     pub is_index_only: bool,
-    pub _pad: [u8; 3],
     pub nkeycolumns: c_int,
-    pub nleaves: c_int,
     pub ios_var_cols: c_int,
-    pub nquals: c_int,
     pub rel_pages: f64,
     pub rel_tuples: f64,
     pub index_pages: f64,
@@ -58,10 +54,18 @@ pub struct CostPlanInC {
     pub cpu_tuple_cost: f64,
     pub cpu_index_tuple_cost: f64,
     pub rescan: f64,
-    pub ls: *const SiftColLeafStatsC,
-    pub z: *const SiftColZonesC,
-    pub first: *const c_int,
-    pub quals: *const CostQualC,
+    pub ls: &'p [SiftColLeafStatsC],
+    pub z: Option<&'p SiftColZonesC>,
+    pub first: &'p [c_int],
+    pub quals: Vec<CostQual<'p>>,
+}
+/// The planner's estimate of an index scan.
+pub(crate) struct CostOut {
+    pub startup: f64,
+    pub total: f64,
+    pub selectivity: f64,
+    pub correlation: f64,
+    pub pages: f64,
 }
 use crate::amscan::pg_cost_paths::{sift_cpg_amcost_extract, sift_cpg_amcost_range_sel};
 #[allow(clippy::too_many_arguments)]
@@ -116,17 +120,6 @@ pub fn sift_rs_col_cost_combine(
     *startup_out = startup;
     *total_out = total;
 }
-pub unsafe fn sift_rs_range_meets_i64(lo: i64, hi: i64, set: *const i64, nset: c_int, zlo: i64, zhi: i64) -> bool {
-    let set_slice = if set.is_null() {
-        None
-    } else if nset <= 0 {
-        Some(&[][..])
-    } else {
-        // SAFETY: Caller passes a valid sorted array of `nset` elements.
-        Some(unsafe { crate::guard::opt_slice(set, nset as usize) })
-    };
-    sift_f1_col::scan_cost::range_meets_i64(lo, hi, set_slice, zlo, zhi)
-}
 fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
     unsafe {
         let n = z.n as usize;
@@ -146,12 +139,9 @@ fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
         if lo > hi { 1.0 } else { (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0) }
     }
 }
-fn compute_zones_kept(z_ptr: *const SiftColZonesC, quals: &[CostQualC]) -> f64 {
+fn compute_zones_kept(z: Option<&SiftColZonesC>, quals: &[CostQual<'_>]) -> f64 {
     unsafe {
-        if z_ptr.is_null() {
-            return 1.0;
-        }
-        let z = &*z_ptr;
+        let Some(z) = z else { return 1.0 };
         let zn = z.n as usize;
         if zn == 0 {
             return 1.0;
@@ -178,7 +168,7 @@ fn compute_zones_kept(z_ptr: *const SiftColZonesC, quals: &[CostQualC]) -> f64 {
             for (k, al) in alive.iter_mut().enumerate() {
                 if *al {
                     let (zlo, zhi) = (*lo_arr.add(k), *hi_arr.add(k));
-                    *al = sift_rs_range_meets_i64(q.lo, q.hi, q.set, q.nset, zlo, zhi);
+                    *al = sift_f1_col::scan_cost::range_meets_i64(q.lo, q.hi, q.set, zlo, zhi);
                 }
             }
         }
@@ -190,13 +180,13 @@ fn compute_zones_kept(z_ptr: *const SiftColZonesC, quals: &[CostQualC]) -> f64 {
         }
     }
 }
-fn compute_sets_kept(ls: *const SiftColLeafStatsC, quals: &[CostQualC]) -> f64 {
+fn compute_sets_kept(ls: &[SiftColLeafStatsC], quals: &[CostQual<'_>]) -> f64 {
     let mut kept = 1.0f64;
     for q in quals {
         if q.leaf < 0 || q.strategy != BT_EQUAL {
             continue;
         }
-        let l = unsafe { &*ls.add(q.leaf as usize) };
+        let l = &ls[q.leaf as usize];
         if l.set_units <= 0.0 || l.set_sampled <= 0.0 {
             continue;
         }
@@ -209,22 +199,21 @@ fn compute_sets_kept(ls: *const SiftColLeafStatsC, quals: &[CostQualC]) -> f64 {
     kept
 }
 fn compute_point_kept(
-    root: *mut HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
-    inp: &CostPlanInC,
-    quals: &[CostQualC],
+    root: &HostPlannerInfo,
+    path: PgRef<'_, Node>,
+    inp: &CostInput<'_>,
     units: f64,
 ) -> Result<(f64, c_int, f64, f64), sift_host::SiftError> {
     unsafe {
+        let (quals, ls) = (&inp.quals, inp.ls);
         let mut kept = 1.0f64;
         let mut nprobes: c_int = 0;
         let (mut tid, mut extra) = (0.0f64, 0.0f64);
-        let ls = inp.ls;
         for q in quals {
             if q.leaf < 0 {
                 continue;
             }
-            let l = &*ls.add(q.leaf as usize);
+            let l = &ls[q.leaf as usize];
             if l.point_units <= 0.0 || l.nunits <= 0.0 {
                 continue;
             }
@@ -255,39 +244,37 @@ fn compute_point_kept(
             }
         }
         let nk = inp.nkeycolumns.max(0) as usize;
-        let nl = inp.nleaves.max(0) as usize;
         for col in 0..nk {
-            let leaf_idx = *inp.first.add(col + 1);
+            let leaf_idx = inp.first[col + 1];
             if leaf_idx < 0 {
                 continue;
             }
-            let l = &*ls.add(leaf_idx as usize);
-            let mut ranges: Vec<*mut c_void> = Vec::new();
+            let l = &ls[leaf_idx as usize];
+            let mut ranges: Vec<PgRef<'_, Node>> = Vec::new();
             let (mut other, mut eqonly, mut keys) = (false, true, 0.0f64);
             for q in quals {
                 if q.col != col as c_int {
                     continue;
                 }
                 if q.is_op && q.strategy >= BT_LESS && q.strategy <= BT_GREATER {
-                    ranges.push(q.ri_ptr);
+                    ranges.extend(q.ri);
                     eqonly &= q.strategy == BT_EQUAL;
                 } else if q.is_sao && q.use_or && q.strategy == BT_EQUAL && q.arr_len <= f64::from(SIFT_CORDER_MAX_KEYS)
                 {
-                    ranges.push(q.ri_ptr);
+                    ranges.extend(q.ri);
                     keys += q.arr_len;
                 } else {
                     other = true;
                 }
             }
             let mut gcover = 0.0f64;
-            for lj in sift_pg_base::guard::opt_slice(ls, nl) {
+            for lj in ls {
                 if lj.gord_gcol == leaf_idx {
                     gcover = gcover.max((lj.gord_grp_rows / inp.rel_tuples.max(1.0)).min(1.0));
                 }
             }
             if !ranges.is_empty() && !other && l.nunits > 0.0 && (l.gord_rows > l.gord_grp_rows || gcover > 0.0) {
-                let mut rsel = 1.0f64;
-                (sift_cpg_amcost_range_sel(root, path, ranges.as_ptr(), ranges.len() as c_int, &mut rsel))?;
+                let rsel = sift_cpg_amcost_range_sel(root, path, &ranges)?;
                 let rows = rsel * inp.rel_tuples;
                 let cover = ((l.gord_rows - l.gord_grp_rows) / inp.rel_tuples.max(1.0)).min(1.0).max(gcover);
                 let share = 1.0 - (-rows / units).exp();
@@ -308,68 +295,27 @@ fn compute_point_kept(
         Ok((kept, nprobes, tid, extra))
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_amcostestimate(
-    root: *mut HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
+pub(crate) unsafe fn sift_rs_col_amcostestimate(
+    root: &HostPlannerInfo,
+    path: PgRef<'_, Node>,
     loop_count: f64,
-    startup: *mut f64,
-    total: *mut f64,
-    sel: *mut f64,
-    corr: *mut f64,
-    pages: *mut f64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CostOut, sift_host::SiftError> {
     unsafe {
-        let mut inp = CostPlanInC {
-            skip_stale: false,
-            is_ordered: false,
-            ordered_whole: false,
-            is_index_scan: false,
-            is_index_only: false,
-            _pad: [0; 3],
-            nkeycolumns: 0,
-            nleaves: 0,
-            ios_var_cols: 0,
-            nquals: 0,
-            rel_pages: 0.0,
-            rel_tuples: 0.0,
-            index_pages: 0.0,
-            num_index_tuples: 0.0,
-            index_selectivity: 0.0,
-            num_sa_scans: 0.0,
-            ordered_groups: 0.0,
-            scale: 0.0,
-            seq_page_cost: 0.0,
-            cpu_tuple_cost: 0.0,
-            cpu_index_tuple_cost: 0.0,
-            rescan: 0.0,
-            ls: ptr::null(),
-            z: ptr::null(),
-            first: ptr::null(),
-            quals: ptr::null(),
-        };
-        (sift_cpg_amcost_extract(root, path, loop_count, &mut inp))?;
+        let inp = sift_cpg_amcost_extract(root, path, loop_count)?;
         if inp.skip_stale {
-            *startup = 1.0e10;
-            *total = 1.0e10;
-            *sel = 1.0;
-            *corr = 0.0;
-            *pages = 1.0;
-            return Ok(());
+            return Ok(CostOut { startup: 1.0e10, total: 1.0e10, selectivity: 1.0, correlation: 0.0, pages: 1.0 });
         }
         if inp.is_ordered {
             let walk = inp.num_index_tuples * inp.scale;
-            *startup = inp.scale * 24.0 + if inp.ordered_whole { 0.0 } else { walk * 0.042 };
-            *total = inp.scale * 24.0
+            let startup = inp.scale * 24.0 + if inp.ordered_whole { 0.0 } else { walk * 0.042 };
+            let total = inp.scale * 24.0
                 + if inp.ordered_whole { walk * 0.045 } else { walk * 0.042 }
                 + inp.ordered_groups * inp.scale * 0.6
                 + inp.num_index_tuples * inp.cpu_index_tuple_cost;
-            *sel = inp.index_selectivity;
-            *corr = 0.0;
-            *pages = inp.index_pages.max(1.0);
-            return Ok(());
+            let (selectivity, pages) = (inp.index_selectivity, inp.index_pages.max(1.0));
+            return Ok(CostOut { startup, total, selectivity, correlation: 0.0, pages });
         }
-        let quals = crate::guard::opt_slice(inp.quals, inp.nquals.max(0) as usize);
+        let quals = &inp.quals;
         let nk = inp.nkeycolumns.max(0) as usize;
         let mut narrowed = vec![false; nk];
         let mut redundant = 1.0f64;
@@ -422,11 +368,12 @@ pub unsafe fn sift_rs_col_amcostestimate(
             }
         }
         let units = (inp.rel_pages / 256.0).ceil().max(1.0);
-        let (pkept, nprobes, tid, extra) = compute_point_kept(root, path, &inp, quals, units)?;
+        let (pkept, nprobes, tid, extra) = compute_point_kept(root, path, &inp, units)?;
         let zkept = compute_zones_kept(inp.z, quals);
         let skept = compute_sets_kept(inp.ls, quals);
         let kept = zkept.min(skept).min(pkept);
         let idx_rows = inp.num_index_tuples * (inp.num_sa_scans / redundant).max(1.0);
+        let (mut startup, mut total) = (0.0, 0.0);
         sift_rs_col_cost_combine(
             units,
             kept,
@@ -449,13 +396,11 @@ pub unsafe fn sift_rs_col_amcostestimate(
             inp.nkeycolumns,
             inp.ios_var_cols,
             inp.rescan,
-            &mut *startup,
-            &mut *total,
+            &mut startup,
+            &mut total,
         );
-        *sel = inp.index_selectivity;
-        *corr = if nprobes > 0 { tid } else { 0.0 };
-        *pages = (kept * inp.index_pages).max(1.0);
-        Ok(())
+        let (selectivity, correlation) = (inp.index_selectivity, if nprobes > 0 { tid } else { 0.0 });
+        Ok(CostOut { startup, total, selectivity, correlation, pages: (kept * inp.index_pages).max(1.0) })
     }
 }
 pub unsafe extern "C" fn sift_col_scan_init() {

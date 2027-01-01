@@ -2,73 +2,59 @@ use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{sift_host_current_mcxt, sift_r3_mcxt_delete};
 use crate::c::CAbiHost;
-use crate::common::{alloc_huge_in, alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, pg_realloc};
+use crate::common::{alloc_in_typed, allocset_create};
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
 use crate::leaf::scan_visibility::damage_data_try;
-use crate::scan::gmem::{
-    gkept_find_free_impl, gkept_store_free_impl, gkept_use_impl, gord_mem_make_impl, gord_mem_rows_impl,
-};
-use crate::scan::gorder::gorder_cx_impl;
+use crate::scan::gmem::{gkept_find_free_impl, gkept_store_free_impl, gkept_use_impl, gord_mem_rows_impl};
+use crate::scan::gorder::{ColGOrdMemC, MemKey, ctx_slice, gorder_cx_impl};
 use crate::scan::source::seg_nsb;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
     ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, bit_test, cbatch_dead, cgord_free_cap,
-    cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try,
-    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_try, cseg_unit_fill_try,
-    cseg_unit_view_try, gkept_stat_bump, host_fail, status_out,
+    cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_has, cseg_gorder_info_try,
+    cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_try, cseg_unit_fill_try, cseg_unit_view_try, gkept_stat_bump,
+    host_fail,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::cbatch_create_try;
 use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
 use sift_abi::bits::mask_words;
 use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice, PgVec};
 use sift_pg_base::zero::FromZeros;
 const GFREE_HASH: usize = 64;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct GroupSegC {
+#[derive(Debug, Copy, Clone)]
+struct GroupSeg {
     slot: c_int,
     ngroups: u32,
     at: i64,
     head: i64,
     ok: bool,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+/// The groups of a column in order, from the segments that list them and the rows that no segment orders.
+#[derive(Debug)]
 pub struct SiftColGroupsC {
-    cursors: *const ColCursorC,
-    nseg: c_int,
+    cursors: &'static [ColCursorC],
     desc: bool,
-    single: bool,
-    only: i64,
-    seg: *mut GroupSegC,
-    mem: *mut i64,
+    only: Option<i64>,
+    segs: Option<PgSlice<'static, GroupSeg>>,
+    mem: Option<PgSlice<'static, i64>>,
     memat: i64,
-    nmem: u32,
 }
-#[derive(Copy, Clone)]
-struct GOrdSlot {
-    pv: *mut GOrdPairC,
-    nv: u32,
-    capv: u32,
-    pn: *mut GOrdPairC,
-    nn: u32,
-    capn: u32,
+struct GOrdSlot<'a> {
+    values: PgVec<'a, GOrdPairC>,
+    nulls: PgVec<'a, u64>,
 }
-struct GOrdFree {
+struct GOrdFree<'a> {
     leaf: c_int,
     gleaf: c_int,
     vals: [i64; SIFT_GORD_PIN_MAX],
     hash: [u8; GFREE_HASH],
-    slot: [GOrdSlot; SIFT_GORD_PIN_MAX],
+    slot: [GOrdSlot<'a>; SIFT_GORD_PIN_MAX],
 }
 
 #[inline]
@@ -81,19 +67,7 @@ unsafe fn unit_leaf(view: &SiftCUnitViewC, col: c_int) -> Result<Option<(Chunk<'
     let chunk = unsafe { crate::core::unit_read::unit_chunk(view, col as usize) }?;
     chunk.map(|chunk| Ok((chunk, chunk.keys(&CAbiHost)?))).transpose()
 }
-unsafe fn slot_grow(a: &mut *mut GOrdPairC, cap: &mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let new_cap = cap
-            .checked_mul(2)
-            .ok_or_else(|| SiftError::oom("ordered group slot capacity overflow", "Reduce ordered group cardinality."))?
-            .max(256);
-        let bytes = sift_pg_base::pg::mem::checked_array_bytes::<GOrdPairC>(new_cap as usize)?;
-        *a = pg_realloc((*a).cast(), bytes)?.cast();
-        *cap = new_cap;
-        Ok(())
-    }
-}
-fn gfree_slot(f: &GOrdFree, g: i64) -> c_int {
+fn gfree_slot(f: &GOrdFree<'_>, g: i64) -> c_int {
     let mut h = gfree_home(g);
     while f.hash[h] != 0 {
         let idx = (f.hash[h] - 1) as usize;
@@ -105,14 +79,12 @@ fn gfree_slot(f: &GOrdFree, g: i64) -> c_int {
     -1
 }
 pub(crate) unsafe fn open_unit_view(seg: Segment<'_>, u: u32) -> Result<SiftCUnitViewC, SiftError> {
-    unsafe {
-        let mut view = <SiftCUnitViewC as FromZeros>::new_zeroed();
-        let ok_view = cseg_unit_view_try(seg, u, &mut view)?;
-        if !ok_view {
-            return Err(host_fail(|eb| damage_data_try(c"invalid column unit: unit does not parse", eb)));
-        }
-        Ok(view)
+    let mut view = <SiftCUnitViewC as FromZeros>::new_zeroed();
+    let ok_view = cseg_unit_view_try(seg, u, &mut view)?;
+    if !ok_view {
+        return Err(host_fail(|eb| damage_data_try(c"invalid column unit: unit does not parse", eb)));
     }
+    Ok(view)
 }
 pub(crate) unsafe fn fill_unit_chunk_if_present(
     seg: Segment<'_>,
@@ -143,7 +115,7 @@ pub(crate) unsafe fn seg_gorder_covers_all(
         Ok(has && entries == (*seg).entry.ndocs as u32)
     }
 }
-unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree) -> Result<bool, SiftError> {
+unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree<'_>) -> Result<bool, SiftError> {
     unsafe {
         let ref_u = &*(*seg).sbdir.add(u as usize);
         let mut view = open_unit_view(seg, u)?;
@@ -183,19 +155,10 @@ unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree) -> Result<b
             } else {
                 0
             };
-            let sl = &mut f.slot[si];
-            if let Some(key) = value(&values, r) {
-                if sl.nv == sl.capv {
-                    slot_grow(&mut sl.pv, &mut sl.capv)?;
-                }
-                *sl.pv.add(sl.nv as usize) = GOrdPairC { key, tid };
-                sl.nv += 1;
-            } else {
-                if sl.nn == sl.capn {
-                    slot_grow(&mut sl.pn, &mut sl.capn)?;
-                }
-                *sl.pn.add(sl.nn as usize) = GOrdPairC { key: 0, tid };
-                sl.nn += 1;
+            let slots = &mut f.slot;
+            match value(&values, r) {
+                Some(key) => slots[si].values.push(GOrdPairC { key, tid })?,
+                None => slots[si].nulls.push(tid)?,
             }
         }
         Ok(true)
@@ -204,8 +167,7 @@ unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree) -> Result<b
 pub(crate) unsafe fn gord_free_group_values_impl(
     seg: Segment<'_>,
     gcol: c_int,
-    vals: *mut i64,
-    n: &mut u64,
+    vals: &mut PgVec<'_, i64>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let nsb = seg_nsb(&*seg);
@@ -223,8 +185,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
                 if chunk.ovf.get(r) {
                     return Ok(false);
                 }
-                *vals.add(*n as usize) = keys[r as usize];
-                *n += 1;
+                vals.push(keys[r as usize])?;
             }
         }
         Ok(true)
@@ -241,41 +202,37 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
     unsafe {
         let nseg: c_int = src.nseg;
         let segs: *mut ColCursorC = src.seg;
-        let tok = palloc_typed::<GFreeTokC>(nseg.max(1) as usize)?;
-        let mut n = 0;
+        let mut tok = Vec::new();
         for i in 0..nseg as usize {
             let c = segs.add(i);
             if (*c).gfree {
                 let live = crate::seg::seg_checked(Segment::from_ref(&*(*c).seg), crate::seg::core_exports::live_rows)?;
-                *tok.add(n as usize) = GFreeTokC { seg_gen: (*(*c).seg).entry.seg_gen, live };
-                n += 1;
+                tok.push(GFreeTokC { seg_gen: (*(*c).seg).entry.seg_gen, live });
             }
         }
         let gpin_n: c_int = src.gpin_n;
         let mut hit = [false; SIFT_GORD_PIN_MAX];
-        let mut all = true;
         for (v, hit_v) in hit.iter_mut().enumerate().take(gpin_n as usize) {
-            let gval = if gleaf >= 0 { src.gpin_vals[v] } else { 0 };
-            let k = gkept_find_free_impl(src, leaf, gleaf, gval, tok, n);
-            if !k.is_null() {
+            let of = MemKey { leaf, gleaf, gval: if gleaf >= 0 { src.gpin_vals[v] } else { 0 } };
+            if let Some(k) = gkept_find_free_impl(src, of, &tok) {
                 *hit_v = true;
                 gkept_stat_bump(0);
-                src.gfmem[v] = gkept_use_impl(src, k)?;
-            } else {
-                all = false;
+                src.gfmem[v] = gkept_use_impl(src, k)?.as_ptr();
             }
         }
-        let mut tmp = ptr::null_mut();
-        let mut f = GOrdFree {
-            leaf,
-            gleaf,
-            vals: [0; SIFT_GORD_PIN_MAX],
-            hash: [0; GFREE_HASH],
-            slot: [GOrdSlot { pv: ptr::null_mut(), nv: 0, capv: 0, pn: ptr::null_mut(), nn: 0, capn: 0 };
-                SIFT_GORD_PIN_MAX],
-        };
-        if !all {
-            tmp = allocset_create(sift_host_current_mcxt(), c"sift cache unordered segment rows")?;
+        if hit[..gpin_n as usize].contains(&false) {
+            let tmp = allocset_create(sift_host_current_mcxt(), c"sift cache unordered segment rows")?;
+            let scratch = sift_pg_base::pg::context(tmp);
+            let mut f = GOrdFree {
+                leaf,
+                gleaf,
+                vals: [0; SIFT_GORD_PIN_MAX],
+                hash: [0; GFREE_HASH],
+                slot: core::array::from_fn(|_| GOrdSlot {
+                    values: PgVec::new_in(scratch),
+                    nulls: PgVec::new_in(scratch),
+                }),
+            };
             for (i, &pv_val) in src.gpin_vals[..gpin_n as usize].iter().enumerate() {
                 f.vals[i] = pv_val;
                 let mut h = gfree_home(pv_val);
@@ -283,38 +240,32 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
                     h = (h + 1) % GFREE_HASH;
                 }
                 f.hash[h] = (i + 1) as u8;
-                f.slot[i].pv = alloc_in_typed::<GOrdPairC>(tmp, 1)?;
-                f.slot[i].pn = alloc_in_typed::<GOrdPairC>(tmp, 1)?;
-                f.slot[i].capv = 1;
-                f.slot[i].capn = 1;
             }
-            for i in 0..nseg as usize {
-                let c = segs.add(i);
-                if !(*c).gfree {
+            let loaded = (0..nseg as usize).map(|i| &*segs.add(i)).filter(|c| c.gfree).try_fold(true, |all, c| {
+                (0..seg_nsb(&*c.seg)).try_fold(all, |all, u| {
+                    Ok::<bool, SiftError>(all && gord_load_unit(Segment::from_ref(&*c.seg), u, &mut f)?)
+                })
+            })?;
+            if !loaded {
+                drop(f);
+                sift_r3_mcxt_delete(tmp);
+                return Ok(false);
+            }
+            for (v, &was_hit) in hit.iter().enumerate().take(gpin_n as usize) {
+                if was_hit {
                     continue;
                 }
-                let nsb = seg_nsb(&*(*c).seg);
-                for u in 0..nsb {
-                    if !gord_load_unit(Segment::from_ref(&*(*c).seg), u, &mut f)? {
-                        sift_r3_mcxt_delete(tmp);
-                        return Ok(false);
-                    }
-                }
-            }
-        }
-        for (v, &was_hit) in hit.iter().enumerate().take(gpin_n as usize) {
-            if !was_hit {
                 let gcx = gorder_cx_impl(src)?;
-                let cx = allocset_create(gcx, c"sift cache unordered segment order")?;
-                let sl = &f.slot[v];
-                let gval = if gleaf >= 0 { src.gpin_vals[v] } else { 0 };
-                let g =
-                    gord_mem_make_impl(leaf, gleaf, gval, sift_pg_base::pg::context(cx), sl.pv, sl.nv, sl.pn, sl.nn)?;
+                let cx =
+                    sift_pg_base::pg::context(allocset_create(gcx.as_ptr(), c"sift cache unordered segment order")?);
+                let of = MemKey { leaf, gleaf, gval: if gleaf >= 0 { src.gpin_vals[v] } else { 0 } };
+                let sl = &mut f.slot[v];
+                sl.nulls.sort_unstable();
+                let g = ColGOrdMemC::build(cx, of, &sl.values, sl.nulls.iter().copied(), None)?;
                 gkept_stat_bump(2);
-                gkept_store_free_impl(src, sift_pg_base::pg::context(cx), g, leaf, gleaf, gval, tok, n, v as i32)?;
+                gkept_store_free_impl(src, cx, g, of, &tok, v)?;
             }
-        }
-        if !tmp.is_null() {
+            drop(f);
             sift_r3_mcxt_delete(tmp);
         }
         src.gfsrc = true;
@@ -372,7 +323,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
         if gleaf >= 0 {
             want[gleaf as usize] = true;
         }
-        let gb = alloc_in_typed::<*mut SiftColBatchC>(cx, units as usize + 1)?;
+        let gb = alloc_in_typed::<*mut SiftColBatchC>(cx.as_ptr(), units as usize + 1)?;
         src.gb = gb;
         let mut ngb = 0usize;
         for i in 0..nseg as usize {
@@ -383,7 +334,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
             let nsb = seg_nsb(&*(*c).seg);
             for u in 0..nsb {
                 let seg = Segment::from_ref(&*(*c).seg);
-                let b = cbatch_create_try(McxtRef::from_raw(cx), seg.schema())?;
+                let b = cbatch_create_try(cx, seg.schema())?;
                 host_result!(cseg_decode_unit_leaves_try(seg, u, &want, b))?;
                 *gb.add(ngb) = b;
                 ngb += 1;
@@ -393,182 +344,131 @@ pub(crate) unsafe fn gord_mem_load_impl(
         Ok(true)
     }
 }
-unsafe fn seg_head(c: &mut SiftColGroupsC, s: *mut GroupSegC, j: usize) -> Result<(), SiftError> {
-    unsafe {
-        (*s).ok = (*s).at >= 0 && (*s).at < (*s).ngroups as i64;
-        if (*s).ok {
-            let segs = c.cursors;
-            let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-            cseg_gorder_group_at_try(
-                Segment::from_ref(&*(*segs.add(j)).seg),
-                (*s).slot,
-                (*s).at as u32,
-                &mut (*s).head,
-                &mut vs,
-                &mut ve,
-                &mut ns,
-                &mut ne,
-            )?;
+impl SiftColGroupsC {
+    /// Reads the group the segment `j` is at.
+    fn seg_head(&mut self, j: usize) -> Result<(), SiftError> {
+        let Some(s) = self.segs.as_mut().map(|segs| &mut segs[j]) else { return Ok(()) };
+        s.ok = s.at >= 0 && s.at < i64::from(s.ngroups);
+        if s.ok {
+            // SAFETY: the cursors are the segments of the open source.
+            let seg = unsafe { Segment::from_ref(&*self.cursors[j].seg) };
+            let (slot, at) = (s.slot, s.at as u32);
+            s.head = crate::seg::seg_checked(seg, |seg| crate::seg::gorder::core::gorder_group_at(seg, slot, at))?.0;
         }
         Ok(())
     }
+    fn mem_head(&self) -> Option<i64> {
+        self.mem.as_ref().filter(|_| self.memat >= 0).and_then(|m| m.get(self.memat as usize).copied())
+    }
+    /// The next group in the order of the scan.
+    pub(crate) fn next(&mut self) -> Result<Option<i64>, SiftError> {
+        if let Some(only) = self.only.take() {
+            return Ok(Some(only));
+        }
+        let Some(segs) = &self.segs else { return Ok(None) };
+        let heads = segs.iter().filter(|s| s.ok).map(|s| s.head).chain(self.mem_head());
+        let Some(best) = (if self.desc { heads.max() } else { heads.min() }) else { return Ok(None) };
+        let step = if self.desc { -1 } else { 1 };
+        for j in 0..self.cursors.len() {
+            let Some(s) = self.segs.as_mut().map(|segs| &mut segs[j]) else { break };
+            if s.ok && s.head == best {
+                s.at += step;
+                self.seg_head(j)?;
+            }
+        }
+        if self.mem_head() == Some(best) {
+            self.memat += step;
+        }
+        Ok(Some(best))
+    }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_groups_open(
+/// Opens the groups of `gcol` whose rows have an order of `kcol`, or `None` when the segments cannot give them.
+pub(crate) unsafe fn sift_rs_col_gorder_groups_open<'a>(
     src: &mut SiftColSourceC,
     gcol: c_int,
     kcol: c_int,
-    only: *const i64,
+    only: Option<i64>,
     desc: bool,
-    cxt: &HostMemCtx,
-    out: *mut *mut SiftColGroupsC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    cxt: McxtRef<'static>,
+) -> Result<Option<&'a mut SiftColGroupsC>, SiftError> {
     unsafe {
-        status_out(
-            (|| -> Result<*mut SiftColGroupsC, SiftError> {
-                let nseg: c_int = src.nseg;
-                let segs: *mut ColCursorC = src.seg;
-                let (mut freerows, mut nfree) = (0u64, 0);
-                for j in 0..nseg as usize {
-                    let seg = Segment::from_ref(&*(*segs.add(j)).seg);
-                    if !cseg_gorder_has(seg, kcol) {
-                        nfree += 1;
-                        freerows += (*seg).entry.ndocs;
-                        continue;
-                    }
-                    if !seg_gorder_covers_all(seg, kcol, |slot| cseg_gorder_group(seg, slot) == gcol)? {
-                        return Ok(ptr::null_mut());
-                    }
-                }
-                if nfree == nseg || freerows > cgord_free_cap(false) || src.mem_partial {
-                    return Ok(ptr::null_mut());
-                }
-                if !src.mem_loaded {
-                    sift_rs_scan_load_wbuf(src)?;
-                }
-                let mut memrows = freerows;
-                let sv = crate::abi::F1SourceView::from_ref(src);
-                for cm in sv.mems() {
-                    let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
-                    let b = bv.raw();
-                    let gv = &bv.cols()[gcol as usize];
-                    for r in 0..(bv.rows() as u32) {
-                        if !cbatch_dead(b, r) && (bit_test(gv.ovf, r) || bit_test(gv.nulls, r)) {
-                            return Ok(ptr::null_mut());
-                        }
-                    }
-                    memrows += bv.rows() as u64;
-                }
-                let c = alloc_zero_in_typed::<SiftColGroupsC>(cxt.as_ptr(), 1)?;
-                (*c).cursors = segs;
-                (*c).nseg = nseg;
-                (*c).desc = desc;
-                if !only.is_null() {
-                    (*c).single = true;
-                    (*c).only = *only;
-                    return Ok(c);
-                }
-                (*c).seg = alloc_zero_in_typed::<GroupSegC>(cxt.as_ptr(), nseg.max(1) as usize)?;
-                for j in 0..nseg as usize {
-                    let seg = Segment::from_ref(&*(*segs.add(j)).seg);
-                    if !cseg_gorder_has(seg, kcol) {
-                        continue;
-                    }
-                    let s = (*c).seg.add(j);
-                    (*s).slot = cseg_gorder_slot(seg, kcol, true);
-                    (*s).ngroups = cseg_gorder_ngroups(seg, (*s).slot);
-                    (*s).at = if desc { (*s).ngroups as i64 - 1 } else { 0 };
-                    seg_head(&mut *c, s, j)?;
-                }
-                if memrows > 0 {
-                    let mb = alloc_huge_in(cxt.as_ptr(), memrows as usize * size_of::<i64>(), false)?.cast::<i64>();
-                    (*c).mem = mb;
-                    let mut m = 0u64;
-                    for cm in sv.mems() {
-                        let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
-                        let b = bv.raw();
-                        let gv = &bv.cols()[gcol as usize];
-                        for r in 0..(bv.rows() as u32) {
-                            if !cbatch_dead(b, r) {
-                                *mb.add(m as usize) = *gv.key.add(r as usize);
-                                m += 1;
-                            }
-                        }
-                    }
-                    for cur in sv.segs() {
-                        let seg = Segment::from_ref(&*cur.seg);
-                        if !cseg_gorder_has(seg, kcol) && !gord_free_group_values_impl(seg, gcol, mb, &mut m)? {
-                            return Ok(ptr::null_mut());
-                        }
-                    }
-                    let members = crate::guard::opt_slice_mut(mb, m as usize);
-                    members.sort_unstable();
-                    let mut prev = None;
-                    let uniq = sift_pg_base::guard::retain_prefix(members, |&v| prev.replace(v) != Some(v)) as u32;
-                    (*c).nmem = uniq;
-                    (*c).memat = if desc { uniq as i64 - 1 } else { 0 };
-                }
-                Ok(c)
-            })(),
-            out,
-            err,
-        )
-    }
-}
-pub unsafe fn sift_rs_col_gorder_groups_next(
-    c: *mut SiftColGroupsC,
-    group: *mut i64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if (*c).single {
-            *group = (*c).only;
-            (*c).single = false;
-            *out = true;
-            return SiftStatus::Ok;
-        }
-        if (*c).seg.is_null() {
-            *out = false;
-            return SiftStatus::Ok;
-        }
-        let nseg: c_int = (*c).nseg;
-        let desc = (*c).desc;
-        let step = if desc { -1i64 } else { 1i64 };
-        let (mut have, mut best) = (false, 0i64);
-        for j in 0..nseg as usize {
-            let s = &*(*c).seg.add(j);
-            if s.ok && (!have || if desc { s.head > best } else { s.head < best }) {
-                best = s.head;
-                have = true;
+        let nseg: c_int = src.nseg;
+        let cursors: &'static [ColCursorC] = sift_pg_base::guard::opt_slice(src.seg, nseg.max(0) as usize);
+        let (mut freerows, mut nfree) = (0u64, 0);
+        for cur in cursors {
+            let seg = Segment::from_ref(&*cur.seg);
+            if !cseg_gorder_has(seg, kcol) {
+                nfree += 1;
+                freerows += (*seg).entry.ndocs;
+                continue;
+            }
+            if !seg_gorder_covers_all(seg, kcol, |slot| cseg_gorder_group(seg, slot) == gcol)? {
+                return Ok(None);
             }
         }
-        if (*c).memat >= 0 && (*c).memat < (*c).nmem as i64 {
-            let mv = *(*c).mem.add((*c).memat as usize);
-            if !have || if desc { mv > best } else { mv < best } {
-                best = mv;
-                have = true;
-            }
+        if nfree == nseg || freerows > cgord_free_cap(false) || src.mem_partial {
+            return Ok(None);
         }
-        if !have {
-            *out = false;
-            return SiftStatus::Ok;
+        if !src.mem_loaded {
+            sift_rs_scan_load_wbuf(src)?;
         }
-        for j in 0..nseg as usize {
-            let s = (*c).seg.add(j);
-            if (*s).ok && (*s).head == best {
-                (*s).at += step;
-                if let Err(e) = seg_head(&mut *c, s, j) {
-                    return crate::guard::write_error(err, &e);
+        let mut memrows = freerows;
+        let sv = crate::abi::F1SourceView::from_ref(src);
+        for cm in sv.mems() {
+            let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+            let b = bv.raw();
+            let gv = &bv.cols()[gcol as usize];
+            for r in 0..(bv.rows() as u32) {
+                if !cbatch_dead(b, r) && (bit_test(gv.ovf, r) || bit_test(gv.nulls, r)) {
+                    return Ok(None);
                 }
             }
+            memrows += bv.rows() as u64;
         }
-        if (*c).memat >= 0 && (*c).memat < (*c).nmem as i64 && *(*c).mem.add((*c).memat as usize) == best {
-            (*c).memat += step;
+        let groups = SiftColGroupsC { cursors, desc, only, segs: None, mem: None, memat: 0 };
+        let c = cxt.boxed(groups)?.leak();
+        if only.is_some() {
+            return Ok(Some(c));
         }
-        *group = best;
-        *out = true;
-        SiftStatus::Ok
+        let mut segs = ctx_slice(cxt, cursors.len(), GroupSeg { slot: 0, ngroups: 0, at: 0, head: 0, ok: false })?;
+        for (s, cur) in segs.iter_mut().zip(cursors) {
+            let seg = Segment::from_ref(&*cur.seg);
+            if cseg_gorder_has(seg, kcol) {
+                s.slot = cseg_gorder_slot(seg, kcol, true);
+                s.ngroups = cseg_gorder_ngroups(seg, s.slot);
+                s.at = if desc { i64::from(s.ngroups) - 1 } else { 0 };
+            }
+        }
+        c.segs = Some(segs);
+        for (j, cur) in cursors.iter().enumerate() {
+            if cseg_gorder_has(Segment::from_ref(&*cur.seg), kcol) {
+                c.seg_head(j)?;
+            }
+        }
+        if memrows > 0 {
+            let mut members = PgVec::with_capacity_in(cxt, memrows as usize)?;
+            for cm in sv.mems() {
+                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+                let b = bv.raw();
+                let gv = &bv.cols()[gcol as usize];
+                for r in 0..(bv.rows() as u32) {
+                    if !cbatch_dead(b, r) {
+                        members.push(*gv.key.add(r as usize))?;
+                    }
+                }
+            }
+            for cur in sv.segs() {
+                let seg = Segment::from_ref(&*cur.seg);
+                if !cseg_gorder_has(seg, kcol) && !gord_free_group_values_impl(seg, gcol, &mut members)? {
+                    return Ok(None);
+                }
+            }
+            members.sort_unstable();
+            let mut prev = None;
+            let uniq = sift_pg_base::guard::retain_prefix(&mut members, |&v| prev.replace(v) != Some(v));
+            c.memat = if desc { uniq as i64 - 1 } else { 0 };
+            c.mem = Some(cxt.copy_slice(&members[..uniq])?);
+        }
+        Ok(Some(c))
     }
 }

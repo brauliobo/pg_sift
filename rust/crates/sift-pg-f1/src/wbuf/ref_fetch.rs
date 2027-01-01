@@ -62,7 +62,7 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
         let (state, slot) = wbuf_arena_rebuild_enter_impl(index, seg_gen)?;
         let mut rebuilt = ord.len() as u64;
         let res = (|| -> Result<(), SiftError> {
-            unsafe { ref_rebuild_gate_try()? };
+            ref_rebuild_gate_try()?;
             if state != ARENA_REBUILD_NO_SLOT {
                 wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
                 ord = ref_missing(&r.ref_rows);

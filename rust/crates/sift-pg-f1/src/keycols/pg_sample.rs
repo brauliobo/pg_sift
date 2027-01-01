@@ -73,7 +73,7 @@ fn value_hash(token: Pg<'_>, row: TableRow<'_>, attribute: i16) -> u64 {
 /// Counts the distinct values of each candidate in each stretch, and returns the stretches.
 pub(crate) unsafe fn cube_sample(heap: &HostRel, cands: &mut [CubeCandC]) -> Result<Vec<Range<u32>>, SiftError> {
     let stretches = unsafe { heap_stretches(heap)? };
-    let limit = unsafe { pg::cube_group_limit() } as u32;
+    let limit = pg::cube_group_limit() as u32;
     let mut sets = vec![[0u64; CUBE_SET_SLOTS]; cands.len()];
     let mut seen = vec![0u32; cands.len()];
     let mut sample = unsafe { HeapSample::new(heap, c"sift cube ranking row")? };

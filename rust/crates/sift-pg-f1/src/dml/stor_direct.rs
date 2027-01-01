@@ -10,6 +10,7 @@ use crate::dml::reader_exec::TblPartRs;
 use crate::guard::call_host;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
 use crate::keycols::key_attr_impl;
+use crate::leaf::scan_open::open_table_pg_try;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_src_leaf_stats, src_def_leaf_impl};
 use crate::reader::unit::{f1_unit_head_impl, f1_unit_hist_impl, f1_unit_rollup_impl, f1_unit_rows_impl};
@@ -21,7 +22,7 @@ use crate::scan::read::ops::{
 };
 use crate::scan::source::ops::{
     SiftRsColBeginZonesArgs, add_batch, sift_col_drop_batches, sift_rs_col_begin_zones, sift_rs_col_close,
-    sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
+    sift_rs_col_next, sift_rs_col_sel_all,
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_live as seg_live, cseg_open_impl};
@@ -156,18 +157,21 @@ stor_fns! {
     };
     pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg);
     pub(super) col_open_table<'a>(
-        rel: &'a HostRel, schema: &'a SiftColSchema => ptr::from_ref(schema),
-        dir: &'a SiftDirSnapshotC => ptr::from_ref(dir).cast_mut().cast(),
-        layouts: &[Option<&SiftColSchema>] => layouts.as_ptr(), vis: &CSiftColVisibility => ptr::from_ref(vis),
-        mcxt: &'a HostMemCtx => mcxt.as_ptr(), heap_sbs: u64,
+        rel: &'a HostRel, schema: &'a SiftColSchema,
+        dir: &'a SiftDirSnapshotC,
+        layouts: &[Option<&SiftColSchema>], vis: &CSiftColVisibility,
+        mcxt: &'a HostMemCtx, heap_sbs: u64,
     ) -> F1Source<'a> => {
-        let raw = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_open_table(
-                rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32,  sift_pg_base::pg::context(mcxt) , output, err,
-            )
+        let mut opened = None;
+        call_host(|err| {
+            let schema = &*ptr::from_ref(schema).cast();
+            let layouts = &*(ptr::from_ref(layouts) as *const [_]);
+            let vis = &*ptr::from_ref(vis).cast();
+            let dir = &*ptr::from_ref(dir).cast();
+            open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs as u32, mcxt, &mut opened, err)
         })?;
-        ptr::NonNull::new(raw.cast())
-            .map(|raw| F1Source { raw, scope: core::marker::PhantomData })
+        opened
+            .map(|raw| F1Source { raw: raw.cast(), scope: core::marker::PhantomData })
             .ok_or_else(|| SiftError::invariant("missing column source"))
     };
     pub(super) col_close(src: &F1Source<'_> => src.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));

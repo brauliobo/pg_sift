@@ -4,7 +4,6 @@ use crate::engine::pg::gorder::SiftRowsKeepC;
 use crate::engine::pg::gorder::{SiftF1GOrdKeepC, WalkShape, Winners};
 use crate::engine::pg::gorder_op;
 use crate::engine::pg::gorder_op::{OrderScan, OrderSource};
-use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
@@ -35,7 +34,7 @@ pub(crate) unsafe fn sift_rs_f1_order_scan_rows(
             && next_chunk.is_none()
             && gorder_op::can_use_gorder(order.spec, keys)
         {
-            let cx = create_context(caller, c"sift f1 gorder", false)?;
+            let cx = crate::common::allocset_create(caller, c"sift f1 gorder")?;
             let result = (|| -> Result<bool, SiftError> {
                 let (sh, keep) = gorder_op::prepare_rows(McxtRef::from_raw(cx), order.spec, index, keys, keep)?;
                 let (answered, w) =
@@ -50,7 +49,7 @@ pub(crate) unsafe fn sift_rs_f1_order_scan_rows(
                 return Ok(());
             }
         }
-        let cx = create_context(caller, c"sift f1 rows", false)?;
+        let cx = crate::common::allocset_create(caller, c"sift f1 rows")?;
         let r = gorder_op::finish_order(McxtRef::from_raw(cx), order, next_chunk);
         r.and(host_mcxt_delete(cx))
     }

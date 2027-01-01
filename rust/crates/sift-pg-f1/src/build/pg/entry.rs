@@ -129,7 +129,7 @@ impl F1IndexBuild {
         let scoped = !is_conc && !rsp.is_null();
         if scoped {
             unsafe { sift_rs_scope_start(index, true) }?;
-            unsafe { pg::push_latest() }?;
+            pg::push_latest()?;
         }
         if pg_rel_nblocks(heap)? == 0 {
             let _ = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), true, false) };

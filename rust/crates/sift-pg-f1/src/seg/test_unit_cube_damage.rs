@@ -4,7 +4,6 @@ use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::SiftCUnitViewC;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, unit_chunk};
-use crate::leaf::helpers::create_context;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok};
@@ -374,7 +373,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = create_context(cur, c"damage", false)?;
+        let cx = crate::common::allocset_create(cur, c"damage")?;
         let mut t = *tally_io;
         let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {

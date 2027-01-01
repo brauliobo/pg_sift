@@ -12,7 +12,6 @@ use crate::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
-use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
@@ -507,7 +506,7 @@ pub unsafe fn sift_rs_chunkplan_make(
     let n = rref.len() as u32;
     unsafe {
         let (ncols, caller) = (sc.ncols(), sift_cpg_mcxt_current());
-        let tcx = create_context(caller, c"sift_col spool plan", false)?;
+        let tcx = crate::common::allocset_create(caller, c"sift_col spool plan")?;
         let shape = sift_cbatch_create(tcx, sc);
         let mut str_cols = vec![false; ncols];
         for (slot, &d) in str_cols.iter_mut().zip(opt_slice((&*shape).dict, ncols)) {

@@ -19,7 +19,6 @@ use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_c
 use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, RowBuf};
-use crate::leaf::helpers::create_context;
 use crate::order::sift_rs_colk_write;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
@@ -212,7 +211,7 @@ pub(super) unsafe fn rebuild_buffers(
         let mut rel: Vec<SiftExtent> = Vec::new();
         let b1 = sift_rs_colb_budget(1);
         for be in buffers {
-            let run = create_context(cx, c"sift_col from-index buffer", false)?;
+            let run = crate::common::allocset_create(cx, c"sift_col from-index buffer")?;
             let step = (|| -> Result<(), SiftError> {
                 let mut xw: crate::core::xstamp::SiftXWaitC = FromZeros::new_zeroed();
                 let (nb, bs) =
@@ -335,7 +334,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             let aim = unsafe { sift_colk_run_rows(index, held_rows, held.len()) };
             *spill_aim_io = aim;
             let urows = sift_colk_unit_rows(aim);
-            let ocx = unsafe { create_context(cxt.as_ptr(), c"sift_col build open unit probe", true) }?;
+            let ocx =
+                unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(cxt.as_ptr(), c"sift_col build open unit probe") }?;
             let x = unsafe { sift_cbatch_create(ocx, sc) };
             unsafe {
                 (*x).keyed = true;
@@ -477,7 +477,7 @@ need / 1_048_576.0
         *spill_run_rows_out = run_rows;
         *spill_aim_io = sift_colk_run_rows(index, held_rows, held.len());
     }
-    let scx = unsafe { create_context(cxt.as_ptr(), c"sift_col build spool", true) }?;
+    let scx = unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(cxt.as_ptr(), c"sift_col build spool") }?;
     let rows_p = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_cpg_palloc(cxt.as_ptr(), gn * size_of::<u64>(), true, output, err)
     })?;

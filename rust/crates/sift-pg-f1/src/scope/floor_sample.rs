@@ -3,7 +3,6 @@ use crate::abi::bm::{
     sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
-use crate::leaf::helpers::create_context;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     ScopeFillState, sift_rs_scope_fill_begin, sift_rs_scope_fill_end, sift_rs_scope_fill_member,
@@ -135,7 +134,7 @@ pub unsafe fn sift_scope_floor_raise(
 pub(crate) fn create_temp_mcxt(name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
-        create_context(cur, name, false)
+        crate::common::allocset_create(cur, name)
     }
 }
 pub(crate) fn with_switched_mcxt<T>(

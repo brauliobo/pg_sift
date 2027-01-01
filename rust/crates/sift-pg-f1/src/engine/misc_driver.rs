@@ -8,7 +8,6 @@ use crate::engine::pg::hyb_scope::{
 };
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::stored::Scratch;
-use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -173,7 +172,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     mut sink: impl FnMut(&SiftHybridBatchC) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cx = create_context(ptr::null_mut(), c"sift f1 hybrid scan", false)?;
+        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 hybrid scan")?;
         let scanned = (|| {
             let mut batch_cx = Scratch::new(cx, c"sift f1 hybrid batch")?;
             let _in_cx = PgMcxtGuard::switch(cx);
@@ -294,7 +293,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     recheck_arg: *mut c_void,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
-        let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
+        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 hybrid fold")?;
         let in_cx = PgMcxtGuard::switch(cx);
         let opened = open_row_fold(&*spec, &mut *g, &*heap.as_ptr(), index, &mut *stats, McxtRef::from_raw(cx));
         drop(in_cx);

@@ -337,7 +337,7 @@ pub(crate) fn create_journal(
     check_host_st(unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) }, &eb2)?;
     let _rlk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: hm.oid).try_run()? };
     let trim = if read_after {
-        let rsn = unsafe { pg::scan_register_snapshot(false) }?;
+        let rsn = pg::scan_register_snapshot(false)?;
         let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: rsn);
         let res_i = unsafe { rsi.try_call() };
         let _ = unsafe { pg::scan_unregister_snapshot(rsn.cast()) }.unwrap_or_default();

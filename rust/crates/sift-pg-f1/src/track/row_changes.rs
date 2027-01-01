@@ -201,15 +201,15 @@ pub(super) fn trk_hear_has_any(index: &HostRel) -> Result<bool, SiftError> {
 
 #[inline]
 pub(super) fn trk_catmemo_begin() -> u64 {
-    unsafe { pg::catmemo_begin() }
+    pg::catmemo_begin()
 }
 #[inline]
 pub(super) fn trk_catmemo_valid(memo_gen: u64) -> bool {
-    unsafe { pg::catmemo_valid(memo_gen) != 0 }
+    pg::catmemo_valid(memo_gen) != 0
 }
 #[inline]
 pub(super) fn trk_catmemo_slot() -> usize {
-    unsafe { pg::catmemo_slot() as usize }
+    pg::catmemo_slot() as usize
 }
 
 pub(super) fn trk_snap_check(
@@ -231,7 +231,7 @@ pub(super) fn trk_snap_check(
 }
 
 pub(super) fn trk_test_hold_gate(gate_kind: c_int) -> Result<(), SiftError> {
-    unsafe { pg::track_gate(i64::from(gate_kind)) }
+    pg::track_gate(i64::from(gate_kind))
 }
 
 pub(super) fn trk_check_err(heap: &HostRel, is_ctid: bool, why: Option<&str>) -> Result<(), SiftError> {
@@ -365,11 +365,11 @@ pub(super) fn rows_register_hooks() -> Result<(), SiftError> {
 }
 
 pub(super) fn rows_test_no_track() -> bool {
-    unsafe { pg::rows_test_no_track() }.1
+    pg::rows_test_no_track().1
 }
 
 pub(super) fn rows_test_no_supersede() -> bool {
-    unsafe { pg::rows_test_no_track() }.2
+    pg::rows_test_no_track().2
 }
 
 pub(super) fn rows_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {

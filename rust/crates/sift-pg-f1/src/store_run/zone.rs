@@ -2,13 +2,13 @@ use crate::abi::src::ScanKeyDataC;
 use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
-    SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
-    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try, text_datum_cstring_try,
-    text_datum_slice_try, zone_bind_quals,
+    SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try, rd_layout_try,
 };
-use crate::common::{host_out, invariant_err};
+use crate::common::invariant_err;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLayoutC;
+use crate::leaf::pg;
+use crate::store_run::shape::shape_prune;
 use crate::store_run::sift_f1_att_leaf;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
@@ -20,8 +20,10 @@ use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, mcxt_current};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::Node;
 const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
 pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
@@ -51,7 +53,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
     q: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
 ) {
-    unsafe { zone_bind_quals(q.cast(), econtext) };
+    unsafe { pg::ecxt_estate(q.cast(), econtext) };
 }
 unsafe fn str_key(
     cx: McxtRef<'_>,
@@ -84,7 +86,7 @@ unsafe fn str_key(
         }
         let mut one = sk_arg;
         let mut vals: *mut usize = &mut one;
-        let mut nulls = ptr::null_mut();
+        let mut nulls: *mut bool = ptr::null_mut();
         let mut n: c_int = 1;
         if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
             let data = sift_pg_base::pg::planner::array_values(sk_arg)?;
@@ -99,10 +101,10 @@ unsafe fn str_key(
             if nulls_sl.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            let (sptr, slen) = text_datum_slice_try(val)?;
+            let text = pg::run(|err| pg::raw::datum_get_text_pp(val as u64, err))?;
             let idx = out.nvals as usize;
-            strs[idx].v = sptr as usize;
-            strs[idx].len = slen;
+            strs[idx].v = text.0 as usize;
+            strs[idx].len = text.1 as u32;
             out.nvals += 1;
         }
         Ok(out.nvals > 0)
@@ -144,16 +146,17 @@ pub(crate) unsafe fn f1_key_scan_impl(
                     rootless: false,
                 };
             } else {
-                let name = text_datum_cstring_try(sk_arg)?;
-                let leaf = jsonb_key_leaf_try(indexoid, sk_attno, name)?;
+                let name = pg::text_datum_get_cstring(sk_arg as u64)? as *mut core::ffi::c_char;
+                let leaf = pg::key_leaf(u64::from(indexoid), i64::from(sk_attno), name.cast())? as i64 as c_int;
                 scan.types[scan.ntypes as usize] =
                     SiftF1TypeTestC { leaf, types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE, key: true, rootless: false };
             }
             scan.ntypes += 1;
         }
         if let Some(sp) = spec.filter(|_| nprune > 0) {
-            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sp.vqual.cast()).take(nprune) {
-                if host_out(false, |output, err| shape_qual_try(index, lay, q, &mut prunes[used], output, err))? {
+            for q in PgListRef::<Node>::from_raw(sp.vqual.cast()).iter().flatten().take(nprune) {
+                if let Some(prune) = shape_prune(index, lay, q)? {
+                    prunes[used] = prune;
                     used += 1;
                 }
             }
@@ -175,7 +178,8 @@ unsafe fn star_prunes(
     unsafe {
         let mut att = [0; MAX_ZONE_PUSHES];
         let mut pushes: [SiftStarPushC; MAX_ZONE_PUSHES] = FromZeros::new_zeroed();
-        let np = star_attr_pushes_try(ptr::from_ref(star).cast(), att.as_mut_ptr(), pushes.as_mut_ptr())?;
+        let (atts, out_pushes) = (att.as_mut_ptr().cast(), pushes.as_mut_ptr().cast());
+        let np = pg::agg_star_attr_pushes(ptr::from_ref(star).cast(), atts, out_pushes)? as i64 as c_int;
         let mut used = 0;
         for (&attr, push) in att[..np as usize].iter().zip(&pushes) {
             if attr <= 0 || push.kind != SSP_RANGE_LIST as i32 {

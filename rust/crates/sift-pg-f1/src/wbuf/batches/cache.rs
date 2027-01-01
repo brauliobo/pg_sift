@@ -58,7 +58,7 @@ pub(crate) fn ensure_wbuf_cache_cxt(
     register: unsafe fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
-        let cxt = cache_create_context_try(name)?;
+        let cxt = cache_create_context_try(name)?.as_ptr();
         register();
         Ok(cxt)
     }
@@ -79,7 +79,8 @@ fn set_new(
         c.serial
     });
     unsafe {
-        let cx = allocset_cache_try(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache write buffer batch set")?;
+        let cx = allocset_cache_try(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache write buffer batch set")?
+            .as_ptr();
         let s_ptr = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let loc = index.locator();
         let sr = &mut *s_ptr;

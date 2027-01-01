@@ -194,7 +194,7 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
     }
 }
 fn pred_and_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
-    let ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
+    let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
     if !(ni.0 == TAG_BOOL_EXPR && ni.4) {
         return leaf_pred_of(host, lay, clause);
     }
@@ -206,11 +206,11 @@ pub(crate) fn pred_of(
     lay: &SiftSrcLayoutC,
     mut clause: PgRef<'_, Node>,
 ) -> Result<Option<Pred>, SiftError> {
-    let mut ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
+    let mut ni = pg::inspect_node(Some(clause)).unwrap_or_default();
     if ni.0 == TAG_RESTRICT_INFO {
         let Some(inner) = ni.3 else { return Ok(None) };
         clause = inner;
-        ni = unsafe { pg::inspect_node(Some(clause)) }.unwrap_or_default();
+        ni = pg::inspect_node(Some(clause)).unwrap_or_default();
     }
     if ni.0 == TAG_BOOL_EXPR && ni.5 {
         return compound_pred(ni.args(), F1P_OR, |arg| pred_and_of(host, lay, arg));

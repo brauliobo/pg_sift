@@ -13,7 +13,6 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_release};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{Columns, LeafRow};
 use crate::core::rows::{RowBatch, RowBuf};
-use crate::leaf::helpers::create_context;
 use crate::maint::merge::orch::begin_colw_gen;
 use crate::order::merge::colk_merge_rs;
 use crate::order::sift_rs_colk_write;
@@ -183,7 +182,7 @@ unsafe fn open_writer(
     format: c_int,
 ) -> Result<(*mut ColSegWriter, *mut HostMemCtx), SiftError> {
     unsafe {
-        let wcxt = create_context(parent.as_ptr(), c"sift_col build segment", false)?;
+        let wcxt = crate::common::allocset_create(parent.as_ptr(), c"sift_col build segment")?;
         let seg_gen = next_gen(env)?;
         let w = begin_colw_gen(
             sift_pg_base::pg::borrow::PgRef::from_raw(env.wt),
@@ -238,7 +237,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 &mut pick,
                 &mut level,
             ) as usize;
-            let cx = create_context(env.cxt, c"sift_col build merge", false)?;
+            let cx = crate::common::allocset_create(env.cxt, c"sift_col build merge")?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut in_ents = [core::mem::MaybeUninit::new(<SiftSegEntry as FromZeros>::new_zeroed()); 32];
             let mut segs = [ptr::null_mut::<SiftColSegmentC>(); 32];
@@ -570,7 +569,7 @@ pub(crate) unsafe fn open_take_inner(
         }
         let b1 = sift_rs_colb_budget(1);
         if o.cx[i].is_null() {
-            let cxi = create_context(o.pcx, c"sift_col build open unit", true)?;
+            let cxi = sift_pg_base::pg::mcxt::mcxt_create_small(o.pcx, c"sift_col build open unit")?;
             o.cx[i] = cxi;
             o.nrows[i] = 0;
             o.pk[i] = PackedRowFile::in_context(&*cxi, &*env.schema, Sink::Memory, o.block)?.cast();

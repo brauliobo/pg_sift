@@ -1,8 +1,7 @@
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
     SCV_I32, SCV_I64, SIFT_SRC_MAX_BOUNDS, SIFT_SRC_MAX_SETS, SSN_ISNULL, SiftF1RangeC, SiftF1ScanC, SiftSrcBoundC,
-    rd_begin_try, rd_nsb_try, sift_col_set_bound, sift_srcfold_nranges, sift_srcfold_nsets, srcfold_bounds_try,
-    srcfold_range_try,
+    rd_begin_try, sift_col_set_bound, sift_srcfold_nranges, sift_srcfold_nsets, srcfold_bounds_try, srcfold_range_try,
 };
 use crate::common::invariant_err;
 use crate::core::src_zone::SiftSrcPruneC;
@@ -45,7 +44,7 @@ unsafe fn set_entry(s: &SiftF1SrcC, cx: McxtRef<'_>, set: c_int) -> Result<Optio
     let kids = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nranges as usize)?;
     for (i, kid) in kids.iter_mut().enumerate() {
         let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
-        let nb = unsafe { srcfold_range_try(s.quals.cast(), set, i as c_int, bounds.as_mut_ptr()) }?;
+        let nb = unsafe { srcfold_range_try(&*s.quals.cast(), set, i as c_int, &mut bounds) }?;
         if nb <= 0 {
             return Ok(None);
         }
@@ -86,13 +85,13 @@ unsafe fn bind_bound(s: &SiftF1SrcC, scan: &SiftF1ScanC) {
 pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
         let cx = McxtRef::from_raw(sp.cx);
-        let nsb = rd_nsb_try(sp.reader(), sp.src)?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().nsb)(sp.src.cast()))?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + scan.nprunes.max(0) as usize;
         let prune = cx.alloc_zeroed_slice::<SiftSrcPruneC>(cap)?;
         let mut np = 0;
         if !sp.quals.is_null() {
             let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
-            let nb = srcfold_bounds_try(sp.quals.cast(), bounds.as_mut_ptr())?;
+            let nb = srcfold_bounds_try(&*sp.quals.cast(), &mut bounds)?;
             for b in bounds.iter().take(nb.max(0) as usize) {
                 if let Some(l) = int_leaf(sp, b.slot) {
                     prune[np] = bound_entry(cx, l.id, b, false)?;
@@ -138,7 +137,7 @@ pub(crate) unsafe fn f1_source_range_impl(
                 "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
             )));
         }
-        let nsb = rd_nsb_try(sp.reader(), sp.src)?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().nsb)(sp.src.cast()))?;
         rd_begin_try(sp.reader(), sp.src, range.sb_lo, range.sb_hi.min(nsb), sp.prune, sp.nprune)
     }
 }

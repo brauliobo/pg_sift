@@ -1,19 +1,10 @@
 pub(crate) use super::hooks_direct::*;
 pub(crate) use super::segment_access::*;
-use super::*;
-#[inline]
-pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { crate::host::sift_cache_adopt_in(cx, parent) };
-}
 pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::leaf::scan_visibility::{
     bits_count, cbatch_dead, cdict_match_try, cgord_free_cap, cgord_mem_cap, check_access_try, close_pg_try,
     collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_keyed,
     cseg_unit_of_block, cseg_unit_sb, dir_bytes, dvec_open_try, gkept_fail_hook_try, gkept_register, gkept_stat_bump,
-    hf_on_pg_try, hf_stamped_pg, jitter, open_pg_try, open_table_pg_try, pred_is_bound, sr_ahead_attach, test_no_roots,
+    hf_on_pg_try, hf_stamped_pg, jitter, open_pg_try, pred_is_bound, sr_ahead_attach, test_no_roots,
     tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
-#[inline]
-pub unsafe fn tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
-    !unsafe { sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }.is_null()
-}

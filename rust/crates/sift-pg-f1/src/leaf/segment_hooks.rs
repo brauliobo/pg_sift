@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
         Ok((hatt, hrel, ok))
     }
 }
-pub(crate) unsafe fn sift_r3_probe_open_rel(
+pub(crate) fn sift_r3_probe_open_rel(
     hrel: u32,
 ) -> Result<Option<(sift_pg_base::pg::OpenRel, u32)>, sift_host::SiftError> {
     // SAFETY: opens heap relation `hrel`.
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]
         sift_rs_r3_sr_read_ranges(seg.sr.get().cast(), r.as_ptr().cast(), r.len() as c_int, out, err)
     })
 }
-pub(crate) unsafe fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid index relation.
     unsafe { pg::segment_error(index.as_ptr().cast(), i64::from(fmt)) }
 }

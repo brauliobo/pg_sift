@@ -166,7 +166,11 @@ pub unsafe extern "C" fn sift_f1_src_fetch(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |o| {
-            *o = src_fetch_row_try(&mut *base.cast(), tag, attnos, n, values, isnull)?;
+            let n = n.max(0) as usize;
+            let attnos = sift_pg_base::guard::opt_slice(attnos, n);
+            let values = sift_pg_base::guard::opt_slice_mut(values, n);
+            let isnull = sift_pg_base::guard::opt_slice_mut(isnull, n);
+            *o = src_fetch_row_try(&mut *base.cast(), tag, attnos, values, isnull)?;
             Ok(())
         })
     }

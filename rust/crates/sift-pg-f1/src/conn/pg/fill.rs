@@ -120,7 +120,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
         return Ok(None);
     }
     let (rel_p, specs, indrelid) = (c.1, c.2, c.3 as u32);
-    let f = unsafe { crate::leaf::helpers::cpg_palloc_typed::<SiftConnFillC>(mcxt, 1, true)? };
+    let f = sift_pg_base::pg::mem::alloc_typed_in::<SiftConnFillC>(mcxt.as_ptr(), 1, true)?;
     let (heap, snap, is_par) = unsafe { open_child(indrelid, true)? };
     unsafe {
         pg::conn_fill_begin_rs(f.cast());

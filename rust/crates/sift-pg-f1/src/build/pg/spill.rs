@@ -41,7 +41,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg_leaf;
 fn temp_room() -> (f64, i32) {
-    let r = unsafe { pg::prepare_temp_tablespaces() }.unwrap_or_default();
+    let r = pg::prepare_temp_tablespaces().unwrap_or_default();
     let room = r.0;
     let n = r.1.max(1);
     #[cfg(feature = "testing")]

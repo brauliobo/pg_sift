@@ -2,7 +2,7 @@ use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f1_store::scan_consts::*;
 pub mod filter;
 pub mod ggroups_gfree;
@@ -283,14 +283,6 @@ pub struct GOrdPairC {
     pub key: i64,
     pub tid: u64,
 }
-/// C-ABI mirror of `GOrdText` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct GOrdTextC {
-    pub s: *const c_char,
-    pub len: u32,
-    pub tid: u64,
-}
 /// C-ABI mirror of `GFreeTok` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -298,32 +290,7 @@ pub struct GFreeTokC {
     pub seg_gen: u64,
     pub live: u64,
 }
-/// C-ABI mirror of `ColGOrdMem` (136 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColGOrdMemC {
-    pub leaf: c_int,
-    pub gleaf: c_int,
-    pub gval: i64,
-    pub n: u32,
-    pub nvals: u32,
-    pub key: *mut i64,
-    pub tid: *mut u64,
-    pub raw: *mut GOrdPairC,
-    pub bstart: *mut u32,
-    pub bdone: *mut bool,
-    pub nb: u32,
-    pub shift: c_int,
-    pub kmin: i64,
-    pub collid: u32,
-    pub str_arr: *mut *const c_char,
-    pub len: *mut u32,
-    pub ent: *mut GOrdTextC,
-    pub bytes: bool,
-    pub plen: u32,
-    pub pre: *const c_char,
-    pub own: *mut HostMemCtx,
-}
+pub(crate) use gorder::ColGOrdMemC;
 /// C-ABI mirror of `SiftColDvUnit` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -345,6 +312,6 @@ pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_h
     }
 }
 mod hooks;
-pub use hooks::*;
+pub(crate) use hooks::*;
 pub(crate) use pg_filter::filter_inline_text;
 pub(crate) use tid_visibility::{filter_tids_pg_try, vet_pg_try};

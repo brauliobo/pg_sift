@@ -68,12 +68,12 @@ pub(crate) fn hf_taken_add(delta: i64) {
 }
 #[inline]
 pub(crate) fn hf_ignore_tombs() -> bool {
-    let q = unsafe { pg::isolation_flags() };
+    let q = pg::isolation_flags();
     q.2
 }
 #[inline]
 pub(crate) fn jitter() {
-    unsafe { pg::col_jitter() };
+    pg::col_jitter();
 }
 #[inline]
 pub(crate) fn vis_reset_pages(src: &mut SiftColSourceC) {
@@ -108,16 +108,16 @@ pub(crate) unsafe fn cbatch_dead(br: &SiftColBatchC, r: u32) -> bool {
     unsafe { br.ndead > 0 && r < br.deadrows && ((*br.dead.add((r >> 6) as usize) >> (r & 63)) & 1) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn collate_is_c(collid: u32) -> bool {
-    unsafe { pg::collate_is_c(u64::from(collid)) != 0 }
+pub(crate) fn collate_is_c(collid: u32) -> bool {
+    pg::collate_is_c(u64::from(collid)) != 0
 }
 #[inline]
-pub(crate) unsafe fn cgord_free_cap(is_str: bool) -> u64 {
-    unsafe { pg::cgord_free_cap(is_str) }
+pub(crate) fn cgord_free_cap(is_str: bool) -> u64 {
+    pg::cgord_free_cap(is_str)
 }
 #[inline]
-pub(crate) unsafe fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
-    unsafe { pg::cgord_mem_cap(non_c_str, rows) }
+pub(crate) fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
+    pg::cgord_mem_cap(non_c_str, rows)
 }
 #[inline]
 pub(crate) fn dir_bytes(d: &crate::abi::src::SiftDirSnapshotC) -> usize {
@@ -138,22 +138,22 @@ pub(crate) unsafe fn sr_ahead_attach(seg: Segment<'_>, c: &mut ColCursorC) {
 }
 #[inline]
 pub(crate) fn gkept_register() {
-    unsafe { pg::register_kept() };
+    pg::register_kept();
 }
-pub(crate) unsafe fn damage_corrupt_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn damage_corrupt_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::corrupt(msg.as_ptr(), err) }.0
 }
-pub(crate) unsafe fn damage_data_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn damage_data_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::damage_data(msg.as_ptr(), core::ptr::null_mut(), err) }.0
 }
-pub(crate) unsafe fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::invariant(msg.as_ptr(), err) }.0
 }
 pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     src.hflog = ptr::null_mut();
     src.hf = 0;
     unsafe { sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1) };
-    let tq = unsafe { pg::isolation_flags() };
+    let tq = pg::isolation_flags();
     let is_ser = tq.0 != 0;
     let skip = tq.1;
     if skip || (src.flags & COLO_TABLE) != 0 || is_ser {

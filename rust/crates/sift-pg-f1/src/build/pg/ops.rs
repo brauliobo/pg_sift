@@ -45,7 +45,7 @@ pub(crate) use sift_f1_store::build_pg_ops_records::{
     SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_TEST_PHASE_COL_TAIL,
 };
 pub(crate) fn build_env_info() -> BuildEnvInfo {
-    let r = unsafe { pg::build_env_info() };
+    let r = pg::build_env_info();
     let (maintenance_work_mem, nbuffers, min_parallel_table_scan_size, ..) = r;
     BuildEnvInfo {
         maintenance_work_mem,
@@ -109,7 +109,7 @@ pub(crate) unsafe fn pg_make_row(
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     let mut r: bool = Default::default();
     {
-        unsafe { pg::wait_phase(phase) }.map(|value| {
+        pg::wait_phase(phase).map(|value| {
             r = value;
         })
     }
@@ -127,7 +127,7 @@ pub(crate) fn pg_wt_begin(index: &HostRel, mode: i32) -> Result<*mut c_void, Sif
 }
 pub(crate) use pg::wt_finish as pg_wt_finish;
 pub(crate) fn pg_mem_budget(parts: i32) -> usize {
-    let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
+    let r = pg::maint_budget(parts, 1).unwrap_or_default();
     r as usize
 }
 pub(crate) use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
@@ -202,7 +202,7 @@ unsafe fn colb_peak_cb() {
     unsafe { sift_colb_peak_note() };
 }
 unsafe fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(unsafe { colb_segs_room(&mut *ctx.cast::<ColBuild>(), n) }, eb)
+    unsafe { status_from_res(colb_segs_room(&mut *ctx.cast::<ColBuild>(), n), &mut *eb) }
 }
 pub(crate) unsafe fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
     let mut l = -1.0;
@@ -215,10 +215,10 @@ pub(crate) unsafe fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) 
     ok
 }
 pub(crate) unsafe fn colb_spill_run_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(unsafe { spill_run(&mut *ctx.cast::<ColBuild>()) }, eb)
+    unsafe { status_from_res(spill_run(&mut *ctx.cast::<ColBuild>()), &mut *eb) }
 }
 pub(crate) unsafe fn colb_flush_batch_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(unsafe { colb_flush_batch(&mut *ctx.cast::<ColBuild>()) }, eb)
+    unsafe { status_from_res(colb_flush_batch(&mut *ctx.cast::<ColBuild>()), &mut *eb) }
 }
 impl ColBuild {
     pub(crate) fn writer_env(&mut self) -> BuildWriterEnvC {
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     unsafe {
         let res = (|| -> Result<u64, SiftError> {
             match id {
-                1 => adjust_indexes_impl(a.cast(), &*b.cast::<sift_abi::HostRel>()).map(|_| 0),
+                1 => adjust_indexes_impl(&*a.cast(), &*b.cast::<sift_abi::HostRel>()).map(|_| 0),
                 3 => build_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
                 4 => price_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
                 5 => sample_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     Ok(0)
                 }
                 13 => {
-                    set_rel_pathlist_impl(a.cast(), &*b.cast::<sift_abi::HostRel>())?;
+                    set_rel_pathlist_impl(&*a.cast(), &*b.cast::<sift_abi::HostRel>())?;
                     Ok(0)
                 }
                 _ => Ok(0),
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                 sift_pg_base::guard::write_opt(out, v);
                 SiftStatus::Ok
             }
-            Err(e) => status_from_res(Err(e), err),
+            Err(e) => status_from_res(Err(e), &mut *err),
         }
     }
 }

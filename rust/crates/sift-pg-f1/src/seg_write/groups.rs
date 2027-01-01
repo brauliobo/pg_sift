@@ -5,7 +5,6 @@ use crate::abi::bm::{
 };
 use crate::common::zero_si;
 use crate::core::f1_limit;
-use crate::leaf::helpers::create_context;
 use crate::pagg::build::sift_cpagg_cube;
 use crate::pagg::read::sift_cpagg_decode;
 use crate::pagg::super_leaf::sift_cpagg_super_cube;
@@ -209,7 +208,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-        g.cx = create_context(w.mcxt, c"sift col key groups", false)?;
+        g.cx = crate::common::allocset_create(w.mcxt, c"sift col key groups")?;
         sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.cube)?;
         sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.sets)?;
         w.kg = Some(g);

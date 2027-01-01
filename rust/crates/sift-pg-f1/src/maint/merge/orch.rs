@@ -14,7 +14,6 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, Scoped};
-use crate::leaf::helpers::create_context;
 use crate::maint::maintenance_hooks::segment_bound;
 use crate::maint::merge::exec::roll_write_segments;
 use crate::maint::merge::hooks::same_leaves;
@@ -63,15 +62,13 @@ pub unsafe fn sift_rs_maint_set_unordered(
     overlay_rows: u64,
     index_rows: u64,
 ) {
-    unsafe {
-        let mut cap = u64::MAX;
-        for (c, col) in sc.cols().iter().enumerate() {
-            if sp.gorder[c] {
-                cap = cap.min(crate::leaf::scan_visibility::cgord_free_cap(col.store != SIFT_COLS_INT));
-            }
+    let mut cap = u64::MAX;
+    for (c, col) in sc.cols().iter().enumerate() {
+        if sp.gorder[c] {
+            cap = cap.min(crate::leaf::scan_visibility::cgord_free_cap(col.store != SIFT_COLS_INT));
         }
-        sp.unordered = sp.lean && sp.gorderauto && overlay_rows.saturating_mul(10) <= index_rows && overlay_rows <= cap;
     }
+    sp.unordered = sp.lean && sp.gorderauto && overlay_rows.saturating_mul(10) <= index_rows && overlay_rows <= cap;
 }
 pub fn sift_rs_maint_use_partitions(segs: &[SiftSegEntry], vac_cap: u64, vac_limit_mb: c_int, maint_mem_bytes: usize) {
     let bytes: u64 = segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.bytes).sum();
@@ -317,7 +314,7 @@ pub(crate) fn maint_merge_open_inputs(
         let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
         let mut segs = Vec::with_capacity(spec.in_ents.len());
         for (i, ent) in spec.in_ents.iter().enumerate() {
-            let in_cx = create_context(spec.icx.as_ptr(), c"sift_col merge input", false)?;
+            let in_cx = crate::common::allocset_create(spec.icx.as_ptr(), c"sift_col merge input")?;
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
             let sp = cseg_open_impl(src_rel, ent, sift_pg_base::pg::context(in_cx))?;
             segs.push(core::ptr::from_ref(sp.record()).cast_mut());

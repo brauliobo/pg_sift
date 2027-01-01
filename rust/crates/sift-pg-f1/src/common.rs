@@ -213,7 +213,7 @@ pub unsafe fn regrow_huge_in(cx: *mut HostMemCtx, cur: *mut u8, bytes: usize) ->
 pub fn allocset_create(parent: *mut HostMemCtx, name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
     host_out(ptr::null_mut(), |output, err| unsafe {
-        crate::abi::ws::allocset_create(parent, name.as_ptr(), output, err)
+        crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), false, output, err)
     })
 }
 

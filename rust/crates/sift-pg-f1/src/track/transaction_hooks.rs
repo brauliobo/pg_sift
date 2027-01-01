@@ -92,7 +92,7 @@ pub(super) fn sift_r3_trk_now_us() -> i64 {
 }
 #[inline]
 pub(super) fn sift_r3_trk_naptime_ms() -> i32 {
-    unsafe { pg::trk_naptime_ms() as i32 }
+    pg::trk_naptime_ms() as i32
 }
 #[inline]
 pub(super) fn trk_async_maint_ok(index: &HostRel) -> bool {

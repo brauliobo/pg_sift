@@ -237,7 +237,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
             return Ok(1);
         }
         let (nleaves, is_json) = (*rel.nleaves.add(a as usize), *rel.json.add(a as usize));
-        if sift_col_returns_str(desc.cast(), a, nleaves, is_json) {
+        if sift_col_returns_str(&*desc.cast(), a, nleaves, is_json) {
             *rel.ret.add(a as usize) = true;
             return Ok(0);
         }

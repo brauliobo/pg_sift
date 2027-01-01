@@ -29,7 +29,7 @@ use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 unsafe fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftError> {
-    let qi = unsafe { pg::inspect_node(Some(q)) }.unwrap_or_default();
+    let qi = pg::inspect_node(Some(q)).unwrap_or_default();
     if qi.0 != TAG_OPER_EXPR || qi.args().len() != 2 {
         return Ok(-1);
     }

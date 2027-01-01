@@ -3,15 +3,12 @@ use crate::amscan::{GBUF_SIZE, SIFT_CGORD_STR_MAX, SiftOrdBoundC, gbuf_register}
 use crate::amscan::{SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, tid_to_key_d};
 use crate::common::{pg_alloc_aligned, pg_free};
 use crate::scan::gorder::{
-    sift_col_gorder_compact, sift_col_gorder_cuts, sift_col_gorder_groups, sift_rs_col_gorder_clean,
-    sift_rs_col_gorder_exact, sift_rs_col_gorder_group_at, sift_rs_col_gorder_head, sift_rs_col_gorder_info,
-    sift_rs_col_gorder_open, sift_rs_col_gorder_range, sift_rs_col_gorder_seek, sift_rs_col_gorder_str,
-    sift_rs_col_gorder_strrank, sift_rs_col_gorder_values,
+    OrdSource, sift_rs_col_gorder_clean, sift_rs_col_gorder_exact, sift_rs_col_gorder_open, sift_rs_col_gorder_values,
 };
 use crate::scan::{SIFT_CGORD_ROWS, SiftCGOrdCutsC, SiftCGOrdWantC};
 use crate::seg::SiftCGOrdBufC;
 use crate::wbuf::cache_create_context_try;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
 use core::ptr::{self, NonNull};
@@ -19,8 +16,7 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, opt_slice};
-use sift_pg_base::host_result;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 use sift_pg_base::zero::FromZeros;
 const GORD_HEAD_MIN: u32 = 32;
@@ -56,7 +52,7 @@ impl GBuf {
                 let mut cx = GBUF_CX.load(Ordering::Relaxed);
                 if cx.is_null() {
                     // SAFETY: the name is a static string.
-                    cx = unsafe { cache_create_context_try(c"sift cache cursors")? };
+                    cx = cache_create_context_try(c"sift cache cursors")?.as_ptr();
                     GBUF_CX.store(cx, Ordering::Relaxed);
                 }
                 // SAFETY: the context of the cursor buffers lives as long as the backend.
@@ -79,9 +75,6 @@ impl GBuf {
         self.afrom = 0;
         self.an = 0;
         self.compact = false;
-    }
-    fn raw(&self) -> *mut c_void {
-        self.0.as_ptr().cast()
     }
 }
 impl Deref for GBuf {
@@ -140,39 +133,26 @@ impl MergeHead {
         // SAFETY: as above, and the merge is borrowed exclusively.
         unsafe { self.src.as_mut() }
     }
+    fn source(&self, i: c_int) -> OrdSource<'_> {
+        // SAFETY: `i` is a source of the open order, and the merge uses one of them at a time.
+        unsafe { OrdSource::of(self.src(), i, self.leaf) }
+    }
     /// The first position in `vs..ve` of source `i` at `key`, or after it.
-    fn seek(&self, i: c_int, vs: u32, ve: u32, key: i64, after: bool, keep: *mut c_void) -> Result<u32, SiftError> {
-        let mut out = 0;
-        // SAFETY: `keep` is null or the buffer of the cursor on source `i`.
-        unsafe {
-            host_result!(sift_rs_col_gorder_seek(self.src(), i, self.leaf, vs, ve, key, after, keep, &mut out))?;
-        }
-        Ok(out)
-    }
-    fn decode(&self, i: c_int, p: u32, rows: u32, buf: &mut GBuf) -> Result<(), SiftError> {
-        // SAFETY: the buffer is a live cursor buffer held exclusively.
-        unsafe { host_result!(sift_rs_col_gorder_head(self.src(), i, self.leaf, p, rows, buf.raw().cast())) }
-    }
-    fn string(&self, i: c_int, key: i64) -> Result<&[u8], SiftError> {
-        // SAFETY: the source holds the string of each of its keys as long as it is open.
-        unsafe {
-            let (len, s) = sift_rs_col_gorder_str(self.src(), i, self.leaf, key)?;
-            Ok(opt_slice(s.cast(), len as usize))
-        }
-    }
-    fn rank(&self, i: c_int, s: *const c_char, len: u32, after: bool) -> Result<u32, SiftError> {
-        // SAFETY: the callers pass a string of `len` bytes.
-        unsafe { sift_rs_col_gorder_strrank(self.src(), i, self.leaf, s, len, after) }
-    }
-    fn group_at(&self, i: c_int, gi: u32) -> Result<(i64, u32, u32, u32, u32), SiftError> {
-        // SAFETY: the callers ask for a group of a source that lists its rows by group.
-        unsafe { sift_rs_col_gorder_group_at(self.src(), i, self.leaf, gi) }
+    #[allow(clippy::too_many_arguments)]
+    fn seek(
+        &self,
+        i: c_int,
+        vs: u32,
+        ve: u32,
+        key: i64,
+        after: bool,
+        keep: Option<&mut SiftCGOrdBufC>,
+    ) -> Result<u32, SiftError> {
+        self.source(i).seek(vs, ve, key, after, keep)
     }
     fn exact(&mut self, i: c_int, key: u64) -> Result<c_int, SiftError> {
-        let mut state = SIFT_GORD_UNKNOWN;
         // SAFETY: the source is open.
-        unsafe { host_result!(sift_rs_col_gorder_exact(self.src_mut(), i, key, &mut state))? };
-        Ok(state)
+        unsafe { sift_rs_col_gorder_exact(self.src_mut(), i, key) }
     }
 }
 pub(super) struct Cur {
@@ -217,9 +197,6 @@ impl Cur {
     }
     fn buf_mut(&mut self) -> Result<&mut GBuf, SiftError> {
         self.buf.as_mut().ok_or_else(|| SiftError::invariant("a cursor without its buffer"))
-    }
-    fn buf_raw(&self) -> *mut c_void {
-        self.buf.as_ref().map_or(ptr::null_mut(), GBuf::raw)
     }
     fn text(&self) -> &[u8] {
         &self.str_buf[..self.slen as usize]
@@ -283,11 +260,11 @@ impl Cur {
         } else {
             h.head
         };
-        h.decode(src, p, rows, buf)
+        h.source(src).head(p, rows, buf)
     }
     fn fill_rows(&mut self, h: &MergeHead, p: u32, rows: u32) -> Result<(), SiftError> {
         let src = self.src;
-        h.decode(src, p, rows, self.buf_mut()?)
+        h.source(src).head(p, rows, self.buf_mut()?)
     }
     /// The key and the address of the entry at `p`.
     fn at(&mut self, h: &MergeHead, p: u32) -> Result<(i64, u64), SiftError> {
@@ -345,7 +322,7 @@ impl Cur {
         if self.skey == k {
             return Ok(());
         }
-        let s = h.string(self.src, k)?;
+        let s = h.source(self.src).string(k)?;
         self.str_buf[..s.len()].copy_from_slice(s);
         self.slen = s.len() as u32;
         self.skey = k;
@@ -419,29 +396,36 @@ impl Cur {
         let lo = b.filter(|b| b.has_lo).map(|b| b.lo);
         let hi = b.filter(|b| b.has_hi).map(|b| b.hi);
         self.lazy = !self.ends && if h.desc { lo.is_some() } else { hi.is_some() };
-        let buf = self.buf_raw();
+        let (src, rvs, rve) = (self.src, self.rvs, self.rve);
         self.vs = match lo.filter(|_| !(self.lazy && h.desc)) {
-            Some(lo) => h.seek(self.src, self.rvs, self.rve, lo, false, if h.desc { ptr::null_mut() } else { buf })?,
-            None => self.rvs,
+            Some(lo) => h.seek(src, rvs, rve, lo, false, self.buf.as_deref_mut().filter(|_| !h.desc))?,
+            None => rvs,
         };
         self.ve = match hi.filter(|_| !(self.lazy && !h.desc)) {
-            Some(hi) => h.seek(self.src, self.rvs, self.rve, hi, true, if h.desc { buf } else { ptr::null_mut() })?,
-            None => self.rve,
+            Some(hi) => h.seek(src, rvs, rve, hi, true, self.buf.as_deref_mut().filter(|_| h.desc))?,
+            None => rve,
         };
         Ok(())
     }
     /// Finds the window of a text range by the ranks of its bounds.
     fn text_window(&mut self, h: &MergeHead, b: &SiftOrdBoundC) -> Result<(), SiftError> {
-        let (i, rvs, rve, buf) = (self.src, self.rvs, self.rve, self.buf_raw());
-        let seek = |has: bool, s: *const c_char, len: u32, excl: bool, keep: bool, or: u32| {
-            if !has {
-                return Ok(or);
-            }
-            let rank = h.rank(i, s, len, excl)?;
-            h.seek(i, rvs, rve, i64::from(rank), false, if keep { buf } else { ptr::null_mut() })
+        let (i, rvs, rve) = (self.src, self.rvs, self.rve);
+        // SAFETY: the bound holds strings of these lengths.
+        let (lo, hi) = unsafe {
+            (opt_slice(b.slo.cast::<u8>(), b.slolen as usize), opt_slice(b.shi.cast::<u8>(), b.shilen as usize))
         };
-        self.vs = seek(b.has_lo, b.slo, b.slolen, b.slo_excl, !h.desc, rvs)?;
-        self.ve = seek(b.has_hi, b.shi, b.shilen, !b.shi_excl, h.desc, rve)?;
+        let seek = |keep: Option<&mut SiftCGOrdBufC>, s: &[u8], after| {
+            let rank = h.source(i).str_rank(s, after)?;
+            h.seek(i, rvs, rve, i64::from(rank), false, keep)
+        };
+        self.vs = match b.has_lo {
+            true => seek(self.buf.as_deref_mut().filter(|_| !h.desc), lo, b.slo_excl)?,
+            false => rvs,
+        };
+        self.ve = match b.has_hi {
+            true => seek(self.buf.as_deref_mut().filter(|_| h.desc), hi, !b.shi_excl)?,
+            false => rve,
+        };
         Ok(())
     }
 }
@@ -486,25 +470,11 @@ impl<'cx> OrdMerge<'cx> {
             bygroup: b.is_none(),
             pad_25: [0; 7],
         };
-        let (mut grouped, mut n) = (-1, -1);
-        // SAFETY: the pins are arrays of `npin` values in the bound.
-        unsafe {
-            host_result!(sift_rs_col_gorder_open(
-                src,
-                leaf,
-                rows as c_int,
-                b.map_or(0, |b| b.npin),
-                b.map_or(ptr::null(), |b| b.pinleaf.as_ptr()),
-                b.map_or(ptr::null(), |b| b.pinval.as_ptr()),
-                &mut grouped,
-                collid,
-                &want,
-                &mut n
-            ))?;
-        }
-        if n < 0 {
-            return Ok(None);
-        }
+        let npin = b.map_or(0, |b| b.npin.max(0) as usize);
+        let pins = b.map_or((&[][..], &[][..]), |b| (&b.pinleaf[..npin], &b.pinval[..npin]));
+        // SAFETY: the source is open.
+        let opened = unsafe { sift_rs_col_gorder_open(src, leaf, rows, pins, collid, Some(&want))? };
+        let Some((n, grouped)) = opened else { return Ok(None) };
         let in_arr: &[i64] = match b {
             // SAFETY: the bound holds `nin` values.
             Some(b) if collid == 0 && b.nin > 1 => cx.alloc_slice(unsafe { opt_slice(b.in_arr, b.nin as usize) })?,
@@ -552,15 +522,10 @@ impl<'cx> OrdMerge<'cx> {
     /// Adds a cursor on source `i`, unless it has no entry in the range.
     fn add(&mut self, i: c_int, prev: Option<&mut OrdMerge<'_>>, b: Option<&SiftOrdBoundC>) -> Result<(), SiftError> {
         let Self { h, cur, ncur, in_arr, gm, ends, .. } = self;
-        let (leaf, desc, collid) = (h.leaf, h.desc, h.collid);
-        let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-        // SAFETY: the source is open.
-        unsafe {
-            host_result!(sift_rs_col_gorder_info(h.src(), i, leaf, &mut entries, &mut values, &mut has))?;
-        }
-        if !has || entries == 0 {
+        let (desc, collid) = (h.desc, h.collid);
+        let Some((entries, values)) = h.source(i).info()?.filter(|(entries, _)| *entries != 0) else {
             return Ok(());
-        }
+        };
         let c = &mut cur[*ncur];
         *c = <Cur as FromZeros>::new_zeroed();
         (c.src, c.entries, c.values, c.skey) = (i, entries, values, -1);
@@ -568,17 +533,16 @@ impl<'cx> OrdMerge<'cx> {
         buf.desc = desc;
         c.buf = Some(buf);
         *ncur += 1;
-        // SAFETY: the source is open.
-        if b.is_none() && collid == 0 && unsafe { sift_col_gorder_groups(h.src(), i, leaf, &mut c.ngrp) } {
-            c.gm = true;
+        let listed = (b.is_none() && collid == 0 && h.src().galeaf1 != 0).then(|| h.source(i).groups()).flatten();
+        if let Some(ngrp) = listed {
+            (c.ngrp, c.gm) = (ngrp, true);
             *gm = true;
             return Ok(());
         }
-        // SAFETY: the source is open.
-        unsafe {
-            c.ends = sift_col_gorder_cuts(h.src(), i, leaf, &mut c.cuts);
-            host_result!(sift_rs_col_gorder_range(h.src(), i, leaf, &mut c.rvs, &mut c.rve, &mut c.ns, &mut c.ne))?;
-        }
+        let source = h.source(i);
+        let cuts = source.cuts();
+        (c.ends, c.cuts) = (cuts.is_some(), cuts.unwrap_or_default());
+        (c.rvs, c.rve, c.ns, c.ne) = source.range()?;
         *ends |= c.ends;
         match b {
             Some(b) if h.bounded && collid != 0 => c.text_window(h, b)?,
@@ -648,17 +612,15 @@ impl<'cx> OrdMerge<'cx> {
         self.grouped
     }
     pub(crate) fn compact(&self) -> bool {
-        // SAFETY: the source is open.
-        self.cur[..self.ncur].iter().any(|c| unsafe { sift_col_gorder_compact(self.h.src(), c.src, self.h.leaf) })
+        self.cur[..self.ncur].iter().any(|c| self.h.source(c.src).compact())
     }
     /// Whether the entry given last is visible and exact, by what its source knows.
     pub(crate) fn state(&mut self, tid: &CItemPointerData) -> Result<c_int, SiftError> {
         let Some(at) = self.prev else { return Ok(SIFT_GORD_UNKNOWN) };
         let c = &mut self.cur[at];
         if c.clean == 0 {
-            let mut clean = false;
             // SAFETY: the source is open.
-            unsafe { host_result!(sift_rs_col_gorder_clean(self.h.src_mut(), c.src, &mut clean))? };
+            let clean = unsafe { sift_rs_col_gorder_clean(self.h.src_mut(), c.src)? };
             c.clean = if clean { 1 } else { 2 };
         }
         if c.clean == 1 {
@@ -676,13 +638,9 @@ impl<'cx> OrdMerge<'cx> {
         st: &mut [u8],
     ) -> Result<(), SiftError> {
         let n = seg.len().min(tid.len());
-        assert!(val.len() >= n && st.len() >= n);
-        let (mut src, seg, tid) = (self.h.src, seg.as_ptr(), tid.as_ptr());
-        let (val, st) = (val.as_mut_ptr(), st.as_mut_ptr());
+        let mut src = self.h.src;
         // SAFETY: the merge is the only user of the source while one of its methods runs.
-        let src = unsafe { src.as_mut() };
-        // SAFETY: each array holds `n` values.
-        call_host(|err| unsafe { sift_rs_col_gorder_values(src, leaf, seg, tid, n as u32, val, st, err) })
+        unsafe { sift_rs_col_gorder_values(src.as_mut(), leaf, &seg[..n], &tid[..n], val, st) }
     }
 }
 mod skip;

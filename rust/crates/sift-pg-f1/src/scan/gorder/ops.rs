@@ -1,341 +1,34 @@
-use super::*;
+use crate::abi::src::SiftColSourceC;
+use crate::common::alloc_zero_in_typed;
+use crate::consts::SIFT_COL_PAD;
+use crate::core::{SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
 use crate::scan::source::seg_nsb;
+use crate::scan::unit::{col_blocks_allvisible_impl, col_hf_page_clear_impl, segments_current_impl};
+use crate::scan::{
+    COLO_TABLE, ColCursorC, GExactC, bit_test, cseg_dead_fits, cseg_dirty_any_try, cseg_dirty_units_try, cseg_keyed,
+    cseg_unit_sb, cseg_unit_view_try, jitter, sb_pages, vis_has_heap, vis_sb_mask_try,
+};
+use crate::seg::segment::Segment;
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
+use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_rs_col_gorder_str(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    key: i64,
-) -> Result<(u32, *const c_char), SiftError> {
-    unsafe {
-        let sv = crate::abi::F1SourceView::from_ref(src);
-        let (j, v) = gorder_src(src, i);
-        if let Some(cur) = sv.seg(j as usize) {
-            let slot = gorder_slot(src, j, col);
-            return crate::seg::seg_checked(Segment::from_ref(&*cur.seg), |seg| {
-                let leaf = crate::seg::gorder::sub::gord_leaf(seg, slot)?.ok_or_else(|| {
-                    crate::seg::seg_corrupt(format!("The global order of leaf {slot} has no strings."))
-                })?;
-                let mut leaf = leaf.borrow_mut();
-                let bytes = crate::seg::gorder::sub::leaf_str(seg, &mut leaf, slot, key as u32)?;
-                Ok((bytes.len() as u32, bytes.as_ptr().cast()))
-            });
-        }
-        let g = gorder_mem(src, j, v);
-        Ok((*(*g).len.add(key as usize), *(*g).str_arr.add(key as usize)))
+/// The context of the exact rows of units.
+unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
+    if src.gxcx.is_null() {
+        src.gxcx = crate::common::allocset_create(src.mcxt, c"sift col unit exactness")?;
     }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_strrank(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    s: *const c_char,
-    len: u32,
-    after: bool,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let sv = crate::abi::F1SourceView::from_ref(src);
-        let (j, v) = gorder_src(src, i);
-        if let Some(cur) = sv.seg(j as usize) {
-            let mut out = 0u32;
-            cseg_gorder_strrank_try(Segment::from_ref(&*cur.seg), gorder_slot(src, j, col), s, len, after, &mut out)?;
-            return Ok(out);
-        }
-        let g = gorder_mem(src, j, v);
-        if (*g).plen > 0 {
-            let n = (len.min((*g).plen)) as usize;
-            let a = crate::guard::opt_slice(s as *const u8, n);
-            let b = crate::guard::opt_slice((*g).pre as *const u8, n);
-            match a.cmp(b) {
-                Ordering::Less => return Ok(0),
-                Ordering::Greater => return Ok((*g).nvals),
-                Ordering::Equal => {}
-            }
-        }
-        if len < (*g).plen {
-            return Ok(0);
-        }
-        let pk = if (*g).bytes {
-            let tail = crate::guard::opt_slice((s as *const u8).add((*g).plen as usize), (len - (*g).plen) as usize);
-            gord_prefix(tail)
-        } else {
-            0
-        };
-        if pk < (*g).kmin {
-            return Ok(0);
-        }
-        let d = ((pk as u64).wrapping_sub((*g).kmin as u64)) >> (*g).shift;
-        if (*g).nb == 0 || d >= (*g).nb as u64 {
-            return Ok((*g).nvals);
-        }
-        gmem_sort(&mut *g, d as u32)?;
-        let lo = *(*g).bstart.add(d as usize) as usize;
-        let hi = *(*g).bstart.add(d as usize + 1) as usize;
-        Ok(sift_host::sort::try_partition_point_usize_err::<SiftError>(lo, hi, |mid| {
-            let order = text_order((*(*g).str_arr.add(mid), *(*g).len.add(mid)), (s, len), (*g).collid)?;
-            Ok(if after { order.is_le() } else { order.is_lt() })
-        })? as u32)
-    }
-}
-pub unsafe fn sift_col_gorder_cuts(src: &SiftColSourceC, i: c_int, _col: c_int, cuts: &mut SiftCGOrdCutsC) -> bool {
-    unsafe {
-        let sv = crate::abi::F1SourceView::from_ref(src);
-        let (j, _) = gorder_src(src, i);
-        let Some(c) = sv.seg(j as usize) else {
-            return false;
-        };
-        if !c.gends {
-            return false;
-        }
-        *cuts = c.gcuts;
-        true
-    }
-}
-pub unsafe fn sift_col_gorder_compact(src: &SiftColSourceC, i: c_int, col: c_int) -> bool {
-    unsafe {
-        let (j, _) = gorder_src(src, i);
-        let seg = crate::abi::F1SourceView::from_ref(src).seg(j as usize).map(|c| c.seg);
-        seg.is_some_and(|seg| cseg_gorder_compact(Segment::from_ref(&*seg), gorder_slot(src, j, col)))
-    }
-}
-pub unsafe fn sift_rs_col_gorder_info(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    entries: *mut u32,
-    values: *mut u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (j, v) = gorder_src(src, i);
-        if let Some(c) = crate::abi::F1SourceView::from_ref(src).seg(j as usize) {
-            if c.gfree {
-                *entries = 0;
-                *values = 0;
-                *out = true;
-                return SiftStatus::Ok;
-            }
-            let slot = gorder_slot(src, j, col);
-            if c.gends {
-                let (mut head, mut vtotal) = (0u32, 0u32);
-                return result_to_status(
-                    err,
-                    cseg_gorder_ends_try(
-                        Segment::from_ref(&*c.seg),
-                        slot,
-                        entries,
-                        values,
-                        &mut head,
-                        &mut vtotal,
-                        out,
-                    ),
-                );
-            }
-            return result_to_status(err, cseg_gorder_info_try(Segment::from_ref(&*c.seg), slot, entries, values, out));
-        }
-        let g = gorder_mem(src, j, v);
-        *entries = (*g).n;
-        *values = (*g).nvals;
-        *out = true;
-        SiftStatus::Ok
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_range(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    vs: *mut u32,
-    ve: *mut u32,
-    ns: *mut u32,
-    ne: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let sv = crate::abi::F1SourceView::from_ref(src);
-        let (j, v) = gorder_src(src, i);
-        if let Some(c) = sv.seg(j as usize) {
-            if c.gends {
-                *vs = c.gwin[0];
-                *ve = c.gwin[1];
-                *ns = c.gwin[2];
-                *ne = c.gwin[3];
-                return SiftStatus::Ok;
-            }
-            let gval = src.gpin_vals[v as usize];
-            return result_to_status(
-                err,
-                cseg_gorder_range_try(Segment::from_ref(&*c.seg), gorder_slot(src, j, col), gval, vs, ve, ns, ne),
-            );
-        }
-        let g = gorder_mem(src, j, v);
-        *vs = 0;
-        *ve = (*g).nvals;
-        *ns = (*g).nvals;
-        *ne = (*g).n;
-        SiftStatus::Ok
-    }
-}
-pub unsafe fn sift_col_gorder_groups(src: &SiftColSourceC, i: c_int, col: c_int, ngroups: *mut u32) -> bool {
-    unsafe {
-        let (j, _) = gorder_src(src, i);
-        if src.galeaf1 == 0 || j >= src.nseg {
-            return false;
-        }
-        let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
-        *ngroups = cseg_gorder_ngroups(seg, gorder_slot(src, j, col));
-        true
-    }
-}
-pub unsafe fn sift_rs_col_gorder_group_at(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    gi: u32,
-) -> Result<(i64, u32, u32, u32, u32), SiftError> {
-    unsafe {
-        let (j, _) = gorder_src(src, i);
-        let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
-        let (mut group, mut vs, mut ve, mut ns, mut ne) = (0i64, 0u32, 0u32, 0u32, 0u32);
-        cseg_gorder_group_at_try(seg, gorder_slot(src, j, col), gi, &mut group, &mut vs, &mut ve, &mut ns, &mut ne)?;
-        Ok((group, vs, ve, ns, ne))
-    }
-}
-#[inline]
-unsafe fn gorder_seg_slot(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-) -> Result<(Segment<'_>, c_int), *mut ColGOrdMemC> {
-    unsafe {
-        let (j, v) = gorder_src(src, i);
-        if j < src.nseg {
-            let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
-            Ok((seg, gorder_slot(src, j, col)))
-        } else {
-            Err(gorder_mem(src, j, v))
-        }
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_seek(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    vs: u32,
-    ve: u32,
-    key: i64,
-    after: bool,
-    keep: *mut c_void,
-    out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let g = match gorder_seg_slot(src, i, col) {
-            Ok((seg, slot)) => {
-                return result_to_status(err, cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out));
-            }
-            Err(g) => g,
-        };
-        if !(*g).ent.is_null() {
-            let pos = ((key as u64).min((*g).nvals as u64)) as u32;
-            *out = pos.min(ve).max(vs);
-            return SiftStatus::Ok;
-        }
-        if !(*g).raw.is_null() {
-            return status_out(gmem_rank(g, key, after).map(|r| r.min(ve).max(vs)), out, err);
-        }
-        let keys = crate::guard::opt_slice((*g).key.add(vs as usize), ve.saturating_sub(vs) as usize);
-        *out = vs + keys.partition_point(|&mk| if after { mk <= key } else { mk < key }) as u32;
-        SiftStatus::Ok
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_before(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    vs: u32,
-    ve: u32,
-    v: i64,
-    desc: bool,
-    clo: &mut u32,
-    chi: &mut u32,
-    memo: *mut c_void,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let g = match gorder_seg_slot(src, i, col) {
-            Ok((seg, slot)) => {
-                return result_to_status(err, cseg_gorder_before_try(seg, slot, vs, ve, v, desc, clo, chi, memo, out));
-            }
-            Err(g) => g,
-        };
-        let lo = if !(*g).raw.is_null() {
-            match gmem_rank(g, v, desc) {
-                Ok(r) => r.min(ve).max(vs),
-                Err(e) => return crate::guard::write_error(err, &e),
-            }
-        } else {
-            let keys = crate::guard::opt_slice((*g).key.add(vs as usize), ve.saturating_sub(vs) as usize);
-            vs + keys.partition_point(|&mk| if desc { mk <= v } else { mk < v }) as u32
-        };
-        *chi = if desc { ve - lo } else { lo - vs };
-        *clo = 0;
-        *out = true;
-        SiftStatus::Ok
-    }
-}
-pub unsafe fn sift_rs_col_gorder_head(
-    src: &SiftColSourceC,
-    i: c_int,
-    col: c_int,
-    p: u32,
-    w: u32,
-    buf: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (j, v) = gorder_src(src, i);
-        let stored = j < src.nseg;
-        let b = buf;
-        ptr::write(b.add(GORDBUF_OFF_STORED) as *mut bool, stored);
-        if stored {
-            let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
-            return result_to_status(err, cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast()));
-        }
-        let g = gorder_mem(src, j, v);
-        let at = (p / SIFT_CGORD_ROWS) * SIFT_CGORD_ROWS;
-        let rows = ((*g).n - at).min(SIFT_CGORD_ROWS);
-        let cm = rows.min(w.max(p - at + 1));
-        if let Err(e) = gmem_sort_range(g, at, (at + cm).min((*g).nvals)) {
-            return crate::guard::write_error(err, &e);
-        }
-        ptr::write_unaligned(b.add(GORDBUF_OFF_AT).cast::<u32>(), at);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_ROWS).cast::<u32>(), rows);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_CM).cast::<u32>(), cm);
-        ptr::write(b.add(GORDBUF_OFF_COMPACT) as *mut bool, false);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_KFROM).cast::<u32>(), 0u32);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_KN).cast::<u32>(), cm);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_AFROM).cast::<u32>(), 0u32);
-        ptr::write_unaligned(b.add(GORDBUF_OFF_AN).cast::<u32>(), cm);
-        let dst_key = b.add(GORDBUF_OFF_KEY) as *mut i64;
-        let dst_addr = b.add(GORDBUF_OFF_ADDR) as *mut u64;
-        sift_pg_base::guard::copy_opt((*g).key.add(at as usize), dst_key, cm as usize);
-        sift_pg_base::guard::copy_opt((*g).tid.add(at as usize), dst_addr, cm as usize);
-        SiftStatus::Ok
-    }
+    // SAFETY: the context lives as long as the source.
+    Ok(unsafe { sift_pg_base::pg::context(src.gxcx) })
 }
 unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, c: &ColCursorC) -> Result<bool, SiftError> {
     unsafe {
         let seg = Segment::from_ref(&*c.seg);
-        let nsb = seg_nsb(&*seg);
-        if cseg_keyed(&*seg) || nsb == 0 || !segments_current_impl(src)? {
+        let nsb = seg_nsb(&seg);
+        if cseg_keyed(&seg) || nsb == 0 || !segments_current_impl(src)? {
             return Ok(false);
         }
         jitter();
@@ -370,137 +63,118 @@ unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, c: &ColCursorC) -> Result<
         Ok(clean)
     }
 }
-pub unsafe fn sift_rs_col_gorder_clean(
-    src: &mut SiftColSourceC,
-    i: c_int,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+/// Whether every row of source `i` is visible and exact.
+pub(crate) unsafe fn sift_rs_col_gorder_clean(src: &mut SiftColSourceC, i: c_int) -> Result<bool, SiftError> {
     unsafe {
         if i >= src.nseg || (src.flags & COLO_TABLE) != 0 {
-            *out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         let c = src.seg.add(i as usize);
         if (*c).gclean == 0 {
-            match gorder_clean_impl(src, &*c) {
-                Ok(v) => (*c).gclean = if v { 1 } else { 2 },
-                Err(e) => return crate::guard::write_error(err, &e),
-            }
+            (*c).gclean = if gorder_clean_impl(src, &*c)? { 1 } else { 2 };
         }
-        *out = (*c).gclean == 1;
-        SiftStatus::Ok
+        Ok((*c).gclean == 1)
     }
 }
-pub unsafe fn sift_rs_col_gorder_exact(
+/// Whether the row `tid` of source `i` is visible and exact: 1 yes, 0 not known, -1 dead, -2 not known at all.
+pub(crate) unsafe fn sift_rs_col_gorder_exact(
     src: &mut SiftColSourceC,
     i: c_int,
     tid: u64,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     unsafe {
-        status_out(
-            (|| -> Result<c_int, SiftError> {
-                if i >= src.nseg || (src.flags & COLO_TABLE) != 0 {
-                    return Ok(-2);
-                }
-                let c = src.seg.add(i as usize);
-                if (*c).gclean == 0 {
-                    (*c).gclean = if gorder_clean_impl(src, &*c)? { 1 } else { 2 };
-                }
-                if (*c).gclean == 1 {
-                    return Ok(1);
-                }
-                let seg = Segment::from_ref(&*(*c).seg);
-                let nsb = seg_nsb(&*seg);
-                let keyed = cseg_keyed(&*seg);
-                let blk = (tid >> 16) as u32;
-                let sb = blk / sb_pages();
-                let u = if !keyed {
-                    let mut guess = if nsb > 0 { sb.wrapping_sub(cseg_unit_sb(seg, 0)) } else { 0 };
-                    if guess >= nsb || cseg_unit_sb(seg, guess) != sb {
-                        guess = crate::seg::core::unit_of_sb(seg, sb);
-                    }
-                    if guess >= nsb {
-                        return Ok(-2);
-                    }
-                    guess
+        if i >= src.nseg || (src.flags & COLO_TABLE) != 0 {
+            return Ok(-2);
+        }
+        let c = src.seg.add(i as usize);
+        if (*c).gclean == 0 {
+            (*c).gclean = if gorder_clean_impl(src, &*c)? { 1 } else { 2 };
+        }
+        if (*c).gclean == 1 {
+            return Ok(1);
+        }
+        let seg = Segment::from_ref(&*(*c).seg);
+        let nsb = seg_nsb(&seg);
+        let keyed = cseg_keyed(&seg);
+        let blk = (tid >> 16) as u32;
+        let sb = blk / sb_pages();
+        let u = if !keyed {
+            let mut guess = if nsb > 0 { sb.wrapping_sub(cseg_unit_sb(seg, 0)) } else { 0 };
+            if guess >= nsb || cseg_unit_sb(seg, guess) != sb {
+                guess = crate::seg::core::unit_of_sb(seg, sb);
+            }
+            if guess >= nsb {
+                return Ok(-2);
+            }
+            guess
+        } else {
+            0
+        };
+        if (*c).gexact.is_null() {
+            let gxcx = gexact_cx_impl(src)?;
+            (*c).gexact = alloc_zero_in_typed::<GExactC>(gxcx.as_ptr(), if keyed { 1 } else { nsb as usize })?;
+        }
+        let x = (*c).gexact.add(u as usize);
+        if (*x).state == 0 {
+            let mut ok = true;
+            (*x).state = 2;
+            if !keyed {
+                let vis = &src.visibility;
+                vis_sb_mask_try(vis, sb, &mut (*x).av)?;
+            }
+            if segments_current_impl(src)? {
+                jitter();
+                let gxcx = gexact_cx_impl(src)?;
+                let mut rows = crate::seg::dead::SegmentDeadRows::new(gxcx);
+                if !keyed {
+                    ok = crate::seg::seg_checked(seg, |seg| rows.add_unit(seg, u))?;
+                } else if !cseg_dead_fits(seg) {
+                    ok = false;
                 } else {
-                    0
-                };
-                if (*c).gexact.is_null() {
-                    let gxcx = gexact_cx_impl(src)?;
-                    (*c).gexact = alloc_zero_in_typed::<GExactC>(gxcx, if keyed { 1 } else { nsb as usize })?;
-                }
-                let x = (*c).gexact.add(u as usize);
-                if (*x).state == 0 {
-                    let mut ok = true;
-                    (*x).state = 2;
-                    if !keyed {
-                        let vis = &src.visibility;
-                        vis_sb_mask_try(vis, sb, &mut (*x).av)?;
-                    }
-                    if segments_current_impl(src)? {
-                        jitter();
-                        let gxcx = gexact_cx_impl(src)?;
-                        use sift_pg_base::pg::McxtOps;
-                        let mut rows =
-                            crate::seg::dead::SegmentDeadRows::new(sift_pg_base::pg::McxtRef::from_raw(gxcx));
-                        if !keyed {
-                            ok = crate::seg::seg_checked(seg, |seg| rows.add_unit(seg, u))?;
-                        } else if !cseg_dead_fits(seg) {
-                            ok = false;
-                        } else {
-                            let mut dirty = vec![0u64; (nsb as usize).div_ceil(64)];
-                            cseg_dirty_units_try(seg, &mut dirty)?;
-                            for k in 0..nsb {
-                                if !ok {
-                                    break;
-                                }
-                                if bit_test(dirty.as_ptr(), k) {
-                                    ok = crate::seg::seg_checked(seg, |seg| rows.add_unit(seg, k))?;
-                                }
-                            }
+                    let mut dirty = vec![0u64; (nsb as usize).div_ceil(64)];
+                    cseg_dirty_units_try(seg, &mut dirty)?;
+                    for k in 0..nsb {
+                        if !ok {
+                            break;
                         }
-                        let dead = rows.finish();
-                        if keyed {
-                            dead.sort_unstable();
-                        }
-                        (*x).ndead = dead.len() as u32;
-                        (*x).dead = if dead.is_empty() { ptr::null_mut() } else { dead.as_mut_ptr() };
-                        if ok {
-                            (*x).state = 1;
+                        if bit_test(dirty.as_ptr(), k) {
+                            ok = crate::seg::seg_checked(seg, |seg| rows.add_unit(seg, k))?;
                         }
                     }
                 }
-                if (*x).state != 1 {
-                    return Ok(-2);
+                let dead = rows.finish();
+                if keyed {
+                    dead.sort_unstable();
                 }
-                if (*x).ndead > 0 && crate::guard::opt_slice((*x).dead, (*x).ndead as usize).binary_search(&tid).is_ok()
-                {
-                    return Ok(-1);
+                (*x).ndead = dead.len() as u32;
+                (*x).dead = if dead.is_empty() { ptr::null_mut() } else { dead.as_mut_ptr() };
+                if ok {
+                    (*x).state = 1;
                 }
-                let mut av = [0u64; SIFT_PAGEMASK_WORDS];
-                let pg = if keyed {
-                    if !vis_has_heap(src) {
-                        return Ok(-2);
-                    }
-                    col_blocks_allvisible_impl(src, Some(seg), core::slice::from_ref(&blk), &mut av[..1])?;
-                    0u32
-                } else {
-                    av = (*x).av;
-                    let p = blk - sb * sb_pages();
-                    if ((av[(p / 64) as usize] >> (p % 64)) & 1) == 0 && col_hf_page_clear_impl(src, Some(seg), blk)? {
-                        return Ok(1);
-                    }
-                    p
-                };
-                Ok(if ((av[(pg / 64) as usize] >> (pg % 64)) & 1) != 0 { 1 } else { 0 })
-            })(),
-            out,
-            err,
-        )
+            }
+        }
+        if (*x).state != 1 {
+            return Ok(-2);
+        }
+        if (*x).ndead > 0 && crate::guard::opt_slice((*x).dead, (*x).ndead as usize).binary_search(&tid).is_ok() {
+            return Ok(-1);
+        }
+        let mut av = [0u64; SIFT_PAGEMASK_WORDS];
+        let pg = if keyed {
+            if !vis_has_heap(src) {
+                return Ok(-2);
+            }
+            col_blocks_allvisible_impl(src, Some(seg), core::slice::from_ref(&blk), &mut av[..1])?;
+            0u32
+        } else {
+            av = (*x).av;
+            let p = blk - sb * sb_pages();
+            if ((av[(p / 64) as usize] >> (p % 64)) & 1) == 0 && col_hf_page_clear_impl(src, Some(seg), blk)? {
+                return Ok(1);
+            }
+            p
+        };
+        Ok(if ((av[(pg / 64) as usize] >> (pg % 64)) & 1) != 0 { 1 } else { 0 })
     }
 }
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -509,126 +183,84 @@ struct ValPair {
     tid: u64,
     at: u32,
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn unit_values(
     seg: Segment<'_>,
     u: u32,
     col: c_int,
-    keys: *const u64,
-    m: u32,
-    val: *mut i64,
-    st_arr: *mut u8,
+    keys: &[u64],
+    val: &mut [i64],
+    state: &mut [u8],
 ) -> Result<bool, SiftError> {
     unsafe {
         if (seg.schema().cols()[col as usize]).store != SIFT_COLS_INT {
             return Ok(false);
         }
         let mut v = <SiftCUnitViewC as FromZeros>::new_zeroed();
-        let ok_view = cseg_unit_view_try(seg, u, &mut v)?;
-        if !ok_view || v.keyed {
+        if !cseg_unit_view_try(seg, u, &mut v)? || v.keyed {
             return Ok(false);
         }
-        let rows = palloc_typed::<u32>(m.max(1) as usize)?;
-        let body = (|| -> Result<bool, SiftError> {
-            let sb = ((*keys >> 16) as u32) / sb_pages();
-            let found = crate::core::unit_read::sift_cunit_find_rows(
-                &v,
-                sb,
-                sift_pg_base::guard::opt_slice(keys, m as usize),
-                m,
-                sift_pg_base::guard::opt_slice_mut(rows, m as usize),
-            );
-            if found != m {
+        let m = keys.len();
+        let mut rows = vec![0u32; m.max(1)];
+        let sb = ((keys[0] >> 16) as u32) / sb_pages();
+        if crate::core::unit_read::sift_cunit_find_rows(&v, sb, keys, m as u32, &mut rows[..m]) != m as u32 {
+            return Ok(false);
+        }
+        super::super::ggroups_gfree::fill_unit_chunk_if_present(seg, u, &v, col)?;
+        if let Some(c) = crate::core::unit_read::unit_chunk(&v, col as usize)? {
+            if c.n != v.nrows {
                 return Ok(false);
             }
-            super::super::ggroups_gfree::fill_unit_chunk_if_present(seg, u, &v, col)?;
-            if let Some(c) = crate::core::unit_read::unit_chunk(&v, col as usize)? {
-                if c.n != v.nrows {
-                    return Ok(false);
-                }
-                let rows = sift_pg_base::guard::opt_slice(rows, m as usize);
-                c.keys_at(&crate::c::CAbiHost, rows, sift_pg_base::guard::opt_slice_mut(val, m as usize))?;
-                for (k, &r) in rows.iter().enumerate() {
-                    *st_arr.add(k) = if c.ovf.get(r) {
-                        0
-                    } else if c.nulls.get(r) {
-                        2
-                    } else {
-                        1
-                    };
-                }
+            c.keys_at(&crate::c::CAbiHost, &rows[..m], &mut val[..m])?;
+            for (state, &r) in state.iter_mut().zip(&rows[..m]) {
+                *state = if c.ovf.get(r) {
+                    0
+                } else if c.nulls.get(r) {
+                    2
+                } else {
+                    1
+                };
             }
-            Ok(true)
-        })();
-        pg_free(rows);
-        body
+        }
+        Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_gorder_values(
+/// Reads the values of `col` of rows named by their source and address into `val`; `state` is 1 where it was read, 2
+/// for NULL and 0 where the scan has to read the row itself.
+pub(crate) unsafe fn sift_rs_col_gorder_values(
     src: &mut SiftColSourceC,
     col: c_int,
-    seg_arr: *const c_int,
-    tid: *const u64,
-    n: u32,
-    val: *mut i64,
-    st_arr: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    seg_of: &[c_int],
+    tid: &[u64],
+    val: &mut [i64],
+    state: &mut [u8],
+) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::zero::zero_slice(st_arr, n as usize);
-        let n1 = (n as usize).max(1);
-        let (mut pr, mut uv, mut us, mut keys) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let body = (|| -> Result<(), SiftError> {
-            pr = palloc_typed::<ValPair>(n1)?;
-            uv = palloc_typed::<i64>(n as usize + SIFT_COL_PAD / 8)?;
-            us = palloc_typed::<u8>(n1)?;
-            keys = palloc_typed::<u64>(n1)?;
-            for k in 0..n as usize {
-                *pr.add(k) = ValPair { seg: *seg_arr.add(k), tid: *tid.add(k), at: k as u32 };
+        let n = seg_of.len();
+        state[..n].fill(0);
+        let mut pairs: Vec<ValPair> =
+            seg_of.iter().zip(tid).enumerate().map(|(at, (&seg, &tid))| ValPair { seg, tid, at: at as u32 }).collect();
+        sift_host::sort::sort_unstable(&mut pairs);
+        let (mut uv, mut us) = (vec![0i64; n + SIFT_COL_PAD / 8], vec![0u8; n]);
+        let is_table = (src.flags & COLO_TABLE) != 0;
+        let sb_of = |p: &ValPair| ((p.tid >> 16) as u32) / sb_pages();
+        for run in pairs.chunk_by(|a, b| a.seg == b.seg && sb_of(a) == sb_of(b)) {
+            let j = run[0].seg % src.gper;
+            if j >= src.nseg || is_table {
+                continue;
             }
-            sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(pr, n as usize));
-            let nseg: c_int = src.nseg;
-            let segs: *mut ColCursorC = src.seg;
-            let is_table = (src.flags & COLO_TABLE) != 0;
-            let mut a = 0usize;
-            loop {
-                if a >= n as usize {
-                    break;
-                }
-                let pa = *pr.add(a);
-                let sb = ((pa.tid >> 16) as u32) / sb_pages();
-                let (j, _) = gorder_src(src, pa.seg);
-                let mut b = a;
-                for idx in a..n as usize {
-                    let pb = *pr.add(idx);
-                    if pb.seg != pa.seg || ((pb.tid >> 16) as u32) / sb_pages() != sb {
-                        break;
-                    }
-                    *keys.add(idx - a) = pb.tid;
-                    b = idx + 1;
-                }
-                if j < nseg && !is_table {
-                    let seg = Segment::from_ref(&*(*segs.add(j as usize)).seg);
-                    if !cseg_keyed(&*seg) {
-                        let u = crate::seg::core::unit_of_sb(seg, sb);
-                        if u < seg_nsb(&*seg) && unit_values(seg, u, col, keys, (b - a) as u32, uv, us)? {
-                            for k in a..b {
-                                let at = (*pr.add(k)).at as usize;
-                                *val.add(at) = *uv.add(k - a);
-                                *st_arr.add(at) = *us.add(k - a);
-                            }
-                        }
-                    }
-                }
-                a = b;
+            let seg = Segment::from_ref(&*(*src.seg.add(j as usize)).seg);
+            if cseg_keyed(&seg) {
+                continue;
             }
-            Ok(())
-        })();
-        pg_free(pr);
-        pg_free(uv);
-        pg_free(us);
-        pg_free(keys);
-        result_to_status(err, body)
+            let u = crate::seg::core::unit_of_sb(seg, sb_of(&run[0]));
+            let keys: Vec<u64> = run.iter().map(|p| p.tid).collect();
+            if u < seg_nsb(&seg) && unit_values(seg, u, col, &keys, &mut uv, &mut us)? {
+                for (k, p) in run.iter().enumerate() {
+                    val[p.at as usize] = uv[k];
+                    state[p.at as usize] = us[k];
+                }
+            }
+        }
+        Ok(())
     }
 }

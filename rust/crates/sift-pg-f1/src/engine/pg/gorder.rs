@@ -244,7 +244,7 @@ pub(crate) unsafe fn cmp_clause(
     att: &mut i16,
     val: &mut i64,
 ) -> Result<i32, SiftError> {
-    let ni = unsafe { pg::inspect_node(Some(n)) }.unwrap_or_default();
+    let ni = pg::inspect_node(Some(n)).unwrap_or_default();
     if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
         return Ok(0);
     }
@@ -275,7 +275,7 @@ pub(crate) unsafe fn pin_values(
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let ni = unsafe { pg::inspect_node(Some(n)) }.unwrap_or_default();
+    let ni = pg::inspect_node(Some(n)).unwrap_or_default();
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }

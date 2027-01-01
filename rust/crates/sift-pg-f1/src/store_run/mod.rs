@@ -6,12 +6,10 @@ use crate::abi::ws::{
     SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT, SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_MAX_BOUNDS,
     SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
     SiftF1ElemSpecC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
-    SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, allocset_create, att_opfamily_try,
-    delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try, f1_found_leaf_try, f1_init_source_base,
-    f1_open_estate, f1_rel_close_try, f1_rel_open_try, get_attname_try, get_base_type_try, get_typlenbyval_try,
-    get_typtype_try, open_reader_key_range_try, rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try,
-    rd_super, rel_tuples, src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
-    table_relation_size_try,
+    SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, att_opfamily_try, delta_close_try,
+    f1_close_pg_try, f1_init_source_base, f1_rel_close_try, f1_rel_open_try, get_base_type_try, get_typlenbyval_try,
+    get_typtype_try, rd_layout_try, rd_open_try, rd_stats_try, rel_tuples, src_open_mid_try, src_open_post_try,
+    srcfold_bounds_try, store_ops_register, table_relation_size_try,
 };
 use crate::common::invariant_err;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -110,7 +108,9 @@ pub(crate) fn sift_f1_att_expr(lay: &SiftSrcLayoutC, att: c_int) -> Option<PgRef
     unsafe { PgListRef::from_raw(lay.attexprs.cast()).get((att - 1) as usize) }
 }
 pub(crate) fn sift_f1_att_heap_column(lay: &SiftSrcLayoutC, att: c_int) -> i16 {
-    sift_f1_att_expr(lay, att).map_or(0, |e| unsafe { expr_var_attno(e.as_ptr().cast()) })
+    sift_f1_att_expr(lay, att)
+        // SAFETY: the expression lives with its layout.
+        .map_or(0, |e| unsafe { sift_pg_base::pg::ast::var_info(e.as_ptr().cast()).map_or(0, |v| v.varattno) })
 }
 impl SiftF1SrcC {
     fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
@@ -129,14 +129,20 @@ pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const sift_abi::handles:
     ptr::from_ref(reader_for(is_table)).cast()
 }
 pub fn sift_f1_store_ops_init() {
-    unsafe { store_ops_register() };
+    store_ops_register();
+}
+/// The type and typmod of an expression of a layout.
+fn expr_type(e: PgRef<'_, Expr>) -> Result<(u32, i32), SiftError> {
+    // SAFETY: the expression is live.
+    let c = crate::leaf::pg::run(|err| unsafe { crate::leaf::pg::raw::expr_type_info(e.as_ptr().cast(), err) })?;
+    Ok((c.0 as u32, c.1 as i32))
 }
 pub(crate) fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
     if let Some((_, leaf)) = doc_leaf(lay, att) {
         return Ok(leaf.typid);
     }
     let Some(e) = sift_f1_att_expr(lay, att) else { return Ok(0) };
-    Ok(unsafe { expr_type_try(e.as_ptr().cast())? }.0)
+    Ok(expr_type(e)?.0)
 }
 #[inline]
 fn is_text_type(typid: u32) -> bool {
@@ -189,8 +195,7 @@ fn with_f1_rel<T>(
     f: impl FnOnce(&SiftF1RelC) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     unsafe {
-        let mut r = SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() };
-        (f1_rel_open_try(relid, is_table, &mut r))?;
+        let r = f1_rel_open_try(relid, is_table)?;
         let res = f(&r);
         let close_res = f1_rel_close_try(&r);
         let val = res?;
@@ -212,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<Sif
                 let l = sift_f1_att_leaf(lay, a);
                 let e = sift_f1_att_expr(lay, a);
                 let typid = att_typid_impl(lay, a)?;
-                let typmod = if let Some(e) = e { expr_type_try(e.as_ptr().cast())?.1 } else { -1i32 };
+                let typmod = if let Some(e) = e { expr_type(e)?.1 } else { -1i32 };
                 let mut sa = SiftStoreAttC {
                     attno: a as i16,
                     typid,
@@ -311,7 +316,9 @@ pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<Sif
                     SIFT_CELL_INT
                 };
                 if l.attno >= 1 && l.attno <= lay.natts && !l.scope {
-                    let nm = get_attname_try(relid, l.attno as i16)?;
+                    let nm = sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_agg_exec::abi::pg_sys::get_attname(relid, l.attno as i16, false)
+                    })?;
                     cd.name = nm;
                     let ai = l.attno as usize;
                     let f = first_sl[ai];
@@ -394,6 +401,7 @@ pub(crate) mod open;
 pub mod par;
 pub mod prune;
 pub mod sel;
+mod shape;
 #[cfg(feature = "testing")]
 pub mod test_query;
 pub mod wide;

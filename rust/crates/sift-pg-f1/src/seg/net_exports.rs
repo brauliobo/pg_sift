@@ -2,7 +2,6 @@
 use crate::abi::bm::{sift_r3_mcxt_current, sift_r3_si_init};
 use crate::common::zero_si;
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
-use crate::leaf::helpers::create_context;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::net::{
     NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, live_dead, net_agg, net_blob, net_has,
@@ -53,7 +52,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<Option<&mut StringInfoDataC>
     // SAFETY: backend thread allocates scratch context and StringInfos, cleaned up on every exit.
     unsafe {
         let cur = sift_r3_mcxt_current();
-        let cx = create_context(cur, c"sift_col net unit", false)?;
+        let cx = crate::common::allocset_create(cur, c"sift_col net unit")?;
         let init_res = (|| -> Result<(), SiftError> {
             sift_r3_si_init(sift_pg_base::pg::context(cur), &mut cube)?;
             sift_r3_si_init(sift_pg_base::pg::context(cur), &mut ecube)?;

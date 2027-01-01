@@ -12,7 +12,7 @@ use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::scan::SiftColVisibilityC;
 use crate::scan::source::ops::sift_rs_col_check_access;
 use crate::scan::unit::seg::sift_rs_segments_pin;
-use crate::scan::view_mem::{scan_view_load_impl, sift_rs_col_dv_open};
+use crate::scan::view_mem::{ColViewHdrC, scan_view_load_impl, sift_rs_col_dv_open};
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC};
 
 use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
@@ -25,7 +25,7 @@ use crate::tomb::verdict::tomb_verdict;
 use crate::track::transaction_hooks::sift_r3_trk_xid_is_current;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -63,16 +63,15 @@ pub(crate) unsafe fn cseg_decode_unit_leaves_try(
         })
     }
 }
-pub(crate) unsafe fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_order_fail(err) }.0
 }
-pub(crate) unsafe fn check_access_try(heap: &HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn check_access_try(heap: &HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::pg_class_aclcheck(heap.as_ptr().cast(), u64::from(flags), err) }.0
 }
-pub(crate) unsafe fn dv_unit_cb_rs(o: &mut ColDvOvC, seg: Segment<'_>, u: u32) -> *const SiftColDvUnitC {
+pub(crate) unsafe fn dv_unit_cb_rs<'o>(o: &'o mut ColDvOvC, seg: Segment<'_>, u: u32) -> Option<&'o SiftColDvUnitC> {
     unsafe {
         if o.cur_gen != seg.entry.seg_gen || o.cur_unit != u {
-            let out_err_ptr: *const SiftColDvUnitC = ptr::null();
             let log = o.log;
             let n = seg.units()[u as usize].nrows;
             let nw = n.div_ceil(64) as usize;
@@ -157,9 +156,8 @@ pub(crate) unsafe fn dv_unit_cb_rs(o: &mut ColDvOvC, seg: Segment<'_>, u: u32) -
                 );
             }
             pg_global::result(|| pg_mem_assert_within(&mut o.mt));
-            let _ = out_err_ptr;
         }
-        if o.cur_val.ndead > 0 { &raw const o.cur_val } else { ptr::null() }
+        (o.cur_val.ndead > 0).then_some(&o.cur_val)
     }
 }
 pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
@@ -200,35 +198,53 @@ pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBu
     }
 }
 pub(crate) unsafe fn vis_filter_page_try(
-    v: *const SiftColVisibilityC,
+    v: &SiftColVisibilityC,
     blk: u32,
-    om: *mut u64,
+    offsets: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::filter_page(v.cast(), u64::from(blk), om.cast()) }.map(|_| ())
+    let v = ptr::from_ref(v).cast();
+    unsafe { pg::filter_page(v, u64::from(blk), offsets.as_mut_ptr().cast()) }.map(|_| ())
 }
-pub(crate) unsafe fn vis_stream_try(
-    v: *const SiftColVisibilityC,
-    next: Option<unsafe extern "C" fn(*mut c_void) -> u32>,
-    nextarg: *mut c_void,
+/// The heap pages a scan reads, named one by one for read-ahead.
+pub(crate) trait BlockStream {
+    /// The next page, or `u32::MAX` after the last.
+    fn next_block(&mut self) -> u32;
+}
+unsafe extern "C" fn next_block<T: BlockStream>(stream: *mut c_void) -> u32 {
+    // SAFETY: the reader was started with this stream.
+    unsafe { &mut *stream.cast::<T>() }.next_block()
+}
+/// Starts reading ahead the pages that `ahead` names, or stops when there is none.
+///
+/// # Safety
+/// `ahead` must stay where it is until the read-ahead is stopped.
+pub(crate) unsafe fn vis_stream_try<T: BlockStream>(
+    v: &SiftColVisibilityC,
+    ahead: Option<&mut T>,
     whole: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::stream(v.cast(), next.map_or(ptr::null_mut(), |f| (f as *mut u8).cast()), nextarg, whole) }.map(|_| ())
+    let (next, arg) = ahead.map_or((ptr::null_mut(), ptr::null_mut()), |ahead| {
+        ((next_block::<T> as *mut u8).cast(), ptr::from_mut(ahead).cast())
+    });
+    unsafe { pg::stream(ptr::from_ref(v).cast(), next, arg, whole) }.map(|_| ())
 }
-#[inline]
-pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64) {
+pub(crate) unsafe fn vis_counters_call(v: &SiftColVisibilityC) -> i64 {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::counters(v.cast(), hp.cast(), &mut eb).0 };
+    let mut pages = 0i64;
+    let v = ptr::from_ref(v).cast();
+    let _ = unsafe { pg::raw::counters(v, (&raw mut pages).cast(), &mut eb).0 };
+    pages
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
     rel: &HostRel,
-    schema: *const SiftColSchema,
-    dir: *mut c_void,
-    layouts: *const *const SiftColSchema,
-    vis: *const SiftColVisibilityC,
+    schema: &SiftColSchema,
+    dir: &crate::store::ops::CSiftDirSnapshot,
+    layouts: &[Option<&SiftColSchema>],
+    vis: &SiftColVisibilityC,
     heap_sbs: u32,
     mcxt: &HostMemCtx,
-    out: *mut *mut c_void,
+    out: &mut Option<NonNull<sift_abi::HostColSource>>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -236,31 +252,37 @@ pub(crate) unsafe fn open_table_pg_try(
             let src_ptr = SiftColSourceC::allocate(
                 rel,
                 rel,
-                schema,
+                ptr::from_ref(schema).cast_mut(),
                 mcxt.as_ptr(),
                 SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
             )?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
-            let segs_sl = crate::store::ops::column_entries(&*dir.cast());
+            let segs_sl = crate::store::ops::column_entries(dir);
             let nsegs_u = segs_sl.len();
 
-            let lay_sl = opt_slice(layouts, nsegs_u);
-            let shash = (&*schema).hash;
+            let lay_sl = &layouts[..nsegs_u];
+            let shash = schema.hash;
             let mut nseg = 0usize;
             for (e, &lay) in segs_sl.iter().zip(lay_sl) {
-                if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 && (&*lay).hash == shash {
+                if e.kind == SIFT_SEG_IMMUTABLE
+                    && (e.flags & SIFT_SEG_SCOPE) == 0
+                    && lay.is_some_and(|lay| lay.hash == shash)
+                {
                     nseg += 1;
                 }
             }
             let src = &mut *src_ptr;
-            src.dir = dir.cast();
+            src.dir = ptr::from_ref(dir).cast_mut().cast();
             let seg_raw = crate::common::host_out(ptr::null_mut(), |o, eb| {
                 sift_cpg_palloc(ptr::null_mut(), nseg.max(1) * size_of::<ColCursorC>(), true, o, eb)
             })?;
             src.seg = seg_raw.cast();
             let dst_segs = opt_slice_mut(src.seg, nseg);
             for (e, &lay) in segs_sl.iter().zip(lay_sl) {
-                if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 && (&*lay).hash == shash {
+                if e.kind == SIFT_SEG_IMMUTABLE
+                    && (e.flags & SIFT_SEG_SCOPE) == 0
+                    && lay.is_some_and(|lay| lay.hash == shash)
+                {
                     let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
                         sift_rs_cseg_open(rel.as_ptr(), e, mcxt.as_ptr(), o, eb)
                     })?;
@@ -280,7 +302,7 @@ pub(crate) unsafe fn open_table_pg_try(
             src.visibility = *vis;
             src.heap_sbs = heap_sbs;
             src.cnt.segments = src.nseg as u64;
-            *out = src_ptr.cast();
+            *out = NonNull::new(src_ptr.cast());
             Ok(())
         })
     }
@@ -292,9 +314,9 @@ pub(crate) unsafe fn open_pg_try(
     snapshot: &sift_abi::HostSnap,
     mcxt: &HostMemCtx,
     flags: u32,
-    view: *const c_void,
-    mut keys: *const SiftKeyRangeC,
-    out: &mut *mut sift_abi::HostColSource,
+    view: Option<sift_pg_base::pg::borrow::PgRef<'_, ColViewHdrC>>,
+    mut keys: Option<&SiftKeyRangeC>,
+    out: &mut Option<NonNull<sift_abi::HostColSource>>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -307,7 +329,7 @@ pub(crate) unsafe fn open_pg_try(
                 let tq = pg::isolation_flags();
                 let is_ser = tq.0 != 0;
                 if tq.4 {
-                    keys = ptr::null();
+                    keys = None;
                 }
                 if (flags & SIFT_COLO_NOCHECKS) == 0 {
                     sift_pg_base::host_result!(sift_rs_col_check_access(heap, flags))?;
@@ -324,12 +346,7 @@ pub(crate) unsafe fn open_pg_try(
                         sift_pg_agg_exec::abi::pg_sys::RegisterSnapshot(snapshot.as_ptr())
                     })?
                 };
-                let leader_end = scan_view_load_impl(
-                    src,
-                    heap,
-                    sift_pg_base::pg::borrow::PgRef::from_raw(view.cast()),
-                    keys.as_ref(),
-                )?;
+                let leader_end = scan_view_load_impl(src, heap, view, keys)?;
                 sift_pg_base::host_result!(sift_rs_segments_pin(src, flags))?;
                 let dir_ref = &*src.dir.cast::<CSiftDirSnapshot>();
                 let meta_flags =
@@ -381,7 +398,7 @@ pub(crate) unsafe fn open_pg_try(
                 Ok(src_ptr)
             })();
             drop(_mcxt);
-            *out = res?.cast();
+            *out = NonNull::new(res?.cast());
             Ok(())
         })
     }

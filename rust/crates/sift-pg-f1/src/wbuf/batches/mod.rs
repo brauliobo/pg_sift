@@ -247,7 +247,7 @@ fn fresh_read(
 ) -> Result<Fresh, SiftError> {
     crate::core::misc_state::wbuf_xst_forget();
     unsafe {
-        let arena_raw = gen_context_create_try()?;
+        let arena_raw = gen_context_create_try()?.as_ptr();
         let arena = PgMemCtx::from_owned(arena_raw);
         let mut f = Fresh { _arena: arena, bytes: 0, held: Vec::with_capacity(256) };
         if !lane.iter().all(|l| l.blk != INVALID_BLOCK_NUMBER) {

@@ -6,7 +6,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
-    raw sift_col_returns_str(desc: *const sift_abi::PgTupleDesc, a: i32, nleaves: i32, json: bool) -> bool;
+    raw sift_col_returns_str(desc: &sift_abi::PgTupleDesc, a: i32, nleaves: i32, json: bool) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_enable(heap:&sift_abi::HostRel,index:&sift_abi::HostRel,read_after:bool,tag_att:i16) -> Result<u64,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]

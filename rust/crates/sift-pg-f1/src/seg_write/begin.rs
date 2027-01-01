@@ -5,7 +5,6 @@ use crate::c::sift_host_pin_heap;
 use crate::common::zero_si;
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
-use crate::leaf::helpers::create_context;
 use crate::leaf::pg;
 use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 use crate::seg_write::{ColSegWriter, col_write_minor};
@@ -30,7 +29,7 @@ pub unsafe fn sift_rs_colw_begin<'p>(
     budget: usize,
 ) -> Result<&'p mut ColSegWriter, SiftError> {
     unsafe {
-        let mcxt = create_context(parent.as_ptr(), c"sift col segment writer", true)?;
+        let mcxt = sift_pg_base::pg::mcxt::mcxt_create_small(parent.as_ptr(), c"sift col segment writer")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
@@ -46,7 +45,7 @@ pub unsafe fn sift_rs_colw_begin<'p>(
                 (c"sift col writer dict", &mut dcxt),
                 (c"sift col writer points", &mut pcxt),
             ] {
-                *dst = create_context(mcxt, name, true)?;
+                *dst = sift_pg_base::pg::mcxt::mcxt_create_small(mcxt, name)?;
             }
             let sw = pg::sw_begin(wt.cast(), seg_gen)?.cast();
             let (

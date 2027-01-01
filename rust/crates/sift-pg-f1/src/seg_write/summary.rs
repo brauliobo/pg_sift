@@ -7,7 +7,6 @@ use crate::abi::bm::{
 };
 use crate::common::{align8, zero_si};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC, f1_limit};
-use crate::leaf::helpers::create_context;
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC, SiftCSuperLeafC};
 use crate::pg::mcxt::host_mcxt_reset;
@@ -161,7 +160,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let nsu = nsb.div_ceil(fan);
         let ncols = (*w.schema).ncols();
         let nleaf = (*w.schema).cols().iter().filter(|d| super_leaf_ok(d)).count() as u32;
-        let cx = create_context(w.mcxt, c"sift col superunits", false)?;
+        let cx = crate::common::allocset_create(w.mcxt, c"sift col superunits")?;
         let mut cdir = vec![0u64; (nsu as usize) + 1];
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();

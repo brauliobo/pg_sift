@@ -496,7 +496,7 @@ pub(crate) unsafe fn colb_scan(
         if b.btree != 0 {
             let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
             let is_conc = rii.0;
-            let rsn = unsafe { pg::scan_register_snapshot(is_conc) }?;
+            let rsn = pg::scan_register_snapshot(is_conc)?;
             let snap = rsn;
             let _ = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, true) };
             let bt = b.btree;

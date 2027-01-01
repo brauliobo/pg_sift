@@ -105,7 +105,7 @@ pub fn sift_rs_cwbuf_pending() -> Result<Option<u32>, SiftError> {
     cwbuf_pending_impl()
 }
 fn rel_loc_oid_spc(index: &HostRel) -> (CRelFileLocator, u32, u32) {
-    (index.locator(), index.oid(), unsafe { rel_tablespace(index) })
+    (index.locator(), index.oid(), rel_tablespace(index))
 }
 fn pend_find(index: &HostRel) -> Result<Option<usize>, SiftError> {
     let (loc, oid, spc) = rel_loc_oid_spc(index);

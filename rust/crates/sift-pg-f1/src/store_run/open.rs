@@ -1,5 +1,6 @@
-use crate::common::{host_out, pg_alloc_aligned as pg_alloc};
+use crate::common::{allocset_create, pg_alloc_aligned as pg_alloc};
 use crate::store_run::*;
+use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 pub(crate) unsafe fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC>) -> Result<(), SiftError> {
@@ -21,11 +22,16 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nbound: c_int = 0;
         if !sp.quals.is_null() && range.is_none() {
-            nbound = srcfold_bounds_try(sp.quals.cast(), bounds.as_mut_ptr())?;
+            nbound = srcfold_bounds_try(&*sp.quals.cast(), &mut bounds)?;
         }
         let mut keys: SiftKeyRangeC = sift_pg_base::zero::FromZeros::new_zeroed();
         let index = &*rels.rel;
-        let has_keys = nbound > 0 && open_reader_key_range_try(index, bounds.as_ptr(), nbound, sp, &mut keys)?;
+        let has_keys = nbound > 0 && {
+            let bound = &bounds[..nbound as usize];
+            let (range, bounded) = key_range(index, bound, &sp.col_leaf)?;
+            keys = range;
+            bounded
+        };
         sp.src = ptr::from_mut(f1_idx_open_keys_impl(
             &*rels.heap,
             index,
@@ -36,6 +42,32 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         )?)
         .cast();
         Ok(())
+    }
+}
+/// The key range that the bounds of the quals confine a scan of `index` to, and whether they bound it.
+fn key_range(
+    index: &HostRel,
+    bounds: &[SiftSrcBoundC],
+    leaves: &[*const SiftSrcLeafC],
+) -> Result<(SiftKeyRangeC, bool), SiftError> {
+    // SAFETY: the closure reads the index and the leaves of its layout.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let cuts = crate::store::host::col_rel_key_info(index);
+            crate::core::misc_state::sift_rs_f1_key_range_build(cuts, |leaf| {
+                let (mut lo, mut hi, mut found) = (i64::MIN, i64::MAX, false);
+                for b in bounds {
+                    let l = leaves[b.slot as usize].as_ref();
+                    if !l.is_some_and(|l| l.id == leaf && !l.wide && matches!(l.vtype, SCV_I32 | SCV_I64)) {
+                        continue;
+                    }
+                    lo = if b.has_lo { lo.max(b.lo) } else { lo };
+                    hi = if b.has_hi { hi.min(b.hi) } else { hi };
+                    found = true;
+                }
+                found.then_some((lo, hi, false))
+            })
+        })
     }
 }
 pub(super) fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
@@ -120,8 +152,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
                             "attribute {attno} of relation {indexoid} is not a jsonb document Format 1 reads from the heap row"
                         )));
                     }
-                    let (mut tl, mut tbv) = (0i16, false);
-                    get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv)?;
+                    let (tl, tbv) = get_typlenbyval_try(JSONBOID)?;
                     sp.r#in.col[i].typid = JSONBOID;
                     sp.typlen[i] = tl;
                     sp.typbyval[i] = tbv;
@@ -164,7 +195,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             {
                 &leaves[(att - JSON_LEAF_ATTR_BASE) as usize]
             } else if attno_found(attno) >= 0 {
-                &*f1_found_leaf_try(rels.rel.as_ref(), lay, attno)?
+                crate::conn::pg::walk::sift_f1_found_leaf(rels.rel.as_ref(), lay, attno)?
             } else {
                 input_leaf(lay, indexoid, att, vec_class(col_type))?
             };
@@ -176,8 +207,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             }
             if (col_type as u32) == SVEC_DATUM {
                 let t = att_typid_impl(lay, attno)?;
-                let (mut tl, mut tbv) = (0i16, false);
-                get_typlenbyval_try(t, &mut tl, &mut tbv)?;
+                let (tl, tbv) = get_typlenbyval_try(t)?;
                 sp.r#in.col[i].typid = t;
                 sp.typlen[i] = tl;
                 sp.typbyval[i] = tbv;
@@ -252,20 +282,15 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
     unsafe {
         let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = scan.unwrap_or(&none);
-        let cx = host_out(ptr::null_mut(), |output, err| {
-            allocset_create(parent.as_ptr(), c"sift f1 source".as_ptr(), output, err)
-        })?;
+        let cx = allocset_create(parent.as_ptr(), c"sift f1 source")?;
         let sp_ptr = alloc_typed_in::<SiftF1SrcC>(cx, 1, true)?;
         let mut source =
             PgBox::from_raw(sp_ptr).ok_or_else(|| invariant_err("a Format 1 scan has an allocated source"))?;
         let sp = &mut *source;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
-            let mut batch_cx = ptr::null_mut();
-            let unit_cx = host_out(ptr::null_mut(), |unit_cx, eb| {
-                allocset_create(cx, c"sift f1 source unit".as_ptr(), unit_cx, eb)
-            })?;
-            sift_pg_base::host_result!(allocset_create(cx, c"sift f1 source batch".as_ptr(), &mut batch_cx))?;
+            let unit_cx = allocset_create(cx, c"sift f1 source unit")?;
+            let batch_cx = allocset_create(cx, c"sift f1 source batch")?;
             sp.cx = cx;
             sp.unit_cx = unit_cx;
             sp.batch_cx = batch_cx;
@@ -276,8 +301,7 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
             sp.tid_lo = scan.tid_lo;
             sp.tid_hi = scan.tid_hi;
             let (indexoid, is_table) = (sp.r#in.indexoid, sp.r#in.is_table);
-            let mut rels = SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() };
-            f1_rel_open_try(indexoid, is_table, &mut rels)?;
+            let rels = f1_rel_open_try(indexoid, is_table)?;
             let rd = reader_for(is_table);
             let target_rel = if is_table { rels.heap } else { rels.rel };
             sp.rels = rels;
@@ -292,21 +316,23 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
             })?;
             bind_columns(sp)?;
             bind_elems(sp, opt_slice(scan.elem, scan.nelem.max(0) as usize), scan.nelem)?;
-            src_open_mid_try(sp, quals.map_or(ptr::null(), ptr::from_ref))?;
+            src_open_mid_try(sp, quals)?;
             sp.delta.snapshot = sp.snap;
             sp.delta.source = ptr::from_mut(sp).cast();
             crate::leaf::pg::delta_open(ptr::from_mut(sp).cast(), scan.range.cast())?;
             sp.view = if scan.range.is_null() { ptr::null() } else { (*scan.range).view };
-            let src = sp.src;
-            if !scan.cube.is_null() {
-                rd_super(rd, src, true);
+            let src = sp.src.cast();
+            if let Some(super_fn) = rd.super_fn.filter(|_| !scan.cube.is_null()) {
+                super_fn(src, true);
             }
             src_open_post_try(sp, scan)?;
             if !scan.keep.is_null() {
-                rd_select(rd, src, scan.keep);
+                (rd.select)(src, scan.keep);
             }
             if !scan.elems.is_null() {
-                rd_elems(rd, src, scan.elems);
+                if let Some(elems) = rd.elems {
+                    elems(src, scan.elems);
+                }
             }
             f1_src_prune_begin_impl(sp, scan)?;
             Ok(())
@@ -357,9 +383,8 @@ pub unsafe extern "C" fn sift_rs_f1_open(
                     "Format 1 sorts nothing: a sorted source of relation {indexoid} was asked for"
                 )));
             }
-            let mut cx = ptr::null_mut();
-            let mut snap = ptr::null_mut();
-            f1_open_estate(estate, &mut cx, &mut snap);
+            let cx = sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
+            let snap = sift_pg_base::sys::pg_estate_snapshot(estate.cast()).cast::<sift_abi::HostSnap>();
             let s = f1_source_open_impl(McxtRef::from_raw(cx), snap.as_ref(), &*in_ptr.cast(), quals.as_ref(), None)?;
             *out = s.into_raw().cast();
             Ok(())

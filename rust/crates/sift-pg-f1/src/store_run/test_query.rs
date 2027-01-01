@@ -306,22 +306,9 @@ pub unsafe fn sift_rs_test_col_types(
             let mut sel = SiftColSelC::default();
             let nwords = mask_words(unit.nrows as usize);
             let mut ovf = vec![0u64; nwords.max(1)];
-            let (mut known, mut dummy) = (false, false);
             (sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)))?;
-            (sift_pg_base::guard::call_host(|__err| {
-                sift_rs_col_filter_types(
-                    &unit,
-                    leaf,
-                    tagmask,
-                    deftag as u8,
-                    mixed,
-                    &mut sel,
-                    &mut known,
-                    &mut dummy,
-                    __err,
-                )
-            }))?;
-            (sift_pg_base::host_result!(sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy)))?;
+            let known = sift_rs_col_filter_types(&unit, leaf, tagmask, deftag as u8, mixed, &mut sel)?;
+            sift_rs_col_ovf_bits(&unit, leaf, &mut ovf[..nwords])?;
             let novf: i64 = ovf.iter().take(nwords).map(|w| i64::from(w.count_ones())).sum();
             put_row(
                 rsi.as_ptr(),
