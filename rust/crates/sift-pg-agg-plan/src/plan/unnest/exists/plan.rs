@@ -19,10 +19,10 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
     UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, lappend, list_copy, list_len, list_make1,
-    list_make3, list_nth_cell_ptr_addr, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy,
+    list_make3, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy,
     pg_equal, pg_globals,
 };
-use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info};
+use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, root_info};
 use crate::plan::unnest::jsonb::{
     unnest_array_ok_inner, unnest_array_rte_inner, unnest_exists_rte_inner, unnest_rte_col_inner,
 };
@@ -383,16 +383,7 @@ pub struct TestInfo {
     pub elem_map: *const c_int,
     pub stream: c_int,
     pub td: *const crate::plan::abi::join::CSiftAggExistsTestDim,
-    index: c_int,
-}
-
-impl TestInfo {
-    pub(in crate::plan::unnest) fn qual_slot(
-        &self,
-        seed: &sift_pg_agg_abi::agg::CSiftAggExt,
-    ) -> Result<*mut *mut PgNode, SiftError> {
-        list_nth_cell_ptr_addr(seed.test_quals.cast(), self.index)
-    }
+    pub(in crate::plan::unnest) index: c_int,
 }
 
 pub unsafe fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> Result<Option<TestInfo>, SiftError> {
@@ -691,8 +682,8 @@ pub(crate) unsafe fn unnest_exists_paths_impl(
     group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let subplans = root_info(root)?.arg2;
-    let rel_i = rel_info(rel.cast())?;
-    let out_exprs = rel_info(out.as_ptr().cast())?.arg5;
+    let rel_i = crate::plan::unnest::host::rel_paths(rel.cast())?;
+    let out_exprs = crate::plan::unnest::host::rel_paths(out.as_ptr().cast())?.arg5;
     let having = extra_having(extra)?;
     if subplans.is_null()
         && !unnest_cand_hint_walk(rel_i.arg3.cast())?

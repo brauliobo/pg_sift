@@ -319,9 +319,6 @@ pub fn list_nth_int(l: NodeOpt<'_>, i: i32) -> Result<i32, SiftError> {
 pub fn list_nth_oid(l: NodeOpt<'_>, i: i32) -> Result<u32, SiftError> {
     Ok(crate::plan::host::client::list_oid(l.as_ptr().cast(), i.into()) as u32)
 }
-pub fn list_nth_cell_ptr_addr(l: *const PgNode, i: i32) -> Result<*mut *mut PgNode, SiftError> {
-    Ok(crate::plan::host::client::list_slot(l.cast(), i.into()).cast())
-}
 pub fn list_copy(l: *const PgNode) -> Result<*mut PgNode, SiftError> {
     pg::copy_list(l.cast_mut())
 }

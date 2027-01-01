@@ -21,7 +21,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     cb_finish, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode,
-    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, list_nth_cell_ptr_addr, make_const,
+    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, make_const,
     make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
     text_datum_to_cstr,
 };
@@ -264,14 +264,11 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
         let Some(datum) = member_name_datum(p, PgRef::from_raw(inner_e.cast()))? else { return Ok(None) };
         let name = CStr::from_ptr(text_datum_to_cstr(datum)?);
         let name_bytes = name.to_bytes();
-        let names_ptr: *mut *mut PgNode = if stream == 0 {
-            (&raw mut x.elem_names).cast()
-        } else {
-            list_nth_cell_ptr_addr(x.stream_names.cast(), stream - 1)?
-        };
+        let names = if stream == 0 { x.elem_names.cast() } else { list_nth(x.stream_names.cast(), stream - 1)? };
         let el = ext_stream_mut(x, stream);
+        let attno = el.attno;
         let mut at = 0usize;
-        for i_item in list_iter_ptr::<PgNode>((*names_ptr).cast()) {
+        for i_item in list_iter_ptr::<PgNode>(names.cast()) {
             let ns = node_inspect(i_item)?.cstr;
             if el.col_leaf[at] != SIFT_AGG_ORD_LEAF
                 && !el.col_kind[at]
@@ -315,9 +312,14 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
             el.col_kind[at] = false;
             el.col_valid_type[at] = valid_type;
             el.ncols += 1;
-            *names_ptr = lappend(*names_ptr, make_string_cstr(name)?)?;
+            let names = lappend(names, make_string_cstr(name)?)?;
+            if stream == 0 {
+                x.elem_names = names.cast();
+            } else {
+                crate::plan::host::client::list_replace(x.stream_names.cast(), (stream - 1).into(), names);
+            }
         }
-        Ok(Some(crate::plan::unnest::host::elem_col(el.attno, typ, at as i32)))
+        Ok(Some(crate::plan::unnest::host::elem_col(attno, typ, at as i32)))
     }
 }
 pub unsafe extern "C" fn sift_agg_elem_col_vec(

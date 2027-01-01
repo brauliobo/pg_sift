@@ -511,7 +511,8 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                                     if let Some(found) = crate::plan::unnest::test_dim_plan::unnest_test_elem_col_impl(
                                         &mut *a.cast(),
                                         d as i32,
-                                        PgRef::from_raw(v.cast()),
+                                        PgRef::from_raw(v.cast())
+                                            .ok_or_else(|| sift_host::SiftError::invariant("missing test variable"))?,
                                     )? {
                                         col = found;
                                         ok = true;
@@ -722,7 +723,10 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 (*p_u64::<CSiftAggExt>(p0[3])).dim_null_skips_fact = mask;
                 out[0] = u64::from(
                     p2[0] == 0
-                        || crate::plan::unnest::test_dim_plan::unnest_seed_test_dims_impl(&mut *a.cast(), p_u64(b))?,
+                        || crate::plan::unnest::test_dim_plan::unnest_seed_test_dims_impl(
+                            &mut *a.cast(),
+                            PgRef::from_raw(p_u64(b)),
+                        )?,
                 );
             }
             209 => {

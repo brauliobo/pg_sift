@@ -22,13 +22,12 @@ use crate::plan::unnest::host::{
     TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, expr_type, get_opcode, lappend, list_first, list_len, list_make1, list_nth,
-    list_nth_cell_ptr_addr, make_string_cstr, node_inspect, pg_copy, requests, text_datum_to_cstr,
+    make_string_cstr, node_inspect, pg_copy, requests, text_datum_to_cstr,
 };
 use crate::plan::unnest::jsonb::{rte_column, seed_recordset};
 use crate::plan::views::UnnestLeavesView;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
@@ -142,7 +141,7 @@ pub unsafe fn unnest_elem_seed_inner(
         let r = requests::PlanAction {
             arg0: ptr::from_mut(p).cast(),
             arg1: core::ptr::from_mut(e).cast(),
-            arg2: core::ptr::from_ref(rte) as *mut PgNode,
+            arg2: core::ptr::from_ref(rte) as *mut sift_abi::PgNode,
             arg3: core::ptr::from_mut(names).cast(),
             ..Default::default()
         };
@@ -184,7 +183,7 @@ pub unsafe fn unnest_seed_inner(
         Ok(true)
     }
 }
-fn is_value_var(p: &CAggPlan, n: *const PgNode, typid: u32) -> Result<bool, SiftError> {
+fn is_value_var(p: &CAggPlan, n: *const sift_abi::PgNode, typid: u32) -> Result<bool, SiftError> {
     let vn = node_inspect(n.cast())?;
     if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != typid {
         return Ok(false);
@@ -213,8 +212,12 @@ fn is_value_text(p: &CAggPlan, n: *const PgNode) -> Result<bool, SiftError> {
     ar.u64s[0] = path.u64s[0];
     Ok(ar.execute()?.i32s[0] == 0)
 }
-fn is_typeof_number(p: &CAggPlan, arg: *const sift_pg_sys::pg::Expr, test: *const PgNode) -> Result<bool, SiftError> {
-    let op = node_inspect(test.cast())?;
+fn is_typeof_number(
+    p: &CAggPlan,
+    case: &crate::plan::unnest::host::SiftUnPgNode,
+    test: NodeOpt<'_>,
+) -> Result<bool, SiftError> {
+    let op = node_inspect(test.as_ptr().cast())?;
     if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
@@ -222,8 +225,8 @@ fn is_typeof_number(p: &CAggPlan, arg: *const sift_pg_sys::pg::Expr, test: *cons
     let a1 = list_nth(op.ptrs[0].cast(), 1)?;
     let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
     let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
-    if !arg.is_null() {
-        l = if node_inspect(l)?.tag == TAG_CASETESTEXPR { arg as *mut PgNode } else { ptr::null_mut() };
+    if !case.ptrs[0].is_null() {
+        l = if node_inspect(l)?.tag == TAG_CASETESTEXPR { case.ptrs[0].cast() } else { ptr::null_mut() };
     }
     let ln = node_inspect(l)?;
     let rn = node_inspect(r)?;
@@ -254,7 +257,7 @@ fn is_number_guard(p: &CAggPlan, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(cast.tag == TAG_FUNCEXPR
         && cast.u32s[0] == F_FLOAT8_JSONB
         && is_value_var(p, list_first(cast.ptrs[0].cast())?.cast(), JSONBOID)?
-        && is_typeof_number(p, c.ptrs[0].cast(), w.ptrs[0].cast())?)
+        && is_typeof_number(p, &c, unsafe { PgRef::from_raw(w.ptrs[0].cast()) })?)
 }
 fn value_read(p: &CAggPlan, el: &CSiftAggXElem, e: NodeOpt<'_>) -> Result<u32, SiftError> {
     let en = node_inspect(e.as_ptr().cast())?;
@@ -292,12 +295,9 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
             return Ok(None);
         };
         let stream = p.elem_stream;
-        let names_ptr: *mut *mut PgNode = if stream == 0 {
-            (&raw mut x.elem_names).cast()
-        } else {
-            list_nth_cell_ptr_addr(x.stream_names.cast(), stream - 1)?
-        };
+        let names = if stream == 0 { x.elem_names.cast() } else { list_nth(x.stream_names.cast(), stream - 1)? };
         let el = ext_stream_mut(x, stream);
+        let attno = el.attno;
         if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 || el.ncols == 0 {
             return Ok(None);
         }
@@ -313,10 +313,15 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
             el.col_type[at] = INT8OID;
             el.col_kind[at] = true;
             el.ncols += 1;
-            let n0 = node_inspect(list_first((*names_ptr).cast())?)?.cstr;
-            *names_ptr = lappend(*names_ptr, make_string_cstr(CStr::from_ptr(n0))?)?;
+            let n0 = node_inspect(list_first(names.cast())?)?.cstr;
+            let names = lappend(names, make_string_cstr(CStr::from_ptr(n0))?)?;
+            if stream == 0 {
+                x.elem_names = names.cast();
+            } else {
+                crate::plan::host::client::list_replace(x.stream_names.cast(), (stream - 1).into(), names);
+            }
         }
-        Ok(Some(crate::plan::unnest::host::elem_col(el.attno, INT8OID, at as i32)))
+        Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, at as i32)))
     }
 }
 pub unsafe fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -348,34 +353,6 @@ pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: NodeOpt<'_>) -> Result<c_int
             return Ok(-1);
         }
         Ok(sift_rs_un_each_kind_slot(&mut (*p.xseed).elem))
-    }
-}
-unsafe fn value_column(p: &mut CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<Option<CSiftAggCol>, SiftError> {
-    unsafe {
-        let Some(x) = p.xseed.as_mut() else {
-            return Ok(None);
-        };
-        let el = ext_stream_mut(x, p.elem_stream);
-        let read = value_read(p, el, PgRef::from_raw(e.cast()))?;
-        if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
-            return Ok(None);
-        }
-        let typ = expr_type(e.cast())?;
-        if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
-            return Ok(None);
-        }
-        if typ == NUMERICOID && read == SAGG_V_TEXT && p.jb_exact_values() {
-            p.heap_rows = true;
-        } else if read < SAGG_V_INT2 && typ != el.col_type[1] {
-            return Ok(None);
-        }
-        el.vread = read;
-        el.col_type[1] = typ;
-        let mut col = CSiftAggCol { attno: el.attno, typid: typ, ..Default::default() };
-        col.scale = if typ == NUMERICOID { SIFT_AGG_SCALE_DATUM } else { 0 };
-        col.src = SAGG_SRC_ELEM;
-        col.slot = 1;
-        Ok(Some(col))
     }
 }
 pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
@@ -427,7 +404,27 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Op
             return members_column_inner(p, e);
         }
         if el.r#fn >= SAGG_E_EACH && (en.tag != TAG_VAR || en.i32s[1] == 2) {
-            return value_column(p, e.as_ptr().cast());
+            let read = value_read(p, el, e)?;
+            if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
+                return Ok(None);
+            }
+            let typ = expr_type(e.as_ptr().cast())?;
+            if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
+                return Ok(None);
+            }
+            if typ == NUMERICOID && read == SAGG_V_TEXT && p.jb_exact_values() {
+                p.heap_rows = true;
+            } else if read < SAGG_V_INT2 && typ != el.col_type[1] {
+                return Ok(None);
+            }
+            let el = ext_stream_mut(&mut *p.xseed, p.elem_stream);
+            el.vread = read;
+            el.col_type[1] = typ;
+            let mut col = CSiftAggCol { attno: el.attno, typid: typ, ..Default::default() };
+            col.scale = if typ == NUMERICOID { SIFT_AGG_SCALE_DATUM } else { 0 };
+            col.src = SAGG_SRC_ELEM;
+            col.slot = 1;
+            return Ok(Some(col));
         }
         if en.tag != TAG_VAR
             || en.i32s[0] != elem_relid
