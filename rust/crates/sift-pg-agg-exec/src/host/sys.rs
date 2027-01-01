@@ -1,5 +1,6 @@
 #[cfg(feature = "host-pg")]
 use sift_abi::handles::SiftErrCtx;
+#[cfg(feature = "host-pg")]
 use sift_pg_core::sys::runtime::par_run::{CParArenas, CParCfg, CParOps};
 crate::agg_exec_hooks! {
     sys: SysHooks;
