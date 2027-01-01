@@ -2,7 +2,6 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC, VersHeaderC, VersUnitC,
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::seg::dict::{borrow_lookup, plain_dict};
@@ -16,10 +15,8 @@ use crate::seg::{
 use crate::table::col::dict::SiftCDictC;
 use core::ffi::c_int;
 use core::mem::{ManuallyDrop, size_of};
-use core::ptr;
 use sift_f1_store::live_audit::{CSiftLiveAudit, CSiftLiveUnit};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_table_f1::mvcc::VerSum;
 /* ---------- vers.c ---------- */
@@ -194,34 +191,25 @@ pub(crate) fn dict_ref_load<'cx>(
     plain_dict(mcxt, col, head[1], |d_off| {
         // SAFETY: the header identifies the keystore epoch and d_off covers all keys and the end offset.
         unsafe {
-            let ks = host_out(ptr::null_mut(), |output, err| {
-                crate::ks::run::sift_rs_ks_open_epoch(
-                    head[3],
-                    crate::abi::consts::ACCESS_SHARE_LOCK,
-                    u64::from(head[4]),
-                    output,
-                    err,
-                )
-            })?;
+            let ks = &mut *crate::ks::run::sift_rs_ks_open_epoch(
+                head[3],
+                crate::abi::consts::ACCESS_SHARE_LOCK,
+                u64::from(head[4]),
+            )?;
             let mut all: Vec<u8> = Vec::new();
             let read_res = (|| -> Result<(), SiftError> {
                 for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
                     let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
-                    let mut slen = 0u32;
-                    let sptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                        sift_r3_keystore_string(ks, code, &mut slen, output)
-                    })?;
-                    if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
+                    let key = sift_r3_keystore_string(ks, code)?;
+                    if (all.len() as u64) + key.len() as u64 > MAX_ALLOC_SIZE as u64 {
                         return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                     }
                     *slot = all.len() as u32;
-                    if slen > 0 {
-                        all.extend_from_slice(opt_slice(sptr.cast::<u8>(), slen as usize));
-                    }
+                    all.extend_from_slice(key);
                 }
                 Ok(())
             })();
-            let close_res = sift_r3_keystore_close(ks);
+            let close_res = sift_r3_keystore_close(Some(ks));
             read_res?;
             close_res?;
             d_off[head[1] as usize] = all.len() as u32;

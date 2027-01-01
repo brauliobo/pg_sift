@@ -257,7 +257,12 @@ pub fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatu
                 let mut target: *mut c_char = ptr::null_mut();
                 for pass in 0.. {
                     let (cand, existing) = ks_candidate(&heap, &col, pass, nsp)?;
-                    if crate::host::f1::sift_rs_ks_name_matches(was, nsp, cand, cur_name) {
+                    if crate::host::f1::sift_rs_ks_name_matches(
+                        was,
+                        nsp,
+                        CStr::from_ptr(cand),
+                        CStr::from_ptr(cur_name),
+                    ) {
                         break;
                     }
                     if existing == 0 {
@@ -318,30 +323,42 @@ pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
 pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_ks_open_epoch(store, lock, 0, ptr::from_mut(out).cast(), eb)
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = sift_rs_ks_open_epoch(store, lock, 0)?;
+            Ok(())
         })
     }
 }
 
 pub unsafe extern "C" fn sift_keystore_close(ks: *mut SiftKeyStore) {
     // SAFETY: C caller guarantees `ks` is null or a live `SiftKeyStore`.
-    unsafe { pg_global::result(|| sift_rs_ks_close(ks.cast())) };
+    unsafe { pg_global::result(|| sift_rs_ks_close(ks.as_mut())) };
 }
 
 pub unsafe extern "C" fn sift_keystore_refresh(ks: *mut SiftKeyStore) {
     // SAFETY: C caller guarantees `ks` is a live `SiftKeyStore`.
-    unsafe { pg_global::result(|| sift_rs_ks_refresh(ks.cast())) };
+    unsafe { pg_global::result(|| sift_rs_ks_refresh(&mut *ks)) };
 }
 
 pub unsafe extern "C" fn sift_keystore_string(ks: *mut SiftKeyStore, code: u32, len: *mut u32) -> *const c_char {
     // SAFETY: C caller guarantees `ks` is live and `len` is writable.
-    unsafe { pg_global::result_out(ptr::null(), |out| sift_rs_ks_string(ks.cast(), code, len, out)) }
+    unsafe {
+        pg_global::result_out(ptr::null(), |out| {
+            let key = sift_rs_ks_string(&mut *ks, code)?;
+            (*len, *out) = (key.len() as u32, key.as_ptr().cast());
+            Ok(())
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_keystore_find_code(ks: *mut SiftKeyStore, s: *const c_char, len: u32) -> i64 {
     // SAFETY: C caller guarantees `ks` is live and `s` has `len` readable bytes.
-    unsafe { pg_global::result_out(-1, |out| sift_rs_ks_find_code(ks.cast(), s, len, out)) }
+    unsafe {
+        pg_global::result_out(-1, |out| {
+            *out = sift_rs_ks_find_code(&mut *ks, sift_pg_base::guard::opt_slice(s.cast(), len as usize))?;
+            Ok(())
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_keystore_word_codes(
@@ -357,7 +374,7 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
     // SAFETY: C caller guarantees all pointers are valid for this call.
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_rs_ks_word_codes(ks.cast(), words, nwords, out_ptr, nout, cap, all_matched, limit, out, eb)
+            sift_rs_ks_word_codes(&mut *ks, words, nwords, out_ptr, nout, cap, all_matched, limit, out, eb)
         })
     }
 }
@@ -371,14 +388,20 @@ pub unsafe fn sift_keystore_intern(
     // The caller supplies one code per dictionary entry inside a PostgreSQL error frame.
     unsafe {
         pg_global::result_out(0, |out| {
-            sift_rs_ks_intern(ks.as_ptr().cast(), batch.as_ptr().cast(), pol.as_ptr().cast(), map.as_mut_ptr(), out)
+            *out = sift_rs_ks_intern(&mut *ks.as_ptr(), batch, Some(pol), map)?;
+            Ok(())
         })
     }
 }
 
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
     // SAFETY: C caller guarantees `heap` is an open relation.
-    unsafe { sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| sift_rs_ks_find((*heap).oid(), attno, out)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| {
+            *out = sift_rs_ks_find((*heap).oid(), attno)?;
+            Ok(())
+        })
+    }
 }
 
 pub unsafe fn sift_keystore_need(
@@ -412,7 +435,7 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut sift_abi::PgList, 
             if len == 0 {
                 return Ok(());
             }
-            let res = host_result!(sift_rs_ks_ensure_all(arr, len as usize, index));
+            let res = sift_rs_ks_ensure_all(sift_pg_base::guard::opt_slice(arr, len as usize), &*index);
             sift_cpg_pfree(arr.cast());
             res
         });
@@ -426,7 +449,12 @@ pub unsafe extern "C" fn sift_keystore_note_drop(heapoid: u32) {
 
 pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
-    unsafe { pg_global::result_out(false, |out| sift_rs_ks_finish_drops(out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            *out = sift_rs_ks_finish_drops()?;
+            Ok(())
+        })
+    }
 }
 
 pub unsafe fn sift_keystore_follow_owner(heapoid: u32) {

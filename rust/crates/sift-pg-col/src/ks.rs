@@ -10,13 +10,13 @@ use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlo
 use crate::pg_rs_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::{KsNeed, SiftCDict, SiftCcPolicy, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{RelFields, guard};
-use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 use sift_pg_sys::pg::CreateComments;
 
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
@@ -201,8 +201,7 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
 }
 
 pub fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), SiftError> {
-    // SAFETY: `rel` is a valid open relation.
-    unsafe { sift_rs_ks_finish_layout(rel.as_ptr()) }
+    sift_rs_ks_finish_layout(rel)
 }
 
 #[derive(Debug)]
@@ -299,13 +298,8 @@ pub unsafe fn write_run(
                 for (dst, entry) in old_gens.iter_mut().zip(old) {
                     *dst = entry.generation;
                 }
-                host_result!(crate::host::f1::sift_rs_ks_collect_old_extents(
-                    rel,
-                    old.as_ptr(),
-                    nold,
-                    ext_buf.as_mut_ptr().cast(),
-                    &mut nrel,
-                ))?;
+                nrel =
+                    crate::host::f1::sift_rs_ks_collect_old_extents(&*rel, &old[..nold as usize], &mut ext_buf)? as i32;
                 let _xid = host_out(0u32, |o, eb| crate::pg_prim::sift_cpg_cur_xid(o, eb))?;
                 host_result!(sift_ks_lock_extend_try(rel))?;
                 let snap = match KeyDirectory::read(index, false) {
@@ -316,12 +310,7 @@ pub unsafe fn write_run(
                     }
                 };
                 let segs = snap.segments();
-                cur = crate::host::f1::sift_rs_ks_merge_current_check(
-                    segs.as_ptr(),
-                    segs.len() as i32,
-                    old_gens.as_ptr(),
-                    nold,
-                );
+                cur = crate::host::f1::sift_rs_ks_merge_current_check(segs, &old_gens[..nold as usize]);
             }
             let pub_res = if cur {
                 host_result!(sift_ks_publish_segment(

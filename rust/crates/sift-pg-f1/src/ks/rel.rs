@@ -303,44 +303,27 @@ pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf
 pub fn sift_keystore_init() {
     unsafe { sift_ks_register_callbacks() };
 }
-pub unsafe fn sift_rs_ks_find(heapoid: u32, attno: i16, out_oid: *mut u32) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_find_try(heapoid, attno, &mut *out_oid)) }
+pub fn sift_rs_ks_find(heapoid: u32, attno: i16) -> Result<u32, sift_host::SiftError> {
+    let mut out = 0;
+    host_result!(sift_ks_find_try(heapoid, attno, &mut out))?;
+    Ok(out)
 }
-pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
+pub fn sift_rs_ks_finish_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    unsafe { host_result!(sift_ks_rel_finish_layout_try(rel.as_ptr(), SIFT_KEYSTORE_META_FLAG)) }
 }
-pub unsafe fn sift_rs_ks_ensure_all(
-    needs: *const CKeystoreNeed,
-    nneeds: usize,
-    index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_ks_ensure_all(needs: &[CKeystoreNeed], index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _f = || {
-            if nneeds == 0 || needs.is_null() {
-                return Ok(());
+        let mut list = needs.to_vec();
+        sift_host::sort::sort_by(&mut list[..], &mut |a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
+        list.dedup_by_key(|n| (n.relid, n.attno));
+        for n in list {
+            let pending_store: u32 =
+                host_out(INVALID_OID, |output, eb| sift_ks_ensure_one_try(&*n.heap, index, n.attno, output, eb))?;
+            if pending_store != INVALID_OID {
+                REL_STATE.with(|cell| cell.borrow_mut().pending_layout.push(pending_store));
             }
-            let mut list: Vec<CKeystoreNeed> = crate::guard::opt_slice(needs, nneeds).to_vec();
-            sift_host::sort::sort_by(&mut list[..], &mut |a, b| {
-                a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno))
-            });
-            let mut prev: Option<(u32, i16)> = None;
-            for n in list {
-                if prev == Some((n.relid, n.attno)) {
-                    continue;
-                }
-                let pending_store: u32 =
-                    host_out(INVALID_OID, |output, eb| sift_ks_ensure_one_try(&*n.heap, &*index, n.attno, output, eb))?;
-                if pending_store != INVALID_OID {
-                    REL_STATE.with(|cell| {
-                        cell.borrow_mut().pending_layout.push(pending_store);
-                    });
-                }
-                prev = Some((n.relid, n.attno));
-            }
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
@@ -361,24 +344,19 @@ pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftEr
         Ok(())
     }
 }
-pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
-        if !has_drops {
-            *deleted_out = false;
-            return Ok(());
-        }
-        host_result!(sift_ks_finish_drops_begin_try())?;
-        let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
-        sift_drop_stats.queued.store(0, Ordering::Relaxed);
-        let deleted = match ds.as_mut() {
-            Some(set) => clean_heaps(set)?,
-            None => false,
-        };
-        host_result!(sift_ks_finish_drops_end_try())?;
-        *deleted_out = deleted;
-        Ok(())
+pub fn sift_rs_ks_finish_drops() -> Result<bool, sift_host::SiftError> {
+    if !REL_STATE.with(|cell| cell.borrow().drops.is_some()) {
+        return Ok(false);
     }
+    unsafe { host_result!(sift_ks_finish_drops_begin_try()) }?;
+    let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
+    sift_drop_stats.queued.store(0, Ordering::Relaxed);
+    let deleted = match ds.as_mut() {
+        Some(set) => clean_heaps(set)?,
+        None => false,
+    };
+    unsafe { host_result!(sift_ks_finish_drops_end_try()) }?;
+    Ok(deleted)
 }
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {

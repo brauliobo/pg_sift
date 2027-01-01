@@ -7,9 +7,10 @@ use crate::ks::run::{
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::table::col::dict_order::sift_cdict_find_ordered;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
+use sift_abi::handles::{SiftCDict, SiftKeyStore};
 use sift_keystore::{
     SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES, VRUN_MERGE_ABOVE,
     VRUN_MERGE_WIDTH, VRunHead,
@@ -29,7 +30,7 @@ use crate::col::ks::{
     sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock,
 };
 use crate::host::sift_extension_unlock;
-use crate::table::col::dict::{SiftCDictC,cdict_slice};
+use crate::table::col::dict::{SiftCDictC, cdict_slice};
 use sift_abi::handles::SiftCcPolicy;
 #[inline]
 const fn vrun_est_bytes(n: u64, str_bytes: u64) -> u64 {
@@ -60,7 +61,9 @@ fn write_one_run(
                     Some(src) => cdict_slice(src, from + c),
                     None => get_string(ks, from + c)?,
                 };
-                host_out(0u32, |output, err| sift_ks_cdict_intern_try(t.cast(), bytes.as_ptr().cast(), bytes.len() as u32, output, err))?;
+                host_out(0u32, |output, err| {
+                    sift_ks_cdict_intern_try(t.cast(), bytes.as_ptr().cast(), bytes.len() as u32, output, err)
+                })?;
             }
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
@@ -107,7 +110,8 @@ fn write_run(
             let len = match src {
                 Some(src) => unsafe { cdict_slice(src, from + k) },
                 None => get_string(ks, from + k)?,
-            }.len() as u64;
+            }
+            .len() as u64;
             if cnt > 0 && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + len) > VRUN_MAX_BYTES {
                 break;
             }
@@ -119,7 +123,11 @@ fn write_run(
     }
     Ok(())
 }
-fn merge_runs(ks: &mut RsKeyStore, pol: Option<&SiftCcPolicy>, snap: &KeyDirectory) -> Result<bool, sift_host::SiftError> {
+fn merge_runs(
+    ks: &mut RsKeyStore,
+    pol: Option<&SiftCcPolicy>,
+    snap: &KeyDirectory,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let segs = snap.segments();
         let runs = dir_runs(ks.rel(), segs, ks.epoch)?;
@@ -242,7 +250,9 @@ fn append_missing(
                         "Use a shorter key, or a key column of an integer type.",
                     ));
                 }
-                let code = host_out(0u32, |output, err| sift_ks_cdict_intern_try(fresh.cast(), s.as_ptr().cast(), len, output, err))?;
+                let code = host_out(0u32, |output, err| {
+                    sift_ks_cdict_intern_try(fresh.cast(), s.as_ptr().cast(), len, output, err)
+                })?;
                 *slot = lo + code;
             }
             let mut finfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
@@ -291,59 +301,32 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
         }
     }
 }
-pub unsafe fn sift_rs_ks_merge_current_check(
-    segs: *const CSiftSegEntry,
-    nsegs: i32,
-    old: *const u64,
-    nold: i32,
-) -> bool {
-    unsafe {
-        sift_ks_visit(KS_VISIT_MERGE_CURRENT);
-        if nold <= 0 {
-            return true;
-        }
-        if segs.is_null() || nsegs <= 0 || old.is_null() {
-            return false;
-        }
-        let (seg_slice, old_slice) =
-            (crate::guard::opt_slice(segs, nsegs.max(0) as usize), crate::guard::opt_slice(old, nold.max(0) as usize));
-        let mut found = 0usize;
-        for s in seg_slice {
-            for &g in old_slice {
-                if s.generation == g {
-                    found += 1;
-                }
-            }
-        }
-        found == old_slice.len()
-    }
+pub fn sift_rs_ks_merge_current_check(segs: &[CSiftSegEntry], old: &[u64]) -> bool {
+    unsafe { sift_ks_visit(KS_VISIT_MERGE_CURRENT) };
+    old.is_empty() || old.len() == segs.iter().map(|s| old.iter().filter(|&&g| g == s.generation).count()).sum()
 }
 pub unsafe fn sift_rs_ks_intern(
-    ks_ptr: *mut c_void,
-    batch: *const c_void,
-    pol: *const c_void,
-    map_ptr: *mut u32,
-    appended_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+    ks: &mut SiftKeyStore,
+    batch: &SiftCDict,
+    pol: Option<&SiftCcPolicy>,
+    map: &mut [u32],
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let batch = &*batch.cast::<SiftCDictC>();
-        let pol = pol.cast::<SiftCcPolicy>().as_ref();
+        let ks = &mut *ptr::from_mut(ks).cast::<RsKeyStore>();
+        let batch = &*ptr::from_ref(batch).cast::<SiftCDictC>();
         if batch.n == 0 {
             if is_uninitialized(ks)? {
                 sift_ks_finish_layout_try(ks.rel())?;
             }
-            *appended_out = 0;
-            return Ok(());
+            return Ok(0);
         }
-        let map = crate::guard::opt_slice_mut(map_ptr, batch.n as usize);
+        let map = map.get_mut(..batch.n as usize).ok_or_else(|| sift_host::SiftError::invariant("short code map"))?;
         map.fill(u32::MAX);
         refresh_view(ks)?;
         let total = ks.total;
         let mut missing = map_codes(ks, batch, batch.n, map)?;
         if missing == 0 {
-            *appended_out = 0;
-            return Ok(());
+            return Ok(0);
         }
         host_result!(sift_ks_lock_extend_try(ks.rel().as_ptr()))?;
         let appended_res = (|| -> Result<u32, sift_host::SiftError> {
@@ -358,47 +341,36 @@ pub unsafe fn sift_rs_ks_intern(
         if appended > 0 {
             merge_when_idle(ks, pol)?;
         }
-        *appended_out = appended;
-        Ok(())
+        Ok(appended)
     }
 }
 pub unsafe fn sift_rs_ks_collect_old_extents(
-    rel: *mut HostRel,
-    old: *const CSiftSegEntry,
-    nold: c_int,
-    ext_out: *mut CSiftExtent,
-    nrel_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    rel: &HostRel,
+    old: &[CSiftSegEntry],
+    ext_out: &mut [CSiftExtent],
+) -> Result<usize, sift_host::SiftError> {
     unsafe {
-        let _f = || {
-            let mut nrel = 0i32;
-            if nold > 0 && !old.is_null() {
-                let slice = crate::guard::opt_slice(old, nold.max(0) as usize);
-                let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
-                for e in slice {
-                    let k = host_out(0i32, |output, err| {
-                        sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), output, err)
-                    })?;
-                    for item in tmp.iter().take(k as usize) {
-                        *ext_out.add(nrel as usize) = *item;
-                        nrel += 1;
-                    }
-                    let hdr = e.header_blk;
-                    if nrel > 0 {
-                        let prev = &mut *ext_out.add((nrel - 1) as usize);
-                        if prev.start + prev.nblocks == hdr {
-                            prev.nblocks += 1;
-                            continue;
-                        }
-                    }
-                    *ext_out.add(nrel as usize) = CSiftExtent { start: hdr, nblocks: 1 };
-                    nrel += 1;
-                }
+        let mut nrel = 0;
+        let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
+        let full = || sift_host::SiftError::invariant("more old extents than their buffer holds");
+        for e in old {
+            let k = host_out(0i32, |output, err| {
+                sift_ks_seg_extents_try(rel.as_ptr(), e, tmp.as_mut_ptr().cast(), output, err)
+            })?;
+            for item in tmp.iter().take(k as usize) {
+                *ext_out.get_mut(nrel).ok_or_else(full)? = *item;
+                nrel += 1;
             }
-            *nrel_out = nrel;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            let hdr = e.header_blk;
+            if let Some(prev) = ext_out[..nrel].last_mut()
+                && prev.start + prev.nblocks == hdr
+            {
+                prev.nblocks += 1;
+                continue;
+            }
+            *ext_out.get_mut(nrel).ok_or_else(full)? = CSiftExtent { start: hdr, nblocks: 1 };
+            nrel += 1;
+        }
+        Ok(nrel)
     }
 }

@@ -1,14 +1,15 @@
-use crate::table::col::dict::cdict_slice;
 use crate::common::host_out;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_other_err, err_from_buf, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ks::view::{KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop};
 use crate::store::types::CSiftSegEntry;
+use crate::table::col::dict::cdict_slice;
 use crate::table::col::dict_order::sift_cdict_find_ordered;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::SiftKeyStore;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
 use sift_keystore::run_ops::{
@@ -106,10 +107,7 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sif
         Ok(())
     }
 }
-pub(crate) fn get_string(
-    ks: &mut RsKeyStore,
-    code: u32,
-) -> Result<&[u8], sift_host::SiftError> {
+pub(crate) fn get_string(ks: &mut RsKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
     unsafe {
         if u64::from(code) >= ks.total {
             refresh_view(ks)?;
@@ -128,96 +126,68 @@ pub unsafe fn sift_rs_ks_open_epoch(
     store: u32,
     lock: i32,
     epoch: u64,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftKeyStore, sift_host::SiftError> {
     unsafe {
-        let _f = || {
-            let mut rel = ptr::null_mut();
-            let view_cx: *mut HostMemCtx =
-                host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
-            let ks = Box::into_raw(Box::new(RsKeyStore::new(&*rel, &*view_cx, epoch))).cast();
-            let mut eb2 = SiftErrBuf::default();
-            let st2 = sift_pg_col::pg_prim::sift_cpg_mcxt_register_drop(
-                view_cx,
-                ks,
-                sift_rs_ks_view_drop,
-                &mut ptr::null_mut(),
-                &mut eb2,
-            );
-            if st2 != SiftStatus::Ok {
-                sift_rs_ks_view_drop(ks);
-                let mut eb3 = SiftErrBuf::default();
-                let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
-                return Err(err_from_buf(st2, &eb2));
-            }
-            *out = ks;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        let mut rel = ptr::null_mut();
+        let view_cx: *mut HostMemCtx =
+            host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
+        let ks = Box::into_raw(Box::new(RsKeyStore::new(&*rel, &*view_cx, epoch))).cast();
+        let mut eb = SiftErrBuf::default();
+        let status = sift_pg_col::pg_prim::sift_cpg_mcxt_register_drop(
+            view_cx,
+            ks,
+            sift_rs_ks_view_drop,
+            &mut ptr::null_mut(),
+            &mut eb,
+        );
+        if status != SiftStatus::Ok {
+            sift_rs_ks_view_drop(ks);
+            let _ = sift_ks_close_rel_try(rel, view_cx, &mut SiftErrBuf::default());
+            return Err(err_from_buf(status, &eb));
+        }
+        Ok(ks.cast())
     }
 }
-pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
+/// # Safety
+/// `ks` is a handle of [`sift_rs_ks_open_epoch`] that has not been closed.
+unsafe fn store(ks: &mut SiftKeyStore) -> &mut RsKeyStore {
+    unsafe { &mut *ptr::from_mut(ks).cast() }
+}
+pub unsafe fn sift_rs_ks_close(ks: Option<&mut SiftKeyStore>) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ks_ptr.is_null() {
-            return Ok(());
-        }
-        let (rel, view_cx) = {
-            let ks = &*ks_ptr.cast::<RsKeyStore>();
-            (ks.rel().as_ptr(), ks.view_cx().as_ptr())
-        };
+        let Some(ks) = ks else { return Ok(()) };
+        let ks = store(ks);
+        let (rel, view_cx) = (ks.rel().as_ptr(), ks.view_cx().as_ptr());
         host_result!(sift_ks_close_rel_try(rel, view_cx))
     }
 }
-pub unsafe fn sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        refresh_view(ks)?;
-        Ok(())
-    }
+pub unsafe fn sift_rs_ks_refresh(ks: &mut SiftKeyStore) -> Result<(), sift_host::SiftError> {
+    unsafe { refresh_view(store(ks)) }?;
+    Ok(())
 }
-pub unsafe fn sift_rs_ks_string(
-    ks_ptr: *mut c_void,
-    code: u32,
-    len_out: *mut u32,
-    str_out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let bytes = get_string(ks, code)?;
-        *len_out = bytes.len() as u32;
-        *str_out = bytes.as_ptr().cast();
-        Ok(())
-    }
+pub unsafe fn sift_rs_ks_string(ks: &mut SiftKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
+    unsafe { get_string(store(ks), code) }
 }
-pub unsafe fn sift_rs_ks_find_code(
-    ks_ptr: *mut c_void,
-    s: *const c_char,
-    len: u32,
-    code_out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_ks_find_code(ks: &mut SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError> {
     unsafe {
-        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let ks = store(ks);
         if !ks.has_runs {
             refresh_view(ks)?;
         }
-        let (nruns, mut found) = (ks.runs.len(), -1i64);
-        for i in (0..nruns).rev() {
+        for i in (0..ks.runs.len()).rev() {
             let e = ks.runs[i];
             load_run(ks, &e)?;
-            let code = sift_cdict_find_ordered(ks.current_run(), opt_slice(s.cast(), len as usize));
+            let code = sift_cdict_find_ordered(ks.current_run(), key);
             if code >= 0 {
-                found = (e.sum_dl + code as u64) as i64;
-                break;
+                return Ok((e.sum_dl + code as u64) as i64);
             }
         }
-        *code_out = found;
-        Ok(())
+        Ok(-1)
     }
 }
 #[derive(Debug)]
-pub struct SiftRsKsWordCodesArgs {
-    pub ks_ptr: *mut c_void,
+pub struct SiftRsKsWordCodesArgs<'a> {
+    pub ks_ptr: &'a mut SiftKeyStore,
     pub words: *const i64,
     pub nwords: u32,
     pub out_ptr: *mut *mut i64,
@@ -240,11 +210,11 @@ pub unsafe fn sift_rs_ks_word_codes(
         limit,
         room_out,
         err,
-    }: SiftRsKsWordCodesArgs,
+    }: SiftRsKsWordCodesArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+            let ks = store(ks_ptr);
             let nw = nwords as usize;
             let word_slice = opt_slice(words, nw);
             let mut matched = vec![false; nw];
@@ -262,7 +232,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                 }
                 let e = ks.runs[i];
                 load_run(ks, &e)?;
-            let d = ks.current_run();
+                let d = ks.current_run();
                 let cap_slots = word_slot_capacity(d.n);
                 let bytes = cap_slots * size_of::<u32>();
                 let pinned = ks.pinned_words();
@@ -342,15 +312,7 @@ pub extern "C" fn sift_rs_ks_run_cache_bytes(cdict_struct_bytes: usize, n_codes:
 pub extern "C" fn sift_rs_ks_is_store_rel(relkind: core::ffi::c_char, relam: u32, ks_am: u32) -> bool {
     sift_keystore::run_ops::is_keystore_rel(relkind as u8, relam, ks_am)
 }
-pub unsafe fn sift_rs_ks_name_matches(
-    was_nsp: u32,
-    target_nsp: u32,
-    cand: *const core::ffi::c_char,
-    cur_name: *const core::ffi::c_char,
-) -> bool {
-    if cand.is_null() || cur_name.is_null() {
-        return false;
-    }
-    let (a, b) = unsafe { (sift_pg_base::guard::cstr_or_empty(cand), sift_pg_base::guard::cstr_or_empty(cur_name)) };
-    sift_keystore::run_ops::store_name_already_matches(was_nsp, target_nsp, a, b)
+pub fn sift_rs_ks_name_matches(was_nsp: u32, target_nsp: u32, cand: &CStr, cur_name: &CStr) -> bool {
+    let (cand, cur_name) = (cand.to_string_lossy(), cur_name.to_string_lossy());
+    sift_keystore::run_ops::store_name_already_matches(was_nsp, target_nsp, &cand, &cur_name)
 }

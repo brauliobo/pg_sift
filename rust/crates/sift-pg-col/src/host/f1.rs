@@ -54,20 +54,13 @@ host_group! { f1: F1Host {
     ) -> i32;
     raw_c sift_dv_slots_of(e: *const sift_abi::ffi::CSiftTomb, avail: u32) -> u32;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_ensure_all(
-        needs: *const crate::host::types::CKeystoreNeed,
-        nneeds: usize,
-        index: *mut sift_abi::HostRel,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+    raw sift_rs_ks_ensure_all(needs: &[crate::host::types::CKeystoreNeed], index: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_find(heapoid: u32,
-        attno: i16,
-        out_oid: *mut u32) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_ks_find(heapoid: u32, attno: i16) -> Result<u32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_ks_finish_drops() -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_finish_layout(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_ks_finish_layout(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -75,37 +68,20 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_ks_close(ks: Option<&mut sift_abi::handles::SiftKeyStore>) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_find_code(ks_ptr: *mut c_void,
-        s: *const c_char,
-        len: u32,
-        code_out: *mut i64) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_ks_find_code(ks: &mut sift_abi::handles::SiftKeyStore, key: &[u8]) -> Result<i64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_name_matches(
-        was_nsp: u32,
-        target_nsp: u32,
-        cand: *const c_char,
-        cur_name: *const c_char
-    ) -> bool;
+    safe sift_rs_ks_name_matches(was_nsp: u32, target_nsp: u32, cand: &core::ffi::CStr, cur_name: &core::ffi::CStr) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_open_epoch(
-        store: u32,
-        lock: i32,
-        epoch: u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+    raw sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result<*mut sift_abi::handles::SiftKeyStore, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_ks_refresh(ks: &mut sift_abi::handles::SiftKeyStore) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_string(ks_ptr: *mut c_void,
-        code: u32,
-        len_out: *mut u32,
-        str_out: *mut *const c_char) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_ks_string(ks: &mut sift_abi::handles::SiftKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_ks_word_codes(
-        ks_ptr: *mut c_void,
+        ks_ptr: &mut sift_abi::handles::SiftKeyStore,
         words: *const i64,
         nwords: u32,
         out_ptr: *mut *mut i64,
@@ -117,27 +93,11 @@ host_group! { f1: F1Host {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_collect_old_extents(
-        rel: *mut sift_abi::HostRel,
-        old: *const crate::host::types::CSiftSegEntry,
-        nold: i32,
-        ext_out: *mut sift_abi::ffi::CSiftExtent,
-        nrel_out: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+    raw sift_rs_ks_collect_old_extents(rel: &sift_abi::HostRel, old: &[crate::host::types::CSiftSegEntry], ext_out: &mut [sift_abi::ffi::CSiftExtent]) -> Result<usize, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_intern(ks_ptr: *mut c_void,
-        batch: *const c_void,
-        pol: *const c_void,
-        map_ptr: *mut u32,
-        appended_out: *mut u32) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_ks_intern(ks: &mut sift_abi::handles::SiftKeyStore, batch: &sift_abi::handles::SiftCDict, pol: Option<&sift_abi::handles::SiftCcPolicy>, map: &mut [u32]) -> Result<u32, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_ks_merge_current_check(
-        segs: *const crate::host::types::CSiftSegEntry,
-        nsegs: i32,
-        old: *const u64,
-        nold: i32
-    ) -> bool;
+    safe sift_rs_ks_merge_current_check(segs: &[crate::host::types::CSiftSegEntry], old: &[u64]) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_fold_due(index: &sift_abi::HostRel) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
