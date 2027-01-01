@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::{NodeOpt, tagged};
+use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, required_node, tagged};
 use crate::plan::abi::rewrite::{CSiftAggResolver, F_SUM_INT2, agg_class, zero_col};
 use crate::plan::bridge::ast_helpers::coll_det;
 use crate::plan::bridge::pg::{
@@ -9,6 +9,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::expr::compile::{sift_vn_derive_of_rs, strip_zero_interval};
+use crate::plan::fields::typed;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
@@ -19,7 +20,7 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::rewrite::{
@@ -41,29 +42,6 @@ fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     set::operator_function(e, catalog::operator_info(u64::from(op))?[0]);
     Ok(e)
 }
-/// The node of type `T` behind a reader's handle.
-fn typed<'a, T>(node: NodeOpt<'a>) -> Option<PgRef<'a, T>>
-where
-    PgRef<'a, sys::Node>: TypedAs<'a, T>,
-{
-    tagged(node).and_then(TypedAs::typed)
-}
-
-trait TypedAs<'a, T> {
-    fn typed(self) -> Option<PgRef<'a, T>>;
-}
-macro_rules! typed_as {
-    ($($ty:ident)*) => {$(
-        impl<'a> TypedAs<'a, sys::$ty> for PgRef<'a, sys::Node> {
-            fn typed(self) -> Option<PgRef<'a, sys::$ty>> {
-                self.cast::<sys::$ty>()
-            }
-        }
-    )*};
-}
-typed_as!(Aggref RelabelType CoerceViaIO CaseExpr CaseWhen BoolExpr Const OpExpr RestrictInfo SortGroupClause);
-
-/// Whether the restrictions of `rel` imply the predicate of one of its indexes.
 fn implied(predicate: PgListRef<'_, sys::Node>, rel: Rel<'_>) -> Result<bool, SiftError> {
     let clauses = crate::plan::host::pg::ast_actual_clauses(rel.baserestrictinfo().as_ptr().cast(), 0)?;
     Ok(crate::plan::host::pg::ast_implied(predicate.as_ptr().cast(), clauses, 0)? != 0)
@@ -91,10 +69,10 @@ impl<'pg> ExprHost for PgCteHost<'pg> {
         coll_det(collation)
     }
     fn relabel_arg(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(crate::pg::opt_abi(typed::<sys::RelabelType>(node).and_then(|r| r.arg())))
+        Ok(opt_abi(typed::<sys::RelabelType>(node).and_then(|r| r.arg())))
     }
     fn io_coercion(&self, node: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, u32, u32)>, SiftError> {
-        Ok(typed::<sys::CoerceViaIO>(node).map(|c| (crate::pg::opt_abi(c.arg()), c.resulttype(), c.resultcollid())))
+        Ok(typed::<sys::CoerceViaIO>(node).map(|c| (opt_abi(c.arg()), c.resulttype(), c.resultcollid())))
     }
 }
 
@@ -107,7 +85,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             let distinct = agg.aggdistinct();
             AggHead {
                 funcid: agg.aggfnoid(),
-                args: unsafe { crate::pg::borrow_node(agg.args().as_ptr()) },
+                args: unsafe { borrow_node(agg.args().as_ptr()) },
                 filtered: agg.aggfilter().is_some(),
                 ordered: !agg.aggorder().is_empty(),
                 distinct: !distinct.is_empty(),
@@ -120,10 +98,10 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         }))
     }
     fn strip_relabel(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { crate::pg::borrow_node(crate::plan::host::pg::ast_strip_relabel(node.as_ptr())) })
+        Ok(unsafe { borrow_node(crate::plan::host::pg::ast_strip_relabel(node.as_ptr())) })
     }
     fn copy(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(copy_object(node)?)) })
+        Ok(unsafe { borrow_node(node_ptr(copy_object(node)?)) })
     }
     fn map_children(
         &self,
@@ -133,15 +111,15 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         let kids = expr_kids(node, true)?;
         let mut mapped = Vec::with_capacity(kids.len());
         for kid in kids {
-            mapped.push(f(unsafe { crate::pg::borrow_node(kid) })?.as_ptr() as u64);
+            mapped.push(f(unsafe { borrow_node(kid) })?.as_ptr() as u64);
         }
-        Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(expr_replace_kids(node, &mut mapped)?)) })
+        Ok(unsafe { borrow_node(node_ptr(expr_replace_kids(node, &mut mapped)?)) })
     }
     fn offset_sum(&self, agg: NodeOpt<'pg>, x: NodeOpt<'pg>, delta: i64) -> Result<NodeOpt<'pg>, SiftError> {
-        let sum = crate::pg::node_ptr(copy_object(agg)?);
-        let cnt = crate::pg::node_ptr(copy_object(agg)?);
-        let sum_ref = crate::pg::required_node(&sum)?;
-        let cnt_ref = crate::pg::required_node(&cnt)?;
+        let sum = node_ptr(copy_object(agg)?);
+        let cnt = node_ptr(copy_object(agg)?);
+        let sum_ref = required_node(&sum)?;
+        let cnt_ref = required_node(&cnt)?;
         set::agg_function(sum_ref, u64::from(F_SUM_INT2), nodes::aggregate(Some(sum_ref))[0] >> 32);
         set::agg_function(cnt_ref, u64::from(F_COUNT_ANY), u64::from(INT8OID));
         set::agg_transition(cnt_ref, u64::from(INT8OID), 0);
@@ -152,21 +130,16 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         }
         let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
         let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
-        let eq0 = int8_op(
-            b"=\0",
-            copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cnt) })?,
-            make_int8_const(0)?,
-            BOOLOID,
-        )?;
-        set::when_results(crate::pg::required_node(&w)?, eq0, make_null_const(INT8OID, -1, 0)?);
-        set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
+        let eq0 = int8_op(b"=\0", copy_object(unsafe { PgRef::from_raw(cnt) })?, make_int8_const(0)?, BOOLOID)?;
+        set::when_results(required_node(&w)?, eq0, make_null_const(INT8OID, -1, 0)?);
+        set::when_location(required_node(&w)?, (-1i64) as u64);
         let mul = int8_op(b"*\0", make_int8_const(delta)?, cnt as usize as u64, INT8OID)?;
         let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
-        let node = crate::pg::required_node(&cx)?;
+        let node = required_node(&cx)?;
         set::case_type(node, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
         set::case_args(node, list_make1(w)?);
         set::case_results(node, 0, add);
-        Ok(unsafe { crate::pg::borrow_node(cx) })
+        Ok(unsafe { borrow_node(cx) })
     }
 
     fn plain_relation(&self, planner: Planner<'pg>, relid: u32) -> Result<Option<(Rel<'pg>, bool)>, SiftError> {
@@ -176,8 +149,8 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
     fn relation(&self, rel: Rel<'pg>) -> Result<RelFacts<NodeOpt<'pg>>, SiftError> {
         Ok(RelFacts {
             relid: rel.relid(),
-            relids: unsafe { crate::pg::borrow_node(rel.relids().as_ptr()) },
-            notnull: unsafe { crate::pg::borrow_node(rel.notnullattnums().as_ptr()) },
+            relids: unsafe { borrow_node(rel.relids().as_ptr()) },
+            notnull: unsafe { borrow_node(rel.notnullattnums().as_ptr()) },
         })
     }
     fn restrictions(&self, rel: Rel<'pg>) -> Result<Vec<(NodeOpt<'pg>, u32)>, SiftError> {
@@ -186,7 +159,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             .map(|info| {
                 let clause = info.clause();
                 let collation = clause.and_then(PgRef::cast::<sys::OpExpr>).map_or(0, |op| op.inputcollid());
-                (crate::pg::opt_abi(clause), collation)
+                (opt_abi(clause), collation)
             })
             .collect())
     }
@@ -200,7 +173,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
                     && outer.iter().all(|member| member as u32 != rel.relid())
             })
             .filter_map(|info| info.clause().filter(|clause| clause.cast::<sys::OpExpr>().is_some()))
-            .map(|clause| crate::pg::opt_abi(Some(clause)))
+            .map(|clause| opt_abi(Some(clause)))
             .collect())
     }
     fn unique_indexes(&self, rel: Rel<'pg>) -> Result<Vec<UniqueIndex>, SiftError> {
@@ -247,7 +220,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             let all = class.ec_members().iter().flatten().filter_map(PgRef::cast::<sys::EquivalenceMember>);
             members.extend(
                 all.filter(|member| !member.em_is_child() && member.em_relids().iter().eq(relids.iter()))
-                    .map(|member| crate::pg::opt_abi(member.em_expr())),
+                    .map(|member| opt_abi(member.em_expr())),
             );
         }
         Ok(members)
@@ -266,7 +239,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             }
             if kept {
                 let expr = crate::plan::host::pg::sort_expression(clause.as_ptr().cast(), targets)?;
-                grouped.push((unsafe { crate::pg::borrow_node(expr) }, clause.eqop()));
+                grouped.push((unsafe { borrow_node(expr) }, clause.eqop()));
             }
         }
         Ok(grouped)
@@ -279,12 +252,12 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         att: i16,
     ) -> Result<NodeOpt<'pg>, SiftError> {
         let table = planner.rte(relid).map_or(0, |rte| rte.relid());
-        let copy = crate::pg::node_ptr(copy_object(var)?);
+        let copy = node_ptr(copy_object(var)?);
         let old_no = crate::plan::host::client::read::var_no(copy);
         set::var_source(copy as u64, old_no, i64::from(att) as u64);
         let (typid, typmod, collation) = catalog::attribute_layout(u64::from(table), i64::from(att) as u64)?;
-        set::var_type(crate::pg::required_node(&copy)?, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
-        Ok(unsafe { crate::pg::borrow_node(copy) })
+        set::var_type(required_node(&copy)?, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
+        Ok(unsafe { borrow_node(copy) })
     }
 
     fn strict(&self, opno: u32) -> Result<bool, SiftError> {
@@ -329,8 +302,7 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
         col_to_rs(column)
     }
     fn text_bytes(&self, node: NodeOpt<'pg>) -> Result<Vec<u8>, SiftError> {
-        let (data, len) =
-            catalog::packed_bytes(nodes::constant(crate::pg::tagged(node).and_then(|node| node.cast()))[3])?;
+        let (data, len) = catalog::packed_bytes(nodes::constant(crate::plan::fields::typed(node))[3])?;
         // SAFETY: the packed text has `len` readable bytes.
         Ok(unsafe { crate::guard::opt_slice(crate::plan::bridge::rewrite::u2p::<u8>(data), len as usize) }.to_vec())
     }
@@ -343,18 +315,17 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
     fn case_fields(&self, node: NodeOpt<'pg>) -> Result<Option<CaseHead<NodeOpt<'pg>>>, SiftError> {
         Ok(typed::<sys::CaseExpr>(node).map(|case| CaseHead {
             has_arg: case.arg().is_some(),
-            whens: unsafe { crate::pg::borrow_node(case.args().as_ptr()) },
-            fallback: crate::pg::opt_abi(case.defresult()),
+            whens: unsafe { borrow_node(case.args().as_ptr()) },
+            fallback: opt_abi(case.defresult()),
         }))
     }
     fn when_fields(&self, node: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-        Ok(typed::<sys::CaseWhen>(node)
-            .map_or((None, None), |when| (crate::pg::opt_abi(when.expr()), crate::pg::opt_abi(when.result()))))
+        Ok(typed::<sys::CaseWhen>(node).map_or((None, None), |when| (opt_abi(when.expr()), opt_abi(when.result()))))
     }
     fn and_args(&self, node: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         Ok(typed::<sys::BoolExpr>(node)
             .filter(|expr| expr.boolop() == sys::BoolExprType::AND_EXPR)
-            .map(|expr| unsafe { crate::pg::borrow_node(expr.args().as_ptr()) }))
+            .map(|expr| unsafe { borrow_node(expr.args().as_ptr()) }))
     }
     fn date_trunc_unit(&self, unit: NodeOpt<'pg>) -> Result<Option<i64>, SiftError> {
         date_trunc_unit(tagged(unit))
@@ -363,7 +334,7 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
         let stripped = strip_zero_interval(e.as_ptr())?;
         // SAFETY: stripping returns a part of the expression.
         let source = date_trunc_source(unsafe { PgRef::from_raw(stripped.cast()) })?;
-        Ok(source.map(|(node, stride)| (crate::pg::opt_abi(Some(node)), stride)))
+        Ok(source.map(|(node, stride)| (opt_abi(Some(node)), stride)))
     }
 }
 
@@ -396,33 +367,32 @@ pub fn collapse_offset_sums_impl<'pg>(
     expr: Option<PgRef<'pg, sys::Node>>,
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     if !has_offset_sum_cand(expr)? {
-        return Ok(crate::pg::opt_abi(expr));
+        return Ok(opt_abi(expr));
     }
-    rewrite::collapse_offset_sums(&PgCteHost::default(), crate::pg::opt_abi(expr))
+    rewrite::collapse_offset_sums(&PgCteHost::default(), opt_abi(expr))
 }
 pub fn count_counts_rows_impl(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     agg: PgRef<'_, sys::Aggref>,
 ) -> Result<bool, SiftError> {
-    rewrite::count_counts_rows(&PgCteHost::default(), root, crate::pg::opt_abi(Some(agg)))
+    rewrite::count_counts_rows(&PgCteHost::default(), root, opt_abi(Some(agg)))
 }
 pub fn distinct_key_of_row_impl(
     agg: PgRef<'_, sys::Aggref>,
     rel: PgRef<'_, sys::RelOptInfo>,
 ) -> Result<bool, SiftError> {
-    rewrite::distinct_key_of_row(&PgCteHost::default(), crate::pg::opt_abi(Some(agg)), rel)
+    rewrite::distinct_key_of_row(&PgCteHost::default(), opt_abi(Some(agg)), rel)
 }
 pub fn count_present_vars_impl<'a>(
-    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    root: Option<PgRef<'a, sys::PlannerInfo>>,
     agg: PgRef<'a, sys::Aggref>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let Some(root) = root else { return Ok(PgListRef::NIL) };
-    let vars = rewrite::count_present_vars(&PgCteHost::default(), root, crate::pg::opt_abi(Some(agg)))?;
-    // SAFETY: the rewrite returns a variable list in the aggregate's planner context.
-    Ok(unsafe { PgListRef::from_raw(vars.as_ptr().cast()) })
+    let vars = rewrite::count_present_vars(&PgCteHost::default(), root, opt_abi(Some(agg)))?;
+    Ok(crate::plan::pb::node_list(vars))
 }
 pub fn affine_of_impl<'a>(e: PgRef<'a, sys::Node>) -> Result<(Option<PgRef<'a, sys::Node>>, i64, u32), SiftError> {
-    let affine = rewrite::affine_of(&PgCteHost::default(), crate::pg::opt_abi(Some(e)))?;
+    let affine = rewrite::affine_of(&PgCteHost::default(), opt_abi(Some(e)))?;
     Ok(affine.map_or((None, 0, 0), |(var, delta, typid)| (tagged(var), delta, typid)))
 }
 pub fn date_trunc_bin_impl(
@@ -430,7 +400,7 @@ pub fn date_trunc_bin_impl(
     e: PgRef<'_, sys::Node>,
     src: &mut CSiftAggCol,
 ) -> Result<(bool, i64, bool), SiftError> {
-    let bin = rewrite_derive::date_trunc_bin(&PgCteHost::default(), rs, crate::pg::opt_abi(Some(e)))?;
+    let bin = rewrite_derive::date_trunc_bin(&PgCteHost::default(), rs, opt_abi(Some(e)))?;
     Ok(bin.map_or((false, 0, false), |bin| {
         *src = CSiftAggCol { typid: bin.typid, ..bin.column };
         (true, bin.stride, bin.date_source)
@@ -445,7 +415,7 @@ pub fn sift_agg_derive_of(
     if let Some(dst) = d.as_deref_mut() {
         *dst = FromZeros::new_zeroed();
     }
-    Ok(match rewrite_derive::derive_of(&PgCteHost::default(), rs, crate::pg::opt_abi(e), key)? {
+    Ok(match rewrite_derive::derive_of(&PgCteHost::default(), rs, opt_abi(e), key)? {
         Derivation::Entry(entry, typid) => {
             if let Some(dst) = d {
                 derive_from_rs(dst, &entry);
@@ -466,7 +436,7 @@ pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSift
                 return Ok(ints);
             };
             let encoded = derive_pack_rs(sp)?;
-            let mut l = sift_pg_base::pg::borrow::PgIntList::from_raw(ints.cast());
+            let mut l = PgIntList::from_raw(ints.cast());
             for v in encoded {
                 l = lappend_int(l, v)?;
             }

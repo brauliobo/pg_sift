@@ -5,7 +5,7 @@ use crate::ile::dim_keys::{dim_keys_filter_impl, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::{safety, util};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class,
@@ -38,8 +38,7 @@ use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_pg_sys::pg as sys;
 use sift_vec::cte_plan::plan::{compile_keys_finish, should_fuse_plan_paths};
@@ -75,7 +74,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
             let ok = ph_ok
-                && ((tag_of(crate::pg::planner_node(&e)) == TAG_CONST && sets)
+                && ((tag_of(planner_node(&e)) == TAG_CONST && sets)
                     || (ap.spec.keys.len() < SIFT_AGG_MAX_KEYS
                         && PgRef::from_raw(e.cast())
                             .is_some_and(|er| compile_sort_key_impl(ap, er, &mut key).unwrap_or(false))
@@ -84,7 +83,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             if !ok {
                 return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, PgRef::from_raw(e.cast())));
             }
-            let bit = if tag_of(crate::pg::planner_node(&e)) == TAG_CONST && sets {
+            let bit = if tag_of(planner_node(&e)) == TAG_CONST && sets {
                 -2
             } else {
                 let n = ap.spec.keys.count();
@@ -135,7 +134,7 @@ pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool
         && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
 pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    Ok(safety::index_complete_impl(crate::pg::planner_node(&ix.as_ptr().cast()))? && index_owned_impl(ix.cast())?)
+    Ok(safety::index_complete_impl(ix.cast())? && index_owned_impl(ix.cast())?)
 }
 fn reads_outside_scan_tlist(
     e: Option<PgRef<'_, sys::Node>>,
@@ -148,7 +147,7 @@ fn reads_outside_scan_tlist(
     if let Some(ph) = e.cast::<sys::PlaceHolderVar>() {
         return reads_outside_scan_tlist(ph.phexpr(), targets);
     }
-    if matches!(tag_of(crate::pg::planner_node(&e.as_ptr().cast())), TAG_VAR | TAG_AGGREF | TAG_GROUPING_FUNC) {
+    if matches!(tag_of(Some(e)), TAG_VAR | TAG_AGGREF | TAG_GROUPING_FUNC) {
         return Ok(true);
     }
     for child in super::children(e, false, None)? {
@@ -166,8 +165,8 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
         Some(h) if !ap.no_rewrite => {
             let hp: *mut PgNode = h.as_ptr().cast();
             pg_equal(
-                crate::pg::planner_node(&crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(hp, true)?),
-                crate::pg::planner_node(&hp),
+                planner_node(&crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(hp, true)?),
+                planner_node(&hp),
             )?
         }
         Some(_) => true,
@@ -175,10 +174,7 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
     Ok(unsafe { sift_agg_const_keys_as_written(PgRef::from_raw(ptr::from_ref(ap).cast_mut().cast())) }
         .map(u64::from)?
         != 0
-        && pg_equal(
-            crate::pg::planner_node(&vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?),
-            crate::pg::planner_node(&exprs.as_ptr().cast()),
-        )?
+        && pg_equal(planner_node(&vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?), exprs.node())?
         && having_ok)
 }
 pub fn compile_head_impl(
@@ -191,7 +187,7 @@ pub fn compile_head_impl(
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
         let target = inputs.output.and_then(|r| r.reltarget());
         let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
-        let h_in = crate::pg::opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<sift_abi::PgNode>();
+        let h_in = opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<sift_abi::PgNode>();
         let having = if h_in.is_null() {
             ptr::null_mut()
         } else {
@@ -280,10 +276,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let path = query.given(best.cast());
                 let b0 = nodes::path(path);
                 let b2 = nodes::path_children(path);
-                let spec_l = list_first(crate::pg::planner_list(&crate::pg::node_ptr(b2[2])))
-                    .as_ptr()
-                    .cast::<sift_abi::PgList>();
-                let Some(mut sp) = OwnedAggSpec::unpack(crate::pg::planner_list(&spec_l.cast()))? else {
+                let spec_l = list_first(planner_list(&node_ptr(b2[2]))).as_ptr().cast::<sift_abi::PgList>();
+                let Some(mut sp) = OwnedAggSpec::unpack(planner_list(&spec_l.cast()))? else {
                     return Err(SiftError::invariant("null unpacked agg spec"));
                 };
 
@@ -318,8 +312,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 }
                 if !sp.ext.is_null() {
                     let ndims = (*sp.ext).ndims;
-                    let dims =
-                        list_copy_head(sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(b2[0])), ndims)?;
+                    let dims = list_copy_head(PgRef::from_raw(node_ptr(b2[0])), ndims)?;
                     let paths = PgListRef::from_raw(dims.as_ptr().cast());
                     let plans = PgListRef::from_raw(custom_plans.cast());
                     exists_adopt_inits_impl(planner, sp.ext.as_mut())?;
@@ -329,8 +322,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     dim_keys_filter_impl(root, sp.relid, &*sp.ext, plans)?;
                     cpriv = crate::ile::host_spec::pack_spec(&sp)?.as_ptr().cast::<sift_abi::PgNode>().cast();
                 }
-                let scan_tlist =
-                    list_nth(crate::pg::planner_list(&crate::pg::node_ptr(b2[2])), 1).as_ptr().cast::<c_void>();
+                let scan_tlist = list_nth(planner_list(&node_ptr(b2[2])), 1).as_ptr().cast::<c_void>();
                 scan.data(
                     PgListRef::from_raw(scan_tlist.cast()),
                     PgListRef::from_raw(cpriv.cast()),
@@ -339,7 +331,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let methods = snapshot::plan_methods();
                 let methods = if sp.rows { methods.ordered } else { methods.scan };
                 let qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
-                    list_nth(crate::pg::planner_list(&crate::pg::node_ptr(b2[2])), 2).as_ptr().cast(),
+                    list_nth(planner_list(&node_ptr(b2[2])), 2).as_ptr().cast(),
                     !par_aware,
                 )?;
                 let (targets, qual) = crate::plan::pb::rules_cte::const_keys_output_rs(
@@ -362,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     if ri[2] != 0 {
                         set::add_relation(root, ri[2] as u32)?;
                     }
-                    r = crate::pg::node_ptr(ri[0]).cast();
+                    r = node_ptr(ri[0]).cast();
                 }
                 for part in sp.parts.iter() {
                     set::add_relation(root, part.relid)?;

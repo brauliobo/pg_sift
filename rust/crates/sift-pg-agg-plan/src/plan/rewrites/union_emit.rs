@@ -1,8 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::union_collapse::{column_type_matches, date_shift_op, with_shift};
 use crate::ile::safety::agg_inner_quals;
-use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+use crate::pg::{NodeOpt, borrow_node, node_ptr, planner_list, planner_node, required_node, tagged};
 use crate::plan::abi::rewrite::{
     INT4_EQUAL_OP, OID_RANGE_ELEM_CONTAINED_OP, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
     TYPECACHE_RANGE_INFO,
@@ -15,6 +14,8 @@ use crate::plan::bridge::pg::{
     make_int4_const, make_null_const, make_opclause, make_orclause, make_rtr, make_string_node, make_var, palloc0,
     pg_equal, tag_of, vec_to_list,
 };
+use crate::plan::fields::required;
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -27,8 +28,6 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
@@ -49,12 +48,12 @@ pub fn build_const_range_node(
         return Ok((rhs[b.range_qual_idx as usize]) as usize as u64);
     }
     let (lo_inf, lo_inc, lo_val) = if b.has_lo {
-        (false, b.lo_inc, read::const_value(crate::pg::planner_node(&rhs[b.lo_qual_idx as usize].cast())))
+        (false, b.lo_inc, read::const_value(planner_node(&rhs[b.lo_qual_idx as usize].cast())))
     } else {
         (true, false, 0)
     };
     let (hi_inf, hi_inc, hi_val) = if b.has_hi {
-        (false, b.hi_inc, read::const_value(crate::pg::planner_node(&rhs[b.hi_qual_idx as usize].cast())))
+        (false, b.hi_inc, read::const_value(planner_node(&rhs[b.hi_qual_idx as usize].cast())))
     } else {
         (true, false, 0)
     };
@@ -88,11 +87,10 @@ fn emit_values_col(
     name: &[u8],
     exprs: &[NodeOpt<'_>],
 ) -> Result<u64, SiftError> {
-    let (typ, tm, coll) =
-        expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(exprs[0].as_ptr().cast()) })?;
+    let (typ, tm, coll) = expr_type_mod_coll(unsafe { PgRef::from_raw(exprs[0].as_ptr().cast()) })?;
     let names = nodes::column_names(Some(vals_r));
     let cn = lappend(
-        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((names.as_ptr().cast::<sift_abi::PgList>()).cast()) },
+        unsafe { PgListRef::from_raw((names.as_ptr().cast::<sift_abi::PgList>()).cast()) },
         make_string_node(name)?,
     )?;
     let ct = lappend_oid(crate::pg::p2u(vals_r.coltypes().as_ptr()), typ)?;
@@ -100,21 +98,15 @@ fn emit_values_col(
     let cc = lappend_oid(crate::pg::p2u(vals_r.colcollations().as_ptr()), coll)?;
     unsafe {
         set::alias_columns(vals_r, PgListRef::from_raw(cn.as_ptr().cast()));
-        set::column_types(vals_r, PgOidList::from_raw(crate::pg::node_ptr(ct).cast()), ctm);
-        set::column_values(vals_r, PgOidList::from_raw(crate::pg::node_ptr(cc).cast()), vals_r.values_lists());
+        set::column_types(vals_r, PgOidList::from_raw(node_ptr(ct).cast()), ctm);
+        set::column_values(vals_r, PgOidList::from_raw(node_ptr(cc).cast()), vals_r.values_lists());
     }
     for (av, &ex) in arm_vals.iter_mut().zip(exprs.iter()) {
         *av = unsafe {
-            borrow_node(
-                (lappend(
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(av.as_ptr().cast()),
-                    ex.as_ptr() as usize as u64,
-                )?)
-                .as_ptr(),
-            )
+            borrow_node((lappend(PgListRef::from_raw(av.as_ptr().cast()), ex.as_ptr() as usize as u64)?).as_ptr())
         };
     }
-    make_var(vals_rti, list_len(crate::pg::planner_node(&crate::pg::node_ptr(ct))) as i16, typ, tm, coll, 0)
+    make_var(vals_rti, list_len(planner_node(&node_ptr(ct))) as i16, typ, tm, coll, 0)
 }
 pub fn emit_collapsed_body_impl<'pg>(
     q: NodeOpt<'pg>,
@@ -143,38 +135,28 @@ pub fn emit_collapsed_body_impl<'pg>(
         let (Some(vals_r), Some(su_r)) = (PgRef::from_raw(vals.cast()), PgRef::from_raw(su.cast())) else {
             return Ok(None);
         };
-        let vals_rti =
-            (list_len(crate::pg::planner_node(&read::query_rtable(crate::pg::planner_node(&first.cast())).cast())) + 1)
-                as u32;
+        let vals_rti = (list_len(planner_node(&read::query_rtable(planner_node(&first.cast())).cast())) + 1) as u32;
         set::rte_kind(vals_r, RTEKind::RTE_VALUES);
-        set::eref(
-            crate::pg::required_node(&vals)?,
-            make_alias(b"_sift_ub", sift_pg_base::pg::borrow::PgRef::from_raw(ptr::null_mut()))?,
-        );
+        set::eref(required_node(&vals)?, make_alias(b"_sift_ub", PgRef::from_raw(ptr::null_mut()))?);
         set::from_entry(vals_r);
         let mut bounds = ptr::null_mut::<PgNode>();
         for qs in arm_quals {
             let l = vec_to_list(&qs.iter().map(|&p| (p.as_ptr()) as usize as u64).collect::<Vec<_>>())?;
-            bounds = lappend(
-                sift_pg_base::pg::borrow::PgListRef::from_raw((bounds.cast::<sift_abi::PgList>()).cast()),
-                make_ands_explicit(l)?,
-            )?
-            .as_ptr()
-            .cast();
+            bounds = lappend(PgListRef::from_raw((bounds.cast::<sift_abi::PgList>()).cast()), make_ands_explicit(l)?)?
+                .as_ptr()
+                .cast();
         }
         let contains = match mode {
             CollapseMode::AllEq => {
                 for i in 0..narms {
                     let r = if branches[i].eq_qual_idx == 0 { arm_rhs[i].0 } else { arm_rhs[i].1 };
-                    col_buf[i] = borrow_node(crate::pg::node_ptr(copy_object(
-                        sift_pg_base::pg::borrow::PgRef::from_raw((r.as_ptr()).cast()),
-                    )?));
+                    col_buf[i] = borrow_node(node_ptr(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?));
                 }
                 let kc = emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_key", &col_buf)?;
                 make_opclause(
                     key.eq_op,
                     BOOLOID,
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
+                    copy_object(PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
                     kc,
                     key.key_coll,
                 )?
@@ -182,44 +164,39 @@ pub fn emit_collapsed_body_impl<'pg>(
             CollapseMode::ParamUniformBounds { lo_inc, hi_inc } => {
                 for i in 0..narms {
                     let r = if branches[i].lo_qual_idx == 0 { arm_rhs[i].0 } else { arm_rhs[i].1 };
-                    col_buf[i] = borrow_node(crate::pg::node_ptr(copy_object(
-                        sift_pg_base::pg::borrow::PgRef::from_raw((r.as_ptr()).cast()),
-                    )?));
+                    col_buf[i] = borrow_node(node_ptr(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?));
                 }
                 let lo_c = emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_lo", &col_buf)?;
                 for i in 0..narms {
                     let r = if branches[i].hi_qual_idx == 0 { arm_rhs[i].0 } else { arm_rhs[i].1 };
-                    col_buf[i] = borrow_node(crate::pg::node_ptr(copy_object(
-                        sift_pg_base::pg::borrow::PgRef::from_raw((r.as_ptr()).cast()),
-                    )?));
+                    col_buf[i] = borrow_node(node_ptr(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?));
                 }
                 let hi_c = emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_hi", &col_buf)?;
                 let l_op = make_opclause(
                     if lo_inc { key.ge_op } else { key.gt_op },
                     BOOLOID,
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
+                    copy_object(PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
                     lo_c,
                     key.key_coll,
                 )?;
                 let h_op = make_opclause(
                     if hi_inc { key.le_op } else { key.lt_op },
                     BOOLOID,
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
+                    copy_object(PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
                     hi_c,
                     key.key_coll,
                 )?;
                 make_andclause(PgListRef::from_raw(list_make2(l_op, h_op)?.as_ptr().cast()))?
             }
             _ => {
-                let tc = crate::pg::node_ptr(
-                    catalog::pg_try_cat_type_cache(u64::from(key.range_type), TYPECACHE_RANGE_INFO as u64)?.1,
-                );
+                let tc =
+                    node_ptr(catalog::pg_try_cat_type_cache(u64::from(key.range_type), TYPECACHE_RANGE_INFO as u64)?.1);
                 let Some(tc_r) = PgRef::from_raw(tc.cast()) else {
                     return Ok(None);
                 };
                 for i in 0..narms {
                     if !branches[i].has_param {
-                        col_buf[i] = borrow_node(crate::pg::node_ptr(build_const_range_node(
+                        col_buf[i] = borrow_node(node_ptr(build_const_range_node(
                             key,
                             &branches[i],
                             PgRef::from_raw(arm_rhs[i].0.as_ptr().cast()),
@@ -234,11 +211,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         set::coalesce_type(sift_pg_base::pg::planner::live(ce)?, u64::from(key.range_type), 0);
                         set::coalesce_args(
                             sift_pg_base::pg::planner::live(ce)?,
-                            (list_make2(
-                                copy_object(sift_pg_base::pg::borrow::PgRef::from_raw((r.as_ptr()).cast()))?,
-                                empty_c,
-                            )?)
-                            .as_ptr(),
+                            (list_make2(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?, empty_c)?).as_ptr(),
                         );
                         col_buf[i] = borrow_node(ce);
                     }
@@ -247,7 +220,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                 make_opclause(
                     OID_RANGE_ELEM_CONTAINED_OP,
                     BOOLOID,
-                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
+                    copy_object(PgRef::from_raw((key.key_var.as_ptr()).cast()))?,
                     rc,
                     0,
                 )?
@@ -256,57 +229,42 @@ pub fn emit_collapsed_body_impl<'pg>(
         let range_qual = make_orclause(PgListRef::from_raw(bounds.cast()))?;
         let mut quals = ptr::null_mut::<PgNode>();
         for &qi in quiet_indices {
-            quals = (lappend(
-                sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()),
-                (common_quals[qi as usize].as_ptr()) as usize as u64,
-            )?)
-            .as_ptr()
-            .cast();
+            quals = (lappend(PgListRef::from_raw(quals.cast()), (common_quals[qi as usize].as_ptr()) as usize as u64)?)
+                .as_ptr()
+                .cast();
         }
         if has_raising {
             let mut gq = ptr::null_mut::<PgNode>();
             for &gi in guard_indices {
-                gq = (lappend(
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(gq.cast()),
-                    (common_quals[gi as usize].as_ptr()) as usize as u64,
-                )?)
-                .as_ptr()
-                .cast();
+                gq = (lappend(PgListRef::from_raw(gq.cast()), (common_quals[gi as usize].as_ptr()) as usize as u64)?)
+                    .as_ptr()
+                    .cast();
             }
-            let cond = make_and_qual(
-                range_qual,
-                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(make_ands_explicit(
-                    sift_pg_base::pg::borrow::PgRef::from_raw(gq.cast()),
-                )?)),
-            )?;
+            let cond =
+                make_and_qual(range_qual, PgRef::from_raw(node_ptr(make_ands_explicit(PgRef::from_raw(gq.cast()))?)))?;
             quals = (lappend(
-                sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()),
+                PgListRef::from_raw(quals.cast()),
                 case_when_impl(cond, common_quals[raising_idx as usize])?,
             )?)
             .as_ptr()
             .cast();
         }
-        let first_fl = read::from_list(crate::pg::planner_node(
-            &read::query_jointree(crate::pg::planner_node(&first.cast())).cast(),
-        ))
-        .cast::<c_void>();
+        let first_fl =
+            read::from_list(planner_node(&read::query_jointree(planner_node(&first.cast())).cast())).cast::<c_void>();
         let iq = agg_inner_quals(PgRef::from_raw(
-            (make_from_expr(
-                sift_pg_base::pg::borrow::PgRef::from_raw(first_fl.cast()),
-                make_ands_explicit(sift_pg_base::pg::borrow::PgRef::from_raw(quals.cast()))?,
-            )?)
-            .as_ptr()
-            .cast(),
+            (make_from_expr(PgRef::from_raw(first_fl.cast()), make_ands_explicit(PgRef::from_raw(quals.cast()))?)?)
+                .as_ptr()
+                .cast(),
         ))
         .map(|p| p.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>()))?;
-        let guard = make_and_qual(range_qual, sift_pg_base::pg::borrow::PgRef::from_raw(iq))?;
+        let guard = make_and_qual(range_qual, PgRef::from_raw(iq))?;
         let mut bid_var = ptr::null_mut::<PgNode>();
         let mut outputs = ptr::null_mut::<PgNode>();
         let mut exprs = vec![ptr::null_mut::<PgNode>(); narms];
-        for tle in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
-            read::query_target_list(crate::pg::planner_node(&qu.cast())).cast(),
-        ) {
-            let te = copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(tle))?;
+        for tle in
+            sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(read::query_target_list(planner_node(&qu.cast())).cast())
+        {
+            let te = copy_object(PgRef::from_raw(tle))?;
             let t0 = nodes::target_entry(te);
             let col = (t0[1] as i64 as i32) - 1;
             if (t0[2] >> 32) != 0 || col < 0 || col as usize >= col_strategies.len() {
@@ -314,36 +272,31 @@ pub fn emit_collapsed_body_impl<'pg>(
             }
             for i in 0..narms {
                 let ate = list_nth(
-                    crate::pg::planner_list(
-                        &(read::query_target_list(crate::pg::tagged(arms[i]).and_then(|node| node.cast()))).cast(),
-                    ),
+                    planner_list(&(read::query_target_list(tagged(arms[i]).and_then(|node| node.cast()))).cast()),
                     col,
                 )
                 .as_ptr()
                 .cast::<sift_abi::PgList>()
                 .cast::<c_void>();
-                exprs[i] = (read::tle_expr(crate::pg::planner_node(&ate.cast()))).cast();
+                exprs[i] = (read::tle_expr(planner_node(&ate.cast()))).cast();
             }
             let cname = format!("_out{}", col + 1);
             let (strat, wrap_arm) = col_strategies[col as usize];
             let new_e = match strat {
                 MergeColStrategy::KeepExpr0 => exprs[0],
-                MergeColStrategy::CaseWhenGuardExpr0 => crate::pg::node_ptr(case_when_impl(
-                    guard,
-                    sift_pg_base::pg::borrow::PgRef::from_raw(exprs[0].cast()),
-                )?)
-                .cast(),
+                MergeColStrategy::CaseWhenGuardExpr0 => {
+                    node_ptr(case_when_impl(guard, PgRef::from_raw(exprs[0].cast()))?).cast()
+                }
                 MergeColStrategy::ValuesUniform => {
                     for i in 0..narms {
-                        let et = tag_of(crate::pg::planner_node(&exprs[i].cast()));
+                        let et = tag_of(planner_node(&exprs[i].cast()));
                         col_buf[i] = borrow_node(if et == TAG_CONST || et == TAG_PARAM {
                             exprs[i]
                         } else {
                             crate::plan::host::pg::ast_eval_const(exprs[i].cast(), ptr::null_mut())?
                         });
                     }
-                    crate::pg::node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?)
-                        .cast()
+                    node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?).cast()
                 }
                 MergeColStrategy::DayShiftValues => {
                     let arm_exprs: Vec<_> = exprs.iter().map(|&e| PgRef::from_raw(e.cast())).collect();
@@ -351,13 +304,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                     for i in 0..narms {
                         col_buf[i] = borrow_node(shifts.get(i).copied().flatten().as_ptr());
                     }
-                    let sv = crate::pg::node_ptr(emit_values_col(
-                        vals_r,
-                        vals_rti,
-                        &mut arm_vals,
-                        cname.as_bytes(),
-                        &col_buf,
-                    )?);
+                    let sv = node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?);
                     shift_date(base, PgRef::from_raw(sv.cast()))?.as_ptr().cast()
                 }
                 MergeColStrategy::IntervalShiftValues { .. } => {
@@ -365,31 +312,23 @@ pub fn emit_collapsed_body_impl<'pg>(
                     let Some(wrap_r) = PgRef::from_raw(wrap.cast()) else {
                         return Ok(None);
                     };
-                    let base =
-                        list_first(crate::pg::planner_list(&(read::op_args(date_shift_op(wrap_r)?.as_ptr())).cast()))
-                            .as_ptr()
-                            .cast::<c_void>();
+                    let base = list_first(planner_list(&(read::op_args(date_shift_op(wrap_r)?.as_ptr())).cast()))
+                        .as_ptr()
+                        .cast::<c_void>();
                     let Some(base_r) = PgRef::from_raw(base.cast()) else {
                         return Ok(None);
                     };
                     for i in 0..narms {
-                        col_buf[i] = borrow_node(
-                            if pg_equal(
-                                crate::pg::planner_node(&exprs[i].cast()),
-                                crate::pg::planner_node(&base.cast()),
-                            )? {
-                                crate::pg::node_ptr(make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?)
+                        col_buf[i] =
+                            borrow_node(if pg_equal(planner_node(&exprs[i].cast()), planner_node(&base.cast()))? {
+                                node_ptr(make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?)
                             } else if let Some(er) = PgRef::from_raw(exprs[i].cast()) {
-                                list_nth(
-                                    crate::pg::planner_list(&(read::op_args(date_shift_op(er)?.as_ptr())).cast()),
-                                    1,
-                                )
-                                .as_ptr()
-                                .cast()
+                                list_nth(planner_list(&(read::op_args(date_shift_op(er)?.as_ptr())).cast()), 1)
+                                    .as_ptr()
+                                    .cast()
                             } else {
                                 ptr::null_mut()
-                            },
-                        );
+                            });
                     }
                     let sv = emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?;
                     with_shift(wrap_r, base_r, sv)?.as_ptr().cast()
@@ -397,13 +336,11 @@ pub fn emit_collapsed_body_impl<'pg>(
                 _ => {
                     if bid_var.is_null() {
                         for i in 0..narms {
-                            col_buf[i] = borrow_node(crate::pg::node_ptr(make_int4_const(i as i32)?));
+                            col_buf[i] = borrow_node(node_ptr(make_int4_const(i as i32)?));
                         }
-                        bid_var =
-                            crate::pg::node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_bid", &col_buf)?)
-                                .cast();
+                        bid_var = node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_bid", &col_buf)?).cast();
                     }
-                    let (et, etm, ec) = expr_type_mod_coll(sift_pg_base::pg::borrow::PgRef::from_raw(exprs[0].cast()))?;
+                    let (et, etm, ec) = expr_type_mod_coll(PgRef::from_raw(exprs[0].cast()))?;
                     let ce = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
                     set::case_type(
                         sift_pg_base::pg::planner::live(ce)?,
@@ -417,16 +354,13 @@ pub fn emit_collapsed_body_impl<'pg>(
                         let eq = make_opclause(
                             INT4_EQUAL_OP,
                             BOOLOID,
-                            copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(bid_var.cast()))?,
+                            copy_object(PgRef::from_raw(bid_var.cast()))?,
                             make_int4_const(i as i32)?,
                             0,
                         )?;
                         set::when_results(sift_pg_base::pg::planner::live(w)?, eq, ex as usize as u64);
-                        set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
-                        cargs =
-                            (lappend(sift_pg_base::pg::borrow::PgListRef::from_raw(cargs.cast()), w as usize as u64)?)
-                                .as_ptr()
-                                .cast();
+                        set::when_location(required_node(&w)?, (-1i64) as u64);
+                        cargs = (lappend(PgListRef::from_raw(cargs.cast()), w as usize as u64)?).as_ptr().cast();
                     }
                     set::case_args(sift_pg_base::pg::planner::live(ce)?, cargs.cast());
                     ce.cast()
@@ -438,64 +372,52 @@ pub fn emit_collapsed_body_impl<'pg>(
             if !column_type_matches(new_er, su_r, col)? {
                 return Ok(None);
             }
-            set::target_expr(crate::pg::required_node(&crate::pg::node_ptr(te))?, new_e as usize as u64);
-            outputs = lappend(sift_pg_base::pg::borrow::PgListRef::from_raw(outputs.cast()), te)?.as_ptr().cast();
+            set::target_expr(required_node(&node_ptr(te))?, new_e as usize as u64);
+            outputs = lappend(PgListRef::from_raw(outputs.cast()), te)?.as_ptr().cast();
         }
         let mut vlists = ptr::null_mut::<PgNode>();
         for &av in &arm_vals {
-            vlists =
-                (lappend(sift_pg_base::pg::borrow::PgListRef::from_raw(vlists.cast()), av.as_ptr() as usize as u64)?)
-                    .as_ptr()
-                    .cast();
+            vlists = (lappend(PgListRef::from_raw(vlists.cast()), av.as_ptr() as usize as u64)?).as_ptr().cast();
         }
         set::column_values(vals_r, vals_r.colcollations(), PgListRef::from_raw(vlists.cast()));
         let body = crate::plan::host::pg::make_or_copy(1, qu.cast())?;
         let fq3 = nodes::dependencies(PgRef::from_raw(first.cast()));
         let fq4 = nodes::statement(PgRef::from_raw(first.cast()));
         set::statement(sift_pg_base::pg::planner::live(body)?, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));
-        set::set_operations(crate::pg::required_node(&body)?, 0);
-        set::permissions(crate::pg::required_node(&body)?, fq3[2]);
+        set::set_operations(required_node(&body)?, 0);
+        set::permissions(required_node(&body)?, fq3[2]);
         let rt = lappend(
-            sift_pg_base::pg::borrow::PgListRef::from_raw(
-                (list_copy(read::query_rtable(crate::pg::planner_node(&first.cast())).cast())?).cast(),
-            ),
+            PgListRef::from_raw((list_copy(read::query_rtable(planner_node(&first.cast())).cast())?).cast()),
             vals as usize as u64,
         )?;
-        set::rtable(crate::pg::required_node(&body)?, (rt).as_ptr());
-        set::target_list(crate::pg::required_node(&body)?, outputs.cast());
-        set::has_sublinks(crate::pg::required_node(&body)?, u64::from(has_sublinks));
-        let from = if list_len(crate::pg::planner_node(&first_fl.cast())) == 1 {
+        set::rtable(required_node(&body)?, (rt).as_ptr());
+        set::target_list(required_node(&body)?, outputs.cast());
+        set::has_sublinks(required_node(&body)?, u64::from(has_sublinks));
+        let from = if list_len(planner_node(&first_fl.cast())) == 1 {
             let join = make_join_expr(
                 PgRef::from_raw(body.cast()),
                 0,
                 PgRef::from_raw(
-                    (list_first(crate::pg::planner_list(&first_fl.cast())).as_ptr().cast::<sift_abi::PgList>()).cast(),
+                    (list_first(planner_list(&first_fl.cast())).as_ptr().cast::<sift_abi::PgList>()).cast(),
                 ),
                 make_rtr(vals_rti)?,
             )?;
-            set::join_quals(crate::pg::required_node(&join.as_ptr())?, contains);
+            set::join_quals(required(join)?, contains);
             list_make1(join.as_ptr())?
         } else {
-            quals = lappend(sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()), contains)?.as_ptr().cast();
-            (lappend(
-                sift_pg_base::pg::borrow::PgListRef::from_raw((list_copy(first_fl.cast())?).cast()),
-                make_rtr(vals_rti)?,
-            )?)
-            .as_ptr()
+            quals = lappend(PgListRef::from_raw(quals.cast()), contains)?.as_ptr().cast();
+            (lappend(PgListRef::from_raw((list_copy(first_fl.cast())?).cast()), make_rtr(vals_rti)?)?).as_ptr()
         };
-        quals = crate::pg::node_raw(lappend(
-            sift_pg_base::pg::borrow::PgListRef::from_raw(quals.cast()),
-            crate::pg::p2u(crate::pg::node_raw(range_qual)),
-        )?);
+        quals = crate::pg::node_raw(lappend(PgListRef::from_raw(quals.cast()), crate::pg::p2u(range_qual.as_ptr()))?);
         set::jointree(
-            crate::pg::required_node(&body)?,
+            required_node(&body)?,
             crate::pg::node_raw(make_from_expr(
-                sift_pg_base::pg::borrow::PgRef::from_raw(from),
-                make_ands_explicit(sift_pg_base::pg::borrow::PgRef::from_raw(quals.cast()))?,
+                PgRef::from_raw(from),
+                make_ands_explicit(PgRef::from_raw(quals.cast()))?,
             )?),
         );
-        let body = copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(body))?;
-        let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(body), ((-1i64) as u64) as i64, 1)?;
+        let body = copy_object(PgRef::from_raw(body))?;
+        let _ = crate::plan::host::pg::ast_increment_levels(node_ptr(body), ((-1i64) as u64) as i64, 1)?;
         Ok(pg_ptr(body))
     }
 }

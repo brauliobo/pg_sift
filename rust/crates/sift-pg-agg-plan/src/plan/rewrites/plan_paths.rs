@@ -7,20 +7,22 @@ use crate::hooks::{
 };
 use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
+use crate::pg::{node_ptr, planner_list, planner_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
     SAGG_SRC_ELEM, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
 use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec};
 use crate::plan::consts::{AGG_REFUSE_NO_SOURCE, SAGG_E_EACH, SAGG_E_EACH_TEXT};
-use crate::plan::host::client::{field_pointer, read};
-use crate::plan::host::fields::FD_SIFTSTOREOPS_SCOPE;
+use crate::plan::host::client::read;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 
 use crate::plan::pb::exports::card::{sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows};
@@ -36,8 +38,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
 use sift_vec::cte_plan::plan::{join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total};
@@ -166,7 +166,7 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         if has_text {
-            let relid = read::relopt_relid(crate::pg::planner_node(&rel.cast())) & 0xFFFF;
+            let relid = read::relopt_relid(planner_node(&rel.cast())) & 0xFFFF;
             let filters = PgListRef::from_raw(ap.text_filters().as_ptr().cast());
             let tsel = crate::plan::pb::cost_scan::quals_sel_rs(PgRef::from_raw(root.cast()), filters, relid as i32)?;
             let indexed = sift_pg_base::pg::planner::live(rel)?;
@@ -323,7 +323,7 @@ pub fn add_join_path_impl(
                 path_avgs,
                 postgres,
                 max_par_workers: max_par,
-                has_parent_root: !read::planner_parent(crate::pg::planner_node(&root)).is_null(),
+                has_parent_root: !read::planner_parent(planner_node(&root)).is_null(),
             });
         ap.spec.groups_est = groups_est;
         sift_pg_base::pg::planner::set_costs(custom.path(), fin_st, fin_tot);
@@ -500,7 +500,7 @@ impl RootRelMask {
 
 fn relids_have_index_fast(
     root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    relids_r: sift_pg_base::pg::borrow::PgSet<'_>,
+    relids_r: PgSet<'_>,
 ) -> Result<bool, SiftError> {
     let relids = relids_r.as_ptr().cast::<PgNode>();
     if relids.is_null() {
@@ -559,8 +559,10 @@ fn relids_have_index_fast(
 }
 
 fn scopes() -> impl Iterator<Item = crate::pg::NodeOpt<'static>> {
-    (0..sift_store_ops_count())
-        .map(|i| unsafe { crate::pg::borrow_node(field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE)) })
+    (0..sift_store_ops_count()).map(|i| {
+        let store = sift_store_ops_at(i).cast::<CSiftStoreOps>();
+        unsafe { PgRef::from_raw(store.as_ref()?.scope.cast()) }
+    })
 }
 pub fn upper_paths_impl(
     root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
@@ -602,9 +604,7 @@ pub fn upper_paths_impl(
         let tups = nodes::relation_cost(Some(input_rel_r))[1];
         refuse_single_rows(AGG_REFUSE_COST, msg, f64::from_bits(tups))?;
     } else if kind == RELOPT_JOINREL {
-        if relids_have_index_fast(root_r, unsafe {
-            sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::node_ptr(ir0[1]).cast())
-        })? {
+        if relids_have_index_fast(root_r, unsafe { PgSet::from_raw(node_ptr(ir0[1]).cast()) })? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
             for scope in scopes() {
                 crate::plan::host::pg::scope_upper(scope.as_ptr(), root, input_rel, output_rel, extra)?;
@@ -636,26 +636,20 @@ pub fn upper_paths_impl(
     )? {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
-        for e in list_to_vec(unsafe {
-            sift_pg_base::pg::borrow::PgListRef::from_raw((raw_ge.as_ptr().cast::<sift_abi::PgList>()).cast())
-        })? {
+        for e in list_to_vec(unsafe { PgListRef::from_raw((raw_ge.as_ptr().cast::<sift_abi::PgList>()).cast()) })? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {
                 let top_id = bms_singleton_member(input_rel_r.top_parent_relids())?;
                 let top_rel = crate::plan::host::pg::base_rel(root, top_id as i64)?;
-                (crate::plan::host::pg::ast_adjust_appendrel(crate::pg::node_ptr(e), root, input_rel, top_rel)?)
-                    as usize as u64
+                (crate::plan::host::pg::ast_adjust_appendrel(node_ptr(e), root, input_rel, top_rel)?) as usize as u64
             };
-            group_exprs = crate::pg::node_raw(lappend(
-                unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
-                adj,
-            )?)
-            .cast();
+            group_exprs = crate::pg::node_raw(lappend(planner_list(&group_exprs.cast()), adj)?).cast();
         }
-        let ps = read::relopt_scheme(crate::pg::planner_node(&input_rel));
+        let ps = read::relopt_scheme(planner_node(&input_rel));
         let inh = !ps.is_null() && root_r.rte(input_rel_r.relid()).is_some_and(|entry| entry.inh());
-        let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
+        let groups = group_exprs.cast();
+        let ge_list = planner_list(&groups);
         if inh {
             partition_paths_impl(
                 Some(root_r),
@@ -693,7 +687,7 @@ pub(crate) fn subquery_scope_upper_paths(
     let input_rel = input_rel_r.as_ptr().cast::<PgNode>();
     let output_rel = output_rel_r.as_ptr().cast::<PgNode>();
     let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<PgNode>());
-    let mut ok = !read::relopt_subroot(crate::pg::planner_node(&input_rel)).is_null();
+    let mut ok = !read::relopt_subroot(planner_node(&input_rel)).is_null();
     if !ok {
         let ir0 = nodes::relation(Some(input_rel_r));
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
