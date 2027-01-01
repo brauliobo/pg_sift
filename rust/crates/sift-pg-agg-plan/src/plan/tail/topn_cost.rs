@@ -226,7 +226,7 @@ pub fn rows_path(
             .is_some_and(|store| (nodes::features(store.as_ptr().cast())[1] as u8) & SIFT_ROWS_MORSELS != 0);
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
         ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
-            let bscan = crate::plan::ir::emit_cost::plan_bound_scan(ptr::from_mut(ap).cast())?.cast_mut();
+            let bscan = crate::plan::ir::emit_cost::plan_bound_scan(ap)?.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
                 sift_agg_par_add_rows as *mut sift_abi::PgNode,
                 root.cast(),

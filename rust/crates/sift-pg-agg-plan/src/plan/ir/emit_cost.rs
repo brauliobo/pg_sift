@@ -97,8 +97,7 @@ fn price_leaf_one(
     })
 }
 fn sum_leaves_rs(p: &CAggPlan, kind: c_int, groups: f64) -> Result<(f64, f64, f64), SiftError> {
-    let pi = agg_plan_fields(p);
-    let part_leaves = unsafe { PgListRef::<sys::Node>::from_raw(crate::pg::u64_const(pi[3])) };
+    let part_leaves = p.partition_leaves();
     let n = part_leaves.len() as c_int;
     let alike = n > 8 && leaves_alike(p, part_leaves)?;
     let start_prune = prunes_partitions_at_start(p);
@@ -177,29 +176,38 @@ pub(crate) fn partition_rows_cost(p: &CAggPlan) -> Result<(f64, f64), SiftError>
     Ok((rows, price))
 }
 /// The price of the scan that the plan `p` reads its rows from, null without one.
-pub unsafe fn plan_bound_scan(p: *mut c_void) -> Result<*const sift_abi::PgNode, sift_host::SiftError> {
-    let pi = agg_plan_fields(unsafe { &*p.cast::<CAggPlan>() });
-    if pi[5] != 0 || pi[2] == 0 || pi[3] != 0 {
-        return Ok(ptr::null());
+pub(crate) fn plan_bound_scan(
+    p: &mut CAggPlan,
+) -> Result<Option<PgRef<'_, sift_pg_agg_exec::abi::cost::CSiftAggAggPrice>>, SiftError> {
+    if p.is_table || p.inputs().source_index.is_none() || !p.partition_leaves().is_empty() {
+        return Ok(None);
     }
-    if pi[4] != 0 {
-        return Ok(crate::pg::u64_const(pi[4]));
+    if p.inputs().price.is_none() {
+        let mut price = ptr::null_mut();
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_agg_agg_price(ptr::from_mut(p).cast(), &raw mut price, 1, e)
+        })?;
     }
-    let mut price = ptr::null_mut();
-    planner::call_host(|e| unsafe { planner::sift_pg_plan_agg_agg_price(p.cast(), &raw mut price, 1, e) })?;
-    Ok(price)
+    Ok(p.inputs().price)
 }
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
+    let Some(plan) = (unsafe { p.cast::<CAggPlan>().as_mut() }) else { return ptr::null() };
     let mut price = ptr::null();
     pg_call(|| {
-        price = unsafe { plan_bound_scan(p) }?;
+        price = plan_bound_scan(plan)?.map_or(ptr::null(), |v| v.as_ptr().cast_const().cast());
         Ok(())
     });
-    price.cast()
+    price
 }
 pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f64) -> f64 {
     unsafe {
-        let pi = agg_plan_fields(&*p.cast::<CAggPlan>());
+        let Some(plan) = p.cast::<CAggPlan>().as_ref() else { return 1.0 };
+        plan_read_share(plan, join_rows)
+    }
+}
+fn plan_read_share(plan: &CAggPlan, join_rows: f64) -> f64 {
+    unsafe {
+        let pi = agg_plan_fields(plan);
         let mut read = 1.0f64;
         let key_runs = pi[8] as i64 as i32;
         let key_share = f64::from_bits(pi[9]);
@@ -222,7 +230,11 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
             pg_global::result(|| {
                 let mut share = (join_rows / denom).min(1.0).to_bits();
                 planner::call_host(|e| {
-                    planner::sift_pg_plan_agg_scope_plan_route_share(p as *mut sift_abi::PgNode, &raw mut share, e)
+                    planner::sift_pg_plan_agg_scope_plan_route_share(
+                        ptr::from_ref(plan).cast_mut().cast(),
+                        &raw mut share,
+                        e,
+                    )
                 })?;
                 rshare = f64::from_bits(share);
                 Ok(())
@@ -232,31 +244,27 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
         read
     }
 }
-pub(crate) fn plan_rows_scan_price(p: &CAggPlan, join_rows: f64) -> Result<f64, SiftError> {
-    let p_raw = ptr::from_ref(p).cast::<sift_abi::PgNode>();
-    let pi = agg_plan_fields(p);
-    let (open, scan) = if pi[3] != 0 {
+pub(crate) fn plan_rows_scan_price(p: &mut CAggPlan, join_rows: f64) -> Result<f64, SiftError> {
+    let (open, scan) = if !p.partition_leaves().is_empty() {
         let (open, scan, _) = sum_leaves_rs(p, 1, 0.0)?;
         (open, scan)
     } else {
         planner::agg_rows_source_scan_price(p, 0, 0)?
     };
-    let share = unsafe { sift_agg_plan_read_share(p_raw.cast(), join_rows) };
+    let share = plan_read_share(p, join_rows);
     Ok(open + (scan - open) * share)
 }
-pub(crate) fn plan_scan_cost_impl(p: &CAggPlan, groups: f64) -> Result<(f64, f64), SiftError> {
-    let p_raw = ptr::from_ref(p).cast::<sift_abi::PgNode>();
-    let pi = agg_plan_fields(p);
-    let (open, mut scan) = if pi[3] != 0 {
+pub(crate) fn plan_scan_cost_impl(p: &mut CAggPlan, groups: f64) -> Result<(f64, f64), SiftError> {
+    let (open, mut scan) = if !p.partition_leaves().is_empty() {
         let (open, scan, _) = sum_leaves_rs(p, 0, groups)?;
         (open, scan)
     } else {
         planner::agg_rows_source_scan_price(p, groups.to_bits(), 1)?
     };
-    if pi[7] != 0 {
+    if p.inputs().has_text {
         let (mut touch_b, mut tc_b) = (0, 0);
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_text_cost(p_raw.cast_mut(), &raw mut touch_b, &raw mut tc_b, e)
+            planner::sift_pg_plan_agg_text_cost(ptr::from_mut(p).cast(), &raw mut touch_b, &raw mut tc_b, e)
         })?;
         scan = (scan * f64::from_bits(touch_b) + f64::from_bits(tc_b)).max(open);
     }

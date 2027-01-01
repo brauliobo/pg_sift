@@ -215,10 +215,10 @@ pub(crate) fn datum_get_timestamp(
     call_host(|e| unsafe { sift_pg_plan_datum_get_timestamp(&raw mut n0, &raw mut n1, n2, n3, v0, v1, v2, v3, e) })?;
     Ok((n0, n1))
 }
-pub(crate) fn agg_rows_source_scan_price(p: &CAggPlan, mut v0: u64, v2: u64) -> Result<(f64, f64), SiftError> {
+pub(crate) fn agg_rows_source_scan_price(p: &mut CAggPlan, mut v0: u64, v2: u64) -> Result<(f64, f64), SiftError> {
     let mut v1 = 0;
     call_host(|e| unsafe {
-        sift_pg_plan_agg_rows_source_scan_price(ptr::from_ref(p).cast_mut().cast(), &raw mut v0, &raw mut v1, v2, e)
+        sift_pg_plan_agg_rows_source_scan_price(ptr::from_mut(p).cast(), &raw mut v0, &raw mut v1, v2, e)
     })?;
     Ok((f64::from_bits(v0), f64::from_bits(v1)))
 }

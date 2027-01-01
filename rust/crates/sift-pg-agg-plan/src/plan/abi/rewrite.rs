@@ -379,6 +379,9 @@ impl CAggPlan {
         Ok(())
     }
 
+    pub(crate) fn partition_leaves(&self) -> PgListRef<'_, sys::Node> {
+        unsafe { PgListRef::from_raw(self.part_leaves.cast()) }
+    }
     pub(crate) fn set_leaves(&mut self, leaves: PgListRef<'_, sys::Node>) {
         self.part_leaves = leaves.as_ptr().cast();
     }
