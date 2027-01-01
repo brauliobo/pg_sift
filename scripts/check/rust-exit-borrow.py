@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Refuse panicking RefCell accesses reachable from PostgreSQL cleanup callbacks.
+"""Refuse RefCell borrows that a PostgreSQL callback can meet while they are alive.
 
-A backend that ends on FATAL runs its reset, transaction and exit callbacks on top of the
-frames that were active, so a borrow taken there can meet one that is still alive.
+PostgreSQL runs reset, transaction, resource owner, invalidation, error context and exit callbacks from inside
+its own functions. So a callback must not borrow a cell, and a cell that a callback borrows must not stay
+borrowed over a call into PostgreSQL, also not through a function that lends it to a closure.
 """
 import argparse
 from collections import Counter, defaultdict
+from functools import cache
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import re
 import subprocess
@@ -20,11 +23,13 @@ from rust_ffi_safety_lib import FN_HEADER_RE, _fn_body_span, find_balanced, line
 BASELINE = 'scripts/check/rust-exit-borrow.baseline'
 MESSAGE = ('a cleanup callback can run while this cell is borrowed: keep the state in a Cell and take/replace it, '
            'or use try_borrow_mut and give the busy case a defined result')
+HELD = ('borrowed over a call into PostgreSQL, which can run the callback that borrows it again: finish the calls into '
+        'PostgreSQL first, then borrow to store the result')
 REGISTRAR = re.compile(
     r'\b(?:on_reset|mcxt_reg_cb|on_dsm_detach|before_shmem_exit|on_proc_exit|on_shmem_exit|'
     r'sift_(?:sub)?xact_callback|sift_shm_register_before_exit|Register(?:Sub)?XactCallback|'
-    r'RegisterResourceReleaseCallback)\s*\(')
-ASSIGNED = re.compile(r'\bfunc\s*[:=]\s*(?:Some\s*\()?([^;,}]*)|\bMemoryContextCallback\s+\w+\s*=\s*\{([^}]*)\}')
+    r'RegisterResourceReleaseCallback|CacheRegister\w+Callback|RegisterExprContextCallback)\s*\(')
+ASSIGNED = re.compile(r'\b(?:func|callback)\s*[:=]\s*(?:Some\s*\()?([^;,}]*)|\bMemoryContextCallback\s+\w+\s*=\s*\{([^}]*)\}')
 # Wrappers and C callback tables pass callbacks on as plain values; the cleanup ones are recognised by name.
 CLEANUP = re.compile(r'\w+_(?:reset|release|exit|gone|drop|forget\w*|xact|subxact|xact_end|subxact_\w+)(?:_cb)?(?:_rs)?')
 EXPORTED = re.compile(r'export_name\s*=\s*"(\w+)"[^{;]*?\bfn\s+(\w+)')
@@ -32,7 +37,7 @@ EXPORTED = re.compile(r'export_name\s*=\s*"(\w+)"[^{;]*?\bfn\s+(\w+)')
 NOT_PASSED = re.compile(r'\b(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*;|\bfn\s+\w+|\b[\w:]+\s+as\s+\*const\s+\(\)\s*(?=,)')
 VALUE = re.compile(r'(?<![.\w])([a-z_]\w*)\b(?!\s*(?:\(|::|\.|->))')
 HANDS_OVER = re.compile(r'on_reset|mcxt_reg_cb|_shmem_exit|on_proc_exit|on_dsm_detach|xact_callback|XactCallback|'
-                        r'ReleaseCallback|register_before_exit|\bfunc\b|MemoryContextCallback')
+                        r'ReleaseCallback|register_before_exit|\bfunc\b|\bcallback\b|MemoryContextCallback|CacheRegister')
 SUFFIXED = re.compile(r'_(?:reset|release|exit|gone|drop|forget|xact|subxact)')
 ACCESS = re.compile(r'\b(\w+)\s*\.\s*((?:with_)?borrow(?:_mut)?|take|replace|set)\s*\(')
 LOCAL = re.compile(r'\b(\w+)\s*\.\s*(?:try_)?with\s*\(\s*(?:move\s*)?\|(\w+)\|')
@@ -41,13 +46,23 @@ C_NOISE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n]
 # A numbered dispatcher serves many callers; a callback reaches only the arm whose number it passes.
 NUMBERED_CALL = re.compile(r'\b(\w*_cb(?:_call|_try)?)\s*\(\s*(\d+)\s*,')
 ARM = re.compile(r'^\s*(\d+)\s*=>', re.M)
+TURBOFISH = re.compile(r'::\s*<[^<>;(){}]*>')
+CLOSURE_PARAM = re.compile(r'\b(\w+)\s*:\s*(?:&\s*(?:mut\s+)?)?(?:(?:impl|dyn)\s+Fn|[A-Z]\b)')
+GUARD = re.compile(r'\s*let\s+(?:mut\s+)?(\w+)[^=;]*=\s*(?:&\s*(?:mut\s+)?\*+\s*)?[\w.]+\.(?:try_)?borrow(?:_mut)?\(\s*\)\s*;')
+SCRUTINEE = re.compile(r'\s*(?:\w+\s*=\s*|let\s[^=]*=\s*)?(?:match|for|if\s+let|while\s+let)\b')
+CLOSURE_HEAD = re.compile(r'(?<!\|)\|[^|(){};]*\|(?!\|)\s*')
+CLOSURE_ARGUMENT = re.compile(r'\s*(?:move\s*)?\|')
+CLOSURE_CALL = re.compile(r'(?<![.\w])([a-z_]\w*)\s*\(')
+METHOD = re.compile(r'\.\s*([a-z_]\w*)\s*(?:::\s*<[^;{}]*?>)?\s*\(')
+TRAIT = re.compile(r'\btrait\s+\w+[^{;]*\{')
+MUTABLE = ('borrow_mut', 'with_borrow_mut', 'take', 'replace', 'set')
 C_PREPROCESSOR = re.compile(r'^[ \t]*#(?:.*\\\n)*.*$', re.M)
 
 
 def registered(text):
     args = [text[m.end():find_balanced(text, m.end() - 1, '(', ')')] for m in REGISTRAR.finditer(text)]
     args += [m[1] or m[2] or '' for m in ASSIGNED.finditer(text)]
-    return {name for arg in args for name in VALUE.findall(arg)}
+    return {name for arg in args for name in VALUE.findall(TURBOFISH.sub('', arg))}
 
 
 def callbacks(text):
@@ -79,18 +94,91 @@ def scan_c(raw):
     return callbacks(text), c_bodies(text)
 
 
+def block_end(body, at):
+    depth = 0
+    for i in range(at, len(body)):
+        depth += {'{': 1, '}': -1}.get(body[i], 0)
+        if depth < 0:
+            return i
+    return len(body)
+
+
+def opening(body, closed):
+    depth = 0
+    for i in range(closed, -1, -1):
+        depth += {')': 1, '(': -1}.get(body[i], 0)
+        if not depth:
+            return i
+    return 0
+
+
+def statement_end(body, head, at):
+    """Where the temporaries of the statement die; a closure that is an argument ends its own."""
+    depth = 0
+    for i in range(at, len(body)):
+        char = body[i]
+        if char == '{' and depth <= 0:
+            return find_balanced(body, i) if SCRUTINEE.match(body, head) else i
+        if char in ';}' and depth <= 0:
+            return i
+        if char == ')' and depth <= 0 and CLOSURE_ARGUMENT.match(body, opening(body, i) + 1):
+            return i
+        depth = max(depth + {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}.get(char, 0), 0)
+    return len(body)
+
+
+def borrowed_span(body, access):
+    """The text that runs while the borrow of this access is alive."""
+    opened = access.end() - 1
+    closed = find_balanced(body, opened, '(', ')')
+    if access[2].startswith('with_'):
+        return body[opened + 1:closed]
+    head = max(body.rfind(char, 0, access.start()) for char in ';{}') + 1
+    head = max([head, *(m.end() for m in CLOSURE_HEAD.finditer(body, head, access.start()))])
+    guard = GUARD.match(body, head)
+    if guard and guard.end() > closed:
+        end = block_end(body, guard.end())
+        dropped = re.compile(rf'\bdrop\s*\(\s*{guard[1]}\s*\)').search(body, guard.end(), end)
+        return body[guard.end():dropped.start() if dropped else end]
+    return body[head:statement_end(body, head, closed + 1)]
+
+
+def closure_arguments(body):
+    for m in CLOSURE_CALL.finditer(body):
+        argument = body[m.end():find_balanced(body, m.end() - 1, '(', ')')]
+        if '|' in argument:
+            yield m[1], m.start(), argument
+
+
+def distinctive(name):
+    """A name that our code gave, not one the standard library also has: it may be followed without its type."""
+    return '_' in name and not name.startswith(('as_', 'is_', 'to_', 'into_'))
+
+
+def calls_in(text):
+    """Called names; a method is written `.name` and counts only when a trait of ours declares it."""
+    return sorted(set(CALL.findall(text)) | {f'.{name}' for name in METHOD.findall(text)})
+
+
+def trait_methods(text):
+    blocks = (text[m.end():find_balanced(text, m.end() - 1)] for m in TRAIT.finditer(text))
+    return {name for block in blocks for name in FN_HEADER_RE.findall(block)}
+
+
 def scan_rust(raw):
     source = raw.decode()
     exported = {name: export for export, name in EXPORTED.findall(source)}
     text = strip_cfg_test(strip_rs(source))
     line = None
     cells = set(re.findall(r'\b(\w+)\s*:\s*(?:\w+::)*RefCell\s*<', text))
-    functions = []
+    functions, declared, holds, closures = [], set(), [], []
     for m in FN_HEADER_RE.finditer(text):
         start, end = _fn_body_span(text, m)
         if start < 0:
+            declared.add(m[1])
             continue
         body = text[start:end]
+        params = set(CLOSURE_PARAM.findall(text[m.start():start]))
         def part(names, begin, stop):
             nonlocal line
             accesses = []
@@ -100,14 +188,26 @@ def scan_rust(raw):
                 cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(obj, obj)
                 if op not in ('take', 'replace', 'set') or cell in cells:
                     accesses.append((line(start + access.start()), cell, op))
-            functions.append((m[1], names, m.start(), set(CALL.findall(body[begin:stop])), accesses))
+            functions.append((m[1], names, m.start(), set(calls_in(body[begin:stop])), accesses))
 
+        for access in ACCESS.finditer(body):
+            obj, op = access.groups()
+            cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(obj, obj)
+            if op.endswith(('borrow', 'borrow_mut')) or (op in ('take', 'replace', 'set') and cell in cells):
+                line = line or line_index(text)
+                span = borrowed_span(body, access) if 'borrow' in op else ''
+                lends = any(re.search(rf'(?<![.\w]){name}\b', span) for name in params)
+                if 'borrow' in op:
+                    holds.append((m.start(), line(start + access.start()), cell, op in MUTABLE, calls_in(span), lends))
+        for name, at, argument in closure_arguments(body):
+            line = line or line_index(text)
+            closures.append((m.start(), line(start + at), name, calls_in(argument)))
         part({m[1], exported.get(m[1], m[1])}, 0, len(body))
         if re.search(r'_cb(?:_try)?$', m[1]) and 'match id' in body:
             arms = [*ARM.finditer(body)]
             for arm, after in zip(arms, [*arms[1:], None]):
                 part({arm_name(m[1], arm[1])}, arm.end(), after.start() if after else len(body))
-    return callbacks(NOT_PASSED.sub('', text)), functions
+    return callbacks(NOT_PASSED.sub('', text)), functions, declared, trait_methods(text), holds, closures
 
 
 def scan(path, raw):
@@ -133,48 +233,123 @@ def crate(path):
     return path.split('/')[2]
 
 
-def reachable(rust, roots):
-    by_name = defaultdict(list)
-    body = {}
-    for path, (_, functions) in rust:
-        for name, names, at, calls, accesses in functions:
-            for alias in names:
-                by_name[alias].append((path, at, alias))
-                body[path, at, alias] = name, calls, accesses
-    todo = [((path, at, alias), alias) for alias in sorted(roots) for path, at, _ in by_name.get(alias, ())]
+class Calls:
+    def __init__(self, rust):
+        self.traits = set().union(*(traits for _, (_, _, _, traits, *_) in rust))
+        self.by_name = defaultdict(list)
+        self.body = {}
+        for path, (_, functions, *_) in rust:
+            for name, names, at, calls, accesses in functions:
+                for alias in names:
+                    self.by_name[alias].append((path, at, alias))
+                    self.body[path, at, alias] = name, calls, accesses
+
+    def targets(self, path, name):
+        """Every function a call can run: all implementations for a trait method, else the one the name resolves to."""
+        method = name.removeprefix('.')
+        if method in self.traits and distinctive(method):
+            return self.by_name.get(method, [])
+        found = None if name.startswith('.') else self.target(path, name, anywhere=distinctive(name))
+        return [found] if found else []
+
+    @cache
+    def target(self, path, name, anywhere=False):
+        choices = self.by_name.get(name, ())
+        near = [k for k in choices if k[0] == path] or [k for k in choices if crate(k[0]) == crate(path)]
+        targets = near or (choices if anywhere or name.startswith('sift_') else [])
+        return targets[0] if len(targets) == 1 else None
+
+
+def reachable(calls, roots):
+    todo = [(key, alias) for alias in sorted(roots) for key in calls.by_name.get(alias, ())]
     seen = {}
     while todo:
         key, root = todo.pop()
         if key in seen:
             continue
         seen[key] = root
-        for name in sorted(body[key][1]):
-            choices = by_name.get(name, ())
-            near = [k for k in choices if k[0] == key[0]] or [k for k in choices if crate(k[0]) == crate(key[0])]
-            targets = near or (choices if name.startswith('sift_') else [])
-            if len(targets) == 1:
-                todo.append((targets[0], root))
+        targets = (calls.target(key[0], name) for name in sorted(calls.body[key][1]))
+        todo += [(target, root) for target in targets if target]
     rows = {}
     for (path, at, alias), root in sorted(seen.items()):
-        name, _, accesses = body[path, at, alias]
+        name, _, accesses = calls.body[path, at, alias]
         for line, cell, op in accesses:
             rows.setdefault((path, line, cell, op, name), root)
     return sorted((*row, root) for row, root in rows.items())
 
 
-def analyze(results):
+def entering(calls, external):
+    """Functions that reach a function of PostgreSQL, or one of our C functions that can."""
+    callers, todo = defaultdict(list), []
+    for key, (_, names, _) in calls.body.items():
+        if names & external:
+            todo.append(key)
+        for name in names:
+            for target in calls.targets(key[0], name):
+                callers[target].append(key)
+    found = set()
+    while todo:
+        key = todo.pop()
+        if key not in found:
+            found.add(key)
+            todo += callers[key]
+    return found
+
+
+def held(rust, calls, rows, external):
+    """Borrows of a cell that a callback borrows, alive over a call into PostgreSQL."""
+    inside = entering(calls, external)
+    taken = {}
+    for path, _, cell, op, _, root in rows:
+        previous = taken.get((crate(path), cell), (root, False))
+        taken[crate(path), cell] = previous[0], previous[1] or op in MUTABLE
+    first = lambda path, names: next(
+        (n for n in names if n in external or any(key in inside for key in calls.targets(path, n))), None)
+    names_at = {(path, at): name for path, (_, functions, *_) in rust for name, _, at, _, _ in functions}
+    found, lenders = [], {}
+    for path, (*_, holds, _) in rust:
+        for at, line, cell, mutable, spanned, lends in holds:
+            if (crate(path), cell) not in taken or not (mutable or taken[crate(path), cell][1]):
+                continue
+            if lends:
+                lenders[path, at] = cell
+            if into := first(path, spanned):
+                found.append((path, line, cell, 'held', names_at[path, at], f'{into}, borrowed by {taken[crate(path), cell][0]}'))
+    for path, (*_, closures) in rust:
+        for at, line, name, spanned in closures:
+            lender = calls.target(path, name)
+            if lender and (cell := lenders.get(lender[:2])) and (into := first(path, spanned)):
+                root = taken[crate(lender[0]), cell][0]
+                found.append((path, line, cell, 'held', names_at[path, at], f'{into}, borrowed by {root}'))
+    return found
+
+
+def analyze(results, quiet=frozenset()):
     rust = [(path, value) for path, value in results if path.endswith('.rs')]
     roots = c_roots(value for path, value in results if not path.endswith('.rs'))
-    for _, (names, _) in rust:
+    for _, (names, *_) in rust:
         roots |= names
-    return reachable(rust, roots)
+    calls = Calls(rust)
+    rows = reachable(calls, roots)
+    declared = set().union(*(declared for _, (_, _, declared, *_) in rust))
+    return rows + held(rust, calls, rows, declared - calls.by_name.keys() - calls.traits - quiet)
+
+
+def quiet_calls(root):
+    """The C functions declared to Rust that c-raises proves unable to raise."""
+    spec = spec_from_file_location('c_raises', HERE / 'c-raises.py')
+    module = module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    proved = {row.split('\t')[0] for row in (root / module.QUIET).read_text().splitlines()}
+    return proved | module.declarations(root).keys() - module.analyse(root)[0].keys()
 
 
 def collect(root):
-    paths = [*(root / 'rust/crates').glob('sift-pg-*/src/**/*.rs'), *(root / 'postgres').rglob('*.[ch]')]
+    paths = [*(root / 'rust/crates').glob('sift-*/src/**/*.rs'), *(root / 'postgres').rglob('*.[ch]')]
     files = [(p.relative_to(root).as_posix(), p) for p in sorted(paths)]
     results = map_files('exit-borrow', [Path(__file__), HERE / 'rust_ffi_safety_lib.py'], files, scan)
-    return analyze(list(zip((p for p, _ in files), results)))
+    return analyze(list(zip((p for p, _ in files), results)), quiet_calls(root))
 
 
 def key(row):
@@ -186,7 +361,7 @@ def read_baseline(root, base):
     path = root / BASELINE
     if not path.exists() and base:
         with tempfile.TemporaryDirectory() as tree:
-            archive = subprocess.run(['git', '-C', str(root), 'archive', base, 'rust/crates', 'postgres'],
+            archive = subprocess.run(['git', '-C', str(root), 'archive', base, 'rust/crates', 'postgres', 'include', 'scripts/check'],
                                      check=True, capture_output=True).stdout
             subprocess.run(['tar', '-xf', '-', '-C', tree], check=True, input=archive)
             return Counter(map(key, collect(Path(tree))))
@@ -217,7 +392,9 @@ def main():
     new = found - read_baseline(args.root, args.base)
     for path, line, cell, op, name, root in rows:
         if key((path, line, cell, op, name, root)) in new:
-            print(f'{path}:{line}: {cell}.{op}() in {name}, reached from callback {root}: {MESSAGE}')
+            what = f'{cell} in {name} is {HELD} (first call: {root})' if op == 'held' else \
+                f'{cell}.{op}() in {name}, reached from callback {root}: {MESSAGE}'
+            print(f'{path}:{line}: {what}')
     print(f'rust-exit-borrow: {sum(new.values())} new, {sum(found.values())} total')
     return int(bool(new))
 
@@ -242,6 +419,18 @@ fn renamed_release() { STATE.replace(2); }
 fn with_gone<R>(f: impl FnOnce() -> R) -> R { STATE.with(|c| c.borrow_mut()); f() }
 static TABLE: [*const (); 1] = [table_forget as *const (),];
 fn table_forget() { STATE.with(|c| c.borrow_mut()); }
+fn lend<R>(f: impl FnOnce(&mut u32) -> R) -> R { STATE.with(|c| f(&mut c.borrow_mut())) }
+fn lends_over_pg() { lend(|v| elog()); }
+fn lends_only() { lend(|v| *v += 1); }
+fn holds_over_pg() { STATE.with_borrow_mut(|v| host.read_page()); }
+fn guard_over_pg(c: &Cell) { let g = STATE.with(|c| { let mut g = c.borrow_mut(); bridge_step(); }); }
+fn dropped_first(c: &Cell) { STATE.with(|c| { let g = c.borrow_mut(); drop(g); elog(); }); }
+fn temporary_in_closure() { if let Some(x) = STATE.with(|c| c.borrow_mut().checked_add(1)) { elog(); } }
+fn scrutinee(c: &Cell) { STATE.with(|c| match c.borrow().checked_add(1) { _ => elog() }); }
+fn bridge_step() { elog() }
+trait Host { fn read_page(&self); }
+impl Host for H { fn read_page(&self) { elog() } }
+extern "C" { fn elog(); }
 fn sift_rs_x_cb_try(id: u32) {
     match id {
         1 => { STATE.with(|c| c.borrow()); }
@@ -260,9 +449,11 @@ static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
 '''
     rows = analyze([('rust/crates/sift-pg-x/src/a.rs', scan('a.rs', rust.encode())),
                     ('postgres/a.c', scan('a.c', c.encode()))])
-    assert sorted((name, op) for _, _, _, op, name, _ in rows) == [
+    assert sorted((name, op) for _, _, _, op, name, _ in rows if op != 'held') == [
         ('at_end', 'with_borrow'), ('cached_gone', 'set'), ('clear', 'borrow_mut'),
         ('renamed_release', 'replace'), ('sift_from_c', 'take'), ('sift_rs_x_cb_try', 'borrow')], sorted(rows)
+    assert sorted(name for _, _, _, op, name, _ in rows if op == 'held') == [
+        'guard_over_pg', 'holds_over_pg', 'lends_over_pg', 'scrutinee'], sorted(rows)
     print('rust-exit-borrow: selftest ok')
     return 0
 
