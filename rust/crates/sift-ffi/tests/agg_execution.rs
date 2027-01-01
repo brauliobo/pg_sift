@@ -67,7 +67,7 @@ use sift_pg_agg_exec::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_intern_hashed,
 };
 use sift_pg_agg_exec::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
-use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather};
+use sift_pg_agg_exec::scan::gather::{gather_rows, sift_gather_width};
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_NUM256};
 use sift_vec::VEC_WORDS;
 
@@ -102,11 +102,9 @@ fn gather_width_and_rows() {
     let idx = [3u32, u32::MAX, 1, 0];
     let mut out_vals = [0i64; 4];
     let mut out_valid = [0u64; VEC_WORDS];
-    let mut out = src;
     // SAFETY: all buffers are stack-allocated and valid for 4 elements.
-    unsafe {
-        sift_vec_gather(&mut out, out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4);
-    }
+    let out =
+        unsafe { gather_rows(out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4) }.unwrap();
     assert_eq!(out_vals, [40, 0, 20, 10]);
     assert_eq!(out_valid[0], 0b1101);
     assert_eq!(out.len(), 4);
@@ -399,4 +397,17 @@ fn a_compact_table_without_memory_refuses_and_keeps_its_groups() {
     assert!(table.intern(1, &[0; 9000]).is_none());
     let mut small = compact_table(1 << 20, CompactLayout::new(1, 1, false, false, 32).unwrap());
     assert!(!small.reserve(100, 64) && small.cap() == 4);
+}
+
+#[test]
+fn invalid_gather_does_not_overwrite_the_previous_batch() {
+    let src = CSiftVec::empty_typed(u32::MAX);
+    let mut valid = [u64::MAX; VEC_WORDS];
+    let mut data = [42i64];
+    // SAFETY: the only row is a missing row and the destination covers one lane.
+    unsafe {
+        assert!(gather_rows(valid.as_mut_ptr(), data.as_mut_ptr().cast(), &src, &u32::MAX, 1).is_err());
+    }
+    assert_eq!(data, [42]);
+    assert_eq!(valid, [u64::MAX; VEC_WORDS]);
 }
