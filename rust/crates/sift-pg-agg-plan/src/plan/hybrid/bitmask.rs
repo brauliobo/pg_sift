@@ -18,7 +18,7 @@ use sift_shred::like_needle::{LikeShape, parse_like_shape};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMatchKeys {
-    pub it: *mut c_void,
+    pub it: Option<core::ptr::NonNull<sift_abi::handles::SiftMatchIter>>,
     pub pm: CSiftPageMatch,
     pub word: c_int,
 }
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_match_page_next(pm: *mut CSiftPageMatch, word: *mu
 }
 
 pub fn match_pages_next_impl(mk: &mut CSiftMatchKeys) -> Result<Option<(u32, [u64; SIFT_OFFMASK_WORDS])>, SiftError> {
-    let it = mk.it as usize as u64;
+    let it = mk.it.map_or(0, |it| it.as_ptr() as usize as u64);
     let pm_u = (&raw mut mk.pm).cast::<c_void>() as usize as u64;
     if exec::iter_next(it, pm_u)? == 0 {
         return Ok(None);

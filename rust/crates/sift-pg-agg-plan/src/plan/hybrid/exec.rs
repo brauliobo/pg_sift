@@ -42,7 +42,7 @@ pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFol
             typid,
             i: Box::new([0i64; POINT_BATCH]),
             f: Box::new([0.0f64; POINT_BATCH]),
-            s: Box::new([ptr::null(); POINT_BATCH]),
+            s: Box::new([None; POINT_BATCH]),
             slen: Box::new([0u32; POINT_BATCH]),
             isnull: Box::new([0u8; POINT_BATCH]),
             tag: Box::new([0u8; POINT_BATCH]),
@@ -70,7 +70,7 @@ pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFol
             _pad0: [0; 8],
             i: pc.i.as_ptr(),
             f: pc.f.as_ptr(),
-            s: pc.s.as_ptr(),
+            s: pc.s.as_ptr().cast(),
             slen: pc.slen.as_ptr(),
             isnull: pc.isnull.as_ptr(),
             tag: pc.tag.as_ptr(),
@@ -320,7 +320,7 @@ fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
                     unsafe { sift_pg_base::guard::copy_opt(txt.0.cast::<u8>().cast_const(), cp, len as usize) };
                 }
                 c.slen[r] = len;
-                c.s[r] = cp.cast_const();
+                c.s[r] = core::ptr::NonNull::new(cp);
             }
         }
     }

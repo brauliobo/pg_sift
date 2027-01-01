@@ -45,7 +45,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
         let it = exec::iter_begin(sh_ptr, plan, 1)?;
         sh.with_state_mut(|st| {
             st.matches_mut().map(|mk| {
-                mk.it = it.cast();
+                mk.it = core::ptr::NonNull::new(it.cast());
                 mk.word = SIFT_OFFMASK_WORDS as c_int;
             })
         })??;
@@ -103,7 +103,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
                 sh.with_state_mut(|st| st.rank = rk)?;
             } else {
                 let it = exec::iter_begin(sh_ptr, p3, 0)?;
-                sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = it.cast()))??;
+                sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = core::ptr::NonNull::new(it.cast())))??;
             }
         }
     }

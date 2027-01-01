@@ -188,7 +188,7 @@ pub fn hybrid_bind_candidates(sh: HybShell, bridge: NodeOpt<'_>, scored: bool) -
     }
     if !scored {
         let it = exec::iter_begin(sh.as_ptr(), plan, 0)?;
-        sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = it.cast()))??;
+        sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = core::ptr::NonNull::new(it.cast())))??;
     }
     Ok(())
 }

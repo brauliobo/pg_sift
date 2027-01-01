@@ -44,7 +44,7 @@ pub struct PointColBuf {
     pub typid: u32,
     pub i: Box<[i64; POINT_BATCH]>,
     pub f: Box<[f64; POINT_BATCH]>,
-    pub s: Box<[*const u8; POINT_BATCH]>,
+    pub s: Box<[Option<NonNull<u8>>; POINT_BATCH]>,
     pub slen: Box<[u32; POINT_BATCH]>,
     pub isnull: Box<[u8; POINT_BATCH]>,
     pub tag: Box<[u8; POINT_BATCH]>,
@@ -516,7 +516,7 @@ impl RustHybState {
 
     pub(super) fn match_iter(&self) -> Option<NonNull<sift_abi::handles::SiftMatchIter>> {
         // SAFETY: these keys are embedded in the live shell and are read only during this call.
-        NonNull::new(unsafe { self.matches?.as_ref().it.cast() })
+        unsafe { self.matches?.as_ref().it }
     }
 
     pub(super) fn has_matches(&self) -> bool {
@@ -600,7 +600,7 @@ pub fn hyb_start_or_tail(sh: HybShell, or_col_empty: bool, for_agg: bool) -> Res
             sh.begin_pages(0)?;
         } else {
             let it = exec::iter_begin(sh.as_ptr(), plan2, 0)?;
-            sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = it.cast()))??;
+            sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = core::ptr::NonNull::new(it.cast())))??;
         }
     }
     Ok(())
