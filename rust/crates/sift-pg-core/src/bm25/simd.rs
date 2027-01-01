@@ -99,9 +99,20 @@ fn ldq_s(s: &[u8], q: usize) -> u64 {
 fn grp_npages(pages: [u64; 4]) -> usize {
     (pages[0].count_ones() + pages[1].count_ones() + pages[2].count_ones() + pages[3].count_ones()) as usize
 }
-#[inline(always)]
-unsafe fn grp_bytes(g: &SiftGrp) -> &[u8] {
-    unsafe { sift_pg_base::guard::opt_slice(g.off, grp_npages(g.pages) * (g.w as usize)) }
+pub(crate) struct BitmapGroupRef<'a> {
+    gid: u32,
+    base: u32,
+    pages: [u64; 4],
+    w: u32,
+    bytes: &'a [u8],
+}
+impl SiftGrp {
+    // SAFETY: off holds one initialized row per set page for this kernel call.
+    #[inline(always)]
+    pub(crate) unsafe fn view(&self) -> BitmapGroupRef<'_> {
+        let bytes = unsafe { sift_pg_base::guard::opt_slice(self.off, grp_npages(self.pages) * self.w as usize) };
+        BitmapGroupRef { gid: self.gid, base: self.base, pages: self.pages, w: self.w, bytes }
+    }
 }
 #[inline(always)]
 fn row_slice(bytes: &[u8], idx: u32, w: u32) -> &[u8] {
@@ -109,24 +120,8 @@ fn row_slice(bytes: &[u8], idx: u32, w: u32) -> &[u8] {
     bytes.get(from..from + (w as usize)).unwrap_or(&[])
 }
 #[inline(always)]
-fn row_slice_mut(bytes: &mut [u8], idx: u32, w: u32) -> &mut [u8] {
-    let from = (idx as usize) * (w as usize);
-    bytes.get_mut(from..from + (w as usize)).unwrap_or(&mut [])
-}
-#[inline(always)]
 pub(crate) unsafe fn load_mask4(m: *const u64) -> [u64; 4] {
     if m.is_null() { [u64::MAX; 4] } else { unsafe { [*m, *m.add(1), *m.add(2), *m.add(3)] } }
-}
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-#[inline(always)]
-pub(crate) fn grp_pair_meta(ga: &SiftGrp, gb: &SiftGrp) -> (u32, u32, u32, [u64; 4], [u64; 4], *const u8, *const u8) {
-    (ga.gid, ga.w, gb.w, ga.pages, gb.pages, ga.off, gb.off)
-}
-#[inline(always)]
-pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4], off: *const u8) {
-    unsafe {
-        ptr::write(o, SiftGrp { gid, w, base: 0, n: 0, pages, off });
-    }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(always)]
@@ -160,154 +155,121 @@ pub(crate) fn andnot_wide_gen(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
 fn cnt_wide_gen(a: &[u8], b: &[u8]) -> u64 {
     a.chunks_exact(8).zip(b.chunks_exact(8)).map(|(ac, bc)| u64::from((ld8_s(ac) & ld8_s(bc)).count_ones())).sum()
 }
+enum Destination<'a> {
+    Separate(&'a mut [core::mem::MaybeUninit<u8>]),
+    InPlace(&'a mut [u8]),
+}
+impl Destination<'_> {
+    #[inline(always)]
+    fn write(&mut self, start: usize, row: &[u8]) {
+        let range = start..start + row.len();
+        match self {
+            Self::Separate(bytes) => {
+                bytes[range].write_copy_of_slice(row);
+            }
+            Self::InPlace(bytes) => bytes[range].copy_from_slice(row),
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) enum GroupOp {
+    And,
+    Or,
+    AndNot,
+}
+
 #[inline(always)]
-pub(crate) unsafe fn grp_and2_inline<F>(
+pub(crate) unsafe fn combine(
     a: &SiftGrp,
     b: &SiftGrp,
-    m: *const u64,
-    o: *mut SiftGrp,
+    mask: [u64; 4],
+    op: GroupOp,
     buf: *mut u8,
-    mut and_wide: F,
-) where
-    F: FnMut(&mut [u8], &[u8], &[u8]) -> bool,
-{
-    let w = a.w.min(b.w);
-    let (mask_words, a_bytes, b_bytes, out_buf) = unsafe {
-        let mw = load_mask4(m);
-        let max_p = grp_npages([
-            a.pages[0] & b.pages[0] & mw[0],
-            a.pages[1] & b.pages[1] & mw[1],
-            a.pages[2] & b.pages[2] & mw[2],
-            a.pages[3] & b.pages[3] & mw[3],
-        ]);
-        (mw, grp_bytes(a), grp_bytes(b), sift_pg_base::guard::opt_slice_mut(buf, max_p * (w as usize)))
+    wide: impl FnMut(&mut [u8], &[u8], &[u8]) -> bool,
+) -> SiftGrp {
+    let w = match op {
+        GroupOp::And => a.w.min(b.w),
+        GroupOp::Or => a.w.max(b.w),
+        GroupOp::AndNot => a.w,
     };
-    let mut pages = [0u64; 4];
-    let (mut ra, mut rb, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
+    let candidates = core::array::from_fn(|i| match op {
+        GroupOp::And => a.pages[i] & b.pages[i] & mask[i],
+        GroupOp::Or => a.pages[i] | b.pages[i],
+        GroupOp::AndNot => a.pages[i],
+    });
+    // and2_self compacts the left input in place. Never borrow that buffer twice.
+    let (left, dst) = unsafe {
+        if ptr::eq(a.off, buf) && !buf.is_null() {
+            (&[][..], Destination::InPlace(sift_pg_base::guard::opt_slice_mut(buf, grp_npages(a.pages) * a.w as usize)))
+        } else {
+            (
+                a.view().bytes,
+                Destination::Separate(sift_pg_base::guard::opt_slice_mut(
+                    buf.cast(),
+                    grp_npages(candidates) * w as usize,
+                )),
+            )
+        }
+    };
+    let lhs = BitmapGroupRef { gid: a.gid, base: a.base, w: a.w, pages: a.pages, bytes: left };
+    let pages = combine_rows(lhs, unsafe { b.view() }, candidates, w, op, dst, wide);
+    SiftGrp { gid: a.gid, w, base: 0, n: 0, pages, off: buf }
+}
+#[inline(always)]
+fn combine_rows(
+    a: BitmapGroupRef<'_>,
+    b: BitmapGroupRef<'_>,
+    mut pages: [u64; 4],
+    w: u32,
+    op: GroupOp,
+    mut dst: Destination<'_>,
+    mut wide: impl FnMut(&mut [u8], &[u8], &[u8]) -> bool,
+) -> [u64; 4] {
+    let (mut ra, mut rb, mut written) = (0u32, 0u32, 0usize);
+    let mut row = [0u8; 64];
+    let row = &mut row[..w as usize];
+    for (j, page) in pages.iter_mut().enumerate() {
         let (pa, pb) = (a.pages[j], b.pages[j]);
-        let mut mm = pa & pb & mask_words[j];
+        let mut mm = *page;
         while mm != 0 {
             let bit = mm & mm.wrapping_neg();
-            let ia = ra + (pa & (bit - 1)).count_ones();
-            let ib = rb + (pb & (bit - 1)).count_ones();
-            let xa = row_slice(a_bytes, ia, a.w);
-            let xb = row_slice(b_bytes, ib, b.w);
-            let dst = row_slice_mut(out_buf, k, w);
+            let left = match &dst {
+                Destination::InPlace(bytes) => &bytes[..],
+                _ => a.bytes,
+            };
+            let x = if pa & bit == 0 { &[][..] } else { row_slice(left, ra + (pa & (bit - 1)).count_ones(), a.w) };
+            let y = if pb & bit == 0 { &[][..] } else { row_slice(b.bytes, rb + (pb & (bit - 1)).count_ones(), b.w) };
+            let x = &x[..x.len().min(row.len())];
+            let y = &y[..y.len().min(row.len())];
             let keep = if w <= 8 {
-                let x = ldn_s(xa, w) & ldn_s(xb, w);
-                if x != 0 {
-                    stn_s(dst, w, x);
-                }
-                x != 0
+                let (x, y) = (ldn_s(x, x.len() as u32), ldn_s(y, y.len() as u32));
+                let v = match op {
+                    GroupOp::And => x & y,
+                    GroupOp::Or => x | y,
+                    GroupOp::AndNot => x & !y,
+                };
+                stn_s(row, w, v);
+                matches!(op, GroupOp::Or) || v != 0
             } else {
-                and_wide(dst, &xa[..w as usize], &xb[..w as usize])
+                wide(row, x, y)
             };
             if keep {
-                k += 1;
-                pages[j] |= bit;
+                dst.write(written, row);
+                written += row.len();
+            } else {
+                *page &= !bit;
             }
             mm &= mm - 1;
         }
         ra += pa.count_ones();
         rb += pb.count_ones();
     }
-    unsafe { grp_set(o, a.gid, w, pages, buf) };
+    pages
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_or2_inline<F>(a: &SiftGrp, b: &SiftGrp, o: *mut SiftGrp, buf: *mut u8, mut or_wide: F)
-where
-    F: FnMut(&mut [u8], &[u8], &[u8]),
-{
-    let w = a.w.max(b.w);
-    let pages = [a.pages[0] | b.pages[0], a.pages[1] | b.pages[1], a.pages[2] | b.pages[2], a.pages[3] | b.pages[3]];
-    let (a_bytes, b_bytes, out_buf) = unsafe {
-        (grp_bytes(a), grp_bytes(b), sift_pg_base::guard::opt_slice_mut(buf, grp_npages(pages) * (w as usize)))
-    };
-    let (mut ia, mut ib, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a.pages[j], b.pages[j]);
-        let mut mm = pages[j];
-        while mm != 0 {
-            let bit = mm & mm.wrapping_neg();
-            let xa = if (pa & bit) != 0 {
-                let s = row_slice(a_bytes, ia, a.w);
-                ia += 1;
-                s
-            } else {
-                &[]
-            };
-            let xb = if (pb & bit) != 0 {
-                let s = row_slice(b_bytes, ib, b.w);
-                ib += 1;
-                s
-            } else {
-                &[]
-            };
-            let dst = row_slice_mut(out_buf, k, w);
-            if w <= 8 {
-                let va = if xa.is_empty() { 0 } else { ldn_s(xa, a.w) };
-                let vb = if xb.is_empty() { 0 } else { ldn_s(xb, b.w) };
-                stn_s(dst, w, va | vb);
-            } else {
-                or_wide(dst, xa, xb);
-            }
-            k += 1;
-            mm &= mm - 1;
-        }
-    }
-    unsafe { grp_set(o, a.gid, w, pages, buf) };
-}
-#[inline(always)]
-pub(crate) unsafe fn grp_andnot_inline<F>(a: &SiftGrp, b: &SiftGrp, o: *mut SiftGrp, buf: *mut u8, mut andnot_wide: F)
-where
-    F: FnMut(&mut [u8], &[u8], &[u8]) -> bool,
-{
-    let (w, wm) = (a.w, a.w.min(b.w));
-    let (a_bytes, b_bytes, out_buf) = unsafe {
-        (grp_bytes(a), grp_bytes(b), sift_pg_base::guard::opt_slice_mut(buf, grp_npages(a.pages) * (w as usize)))
-    };
-    let mut pages = [0u64; 4];
-    let (mut ia, mut rb, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a.pages[j], b.pages[j]);
-        let mut mm = pa;
-        while mm != 0 {
-            let bit = mm & mm.wrapping_neg();
-            let xa = row_slice(a_bytes, ia, w);
-            let xb = if (pb & bit) != 0 {
-                let ib = rb + (pb & (bit - 1)).count_ones();
-                let s = row_slice(b_bytes, ib, b.w);
-                s.get(..wm as usize).unwrap_or(s)
-            } else {
-                &[]
-            };
-            let dst = row_slice_mut(out_buf, k, w);
-            let keep = if w <= 8 {
-                let vb = if xb.is_empty() { 0 } else { ldn_s(xb, wm) };
-                let x = ldn_s(xa, w) & !vb;
-                if x != 0 {
-                    stn_s(dst, w, x);
-                }
-                x != 0
-            } else {
-                andnot_wide(dst, xa, xb)
-            };
-            if keep {
-                k += 1;
-                pages[j] |= bit;
-            }
-            ia += 1;
-            mm &= mm - 1;
-        }
-        rb += pb.count_ones();
-    }
-    unsafe { grp_set(o, a.gid, w, pages, buf) };
-}
-#[inline(always)]
-pub(crate) unsafe fn grp_and_count_inline(a: &SiftGrp, b: &SiftGrp) -> u64 {
+pub(crate) fn grp_and_count_inline(a: BitmapGroupRef<'_>, b: BitmapGroupRef<'_>) -> u64 {
     let w = a.w.min(b.w);
-    let (a_bytes, b_bytes) = unsafe { (grp_bytes(a), grp_bytes(b)) };
+    let (a_bytes, b_bytes) = (a.bytes, b.bytes);
     let mut c = 0u64;
     let (mut ra, mut rb) = (0u32, 0u32);
     for j in 0..4usize {
@@ -332,11 +294,11 @@ pub(crate) unsafe fn grp_and_count_inline(a: &SiftGrp, b: &SiftGrp) -> u64 {
     c
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_count_mask_inline<P>(grp: &SiftGrp, m: *const u64, mut popcount_fn: P) -> u64
+pub(crate) fn grp_count_mask_inline<P>(grp: BitmapGroupRef<'_>, mw: [u64; 4], mut popcount_fn: P) -> u64
 where
     P: FnMut(&[u8]) -> u64,
 {
-    let (mw, bytes) = unsafe { (load_mask4(m), grp_bytes(grp)) };
+    let bytes = grp.bytes;
     let w = grp.w;
     let (mut c, mut r) = (0u64, 0u32);
     for (j, &mj) in mw.iter().enumerate() {
@@ -365,51 +327,31 @@ where
     c
 }
 #[inline(always)]
-unsafe fn emit_tids_inline(row: &[u8], w: u32, blk: u64, out: *mut u64) -> u32 {
-    let mut n = 0u32;
-    for q in (0..w).step_by(8) {
-        let mut v = if w < 8 { ldn_s(row, w) } else { ld8_s(row.get(q as usize..).unwrap_or(&[])) };
-        while v != 0 {
-            unsafe { *out.add(n as usize) = blk | u64::from(q * 8 + v.trailing_zeros() + 1) };
-            n += 1;
-            v &= v - 1;
-        }
-    }
-    n
-}
-#[inline(always)]
-pub(crate) unsafe fn grp_tids_inline(grp: &SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    let (mw, bytes) = unsafe { (load_mask4(m), grp_bytes(grp)) };
-    let w = grp.w;
+pub(crate) fn grp_tids_inline(grp: BitmapGroupRef<'_>, mw: [u64; 4], mut emit: impl FnMut(u32, u64)) -> u32 {
     let gbase = u64::from(grp.gid) << (SIFT_GROUP_SHIFT + 16);
     let (mut r, mut n) = (0u32, 0u32);
-    for (j, &mj) in mw.iter().enumerate() {
-        let p = grp.pages[j];
-        let mm = p & mj;
-        if mm == p {
-            let mut rem = mm;
-            while rem != 0 {
-                let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                n += unsafe { emit_tids_inline(row_slice(bytes, r, w), w, blk, out.add(n as usize)) };
-                r += 1;
-                rem &= rem - 1;
+    for (j, &p) in grp.pages.iter().enumerate() {
+        let mut rem = p & mw[j];
+        while rem != 0 {
+            let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
+            let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
+            for (q, chunk) in row_slice(grp.bytes, idx, grp.w).chunks(8).enumerate() {
+                let mut v = ld_upto8_s(chunk);
+                while v != 0 {
+                    emit(n, blk | (q as u64 * 64 + u64::from(v.trailing_zeros()) + 1));
+                    n += 1;
+                    v &= v - 1;
+                }
             }
-        } else {
-            let mut rem = mm;
-            while rem != 0 {
-                let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
-                let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                n += unsafe { emit_tids_inline(row_slice(bytes, idx, w), w, blk, out.add(n as usize)) };
-                rem &= rem - 1;
-            }
-            r += p.count_ones();
+            rem &= rem - 1;
         }
+        r += p.count_ones();
     }
     n
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32) -> u32 {
-    let (gs_bytes, gu_bytes) = unsafe { (grp_bytes(gs), grp_bytes(gu)) };
+pub(crate) fn grp_ranks_inline(gs: BitmapGroupRef<'_>, gu: BitmapGroupRef<'_>, mut emit: impl FnMut(u32, u32)) -> u32 {
+    let (gs_bytes, gu_bytes) = (gs.bytes, gu.bytes);
     let (w, ws) = (gs.w, gu.w);
     let (mut rs, mut done, mut n, mut ks) = (0u32, 0u32, 0u32, 0u32);
     let mut cnt = u64::from(gs.base);
@@ -436,10 +378,7 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
                 let mut v = if ws < 8 { ldn_s(xu, ws) } else { ld8_s(xu.get(q as usize..).unwrap_or(&[])) };
                 while v != 0 {
                     let bit_mask = (v & v.wrapping_neg()) - 1;
-                    unsafe {
-                        *rank.add(n as usize) =
-                            (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones())) as u32;
-                    }
+                    emit(n, (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones())) as u32);
                     n += 1;
                     v &= v - 1;
                 }
@@ -592,6 +531,7 @@ macro_rules! bm25_grp_table {
         om_scan = $om:ident => $om_k:path;
         and_wide = $and_w:path;
     ) => {
+        use $crate::bm25::simd::{combine,GroupOp,load_mask4};
         $crate::bm25_ffi_slots! {
             $(#[$feat])*
             popcount = $pop => $pop_k;
@@ -608,7 +548,7 @@ macro_rules! bm25_grp_table {
             o: *mut $crate::bm25::simd::SiftGrp,
             buf: *mut u8,
         ) {
-            unsafe { $crate::bm25::simd::grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y| $and_w(d, x, y)) };
+            unsafe { o.write(combine(&*a,&*b,load_mask4(m),GroupOp::And,buf,|d,x,y| $and_w(d,x,y))) };
         }
         #[inline(never)]
         $(#[$feat])*
@@ -618,7 +558,7 @@ macro_rules! bm25_grp_table {
             o: *mut $crate::bm25::simd::SiftGrp,
             buf: *mut u8,
         ) {
-            unsafe { $crate::bm25::simd::grp_or2_inline(&*a, &*b, o, buf, $crate::bm25::simd::or_wide_gen) };
+            unsafe { o.write(combine(&*a,&*b,[!0;4],GroupOp::Or,buf,|d,x,y| { $crate::bm25::simd::or_wide_gen(d,x,y); true })) };
         }
         #[inline(never)]
         $(#[$feat])*
@@ -628,7 +568,7 @@ macro_rules! bm25_grp_table {
             o: *mut $crate::bm25::simd::SiftGrp,
             buf: *mut u8,
         ) {
-            unsafe { $crate::bm25::simd::grp_andnot_inline(&*a, &*b, o, buf, $crate::bm25::simd::andnot_wide_gen) };
+            unsafe { o.write(combine(&*a,&*b,[!0;4],GroupOp::AndNot,buf,$crate::bm25::simd::andnot_wide_gen)) };
         }
         #[inline(never)]
         $(#[$feat])*
@@ -636,17 +576,17 @@ macro_rules! bm25_grp_table {
             a: *const $crate::bm25::simd::SiftGrp,
             b: *const $crate::bm25::simd::SiftGrp,
         ) -> u64 {
-            unsafe { $crate::bm25::simd::grp_and_count_inline(&*a, &*b) }
+            unsafe { $crate::bm25::simd::grp_and_count_inline((*a).view(),(*b).view()) }
         }
         #[inline(never)]
         $(#[$feat])*
         unsafe extern "C" fn grp_count_mask(g: *const $crate::bm25::simd::SiftGrp, m: *const u64) -> u64 {
-            unsafe { $crate::bm25::simd::grp_count_mask_inline(&*g, m, |s| $pop_k(s)) }
+            unsafe { $crate::bm25::simd::grp_count_mask_inline((*g).view(),load_mask4(m), |s| $pop_k(s)) }
         }
         #[inline(never)]
         $(#[$feat])*
         unsafe extern "C" fn grp_tids(g: *const $crate::bm25::simd::SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-            unsafe { $crate::bm25::simd::grp_tids_inline(&*g, m, out) }
+            unsafe { $crate::bm25::simd::grp_tids_inline((*g).view(),load_mask4(m),|i,t| out.add(i as usize).write(t)) }
         }
         #[inline(never)]
         $(#[$feat])*
@@ -655,7 +595,7 @@ macro_rules! bm25_grp_table {
             sub: *const $crate::bm25::simd::SiftGrp,
             rank: *mut u32,
         ) -> u32 {
-            unsafe { $crate::bm25::simd::grp_ranks_inline(&*src, &*sub, rank) }
+            unsafe { $crate::bm25::simd::grp_ranks_inline((*src).view(),(*sub).view(),|i,r| rank.add(i as usize).write(r)) }
         }
         #[inline(never)]
         $(#[$feat])*

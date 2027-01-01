@@ -1,7 +1,7 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::bm25::simd::{
-    SiftGrp, SiftKernels, ef_rank_inline, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
-    grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_set, grp_tids_inline, load_mask4,
+    GroupOp, SiftGrp, SiftKernels, combine, ef_rank_inline, grp_and_count_inline, grp_count_mask_inline,
+    grp_ranks_inline, grp_tids_inline, load_mask4,
 };
 use core::arch::x86_64::*;
 
@@ -81,12 +81,12 @@ unsafe fn andnot_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     }
 }
 #[inline(always)]
-unsafe fn narrow_for_each_chunk<F>(a: *const SiftGrp, b: *const SiftGrp, w: usize, ch: u32, mut f: F) -> (u32, [u64; 4])
+unsafe fn narrow_for_each_chunk<F>(a: &SiftGrp, b: &SiftGrp, w: usize, ch: u32, mut f: F) -> (u32, [u64; 4])
 where
     F: FnMut(usize, u32, u64, u64, *const u8, *const u8, &mut [u64; 4]),
 {
     unsafe {
-        let (gid, _, _, a_pages, b_pages, mut pa, mut pb) = grp_pair_meta(&*a, &*b);
+        let (gid, a_pages, b_pages, mut pa, mut pb) = (a.gid, a.pages, b.pages, a.off, b.off);
         let mask = if ch == 64 { u64::MAX } else { (1u64 << ch) - 1 };
         let mut pages = [0u64; 4];
         for j in 0..4usize {
@@ -143,10 +143,10 @@ macro_rules! narrow_avx512_kernels {
             }
             #[inline(always)]
             pub(crate) unsafe fn and2(
-                a: *const SiftGrp,
-                b: *const SiftGrp,
+                a: &SiftGrp,
+                b: &SiftGrp,
                 m: *const u64,
-                o: *mut SiftGrp,
+                o: &mut core::mem::MaybeUninit<SiftGrp>,
                 buf: *mut u8,
             ) {
                 unsafe {
@@ -164,11 +164,11 @@ macro_rules! narrow_avx512_kernels {
                             out_p[j] |= u64::from(keep) << h;
                         }
                     });
-                    grp_set(o, gid, W as u32, pages, buf);
+                    o.write(SiftGrp { gid, w: W as u32, base: 0, n: 0, pages, off: buf });
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn or2(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
+            pub(crate) unsafe fn or2(a: &SiftGrp, b: &SiftGrp, o: &mut core::mem::MaybeUninit<SiftGrp>, buf: *mut u8) {
                 unsafe {
                     let mut d = buf;
                     let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
@@ -182,11 +182,16 @@ macro_rules! narrow_avx512_kernels {
                             out_p[j] |= u64::from(mu) << h;
                         }
                     });
-                    grp_set(o, gid, W as u32, pages, buf);
+                    o.write(SiftGrp { gid, w: W as u32, base: 0, n: 0, pages, off: buf });
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn andnot(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
+            pub(crate) unsafe fn andnot(
+                a: &SiftGrp,
+                b: &SiftGrp,
+                o: &mut core::mem::MaybeUninit<SiftGrp>,
+                buf: *mut u8,
+            ) {
                 unsafe {
                     let mut d = buf;
                     let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
@@ -201,11 +206,11 @@ macro_rules! narrow_avx512_kernels {
                             out_p[j] |= u64::from(keep) << h;
                         }
                     });
-                    grp_set(o, gid, W as u32, pages, buf);
+                    o.write(SiftGrp { gid, w: W as u32, base: 0, n: 0, pages, off: buf });
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn and_count(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
+            pub(crate) unsafe fn and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
                     let _ = narrow_for_each_chunk(a, b, W, $ch, |_, _, ma, mb, pa, pb, _| {
@@ -221,10 +226,10 @@ macro_rules! narrow_avx512_kernels {
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn count_mask(g: *const SiftGrp, m: *const u64) -> u64 {
+            pub(crate) unsafe fn count_mask(g: &SiftGrp, m: *const u64) -> u64 {
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
-                    let group = &*g;
+                    let group = g;
                     let (g_pages, mut p) = (group.pages, group.off);
                     for (j, &mj) in sift_pg_base::guard::opt_slice(m, 4usize).iter().enumerate() {
                         for h in (0..64u32).step_by($ch as usize) {
@@ -322,10 +327,10 @@ unsafe fn expand_u64_mask(p: *const u8, lm: __mmask8) -> __m512i {
 }
 #[inline(always)]
 unsafe fn wide_and2_k<const K: u32>(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
+    a: &SiftGrp,
+    b: &SiftGrp,
     m: *const u64,
-    o: *mut SiftGrp,
+    o: &mut core::mem::MaybeUninit<SiftGrp>,
     buf: *mut u8,
 ) {
     let step = 8 / K;
@@ -351,11 +356,11 @@ unsafe fn wide_and2_k<const K: u32>(
                 out_p[j] |= u64::from(keep) << h;
             }
         });
-        grp_set(o, gid, K * 8, pages, buf);
+        o.write(SiftGrp { gid, w: K * 8, base: 0, n: 0, pages, off: buf });
     }
 }
 #[inline(always)]
-unsafe fn wide_and_count_k<const K: u32>(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
+unsafe fn wide_and_count_k<const K: u32>(a: &SiftGrp, b: &SiftGrp) -> u64 {
     let step = 8 / K;
     let bytes = (K * 8) as usize;
     unsafe {
@@ -382,7 +387,9 @@ unsafe extern "C" fn bm25_and2_avx512(
     buf: *mut u8,
 ) {
     unsafe {
-        if let Some(width) = common_width(&*a, &*b) {
+        let (a, b) = (&*a, &*b);
+        if let Some(width) = common_width(a, b) {
+            let o = &mut *o.cast::<core::mem::MaybeUninit<SiftGrp>>();
             narrow_binary!(width, and2, a, b, m, o, buf);
             match width {
                 16 => return wide_and2_k::<2>(a, b, m, o, buf),
@@ -395,7 +402,7 @@ unsafe extern "C" fn bm25_and2_avx512(
                 _ => {}
             }
         }
-        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y| and_wide_inline_avx512(d, x, y));
+        o.write(combine(a, b, load_mask4(m), GroupOp::And, buf, |d, x, y| and_wide_inline_avx512(d, x, y)));
     }
 }
 #[inline(never)]
@@ -404,12 +411,15 @@ unsafe extern "C" fn bm25_and2_avx512(
 )]
 unsafe extern "C" fn bm25_or2_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
-        if let Some(width) = common_width(&*a, &*b) {
+        let (a, b) = (&*a, &*b);
+        if let Some(width) = common_width(a, b) {
+            let o = &mut *o.cast::<core::mem::MaybeUninit<SiftGrp>>();
             narrow_binary!(width, or2, a, b, o, buf);
         }
-        grp_or2_inline(&*a, &*b, o, buf, |d, x, y| {
+        o.write(combine(a, b, [!0; 4], GroupOp::Or, buf, |d, x, y| {
             or_wide_inline_avx512(d, x, y);
-        });
+            true
+        }));
     }
 }
 #[inline(never)]
@@ -418,10 +428,12 @@ unsafe extern "C" fn bm25_or2_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *m
 )]
 unsafe extern "C" fn bm25_andnot_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
-        if let Some(width) = common_width(&*a, &*b) {
+        let (a, b) = (&*a, &*b);
+        if let Some(width) = common_width(a, b) {
+            let o = &mut *o.cast::<core::mem::MaybeUninit<SiftGrp>>();
             narrow_binary!(width, andnot, a, b, o, buf);
         }
-        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y| andnot_wide_inline_avx512(d, x, y));
+        o.write(combine(a, b, [!0; 4], GroupOp::AndNot, buf, |d, x, y| andnot_wide_inline_avx512(d, x, y)));
     }
 }
 #[inline(never)]
@@ -430,7 +442,8 @@ unsafe extern "C" fn bm25_andnot_avx512(a: *const SiftGrp, b: *const SiftGrp, o:
 )]
 unsafe extern "C" fn bm25_and_count_avx512(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
     unsafe {
-        if let Some(width) = common_width(&*a, &*b) {
+        let (a, b) = (&*a, &*b);
+        if let Some(width) = common_width(a, b) {
             narrow_binary!(width, and_count, a, b);
             match width {
                 16 => return wide_and_count_k::<2>(a, b),
@@ -443,7 +456,7 @@ unsafe extern "C" fn bm25_and_count_avx512(a: *const SiftGrp, b: *const SiftGrp)
                 _ => {}
             }
         }
-        grp_and_count_inline(&*a, &*b)
+        grp_and_count_inline(a.view(), b.view())
     }
 }
 #[inline(never)]
@@ -459,11 +472,11 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
             return bm25_popcount_avx512(group.off, np * (group.w as usize));
         }
         match group.w {
-            1 => n8::count_mask(g, m),
-            2 => n16::count_mask(g, m),
-            4 => n32::count_mask(g, m),
-            8 => n64::count_mask(g, m),
-            _ => grp_count_mask_inline(group, m, |s| sift_simd::bits::bits_count_bytes_avx512(s)),
+            1 => n8::count_mask(group, m),
+            2 => n16::count_mask(group, m),
+            4 => n32::count_mask(group, m),
+            8 => n64::count_mask(group, m),
+            _ => grp_count_mask_inline(group.view(), load_mask4(m), |s| sift_simd::bits::bits_count_bytes_avx512(s)),
         }
     }
 }
@@ -472,14 +485,14 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_tids_avx512(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    unsafe { grp_tids_inline(&*g, m, out) }
+    unsafe { grp_tids_inline((*g).view(), load_mask4(m), |i, t| out.add(i as usize).write(t)) }
 }
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_ranks_avx512(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
-    unsafe { grp_ranks_inline(&*src, &*sub, rank) }
+    unsafe { grp_ranks_inline((*src).view(), (*sub).view(), |i, r| rank.add(i as usize).write(r)) }
 }
 #[inline(never)]
 #[target_feature(
