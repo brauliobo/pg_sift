@@ -32,7 +32,7 @@ use crate::table::col::dict::sift_rs_cdict_intern;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
 use crate::table::col::ktab::sift_ktab_begin;
-use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc, si_reset};
+use crate::table::host_helpers::{host_alloc, host_realloc, si_reset};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -127,7 +127,7 @@ pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
         if p.kind != SIFT_COLK_GROUP {
             return false;
         }
-        let (ppath, dpath) = (cstr_bytes(p.path), cstr_bytes(d.path));
+        let (ppath, dpath) = (p.path_bytes(), d.path_bytes());
         !ppath.windows(2).any(|w| w == b".*") && !dpath.windows(4).any(|w| w == b"#key")
     }
 }

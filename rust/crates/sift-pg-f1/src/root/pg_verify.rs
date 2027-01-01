@@ -304,13 +304,17 @@ pub(super) fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftErr
         let scols = scope_columns(ns, |offset| opt_slice(cv.scope_cols.add(offset), (*cv.schema).ncols()))?;
         let (mut ndocs, mut nscope_rows) = (cv.ndocs, cv.nscope_rows);
         let batch_ptr = cv.batch;
+        let mut segcx = core::mem::ManuallyDrop::new(
+            sift_pg_base::pg::PgMemCtx::from_owned(cv.segcx)
+                .ok_or_else(|| SiftError::invariant("missing verify segment context"))?,
+        );
         let res = vfy_step_segment_impl(
             cv,
             cv.index,
             &*cv.schema,
             opt_slice(cv.scope_leaf, ns),
             &scols[..ns],
-            &*cv.segcx,
+            &mut segcx,
             &mut *batch_ptr,
             &*info.seg,
             seg_at,
@@ -360,11 +364,15 @@ pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), Sift
         let res = (|| -> Result<(), SiftError> {
             let (view, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(cv.index, 0, false, false)?;
             let batch_ptr = cv.batch;
+            let mut segcx = core::mem::ManuallyDrop::new(
+                sift_pg_base::pg::PgMemCtx::from_owned(cv.segcx)
+                    .ok_or_else(|| SiftError::invariant("missing verify segment context"))?,
+            );
             let col_res = vfy_collect_all_keys_impl(
                 cv,
                 cv.index,
                 &*cv.schema,
-                &*cv.segcx,
+                &mut segcx,
                 &mut *batch_ptr,
                 opt_slice(segs, nsegs.max(0) as usize),
             );

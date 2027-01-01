@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
 }
 #[inline]
 pub unsafe fn def_has_path(d: &SiftColDef) -> bool {
-    !unsafe { cstr_bytes(d.path) }.is_empty()
+    !unsafe { d.path_bytes() }.is_empty()
 }
 #[inline]
 pub unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
@@ -172,7 +172,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
         if d.store == SIFT_COLS_VAR && (d.kind != SIFT_COLK_SCALAR || d.parent != -1) {
             return Some("a variable-length leaf is a top level scalar");
         }
-        let path_len = unsafe { cstr_bytes(d.path) }.len();
+        let path_len = unsafe { d.path_bytes() }.len();
         if path_len > usize::from(u16::MAX) {
             return Some("leaf path too long");
         }
@@ -228,7 +228,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     None
 }
 fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
-    let path = unsafe { cstr_bytes(d.path) };
+    let path = unsafe { d.path_bytes() };
     let flags = if with_flags { d.flags } else { 0 };
     out.extend_from_slice(&d.id.to_le_bytes());
     out.extend_from_slice(&d.parent.to_le_bytes());
@@ -266,8 +266,12 @@ unsafe fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut
         let mut flags = sift_pg_base::abi::shared_types::ColSchemaFlags::default();
         for (i, d) in defs.iter().enumerate() {
             let mut copy = *d;
-            copy.path = host_strdup_bytes(mcxt, cstr_bytes(d.path));
-            copy.name = if d.name.is_null() { ptr::null() } else { host_strdup_bytes(mcxt, cstr_bytes(d.name)) };
+            copy.set_path(core::ptr::NonNull::new(host_strdup_bytes(mcxt, d.path_bytes())));
+            copy.set_name(if d.has_name() {
+                core::ptr::NonNull::new(host_strdup_bytes(mcxt, d.name_bytes()))
+            } else {
+                None
+            });
             cols.add(i).write(copy);
             if d.kind == SIFT_COLK_GROUP {
                 ngroups += 1;
@@ -403,23 +407,21 @@ pub unsafe extern "C" fn sift_cschema_parse(mcxt: *mut HostMemCtx, data: *const 
             p.push(0);
             pos += pathlen;
             path_bufs.push(p);
-            defs.push(SiftColDef {
-                id,
-                parent,
-                kind,
-                store,
-                flags,
-                attno,
-                col_type,
-                path: ptr::null(),
-                scale,
-                lanes,
-                lane,
-                name: ptr::null(),
-            });
+            let mut def = SiftColDef::default();
+            def.id = id;
+            def.parent = parent;
+            def.kind = kind;
+            def.store = store;
+            def.flags = flags;
+            def.attno = attno;
+            def.col_type = col_type;
+            def.scale = scale;
+            def.lanes = lanes;
+            def.lane = lane;
+            defs.push(def);
         }
         for (def, pbuf) in defs.iter_mut().zip(path_bufs.iter()) {
-            def.path = pbuf.as_ptr().cast::<c_char>();
+            def.set_path(core::ptr::NonNull::new(pbuf.as_ptr().cast::<c_char>().cast_mut()));
         }
         let valid = schema_check_c(&defs).is_none() && schema_hash_c(&defs) == stored_hash;
         if !valid {

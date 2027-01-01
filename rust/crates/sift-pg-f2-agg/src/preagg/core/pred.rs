@@ -58,7 +58,7 @@ const fn col_has_kinds(d: &SiftColDef) -> bool {
 }
 #[inline]
 pub(super) fn col_has_path(d: &SiftColDef) -> bool {
-    !d.path.is_null() && unsafe { *d.path != 0 }
+    !unsafe { d.path_bytes() }.is_empty()
 }
 pub(super) use crate::preagg::core::cost_memo::nv as node_view;
 fn qual_var(n: Option<&sift_abi::PgNode>) -> Option<(CPgNodeView, c_int, bool)> {

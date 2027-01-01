@@ -57,8 +57,8 @@ unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
         }
     };
     for (c, d) in cols.iter().enumerate() {
-        if i32::from(d.parent) == parent && !d.path.is_null() {
-            let bytes = unsafe { core::ffi::CStr::from_ptr(d.path).to_bytes() };
+        if i32::from(d.parent) == parent {
+            let bytes = unsafe { d.path_bytes() };
             if bytes.len() > 4 && bytes.ends_with(b"#key") {
                 return c as c_int;
             }

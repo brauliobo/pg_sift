@@ -127,7 +127,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
                 }
                 d.id = (n + i) as i16;
                 d.attno = a as i16;
-                d.name = att_name;
+                d.set_name(core::ptr::NonNull::new(att_name.cast_mut()));
                 d.parent = if d.parent < 0 { -1 } else { (n + i32::from(d.parent)) as i16 };
             }
             n += k;
@@ -174,8 +174,8 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         r.schema = schema;
         let names: *mut *mut c_char = crate::common::palloc_array(n as usize, false)?;
         for (i, d) in sift_pg_base::guard::opt_slice(defs, n.max(0) as usize).iter().enumerate() {
-            let src = if !d.path.is_null() && *d.path != 0 {
-                core::ffi::CStr::from_ptr(d.path)
+            let src = if let Some(path) = d.path().filter(|p| !p.is_empty()) {
+                path
             } else {
                 sift_r3_rel_desc_attname(&*desc, c_int::from(d.attno))
             };
@@ -219,9 +219,8 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             pfree((*names.add(i)).cast());
         }
         for i in r.derived_first as usize..n as usize {
-            let p = (*defs.add(i)).path;
-            if !p.is_null() {
-                pfree(p as *mut _);
+            if let Some(p) = (*defs.add(i)).take_path() {
+                pfree(p.as_ptr().cast());
             }
         }
         pfree(names.cast());

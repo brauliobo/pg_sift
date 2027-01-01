@@ -170,7 +170,9 @@ pub(crate) fn layout_build_rs<'a>(
         }
     };
     let npath: usize = attrs.iter().skip(1).map(|attr| attr.n.max(0) as usize).sum();
-    let mut defs = vec![SiftColDef { parent: -1, path: c"".as_ptr(), ..SiftColDef::default() }; natts + npath + 1];
+    let mut def0 = SiftColDef::default().with_path_cstr(c"");
+    def0.parent = -1;
+    let mut defs = vec![def0; natts + npath + 1];
     let mut n = 0usize;
     for a in 1..=natts {
         leaf_sl[a] = -1;
@@ -183,18 +185,16 @@ pub(crate) fn layout_build_rs<'a>(
         let (store, scale) = crate::dml::datum_io::att_store_rs(ai.form, base_oid, ai.byval, ai.length);
         let ty = sift_col_type_of_oid(base_oid);
         leaf_sl[a] = n as i32;
-        defs[n] = SiftColDef {
-            id: n as i16,
-            parent: -1,
-            kind: SIFT_COLK_SCALAR,
-            store,
-            attno: a as i16,
-            col_type: ty,
-            path: c"".as_ptr(),
-            scale,
-            name: ai.name.as_ptr(),
-            ..SiftColDef::default()
-        };
+        let mut d = SiftColDef::default().with_path_cstr(c"");
+        d.id = n as i16;
+        d.parent = -1;
+        d.kind = SIFT_COLK_SCALAR;
+        d.store = store;
+        d.attno = a as i16;
+        d.col_type = ty;
+        d.scale = scale;
+        d.set_name(core::ptr::NonNull::new(ai.name.as_ptr().cast_mut()));
+        defs[n] = d;
         if def_needs_wide(&defs[n]) {
             defs[n].col_type = SIFT_COLT_OTHER;
         }
@@ -211,27 +211,24 @@ pub(crate) fn layout_build_rs<'a>(
             let mut path = *def;
             // SAFETY: the adapter owns k path definitions for this attribute.
             unsafe { sift_col_shred_leaf(&*shred.cast(), a as i32, i as i32, &mut *ptr::from_mut(&mut path).cast()) };
-            *def = SiftColDef {
-                id: (n + i) as i16,
-                attno: a as i16,
-                name: name.as_ptr(),
-                parent: if path.parent < 0 { -1 } else { (n as i16) + path.parent },
-                ..path
-            };
+            let mut d = path;
+            d.id = (n + i) as i16;
+            d.attno = a as i16;
+            d.set_name(core::ptr::NonNull::new(name.as_ptr().cast_mut()));
+            d.parent = if path.parent < 0 { -1 } else { (n as i16) + path.parent };
+            *def = d;
         }
         n += k;
     }
     let exc = n as i32;
-    defs[n] = SiftColDef {
-        id: n as i16,
-        parent: -1,
-        kind: SIFT_COLK_SCALAR,
-        store: SIFT_COLS_VAR,
-        attno: 0,
-        col_type: SIFT_COLT_BYTEA,
-        path: c"exceptions".as_ptr(),
-        ..SiftColDef::default()
-    };
+    let mut exc_def = SiftColDef::default().with_path_cstr(c"exceptions");
+    exc_def.id = n as i16;
+    exc_def.parent = -1;
+    exc_def.kind = SIFT_COLK_SCALAR;
+    exc_def.store = SIFT_COLS_VAR;
+    exc_def.attno = 0;
+    exc_def.col_type = SIFT_COLT_BYTEA;
+    defs[n] = exc_def;
     n += 1;
     let lim = sift_pg_base::c::limit_of(c"col_leaves", SIFT_COL_MAX_COLS as i64) as usize;
     if n > lim {

@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             6 | 7 => {
                 let mut o_u64 = 0u64;
                 seg_result(Segment::from_ref(&*a.cast()), |s| {
-                    let g = &mut *b.cast::<crate::seg::GOrdLeafC>().cast_mut();
+                    let g = &mut *b.cast::<crate::seg::GOrdLeafC<'_>>().cast_mut();
                     if id == 6 {
                         o_u64 = u64::from(crate::seg::probe::probe_ok(s, g, i0 as c_int)?);
                     } else {

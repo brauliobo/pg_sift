@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const sift_abi::handles::SiftColS
         if def.kind != SIFT_COLK_SCALAR || def.parent >= 0 {
             return false;
         }
-        let has_path = !def.path.is_null() && { *def.path != 0 };
+        let has_path = !def.path_bytes().is_empty();
         let has_kinds = def.store != SIFT_COLS_VAR && has_path && def.lane == 0 && (def.flags & SIFT_COLD_DERIVED) == 0;
         match def.col_type {
             SIFT_COLT_INT2

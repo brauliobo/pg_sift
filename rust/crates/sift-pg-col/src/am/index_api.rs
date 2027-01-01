@@ -189,8 +189,8 @@ pub unsafe extern "C" fn sift_col_index_defs(idx: *mut HostRel) -> *const CSiftC
 pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftColDef) -> *const c_char {
     unsafe {
         let d = &*def;
-        if !d.path.is_null() && *d.path != 0 {
-            return d.path;
+        if let Some(path) = d.path().filter(|p| !p.is_empty()) {
+            return path.as_ptr();
         }
         let info = cm_rel_info(idx);
         let aq = attribute_info(info.desc, d.attno);

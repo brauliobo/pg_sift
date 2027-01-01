@@ -46,7 +46,6 @@ use sift_f1_store::dml_scan_reader_abi_types::CSiftWbufSpan;
 use sift_f1_store::ws_abi_types::SiftAggGranCountsC;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_col::host::types::SiftColSelC;
 use sift_table_f1::read_plan::{wbuf_has, wbuf_window};
 use std::ffi::CString;
 
@@ -63,17 +62,6 @@ const ZERO_DICT: SiftSrcDictC = SiftSrcDictC {
     gctx: ptr::null(),
 };
 const ZERO_CONST: SiftSrcConstC = SiftSrcConstC { unknown: false, isnull: false, v: 0 };
-const ZERO_SEL: SiftSrcSelC = SiftSrcSelC {
-    keep: ptr::null(),
-    compact: false,
-    sel: SiftColSelC { n: 0, nwords: 0, count: 0, bits: ptr::null_mut() },
-    nrow: 0,
-    units_skipped: 0,
-    mcxt: ptr::null_mut(),
-    idx: ptr::null_mut(),
-    idxcap: 0,
-    heapoid: 0,
-};
 const ZERO_ZONES: SiftSrcZoneTestsC = SiftSrcZoneTestsC {
     zfor: ptr::null(),
     zone: ptr::null_mut(),
@@ -116,7 +104,7 @@ pub(crate) struct Reader<'a> {
     pub ss: CSiftTblScanState,
     lay: &'a SiftSrcLayoutC,
     pub(super) leaves: &'a [SiftSrcLeafC],
-    pub sel: SiftSrcSelC,
+    pub sel: SiftSrcSelC<'a>,
     pub dict: Vec<SiftSrcDictC>,
     pub adict: Vec<SiftSrcDictC>,
     pub absent: Vec<SiftSrcConstC>,
@@ -166,7 +154,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSr
 
             let leaves_sl = opt_slice_mut(leaves, nleaves);
             for (i, (def, lf)) in sv.cols().iter().take(nleaves).zip(leaves_sl.iter_mut()).enumerate() {
-                if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
+                if def.attno > 0 && !def.path_bytes().is_empty() {
                     crate::dml::stor_direct::src_def_leaf(i, sv.cols(), desc, lf)?;
                     continue;
                 }
@@ -241,8 +229,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
                 let reg_snap = crate::table::f2::pg::register_snapshot(snapshot.as_ptr())?;
                 let relid = u64::from(crate::table::leaf::rel_id(&heap));
-                let mut sel = ZERO_SEL;
-                let _ = crate::dml::stor_direct::init_selection(&mut sel, mcxt, relid)?;
+                let sel = SiftSrcSelC::new(mcxt, relid as u32);
                 crate::table::f2::pg::count_scan(heap.as_ptr())?;
                 let (dir, mut wbuf): (*mut SiftDirSnapshotC, Vec<CSiftTblSeg>) = if let Some(view) = view {
                     let vh = view.as_ref();
@@ -383,10 +370,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     let mut col = vec![-1i32; nl];
                     let mut leaf_of_col = vec![-1i32; sc_cols.len()];
                     for (i, want) in cur_cols.iter().take(nl).enumerate() {
-                        let w_path = if want.path.is_null() { "" } else { cstr_str(want.path) };
+                        let w_path = want.path().and_then(|p| p.to_str().ok()).unwrap_or("");
                         let mut found = -1i32;
                         for (j, have) in sc_cols.iter().enumerate() {
-                            let h_path = if have.path.is_null() { "" } else { cstr_str(have.path) };
+                            let h_path = have.path().and_then(|p| p.to_str().ok()).unwrap_or("");
                             if have.attno != want.attno || h_path != w_path {
                                 continue;
                             }
@@ -603,14 +590,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(t: &mut Reader<'_>, unit: &m
                 }
                 t.last = bk;
                 let best = &mut *t.parts[bk as usize];
-                t.sel.nrow = best.unit.nrows;
-                let mut nrow = t.sel.nrow;
-                if !t.sel.keep.is_null() {
-                    let Some(rows) = crate::dml::stor_direct::selection_unit(&mut t.sel, &mut best.unit)? else {
-                        continue;
-                    };
-                    nrow = rows;
-                }
+                let Some(nrow) = crate::dml::stor_direct::selection_unit(&mut t.sel, &mut best.unit)? else {
+                    continue;
+                };
                 u.sb = best.unit.sb;
                 u.nrow = nrow as c_int;
                 u.nsu = best.unit.nsu;
@@ -622,8 +604,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(t: &mut Reader<'_>, unit: &m
 }
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_select(t: &mut Reader<'_>, keep: Option<&SiftFilter>) {
-    // SAFETY: caller passes a live `SiftF1TblRs`.
-    t.sel.keep = keep.map_or(ptr::null_mut(), SiftFilter::as_ptr).cast();
+    // SAFETY: caller passes a live `SiftF1TblRs` and a filter that outlives the reader.
+    unsafe { t.sel.set_keep(keep.map(|filter| &*ptr::from_ref(filter).cast())) };
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_dict_match(
     _impl_ptr: Option<&Reader<'_>>,

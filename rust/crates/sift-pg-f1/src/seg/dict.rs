@@ -130,11 +130,11 @@ pub(crate) fn dict_load<'cx>(
     // SAFETY: the parser returns a fresh dictionary in mcxt or null.
     unsafe { d.as_mut() }.ok_or_else(|| seg_corrupt(format!("The dictionary of leaf {col} is malformed.")))
 }
-pub(super) fn loaded_dict(seg: Segment<'_>, col: c_int) -> Option<&Cell<SiftCDictC>> {
+pub(super) fn loaded_dict<'s>(seg: Segment<'s>, col: c_int) -> Option<&'s Cell<SiftCDictC>> {
     let leaf = seg.leaf(col);
     leaf.dict.or_else(|| leaf.stream.filter(|s| s.memory.borrow().is_some()).map(|s| &s.dict))
 }
-pub(crate) fn cseg_dict(seg: Segment<'_>, col: c_int) -> Result<Option<&Cell<SiftCDictC>>, SiftError> {
+pub(crate) fn cseg_dict<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s Cell<SiftCDictC>>, SiftError> {
     if !seg.is_str(col) {
         return Ok(None);
     }

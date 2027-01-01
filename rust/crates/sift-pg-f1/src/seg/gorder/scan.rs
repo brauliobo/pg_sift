@@ -14,12 +14,14 @@ use crate::table::col::gorder::dec::sift_cgord_decode_keys;
 use crate::table::col::gquant::sift_gq_kmax;
 use core::ffi::c_int;
 use core::ops::Range;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 #[inline]
-unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
-    unsafe { ptr::read_unaligned(g.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize).cast::<i64>()) }
+fn seg_gord_dir_first(g: &GOrdLeafC<'_>, c: u32) -> Result<i64, SiftError> {
+    let bytes = g
+        .dirent_bytes(c, SIFT_CGORD_DIRENT as usize)
+        .ok_or_else(|| seg_corrupt(format!("The global order has a malformed directory entry {c}.")))?;
+    Ok(i64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]))
 }
 fn gord_chunk_memo(seg: Segment<'_>, col: c_int, at: u32, memo: &mut SiftCGOrdBufC) -> Result<u32, SiftError> {
     if memo.at != at || (!memo.compact && (memo.afrom != 0 || memo.an < memo.rows)) {
@@ -27,9 +29,9 @@ fn gord_chunk_memo(seg: Segment<'_>, col: c_int, at: u32, memo: &mut SiftCGOrdBu
     }
     Ok(memo.cm)
 }
-unsafe fn gord_keys(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+fn gord_keys<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     memo: &mut SiftCGOrdBufC,
@@ -37,7 +39,7 @@ unsafe fn gord_keys(
     let at = c * gr.hdr.crows;
     let m = cgord_chunk_rows(&gr.hdr, c);
     if memo.at != at || memo.compact || memo.kfrom != 0 || memo.kn < m {
-        let d = unsafe { gord_dirent(seg, gr, col, c)? };
+        let d = gord_dirent(seg, gr, col, c)?;
         let klen8 = align8(d.klen as usize);
         let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
         seg.read(gr.at + u64::from(d.off), &mut raw[..klen8])?;
@@ -64,9 +66,9 @@ fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool
     (i0, i1)
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn compact_seek(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+fn compact_seek<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     range: Range<u32>,
@@ -76,12 +78,12 @@ unsafe fn compact_seek(
 ) -> Result<u32, SiftError> {
     let (from, to) = (range.start, range.end);
     let at = c * gr.hdr.crows;
-    let d = unsafe { gord_dirent(seg, gr, col, c)? };
+    let d = gord_dirent(seg, gr, col, c)?;
     if memo.at != at || !memo.compact || !memo.kmin_ok {
         compact_load(seg, gr, col, c, &d, true, memo)?;
     }
     let (start, hi) = compact_bounds(memo, from - at, to - at, key, after);
-    let pr = unsafe { GOrdProbeGuard::open(seg, gr, col)? };
+    let pr = GOrdProbeGuard::open(seg, gr, col)?;
     let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
         let mut k = 0i64;
         for j in mid as u32..hi {
@@ -114,22 +116,22 @@ pub(crate) fn gord_seek(
     let c0 = vs / crows;
     let lo = c0 + 1;
     let hi = (ve - 1) / crows + 1;
-    unsafe { gord_dir_read(seg, gr, col)? };
-    let lo = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
-        let f = unsafe { seg_gord_dir_first(gr, mid as u32) };
-        if after { f <= key } else { f < key }
-    }) as u32
+    gord_dir_read(seg, gr, col)?;
+    let lo = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+        let f = seg_gord_dir_first(gr, mid as u32)?;
+        Ok(if after { f <= key } else { f < key })
+    })? as u32
         - 1;
-    let d = unsafe { gord_dirent(seg, gr, col, lo)? };
+    let d = gord_dirent(seg, gr, col, lo)?;
     let from = vs.max(lo * crows);
     let to_lim = ve.min((lo + 1) * crows);
     if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        return unsafe { compact_seek(seg, gr, col, lo, from..to_lim, key, after, memo) };
+        return compact_seek(seg, gr, col, lo, from..to_lim, key, after, memo);
     }
     if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
         return gord_seek_seek(seg, gr, col, lo, &d, from..to_lim, key, after, memo);
     }
-    let m = unsafe { gord_keys(seg, gr, col, lo, memo)? };
+    let m = gord_keys(seg, gr, col, lo, memo)?;
     let to = ve.min(lo * crows + m);
     for i in from..to {
         let k = memo.key[(i - lo * crows) as usize];
@@ -189,7 +191,7 @@ pub(crate) fn gord_addrs(
     };
     let crows = g.borrow().hdr.crows;
     for c in (a / crows)..=((b - 1) / crows) {
-        let d = unsafe { gord_dirent(seg, &mut g.borrow_mut(), col, c)? };
+        let d = gord_dirent(seg, &mut g.borrow_mut(), col, c)?;
         let from = a.max(c * crows);
         let to = b.min((c + 1) * crows);
         if !gord_plain_addrs(seg, &g.borrow(), col, c, &d, memo, (from - c * crows)..(to - c * crows))? {
@@ -199,21 +201,21 @@ pub(crate) fn gord_addrs(
     }
     Ok(())
 }
-unsafe fn gord_chunk_keys(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+fn gord_chunk_keys<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    let d = unsafe { gord_dirent(seg, gr, col, c)? };
+    let d = gord_dirent(seg, gr, col, c)?;
     let at = c * gr.hdr.crows;
     if (d.pad & SIFT_CGORD_COMPACT) != 0 {
         if memo.at != at || !memo.compact || !memo.kmin_ok {
             compact_load(seg, gr, col, c, &d, true, memo)?;
         }
     } else {
-        let _ = unsafe { gord_keys(seg, gr, col, c, memo)? };
+        let _ = gord_keys(seg, gr, col, c, memo)?;
     }
     Ok(())
 }
@@ -372,34 +374,34 @@ pub(crate) fn gorder_before(
     let crows = gr.hdr.crows;
     let lo = vs / crows + 1;
     let hi = (ve - 1) / crows + 1;
-    unsafe { gord_dir_read(seg, gr, col)? };
+    gord_dir_read(seg, gr, col)?;
     let cs = if !desc {
-        let cs = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| unsafe {
-            seg_gord_dir_first(gr, mid as u32) < v
-        }) as u32
+        let cs = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+            Ok(seg_gord_dir_first(gr, mid as u32)? < v)
+        })? as u32
             - 1;
-        if unsafe { gord_dirent(seg, gr, col, cs)? }.first >= v {
+        if gord_dirent(seg, gr, col, cs)?.first >= v {
             return Ok(Some((0, 0)));
         }
         cs
     } else {
-        let cs = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| unsafe {
-            seg_gord_dir_first(gr, mid as u32) <= v
-        }) as u32
+        let cs = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+            Ok(seg_gord_dir_first(gr, mid as u32)? <= v)
+        })? as u32
             - 1;
-        if unsafe { gord_dirent(seg, gr, col, cs)? }.first > v {
+        if gord_dirent(seg, gr, col, cs)?.first > v {
             return Ok(Some((ve - vs, ve - vs)));
         }
         cs
     };
     let base = cs * crows;
-    let d = unsafe { gord_dirent(seg, gr, col, cs)? };
+    let d = gord_dirent(seg, gr, col, cs)?;
     let (pc, pp) = if (d.pad & SIFT_CGORD_SEEK) != 0 {
         let mv = cgord_chunk_rows(&gr.hdr, cs).min(gr.hdr.values - base);
-        let p = base + unsafe { gord_seek_before(seg, gr, col, cs, mv, v, desc, mr)? };
+        let p = base + gord_seek_before(seg, gr, col, cs, mv, v, desc, mr)?;
         (p, p)
     } else {
-        unsafe { gord_chunk_keys(seg, gr, col, cs, mr)? };
+        gord_chunk_keys(seg, gr, col, cs, mr)?;
         let m = mr.rows.min(gr.hdr.values - base);
         if !mr.compact {
             let l = mr.key[..m as usize].partition_point(|&km| if desc { km <= v } else { km < v }) as u32;

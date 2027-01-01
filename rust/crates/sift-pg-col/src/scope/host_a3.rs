@@ -222,17 +222,16 @@ pub(super) unsafe fn init_scope_leaf(
         let pbuf = sift_cpg_palloc(None, pstr.len() + 1, false)?;
         sift_pg_base::guard::copy_opt(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
-        Ok(SiftColDef {
-            id: arg_column as i16,
-            parent: -1,
-            kind: SIFT_COLK_SCALAR,
-            store: SIFT_COLS_INT,
-            flags: SIFT_COLD_SCOPE | if coded { SIFT_COLD_CODED } else { 0 },
-            attno: fk,
-            col_type: SIFT_COLT_INT8,
-            path: pbuf.cast(),
-            ..SiftColDef::default()
-        })
+        let mut def = SiftColDef::default();
+        def.id = arg_column as i16;
+        def.parent = -1;
+        def.kind = SIFT_COLK_SCALAR;
+        def.store = SIFT_COLS_INT;
+        def.flags = SIFT_COLD_SCOPE | if coded { SIFT_COLD_CODED } else { 0 };
+        def.attno = fk;
+        def.col_type = SIFT_COLT_INT8;
+        def.set_path(core::ptr::NonNull::new(pbuf.cast()));
+        Ok(def)
     }
 }
 pub(super) unsafe fn scope_kept_data(

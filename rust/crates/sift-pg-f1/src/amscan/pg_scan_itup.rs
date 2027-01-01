@@ -256,7 +256,7 @@ pub(crate) unsafe fn amcanreturn_pg_try(index: &HostRel, attno: c_int) -> Result
         let info = col_rel_scan_info(index)?;
         let a = attno as usize;
         let Some([def]) = info.leaves(a) else { return Ok(false) };
-        if info.name[a] || (!def.path.is_null() && *def.path != 0) || def.flags & SIFT_COLD_LOSSY != 0 {
+        if info.name[a] || !def.path_bytes().is_empty() || def.flags & SIFT_COLD_LOSSY != 0 {
             return Ok(false);
         }
         Ok(match def.col_type {

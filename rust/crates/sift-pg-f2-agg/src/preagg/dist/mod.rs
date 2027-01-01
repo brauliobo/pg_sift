@@ -191,7 +191,7 @@ pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: 
             return false;
         }
         let d = &o.columns()[raw_leaf as usize];
-        let has_path = if d.path.is_null() { false } else { *d.path != 0 };
+        let has_path = !d.path_bytes().is_empty();
         d.parent < 0
             && d.lane == 0
             && d.lanes <= 1

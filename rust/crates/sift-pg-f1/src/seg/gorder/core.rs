@@ -17,11 +17,8 @@ use crate::table::col::gorder::read::{sift_cgord_grp_span, sift_cgord_grp_unpack
 use crate::table::col::gorder::seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
 use crate::table::col::gquant::sift_gq_kmax;
 use core::ffi::c_int;
-use core::mem::size_of;
-
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::palloc_aligned_in_checked;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_CGORD_GRP_EAGER: u64 = 1_048_576;
 #[cfg(feature = "testing")]
@@ -35,7 +32,7 @@ pub(crate) fn gord_decoded(_n: u32) {
         sift_col_gorder_decoded += i64::from(_n)
     };
 }
-pub(crate) fn gord_probe_ok(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<bool, SiftError> {
+pub(crate) fn gord_probe_ok(seg: Segment<'_>, gr: &mut GOrdLeafC<'_>, col: c_int) -> Result<bool, SiftError> {
     if gr.hdr.quant == 0 {
         return Ok(true);
     }
@@ -58,9 +55,9 @@ pub(crate) fn gorder_slot(seg: Segment<'_>, col: c_int, grouped: bool) -> Result
 }
 pub(crate) struct GOrdProbeGuard<'s>(Option<SegmentHeapProbe<'s>>);
 impl<'s> GOrdProbeGuard<'s> {
-    pub(crate) unsafe fn open(seg: Segment<'s>, gr: &mut GOrdLeafC, col: c_int) -> Result<Self, SiftError> {
+    pub(crate) fn open(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int) -> Result<Self, SiftError> {
         let probe = if gr.hdr.quant != 0 && gord_probe_ok(seg, gr, col)? {
-            unsafe { SegmentHeapProbe::open(seg, gr, col)? }
+            SegmentHeapProbe::open(seg, gr, col)?
         } else {
             None
         };
@@ -107,7 +104,7 @@ pub(crate) fn compact_key(pr: &GOrdProbeGuard<'_>, buf: &mut SiftCGOrdBufC, i: u
 }
 pub(crate) fn compact_load(
     seg: Segment<'_>,
-    g: &GOrdLeafC,
+    g: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
@@ -161,16 +158,16 @@ pub(crate) fn compact_load(
     buf.kn = 0;
     Ok(())
 }
-pub(crate) unsafe fn compact_resolve(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+pub(crate) fn compact_resolve<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     buf: &mut SiftCGOrdBufC,
     i: u32,
 ) -> Result<(), SiftError> {
     let idx = i as usize;
     if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
-        let pr = unsafe { GOrdProbeGuard::open(seg, gr, col)? };
+        let pr = GOrdProbeGuard::open(seg, gr, col)?;
         let _ = compact_key(&pr, buf, i)?;
         pr.close()?;
     }
@@ -178,16 +175,16 @@ pub(crate) unsafe fn compact_resolve(
     buf.kn = 1;
     Ok(())
 }
-pub(crate) unsafe fn compact_all(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+pub(crate) fn compact_all<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
     compact_load(seg, gr, col, c, d, true, buf)?;
-    let pr = unsafe { GOrdProbeGuard::open(seg, gr, col)? };
+    let pr = GOrdProbeGuard::open(seg, gr, col)?;
     for i in 0..buf.rows {
         let _ = compact_key(&pr, buf, i)?;
     }
@@ -196,9 +193,9 @@ pub(crate) unsafe fn compact_all(
     buf.kn = buf.rows;
     Ok(())
 }
-pub(crate) fn gorder_head(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+pub(crate) fn gorder_head<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     key: &mut [i64],
@@ -207,13 +204,13 @@ pub(crate) fn gorder_head(
     if c >= gr.hdr.chunks {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
     }
-    let d = unsafe { gord_dirent(seg, gr, col, c)? };
+    let d = gord_dirent(seg, gr, col, c)?;
     let m = cgord_chunk_rows(&gr.hdr, c);
     let key = &mut key[..m as usize];
     let addr = &mut addr[..m as usize];
     if (d.pad & SIFT_CGORD_COMPACT) != 0 {
         let mut all: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
-        unsafe { compact_all(seg, gr, col, c, &d, &mut all)? };
+        compact_all(seg, gr, col, c, &d, &mut all)?;
         key.copy_from_slice(&all.key[..m as usize]);
         addr.copy_from_slice(&all.addr[..m as usize]);
         return Ok(m);
@@ -245,7 +242,7 @@ pub(crate) fn gorder_head(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_window(
     seg: Segment<'_>,
-    g: &GOrdLeafC,
+    g: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
@@ -311,13 +308,13 @@ pub(crate) fn gord_fill(
     let gr = &mut g.borrow_mut();
     let crows = gr.hdr.crows;
     let c = p / crows;
-    let d = unsafe { gord_dirent(seg, gr, col, c)? };
+    let d = gord_dirent(seg, gr, col, c)?;
     if (d.pad & SIFT_CGORD_COMPACT) != 0 {
         if buf.at != c * crows || !buf.compact || (keys && !buf.kmin_ok) {
             compact_load(seg, gr, col, c, &d, keys, buf)?;
         }
         if keys && (p - buf.at).wrapping_sub(buf.kfrom) >= buf.kn {
-            unsafe { compact_resolve(seg, gr, col, buf, p - buf.at)? };
+            compact_resolve(seg, gr, col, buf, p - buf.at)?;
         }
         return Ok(());
     }
@@ -337,14 +334,14 @@ pub(crate) fn gord_fill(
     }
     gord_window(seg, gr, col, c, &d, p, w, buf)
 }
-pub(crate) unsafe fn gord_grp_read(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+pub(crate) fn gord_grp_read<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     i: u32,
     out: &mut [SiftCGOrdGrpC],
 ) -> Result<(), SiftError> {
-    let at = gr.at + unsafe { gord_gat(seg, gr, col)? };
+    let at = gr.at + gord_gat(seg, gr, col)?;
     if gr.hdr.gbits == 0 {
         return seg.read(at + u64::from(i) * SIFT_CGORD_GRPENT, out);
     }
@@ -360,18 +357,14 @@ pub(crate) unsafe fn gord_grp_read(
     }
     Ok(())
 }
-fn gord_group_table(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<(), SiftError> {
-    if gr.hdr.gcol < 0 || !gr.grps.is_null() || gr.hdr.ngroups == 0 || gr.hdr.gbits != 0 {
+fn gord_group_table<'s>(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int) -> Result<(), SiftError> {
+    if gr.hdr.gcol < 0 || !gr.grps().is_empty() || gr.hdr.ngroups == 0 || gr.hdr.gbits != 0 {
         return Ok(());
     }
     let n = gr.hdr.ngroups as usize;
-    let bytes = n * size_of::<SiftCGOrdGrpC>();
-    // SAFETY: `seg.mcxt` is live; `dst` holds `n` `SiftCGOrdGrpC` entries for the segment lifetime.
-    unsafe {
-        let dst: *mut SiftCGOrdGrpC = palloc_aligned_in_checked(seg.mcxt, bytes, 8, true)?.cast();
-        gord_grp_read(seg, gr, col, 0, sift_pg_base::guard::opt_slice_mut(dst, n))?;
-        gr.grps = dst.cast();
-    }
+    let dst = seg.memory().alloc_zeroed_slice::<SiftCGOrdGrpC>(n)?;
+    gord_grp_read(seg, gr, col, 0, dst)?;
+    gr.set_grps(dst);
     Ok(())
 }
 pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(u32, u32, u32, u32), SiftError> {
@@ -383,15 +376,13 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
         return Ok((0, gr.hdr.values, gr.hdr.values, gr.hdr.entries));
     }
     let (mut lo, mut hi) = (0u32, gr.hdr.ngroups);
-    if gr.grps.is_null() {
+    if gr.grps().is_empty() {
         gr.gprobes += 1;
         if gr.gprobes > 1 && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
             gord_group_table(seg, gr, col)?;
         }
     }
-    let grps: *const SiftCGOrdGrpC = gr.grps.cast();
-    // SAFETY: `grps` is null or holds `gr.hdr.ngroups` entries in `seg.mcxt`.
-    let grps_sl = unsafe { opt_slice(grps, gr.hdr.ngroups as usize) };
+    let grps_sl = gr.grps();
     if !grps_sl.is_empty() {
         let (start, stop) = (i64::from(gr.ghint) + 1, i64::from(gr.ghint) - 1);
         let mut c = start;
@@ -409,7 +400,7 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
             grps_sl[mid]
         } else {
             let mut one = [SiftCGOrdGrpC::default()];
-            unsafe { gord_grp_read(seg, gr, col, mid as u32, &mut one)? };
+            gord_grp_read(seg, gr, col, mid as u32, &mut one)?;
             one[0]
         };
         Ok(e.group < group)
@@ -419,7 +410,7 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
             grps_sl[lo as usize]
         } else {
             let mut one = [SiftCGOrdGrpC::default()];
-            unsafe { gord_grp_read(seg, gr, col, lo, &mut one)? };
+            gord_grp_read(seg, gr, col, lo, &mut one)?;
             one[0]
         };
         if e.group == group {
@@ -446,13 +437,11 @@ pub(crate) fn gorder_group_at(seg: Segment<'_>, col: c_int, gi: u32) -> Result<(
     if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
         gord_group_table(seg, gr, col)?;
     }
-    let e = if !gr.grps.is_null() {
-        let grps: *const SiftCGOrdGrpC = gr.grps.cast();
-        // SAFETY: `grps` holds `gr.hdr.ngroups` entries in `seg.mcxt`.
-        unsafe { opt_slice(grps, gr.hdr.ngroups as usize)[gi as usize] }
+    let e = if let Some(ent) = gr.grps().get(gi as usize) {
+        *ent
     } else {
         let mut one = [SiftCGOrdGrpC::default()];
-        unsafe { gord_grp_read(seg, gr, col, gi, &mut one)? };
+        gord_grp_read(seg, gr, col, gi, &mut one)?;
         one[0]
     };
     if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)

@@ -10,7 +10,6 @@ use crate::table::col::gorder::meta::sift_cgord_leaf_ok;
 use core::cell::Cell;
 use core::ffi::c_int;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{OpenRel, PgVec};
 type ProbeDead<'s> = Cell<Option<&'s [u64]>>;
 #[derive(Debug)]
@@ -26,7 +25,7 @@ pub(crate) struct SegmentHeapProbe<'s> {
 unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
-pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC, col: c_int) -> Result<bool, SiftError> {
+pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC<'_>, col: c_int) -> Result<bool, SiftError> {
     let ncols = seg.columns().len() as c_int;
     if col >= 2 * ncols {
         return Ok(false);
@@ -70,23 +69,20 @@ impl<'s> SegmentHeapProbe<'s> {
         slot.set(Some(rows));
         Ok(rows)
     }
-    /// # Safety
-    /// The leaf belongs to this segment and has passed the heap check.
-    pub(crate) unsafe fn open(seg: Segment<'s>, gr: &mut GOrdLeafC, col: c_int) -> Result<Option<Self>, SiftError> {
+    pub(crate) fn open(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int) -> Result<Option<Self>, SiftError> {
         let d = &seg.columns()[col as usize % seg.columns().len()];
         let two = d.col_type == SIFT_COLT_INT2;
         let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
         let dead = if (seg.entry.flags & SIFT_SEG_DIRTY) != 0 {
-            let count = if seg_is_keyed(&seg.entry) { 1 } else { seg.nsb as usize };
-            if gr.pdead.is_null() {
+            if gr.pdead().is_empty() {
+                let count = if seg_is_keyed(&seg.entry) { 1 } else { seg.nsb as usize };
                 let mut slots = PgVec::with_capacity_in(seg.memory(), count)?;
                 for _ in 0..count {
                     slots.push(ProbeDead::new(None))?;
                 }
-                gr.pdead = slots.into_slice()?.leak().as_mut_ptr().cast();
+                gr.set_pdead(slots.into_slice()?.leak());
             }
-            // SAFETY: only probes of this leaf share these cells in the segment context.
-            unsafe { opt_slice(gr.pdead.cast::<ProbeDead<'s>>(), count) }
+            gr.pdead()
         } else {
             &[]
         };

@@ -138,7 +138,7 @@ pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStats
             if d.parent < 0 {
                 continue;
             }
-            let p = cstr_or_empty(d.path);
+            let p = d.path().and_then(|p| p.to_str().ok()).unwrap_or("");
             let Some(stem) = p.strip_suffix("#key") else {
                 continue;
             };

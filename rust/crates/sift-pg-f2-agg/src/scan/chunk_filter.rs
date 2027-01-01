@@ -143,8 +143,7 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                     let as_dict = if state.sink_dict.get().is_null() { false } else { *state.sink_dict.get().add(j) };
                     decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, state.grans.get())?;
                 }
-                let path = (*cols.add(lu)).path;
-                let has_path = if path.is_null() { false } else { *path != 0 };
+                let has_path = !(*cols.add(lu)).path_bytes().is_empty();
                 if has_path && (*vl).xpay.is_null() {
                     sift_f2e_pg_decode_payloads(v, leaf, vl)?;
                 }

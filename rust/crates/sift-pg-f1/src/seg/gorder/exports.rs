@@ -155,7 +155,7 @@ pub(crate) fn gorder_tids_group_range(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_seek_fill(
     seg: Segment<'_>,
-    gr: &GOrdLeafC,
+    gr: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     dr: &SiftCGOrdDirC,
@@ -200,7 +200,7 @@ pub(crate) fn gord_seek_fill(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_seek_seek(
     seg: Segment<'_>,
-    gr: &GOrdLeafC,
+    gr: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     dr: &SiftCGOrdDirC,
@@ -213,18 +213,15 @@ pub(crate) fn gord_seek_seek(
     let base = c * gr.hdr.crows;
     let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
     let _raw = seek_load(seg, gr, col, c, dr, &mut s, true)?;
-    // SAFETY: `s` was initialized by `seek_load` and `_raw` stays alive through this call.
-    let b = unsafe {
-        seek_fence(
-            seg,
-            col,
-            &s,
-            (from - base) / SIFT_CGORD_SUB as u32 + 1,
-            (to - 1 - base) / SIFT_CGORD_SUB as u32 + 1,
-            key,
-            after,
-        )?
-    } - 1;
+    let b = seek_fence(
+        seg,
+        col,
+        &s,
+        (from - base) / SIFT_CGORD_SUB as u32 + 1,
+        (to - 1 - base) / SIFT_CGORD_SUB as u32 + 1,
+        key,
+        after,
+    )? - 1;
     let end = to.min(base + (b + 1) * SIFT_CGORD_SUB as u32);
     if s.ab.is_null() {
         let start = from.max(base + b * SIFT_CGORD_SUB as u32) - base;
@@ -235,7 +232,7 @@ pub(crate) fn gord_seek_seek(
         // SAFETY: `s` is initialized and `pos` holds `SIFT_CGORD_CAP`.
         unsafe { sift_cgord_pos_decode(&s, b, &mut pos) };
         let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-            let (k, _) = unsafe { plain_get(seg, &mut pg, pcol, pos[mid] as u64)? };
+            let (k, _) = plain_get(seg, &mut pg, pcol, pos[mid] as u64)?;
             Ok(if after { k <= key } else { k < key })
         })? as u32;
         return Ok(base + lo);
@@ -253,9 +250,9 @@ pub(crate) fn gord_seek_seek(
     Ok(ans)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn gord_seek_before(
-    seg: Segment<'_>,
-    gr: &mut GOrdLeafC,
+pub(crate) fn gord_seek_before<'s>(
+    seg: Segment<'s>,
+    gr: &mut GOrdLeafC<'s>,
     col: c_int,
     c: u32,
     mv: u32,
@@ -263,7 +260,7 @@ pub(crate) unsafe fn gord_seek_before(
     desc: bool,
     mr: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    let d = unsafe { gord_dirent(seg, gr, col, c)? };
+    let d = gord_dirent(seg, gr, col, c)?;
     let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
     let _raw = seek_load(seg, gr, col, c, &d, &mut s, true)?;
     let b = sift_cgord_seek_fence(&s, 1, mv.div_ceil(SIFT_CGORD_SUB as u32), v, desc) - 1;
@@ -277,7 +274,7 @@ pub(crate) unsafe fn gord_seek_before(
 }
 pub(crate) fn gord_pos_head(
     seg: Segment<'_>,
-    g: &GOrdLeafC,
+    g: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
@@ -292,7 +289,7 @@ pub(crate) fn gord_pos_head(
 }
 pub(crate) fn gord_plain_addrs(
     seg: Segment<'_>,
-    gr: &GOrdLeafC,
+    gr: &GOrdLeafC<'_>,
     col: c_int,
     c: u32,
     dr: &SiftCGOrdDirC,

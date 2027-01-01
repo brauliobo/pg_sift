@@ -23,7 +23,7 @@ pub struct CachedPoints {
     point_bytes: u64,
     gorder_bytes: u64,
     pt: &'static [PointLeafC],
-    go: &'static [GOrdLeafC],
+    go: &'static [GOrdLeafC<'static>],
 }
 #[inline]
 fn point_version_ok(v: u32) -> bool {
@@ -55,10 +55,10 @@ fn build_point_leaf(
         pk,
     }
 }
-fn order_leaves<'s>(seg: Segment<'s>, orders: &[GOrdLeafC]) -> Result<&'s [RefCell<GOrdLeafC>], SiftError> {
+fn order_leaves<'s>(seg: Segment<'s>, orders: &[GOrdLeafC<'_>]) -> Result<&'s [RefCell<GOrdLeafC<'s>>], SiftError> {
     let mut leaves = PgVec::with_capacity_in(seg.memory(), orders.len())?;
-    for &order in orders {
-        leaves.push(RefCell::new(order))?;
+    for order in orders {
+        leaves.push(RefCell::new(order.clone_empty()))?;
     }
     Ok(leaves.into_slice()?.leak())
 }
@@ -80,7 +80,7 @@ fn cached_points(seg: Segment<'_>) -> Result<bool, SiftError> {
     state.pt_checked.set(true);
     Ok(true)
 }
-fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC]) -> Result<(), SiftError> {
+fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC<'_>]) -> Result<(), SiftError> {
     if !head_cached() {
         return Ok(());
     }
@@ -90,12 +90,16 @@ fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC]) ->
         unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(seg.mcxt, c"sift cache segment points")? };
     // SAFETY: `cx` is a fresh context handed to `sift_cseg_pts_keep`, which owns all slices in it.
     let kept: McxtRef<'static> = unsafe { McxtRef::from_raw(cx) };
+    let mut go = PgVec::with_capacity_in(kept, orders.len())?;
+    for order in orders {
+        go.push(order.clone_empty())?;
+    }
     let cached = kept.alloc(CachedPoints {
         dict_end: state.dict_end.get(),
         point_bytes: state.point_bytes.get(),
         gorder_bytes: state.gorder_bytes.get(),
         pt: kept.alloc_slice(points)?,
-        go: kept.alloc_slice(orders)?,
+        go: go.into_slice()?.leak(),
     })?;
     // SAFETY: `cached` lives in `cx`, and `sift_cseg_pts_keep` takes ownership of `cx`.
     unsafe { sift_cseg_pts_keep(seg.record(), cx, cached) };
@@ -155,7 +159,8 @@ pub(crate) fn point_leaves<'s>(seg: Segment<'s>) -> Result<&'s [PointLeafC], Sif
     }
     let rat = if rooted { hat - recs_bytes } else { hat + 16 };
     let mut points = vec![PointLeafC::default(); ncols];
-    let mut orders = vec![GOrdLeafC::default(); if hdr[3] > 0 { 2 * ncols } else { 0 }];
+    let mut orders = Vec::new();
+    orders.resize_with(if hdr[3] > 0 { 2 * ncols } else { 0 }, GOrdLeafC::default);
     let mut recs = vec![0u8; recs_bytes as usize];
     if !recs.is_empty() {
         seg.read(sec.off + rat, &mut recs)?;

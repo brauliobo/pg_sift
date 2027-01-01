@@ -51,118 +51,112 @@ fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), Sift
     let Some(g) = gord_leaf(handle, col)? else {
         return Ok(());
     };
-    unsafe {
-        let gr = &mut g.borrow_mut();
-        let mut run = SiftCGOrdGrpRunC { vnext: 0, nnext: gr.hdr.values, prev: 0, started: false };
-        if gr.hdr.strbytes != 0 {
-            let _ = gord_strs(handle, gr, col)?;
-        }
-        gord_dir_read(handle, gr, col)?;
-        let _ = gord_gat(handle, gr, col)?;
-        if gr.hdr.vtotal != 0 {
-            if gr.hdr.vtotal > total || (gr.hdr.entries - gr.hdr.values) > total - gr.hdr.vtotal {
-                return Err(seg_corrupt(format!(
-                    "The ends of the global order of leaf {col} hold {} entries and {} values of {total} rows, {} with a value.",
-                    gr.hdr.entries, gr.hdr.values, gr.hdr.vtotal
-                )));
-            }
-        } else if if gr.hdr.gcol < 0 { gr.hdr.entries != total } else { gr.hdr.entries > total } {
+    let gr = &mut g.borrow_mut();
+    let mut run = SiftCGOrdGrpRunC { vnext: 0, nnext: gr.hdr.values, prev: 0, started: false };
+    if gr.hdr.strbytes != 0 {
+        let _ = gord_strs(handle, gr, col)?;
+    }
+    gord_dir_read(handle, gr, col)?;
+    let _ = gord_gat(handle, gr, col)?;
+    if gr.hdr.vtotal != 0 {
+        if gr.hdr.vtotal > total || (gr.hdr.entries - gr.hdr.values) > total - gr.hdr.vtotal {
             return Err(seg_corrupt(format!(
-                "The global order of leaf {col} holds {} entries for {total} rows.",
-                gr.hdr.entries
+                "The ends of the global order of leaf {col} hold {} entries and {} values of {total} rows, {} with a value.",
+                gr.hdr.entries, gr.hdr.values, gr.hdr.vtotal
             )));
         }
-        let mut next = SIFT_CGORD_HDR + u64::from(gr.hdr.chunks) * SIFT_CGORD_DIRENT;
-        let vchunks = gr.hdr.values.div_ceil(gr.hdr.crows);
-        let mut pf = 0i64;
-        for c in 0..gr.hdr.chunks {
-            let d = gord_dirent(handle, gr, col, c)?;
-            if u64::from(d.off) != next || (gr.hdr.gcol < 0 && c > 0 && c < vchunks && d.first < pf) {
+    } else if if gr.hdr.gcol < 0 { gr.hdr.entries != total } else { gr.hdr.entries > total } {
+        return Err(seg_corrupt(format!(
+            "The global order of leaf {col} holds {} entries for {total} rows.",
+            gr.hdr.entries
+        )));
+    }
+    let mut next = SIFT_CGORD_HDR + u64::from(gr.hdr.chunks) * SIFT_CGORD_DIRENT;
+    let vchunks = gr.hdr.values.div_ceil(gr.hdr.crows);
+    let mut pf = 0i64;
+    for c in 0..gr.hdr.chunks {
+        let d = gord_dirent(handle, gr, col, c)?;
+        if u64::from(d.off) != next || (gr.hdr.gcol < 0 && c > 0 && c < vchunks && d.first < pf) {
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed directory entry {c}.")));
+        }
+        pf = d.first;
+        next = u64::from(d.off)
+            + align8_u64(u64::from(d.klen))
+            + align8_u64(u64::from(d.alen))
+            + cgord_anchor_bytes(cgord_anchors(d.pad));
+    }
+    let mut key = vec![0i64; SIFT_CGORD_CAP];
+    let mut addr = vec![0u64; SIFT_CGORD_CAP];
+    let mut have = u32::MAX;
+    let (mut pk, mut pa, mut wat, mut wn) = (0i64, 0u64, 0u32, 0u32);
+    let mut win: Vec<SiftCGOrdGrpC> = vec![FromZeros::new_zeroed(); VERIFY_GROUPS as usize];
+    let nranges = if gr.hdr.gcol < 0 { 2 } else { 2 * gr.hdr.ngroups };
+    for r in 0..nranges {
+        let isnull = if gr.hdr.gcol < 0 { r == 1 } else { r % 2 == 1 };
+        let (from, count) = if gr.hdr.gcol < 0 {
+            if isnull { (gr.hdr.values, gr.hdr.entries - gr.hdr.values) } else { (0, gr.hdr.values) }
+        } else {
+            if r / 2 >= wat + wn {
+                wat = r / 2;
+                wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
+                gord_grp_read(handle, gr, col, wat, &mut win[..wn as usize])?;
+                if !sift_cgord_groups_check(&gr.hdr, &mut run, &win[..wn as usize]) {
+                    return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
+                }
+            }
+            let grp = &win[(r / 2 - wat) as usize];
+            if isnull { (grp.nstart, grp.ncount) } else { (grp.vstart, grp.vcount) }
+        };
+        for p in from..(from + count) {
+            let chunk = p / gr.hdr.crows;
+            if chunk != have {
+                have = chunk;
+                let _ = gorder_head(handle, gr, col, have, &mut key, &mut addr)?;
+            }
+            let slot = (p % gr.hdr.crows) as usize;
+            let k = key[slot];
+            let a = addr[slot];
+            if p != from && if isnull { a <= pa } else { k < pk || (k == pk && gr.hdr.quant == 0 && a <= pa) } {
+                return Err(seg_corrupt(format!("The global order of leaf {col} is out of order at entry {p}.")));
+            }
+            if !isnull && gr.hdr.vtotal != 0 && p == gr.hdr.head && p != from && k == pk {
                 return Err(seg_corrupt(format!(
-                    "The global order of leaf {col} has a malformed directory entry {c}."
+                    "The ends of the global order of leaf {col} split the run of the key {pk}."
                 )));
             }
-            pf = d.first;
-            next = u64::from(d.off)
-                + align8_u64(u64::from(d.klen))
-                + align8_u64(u64::from(d.alen))
-                + cgord_anchor_bytes(cgord_anchors(d.pad));
-        }
-        let mut key = vec![0i64; SIFT_CGORD_CAP];
-        let mut addr = vec![0u64; SIFT_CGORD_CAP];
-        let mut have = u32::MAX;
-        let (mut pk, mut pa, mut wat, mut wn) = (0i64, 0u64, 0u32, 0u32);
-        let mut win: Vec<SiftCGOrdGrpC> = vec![FromZeros::new_zeroed(); VERIFY_GROUPS as usize];
-        let nranges = if gr.hdr.gcol < 0 { 2 } else { 2 * gr.hdr.ngroups };
-        for r in 0..nranges {
-            let isnull = if gr.hdr.gcol < 0 { r == 1 } else { r % 2 == 1 };
-            let (from, count) = if gr.hdr.gcol < 0 {
-                if isnull { (gr.hdr.values, gr.hdr.entries - gr.hdr.values) } else { (0, gr.hdr.values) }
-            } else {
-                if r / 2 >= wat + wn {
-                    wat = r / 2;
-                    wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
-                    gord_grp_read(handle, gr, col, wat, &mut win[..wn as usize])?;
-                    if !sift_cgord_groups_check(&gr.hdr, &mut run, &win[..wn as usize]) {
-                        return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
-                    }
-                }
-                let grp = &win[(r / 2 - wat) as usize];
-                if isnull { (grp.nstart, grp.ncount) } else { (grp.vstart, grp.vcount) }
-            };
-            for p in from..(from + count) {
-                let chunk = p / gr.hdr.crows;
-                if chunk != have {
-                    have = chunk;
-                    let _ = gorder_head(handle, gr, col, have, &mut key, &mut addr)?;
-                }
-                let slot = (p % gr.hdr.crows) as usize;
-                let k = key[slot];
-                let a = addr[slot];
-                if p != from && if isnull { a <= pa } else { k < pk || (k == pk && gr.hdr.quant == 0 && a <= pa) } {
-                    return Err(seg_corrupt(format!("The global order of leaf {col} is out of order at entry {p}.")));
-                }
-                if !isnull && gr.hdr.vtotal != 0 && p == gr.hdr.head && p != from && k == pk {
-                    return Err(seg_corrupt(format!(
-                        "The ends of the global order of leaf {col} split the run of the key {pk}."
-                    )));
-                }
-                pk = k;
-                pa = a;
-                if !isnull && gr.hdr.strbytes != 0 && (pk as u64) >= u64::from(gr.nstr) {
-                    return Err(seg_corrupt(format!(
-                        "The global order of leaf {col} has the rank {pk} of {} strings at entry {p}.",
-                        gr.nstr
-                    )));
-                }
-                if p.is_multiple_of(4096) {
-                    crate::pg::error::check_interrupts()?;
-                }
+            pk = k;
+            pa = a;
+            if !isnull && gr.hdr.strbytes != 0 && (pk as u64) >= u64::from(gr.nstr) {
+                return Err(seg_corrupt(format!(
+                    "The global order of leaf {col} has the rank {pk} of {} strings at entry {p}.",
+                    gr.nstr
+                )));
+            }
+            if p.is_multiple_of(4096) {
+                crate::pg::error::check_interrupts()?;
             }
         }
-        if gr.hdr.gcol >= 0 && !sift_cgord_groups_done(&gr.hdr, &run) {
-            return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
-        }
-        if gr.hdr.strbytes != 0 {
-            let mut seen = if gr.hdr.strperm { vec![0u8; (gr.nstr as usize) / 8 + 1] } else { Vec::new() };
-            for r in 0..gr.nstr {
-                let _ = leaf_str(handle, gr, col, r)?;
-                if !seen.is_empty() {
-                    let code = gord_perm(handle, gr, col, r)? as usize;
-                    if (seen[code / 8] >> (code % 8)) & 1 != 0 {
-                        return Err(seg_corrupt(format!(
-                            "The global order of leaf {col} names the string {code} twice."
-                        )));
-                    }
-                    seen[code / 8] |= 1u8 << (code % 8);
-                }
-                if r.is_multiple_of(4096) {
-                    crate::pg::error::check_interrupts()?;
-                }
-            }
-        }
-        Ok(())
     }
+    if gr.hdr.gcol >= 0 && !sift_cgord_groups_done(&gr.hdr, &run) {
+        return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
+    }
+    if gr.hdr.strbytes != 0 {
+        let mut seen = if gr.hdr.strperm { vec![0u8; (gr.nstr as usize) / 8 + 1] } else { Vec::new() };
+        for r in 0..gr.nstr {
+            let _ = leaf_str(handle, gr, col, r)?;
+            if !seen.is_empty() {
+                let code = gord_perm(handle, gr, col, r)? as usize;
+                if (seen[code / 8] >> (code % 8)) & 1 != 0 {
+                    return Err(seg_corrupt(format!("The global order of leaf {col} names the string {code} twice.")));
+                }
+                seen[code / 8] |= 1u8 << (code % 8);
+            }
+            if r.is_multiple_of(4096) {
+                crate::pg::error::check_interrupts()?;
+            }
+        }
+    }
+    Ok(())
 }
 fn verify_packed(seg: Segment<'_>, c: c_int, pl: &PointLeafC, total: u32) -> Result<u32, SiftError> {
     let par = &pl.pk;

@@ -230,8 +230,8 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     let mut nulls = [false, false, false, true, true, true, true, true, true, true, true];
     // SAFETY: `index` is open; caller guarantees `rsi`, `def.path`, and the score strings are valid.
     unsafe {
-        let nm = if !def.path.is_null() && *def.path != 0 {
-            def.path
+        let nm = if let Some(path) = def.path().filter(|p| !p.is_empty()) {
+            path.as_ptr()
         } else {
             attribute_info(cm_rel_info(index.as_ptr()).desc, def.attno).name
         };

@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, 
         if (d.flags & SIFT_COLD_DERIVED) != 0 {
             return type_of_tag(d.col_type);
         }
-        let path_empty = if d.path.is_null() { true } else { *d.path == 0 };
+        let path_empty = d.path_bytes().is_empty();
         if d.attno > 0 && (path_empty || d.lane > 0) {
             return pg_global::result_out(0, |out| {
                 *out = sift_flip7_types_desc_att_base_oid(&*desc, d.attno as i32)?;
@@ -158,8 +158,8 @@ pub unsafe extern "C" fn sift_col_leaf_path(desc: *const sift_abi::PgTupleDesc, 
         let Some(d) = def.as_ref() else {
             return ptr::null_mut();
         };
-        let src = if !d.path.is_null() && *d.path != 0 {
-            d.path
+        let src = if let Some(path) = d.path().filter(|p| !p.is_empty()) {
+            path.as_ptr()
         } else {
             sift_flip7_types_desc_att_name(&*desc, d.attno as i32).map_or(ptr::null(), CStr::as_ptr)
         };
@@ -221,10 +221,10 @@ unsafe fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_
             d.lanes = if k == 0 && lanes > 1 { lanes as u8 } else { 0 };
             d.lane = k as u8;
             if k == 0 {
-                d.path = c"".as_ptr();
+                d.set_path(core::ptr::NonNull::new(c"".as_ptr().cast_mut()));
             } else {
                 let p = format!("{attname}#{k}");
-                d.path = host_strdup_bytes(ptr::null_mut(), p.as_bytes());
+                d.set_path(core::ptr::NonNull::new(host_strdup_bytes(ptr::null_mut(), p.as_bytes())));
             }
         }
         lanes as i32

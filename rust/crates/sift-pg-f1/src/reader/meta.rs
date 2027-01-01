@@ -125,9 +125,9 @@ pub(crate) unsafe fn src_def_leaf_impl(
     unsafe {
         let def = &cols[i];
         let att = tupdesc_attname(desc, c_int::from(def.attno));
-        let path_bytes = sift_pg_base::cstr::cstr_bytes(def.path);
+        let path_bytes = def.path_bytes();
         let is_map = if def.parent >= 0 {
-            let ppath = sift_pg_base::cstr::cstr_bytes(cols[def.parent as usize].path);
+            let ppath = cols[def.parent as usize].path_bytes();
             contains_bytes(ppath, b".*")
         } else {
             false

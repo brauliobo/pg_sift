@@ -515,7 +515,7 @@ pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: Option<&[u8]>
         if !vm.noted {
             vm.noted = true;
             let def = &opt_slice((*b.schema).cols_ptr(), id + 1)[id];
-            let path = if def.path.is_null() { c"" } else { core::ffi::CStr::from_ptr(def.path) };
+            let path = def.path().unwrap_or(c"");
             f1_log_string_overflow(id as i32, c_int::from(def.attno), path, budget);
         }
         false

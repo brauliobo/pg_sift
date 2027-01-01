@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_col_key_preds(
                     };
                     continue;
                 }
-                let def_has_path = !def.path.is_null() && *def.path != 0;
+                let def_has_path = !def.path_bytes().is_empty();
                 if kv.coltype == JSONBOID
                     && !k.whole_jsonb
                     && def_has_path

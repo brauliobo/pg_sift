@@ -67,18 +67,66 @@ pub struct SiftSrcWideC {
     pub txt: *mut c_char,
 }
 pub use sift_pg_col::host::types::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSrcSelC {
-    pub keep: *const c_void,
+pub struct SiftSrcSelC<'a> {
+    keep: Option<&'a sift_pg_base::abi::engine::SiftFilter>,
     pub compact: bool,
     pub sel: SiftColSelC,
     pub nrow: u32,
     pub units_skipped: i64,
-    pub mcxt: *mut HostMemCtx,
-    pub idx: *mut u32,
-    pub idxcap: u32,
+    mcxt: sift_pg_base::pg::McxtRef<'a>,
+    idx: &'a mut [u32],
     pub heapoid: u32,
+}
+impl<'a> SiftSrcSelC<'a> {
+    pub fn new(mcxt: sift_pg_base::pg::McxtRef<'a>, heapoid: u32) -> Self {
+        Self {
+            keep: None,
+            compact: false,
+            sel: SiftColSelC::default(),
+            nrow: 0,
+            units_skipped: 0,
+            mcxt,
+            idx: &mut [],
+            heapoid,
+        }
+    }
+    #[inline]
+    pub const fn mcxt(&self) -> sift_pg_base::pg::McxtRef<'a> {
+        self.mcxt
+    }
+    #[inline]
+    pub const fn has_keep(&self) -> bool {
+        self.keep.is_some()
+    }
+    #[inline]
+    pub const fn keep(&self) -> Option<&'a sift_pg_base::abi::engine::SiftFilter> {
+        self.keep
+    }
+    #[inline]
+    pub fn set_keep(&mut self, keep: Option<&'a sift_pg_base::abi::engine::SiftFilter>) {
+        self.keep = keep;
+    }
+    #[inline]
+    pub fn idx(&self) -> &[u32] {
+        &self.idx[..self.sel.count as usize]
+    }
+    pub(crate) fn ensure_idx(&mut self, need: usize) -> Result<&mut [u32], sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        if self.idx.len() < need {
+            self.idx = self.mcxt.alloc_zeroed_slice(need.max(1024))?;
+        }
+        Ok(self.idx)
+    }
+}
+impl core::fmt::Debug for SiftSrcSelC<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftSrcSelC")
+            .field("compact", &self.compact)
+            .field("nrow", &self.nrow)
+            .field("units_skipped", &self.units_skipped)
+            .field("heapoid", &self.heapoid)
+            .finish_non_exhaustive()
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -119,6 +167,11 @@ pub struct SiftSrcDictC {
     pub full: Option<unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC)>,
     pub gctx: *const c_void,
 }
+impl Default for SiftSrcDictC {
+    fn default() -> Self {
+        sift_pg_base::zero::FromZeros::new_zeroed()
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcVecC {
@@ -144,6 +197,7 @@ pub struct SiftSrcLeafBufC {
     pub isnull: *mut u8,
     pub ovf: *mut u64,
 }
+sift_pg_base::from_zeros!(SiftSrcWideC, SiftSrcDictC, SiftSrcLeafBufC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcUnitC {
@@ -252,31 +306,180 @@ pub struct SiftCHeadEntC {
 }
 sift_pg_base::from_zeros!(SiftCHeadEntC);
 pub use crate::table::col::runs::SiftCRunC;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF1IdxC {
-    pub cs: *mut crate::abi::src::SiftColSourceC,
+pub struct SiftF1IdxC<'cx> {
+    cs: &'cx mut crate::abi::src::SiftColSourceC,
     pub unit: SiftColUnitC,
-    pub lay: *mut SiftSrcLayoutC,
-    pub cxt: *mut HostMemCtx,
-    pub dict: *mut SiftSrcDictC,
-    pub hcx: *mut HostMemCtx,
+    lay: &'cx SiftSrcLayoutC,
+    cxt: sift_pg_base::pg::McxtRef<'cx>,
+    dict: &'cx mut [SiftSrcDictC],
+    hcx: Option<core::mem::ManuallyDrop<sift_pg_base::pg::PgMemCtx<'cx>>>,
     pub hdict: SiftSrcDictC,
     pub rdict: [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
-    pub buf: *mut SiftSrcLeafBufC,
-    pub raw: *mut bool,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub snapshot: *mut sift_abi::HostSnap,
-    pub sel: SiftSrcSelC,
+    buf: &'cx mut [SiftSrcLeafBufC],
+    leaves: &'cx [crate::core::store_card::SiftSrcLeafC],
+    index: &'cx HostRel,
+    pub sel: SiftSrcSelC<'cx>,
     pub zones: SiftSrcZoneTestsC,
-    pub elems: *const SiftColPruneC,
-    pub zbuf: *mut SiftColPruneC,
-    pub nzbuf: c_int,
-    pub wide: *mut SiftSrcWideC,
-    pub wgen: *mut u64,
+    elems: Option<&'cx SiftColPruneC>,
+    zbuf: &'cx mut [SiftColPruneC],
+    wide: &'cx mut [SiftSrcWideC],
+    wgen: &'cx mut [u64],
     pub ugen: u64,
     pub wseq: u64,
+}
+impl core::fmt::Debug for SiftF1IdxC<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftF1IdxC")
+            .field("unit", &self.unit)
+            .field("ugen", &self.ugen)
+            .field("wseq", &self.wseq)
+            .finish_non_exhaustive()
+    }
+}
+impl<'cx> SiftF1IdxC<'cx> {
+    pub(crate) fn new(
+        cs: &'cx mut crate::abi::src::SiftColSourceC,
+        lay: &'cx SiftSrcLayoutC,
+        leaves: &'cx [crate::core::store_card::SiftSrcLeafC],
+        cxt: sift_pg_base::pg::McxtRef<'cx>,
+        index: &'cx HostRel,
+        heapoid: u32,
+    ) -> Result<Self, sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        let n = leaves.len();
+        Ok(Self {
+            cs,
+            unit: SiftColUnitC::default(),
+            lay,
+            cxt,
+            dict: cxt.alloc_zeroed_slice(n)?,
+            hcx: None,
+            hdict: SiftSrcDictC::default(),
+            rdict: [SiftSrcDictC::default(); SIFT_SRC_MAX_RDIMS],
+            buf: cxt.alloc_zeroed_slice(n)?,
+            leaves,
+            index,
+            sel: SiftSrcSelC::new(cxt, heapoid),
+            zones: crate::core::src_zone::SiftSrcZoneTestsC {
+                zfor: core::ptr::null(),
+                zone: core::ptr::null_mut(),
+                nzone: 0,
+                zpred: core::ptr::null_mut(),
+                nzpred: 0,
+                zvals: [core::ptr::null(); SIFT_SRCZONE_MAX],
+            },
+            elems: None,
+            zbuf: &mut [],
+            wide: cxt.alloc_zeroed_slice(n)?,
+            wgen: cxt.alloc_zeroed_slice(n)?,
+            ugen: 1,
+            wseq: 0,
+        })
+    }
+    #[inline]
+    pub fn cs(&self) -> &crate::abi::src::SiftColSourceC {
+        self.cs
+    }
+    #[inline]
+    pub fn cs_mut(&mut self) -> &mut crate::abi::src::SiftColSourceC {
+        self.cs
+    }
+    #[inline]
+    pub const fn lay(&self) -> &'cx SiftSrcLayoutC {
+        self.lay
+    }
+    #[inline]
+    pub fn leaf(&self, idx: usize) -> &crate::core::store_card::SiftSrcLeafC {
+        &self.leaves[idx]
+    }
+    #[inline]
+    pub const fn cxt(&self) -> sift_pg_base::pg::McxtRef<'cx> {
+        self.cxt
+    }
+    #[inline]
+    pub const fn index(&self) -> &'cx HostRel {
+        self.index
+    }
+    #[inline]
+    pub fn is_wide(&self, idx: usize) -> bool {
+        self.leaf(idx).wide
+    }
+    #[inline]
+    pub const fn elems(&self) -> Option<&'cx SiftColPruneC> {
+        self.elems
+    }
+    #[inline]
+    pub fn set_elems(&mut self, elems: Option<&'cx SiftColPruneC>) {
+        self.elems = elems;
+    }
+    pub(crate) fn ensure_zbuf(&mut self, need: usize) -> Result<&mut [SiftColPruneC], sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        if self.zbuf.len() < need {
+            self.zbuf = self.cxt.alloc_zeroed_slice(need)?;
+        }
+        Ok(self.zbuf)
+    }
+    pub(crate) fn hist_cx_parts(
+        &mut self,
+    ) -> Result<
+        (
+            sift_pg_base::pg::McxtRef<'_>,
+            &crate::abi::src::SiftColSourceC,
+            &SiftColUnitC,
+            &mut SiftSrcDictC,
+            &mut [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
+        ),
+        sift_host::SiftError,
+    > {
+        let hcx = match &mut self.hcx {
+            Some(hcx) => hcx,
+            slot @ None => {
+                let cx = sift_pg_base::pg::PgMemCtx::growing(self.cxt, c"sift f1 histogram")?;
+                slot.insert(core::mem::ManuallyDrop::new(cx))
+            }
+        };
+        hcx.reset()?;
+        Ok((hcx.mcxt(), self.cs, &self.unit, &mut self.hdict, &mut self.rdict))
+    }
+    pub(crate) fn read_parts(
+        &mut self,
+        idx: usize,
+    ) -> (
+        sift_pg_base::pg::McxtRef<'cx>,
+        &'cx crate::core::store_card::SiftSrcLeafC,
+        &SiftSrcSelC<'cx>,
+        &SiftColUnitC,
+        &mut SiftSrcLeafBufC,
+        &mut SiftSrcDictC,
+    ) {
+        (self.cxt, &self.leaves[idx], &self.sel, &self.unit, &mut self.buf[idx], &mut self.dict[idx])
+    }
+    pub(crate) fn wide_parts(
+        &mut self,
+        idx: usize,
+    ) -> (
+        sift_pg_base::pg::McxtRef<'cx>,
+        &crate::abi::src::SiftColSourceC,
+        &SiftSrcSelC<'cx>,
+        &SiftColUnitC,
+        &mut SiftSrcWideC,
+        &mut u64,
+        &mut SiftSrcDictC,
+        u64,
+        &mut u64,
+    ) {
+        (
+            self.cxt,
+            self.cs,
+            &self.sel,
+            &self.unit,
+            &mut self.wide[idx],
+            &mut self.wgen[idx],
+            &mut self.dict[idx],
+            self.ugen,
+            &mut self.wseq,
+        )
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

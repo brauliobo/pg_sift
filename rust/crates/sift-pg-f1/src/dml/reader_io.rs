@@ -180,7 +180,7 @@ pub(crate) unsafe fn unit_part_col(unit: &SiftSrcUnitC, leaf: c_int) -> Option<(
     (col >= 0).then_some((p, col))
 }
 fn srcsel_read_col(
-    sel: &mut SiftSrcSelC,
+    sel: &mut SiftSrcSelC<'_>,
     unit: &mut crate::abi::ws::SiftColUnitC,
     col: c_int,
 ) -> Result<SiftColVecC, SiftError> {
@@ -598,7 +598,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: &HostRel, out_st: &mut co
 
             crate::dml::stor_direct::leaf_stats(&sv.cols()[..nleaves], &ls_buf, &wovf, &wjnull, stats)?;
             for (slot, def) in stats.ndistinct.iter_mut().take(nleaves).zip(sv.cols()) {
-                if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
+                if def.attno > 0 && !def.path_bytes().is_empty() {
                     continue;
                 }
                 let st_a = crate::table::f2::pg::distinct_stats(relid as u32, def.attno)?;

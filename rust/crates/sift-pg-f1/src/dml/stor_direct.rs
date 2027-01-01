@@ -44,8 +44,8 @@ use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::sift_rs_colw_add;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
-    sift_srcsel_init, srcsel_fill_impl, srcsel_filter_types_impl, srcsel_live_impl, srcsel_ords, srcsel_read_impl,
-    srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
+    srcsel_fill_impl, srcsel_filter_types_impl, srcsel_live_impl, srcsel_ords, srcsel_read_impl, srcsel_read_lane_impl,
+    srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -55,7 +55,6 @@ use sift_abi::bits::mask_words;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::host::types::SiftColSegmentC;
 
 /// The reader or group scan owns the source in its context. Closing parks its scan state.
@@ -71,7 +70,11 @@ impl F1Source<'_> {
 fn checked_words<T>(bits: &mut [T], rows: u32) -> Result<&mut [T], SiftError> {
     bits.get_mut(..mask_words(rows as usize)).ok_or_else(|| SiftError::invariant("short bitmap"))
 }
-fn selection_words<'a, T>(bits: &'a mut [T], sel: &SiftSrcSelC, unit: &SiftColUnitC) -> Result<&'a mut [T], SiftError> {
+fn selection_words<'a, T>(
+    bits: &'a mut [T],
+    sel: &SiftSrcSelC<'_>,
+    unit: &SiftColUnitC,
+) -> Result<&'a mut [T], SiftError> {
     let rows = if sel.compact { sel.sel.count } else { sel.nrow.max(unit.nrows) };
     checked_words(bits, rows)
 }
@@ -211,7 +214,7 @@ stor_fns! {
     pub(super) col_add_batches(src: &F1Source<'_> => src.as_ptr(), batch: &SiftColBatchC) -> () =>
         add_batch(&mut *src,batch);
     pub(super) col_row_tids(
-        unit: &SiftColUnitC, a: &SiftSrcSelC, rows: &[u32], tids: &mut [CItemPointerData],
+        unit: &SiftColUnitC, a: &SiftSrcSelC<'_>, rows: &[u32], tids: &mut [CItemPointerData],
     ) -> () => {
         if tids.len() < rows.len() {
             return Err(SiftError::invariant("short row TID buffer"));
@@ -220,20 +223,20 @@ stor_fns! {
         for (dst,tid) in tids.iter_mut().zip(sift_rs_col_row_tids(unit,&ords)?){*dst=tid;}Ok(())
     };
     pub(super) srcsel_live(
-        a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
+        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
         bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?,
     ) -> () => srcsel_live_impl(a, cu, bits);
     pub(super) srcsel_vet(
-        a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
+        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
         bits: &mut [u64] => selection_words(bits, a, cu)?,
     ) -> () => srcsel_vet_impl(a, cu, bits);
     pub(super) srcsel_filter_types(
-        col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
+        col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
         bits: &mut [u64] => selection_words(bits, a, cu)?, typid: u64, astext: u64, types: u64,
     ) -> bool => {
         srcsel_filter_types_impl(a, cu, col as c_int, typid as u32, astext != 0, types as u32, bits)
     };
-    pub(super) srcsel_read(col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC, vec: &mut SiftColVecC) -> () =>
+    pub(super) srcsel_read(col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, vec: &mut SiftColVecC) -> () =>
         srcsel_read_impl(a, cu, col as c_int, vec);
     pub(super) f1_unit_head(
         col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
@@ -269,18 +272,12 @@ stor_fns! {
         }
         src_def_leaf_impl(cols, i, desc, l)
     };
-    pub(super) init_selection(
-        selection: &mut SiftSrcSelC, context: &HostMemCtx => context.as_ptr(), relid: u64,
-    ) -> () => {
-        sift_srcsel_init(selection, McxtRef::from_raw(context), relid as u32);
-        Ok(())
-    };
     pub(super) srcsel_read_lane(
-        col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC,
+        col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC,
         dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
     ) -> () => srcsel_read_lane_impl(a, cu, col as c_int, l, buf, dict, vec);
     pub(super) srcsel_fill(
-        a: &mut SiftSrcSelC, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC,
+        a: &mut SiftSrcSelC<'_>, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC,
         dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
     ) -> () => srcsel_fill_impl(a, l, v, buf, dict, vec);
     pub(super) col_lane_n(col: i64, unit: &SiftColUnitC) -> u64 =>
@@ -321,7 +318,7 @@ pub(super) fn zone_point(c: i64, segs: &[Segment<'_>], units: u64) -> Result<Opt
     sift_rs_col_zone_point(segs, c as c_int, units as i64)
 }
 
-pub fn selection_unit(a: &mut SiftSrcSelC, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {
+pub fn selection_unit(a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {
     unsafe { srcsel_unit_impl(a, cu) }
 }
 

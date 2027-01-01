@@ -119,21 +119,10 @@ unsafe fn table_range_admits(
         if nvalues == 0 {
             return Ok(false);
         }
-        let empty_cstr = c"".as_ptr();
-        let d = SiftColDef {
-            id: 0,
-            parent: -1,
-            kind: 0,
-            store: SIFT_COLS_INT,
-            flags: 0,
-            attno: 0,
-            col_type: SIFT_COLT_INT8,
-            path: empty_cstr,
-            scale: 0,
-            lanes: 0,
-            lane: 0,
-            name: ptr::null(),
-        };
+        let mut d = SiftColDef::default().with_path_cstr(c"");
+        d.parent = -1;
+        d.store = SIFT_COLS_INT;
+        d.col_type = SIFT_COLT_INT8;
         for k in 0..z.npreds.max(0) as usize {
             let pk = z.preds.add(k);
             let b = ((*pk).col - z.range_head) as usize;

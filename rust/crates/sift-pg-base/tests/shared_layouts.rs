@@ -20,15 +20,27 @@ fn argument_vectors_follow_two_per_aggregate_then_extras_then_filters() {
 
 #[test]
 fn only_the_first_lane_of_a_shaped_column_has_a_shape() {
-    let range = SiftColDef { col_type: SIFT_COLT_VARLENA, flags: SIFT_COLD_SHAPE, lanes: 3, ..Default::default() };
-    let net = SiftColDef { flags: SIFT_COLD_SHAPE | SIFT_COLD_NET, ..range };
+    let mut range = SiftColDef::default();
+    range.col_type = SIFT_COLT_VARLENA;
+    range.flags = SIFT_COLD_SHAPE;
+    range.lanes = 3;
+    let mut net = range;
+    net.flags = SIFT_COLD_SHAPE | SIFT_COLD_NET;
+    let mut lane1 = net;
+    lane1.lane = 1;
+    let mut non_varlena = net;
+    non_varlena.col_type = SIFT_COLT_BOOL;
+    let mut no_shape = net;
+    no_shape.flags = SIFT_COLD_NET;
+    let mut lanes2 = range;
+    lanes2.lanes = 2;
     for (def, shape) in [
         (range, SIFT_COL_SHAPE_RANGE),
         (net, SIFT_COL_SHAPE_INET),
-        (SiftColDef { lane: 1, ..net }, 0),
-        (SiftColDef { col_type: SIFT_COLT_BOOL, ..net }, 0),
-        (SiftColDef { flags: SIFT_COLD_NET, ..net }, 0),
-        (SiftColDef { lanes: 2, ..range }, 0),
+        (lane1, 0),
+        (non_varlena, 0),
+        (no_shape, 0),
+        (lanes2, 0),
     ] {
         assert_eq!(def.shape(), shape, "{def:?}");
     }
@@ -38,11 +50,7 @@ fn only_the_first_lane_of_a_shaped_column_has_a_shape() {
 fn presence_columns_end_in_present_after_a_member_name() {
     for (path, present) in [(c"a#present", true), (c"#present", false), (c"a", false), (c"a#presents", false)] {
         // SAFETY: `path` is a C string.
-        assert_eq!(
-            unsafe { SiftColDef { path: path.as_ptr(), ..Default::default() }.is_present() },
-            present,
-            "{path:?}"
-        );
+        assert_eq!(unsafe { SiftColDef::default().with_path_cstr(path).is_present() }, present, "{path:?}");
     }
     // SAFETY: a null path is allowed.
     assert!(!unsafe { SiftColDef::default().is_present() });

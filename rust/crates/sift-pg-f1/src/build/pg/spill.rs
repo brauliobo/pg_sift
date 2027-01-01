@@ -587,7 +587,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     unsafe {
         let cr = col_rel_info(index, None)?;
         let sl = *cr.scope_leaf.add(s as usize);
-        let path_s = sift_pg_base::guard::cstr_or_empty(((*cr.schema).cols()[sl as usize]).path);
+        let path_s = ((*cr.schema).cols()[sl as usize]).path().and_then(|p| p.to_str().ok()).unwrap_or("");
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
         let rsp = pg::scope_multiplicity(index.as_ptr().cast(), s)?;
         let limit = rsp.1;

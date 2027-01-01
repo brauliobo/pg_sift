@@ -307,6 +307,17 @@ pub struct SiftCPackParC {
     pub zero1: u32,
 }
 sift_pg_base::from_zeros!(SiftCPackParC);
+/// C-ABI mirror of `SiftCGOrdGrp` in `src/col/f1/gorder/gorder.h` (24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftCGOrdGrpC {
+    pub group: i64,
+    pub vstart: u32,
+    pub vcount: u32,
+    pub nstart: u32,
+    pub ncount: u32,
+}
+sift_pg_base::from_zeros!(SiftCGOrdGrpC);
 /// C-ABI mirror of `SiftCGOrdSeek` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,6 +1,6 @@
 use crate::col::api::SiftColDef;
 use crate::col::dict_order::cdict_sort;
-use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
+use crate::host_helpers::{host_alloc, host_free, host_limit, host_realloc, write_err};
 use crate::views::CDictView;
 
 use core::ffi::{c_char, c_void};
@@ -165,9 +165,9 @@ pub unsafe fn cdict_release(dr: &mut SiftCDictC) {
 }
 pub unsafe fn sift_cleaf_label(leaf: Option<&SiftColDef>) -> String {
     unsafe {
-        let Some(lr) = leaf.filter(|l| !l.name.is_null()) else { return "a sift_col column".to_owned() };
-        let name = String::from_utf8_lossy(cstr_bytes(lr.name));
-        let path = String::from_utf8_lossy(cstr_bytes(lr.path));
+        let Some(lr) = leaf.filter(|l| l.has_name()) else { return "a sift_col column".to_owned() };
+        let name = String::from_utf8_lossy(lr.name_bytes());
+        let path = String::from_utf8_lossy(lr.path_bytes());
         if path.is_empty() {
             format!("the sift_col column \"{name}\"")
         } else {

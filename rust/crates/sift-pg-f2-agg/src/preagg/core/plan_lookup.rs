@@ -10,7 +10,7 @@ use crate::common::{call_eb, closed};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
 use crate::map::kmap::sift_agg_pgexpr_item;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -256,11 +256,10 @@ unsafe fn find_lookup_raw(schema: *const SiftColSchema, group_leaf: c_int, name:
         if group_leaf < 0 || name.is_null() || group_leaf >= sc.ncols_raw() || *name == 0 {
             return -1;
         }
-        let gpath_p = (*sc.cols_ptr().add(group_leaf as usize)).path;
-        if gpath_p.is_null() || *gpath_p == 0 {
+        let Some(path) = (*sc.cols_ptr().add(group_leaf as usize)).path().filter(|p| !p.is_empty()) else {
             return -1;
-        }
-        let gpath = CStr::from_ptr(gpath_p).to_str().unwrap_or("");
+        };
+        let gpath = path.to_str().unwrap_or("");
         let name_s = sift_pg_base::guard::cstr_or_empty(name);
         let nu = sc.ncols();
         let mut col_tuples: Vec<(i32, bool, &str)> = Vec::with_capacity(nu);
@@ -269,7 +268,7 @@ unsafe fn find_lookup_raw(schema: *const SiftColSchema, group_leaf: c_int, name:
                 && col.kind == SIFT_COLK_SCALAR
                 && col.lane == 0
                 && (col.flags & SIFT_COLD_DERIVED) == 0;
-            let pstr = if ok && !col.path.is_null() { CStr::from_ptr(col.path).to_str().unwrap_or("") } else { "" };
+            let pstr = if ok { col.path().and_then(|p| p.to_str().ok()).unwrap_or("") } else { "" };
             col_tuples.push((c_int::from(col.parent), ok, pstr));
         }
         find_lookup_raw_leaf(gpath, name_s, &col_tuples)
@@ -333,7 +332,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
     }
     unsafe {
         for (i, d) in sc.cols().iter().enumerate() {
-            let has_path = !d.path.is_null() && *d.path != 0;
+            let has_path = !d.path_bytes().is_empty();
             if c_int::from(d.attno) == c.attno && !has_path {
                 return i as c_int;
             }

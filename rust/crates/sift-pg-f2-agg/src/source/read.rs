@@ -168,7 +168,7 @@ unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<C
         call_eb(|eb| sift_f2as_pg_gran_read(v, col, 2, tg.cast(), ptr::null_mut(), 0, eb))?;
         cv.isnull = nl;
         cv.tag = tg;
-        let has_path = !d.path.is_null() && *d.path != 0;
+        let has_path = !d.path_bytes().is_empty();
         if d.col_type == SIFT_COLT_NUMERIC || has_path {
             sift_f2_decode_payloads(&*v.cast(), col, &mut cv);
         }

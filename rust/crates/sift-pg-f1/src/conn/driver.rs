@@ -8,7 +8,6 @@ use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::SiftColDef;
 use core::ffi::{CStr, c_int};
-use core::ptr;
 use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
@@ -74,20 +73,16 @@ pub(crate) fn sift_rs_conn_leaves(
         let cf = crate::root::pg_callbacks::cstr_of(&format!("{}#found", fk_cs.to_str().unwrap_or("")));
         let path = crate::root::pg_callbacks::pstrdup(&cf)?;
         found[ci].write(n);
-        defs[n as usize].write(SiftColDef {
-            id: n as i16,
-            parent: -1,
-            attno: fk,
-            col_type: SIFT_COLT_BOOL,
-            kind: SIFT_COLK_SCALAR,
-            store: SIFT_COLS_INT,
-            scale: 0,
-            lanes: 0,
-            lane: 0,
-            flags: SIFT_COLD_FOUND,
-            path,
-            name: ptr::null(),
-        });
+        let mut def = SiftColDef::default();
+        def.id = n as i16;
+        def.parent = -1;
+        def.attno = fk;
+        def.col_type = SIFT_COLT_BOOL;
+        def.kind = SIFT_COLK_SCALAR;
+        def.store = SIFT_COLS_INT;
+        def.flags = SIFT_COLD_FOUND;
+        def.set_path(core::ptr::NonNull::new(path));
+        defs[n as usize].write(def);
         n += 1;
     }
     unsafe { sift_conn_specs_free(specs) };

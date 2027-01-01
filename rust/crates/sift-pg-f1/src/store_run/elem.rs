@@ -15,6 +15,7 @@ use sift_abi::bits::RowMask;
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
@@ -80,7 +81,7 @@ pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *cons
     if base.is_null() {
         return ptr::null();
     }
-    unsafe { core::ptr::addr_of!((*base.cast::<SiftF1SrcC>()).elem_batch).cast() }
+    unsafe { (*base.cast::<SiftF1SrcC<'_>>()).elem_batches().as_ptr().cast() }
 }
 pub(crate) unsafe fn f1_elems_new_impl<'a>(
     cx: McxtRef<'a>,
@@ -101,16 +102,24 @@ pub(crate) unsafe fn f1_elems_new_impl<'a>(
 }
 pub(crate) unsafe fn f1_elems_unit_impl(
     e: &mut SiftF1ElemsC,
-    sp: &SiftF1SrcC,
+    sp: &SiftF1SrcC<'_>,
     live: &RowMask<'_>,
 ) -> Result<(), SiftError> {
     if e.spec.none_is_null {
         let mut known = false;
         unsafe {
-            let copy = McxtRef::from_raw(sp.unit_cx).alloc_slice(live)?;
+            let copy = McxtRef::from_raw(sp.unit_cx().as_ptr()).alloc_slice(live)?;
             let mut absent =
                 RowMask::new(copy, sp.unit.nrow as usize).ok_or_else(|| SiftError::invariant("short row mask"))?;
-            rd_filter_types_try(sp.reader(), sp.src, &sp.unit, e.group_id, SIFT_SRC_JT_NONE, &mut absent, &mut known)?;
+            rd_filter_types_try(
+                sp.reader(),
+                sp.source().as_ptr(),
+                &sp.unit,
+                e.group_id,
+                SIFT_SRC_JT_NONE,
+                &mut absent,
+                &mut known,
+            )?;
             e.absent = if known { absent.as_ptr() } else { ptr::null() };
         }
     }
@@ -368,9 +377,9 @@ unsafe fn elems_batch<'a>(
         Ok(&e.out)
     }
 }
-pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC<'_>, b: &SiftAggBatchC) -> Result<(), SiftError> {
     unsafe {
-        let (nelem, batch_cx) = (sp.nelem as usize, McxtRef::from_raw(sp.batch_cx));
+        let (nelem, batch_cx) = (sp.nelem as usize, McxtRef::from_raw(sp.batch_cx().as_ptr()));
         for a in 0..nelem {
             let se = sp.elem[a];
             let nchild = se.nchild as usize;
@@ -383,7 +392,7 @@ pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC, b: &SiftAggBatc
                 opt_slice(b.mask, usize::from(b.n).div_ceil(64)),
                 batch_cx,
             )?;
-            sp.elem_batch[a] = batch_ptr;
+            sp.set_elem_batch(a, batch_ptr);
         }
         Ok(())
     }

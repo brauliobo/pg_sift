@@ -187,8 +187,8 @@ fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: &[u8], scalar: bool
             if scalar && def.kind != SIFT_COLK_SCALAR {
                 continue;
             }
-            let candidate = if !def.path.is_null() && *def.path != 0 {
-                Some(core::ffi::CStr::from_ptr(def.path))
+            let candidate = if let Some(path) = def.path().filter(|p| !p.is_empty()) {
+                Some(path)
             } else {
                 sift_cpg_pagg_attname(index, def.attno)?
             };

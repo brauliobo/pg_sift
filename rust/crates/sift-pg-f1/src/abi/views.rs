@@ -48,12 +48,8 @@ impl<'a> F1SchemaView<'a> {
     #[inline]
     #[cfg(feature = "host-pg")]
     pub(crate) fn path(&self, i: usize) -> Option<&'a core::ffi::CStr> {
-        let path = self.col(i)?.path;
-        if path.is_null() {
-            return None;
-        }
         // SAFETY: a non-null column path belongs to this schema.
-        let text = unsafe { core::ffi::CStr::from_ptr(path) };
+        let text = unsafe { self.col(i)?.path() }?;
         (!text.is_empty()).then_some(text)
     }
 

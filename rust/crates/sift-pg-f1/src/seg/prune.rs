@@ -39,8 +39,7 @@ pub(crate) fn gorder_chunks(seg: Segment<'_>, col: c_int, flags: u32, complete_o
             continue;
         }
         for c in 0..gr.hdr.chunks {
-            // SAFETY: `seg` is open and `c < gr.hdr.chunks`.
-            let d = unsafe { gord_dirent(seg, gr, slot, c)? };
+            let d = gord_dirent(seg, gr, slot, c)?;
             if (d.pad & flags) != 0 {
                 n += 1.0;
             }

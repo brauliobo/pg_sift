@@ -380,7 +380,7 @@ pub(crate) unsafe fn colb_btree_candidates(
         let def = &(*cr.schema).cols()[leaf as usize];
         let im = rel_meta_info(index)?;
         let attno = *im.indkey.add((def.attno - 1) as usize);
-        let plain = (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
+        let plain = (def.path_bytes().is_empty()) && (def.flags & SIFT_COLD_DERIVED) == 0;
         let typid = if attno > 0 {
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap.as_ptr()).try_run()?;
             let rbt = pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true)?;

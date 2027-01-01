@@ -165,20 +165,11 @@ unsafe fn add_leaf(
     l.kind = kind;
     l.col = col;
     l.group = group;
-    l.def = SiftColDef {
-        id: 0,
-        parent,
-        kind: kind_def,
-        store: 0,
-        flags: 0,
-        attno: 0,
-        col_type: 0,
-        path,
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: ptr::null(),
-    };
+    let mut def = SiftColDef::default();
+    def.set_path(core::ptr::NonNull::new(path.cast_mut()));
+    def.parent = parent;
+    def.kind = kind_def;
+    l.def = def;
     l
 }
 pub unsafe fn sift_rs_col_shred_create_for(

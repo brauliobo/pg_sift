@@ -1,5 +1,5 @@
 use crate::col::api::SiftColSchema;
-use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
+use crate::common::SIFT_META_QUARANTINED;
 use crate::host::quarantine_state;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -88,7 +88,7 @@ pub unsafe fn sift_cschema_same_leaves(
             {
                 return false;
             }
-            let (ap, bp) = (cstr_bytes(a.path), cstr_bytes(b.path));
+            let (ap, bp) = (a.path_bytes(), b.path_bytes());
             if ap != bp {
                 let name: &[u8] =
                     if b.attno > 0 { sift_r3_rel_desc_attname(&*desc, c_int::from(b.attno)).to_bytes() } else { b"" };

@@ -6,10 +6,10 @@ use crate::abi::ws::{
     SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT, SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_MAX_BOUNDS,
     SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
     SiftF1ElemSpecC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
-    SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, att_opfamily_try, delta_close_try,
-    f1_close_pg_try, f1_init_source_base, f1_rel_close_try, f1_rel_open_try, get_base_type_try, get_typlenbyval_try,
-    get_typtype_try, rd_layout_try, rd_open_try, rd_stats_try, rel_tuples, src_open_mid_try, src_open_post_try,
-    srcfold_bounds_try, store_ops_register, table_relation_size_try,
+    SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, att_opfamily_try, delta_close_try, f1_close_pg_try,
+    f1_init_source_base, f1_rel_close_try, f1_rel_open_try, get_base_type_try, get_typlenbyval_try, get_typtype_try,
+    rd_layout_try, rd_open_try, rd_stats_try, rel_tuples, src_open_mid_try, src_open_post_try, srcfold_bounds_try,
+    store_ops_register, table_relation_size_try,
 };
 use crate::common::invariant_err;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -33,7 +33,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::Expr;
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
@@ -111,11 +111,6 @@ pub(crate) fn sift_f1_att_heap_column(lay: &SiftSrcLayoutC, att: c_int) -> i16 {
     sift_f1_att_expr(lay, att)
         // SAFETY: the expression lives with its layout.
         .map_or(0, |e| unsafe { sift_pg_base::pg::ast::var_info(e.as_ptr().cast()).map_or(0, |v| v.varattno) })
-}
-impl SiftF1SrcC {
-    fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
-        reader_for(self.r#in.is_table)
-    }
 }
 pub(crate) fn reader_for(is_table: bool) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
     if is_table {
@@ -294,20 +289,16 @@ pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<Sif
                 } else {
                     c"".as_ptr()
                 };
-                let mut cd = SiftColDef {
-                    id: l.id as i16,
-                    parent: l.parent as i16,
-                    kind: if l.kind == SCL_SCALAR { SIFT_COLK_SCALAR } else { SIFT_COLK_GROUP },
-                    store,
-                    flags: (if l.lossy { SIFT_COLD_LOSSY } else { 0 }) | (if l.astext { SIFT_COLD_ASTEXT } else { 0 }),
-                    attno: l.attno as i16,
-                    col_type,
-                    path: path_ptr,
-                    scale: l.scale as u8,
-                    lanes: 0,
-                    lane: 0,
-                    name: ptr::null(),
-                };
+                let mut cd = SiftColDef::default();
+                cd.set_path(core::ptr::NonNull::new(path_ptr.cast_mut()));
+                cd.id = l.id as i16;
+                cd.parent = l.parent as i16;
+                cd.kind = if l.kind == SCL_SCALAR { SIFT_COLK_SCALAR } else { SIFT_COLK_GROUP };
+                cd.store = store;
+                cd.flags = (if l.lossy { SIFT_COLD_LOSSY } else { 0 }) | (if l.astext { SIFT_COLD_ASTEXT } else { 0 });
+                cd.attno = l.attno as i16;
+                cd.col_type = col_type;
+                cd.scale = l.scale as u8;
                 let ck = if l.vtype == SCV_F64 {
                     SIFT_CELL_F8
                 } else if l.vtype == SCV_CODE {
@@ -319,7 +310,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<Sif
                     let nm = sift_pg_base::pg::pg_try_call(|| {
                         sift_pg_agg_exec::abi::pg_sys::get_attname(relid, l.attno as i16, false)
                     })?;
-                    cd.name = nm;
+                    cd.set_name(core::ptr::NonNull::new(nm));
                     let ai = l.attno as usize;
                     let f = first_sl[ai];
                     let fi = if f < 0 { i as i32 } else { f };

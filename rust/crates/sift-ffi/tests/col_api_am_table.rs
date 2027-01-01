@@ -223,7 +223,9 @@ fn ident_schema_and_arr_img_roundtrip() {
     let def = &schema.cols()[0];
     assert!(unsafe { sift_cset_pres_leaf_ok(Some(schema), def) });
     assert!(!unsafe { sift_cset_leaf_ok(None, def) });
-    let uuid = SiftColDef { store: SIFT_COLS_STR, col_type: SIFT_COLT_UUID, ..*def };
+    let mut uuid = *def;
+    uuid.store = SIFT_COLS_STR;
+    uuid.col_type = SIFT_COLT_UUID;
     assert!(unsafe { sift_cset_leaf_ok(None, &uuid) });
     let mut layout = [0];
     let names = [c"id".as_ptr()];
@@ -426,20 +428,12 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     }
 
     // 2. runs roundtrip
-    let def = SiftColDef {
-        id: 0,
-        parent: -1,
-        kind: SIFT_COLK_SCALAR,
-        store: SIFT_COLS_INT,
-        flags: 0,
-        attno: 1,
-        col_type: SIFT_COLT_INT4,
-        path: c"".as_ptr(),
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: c"x".as_ptr(),
-    };
+    let mut def = SiftColDef::default().with_path_cstr(c"").with_name_cstr(c"x");
+    def.parent = -1;
+    def.kind = SIFT_COLK_SCALAR;
+    def.store = SIFT_COLS_INT;
+    def.attno = 1;
+    def.col_type = SIFT_COLT_INT4;
     let rkeys = [30i64, 10, 20, 10];
     let rcol = SiftCPaggColC {
         key: rkeys.as_ptr(),
@@ -564,20 +558,13 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
 }
 
 fn integer_key() -> SiftColDef {
-    SiftColDef {
-        id: 0,
-        parent: -1,
-        kind: SIFT_COLK_SCALAR,
-        store: SIFT_COLS_INT,
-        flags: 0,
-        attno: 1,
-        col_type: SIFT_COLT_INT4,
-        path: c"".as_ptr(),
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: c"id".as_ptr(),
-    }
+    let mut def = SiftColDef::default().with_path_cstr(c"").with_name_cstr(c"id");
+    def.parent = -1;
+    def.kind = SIFT_COLK_SCALAR;
+    def.store = SIFT_COLS_INT;
+    def.attno = 1;
+    def.col_type = SIFT_COLT_INT4;
+    def
 }
 #[test]
 fn key_table_growth_error() {

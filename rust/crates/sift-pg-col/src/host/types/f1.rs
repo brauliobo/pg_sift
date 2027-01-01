@@ -242,7 +242,7 @@ pub struct SiftCPaggSpecC {
     pub off: bool,
     pub fixed: bool,
     pub rfixed: bool,
-    pub skipped: *mut c_char,
+    skipped: Option<core::ptr::NonNull<c_char>>,
     pub measlen: bool,
     pub cal_all: bool,
     pub table: bool,
@@ -283,6 +283,14 @@ pub struct SiftCPaggSpecC {
     pub dim_rows: u8,
 }
 sift_pg_base::from_zeros!(SiftCPaggSpecC);
+impl SiftCPaggSpecC {
+    pub fn skipped(&self) -> Option<core::ptr::NonNull<c_char>> {
+        self.skipped
+    }
+    pub fn set_skipped(&mut self, message: Option<core::ptr::NonNull<c_char>>) {
+        self.skipped = message;
+    }
+}
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

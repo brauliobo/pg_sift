@@ -84,5 +84,5 @@ pub(crate) fn def_has_kinds(d: &SiftColDef) -> bool {
     if d.store == SIFT_COLS_VAR || d.lane != 0 || (d.flags & SIFT_COLD_DERIVED) != 0 {
         return false;
     }
-    !d.path.is_null() && unsafe { *d.path } != 0
+    !unsafe { d.path_bytes() }.is_empty()
 }

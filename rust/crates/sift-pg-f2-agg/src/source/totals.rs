@@ -259,7 +259,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
             }
             let def = &or.columns()[today as usize];
             let is_wide = def.lanes > 1;
-            let has_path = !def.path.is_null() && *def.path != 0;
+            let has_path = !def.path_bytes().is_empty();
             let plain = def.parent < 0
                 && def.lane == 0
                 && !is_wide

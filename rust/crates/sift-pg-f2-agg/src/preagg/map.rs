@@ -21,10 +21,7 @@ fn map_key_matches(o: &GranuleOffer<'_>, leaf: c_int, parent: c_int) -> bool {
         for (c, d) in o.columns().iter().enumerate() {
             if i32::from(d.parent) == parent {
                 if o.leaf(c as i32) == leaf {
-                    if d.path.is_null() {
-                        return false;
-                    }
-                    let bytes = core::ffi::CStr::from_ptr(d.path).to_bytes();
+                    let bytes = d.path_bytes();
                     return bytes.len() > 4 && bytes.ends_with(b"#key");
                 }
             }

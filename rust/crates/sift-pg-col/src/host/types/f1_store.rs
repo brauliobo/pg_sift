@@ -434,7 +434,7 @@ pub struct SegPriv<'cx> {
     /// The superblocks the units have rows of, once asked (cseg_sb_spans)
     pub spans: Cell<Option<&'cx [SiftCSbSpanC]>>,
     /// Two for each leaf, or none at all.
-    pub go: Cell<&'cx [RefCell<GOrdLeafC>]>,
+    pub go: Cell<&'cx [RefCell<GOrdLeafC<'cx>>]>,
 }
 impl fmt::Debug for SegPriv<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -591,37 +591,167 @@ pub struct PointLeafC {
     pub packed: bool,
     pub pk: SiftCPackParC,
 }
-/// C-ABI mirror of `GOrdLeaf` (200 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct GOrdLeafC {
+/// Global order metadata and caches for one segment leaf.
+#[derive(Debug)]
+pub struct GOrdLeafC<'cx> {
     pub at: u64,
     pub bytes: u64,
     pub hdr: SiftCGOrdHdrC,
-    pub dir: *mut u8,
+    dir: bool,
     pub gat: u64,
-    pub ents: *mut u8,
+    ents: &'cx [u8],
     pub nstr: u32,
     pub sbno: u32,
     pub sblen: u32,
     pub pbits: u32,
-    pub sdict: *mut SiftCDictC,
-    pub sblk: *mut u8,
+    sdict: Option<&'cx Cell<SiftCDictC>>,
+    sblk: &'cx mut [u8],
     pub spos: SiftCStrPosC,
     pub probe: i8,
-    pub _pad0: u8,
     pub hatt: i16,
     pub hrel: u32,
-    pub _pad1: u32,
-    pub pdead: *mut c_void,
-    pub grps: *mut c_void,
+    pdead: &'cx [Cell<Option<&'cx [u64]>>],
+    grps: &'cx [super::SiftCGOrdGrpC],
     pub gprobes: u32,
     pub ghint: u32,
     pub gfirst: i64,
     pub gfirst_ok: bool,
-    pub _pad2: [u8; 7],
-    pub head: *mut SegGOrdHeadC,
-    pub pcache: *mut GOrdPlainCacheC,
+    head: Option<&'cx Cell<SegGOrdHeadC>>,
+    pcache: Option<&'cx mut GOrdPlainCacheC>,
+    seek_bytes: Option<ManuallyDrop<PgSlice<'cx, u8>>>,
+}
+impl Default for GOrdLeafC<'_> {
+    fn default() -> Self {
+        Self {
+            at: 0,
+            bytes: 0,
+            hdr: SiftCGOrdHdrC::default(),
+            dir: false,
+            gat: 0,
+            ents: &[],
+            nstr: 0,
+            sbno: 0,
+            sblen: 0,
+            pbits: 0,
+            sdict: None,
+            sblk: &mut [],
+            spos: SiftCStrPosC::default(),
+            probe: 0,
+            hatt: 0,
+            hrel: 0,
+            pdead: &[],
+            grps: &[],
+            gprobes: 0,
+            ghint: 0,
+            gfirst: 0,
+            gfirst_ok: false,
+            head: None,
+            pcache: None,
+            seek_bytes: None,
+        }
+    }
+}
+impl<'cx> GOrdLeafC<'cx> {
+    /// Copies header metadata into a fresh leaf entry with empty runtime caches.
+    pub fn clone_empty<'a>(&self) -> GOrdLeafC<'a> {
+        GOrdLeafC {
+            at: self.at,
+            bytes: self.bytes,
+            hdr: self.hdr,
+            gat: self.gat,
+            nstr: self.nstr,
+            sbno: self.sbno,
+            sblen: self.sblen,
+            pbits: self.pbits,
+            spos: self.spos,
+            probe: self.probe,
+            hatt: self.hatt,
+            hrel: self.hrel,
+            gprobes: self.gprobes,
+            ghint: self.ghint,
+            gfirst: self.gfirst,
+            gfirst_ok: self.gfirst_ok,
+            ..GOrdLeafC::default()
+        }
+    }
+    #[inline]
+    pub const fn has_dir(&self) -> bool {
+        self.dir
+    }
+    #[inline]
+    pub fn mark_dir(&mut self) {
+        self.dir = true;
+    }
+    #[inline]
+    pub const fn ents(&self) -> &'cx [u8] {
+        self.ents
+    }
+    #[inline]
+    pub fn set_ents(&mut self, ents: &'cx [u8]) {
+        self.ents = ents;
+    }
+    #[inline]
+    pub fn dirent_bytes(&self, c: u32, width: usize) -> Option<&'cx [u8]> {
+        let start = (c as usize).checked_mul(width)?;
+        let end = start.checked_add(width)?;
+        self.ents.get(start..end)
+    }
+    #[inline]
+    pub const fn sdict(&self) -> Option<&'cx Cell<SiftCDictC>> {
+        self.sdict
+    }
+    #[inline]
+    pub fn set_sdict(&mut self, sdict: Option<&'cx Cell<SiftCDictC>>) {
+        self.sdict = sdict;
+    }
+    pub fn ensure_sblk_pos(
+        &mut self,
+        mcxt: McxtRef<'cx>,
+        len: usize,
+    ) -> Result<(&mut [u8], &mut SiftCStrPosC, u32), SiftError> {
+        if self.sblk.len() < len {
+            self.sblk = mcxt.alloc_zeroed_slice(len)?;
+        }
+        Ok((self.sblk, &mut self.spos, self.sblen))
+    }
+    #[inline]
+    pub const fn pdead(&self) -> &'cx [Cell<Option<&'cx [u64]>>] {
+        self.pdead
+    }
+    #[inline]
+    pub fn set_pdead(&mut self, pdead: &'cx [Cell<Option<&'cx [u64]>>]) {
+        self.pdead = pdead;
+    }
+    #[inline]
+    pub const fn grps(&self) -> &'cx [super::SiftCGOrdGrpC] {
+        self.grps
+    }
+    #[inline]
+    pub fn set_grps(&mut self, grps: &'cx [super::SiftCGOrdGrpC]) {
+        self.grps = grps;
+    }
+    #[inline]
+    pub const fn head(&self) -> Option<&'cx Cell<SegGOrdHeadC>> {
+        self.head
+    }
+    #[inline]
+    pub fn set_head(&mut self, head: Option<&'cx Cell<SegGOrdHeadC>>) {
+        self.head = head;
+    }
+    pub fn retain_seek_bytes(&mut self, bytes: Option<PgSlice<'cx, u8>>) {
+        if let Some(previous) = self.seek_bytes.take() {
+            drop(ManuallyDrop::into_inner(previous));
+        }
+        self.seek_bytes = bytes.map(ManuallyDrop::new);
+    }
+    pub fn pcache_or_init(&mut self, mcxt: McxtRef<'cx>) -> Result<&mut GOrdPlainCacheC, SiftError> {
+        if self.pcache.is_none() {
+            let slot = mcxt.zeroed::<GOrdPlainCacheC>()?.leak();
+            slot.c = u32::MAX;
+            self.pcache = Some(slot);
+        }
+        self.pcache.as_deref_mut().ok_or_else(|| SiftError::invariant("missing global order cache"))
+    }
 }
 pub const LOOK_KEEP: usize = 32;
 pub const BOFF_WIN: usize = 256;
@@ -641,19 +771,12 @@ pub struct SegGOrdHeadC {
     pub cx: *mut HostMemCtx,
     pub ents: *mut u8,
 }
-/// C-ABI mirror of `GOrdPlainCache`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct GOrdPlainCacheC {
     pub c: u32,
-    pub _pad0: u32,
-    pub raw: *mut u8,
     pub s: SiftCGOrdSeekC,
     pub seek: bool,
-    pub _pad1: [u8; 3],
-    pub from: u32,
-    pub n: u32,
-    pub _pad2: u32,
     pub key: [i64; SIFT_CGORD_CAP],
     pub addr: [u64; SIFT_CGORD_CAP],
 }
+sift_pg_base::from_zeros!(GOrdPlainCacheC);

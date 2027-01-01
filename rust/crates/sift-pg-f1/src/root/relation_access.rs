@@ -474,8 +474,8 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     let mut has_kinds = [false; SIFT_COL_MAX_COLS];
     for (c, (def, st_slot)) in cols.iter().zip(st_sl.iter_mut()).enumerate() {
         has_kinds[c] = def.store != sift_abi::col::SIFT_COLS_VAR
-            && !def.path.is_null()
-            && unsafe { *def.path } != 0
+            && def.has_path()
+            && !unsafe { def.path_bytes() }.is_empty()
             && def.lane == 0
             && (def.flags & sift_abi::col::SIFT_COLD_DERIVED) == 0;
         st_slot.rootless = if has_kinds[c] && total > 0.0 { rootless / total } else { 0.0 };

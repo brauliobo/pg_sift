@@ -258,21 +258,12 @@ fn vers_v2_roundtrip_and_compact() {
 
 #[test]
 fn zone_verdict_int_and_float_nan_semantics() {
-    let empty_str = c"".as_ptr();
-    let int_def = SiftColDef {
-        id: 0,
-        parent: -1,
-        kind: 1,
-        store: 1,
-        flags: 0,
-        attno: 1,
-        col_type: 4,
-        path: empty_str,
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: ptr::null(),
-    };
+    let mut int_def = SiftColDef::default().with_path_cstr(c"");
+    int_def.parent = -1;
+    int_def.kind = 1;
+    int_def.store = 1;
+    int_def.attno = 1;
+    int_def.col_type = 4;
     let zone = SiftZone { min_bits: 10i64 as u64, max_bits: 20i64 as u64, nnull: 0, flags: 0 };
     let val5 = SiftColValue {
         v: SiftColValUnion { i: 5 },
@@ -294,7 +285,9 @@ fn zone_verdict_int_and_float_nan_semantics() {
     assert_eq!(verdict(&int_def, &pred(6, &val5), &zone), ZoneVerdict::ZAll);
 
     // Float zone with NaN + ALL_INT_EXACT
-    let f_def = SiftColDef { store: 3, col_type: 6, ..int_def };
+    let mut f_def = int_def;
+    f_def.store = 3;
+    f_def.col_type = 6;
     let fzone = SiftZone {
         min_bits: 1.0f64.to_bits(),
         max_bits: 10.0f64.to_bits(),

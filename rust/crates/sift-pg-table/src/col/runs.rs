@@ -67,7 +67,7 @@ pub(super) unsafe fn cpagg_dim_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) ->
         if !depth1 || def_needs_wide(dr) {
             return false;
         }
-        let path = cstr_bytes(dr.path);
+        let path = dr.path_bytes();
         let is_present = path.len() > 8 && &path[path.len() - 8..] == b"#present";
         !is_present && (dr.store == SIFT_COLS_INT || dr.store == SIFT_COLS_STR)
     }

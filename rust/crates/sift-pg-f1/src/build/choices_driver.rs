@@ -191,7 +191,9 @@ fn derive_all(
                 d.add(c"key-cut-advised", to_cstring(cstr_or_empty(note)), None)?;
             }
         }
-        let has_wk = defs.iter().any(|def| def.parent >= 0 && cstr_or_empty(def.path).ends_with("#key"));
+        let has_wk = defs
+            .iter()
+            .any(|def| def.parent >= 0 && def.path().and_then(|p| p.to_str().ok()).unwrap_or("").ends_with("#key"));
         if has_wk && let Some(val) = key_overflow(defs, d.stats()?) {
             d.add(c"wildcard-keys-overflow", to_cstring(&val), None)?;
         }

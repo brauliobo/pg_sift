@@ -97,20 +97,9 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
         (c"items[].qty", 5, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
         (c"items[].price", 5, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
     ];
-    let mut defs = [SiftColDef {
-        id: 0,
-        parent: -1,
-        kind: 0,
-        store: 0,
-        flags: 0,
-        attno: 0,
-        col_type: 0,
-        path: ptr::null(),
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: ptr::null(),
-    }; 10];
+    let mut def0 = SiftColDef::default();
+    def0.parent = -1;
+    let mut defs = [def0; 10];
     for (i, &(path, parent, kind, store, col_type)) in leaves.iter().enumerate() {
         defs[i].id = i as i16;
         defs[i].parent = parent;
@@ -118,7 +107,7 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
         defs[i].store = store;
         defs[i].attno = (i + 1) as i16;
         defs[i].col_type = col_type;
-        defs[i].path = path.as_ptr();
+        defs[i].set_path(core::ptr::NonNull::new(path.as_ptr().cast_mut()));
     }
     let c_res = unsafe {
         let mut eb = sift_abi::SiftErrBuf::default();

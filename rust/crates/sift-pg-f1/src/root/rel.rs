@@ -83,14 +83,16 @@ unsafe fn f1_init_rel_impl(
     unsafe {
         let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
         let pagg = &mut *view.pagg;
-        if !pagg.skipped.is_null() && relid == building {
+        if let Some(skipped) = pagg.skipped()
+            && relid == building
+        {
             let said = &mut *ROLLUP_SAID.as_ptr();
             if !(said.relid == building && said.xid == top_xid) {
                 said.relid = building;
                 said.xid = top_xid;
                 let meta = rel_meta_info(index)?;
                 let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
-                let sk = sift_pg_base::guard::cstr_or_empty(pagg.skipped);
+                let sk = sift_pg_base::guard::cstr_or_empty(skipped.as_ptr());
                 pg_notice(&format!("sift_col index \"{nm}\": left out of the rollups: {sk}"), None, None)?;
             }
         }

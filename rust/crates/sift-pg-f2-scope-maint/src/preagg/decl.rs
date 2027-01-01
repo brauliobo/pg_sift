@@ -103,7 +103,7 @@ pub(crate) fn c_col_to_safe_meta(d: &SiftColDef) -> ColDef {
 }
 
 pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
-    let (name_b, path_b) = unsafe { (cstr_bytes(d.name), cstr_bytes(d.path)) };
+    let (name_b, path_b) = unsafe { (d.name_bytes(), d.path_bytes()) };
     let mut col = c_col_to_safe_meta(d);
     col.name = bytes_to_string(name_b);
     col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b));

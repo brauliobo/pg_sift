@@ -1,5 +1,6 @@
 use super::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_MAINT_MAX_WORKERS};
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr::NonNull;
 use core::sync::atomic::AtomicU64;
 use sift_abi::acc::Acc;
 use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
@@ -130,13 +131,59 @@ pub struct SiftColDef {
     pub flags: u16,
     pub attno: i16,
     pub col_type: u8,
-    pub path: *const c_char,
+    path: Option<NonNull<c_char>>,
     pub scale: u8,
     pub lanes: u8,
     pub lane: u8,
-    pub name: *const c_char,
+    name: Option<NonNull<c_char>>,
 }
 impl SiftColDef {
+    #[inline]
+    pub const fn has_path(&self) -> bool {
+        self.path.is_some()
+    }
+    #[inline]
+    pub const fn has_name(&self) -> bool {
+        self.name.is_some()
+    }
+    /// # Safety
+    /// The schema's path storage must remain readable for the borrow.
+    pub unsafe fn path(&self) -> Option<&CStr> {
+        // SAFETY: a present path is a NUL-terminated string in the schema.
+        self.path.map(|p| unsafe { CStr::from_ptr(p.as_ptr()) })
+    }
+    /// # Safety
+    /// The schema's path storage must remain readable for the borrow.
+    pub unsafe fn path_bytes(&self) -> &[u8] {
+        unsafe { self.path() }.map_or(&[], CStr::to_bytes)
+    }
+    /// # Safety
+    /// The schema's name storage must remain readable for the borrow.
+    pub unsafe fn name(&self) -> Option<&CStr> {
+        self.name.map(|p| unsafe { CStr::from_ptr(p.as_ptr()) })
+    }
+    /// # Safety
+    /// The schema's name storage must remain readable for the borrow.
+    pub unsafe fn name_bytes(&self) -> &[u8] {
+        unsafe { self.name() }.map_or(&[], CStr::to_bytes)
+    }
+    pub fn take_path(&mut self) -> Option<NonNull<c_char>> {
+        self.path.take()
+    }
+    pub fn set_path(&mut self, path: Option<NonNull<c_char>>) {
+        self.path = path;
+    }
+    pub fn set_name(&mut self, name: Option<NonNull<c_char>>) {
+        self.name = name;
+    }
+    pub fn with_path_cstr(mut self, s: &'static CStr) -> Self {
+        self.path = NonNull::new(s.as_ptr().cast_mut());
+        self
+    }
+    pub fn with_name_cstr(mut self, s: &'static CStr) -> Self {
+        self.name = NonNull::new(s.as_ptr().cast_mut());
+        self
+    }
     /// `SIFT_COL_SHAPE_*` of the first lane of a range or network column, 0 for every other lane and column.
     #[inline]
     pub const fn shape(&self) -> c_int {
@@ -156,11 +203,13 @@ impl SiftColDef {
     /// `path` is null or a valid C string.
     #[inline]
     pub unsafe fn is_present(&self) -> bool {
-        !self.path.is_null()
-            && unsafe { CStr::from_ptr(self.path) }
+        self.path.is_some_and(|p| {
+            // SAFETY: caller upholds `path` is a valid NUL-terminated C string.
+            unsafe { CStr::from_ptr(p.as_ptr()) }
                 .to_bytes()
                 .strip_suffix(b"#present")
                 .is_some_and(|member| !member.is_empty())
+        })
     }
 }
 /// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).

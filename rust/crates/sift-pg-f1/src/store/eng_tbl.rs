@@ -298,24 +298,24 @@ pub unsafe extern "C" fn sift_col_key_range(
     let pk = PredKeys { index, preds, npreds };
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out.cast()) }
 }
-pub unsafe fn sift_f1_src_bridge_begin(s: &mut SiftF1SrcC, bridge: Option<&SiftTidBridge>) {
-    s.bridge = bridge.map_or(ptr::null(), ptr::from_ref).cast();
+pub unsafe fn sift_f1_src_bridge_begin(s: &mut SiftF1SrcC<'_>, bridge: Option<&SiftTidBridge>) {
+    s.set_bridge(bridge);
     if bridge.is_some() && s.r#in.is_table {
         unsafe {
             pg_global::call(|eb| {
                 let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
                 let st = a.call(eb);
                 if st.is_ok() {
-                    s.hot = a.p1;
+                    s.set_hot(sift_pg_base::pg::borrow::PgRef::from_raw(a.p1.cast()));
                 }
                 st
             });
         }
     } else {
-        s.hot = ptr::null_mut();
+        s.set_hot(None);
     }
 }
-pub unsafe fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC) -> bool {
+pub unsafe fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC<'_>) -> bool {
     let mut ok = true;
     unsafe {
         pg_global::call(|eb| {

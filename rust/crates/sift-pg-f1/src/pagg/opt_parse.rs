@@ -8,7 +8,9 @@ use crate::pagg::types::{
     SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS, SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
 };
 use crate::table::col::api::def_needs_wide;
-use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes};
+#[cfg(feature = "host-pg")]
+use crate::table::host_helpers::cstr_bytes;
+use crate::table::host_helpers::host_strdup_bytes;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
@@ -83,13 +85,13 @@ impl<'a> ColNames<'a> {
 }
 fn rollup_say_skip(spec: &mut SiftCPaggSpecC, what: &str) {
     unsafe {
-        let next = if spec.skipped.is_null() {
-            what.to_owned()
-        } else {
-            let prev = String::from_utf8_lossy(cstr_bytes(spec.skipped));
+        let next = if let Some(skipped) = spec.skipped() {
+            let prev = core::ffi::CStr::from_ptr(skipped.as_ptr()).to_string_lossy();
             format!("{prev}, {what}")
+        } else {
+            what.to_owned()
         };
-        spec.skipped = host_strdup_bytes(ptr::null_mut(), next.as_bytes());
+        spec.set_skipped(core::ptr::NonNull::new(host_strdup_bytes(ptr::null_mut(), next.as_bytes())));
     }
 }
 fn rollup_skip(spec: &mut SiftCPaggSpecC, name: &str, why: &str) {

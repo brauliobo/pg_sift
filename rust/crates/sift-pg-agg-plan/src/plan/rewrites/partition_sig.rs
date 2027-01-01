@@ -115,7 +115,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
         if ncols > 0 && sch_info[2] != 0 {
             let cols = crate::guard::opt_slice(u2p::<sift_types::SiftColDef>(sch_info[2]), ncols);
             for c in cols {
-                push_cstr(&mut s, (!c.name.is_null()).then(|| sift_pg_base::cstr::cstr_bytes(c.name)));
+                push_cstr(&mut s, c.has_name().then(|| c.name_bytes()));
             }
         }
         if sc_read {

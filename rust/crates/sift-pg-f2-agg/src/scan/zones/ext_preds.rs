@@ -101,11 +101,7 @@ unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_in
             return -1;
         }
         let d = &*schema.cols_ptr().add(leaf as usize);
-        if d.lane != 0 || d.parent >= 0 || (!d.path.is_null() && *d.path != 0) || col_def_is_wide(d) {
-            -1
-        } else {
-            leaf
-        }
+        if d.lane != 0 || d.parent >= 0 || (!d.path_bytes().is_empty()) || col_def_is_wide(d) { -1 } else { leaf }
     }
 }
 #[inline]

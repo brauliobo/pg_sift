@@ -72,8 +72,11 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
 fn leaf_label<'a>(index: &'a sift_abi::HostRel, def: &'a SiftColDef) -> &'a str {
     // SAFETY: a column's path is a string of its schema, and its attribute one of the index.
     unsafe {
-        let own = !def.path.is_null() && *def.path != 0;
-        cstr_or_empty(if own { def.path } else { crate::leaf::pg::attname(index, def.attno).as_ptr() })
+        if let Some(path) = def.path().filter(|p| !p.is_empty()) {
+            path.to_str().unwrap_or("")
+        } else {
+            cstr_or_empty(crate::leaf::pg::attname(index, def.attno).as_ptr())
+        }
     }
 }
 #[allow(clippy::too_many_arguments)]

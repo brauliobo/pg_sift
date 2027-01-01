@@ -89,36 +89,26 @@ fn overflow_error(heapoid: u32) -> SiftError {
         "The plan was made before the value was written: run the statement again, it is planned afresh. Or set sift.enable_agg to off for this query.",
     )
 }
-pub unsafe fn sift_srcsel_init(a: &mut SiftSrcSelC, mcxt: McxtRef<'_>, heapoid: u32) {
-    unsafe {
-        sift_pg_base::zero::zero_slice(a, 1);
-        a.mcxt = mcxt.as_ptr();
-        a.heapoid = heapoid;
-    }
-}
 pub fn sift_srcsel_rows_left(bits: &[u64]) -> bool {
     bits.iter().any(|&word| word != 0)
 }
-fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
-    unsafe {
-        let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
-        if a.idxcap < need {
-            free_opt(a.idx);
-            a.idx = ptr::null_mut();
-            a.idxcap = 0;
-            let new_cap = need.max(1024);
-            a.idx = alloc_typed_in::<u32>(a.mcxt, new_cap as usize, false)?;
-            a.idxcap = new_cap;
-        }
-        sift_col_sel_idx(&a.sel, a.idx);
-        Ok(())
-    }
+fn compact_idx(a: &mut SiftSrcSelC<'_>) -> Result<(), SiftError> {
+    let need = a.sel.count as usize + SIFT_COL_IDXPAD as usize;
+    let sel = a.sel;
+    let idx = a.ensure_idx(need)?;
+    unsafe { sift_col_sel_idx(&sel, idx.as_mut_ptr()) };
+    Ok(())
 }
-pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC, cu: &SiftColUnitC) -> Result<Option<u32>, SiftError> {
+pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC<'_>, cu: &SiftColUnitC) -> Result<Option<u32>, SiftError> {
     unsafe {
+        let Some(filter) = a.keep() else {
+            a.nrow = cu.nrows;
+            a.compact = false;
+            return Ok(Some(a.nrow));
+        };
         sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
         a.nrow = a.sel.n;
-        let kept = sift_rs_col_filter_tids(cu, &*a.keep.cast(), &mut a.sel)?;
+        let kept = sift_rs_col_filter_tids(cu, filter, &mut a.sel)?;
         if !kept {
             a.units_skipped += 1;
             return Ok(None);
@@ -131,23 +121,23 @@ pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC, cu: &SiftColUnitC) ->
     }
 }
 pub(crate) unsafe fn srcsel_read_impl(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,
     vec: &mut SiftColVecC,
 ) -> Result<(), SiftError> {
     unsafe {
         if a.compact {
-            sift_rs_col_read_idx(cu, col, opt_slice(a.idx, a.sel.count as usize), vec)
+            sift_rs_col_read_idx(cu, col, a.idx(), vec)
         } else {
             sift_pg_base::host_result!(sift_rs_col_read(cu, col, ptr::null(), vec))
         }
     }
 }
-fn stored_rows(a: &SiftSrcSelC, cu: &SiftColUnitC) -> u32 {
-    if a.compact || !a.keep.is_null() { a.nrow } else { cu.nrows }
+fn stored_rows(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC) -> u32 {
+    if a.compact || a.has_keep() { a.nrow } else { cu.nrows }
 }
-pub(crate) fn selection_len(a: &SiftSrcSelC, cu: &SiftColUnitC) -> usize {
+pub(crate) fn selection_len(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC) -> usize {
     if a.compact { (a.sel.count as usize).div_ceil(64) } else { mask_words(stored_rows(a, cu) as usize) }
 }
 fn compact_live(bits: &mut [MaybeUninit<u64>], count: usize) {
@@ -158,7 +148,7 @@ fn compact_live(bits: &mut [MaybeUninit<u64>], count: usize) {
     }
 }
 pub(crate) unsafe fn srcsel_live_impl(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     bits: &mut [MaybeUninit<u64>],
 ) -> Result<(), SiftError> {
@@ -168,7 +158,7 @@ pub(crate) unsafe fn srcsel_live_impl(
     }
     unsafe {
         let mut all = SiftColSelC::default();
-        let sel = if a.keep.is_null() {
+        let sel = if !a.has_keep() {
             sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut all))?;
             sift_rs_col_point_narrow(cu, &mut all)?;
             &all
@@ -195,7 +185,7 @@ fn retain(bits: &mut [u64], idx: &[u32], stored: &[u64]) {
     }
 }
 unsafe fn srcsel_stored(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     bits: &mut [u64],
     op: impl FnOnce(&mut SiftColSelC) -> Result<(), SiftError>,
@@ -205,7 +195,7 @@ unsafe fn srcsel_stored(
         let mut vs = sift_rs_col_sel_alloc(&*cu.src.cast(), n)?;
         let nw = vs.nwords as usize;
         let stored = opt_slice_mut(vs.bits, nw);
-        let idx = a.compact.then(|| opt_slice(a.idx, a.sel.count as usize));
+        let idx = a.compact.then(|| a.idx());
         if let Some(idx) = idx {
             expand(bits, idx, stored);
         } else {
@@ -226,7 +216,11 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, S
     let av = unsafe { sift_rs_col_unit_allvisible(cu) }?;
     Ok(!av)
 }
-pub(crate) unsafe fn srcsel_vet_impl(a: &SiftSrcSelC, cu: &SiftColUnitC, bits: &mut [u64]) -> Result<(), SiftError> {
+pub(crate) unsafe fn srcsel_vet_impl(
+    a: &SiftSrcSelC<'_>,
+    cu: &SiftColUnitC,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
     unsafe {
         if srcsel_vet_needed_impl(cu)? {
             srcsel_stored(a, cu, bits, |vs| {
@@ -263,7 +257,7 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
     }
 }
 pub(crate) unsafe fn srcsel_fill_impl(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     l: &SiftSrcLeafC,
     v: &SiftColVecC,
     buf: &SiftSrcBufC,
@@ -321,11 +315,10 @@ pub(crate) unsafe fn srcsel_fill_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn srcsel_ords<'a>(a: &'a SiftSrcSelC, rows: &[u32]) -> Result<PgSlice<'a, u32>, SiftError> {
-    let memory = unsafe { McxtRef::from_raw(a.mcxt) };
-    let mut ords = memory.zeroed_slice::<u32>(rows.len())?;
+pub(crate) fn srcsel_ords<'a>(a: &'a SiftSrcSelC<'_>, rows: &[u32]) -> Result<PgSlice<'a, u32>, SiftError> {
+    let mut ords = a.mcxt().zeroed_slice::<u32>(rows.len())?;
     if a.compact {
-        let idx = unsafe { opt_slice(a.idx, a.sel.count as usize) };
+        let idx = a.idx();
         for (slot, &row) in ords.iter_mut().zip(rows) {
             *slot = idx[row as usize];
         }
@@ -335,7 +328,7 @@ pub(crate) unsafe fn srcsel_ords<'a>(a: &'a SiftSrcSelC, rows: &[u32]) -> Result
     Ok(ords)
 }
 pub(crate) unsafe fn srcsel_read_lane_impl(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,
     l: &SiftSrcLeafC,
@@ -401,7 +394,7 @@ const fn stored_tag(typid: u32) -> u8 {
     }
 }
 pub(crate) unsafe fn srcsel_filter_types_impl(
-    a: &SiftSrcSelC,
+    a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,
     typid: u32,

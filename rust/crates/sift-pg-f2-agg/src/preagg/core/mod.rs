@@ -77,7 +77,7 @@ pub(crate) const SLUG_TOO_MANY_DEAD: &CStr = c"too_many_dead_rows";
 pub(crate) const SLUG_DEAD_UNSUB: &CStr = c"dead_rows_unsubtractable";
 #[inline]
 pub(crate) fn col_def_info(d: &SiftColDef) -> ColDefInfo {
-    let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
+    let has_path = !unsafe { d.path_bytes() }.is_empty();
     ColDefInfo {
         parent: d.parent,
         kind: d.kind,

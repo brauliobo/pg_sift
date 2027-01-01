@@ -119,7 +119,7 @@ impl ElementScan {
 
     pub fn units_read(&self) -> u64 {
         // SAFETY: `base` is the open source of this scan.
-        unsafe { (*self.base.cast::<crate::abi::src::SiftF1SrcC>()).units_read }
+        unsafe { (*self.base.cast::<crate::abi::src::SiftF1SrcC<'_>>()).units_read }
     }
 
     pub fn close(self) -> Result<SiftAggGranCountsC, SiftError> {

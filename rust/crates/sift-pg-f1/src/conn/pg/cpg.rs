@@ -155,10 +155,7 @@ pub(crate) fn connection_keys(
     .iter()
     .enumerate()
     {
-        if (d.flags & SIFT_COLD_FOUND) != 0
-            && !d.path.is_null()
-            && unsafe { CStr::from_ptr(d.path).to_bytes() } == flag_s.as_bytes()
-        {
+        if (d.flags & SIFT_COLD_FOUND) != 0 && unsafe { d.path_bytes() } == flag_s.as_bytes() {
             found_col = i as c_int;
             break;
         }

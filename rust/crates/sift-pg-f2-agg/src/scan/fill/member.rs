@@ -8,7 +8,7 @@ use crate::scan::fill::pg_scan::{
     sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -119,9 +119,9 @@ pub(crate) unsafe fn member_new_impl(s: &CAggScan, c: *const CSiftAggCol) -> Res
         if !mr.length && mr.group >= 0 {
             for l in 0..(sch.ncols()) {
                 let dl = &*defs.add(l);
-                if c_int::from(dl.parent) == mr.group && !dl.path.is_null() {
-                    let path_bytes = CStr::from_ptr(dl.path).to_bytes();
-                    if path_bytes.windows(4).any(|w| w == b"#key") {
+                if c_int::from(dl.parent) == mr.group {
+                    let path_bytes = dl.path_bytes();
+                    if !path_bytes.is_empty() && path_bytes.windows(4).any(|w| w == b"#key") {
                         mr.key = l as c_int;
                     }
                 }

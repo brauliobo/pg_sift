@@ -205,7 +205,10 @@ unsafe fn put_col(
         let tag = elem_or(cv.tag, r, 0);
         if !valid && tag != 0 {
             if ic.typid != NUMERICOID || tag != SIFT_COLTAG_UNSURE {
-                let name = opt_slice(defs, leaf + 1).last().map_or(ptr::null(), |d| d.name);
+                let name = opt_slice(defs, leaf + 1)
+                    .last()
+                    .and_then(|d| d.name())
+                    .map_or(ptr::null(), core::ffi::CStr::as_ptr);
                 return sift_pg_base::pg::error::pg_try(|eb| {
                     leaf::primitives::Ereport { arg0: name.cast_mut(), ..Default::default() }.call(eb)
                 });

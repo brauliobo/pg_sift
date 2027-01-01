@@ -92,10 +92,10 @@ pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_
         let cols_c = sr.cols();
         let mut array = -1;
         for (i, leaf) in cols_c.iter().enumerate() {
-            if leaf.kind != SIFT_COLK_GROUP || leaf.path.is_null() {
+            if leaf.kind != SIFT_COLK_GROUP || !leaf.has_path() {
                 continue;
             }
-            let path = cstr_str(leaf.path);
+            let path = cstr_str(leaf.path().map_or(core::ptr::null(), core::ffi::CStr::as_ptr));
             if path.is_empty() {
                 continue;
             }

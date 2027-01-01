@@ -63,7 +63,13 @@ pub fn sift_f1_num_match(f: f64, wanted: i64) -> (i64, bool) {
     let eq = f == (wanted as f64);
     (i64::from(eq), !eq || f8_exact_int(f))
 }
-pub unsafe fn sift_f1_put_f8_int(s: &mut SiftF1SrcC, i: usize, n: usize, f: f64, member: Option<&mut SiftF1MemberC>) {
+pub unsafe fn sift_f1_put_f8_int(
+    s: &mut SiftF1SrcC<'_>,
+    i: usize,
+    n: usize,
+    f: f64,
+    member: Option<&mut SiftF1MemberC>,
+) -> Result<(), SiftError> {
     unsafe {
         let typid = member.as_ref().map_or(s.r#in.col[i].typid, |m| m.typid);
         let (kind, d) = crate::host::sift_agg_json_float_int(typid, f);
@@ -72,23 +78,22 @@ pub unsafe fn sift_f1_put_f8_int(s: &mut SiftF1SrcC, i: usize, n: usize, f: f64,
         let bit = 1u64 << (n & 63);
         match kind {
             JSON_EXTRACT_VALUE => {
-                ptr::write_unaligned(s.data[i].cast::<i64>().add(n), sift_f1_datum_int(typid, d));
-                *s.valid[i].add(w) |= bit;
+                ptr::write_unaligned(s.column_data(i)?.as_ptr().cast::<i64>().add(n), sift_f1_datum_int(typid, d));
+                s.set_valid(i, n, true)?;
             }
             JSON_EXTRACT_INEXACT => {
                 if let Some(m) = member {
                     m.poison[w] |= bit;
                 } else {
-                    *s.unheld[i].add(w) |= bit;
-                    s.has_unheld[i] = true;
+                    s.mark_unheld(i, n)?;
                 }
             }
             _ => {
-                *s.raises[i].add(w) |= bit;
-                s.has_raises = true;
+                s.mark_raises(i, n)?;
             }
         }
     }
+    Ok(())
 }
 pub fn sift_f1_num_match_payload(wanted: i64, payload: &[u8]) -> Result<i64, SiftError> {
     let held = crate::col::shred::exports::kept_jsonb_int(Some(payload))?;
@@ -129,12 +134,12 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
         Ok(-1)
     }
 }
-pub(super) unsafe fn open_member(
-    sp: &mut SiftF1SrcC,
+pub(super) unsafe fn open_member<'a>(
+    sp: &mut SiftF1SrcC<'a>,
     i: usize,
     leaves: &[SiftSrcLeafC],
     value: usize,
-    cx: McxtRef<'_>,
+    cx: McxtRef<'a>,
 ) -> Result<usize, SiftError> {
     let col = sp.r#in.col[i];
     let group = leaves[value].parent;
@@ -150,19 +155,22 @@ pub(super) unsafe fn open_member(
         FLOAT8OID
     };
     sp.mem_att[i] = leaves[group as usize].attno as i16;
-    sp.col_mem[i] = cx.alloc(SiftF1MemberC {
-        slot,
-        path: col.path,
-        key: unsafe { pg::str_val(col.path) } as *const c_char,
-        typid,
-        numeric_match: col.numeric_match.cast(),
-        dict_id: ptr::null(),
-        text,
-        jsonb_cast: col.jsonb_cast,
-        coded: false,
-        code: 0,
-        poison: [0; SIFT_VEC_WORDS],
-    })?;
+    sp.set_member(
+        i,
+        cx.alloc(SiftF1MemberC {
+            slot,
+            path: col.path,
+            key: unsafe { pg::str_val(col.path) } as *const c_char,
+            typid,
+            numeric_match: col.numeric_match.cast(),
+            dict_id: ptr::null(),
+            text,
+            jsonb_cast: col.jsonb_cast,
+            coded: false,
+            code: 0,
+            poison: [0; SIFT_VEC_WORDS],
+        })?,
+    );
     Ok(if text { size_of::<SiftStrViewC>() } else { size_of::<i64>() })
 }
 pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC, read: &[SiftSrcVecC]) -> Result<(), SiftError> {
@@ -226,19 +234,19 @@ unsafe fn row_element(m: &SiftF1MemberC, read: &[SiftSrcVecC], o: u32) -> Member
     }
 }
 pub(crate) unsafe fn f1_member_put_impl(
-    sp: &mut SiftF1SrcC,
+    sp: &mut SiftF1SrcC<'_>,
     i: usize,
     cx: McxtRef<'_>,
     o: u32,
     n: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let m = &mut *sp.col_mem[i];
+        let m = sp.member(i).ok_or_else(|| SiftError::invariant("missing column member"))?.as_mut();
         let read = &sp.read_vec[..sp.nread as usize];
         let val = &read[m.slot[2]];
         let element = row_element(m, read, o);
-        let data = sp.data[i].cast::<SiftStrViewC>();
-        let valid = sp.valid[i];
+        let data = sp.column_data(i)?.as_ptr().cast::<SiftStrViewC>();
+
         let nw = n >> 6;
         let bit = 1u64 << (n & 63);
         if matches!(element, MemberValue::Unheld) {
@@ -248,7 +256,7 @@ pub(crate) unsafe fn f1_member_put_impl(
             if !m.numeric_match.is_null() {
                 if matches!(element, MemberValue::Null) {
                     ptr::write_unaligned(data.cast::<i64>().add(n), 0);
-                    *valid.add(nw) |= bit;
+                    sp.set_valid(i, n, true)?;
                 }
             } else if m.text {
                 *data.add(n) = SiftStrViewC { len: 0, prefix: [0; 4], u: [0; 8] };
@@ -271,13 +279,13 @@ pub(crate) unsafe fn f1_member_put_impl(
                 }
             } else if m.typid != FLOAT8OID {
                 ptr::write_unaligned(data.cast::<i64>().add(n), 0);
-                sift_f1_put_f8_int(sp, i, n, fv, Some(m));
+                sift_f1_put_f8_int(sp, i, n, fv, Some(m))?;
                 return Ok(());
             } else {
                 ptr::write_unaligned(data.cast::<f64>().add(n), if fv != 0.0 { fv } else { 0.0 });
             }
         }
-        *valid.add(nw) |= bit;
+        sp.set_valid(i, n, true)?;
         Ok(())
     }
 }
@@ -294,11 +302,11 @@ unsafe fn fetch_member_payload<'a>(
         Ok((found != 0).then(|| opt_slice(pay.cast(), plen as usize)))
     }
 }
-pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
+pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
     unsafe {
-        let mr = &*s.col_mem[i];
-        let cx = McxtRef::from_raw(s.batch_cx);
-        let data = s.data[i].cast::<SiftStrViewC>();
+        let mr = s.member(i).ok_or_else(|| SiftError::invariant("missing column member"))?.as_ref();
+        let cx = McxtRef::from_raw(s.batch_cx().as_ptr());
+        let data = s.column_data(i)?.as_ptr().cast::<SiftStrViewC>();
         let Some(payload) = fetch_member_payload(doc, mr, cx)? else {
             return Ok(false);
         };
@@ -323,8 +331,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
             (&raw mut v).cast(),
         )? as i64 as c_int;
         if x == JSON_EXTRACT_RAISES as c_int {
-            *s.raises[i].add(n >> 6) |= 1u64 << (n & 63);
-            s.has_raises = true;
+            s.mark_raises(i, n)?;
         }
         if x != JSON_EXTRACT_VALUE {
             return Ok(false);

@@ -16,13 +16,17 @@ use crate::store_run::member::SiftF1MemberC;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
+use core::ptr::NonNull;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_f1_store::abi_src_abi_types::{SIFT_F1_MAX_TEXT_TESTS, ScanKeyDataC, SiftColIndexStatsC, SiftRingC};
+use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 pub const SIFT_TOMB_MEMO: usize = 4;
 pub const SIFT_F1_MAX_READ: usize =
@@ -96,17 +100,17 @@ pub struct SiftVecC {
 sift_pg_base::from_zeros!(SiftVecC);
 /// C-ABI mirror of `SiftF1Src` (`src/col/f1/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF1SrcC {
+#[derive(Debug)]
+pub struct SiftF1SrcC<'a> {
     pub base: SiftAggSourceC,
-    pub cx: *mut HostMemCtx,
-    pub unit_cx: *mut HostMemCtx,
-    pub batch_cx: *mut HostMemCtx,
+    cx: McxtRef<'a>,
+    unit_cx: NonNull<HostMemCtx>,
+    batch_cx: NonNull<HostMemCtx>,
     pub rels: SiftF1RelC,
-    pub snap: *mut sift_abi::HostSnap,
+    snap: Option<PgRef<'a, sift_abi::HostSnap>>,
     pub delta: SiftDeltaReaderC,
-    pub rd: *const sift_abi::handles::SiftF1ReaderOps,
-    pub src: *mut u8,
+    rd: &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC,
+    src: Option<PgRef<'a, u8>>,
     pub units_read: u64,
     pub units_search: u64,
     pub rows_bridge: u64,
@@ -114,43 +118,43 @@ pub struct SiftF1SrcC {
     pub rows_reread: u64,
     pub reread: [u64; SIFT_VEC_WORDS],
     pub r#in: SiftAggInputC,
-    pub lay: *const SiftSrcLayoutC,
-    pub col_leaf: [*const SiftSrcLeafC; SIFT_AGG_MAX_COLS],
+    lay: &'a SiftSrcLayoutC,
+    col_leaf: [Option<&'a SiftSrcLeafC>; SIFT_AGG_MAX_COLS],
     pub col_read: [c_int; SIFT_AGG_MAX_COLS],
-    pub col_mem: [*mut SiftF1MemberC; SIFT_AGG_MAX_COLS],
+    col_mem: [Option<NonNull<SiftF1MemberC>>; SIFT_AGG_MAX_COLS],
     pub mem_att: [i16; SIFT_AGG_MAX_COLS],
     pub jkind: [u8; SIFT_AGG_MAX_COLS],
-    pub jleaf: [*const SiftSrcLeafC; SIFT_AGG_MAX_COLS],
-    pub unheld: [*mut u64; SIFT_AGG_MAX_COLS],
+    jleaf: [Option<&'a SiftSrcLeafC>; SIFT_AGG_MAX_COLS],
+    unheld: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_COLS],
     pub has_unheld: [bool; SIFT_AGG_MAX_COLS],
-    pub raises: [*mut u64; SIFT_AGG_MAX_COLS],
+    raises: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_COLS],
     pub has_raises: bool,
-    pub jtag: [*mut u8; SIFT_AGG_MAX_COLS],
+    jtag: [Option<NonNull<u8>>; SIFT_AGG_MAX_COLS],
     pub jrootless: [bool; SIFT_AGG_MAX_COLS],
     pub ndocs: c_int,
     pub doc_col: [c_int; SIFT_AGG_MAX_COLS],
     pub doc_att: [i16; SIFT_AGG_MAX_COLS],
-    pub mask_leaf: [*const SiftSrcLeafC; SIFT_AGG_MAX_MASKS],
+    mask_leaf: [Option<&'a SiftSrcLeafC>; SIFT_AGG_MAX_MASKS],
     pub mask_read: [c_int; SIFT_AGG_MAX_MASKS],
     pub nread: c_int,
     pub read_leaf: [c_int; SIFT_F1_MAX_READ],
     pub read_vec: [SiftSrcVecC; SIFT_F1_MAX_READ],
     pub nelem: c_int,
     pub elem: [SiftF1SrcElemsC; SIFT_F1_MAX_ELEM_ARRAYS],
-    pub elem_batch: [*const SiftF1ElemBatchC; SIFT_F1_MAX_ELEM_ARRAYS],
+    elem_batch: [Option<NonNull<SiftF1ElemBatchC>>; SIFT_F1_MAX_ELEM_ARRAYS],
     pub unit: SiftSrcUnitC,
     pub in_unit: bool,
     pub vet_unit: bool,
     pub vet_from: c_int,
-    pub bits: *mut u64,
+    bits: Option<NonNull<u64>>,
     pub pos: c_int,
-    pub quals: *mut sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
-    pub prune: *const SiftSrcPruneC,
-    pub nprune: c_int,
-    pub view: *const c_void,
-    pub bridge: *const c_void,
-    pub hot: *const c_void,
-    pub cube: *const c_void,
+    quals: Option<PgRef<'a, sift_pg_agg_exec::abi::agg::CSiftAggVexpr>>,
+    prune: Option<NonNull<SiftSrcPruneC>>,
+    nprune: c_int,
+    view: Option<PgRef<'a, c_void>>,
+    bridge: Option<NonNull<sift_abi::handles::SiftTidBridge>>,
+    hot: Option<PgRef<'a, sift_abi::handles::SiftTombLog>>,
+    cube: Option<PgRef<'a, sift_abi::handles::SiftF1UnitSink>>,
     pub tid_range: bool,
     pub tid_lo: u64,
     pub tid_hi: u64,
@@ -161,25 +165,270 @@ pub struct SiftF1SrcC {
     pub score_col: c_int,
     pub kept: [u64; SIFT_VEC_WORDS],
     pub score: [f32; SIFT_VEC_LEN],
-    pub vctx: *mut c_void,
-    pub fslot: *mut sift_abi::HostSlot,
-    pub doc_estate: *mut sift_abi::PgExecutorState,
-    pub doc_expr: *mut *mut sift_pg_base::sys::pg::ExprState,
-    pub index_fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
+    vctx: Option<NonNull<sift_abi::handles::SiftVexprCtx>>,
+    fslot: Option<PgRef<'a, sift_abi::HostSlot>>,
+    doc_estate: Option<PgRef<'a, sift_abi::PgExecutorState>>,
+    doc_expr: Option<NonNull<Option<NonNull<sift_pg_base::sys::pg::ExprState>>>>,
+    index_fetch: Option<PgRef<'a, sift_pg_base::sys::pg::IndexFetchTableData>>,
     pub vec: [SiftVecC; SIFT_AGG_MAX_COLS],
-    pub data: [*mut c_void; SIFT_AGG_MAX_COLS],
-    pub valid: [*mut u64; SIFT_AGG_MAX_COLS],
-    pub nan: [*mut u64; SIFT_AGG_MAX_COLS],
+    data: [Option<NonNull<c_void>>; SIFT_AGG_MAX_COLS],
+    valid: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_COLS],
+    nan: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_COLS],
     pub has_nan: [bool; SIFT_AGG_MAX_COLS],
     pub typlen: [i16; SIFT_AGG_MAX_COLS],
     pub typbyval: [bool; SIFT_AGG_MAX_COLS],
     pub masks: [SiftVexprMaskInC; SIFT_AGG_MAX_MASKS],
-    pub mbits: [*mut u64; SIFT_AGG_MAX_MASKS],
-    pub mvalid: [*mut u64; SIFT_AGG_MAX_MASKS],
+    mbits: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_MASKS],
+    mvalid: [Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>; SIFT_AGG_MAX_MASKS],
     pub mask: [u64; SIFT_VEC_WORDS],
     pub tag: [u64; SIFT_VEC_LEN],
     pub ords: [u32; SIFT_VEC_LEN],
     pub tids: [CItemPointerData; SIFT_VEC_LEN],
+}
+
+impl<'a> SiftF1SrcC<'a> {
+    pub(crate) fn elem_batches(&self) -> &[Option<NonNull<SiftF1ElemBatchC>>] {
+        &self.elem_batch
+    }
+    pub(crate) fn raised_columns(&self) -> &[Option<&'a [Cell<u64>; SIFT_VEC_WORDS]>] {
+        &self.raises
+    }
+    pub(crate) fn set_elem_batch(&mut self, i: usize, batch: &SiftF1ElemBatchC) {
+        self.elem_batch[i] = Some(NonNull::from(batch));
+    }
+    pub(crate) fn set_member(&mut self, i: usize, member: &'a mut SiftF1MemberC) {
+        self.col_mem[i] = Some(NonNull::from(member));
+    }
+    pub(crate) fn allocate_source(
+        cx: McxtRef<'a>,
+        reader: &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC,
+        layout: &'a SiftSrcLayoutC,
+    ) -> Result<sift_pg_base::pg::PgBox<'a, Self>, SiftError> {
+        let unit = crate::common::allocset_create(Some(cx), c"sift f1 source unit")?;
+        let batch = crate::common::allocset_create(Some(cx), c"sift f1 source batch")?;
+        let source = sift_pg_base::pg::mem::alloc_typed_in::<Self>(cx.as_ptr(), 1, true)?;
+        // SAFETY: initialize all mandatory references in the zeroed allocation before borrowing it.
+        unsafe {
+            (&raw mut (*source).cx).write(cx);
+            (&raw mut (*source).unit_cx)
+                .write(NonNull::new(unit).ok_or_else(|| SiftError::invariant("missing unit context"))?);
+            (&raw mut (*source).batch_cx)
+                .write(NonNull::new(batch).ok_or_else(|| SiftError::invariant("missing batch context"))?);
+            (&raw mut (*source).rd).write(reader);
+            (&raw mut (*source).lay).write(layout);
+            sift_pg_base::pg::PgBox::from_raw(source).ok_or_else(|| SiftError::invariant("missing scan source"))
+        }
+    }
+    pub(crate) fn allocate_doc_exprs(&mut self) -> Result<(), sift_host::SiftError> {
+        let bytes = self.layout().natts as usize * size_of::<Option<NonNull<sift_pg_base::sys::pg::ExprState>>>();
+        self.doc_expr = NonNull::new(crate::root::pg_callbacks::palloc_cur(bytes, true)?.cast());
+        Ok(())
+    }
+    pub(crate) fn doc_exprs(&mut self) -> Result<&mut [Option<NonNull<sift_pg_base::sys::pg::ExprState>>], SiftError> {
+        let expressions = self.doc_expr.ok_or_else(|| SiftError::invariant("missing document expression slots"))?;
+        // SAFETY: the executor allocates one zeroed entry for each attribute in this layout.
+        Ok(unsafe { sift_pg_base::guard::opt_slice_mut(expressions.as_ptr(), self.layout().natts as usize) })
+    }
+
+    pub(crate) fn layout(&self) -> &'a SiftSrcLayoutC {
+        self.lay
+    }
+    pub(crate) fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
+        self.rd
+    }
+    pub(crate) fn column_leaf(&self, i: usize) -> Option<&'a SiftSrcLeafC> {
+        self.col_leaf[i]
+    }
+    pub(crate) fn json_leaf(&self, i: usize) -> Result<&'a SiftSrcLeafC, SiftError> {
+        self.jleaf[i].ok_or_else(|| SiftError::invariant("missing json leaf"))
+    }
+    pub(crate) fn mask_leaf(&self, i: usize) -> Result<&'a SiftSrcLeafC, SiftError> {
+        self.mask_leaf[i].ok_or_else(|| SiftError::invariant("missing mask leaf"))
+    }
+    pub(crate) fn clear_bitmaps(&self) {
+        for slots in [&self.valid, &self.nan, &self.unheld, &self.raises] {
+            for bits in slots[..self.r#in.ncols as usize].iter().flatten() {
+                for word in *bits {
+                    word.set(0);
+                }
+            }
+        }
+        for slots in [&self.mbits, &self.mvalid] {
+            for bits in slots[..self.r#in.nmasks as usize].iter().flatten() {
+                for word in *bits {
+                    word.set(0);
+                }
+            }
+        }
+    }
+    pub(crate) fn valid_words(&self, i: usize) -> Result<&[Cell<u64>; SIFT_VEC_WORDS], SiftError> {
+        self.valid[i].ok_or_else(|| SiftError::invariant("missing valid words"))
+    }
+    pub(crate) fn is_unheld(&self, i: usize, row: usize) -> Result<bool, SiftError> {
+        let bits = self.unheld[i].ok_or_else(|| SiftError::invariant("missing unheld bitmap"))?;
+        Ok(bits[row >> 6].get() & (1 << (row & 63)) != 0)
+    }
+    pub(crate) fn set_valid(&self, i: usize, row: usize, valid: bool) -> Result<(), SiftError> {
+        let word = &self.valid_words(i)?[row >> 6];
+        let mask = 1 << (row & 63);
+        word.set(if valid { word.get() | mask } else { word.get() & !mask });
+        Ok(())
+    }
+    pub(crate) fn set_mask(&self, i: usize, row: usize, value: bool) -> Result<(), SiftError> {
+        mark(self.mvalid[i], row)?;
+        if value {
+            mark(self.mbits[i], row)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn bind_mask(
+        &mut self,
+        i: usize,
+        leaf: &'a SiftSrcLeafC,
+        bits: &'a [Cell<u64>; SIFT_VEC_WORDS],
+        valid: &'a [Cell<u64>; SIFT_VEC_WORDS],
+    ) {
+        self.mask_leaf[i] = Some(leaf);
+        self.mbits[i] = Some(bits);
+        self.mvalid[i] = Some(valid);
+        self.masks[i] = SiftVexprMaskInC { bits: bits.as_ptr().cast(), valid: valid.as_ptr().cast() };
+    }
+    pub(crate) fn bind_column(
+        &mut self,
+        i: usize,
+        data: NonNull<c_void>,
+        valid: &'a [Cell<u64>; SIFT_VEC_WORDS],
+        nan: &'a [Cell<u64>; SIFT_VEC_WORDS],
+    ) {
+        self.data[i] = Some(data);
+        self.valid[i] = Some(valid);
+        self.nan[i] = Some(nan);
+    }
+    pub(crate) fn bind_unheld(&mut self, i: usize, bits: &'a [Cell<u64>; SIFT_VEC_WORDS]) {
+        self.unheld[i] = Some(bits);
+    }
+    pub(crate) fn bind_raises(&mut self, i: usize, bits: &'a [Cell<u64>; SIFT_VEC_WORDS]) {
+        self.raises[i] = Some(bits);
+    }
+    pub(crate) fn mark_unheld(&mut self, i: usize, row: usize) -> Result<(), SiftError> {
+        mark(self.unheld[i], row)?;
+        self.has_unheld[i] = true;
+        Ok(())
+    }
+    pub(crate) fn mark_nan(&mut self, i: usize, row: usize) -> Result<(), SiftError> {
+        mark(self.nan[i], row)?;
+        self.has_nan[i] = true;
+        Ok(())
+    }
+    pub(crate) fn mark_raises(&mut self, i: usize, row: usize) -> Result<(), SiftError> {
+        mark(self.raises[i], row)?;
+        self.has_raises = true;
+        Ok(())
+    }
+    pub(crate) fn memory(&self) -> McxtRef<'a> {
+        self.cx
+    }
+    pub(crate) fn unit_cx(&self) -> NonNull<HostMemCtx> {
+        self.unit_cx
+    }
+    pub(crate) fn batch_cx(&self) -> NonNull<HostMemCtx> {
+        self.batch_cx
+    }
+    pub(crate) fn snap(&self) -> Option<PgRef<'a, sift_abi::HostSnap>> {
+        self.snap
+    }
+    pub(crate) fn set_snap(&mut self, value: Option<PgRef<'a, sift_abi::HostSnap>>) {
+        self.snap = value;
+    }
+    pub(crate) fn source(&self) -> Option<PgRef<'a, u8>> {
+        self.src
+    }
+    pub(crate) fn set_source(&mut self, source: Option<PgRef<'a, u8>>) {
+        self.src = source;
+    }
+    pub(crate) fn set_col_leaf(&mut self, i: usize, leaf: &'a SiftSrcLeafC) {
+        self.col_leaf[i] = Some(leaf);
+    }
+    pub(crate) fn member(&self, i: usize) -> Option<NonNull<SiftF1MemberC>> {
+        self.col_mem[i]
+    }
+    pub(crate) fn set_jleaf(&mut self, i: usize, leaf: &'a SiftSrcLeafC) {
+        self.jleaf[i] = Some(leaf);
+    }
+
+    pub(crate) unsafe fn json_tags(&self, i: usize) -> Result<&[u8], SiftError> {
+        let tags = self.jtag[i].ok_or_else(|| SiftError::invariant("missing JSON tags"))?;
+        // SAFETY: read_types and read_presence allocate a tag for every row of the active unit.
+        Ok(unsafe { sift_pg_base::guard::opt_slice(tags.as_ptr(), self.unit.nrow as usize) })
+    }
+    pub(crate) fn set_jtag(&mut self, i: usize, tags: NonNull<u8>) {
+        self.jtag[i] = Some(tags);
+    }
+    pub(crate) fn unit_bits(&self) -> Option<NonNull<u64>> {
+        self.bits
+    }
+    pub(crate) fn set_bits(&mut self, bits: Option<NonNull<u64>>) {
+        self.bits = bits;
+    }
+    pub(crate) fn quals(&self) -> Option<PgRef<'a, sift_pg_agg_exec::abi::agg::CSiftAggVexpr>> {
+        self.quals
+    }
+    pub(crate) fn pruning(&self) -> &[SiftSrcPruneC] {
+        // SAFETY: set_prune stores a slice in source memory and its length together.
+        unsafe {
+            sift_pg_base::guard::opt_slice(
+                self.prune.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()),
+                self.nprune as usize,
+            )
+        }
+    }
+    pub(crate) fn set_prune(&mut self, entries: &'a [SiftSrcPruneC]) {
+        self.prune = NonNull::new(entries.as_ptr().cast_mut());
+        self.nprune = entries.len() as c_int;
+    }
+    pub(crate) fn view(&self) -> Option<PgRef<'a, c_void>> {
+        self.view
+    }
+    pub(crate) fn set_view(&mut self, value: Option<PgRef<'a, c_void>>) {
+        self.view = value;
+    }
+    pub(crate) fn has_bridge(&self) -> bool {
+        self.bridge.is_some()
+    }
+    pub(crate) fn set_bridge(&mut self, bridge: Option<&sift_abi::handles::SiftTidBridge>) {
+        self.bridge = bridge.map(NonNull::from);
+    }
+    pub(crate) fn set_hot(&mut self, value: Option<PgRef<'a, sift_abi::handles::SiftTombLog>>) {
+        self.hot = value;
+    }
+    pub(crate) fn cube(&self) -> Option<PgRef<'a, sift_abi::handles::SiftF1UnitSink>> {
+        self.cube
+    }
+    pub(crate) fn set_cube(&mut self, value: Option<PgRef<'a, sift_abi::handles::SiftF1UnitSink>>) {
+        self.cube = value;
+    }
+    pub(crate) fn fslot(&self) -> Option<PgRef<'a, sift_abi::HostSlot>> {
+        self.fslot
+    }
+    pub(crate) fn doc_estate(&self) -> Option<PgRef<'a, sift_abi::PgExecutorState>> {
+        self.doc_estate
+    }
+    pub(crate) fn set_doc_estate(&mut self, value: Option<PgRef<'a, sift_abi::PgExecutorState>>) {
+        self.doc_estate = value;
+    }
+    pub(crate) fn index_fetch(&self) -> Option<PgRef<'a, sift_pg_base::sys::pg::IndexFetchTableData>> {
+        self.index_fetch
+    }
+    pub(crate) fn column_data(&self, i: usize) -> Result<NonNull<c_void>, SiftError> {
+        self.data[i].ok_or_else(|| SiftError::invariant("missing column data"))
+    }
+}
+
+fn mark(bits: Option<&[Cell<u64>; SIFT_VEC_WORDS]>, row: usize) -> Result<(), SiftError> {
+    let bits = bits.ok_or_else(|| SiftError::invariant("missing column bitmap"))?;
+    let word = &bits[row >> 6];
+    word.set(word.get() | (1 << (row & 63)));
+    Ok(())
 }
 /// C-ABI mirror of `SiftTombMemo` (`src/core/f1/tomb/tomb.h`).
 #[repr(C)]

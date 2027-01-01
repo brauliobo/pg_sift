@@ -16,6 +16,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -184,7 +185,7 @@ pub unsafe extern "C" fn sift_f1_open_reader(
         pg_global::result_out(ptr::null_mut(), |o| {
             let source = &mut *s.cast();
             sift_rs_f1_open_reader(source, range.as_ref())?;
-            *o = source.src.cast();
+            *o = source.source().as_ptr().cast();
             Ok(())
         })
     }

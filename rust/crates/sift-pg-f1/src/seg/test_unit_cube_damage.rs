@@ -13,7 +13,7 @@ use crate::seg::core::cseg_unit;
 use crate::seg::pagg::{unit_cube, unit_ecube, unit_rollup};
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX};
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f1_store::chunk::Chunk;
@@ -294,10 +294,8 @@ fn damage_read(d: &mut UnitDmgState<'_>, p: &[u8]) -> bool {
                             && a.scale == b.scale
                             && a.lanes == b.lanes
                             && a.lane == b.lane
-                            && ((a.path.is_null() && b.path.is_null())
-                                || (!a.path.is_null()
-                                    && !b.path.is_null()
-                                    && CStr::from_ptr(a.path) == CStr::from_ptr(b.path)));
+                            && a.path_bytes() == b.path_bytes()
+                            && a.has_path() == b.has_path();
                     }
                     d.sound &= s_cols.len() == o_cols.len();
                     Ok(true)
