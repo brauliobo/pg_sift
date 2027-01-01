@@ -64,7 +64,7 @@ pub unsafe fn sift_rs_r3_sr_init(
                 || u64::from(e.start) + u64::from(e.nblocks) > u64::from(MAX_BLOCK_NUMBER)
             {
                 let msg = format!("Segment {gen_id} has an invalid extent {}+{}.", e.start, e.nblocks);
-                return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+                return set_err(err.as_mut(), SiftStatus::ErrCorruptIndex, &msg, None, None);
             }
             *pagestart.add(i) = total as u32;
             total += u64::from(e.nblocks);
@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_r3_sr_init(
         *pagestart.add(nextents.max(0) as usize) = total as u32;
         if total > u64::from(u32::MAX) {
             let msg = format!("Segment {gen_id} spans {total} pages.");
-            return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+            return set_err(err.as_mut(), SiftStatus::ErrCorruptIndex, &msg, None, None);
         }
         (*sr_ptr).npages = total as u32;
         SiftStatus::Ok
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
         if off > size || (len as u64) > size - off {
             let msg = format!("Read of {len} bytes at offset {off} is past the end of segment {}.", sr.gen_id);
-            return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+            return set_err(err.as_mut(), SiftStatus::ErrCorruptIndex, &msg, None, None);
         }
         let mut lpage = (off / (SIFT_PAGE_PAYLOAD as u64)) as u32;
         let in_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;

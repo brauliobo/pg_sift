@@ -169,11 +169,11 @@ pub unsafe fn sift_rs_r3_mem_init(
         if create_child && budget < SIFT_MEM_EXACT_BLOCK {
             let msg = format!("{name_str} cannot fit its memory context in {budget} bytes");
             let detail = format!("The first block needs {SIFT_MEM_EXACT_BLOCK} bytes.");
-            return set_err(err, SiftStatus::ErrLimit, &msg, Some(&detail), None);
+            return set_err(err.as_mut(), SiftStatus::ErrLimit, &msg, Some(&detail), None);
         }
         if charge && !sift_shm_mem_admit(SIFT_MEM_EXACT_BLOCK) {
             let msg = format!("{name_str} cannot start within sift.max_server_memory_usage ({max_srv} kB)");
-            return set_err(err, SiftStatus::ErrOom, &msg, None, None);
+            return set_err(err.as_mut(), SiftStatus::ErrOom, &msg, None, None);
         }
         let mut cx = parent_cx;
         if create_child {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
             sift_shm_mem_release(g.held - bytes);
         } else if !sift_shm_mem_admit(bytes - g.held) {
             let msg = format!("cannot reserve {bytes} bytes within sift.max_server_memory_usage ({max_srv} kB)");
-            return set_err(err, SiftStatus::ErrOom, &msg, None, None);
+            return set_err(Some(err), SiftStatus::ErrOom, &msg, None, None);
         }
         g.held = bytes;
         SiftStatus::Ok
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
                     tr.budget
                 );
                 let hint = format!("Raise {hint_guc}.");
-                return set_err(err, SiftStatus::ErrLimit, &msg, None, Some(&hint));
+                return set_err(Some(err), SiftStatus::ErrLimit, &msg, None, Some(&hint));
             }
             if max_srv > 0 && bytes >= SIFT_MEM_ADMIT_STEP {
                 if !sift_shm_mem_admit(bytes) {
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
                         "{name_str} needs {bytes} bytes, exceeding sift.max_server_memory_usage ({max_srv} kB)"
                     );
                     return set_err(
-                        err,
+                        Some(err),
                         SiftStatus::ErrOom,
                         &msg,
                         None,
@@ -376,13 +376,13 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
             if !mem_fits(tr.budget, held, growth) {
                 let msg = format!("{name_str} cannot grow by {bytes} bytes with {held} of {} bytes held", tr.budget);
                 let hint = format!("Raise {hint_guc}.");
-                return set_err(err, SiftStatus::ErrLimit, &msg, None, Some(&hint));
+                return set_err(Some(err), SiftStatus::ErrLimit, &msg, None, Some(&hint));
             }
             if max_srv > 0 && held.saturating_add(growth) > tr.admitted_bytes {
                 credit = held + growth - tr.admitted_bytes;
                 if !sift_shm_mem_admit(credit) {
                     let msg = format!("{name_str} exceeds sift.max_server_memory_usage ({max_srv} kB)");
-                    return set_err(err, SiftStatus::ErrOom, &msg, None, None);
+                    return set_err(Some(err), SiftStatus::ErrOom, &msg, None, None);
                 }
             }
         }
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
         let ptr = crate::crt::host::pg_syms::MemoryContextAllocExtended(cx.cast(), bytes, 0x02).cast::<u8>();
         if ptr.is_null() {
             sift_shm_mem_release(credit);
-            return set_err(err, SiftStatus::ErrOom, "out of memory", None, None);
+            return set_err(Some(err), SiftStatus::ErrOom, "out of memory", None, None);
         }
         tr.admitted_bytes += credit;
         if tr.owns_cx && tr.admitted_bytes > 0 {

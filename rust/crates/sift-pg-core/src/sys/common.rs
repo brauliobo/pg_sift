@@ -54,7 +54,6 @@ pub const fn txid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_TXID
 }
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
 #[inline]
 pub const fn fxid_is_valid(fxid: u64) -> bool {
     fxid != 0
@@ -91,37 +90,17 @@ pub fn copy_cstr(dst: &mut [c_char], src: &str) -> u32 {
     n as u32
 }
 #[cfg(feature = "host-pg")]
-pub fn copy_cstr_u8(dst: &mut [u8], src: &str) -> u32 {
-    if dst.is_empty() {
-        return 0;
-    }
-    let bytes = src.as_bytes();
-    let max_copy = dst.len() - 1;
-    let mut n = bytes.len().min(max_copy);
-    while n > 0 && (bytes[n - 1] == 0) {
-        n -= 1;
-    }
-    dst[..n].copy_from_slice(&bytes[..n]);
-    dst[n] = 0;
-    n as u32
-}
-#[cfg(feature = "host-pg")]
-pub unsafe fn set_err(
-    err: *mut SiftErrBuf,
+pub fn set_err(
+    err: Option<&mut SiftErrBuf>,
     st: SiftStatus,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> SiftStatus {
-    if let Some(eb) = unsafe { err.as_mut() } {
-        eb.set(st, msg, detail.unwrap_or(""), hint.unwrap_or(""));
+    if let Some(eb) = err {
+        eb.set(st, msg, detail.unwrap_or_default(), hint.unwrap_or_default());
     }
     st
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn cstr_or_empty<'a>(ptr: *const c_char) -> &'a str {
-    if ptr.is_null() {
-        return "";
-    }
-    unsafe { core::ffi::CStr::from_ptr(ptr) }.to_str().unwrap_or("")
-}
+pub use sift_pg_base::guard::cstr_or_empty;

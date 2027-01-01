@@ -36,13 +36,10 @@ pub extern "C" fn sift_cpu_init() {
     apply_level();
 }
 pub unsafe extern "C" fn sift_cpu_parse_level(name: *const c_char) -> c_int {
-    unsafe { sift_rs_cpu_parse_level(name, HAVE_NEON_BOOL) }
+    let opt = if name.is_null() { None } else { Some(unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("")) };
+    sift_col_am::spool::cpu_parse_level(opt, HAVE_NEON_BOOL)
 }
 pub extern "C" fn sift_cpu_set_level(level: c_int) {
     SIMD_GUC.store(level, Ordering::Relaxed);
     apply_level();
-}
-unsafe fn sift_rs_cpu_parse_level(name: *const c_char, have_neon: bool) -> c_int {
-    let opt = if name.is_null() { None } else { Some(unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("")) };
-    sift_col_am::spool::cpu_parse_level(opt, have_neon)
 }
