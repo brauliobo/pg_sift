@@ -319,7 +319,7 @@ sift_pg_base::from_zeros!(CSiftGpuPlan);
 sift_pg_base::from_zeros!(CSiftVkGranule);
 
 /// The query and its relations must stay live until the plan is released.
-pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
+pub unsafe fn sift_rs_gpu_f2_plan<'cx>(
     query: &CSiftGpuQueryFull,
     mcxt: McxtRef<'cx>,
 ) -> Result<&'cx mut CSiftGpuPlan, SiftError> {

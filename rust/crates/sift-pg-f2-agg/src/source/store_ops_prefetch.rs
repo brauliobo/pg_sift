@@ -6,7 +6,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_zone_compile_quals_tramp,
 };
 use crate::scan::unit_zones::sift_agg_scan_zones;
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::handles::{SiftAggInput, SiftParPlan};
@@ -14,6 +14,9 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::scan::PrefetchSpans;
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::f2::gpu_plan::CSiftGpuPlan;
 use sift_pg_col::f2::gpu_plan_ops::{
     sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate, sift_gpu_f2_part, sift_gpu_f2_tab_key,
     sift_gpu_f2_unload,
@@ -123,9 +126,9 @@ sift_pg_base::pg_extern! {
 }
 #[unsafe(no_mangle)]
 pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
-    plan: sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_plan,
+    plan: sift_gpu_f2_plan,
     free: sift_gpu_f2_free,
-    load: sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load,
+    load: sift_gpu_f2_load,
     unload: sift_gpu_f2_unload,
     keys: sift_gpu_f2_keys,
     tab_key: sift_gpu_f2_tab_key,
@@ -341,5 +344,40 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(p: *mut c_void, err: &mut S
         if !p.is_null() && !(*store_part).remote_pf.is_null() {
             sift_f2as_pg_store_pf_remote_op(p, 0, true, err);
         }
+    }
+}
+
+unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
+    unsafe {
+        let query = &*q.cast::<sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull>();
+        pg_result_out(query.rel, ptr::null_mut(), |out| {
+            let plan = sift_pg_col::f2::gpu_plan::sift_rs_gpu_f2_plan(query, McxtRef::from_raw(mcxt))?;
+            *out = ptr::from_mut(plan).cast();
+            Ok(())
+        })
+    }
+}
+unsafe extern "C" fn sift_gpu_f2_load(
+    p: *mut c_void,
+    g0: u32,
+    gmax: u32,
+    max_bytes: u64,
+    resident: *const u8,
+    g1: *mut u32,
+    why: *mut *const c_char,
+) -> bool {
+    unsafe {
+        pg_global::result_out(false, |ok_out| {
+            let plan = &mut *p.cast::<CSiftGpuPlan>();
+            let count = plan.ngran as usize * plan.ncols as usize;
+            let resident = sift_pg_base::guard::opt_slice(resident, count);
+            let (end_g, reason) = sift_pg_col::f2::gpu_plan_ops::load_granules(plan, g0..gmax, max_bytes, resident)?;
+            *g1 = end_g;
+            *ok_out = reason.is_none();
+            if let Some(reason) = reason {
+                sift_pg_base::guard::write_opt(why, reason.as_ptr());
+            }
+            Ok(())
+        })
     }
 }

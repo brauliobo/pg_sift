@@ -4,14 +4,12 @@ use crate::{
     f2::gpu_plan::CSiftGpuDictView, f2::gpu_plan::CSiftGpuPlan, f2::gpu_plan::GpuPlanPriv,
     f2::gpu_plan::pg_hash_combine64, f2::gpu_plan::release_pins, f2::gpu_plan::sift_r3_gpu_load_granule_view,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
-use sift_pg_base::pg::{McxtOps, McxtRef};
 unsafe fn plan_private(plan: &CSiftGpuPlan) -> &GpuPlanPriv {
     unsafe { &*plan.priv_.cast() }
 }
@@ -98,41 +96,7 @@ pub(super) unsafe fn sift_r3_gpu_dv_mask(
         Ok(Some(mask))
     }
 }
-pub unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
-    unsafe {
-        let query = &*q.cast::<super::gpu_plan::CSiftGpuQueryFull>();
-        pg_result_out(query.rel, ptr::null_mut(), |out| {
-            let plan = super::gpu_plan::sift_rs_gpu_f2_plan(query, McxtRef::from_raw(mcxt))?;
-            *out = ptr::from_mut(plan).cast();
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_gpu_f2_load(
-    p: *mut c_void,
-    g0: u32,
-    gmax: u32,
-    max_bytes: u64,
-    resident: *const u8,
-    g1: *mut u32,
-    why: *mut *const c_char,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |ok_out| {
-            let plan = &mut *p.cast::<CSiftGpuPlan>();
-            let count = plan.ngran as usize * plan.ncols as usize;
-            let resident = sift_pg_base::guard::opt_slice(resident, count);
-            let (end_g, reason) = load_granules(plan, g0..gmax, max_bytes, resident)?;
-            *g1 = end_g;
-            *ok_out = reason.is_none();
-            if let Some(reason) = reason {
-                sift_pg_base::guard::write_opt(why, reason.as_ptr());
-            }
-            Ok(())
-        })
-    }
-}
-unsafe fn load_granules(
+pub unsafe fn load_granules(
     plan: &mut CSiftGpuPlan,
     granules: core::ops::Range<u32>,
     max_bytes: u64,
