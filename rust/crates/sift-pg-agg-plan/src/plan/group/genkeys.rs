@@ -253,7 +253,7 @@ pub fn genkeys_new_res(
             gk.scale[i] = i32::from(col.scale);
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null genkeys context"))?;
             gk.agen[i] = RsGenKey::new(cx_r, b, col.collid)?.cast();
-            let tc = ca::type_info(b, ptr::null_mut(), ptr::null_mut())?;
+            let tc = ca::type_info(b, None)?;
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;
             gk.codes[i] = crate::plan::node::direct::alloc_aligned(
@@ -553,7 +553,7 @@ pub unsafe fn sift_agg_genkeys_put(g_ptr: *const RsAggGenKeys, k: c_int, code: i
         rs_void(|| {
             let (g, ki) = (&*g_ptr, k as usize);
             let d = sift_genkey_datum(g.agen[ki], code as u32);
-            ca::serialize(g.typbyval[ki], out.cast(), i32::from(g.typlen[ki]), d as u64, 0)?;
+            ca::serialize(g.typbyval[ki], ca::SerializeOut::Into(&mut *out), i32::from(g.typlen[ki]), d as u64)?;
             Ok(())
         });
     }
@@ -564,7 +564,7 @@ pub unsafe fn sift_agg_genkeys_get(g_ptr: *mut RsAggGenKeys, k: c_int, p: *mut *
             let g = &mut *g_ptr;
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-                let (next_p, val, _) = ca::serialize(false, (*p) as *mut sift_abi::PgNode, 0, 0, 1)?;
+                let (next_p, val) = ca::deserialize_datum((*p).cast())?;
                 let code = (&mut *g.agen[k as usize].cast::<RsGenKey>()).intern(val as usize)?;
                 *p = next_p.cast::<c_char>();
                 Ok(i64::from(code))
@@ -586,7 +586,7 @@ pub unsafe fn sift_agg_genkeys_equal(
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                    let (next_p, val, _) = ca::serialize(false, (*pp) as *mut sift_abi::PgNode, 0, 0, 1)?;
+                    let (next_p, val) = ca::deserialize_datum((*pp).cast())?;
                     *pp = next_p.cast::<c_char>();
                     Ok(val as usize)
                 };

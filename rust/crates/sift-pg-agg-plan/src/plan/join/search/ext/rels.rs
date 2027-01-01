@@ -34,7 +34,7 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
                 let mut sifted = false;
                 let r3 = join_host::structs::relation_subquery(p_u64(b))?;
                 for ix in unsafe { super::super::list_iter::<c_void>(p_u64(r3[2])) } {
-                    let source = join_host::ext::index_owned(ix.cast())? != 0;
+                    let source = crate::plan::rewrites::plan::index_owned_impl(unsafe { PgRef::from_raw(ix.cast()) })?;
                     let relam = join_host::structs::tail::index(ix.cast())?[1] as u32;
                     owner |= source;
                     sifted |= source || relam == am;
@@ -76,7 +76,7 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
                     } else {
                         f64::from_bits(rows_bits)
                     };
-                    join_host::ext::tail::spec_free(spec)?;
+                    crate::plan::host::inlines::sift_agg_spec_free(spec)?;
                 } else if (cp[0] & 6) != 0 {
                     rows = f64::from_bits(rows_bits);
                 }
@@ -506,14 +506,14 @@ pub(crate) fn handle_td_ext(
             221 => {
                 let fact = (&*pc_u64::<CSiftAggJoinShape>(b)).fact;
                 let relid = join_host::structs::relation(fact.cast())?[0] >> 32;
-                let want: &[u8] = if c == 1 { b"array\0" } else { b"object\0" };
-                out[0] = join_host::ext::jsonb_expr_typeof_checked(
+                let want = if c == 1 { "array" } else { "object" };
+                out[0] = u64::from(crate::ile::jsonb::planned_expr_typeof_checked(
                     p_u64(a),
                     fact.cast(),
-                    relid,
+                    relid as u32,
                     in_u64[0],
-                    crate::plan::join::search::ptr_cast(want.as_ptr()),
-                )?;
+                    want,
+                )?);
             }
             222 => {
                 let jp = in_u64[0];

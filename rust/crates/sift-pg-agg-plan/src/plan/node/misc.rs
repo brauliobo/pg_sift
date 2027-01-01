@@ -1,15 +1,19 @@
 //! Live C-ABI cutover for FIFO, lateral registration, window tlist rewrite,
 //! pg_exec lifecycle, builtin proc syscache, cube/linear/numeric-paths, and
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
-use sift_pg_base::pg::ast::list_iter_int;
-
 use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner, pg_fields, sift_agg_pgexpr_item};
-use crate::plan::node::{ca, snapshot};
+use crate::plan::node::{
+    ca::{self, CustomOp, EvalOp},
+    snapshot,
+};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::{Const, Node, OpExpr, Plan, PlanState, TargetEntry, Var, WindowFunc};
 
 use sift_abi::{HostMemCtx, PgList};
 use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, is_volatile_quiet_name, parse_pg_int_op};
@@ -104,170 +108,164 @@ pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
 pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot) {
-    let plan: *mut sift_abi::PgNode = plan.cast();
-    rs_void(|| {
-        if !ca::custom_op(false, true, false, false, plan, ptr::null_mut())?.0 {
-            return Ok(());
-        }
-        let p1 = snapshot::plan_details(plan)?;
-        let orig_tlist = p1.keys;
-        let mut out_tlist = ptr::null_mut();
-        for te in crate::plan::node::pg_list_ptrs(orig_tlist.cast()) {
-            let expr = pg_fields::target_expr(te as *const _);
-            let new_expr = if pg_fields::tag(expr as *const _) == 13 {
-                // WindowFunc -> Aggref via op 25
-                let (w_flt, w_fn, w_ty, w_coll, w_icoll, w_loc, w_star) = ca::window_info(expr.cast())?;
-                let wargs = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::window_args(expr as *const _));
-                let mut a_args = ptr::null_mut();
-                let mut a_types = ptr::null_mut();
-                for (j, arg) in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(wargs.cast()) }.enumerate()
-                {
-                    let te_arg = ca::entry_op(false, false, true, ptr::null_mut(), arg, (j + 1) as i32, 0, 0, 0, 0, 0)?;
-                    a_args = pg_lappend(a_args, te_arg)?.cast();
-                    a_types = pg_lappend_oid(a_types, native_ast::expr_type(arg as *const _)? as u32)?.cast();
-                }
-                ca::aggref(
-                    w_star,
-                    w_flt,
-                    a_args.cast(),
-                    a_types.cast(),
-                    ptr::null_mut(),
-                    w_loc,
-                    w_fn,
-                    w_ty,
-                    w_coll,
-                    w_icoll,
-                )?
-            } else {
-                ptr::null_mut()
+    unsafe {
+        rs_void(|| {
+            let Some(plan_r) = PgRef::<Plan>::from_raw(plan.cast()) else {
+                return Ok(());
             };
-            let (_, _, targets, _) = ca::custom_op(false, false, true, false, te, new_expr)?;
-            out_tlist = pg_lappend(out_tlist, targets)?.cast();
-        }
-        ca::custom_op(true, false, false, false, plan, out_tlist.cast())?;
-        Ok(())
-    });
+            if !ca::custom_op(CustomOp::IsWindowPlan(plan_r))?.0 {
+                return Ok(());
+            }
+            let p1 = snapshot::plan_details(plan.cast())?;
+            let orig_tlist = PgListRef::<Node>::from_raw(p1.keys.cast());
+            let mut out_tlist = ptr::null_mut();
+            for te in orig_tlist.of::<TargetEntry>() {
+                let expr_r = PgRef::<Node>::from_raw(pg_fields::target_expr(te.as_ptr().cast()).cast());
+                let new_expr = if let Some(wf) = expr_r.and_then(PgRef::cast::<WindowFunc>) {
+                    let mut a_args = ptr::null_mut();
+                    let mut a_types = ptr::null_mut();
+                    for (j, arg) in wf.args().iter().flatten().enumerate() {
+                        let te_arg = ca::entry_op(false, false, true, None, Some(arg), (j + 1) as i32, 0, 0, 0, 0, 0)?;
+                        a_args = pg_lappend(a_args, te_arg.cast())?.cast();
+                        a_types = pg_lappend_oid(a_types, native_ast::expr_type(arg.as_ptr().cast())? as u32)?.cast();
+                    }
+                    PgRef::from_raw(ca::aggref(
+                        wf.winstar(),
+                        wf.aggfilter(),
+                        PgListRef::from_raw(a_args.cast()),
+                        PgOidList::from_raw(a_types.cast()),
+                        PgListRef::NIL,
+                        wf.location(),
+                        wf.winfnoid(),
+                        wf.wintype(),
+                        wf.wincollid(),
+                        wf.inputcollid(),
+                    )?)
+                } else {
+                    None
+                };
+                let (_, _, targets, _) = ca::custom_op(CustomOp::CopyTargetEntry(te, new_expr))?;
+                out_tlist = pg_lappend(out_tlist, targets.cast())?.cast();
+            }
+            ca::custom_op(CustomOp::SetScanTlist(plan_r, PgListRef::from_raw(out_tlist.cast())))?;
+            Ok(())
+        });
+    }
 }
 
 /* ---- 4. Spec PG ExprState lifecycle (agg/ffi.h) ---- */
 
 pub use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 
-pub fn exec_begin_res(spec_ptr: *mut CSiftAggSpec, ps: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    let (qual, qual_uncast, heap_qual, cx) = ca::quals(true, spec_ptr.cast(), ps, ptr::null_mut())?;
-    let x = pg_alloc_cx(cx.cast(), size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?.cast::<CSiftAggExec>();
-    // SAFETY: `spec_ptr` and `x` are valid.
-    let pgexpr = unsafe { (&*spec_ptr).pgexpr };
-    let nitems = pg_list_len(pgexpr.cast())?;
-    let items = pg_alloc_cx(cx.cast(), nitems.max(1) * size_of::<*mut sift_abi::PgNode>(), 8, true)?
-        .cast::<*mut sift_abi::PgNode>();
+pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Result<(), SiftError> {
     unsafe {
-        let x = &mut *x;
-        x.ps = ps.cast();
-        x.qual = qual.cast();
-        x.qual_uncast = qual_uncast.cast();
-        x.heap_qual = heap_qual.cast();
-        x.item = items.cast();
-    }
-    for (i, item) in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(pgexpr.cast()) }.take(nitems).enumerate()
-    {
-        let e0 = pg_list_nth(item, 0)?;
-        if super::direct::pgexpr_exec(e0)? {
-            let oa = ca::expression(spec_ptr.cast(), cx, ps, i as i32)?;
-            unsafe { sift_pg_base::guard::opt_slice_mut(items, nitems)[i] = oa };
-        }
-    }
-    let ext = unsafe { (&*spec_ptr).ext };
-    if let Some(extension) = unsafe { ext.as_ref() } {
-        let jexpr = extension.jexpr;
-        let j_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(jexpr.cast()) };
-        let nj = j_iter.len();
-        let mut joined: *mut *mut sift_abi::PgNode = ptr::null_mut();
-        for (i, e) in j_iter.enumerate() {
-            if super::direct::pgexpr_exec(e)? {
-                if joined.is_null() {
-                    joined = pg_alloc_cx(cx.cast(), nj * size_of::<*mut sift_abi::PgNode>(), 8, true)?
-                        .cast::<*mut sift_abi::PgNode>();
-                    unsafe { (&mut *x).joined = joined.cast() };
-                }
-                let (_, ka) = ca::eval(false, cx, ps, ext.cast(), e, 0)?;
-                unsafe { sift_pg_base::guard::opt_slice_mut(joined, nj)[i] = ka };
+        let (qual, qual_uncast, heap_qual, cx_raw) = ca::quals(true, spec, ps, None)?;
+        let cx = McxtRef::from_raw(cx_raw);
+        let x =
+            pg_alloc_cx(cx_raw, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?.cast::<CSiftAggExec>();
+        let pgexpr = spec.pgexpr;
+        let nitems = pg_list_len(pgexpr.cast())?;
+        let items = pg_alloc_cx(cx_raw, nitems.max(1) * size_of::<*mut sift_abi::PgNode>(), 8, true)?
+            .cast::<*mut sift_abi::PgNode>();
+        let x_ref = &mut *x;
+        x_ref.ps = ps.as_ptr().cast();
+        x_ref.qual = qual.cast();
+        x_ref.qual_uncast = qual_uncast.cast();
+        x_ref.heap_qual = heap_qual.cast();
+        x_ref.item = items.cast();
+        for (i, item) in
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(pgexpr.cast()).take(nitems).enumerate()
+        {
+            let e0 = pg_list_nth(item, 0)?;
+            if super::direct::pgexpr_exec(e0)? {
+                let oa = ca::expression(spec, cx, ps, i as i32)?;
+                sift_pg_base::guard::opt_slice_mut(items, nitems)[i] = oa.cast();
             }
         }
+        if let Some(extension) = spec.ext.as_ref() {
+            let jexpr = PgListRef::<Node>::from_raw(extension.jexpr.cast());
+            let nj = jexpr.len();
+            let mut joined: *mut *mut sift_abi::PgNode = ptr::null_mut();
+            for (i, e) in jexpr.iter().enumerate() {
+                if let Some(e_ref) = e
+                    && super::direct::pgexpr_exec(e_ref.as_ptr().cast())?
+                {
+                    if joined.is_null() {
+                        joined = pg_alloc_cx(cx_raw, nj * size_of::<*mut sift_abi::PgNode>(), 8, true)?
+                            .cast::<*mut sift_abi::PgNode>();
+                        x_ref.joined = joined.cast();
+                    }
+                    let (_, ka) = ca::eval(EvalOp::NewKeyExpr(cx, ps, extension, e_ref))?;
+                    sift_pg_base::guard::opt_slice_mut(joined, nj)[i] = ka.cast();
+                }
+            }
+        }
+        spec.exec = x.cast();
+        Ok(())
     }
-    unsafe { (&mut *spec_ptr).exec = x.cast() };
-    Ok(())
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exec_begin(spec: *mut CSiftAggSpec, ps: *mut c_void) {
-    rs_void(|| exec_begin_res(spec, ps.cast()));
+    rs_void(|| unsafe {
+        let ps = PgRef::from_raw(ps.cast()).ok_or_else(|| SiftError::invariant("missing plan state"))?;
+        exec_begin_res(&mut *spec, ps)
+    });
 }
 
-fn reset_pgexpr_arr(arr: *mut *mut sift_abi::PgNode, list: *const PgList) -> Result<(), SiftError> {
-    if arr.is_null() {
+pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
+    let Some(spec) = spec else {
         return Ok(());
-    }
-    for &expr in unsafe { crate::guard::opt_slice(arr, pg_list_len(list)?) } {
-        snapshot::reset_expr_cache(expr)?;
-    }
-    Ok(())
-}
-
-pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
-    if spec_ptr.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `spec_ptr` is non-null and valid.
-    let spec = unsafe { &*spec_ptr };
+    };
     if spec.exec.is_null() {
         return Ok(());
     }
-    let x = unsafe { &*spec.exec.cast::<CSiftAggExec>() };
-    for p in [x.qual, x.qual_uncast] {
-        snapshot::reset_expr_cache(p.cast())?;
-    }
-    reset_pgexpr_arr(x.item.cast(), spec.pgexpr.cast())?;
-    if !spec.ext.is_null() {
-        let ext = unsafe { &*spec.ext };
-        if !x.joined.is_null() {
-            for &key in unsafe { crate::guard::opt_slice(x.joined, pg_list_len(ext.jexpr.cast())?) } {
-                snapshot::reset_key(key.cast())?;
+    unsafe {
+        let reset_arr = |arr: *mut *mut sift_abi::PgNode, list: *const PgList| -> Result<(), SiftError> {
+            if !arr.is_null() {
+                for &expr in crate::guard::opt_slice(arr, pg_list_len(list)?) {
+                    snapshot::reset_expr_cache(expr)?;
+                }
             }
+            Ok(())
+        };
+        let x = &*spec.exec.cast::<CSiftAggExec>();
+        for p in [x.qual, x.qual_uncast] {
+            snapshot::reset_expr_cache(p.cast())?;
         }
-        reset_pgexpr_arr(x.map_joined.cast(), ext.jexpr.cast())?;
-        reset_pgexpr_arr(x.map_resid.cast(), ext.resid.cast())?;
+        reset_arr(x.item.cast(), spec.pgexpr.cast())?;
+        if let Some(ext) = spec.ext.as_ref() {
+            if !x.joined.is_null() {
+                for &key in crate::guard::opt_slice(x.joined, pg_list_len(ext.jexpr.cast())?) {
+                    snapshot::reset_key(key.cast())?;
+                }
+            }
+            reset_arr(x.map_joined.cast(), ext.jexpr.cast())?;
+            reset_arr(x.map_resid.cast(), ext.resid.cast())?;
+        }
+        Ok(())
     }
-    Ok(())
-}
-
-pub fn sift_agg_exec_reset(spec: *const CSiftAggSpec) -> Result<(), sift_host::SiftError> {
-    exec_reset_res(spec)
 }
 
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
-    rs_out(
-        || Ok(ca::eval(true, spec as *mut sift_abi::PgNode, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0)?.1),
-    )
-    .cast()
+    rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec))?.1) }).cast()
 }
 
-pub fn exec_rebind_vqual_res(spec_ptr: *mut CSiftAggSpec, cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    // SAFETY: `spec_ptr` is valid.
-    let spec = unsafe { &*spec_ptr };
+pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result<(), SiftError> {
     if spec.exec.is_null() {
         return Ok(());
     }
-    let old_x = unsafe { *spec.exec.cast::<CSiftAggExec>() };
-    let x = pg_alloc_cx(cx, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), false)?.cast::<CSiftAggExec>();
-    let (qual, qual_uncast, _, _) = ca::quals(false, spec_ptr.cast(), old_x.ps.cast(), cx.cast())?;
     unsafe {
+        let old_x = *spec.exec.cast::<CSiftAggExec>();
+        let ps =
+            PgRef::<PlanState>::from_raw(old_x.ps.cast()).ok_or_else(|| SiftError::invariant("missing plan state"))?;
+        let x = pg_alloc_cx(cx.as_ptr(), size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), false)?
+            .cast::<CSiftAggExec>();
+        let (qual, qual_uncast, _, _) = ca::quals(false, spec, ps, Some(cx))?;
         x.write(CSiftAggExec { qual: qual.cast(), qual_uncast: qual_uncast.cast(), ..old_x });
+        spec.exec = x.cast();
+        Ok(())
     }
-    unsafe { (&mut *spec_ptr).exec = x.cast() };
-    Ok(())
 }
 
 /* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
@@ -335,80 +333,70 @@ pub unsafe fn sift_agg_agg_linear(
             if it.nin != 1 || it.col[0].src != SAGG_SRC_ATTR || it.col[0].jleaf != 0 || !oid_is_int(it.col[0].typid) {
                 return Ok(false);
             }
-            let e = (it.expr).cast::<sift_abi::PgNode>();
-            if pg_fields::tag(e.cast_const()) != 4 {
+            let Some(op) = PgRef::<Node>::from_raw(it.expr.cast()).and_then(PgRef::cast::<OpExpr>) else {
+                return Ok(false);
+            };
+            let args = op.args();
+            let res_type = native_ast::expr_type(it.expr.cast())? as u32;
+            if args.len() != 2 || !oid_is_int(res_type) {
                 return Ok(false);
             }
-            let args = pg_fields::op_args(e.cast_const());
-            let opfuncid = (pg_fields::operator(e.cast_const()) >> 32) as u32;
-            let res_type = native_ast::expr_type(e.cast_const())? as u32;
-            if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
-                return Ok(false);
-            }
-            let fa = ca::column_op(1, 0, 0, 0, opfuncid, 0)?;
+            let fa = ca::column_op(1, 0, 0, 0, op.opfuncid(), 0)?;
             if fa.arg1.is_null() {
                 return Ok(false);
             }
-            let fname = CStr::from_ptr(fa.arg1.cast::<c_char>()).to_str().unwrap_or("");
-            let o = parse_pg_int_op(fname);
+            let o = parse_pg_int_op(CStr::from_ptr(fa.arg1.cast::<c_char>()).to_str().unwrap_or(""));
             if o == 0 {
                 return Ok(false);
             }
-            let l = pg_list_nth(args.cast(), 0)?;
-            let r = pg_list_nth(args.cast(), 1)?;
-            let lt = pg_fields::tag(l as *const _);
-            let rt = pg_fields::tag(r as *const _);
-            let var_left = lt == 1 && rt == 2;
-            if !var_left && !(lt == 2 && rt == 1) {
+            let (Some(l), Some(r)) = (args.get(0), args.get(1)) else {
+                return Ok(false);
+            };
+            let (var, k_node, var_left) = match (l.cast::<Var>(), r.cast::<Const>(), l.cast::<Const>(), r.cast::<Var>())
+            {
+                (Some(v), Some(c), _, _) => (v, c, true),
+                (_, _, Some(c), Some(v)) => (v, c, false),
+                _ => return Ok(false),
+            };
+            if k_node.constisnull() || !oid_is_int(k_node.consttype()) || !oid_is_int(var.vartype()) {
                 return Ok(false);
             }
-            let (var, k_node) = if var_left { (l, r) } else { (r, l) };
-            let kpk = pg_fields::const_info(k_node as *const _);
-            let ktype = (kpk & 0xffff_ffff) as u32;
-            let knull = (kpk >> 32) != 0;
-            let vtype = native_ast::expr_type(var as *const _)? as u32;
-            if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
-                return Ok(false);
-            }
-            let cv = snapshot::expression(k_node)?;
-            let kv = match ktype {
-                INT2OID => i64::from(cv.value as i16),
-                INT4OID => i64::from(cv.value as i32),
-                _ => cv.value as i64,
+            let kv = match k_node.consttype() {
+                INT2OID => i64::from(k_node.constvalue() as i16),
+                INT4OID => i64::from(k_node.constvalue() as i32),
+                _ => k_node.constvalue() as i64,
             };
             if o == b'-' && var_left && kv == i64::MIN {
                 return Ok(false);
             }
-            {
-                *lin_ptr = CSiftAggLinear {
-                    mul: if o == b'*' {
-                        kv
-                    } else if o == b'-' && !var_left {
-                        -1
-                    } else {
-                        1
-                    },
-                    add: if o == b'*' {
-                        0
-                    } else if o == b'+' || !var_left {
-                        kv
-                    } else {
-                        -kv
-                    },
-                    r#type: res_type,
-                };
-            }
+            *lin_ptr = CSiftAggLinear {
+                mul: if o == b'*' {
+                    kv
+                } else if o == b'-' && !var_left {
+                    -1
+                } else {
+                    1
+                },
+                add: if o == b'*' {
+                    0
+                } else if o == b'+' || !var_left {
+                    kv
+                } else {
+                    -kv
+                },
+                r#type: res_type,
+            };
             Ok(true)
         })
     }
 }
 
-pub(crate) unsafe fn numeric_paths(spec_ptr: *const CSiftAggSpec) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    // SAFETY: caller guarantees `spec_ptr` is valid.
-    let spec = unsafe { &*spec_ptr };
+pub(crate) fn numeric_paths(
+    spec: &CSiftAggSpec,
+    exact: PgIntList<'_>,
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let mut paths = ptr::null_mut();
-    for i_item in unsafe { list_iter_int(spec.exact_numeric_paths.cast()) } {
-        let leaf = i_item;
+    for leaf in exact {
         paths = pg_bms_add(paths, leaf)?.cast();
     }
     for a in &*spec.calls {

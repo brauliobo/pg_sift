@@ -330,7 +330,7 @@ pub fn batch_put_value(
             let views = data.cast::<core::mem::MaybeUninit<CSiftStrView>>();
             crate::guard::opt_slice_mut(views, SIFT_VEC_LEN)[idx].write(sv);
         } else {
-            join_host::ext::tail::result_put(u64::from(typid), data, u64::from(r), d)?;
+            sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_result_put(typid, data.cast(), r, d as usize))?;
         }
         Ok(())
     }

@@ -1,86 +1,41 @@
 use super::*;
-use crate::plan::join::pg::u64_p;
-use crate::plan::qual::filter::guarded_qual_impl;
-pub fn exists_split_else(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: `a` is a live `CSiftAggExistsSplit` pointer from the planner.
-    Ok(crate::ile::exists_split::split_else_impl(unsafe { &*a.cast() })?.cast_mut())
-}
-pub fn quals_sel(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(crate::plan::pb::cost_scan::quals_sel_rs(a.cast(), b.cast(), 0)?.to_bits())
-}
-pub fn reads_other_score(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::pb::gsets::reads_other_score_rs(a.cast(), b as u32)?))
-}
-pub fn quals_in_order(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64_p(crate::plan::unnest::plan::quals_in_order_inner(a.cast(), b.cast())?))
-}
-pub fn guarded_qual(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64_p(guarded_qual_impl(a.cast(), b, value0)?))
-}
-pub fn exists_main_unique(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::exists_split::exists_main_unique_impl(a.cast(), unsafe { &*b.cast() })?))
-}
+use crate::plan::abi::join::CSiftAggJoinShape;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::{Node, PlannerInfo, RestrictInfo};
 pub fn exists_in_stmt(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        sift_agg_exists_in_stmt((a).cast_const().cast(), (b).cast_const().cast(), (value0).cast_const().cast())
+    rel: PgRef<'_, Node>,
+    out: Option<PgRef<'_, Node>>,
+    extra: Option<PgRef<'_, Node>>,
+) -> Result<bool, SiftError> {
+    unsafe {
+        sift_agg_exists_in_stmt(
+            rel.as_ptr().cast(),
+            out.map_or(ptr::null(), |p| p.as_ptr().cast()),
+            extra.map_or(ptr::null(), |p| p.as_ptr().cast()),
+        )
     }
-    .map(u64::from)?)
 }
 pub fn exists_join_clause(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_agg_exists_join_clause(a.cast(), &*b.cast(), value0) }?))
-}
-pub fn exists_test_subplan(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::ile::exists_split::exists_test_subplan_impl(a.cast(), unsafe { &*b.cast() }, value0)?.cast_mut())
+    root: PgRef<'_, PlannerInfo>,
+    sh: &CSiftAggJoinShape,
+    ri: PgRef<'_, RestrictInfo>,
+) -> Result<bool, SiftError> {
+    unsafe { sift_agg_exists_join_clause(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
 }
 pub fn exists_join(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_agg_exists_join(a.cast(), &mut *b.cast(), value0) }?))
-}
-pub fn exists_test_dim(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::exists_split::run_test_dim(
-        a.cast(),
-        unsafe { &mut *b.cast() },
-        value0,
-        ptr::null(),
-        crate::ile::exists_split::SAGG_TEST_ROW_FILTER,
-    )?))
+    root: PgRef<'_, PlannerInfo>,
+    sh: &mut CSiftAggJoinShape,
+    ri: PgRef<'_, RestrictInfo>,
+) -> Result<bool, SiftError> {
+    unsafe { sift_agg_exists_join(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
 }
 pub fn exists_subplan(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::ile::exists_plan::exists_subplan_impl(crate::pg::u64_const::<sift_abi::PgNode>(a))?.cast_mut())
 }
 pub fn exists_exists_split(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_agg_exists_split(a.cast(), &mut *b.cast(), value0) }?))
-}
-pub fn exists_test_dim_of(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::ile::exists_split::exists_test_dim_of_impl(a.cast(), b)? as *mut sift_abi::PgNode)
+    root: PgRef<'_, PlannerInfo>,
+    sh: &mut CSiftAggJoinShape,
+    ri: PgRef<'_, RestrictInfo>,
+) -> Result<bool, SiftError> {
+    unsafe { sift_agg_exists_split(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
 }

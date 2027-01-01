@@ -591,7 +591,9 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         0
                     }
                     10 => {
-                        sift_agg_exec_reset(p0.cast())?;
+                        crate::plan::node::misc::exec_reset_res(unsafe {
+                            p0.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref()
+                        })?;
                         0
                     }
                     11 => {

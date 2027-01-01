@@ -211,9 +211,11 @@ pub fn join_prep_test_dim(root: u64, upper: u64, out_rel: u64, sh: u64) -> Resul
     td_order::prep_test_dim(&HOST, root, upper, out_rel, sh)
 }
 fn refuse_eval_order(msg: &CStr) -> Result<(), SiftError> {
-    join_host::ext::tail::arm_refused_cat(
+    crate::plan::pb::refuse::export_arm_refused_cat(
         crate::plan::join::search::ptr_cast(SIFT_AGG_ARM_SINGLE.as_ptr()),
         crate::plan::join::search::ptr_cast(msg.as_ptr()),
+        crate::plan::consts::AGG_REFUSE_JOIN,
+        crate::plan::join::pg::SAGG_RCAT_EVAL_ORDER,
     )?;
     Ok(())
 }
@@ -305,7 +307,7 @@ pub(crate) fn join_probe_empty_reads(
 }
 pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     let bri = p_u64::<u8>(join_host::structs::relation(p_u64(fact))?[2]);
-    let ord = p_u64::<u8>(join_host::ext::quals_in_order(p_u64(root), bri.cast())?);
+    let ord = crate::plan::unnest::plan::quals_in_order_inner(p_u64(root), bri.cast())?.cast::<u8>();
     let mut quals = 0u64;
     for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ord.cast()) } {
         quals = list_append(quals, join_host::structs::restriction(ri.cast(), 0)?[0])?;

@@ -129,7 +129,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             26 => out[0] = join_host::ext::planned_qual_may_raise(p_u64(a), b)?,
             27 => out[0] = join_host::ext::planned_expr_may_raise(p_u64(a), p_u64(b))?,
             28 => out[0] = join_host::ext::planned_rinfos_may_raise(a, p_u64(b))?,
-            29 => out[0] = join_host::ext::tail::join_dim_quals_raise(p_u64(a), p_u64(b))?,
+            29 => out[0] = u64::from(crate::plan::pb::join_star::join_dim_quals_raise_rs(p_u64(a), p_u64(b))?),
             30 => {
                 let sh = &*pc_u64::<CSiftAggJoinShape>(a);
                 if b == 0 {
@@ -258,11 +258,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             51 => {
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
-                out[0] = join_host::ext::tail::join_dim_raises(
-                    a,
+                out[0] = u64::from(crate::plan::pb::exports::join::sift_agg_join_dim_raises(
+                    p_u64(a),
                     crate::plan::join::search::ptr_cast(ptr::from_ref(dim_ptr)),
                     pq,
-                )?;
+                )?);
             }
             53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
             54 => {
@@ -408,13 +408,12 @@ pub(crate) fn handle_shared_ext(
                 pt[i] = in_i32[i] as u32;
             }
             out[0] = join_host::ext::star_dim_bytes(
-                in_u64[0],
-                in_u64[1],
-                crate::plan::join::search::ptr_cast(pt.as_ptr()),
-                np as u64,
-                in_u64[2],
-                c as u64,
-                in_u64[3],
+                in_u64[0] as u32,
+                in_u64[1] as u32,
+                &pt[..np],
+                f64::from_bits(in_u64[2]),
+                c,
+                f64::from_bits(in_u64[3]),
                 in_u64[4],
             )?;
         }

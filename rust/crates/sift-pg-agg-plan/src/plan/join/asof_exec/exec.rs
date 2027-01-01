@@ -194,16 +194,29 @@ fn merge_open(
     let ist = st.hdr[5] != 0;
     let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
     let snap = join_host::structs::tail::executor(estate, 0)?.1;
-    join_host::ext::tail::source_enter(rel, u64::from(ist), u64_p(snap))?;
-    join_host::ext::tail::source((&raw mut inp).cast(), rel, if ist { 1 } else { 3 }, &[])?[0];
-    join_host::close_relation_handle(rel)?;
+    crate::ile::keys_src::source_enter_impl(rel.cast(), ist, snap.cast())?;
+    unsafe {
+        if ist {
+            sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_table(&raw mut inp, rel.cast()))?;
+        } else {
+            sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_rel(&raw mut inp, rel.cast()))?;
+        }
+        join_host::close_relation_handle(rel)?;
+    }
     let make_dim_var = |att: i32, ty: i32| {
         join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0).map(|v| v[0])
     };
     let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
     let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
-    let kslot = join_host::ext::input_add_var((&raw mut inp).cast(), kv)? as i64 as i32;
-    let tslot = join_host::ext::input_add_var((&raw mut inp).cast(), tv)? as i64 as i32;
+    let (kslot, tslot) = unsafe {
+        let ks = sift_pg_base::pg::pg_try_call(|| {
+            join_host::ext::sift_agg_input_add_var(&raw mut inp, crate::pg::node_ptr(kv).cast())
+        })?;
+        let ts = sift_pg_base::pg::pg_try_call(|| {
+            join_host::ext::sift_agg_input_add_var(&raw mut inp, crate::pg::node_ptr(tv).cast())
+        })?;
+        (ks, ts)
+    };
     if kslot < 0 || tslot < 0 {
         return Err(SiftError::invariant(format!("the asof join of relation {ioid} does not read its keys")));
     }
@@ -220,7 +233,9 @@ fn merge_open(
             let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
             let fv =
                 crate::pg::node_ptr(join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0]);
-            let sl = join_host::ext::input_add_value((&raw mut inp).cast(), fv)? as i64 as i32;
+            let sl = unsafe {
+                sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_value(&raw mut inp, fv.cast()))?
+            };
             if sl < 0 {
                 return Err(SiftError::invariant(format!(
                     "the asof join of relation {dim_oid} does not read attribute {attno}"
@@ -235,7 +250,9 @@ fn merge_open(
         }
     }
     feed.ncols = inp.ncols as usize;
-    feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;
+    feed.src =
+        crate::ile::util::rel_open_impl(estate.cast(), unsafe { &*ptr::from_ref(&inp).cast() }, ptr::null(), true)?
+            .cast();
     let fptr = (&raw mut *feed).cast::<c_void>();
     st.stream =
         join_host::ext::run_parallel_join(st.cx, st.hdr[0] as u32 as u64, u64::from(st.hdr[1] != 0), fptr.cast())?;
@@ -249,7 +266,7 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
         }
         let sp = sift_asof_stats(&*st.stream.cast());
         st.drv.add_stats(*sp);
-        join_host::ext::tail::asof_close(st.stream)?;
+        join_host::ext::sift_asof_close(st.stream.cast());
         st.stream = ptr::null_mut();
         if let Some(feed) = st.feed.take() {
             join_host::ext::tail::source_rescan(feed.src)?;
@@ -530,13 +547,15 @@ pub fn asof_cscan_exec(
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 asof_release(st, sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()), false)?;
-                join_host::ext::tail::cscan_rescan(node)?;
+                crate::plan::host::inlines::sift_cscan_rescan(node)?;
                 Ok(ptr::null_mut())
             }
             JoinScanStep::Explain => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &*cs[2].cast::<AggAsofState>();
-                join_host::ext::tail::explain_index(b, st.hdr[3] as u32 as u64, u64::from(st.hdr[5] != 0))?;
+                sift_pg_base::pg::pg_try_call(|| {
+                    join_host::ext::sift_agg_explain_index(b.cast(), st.hdr[3] as u32, st.hdr[5] != 0)
+                })?;
                 let dir_c = if AsofExecDriver::dir_label(st.hdr[0] as u32) == "Backward" {
                     c"Backward".as_ptr()
                 } else {
@@ -547,9 +566,13 @@ pub fn asof_cscan_exec(
                 let live = if !st.stream.is_null() { Some(*sift_asof_stats(&*st.stream.cast())) } else { None };
                 let (s, show) = st.drv.explain_stats(live);
                 if show {
-                    join_host::ext::tail::explain_count(b, c"Fact Rows", s.fact_rows)?;
-                    join_host::ext::tail::explain_count(b, c"Lookup Rows Read", s.dim_rows)?;
-                    join_host::ext::tail::explain_count(b, c"Rows Matched", s.matched)?;
+                    for (lbl, val) in
+                        [(c"Fact Rows", s.fact_rows), (c"Lookup Rows Read", s.dim_rows), (c"Rows Matched", s.matched)]
+                    {
+                        sift_pg_base::pg::pg_try_call(|| {
+                            join_host::ext::sift_agg_explain_count(b.cast(), lbl.as_ptr().cast_mut(), val as i64)
+                        })?;
+                    }
                 }
                 Ok(ptr::null_mut())
             }

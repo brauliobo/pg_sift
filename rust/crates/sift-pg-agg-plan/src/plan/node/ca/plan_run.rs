@@ -4,13 +4,11 @@ use sift_abi::handles::{
     SiftAggStarRun, SiftAggState, SiftBlockSort, SiftVec,
 };
 use sift_pg_sys::pg::{
-    Const, CustomPath, Expr, ExprState, GatherPath, Integer, ParallelContext, Path, PathTarget, Plan, PlanState, Query,
+    Const, CustomPath, Expr, ExprState, GatherPath, ParallelContext, Path, PathTarget, Plan, PlanState, Query,
     RangeTblEntry, RowExpr, ScanState, SortGroupClause, String, SubscriptingRef, TargetEntry,
 };
 sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_paths(arg0: *mut *mut sift_abi::HostPlannerInfo, arg1: *mut *mut Query, arg2: *mut *mut Path, arg3: *mut *mut sift_abi::PgNode, arg4: *mut *mut sift_abi::HostRelOptInfo, arg5: *mut *mut Path, arg6: *mut *mut sift_abi::PgNode, arg7: *mut *mut sift_abi::PgNode, index0: *mut i32) -> SiftStatus;
-    pub(super) fn sift_ca_sortref(flag0: *mut bool, index0: *mut i32, index1: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: *mut u32, oid4: *mut u32, input_p0: *mut PathTarget, input_p1: *mut SortGroupClause, input_p2: *mut Integer, input_s0: i32) -> SiftStatus;
-    pub(super) fn sift_ca_slot(arg0: *mut *mut sift_abi::PgNode, arg1: *mut *mut sift_abi::PgNode, arg2: *mut *mut sift_abi::PgNode, arg3: *mut *mut sift_abi::PgNode, arg4: *mut *mut sift_abi::HostMemCtx, arg5: *mut *mut sift_abi::PgTupleDesc, arg6: *mut *mut sift_abi::HostMemCtx, input_p1: *mut sift_abi::PgExecutorState, input_p2: *mut sift_abi::HostSlot, input_p3: *mut sift_abi::PgExprContext) -> SiftStatus;
     pub(super) fn sift_ca_state(flag0: *mut bool, arg0: *mut *mut SiftAggState, arg1: *mut *mut Plan, arg2: *mut *mut sift_abi::PgExecutorState, arg3: *mut *mut sift_abi::HostSlot, arg4: *mut *mut sift_abi::PgExprContext, arg5: *mut *mut sift_abi::PgList, arg6: *mut *mut ExprState) -> SiftStatus;
     pub(super) fn sift_ca_explain_info(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, arg0: *mut *mut SiftAggState, arg1: *mut *mut SiftAggSpec, index0: *mut i32, index1: *mut i32) -> SiftStatus;
     pub(super) fn sift_ca_explain_only(flag0: bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, index1: i32, value0: u64, value1: u64, oid1: u32) -> SiftStatus;

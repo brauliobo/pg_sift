@@ -61,13 +61,7 @@ fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
-    Ok(ca::numeric_datum(
-        digits.as_ptr(),
-        digits.len() as i32,
-        weight as u16 as u32,
-        u32::from(sign),
-        scale as u16 as u32,
-    )? as usize)
+    Ok(ca::numeric_datum(digits, weight as u16 as u32, u32::from(sign), scale as u16 as u32)? as usize)
 }
 
 fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError> {

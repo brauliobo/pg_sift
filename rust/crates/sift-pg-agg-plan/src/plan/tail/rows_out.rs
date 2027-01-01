@@ -185,7 +185,14 @@ fn rows_out_ext(
             let named = crate::pg::node_ptr(copy_object(ag)?);
             let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
             let desc = if !bms_is_subset(vnos.cast(), crate::pg::u64_ptr::<sift_abi::PgBitmapset>(rel0[1]))? {
-                crate::plan::node::ca::deparse(true, ap.root.cast(), ag.cast())?
+                {
+                    use sift_pg_base::pg::borrow::PgRef;
+                    let root = unsafe { PgRef::from_raw(ap.root.cast()) }
+                        .ok_or_else(|| SiftError::invariant("missing planner root"))?;
+                    let expr = unsafe { PgRef::from_raw(ag.cast()) }
+                        .ok_or_else(|| SiftError::invariant("missing expression"))?;
+                    crate::plan::node::ca::deparse(true, root, expr)?.cast()
+                }
             } else {
                 let _ = throwing::change_vars(named, rel0[0] & 0xFFFF)?;
                 throwing::deparse(named, relid)?

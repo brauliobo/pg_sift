@@ -346,7 +346,14 @@ pub fn record_function_dependency(a0: u64, a1: u64) -> Result<(), SiftError> {
 }
 pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
-        let dep = crate::plan::node::ca::deparse(true, crate::pg::node_ptr(a0).cast(), crate::pg::node_ptr(a1).cast())?;
+        let dep = {
+            use sift_pg_base::pg::borrow::PgRef;
+            let root = unsafe { PgRef::from_raw(crate::pg::node_ptr(a0).cast()) }
+                .ok_or_else(|| SiftError::invariant("missing planner root"))?;
+            let expr = unsafe { PgRef::from_raw(crate::pg::node_ptr(a1).cast()) }
+                .ok_or_else(|| SiftError::invariant("missing expression"))?;
+            crate::plan::node::ca::deparse(true, root, expr)?
+        };
         let s1 =
             if dep.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(dep.cast()) }.to_str().unwrap_or("") };
         let s2 = if a2 == 0 { "" } else { unsafe { sift_pg_base::guard::cstr_or_empty(u2p(a2).cast()) } };

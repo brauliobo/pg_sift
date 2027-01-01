@@ -198,8 +198,21 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
         };
         if !rel.is_null() && !join_host::structs::relation_subquery_ptrs(rel)[1].is_null() {
             let r0 = join_host::structs::relation(rel)?[0];
+            let nd = sh.nd;
             if (r0 & 0xff) != 0
-                || join_host::ext::lateral_join_dim(root, rel, r0 >> 32, ptr::from_mut(sh).cast(), i as u64)? == 0
+                || !crate::ile::lat_plan::lateral_join_dim_impl(
+                    root.cast(),
+                    root,
+                    None,
+                    rel,
+                    (r0 >> 32) as u32,
+                    sh,
+                    i as i32,
+                    false,
+                    ptr::null(),
+                    0,
+                    nd,
+                )?
                 || !join_dim_rel_ok(u64_p(root), u64_p(sh.dim[i].rel), sh.nd)?
             {
                 return Ok(false);
@@ -504,6 +517,10 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
 }
 pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    use crate::ile::exists_split::{
+        SAGG_TEST_ROW_FILTER, exists_main_unique_impl, exists_test_dim_of_impl, exists_test_subplan_impl, run_test_dim,
+    };
+    let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     let sh_ptr = ptr::from_mut(sh).cast::<sift_abi::PgNode>();
     let (seen, exists) = (Cell::new(0u64), Cell::new(0u64));
     let place = |clause: u64| -> Result<bool, SiftError> {
@@ -519,8 +536,10 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
         let (r0, req_m) = req_m;
         let ir = shape_ir_basic(sh)?;
         seen.set(list_append(seen.get(), clause)?);
-        if join_host::ext::exists_join_clause(root, sh_ptr, ri)? != 0
-            || (!sh.elem.is_null() && !join_host::ext::exists_test_subplan(root, sh_ptr, ri)?.is_null())
+        let restriction =
+            unsafe { PgRef::from_raw(ri.cast()) }.ok_or_else(|| SiftError::invariant("missing join clause"))?;
+        if join_host::ext::exists_join_clause(planner, sh, restriction)?
+            || (!sh.elem.is_null() && !exists_test_subplan_impl(root.cast(), sh, ri)?.is_null())
         {
             exists.set(list_append(exists.get(), clause)?);
             return Ok(true);
@@ -537,31 +556,39 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
         return Ok(false);
     }
     unsafe {
-        for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+        for restriction in sift_pg_base::pg::borrow::PgListRef::<sys::Node>::from_raw(
             crate::pg::u64_const::<sift_abi::PgList>(exists.get()).cast(),
-        ) {
+        )
+        .of::<sys::RestrictInfo>()
+        {
+            let ri = restriction.as_ptr().cast();
             let cl = join_host::structs::restriction(ri, 0)?[0];
-            if !(join_host::ext::exists_join(root, sh_ptr.cast(), ri)? != 0
-                || (!sh.elem.is_null() && !sh.semi && join_host::ext::exists_test_dim(root, sh_ptr.cast(), ri)? != 0)
+            if !(join_host::ext::exists_join(planner, sh, restriction)?
+                || (!sh.elem.is_null()
+                    && !sh.semi
+                    && run_test_dim(root.cast(), sh, ri, ptr::null(), SAGG_TEST_ROW_FILTER)?)
                 || (!join_host::ext::exists_subplan(cl)?.is_null()
-                    && join_host::ext::exists_exists_split(root, sh_ptr.cast(), ri)? != 0))
+                    && join_host::ext::exists_exists_split(planner, sh, restriction)?))
             {
                 return Ok(false);
             }
         }
         let fbri = crate::pg::node_ptr(join_host::structs::relation(sh.fact.cast())?[2]);
         let without_semi = *sh;
-        for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) {
+        for restriction in
+            sift_pg_base::pg::borrow::PgListRef::<sys::Node>::from_raw(fbri.cast()).of::<sys::RestrictInfo>()
+        {
+            let ri = restriction.as_ptr().cast::<sift_abi::PgNode>();
             let mut trial = *sh;
             if sh.elem.is_null()
-                && join_host::ext::exists_join(root, (&raw mut trial).cast(), ri)? != 0
-                && join_host::ext::exists_main_unique(root, (&raw const trial) as *mut sift_abi::PgNode)? != 0
+                && join_host::ext::exists_join(planner, &mut trial, restriction)?
+                && exists_main_unique_impl(root.cast(), &trial)?
             {
                 *sh = trial;
                 sh.sub_qual = ri.cast_const().cast();
             } else if !sh.elem.is_null()
                 && !sh.semi
-                && join_host::ext::exists_test_dim(root, (&raw mut trial).cast(), ri)? != 0
+                && run_test_dim(root.cast(), &mut trial, ri, ptr::null(), SAGG_TEST_ROW_FILTER)?
             {
                 *sh = trial;
             }
@@ -594,7 +621,7 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
             for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) {
                 let r0 = join_host::structs::restriction(ri, 0)?;
                 if ((r0[1] >> 3) & 1) == 0
-                    && join_host::ext::exists_test_dim_of(sh.test_dims.cast(), ri)?.is_null()
+                    && exists_test_dim_of_impl(sh.test_dims.cast(), ri)?.is_null()
                     && join_host::ext::exists_subplan(r0[0])?.is_null()
                     && join_host::ext::planned_qual_may_raise(root, r0[0])? != 0
                 {
@@ -621,5 +648,5 @@ pub fn unique_on_keys(root: *mut sift_abi::PgNode, d: &CSiftAggJoinDim) -> Resul
         }
     }
     let brel = join_host::base_rel(root, u64::from(d.key_relid))?;
-    Ok(join_host::ext::rel_unique_on(brel, nk as u64, keys.as_ptr() as *mut sift_abi::PgNode)? != 0)
+    crate::ile::unique_key::rel_unique_on_impl(brel, &keys[..nk])
 }

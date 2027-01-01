@@ -461,8 +461,7 @@ fn plan_canon_str_cx(ps_r: PgRef<'_, sys::Node>, cx: &mut CanonCtx, buf: &mut St
                     | (u32::from(has_pa) << 2)
                     | (u32::from(has_po) << 3)
                     | (u32::from(!st88[1].is_null()) << 4)
-                    | (u32::from(join_host::ext::aggregate_errors(ptr::null_mut(), sp_ptr, ptr::null_mut())?[1] != 0)
-                        << 5)
+                    | (u32::from(crate::plan::fuse::api::group_order_may_raise(&*sp_ptr.cast())?) << 5)
                     | (u32::from(cb_walk_unsafe_private(u64_p(cpriv))?) << 6)
                     | (u32::from(join_host::ext::session_dependent(cpriv)? != 0) << 7);
                 let ncps = list_len(cps.cast())? as i32;
@@ -754,7 +753,13 @@ pub fn sift_agg_shared_dim_open(
                 return Ok(ptr::null_mut());
             }
             let (mut conds, mut pred) = (0u64, 0u64);
-            if join_host::ext::plan_scan_quals(base_ps.cast(), (&raw mut conds).cast(), (&raw mut pred).cast())? == 0 {
+            if !sift_pg_base::pg::pg_try_call(|| {
+                crate::ile::keys_src::sift_agg_plan_scan_quals(
+                    base_ps.cast(),
+                    (&raw mut conds).cast(),
+                    (&raw mut pred).cast(),
+                )
+            })? {
                 return Ok(ptr::null_mut());
             }
             let rti = join_host::structs::tail::scan(bplan)?.1 as u32;

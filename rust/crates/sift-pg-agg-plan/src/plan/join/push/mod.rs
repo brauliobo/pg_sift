@@ -15,7 +15,7 @@ use crate::plan::join::pg::{
 };
 use crate::plan::pb::cost;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_cost::join_push::{
@@ -208,7 +208,7 @@ fn compile_fact(
         return Ok(ok);
     };
     let ix: *mut sift_abi::PgNode = ix_ref.as_ptr().cast();
-    if join_host::ext::index_owned(ix)? == 0 {
+    if !crate::plan::rewrites::plan::index_owned_impl(unsafe { PgRef::from_raw(ix.cast()) })? {
         return Ok(false);
     }
     let ix63 = join_host::structs::tail::index(ix)?;
@@ -295,10 +295,8 @@ fn add_push_path(
                 groups.to_bits(),
             )?;
             if ops.0 != 0 && ops.2 != 0 {
-                let mut ord: c_int = 0;
-                let (mut keys, mut summary_oid) = (ptr::null_mut::<sift_abi::PgNode>(), 0u32);
                 let dvar_att = pg_var_info(j.dim_var)?.1;
-                let routed = join_host::ext::tail::scope_route_probe(
+                if let Some((ord, keys, summary_oid)) = join_host::ext::tail::scope_route_probe(
                     crate::pg::node_ptr(ops.0),
                     root.cast(),
                     j.fact.cast(),
@@ -306,11 +304,7 @@ fn add_push_path(
                     ix.cast(),
                     j.fact_attno as i64 as u64,
                     dvar_att as i64 as u64,
-                    (&raw mut ord).cast(),
-                    (&raw mut keys).cast(),
-                    (&raw mut summary_oid).cast(),
-                )? != 0;
-                if routed {
+                )? {
                     let r_ptr = join_host::context_zero(ptr::null_mut(), size_of::<CSiftAggScopeRoute>() as u64)?;
                     let route = &mut *r_ptr.cast::<CSiftAggScopeRoute>();
                     route.once = j.semi;
@@ -346,7 +340,7 @@ fn add_push_path(
         let having_sel = if having == 0 {
             1.0
         } else {
-            f64::from_bits(join_host::ext::quals_sel(root.cast(), crate::pg::node_ptr(having))?)
+            crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), crate::pg::node_ptr(having).cast(), 0)?
         };
         let (startup, total, est_rows) = push_path_costs(
             dim_total,
@@ -768,7 +762,7 @@ pub(crate) fn join_push_paths_impl(
             return Ok(());
         };
         if !plain_table(root_n, fact_r)?
-            || join_host::ext::reads_other_score(r.cast(), u64::from(fi))? != 0
+            || crate::plan::pb::gsets::reads_other_score_rs(r.cast(), fi)?
             || fact_rinfos_may_raise(root_n, fact_rinfos)?
             || !push_small_side(root_n, dim_r)?
             || !find_join(root_n, &mut j)?
@@ -781,23 +775,17 @@ pub(crate) fn join_push_paths_impl(
             let dcoll = pg_var_info(j.dim_var)?.5;
             let key =
                 CSiftAggKey { expr: j.dim_var.cast_const().cast(), opno: j.opno, collid: dcoll, null_safe: false };
-            join_host::ext::rel_unique_on(dim, 1, (&raw const key) as *mut sift_abi::PgNode)? != 0
+            crate::ile::unique_key::rel_unique_on_impl(dim, &[key])?
         };
         if !dim_ok {
             continue;
         }
-        let mode = u64::from(if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI });
-        let att = j.fact_attno;
-        let dvar_ptr = j.dim_var.cast_const();
-        j.dim_path = join_host::ext::dim_path(
-            r.cast(),
-            fact,
-            dim,
-            mode,
-            1,
-            (&raw const att) as *mut sift_abi::PgNode,
-            (&raw const dvar_ptr) as *mut sift_abi::PgNode,
-        )?;
+        let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
+        let key = j.dim_var.cast_const().cast();
+        j.dim_path = unsafe {
+            crate::ile::dim_keys::sift_agg_dim_path(r.cast(), fact.cast(), dim.cast(), mode, 1, &j.fact_attno, &key)?
+        }
+        .cast();
         let mut charged = 1.0;
         let guess = f64::from_bits(join_host::ext::lookup_keys_guess(r.cast(), fact, j.fact_attno as i64 as u64, dim)?);
         if guess <= 1.0 {

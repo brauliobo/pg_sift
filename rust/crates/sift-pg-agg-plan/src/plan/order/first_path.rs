@@ -2,13 +2,14 @@ use crate::c::sift_host_limit_get;
 use crate::hooks::pg_fields;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
-use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void};
+use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, pg_list_nth_int, rs_void};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::{Node, Path, PathTarget, PlannerInfo, Query, RelOptInfo, SortGroupClause};
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
 pub(crate) struct DistinctOn {
@@ -46,145 +47,123 @@ use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
-fn target_att(pathtarget: *mut sift_abi::PgNode, exprs: *mut PgList, sref: u32) -> Result<i16, SiftError> {
-    let n = pg_list_len(exprs)?;
-    for i in 0..n {
-        if ca::sortref(i as i32, pathtarget, ptr::null_mut(), ptr::null_mut())?.oid1 == sref {
-            return Ok((i + 1) as i16);
-        }
-    }
-    Ok(0)
-}
-pub fn sgc_meta(sgc: *mut sift_abi::PgNode) -> Result<(u32, u32, u32, bool), SiftError> {
-    let a = ca::sortref(0, ptr::null_mut(), sgc, ptr::null_mut())?;
-    Ok((a.oid2, a.oid3, a.oid4, a.flag0))
+pub fn sgc_meta(sgc: PgRef<'_, SortGroupClause>) -> (u32, u32, u32, bool) {
+    (sgc.tle_sort_group_ref(), sgc.eqop(), sgc.sortop(), sgc.nulls_first())
 }
 fn first_col(
-    pathtarget: *mut sift_abi::PgNode,
-    exprs: *mut PgList,
-    sgc: *mut sift_abi::PgNode,
+    refs: &[u32],
+    exprs: PgListRef<'_, Node>,
+    sgc: PgRef<'_, SortGroupClause>,
 ) -> Result<Option<(i16, u32)>, SiftError> {
-    let (sref, _, _, _) = sgc_meta(sgc)?;
-    let att = target_att(pathtarget, exprs, sref)?;
-    if att == 0 {
+    let Some(idx) = refs.iter().position(|&r| r == sgc.tle_sort_group_ref()) else {
         return Ok(None);
-    }
-    let expr = pg_list_nth(exprs, (att - 1) as usize)?;
-    let coll = native_ast::collation(expr as *const _)? as u32;
-    Ok(Some((att, coll)))
+    };
+    let Some(expr) = exprs.get(idx) else {
+        return Ok(None);
+    };
+    Ok(Some(((idx + 1) as i16, native_ast::collation(expr.as_ptr().cast())? as u32)))
 }
 fn first_keys(
-    q: *mut sift_abi::PgNode,
-    pathtarget: *mut sift_abi::PgNode,
-    exprs: *mut PgList,
+    q: PgRef<'_, Query>,
+    refs: &[u32],
+    exprs: PgListRef<'_, Node>,
+    max_cols: usize,
 ) -> Result<Option<CSiftAggFirstKeys>, SiftError> {
-    let dist = pg_fields::distinct(q as *const _).cast_const();
-    let sort = pg_fields::sort(q as *const _).cast::<c_void>();
-    let nd = pg_list_len(dist.cast())?;
-    let ns = pg_list_len(sort.cast())?;
-    let max_cols = unsafe { sift_host_limit_get(c"first_cols".as_ptr(), 32) }.clamp(0, 32) as usize;
+    let (dist, sort) = (q.distinct_clause(), q.sort_clause());
+    let (nd, ns) = (dist.len(), sort.len());
     if nd > max_cols || ns > max_cols {
         return Ok(None);
     }
     let mut k = CSiftAggFirstKeys::default();
-    for sgc in crate::plan::node::pg_list_ptrs(dist.cast()) {
-        let Some((att, coll)) = first_col(pathtarget, exprs, sgc)? else {
+    for sgc in dist.of::<SortGroupClause>() {
+        let Some((att, coll)) = first_col(refs, exprs, sgc)? else {
             return Ok(None);
         };
-        let (_, eqop, sortop, nf) = sgc_meta(sgc)?;
-        let ha = ca::column_op(1, eqop, 0, 0, 0, 0)?;
-        if !ha.flag1 || sortop == 0 {
+        let (_, eqop, sortop, nf) = sgc_meta(sgc);
+        if !ca::column_op(1, eqop, 0, 0, 0, 0)?.flag1 || sortop == 0 {
             return Ok(None);
         }
         let idx = k.nkey as usize;
-        k.key_att[idx] = att;
-        k.key_coll[idx] = coll;
-        k.key_sortop[idx] = sortop;
-        k.key_nulls_first[idx] = nf;
-        k.key_eqop[idx] = eqop;
+        (k.key_att[idx], k.key_coll[idx], k.key_sortop[idx], k.key_nulls_first[idx], k.key_eqop[idx]) =
+            (att, coll, sortop, nf, eqop);
         k.nkey += 1;
     }
-    for (i, sgc) in crate::plan::node::pg_list_ptrs(sort.cast()).enumerate() {
+    for (i, sgc) in sort.of::<SortGroupClause>().enumerate() {
         let sidx = k.nsort as usize;
         if sidx >= max_cols {
             return Ok(None);
         }
-        let Some((att, coll)) = first_col(pathtarget, exprs, sgc)? else {
+        let Some((att, coll)) = first_col(refs, exprs, sgc)? else {
             return Ok(None);
         };
-        let (_, _, sortop, nf) = sgc_meta(sgc)?;
+        let (_, _, sortop, nf) = sgc_meta(sgc);
         if i >= nd {
             let oidx = k.nord as usize;
-            k.ord_att[oidx] = att;
-            k.ord_coll[oidx] = coll;
-            k.ord_sortop[oidx] = sortop;
-            k.ord_nulls_first[oidx] = nf;
+            (k.ord_att[oidx], k.ord_coll[oidx], k.ord_sortop[oidx], k.ord_nulls_first[oidx]) = (att, coll, sortop, nf);
             k.nord += 1;
         }
-        k.sort_att[sidx] = att;
-        k.sort_coll[sidx] = coll;
-        k.sort_op[sidx] = sortop;
-        k.sort_nulls_first[sidx] = nf;
+        (k.sort_att[sidx], k.sort_coll[sidx], k.sort_op[sidx], k.sort_nulls_first[sidx]) = (att, coll, sortop, nf);
         k.nsort += 1;
     }
     Ok(Some(k))
 }
 fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l = ptr::null_mut();
-    l = pg_lappend_int(l, k.nkey)?.cast();
-    l = pg_lappend_int(l, k.nord)?.cast();
+    let mut push = |vals: &[i32]| -> Result<(), SiftError> {
+        for &v in vals {
+            l = pg_lappend_int(l, v)?.cast();
+        }
+        Ok(())
+    };
+    push(&[k.nkey, k.nord])?;
     for i in 0..(k.nkey as usize) {
-        l = pg_lappend_int(l, i32::from(k.key_att[i]))?.cast();
-        l = pg_lappend_int(l, k.key_eqop[i] as i32)?.cast();
-        l = pg_lappend_int(l, k.key_coll[i] as i32)?.cast();
-        l = pg_lappend_int(l, k.key_sortop[i] as i32)?.cast();
-        l = pg_lappend_int(l, i32::from(k.key_nulls_first[i]))?.cast();
+        push(&[
+            i32::from(k.key_att[i]),
+            k.key_eqop[i] as i32,
+            k.key_coll[i] as i32,
+            k.key_sortop[i] as i32,
+            i32::from(k.key_nulls_first[i]),
+        ])?;
     }
     for i in 0..(k.nord as usize) {
-        l = pg_lappend_int(l, i32::from(k.ord_att[i]))?.cast();
-        l = pg_lappend_int(l, k.ord_sortop[i] as i32)?.cast();
-        l = pg_lappend_int(l, k.ord_coll[i] as i32)?.cast();
-        l = pg_lappend_int(l, i32::from(k.ord_nulls_first[i]))?.cast();
+        push(&[
+            i32::from(k.ord_att[i]),
+            k.ord_sortop[i] as i32,
+            k.ord_coll[i] as i32,
+            i32::from(k.ord_nulls_first[i]),
+        ])?;
     }
-    l = pg_lappend_int(l, k.nsort)?.cast();
+    push(&[k.nsort])?;
     for i in 0..(k.nsort as usize) {
-        l = pg_lappend_int(l, i32::from(k.sort_att[i]))?.cast();
-        l = pg_lappend_int(l, k.sort_op[i] as i32)?.cast();
-        l = pg_lappend_int(l, k.sort_coll[i] as i32)?.cast();
-        l = pg_lappend_int(l, i32::from(k.sort_nulls_first[i]))?.cast();
+        push(&[
+            i32::from(k.sort_att[i]),
+            k.sort_op[i] as i32,
+            k.sort_coll[i] as i32,
+            i32::from(k.sort_nulls_first[i]),
+        ])?;
     }
     Ok(l.cast())
 }
 pub fn keys_unpack(l: *const sift_abi::PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
-    let mut k = CSiftAggFirstKeys {
-        nkey: pg_list_nth_int(l.cast(), 0)?,
-        nord: pg_list_nth_int(l.cast(), 1)?,
-        ..Default::default()
+    let mut at = 0usize;
+    let mut next = || -> Result<i32, SiftError> {
+        let v = pg_list_nth_int(l.cast(), at)?;
+        at += 1;
+        Ok(v)
     };
-    let mut at = 2usize;
+    let mut k = CSiftAggFirstKeys { nkey: next()?, nord: next()?, ..Default::default() };
     for i in 0..(k.nkey as usize) {
-        k.key_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
-        k.key_eqop[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
-        k.key_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
-        k.key_sortop[i] = pg_list_nth_int(l.cast(), at + 3)? as u32;
-        k.key_nulls_first[i] = pg_list_nth_int(l.cast(), at + 4)? != 0;
-        at += 5;
+        (k.key_att[i], k.key_eqop[i], k.key_coll[i], k.key_sortop[i], k.key_nulls_first[i]) =
+            (next()? as i16, next()? as u32, next()? as u32, next()? as u32, next()? != 0);
     }
     for i in 0..(k.nord as usize) {
-        k.ord_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
-        k.ord_sortop[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
-        k.ord_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
-        k.ord_nulls_first[i] = pg_list_nth_int(l.cast(), at + 3)? != 0;
-        at += 4;
+        (k.ord_att[i], k.ord_sortop[i], k.ord_coll[i], k.ord_nulls_first[i]) =
+            (next()? as i16, next()? as u32, next()? as u32, next()? != 0);
     }
-    k.nsort = pg_list_nth_int(l.cast(), at)?;
-    at += 1;
+    k.nsort = next()?;
     for i in 0..(k.nsort as usize) {
-        k.sort_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
-        k.sort_op[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
-        k.sort_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
-        k.sort_nulls_first[i] = pg_list_nth_int(l.cast(), at + 3)? != 0;
-        at += 4;
+        (k.sort_att[i], k.sort_op[i], k.sort_coll[i], k.sort_nulls_first[i]) =
+            (next()? as i16, next()? as u32, next()? as u32, next()? != 0);
     }
     Ok(k)
 }
@@ -207,9 +186,9 @@ pub(crate) fn distinct_on_res(p: *const sift_abi::PgNode) -> Result<Option<Disti
         unique: None,
     }))
 }
-fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result<bool, SiftError> {
+fn reads_owned_table(root: PgRef<'_, PlannerInfo>, nrels: i32) -> Result<bool, SiftError> {
     for i in 1..nrels {
-        if ca::ownership(root.cast(), i)? {
+        if ca::ownership(root, i)? {
             return Ok(true);
         }
     }
@@ -221,66 +200,72 @@ fn worker_bound(
     lim_off: *mut sift_abi::PgNode,
 ) -> Result<i32, SiftError> {
     let fl = native_ast::query_flags(q as *const _);
-    let sort = pg_fields::sort(q as *const _).cast::<c_void>();
-    let is_select = (fl & 1) != 0;
-    let has_rowmarks = ((fl >> 5) & 1) != 0;
-    let has_srfs = ((fl >> 7) & 1) != 0;
-    let is_with_ties = ((fl >> 8) & 1) != 0;
-    let has_setops = ((fl >> 9) & 1) != 0;
-    if !is_select || sort.is_null() || has_srfs || has_rowmarks || has_setops || is_with_ties {
+    if (fl & 1) == 0
+        || (fl & ((1 << 5) | (1 << 7) | (1 << 8) | (1 << 9))) != 0
+        || pg_fields::sort(q as *const _).is_null()
+    {
         return Ok(0);
     }
-    let a = ca::PathTarget { arg3: lim_cnt, arg4: lim_off, ..Default::default() }.run()?;
-    let bound = a.number0;
-    if bound > 0 && bound <= i64::from(i32::MAX / 2) { Ok(bound as i32) } else { Ok(0) }
+    let bound = ca::PathTarget { arg3: lim_cnt, arg4: lim_off, ..Default::default() }.run()?.number0;
+    Ok(if bound > 0 && bound <= i64::from(i32::MAX / 2) { bound as i32 } else { 0 })
 }
-fn make_first_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::PgNode,
-    q: *mut sift_abi::PgNode,
-    child: *mut sift_abi::PgNode,
+fn make_first_path<'a>(
+    root: PgRef<'a, PlannerInfo>,
+    rel: PgRef<'a, RelOptInfo>,
+    q: PgRef<'a, Query>,
+    child: PgRef<'a, Path>,
     bound: i32,
+    max_cols: usize,
     partial: bool,
     add: bool,
-) -> Result<Option<(*mut sift_abi::PgNode, f64, i32)>, SiftError> {
-    let ca = ca::PathTarget { arg0: child, ..Default::default() }.run()?;
-    if !ca.flag0 {
-        return Ok(None);
+) -> Result<Option<(PgRef<'a, Path>, f64, i32)>, SiftError> {
+    unsafe {
+        let ca = ca::PathTarget { arg0: child.as_ptr().cast(), ..Default::default() }.run()?;
+        if !ca.flag0 {
+            return Ok(None);
+        }
+        let exprs = PgListRef::<Node>::from_raw(ca.arg2.cast());
+        let refs = PgRef::<PathTarget>::from_raw(ca.arg1.cast())
+            .map(|pt| pt.sortgrouprefs())
+            .filter(|p| !p.is_null())
+            .map_or(&[][..], |p| sift_pg_base::guard::opt_slice(p, exprs.len()));
+        let Some(keys) = first_keys(q, refs, exprs, max_cols)? else {
+            return Ok(None);
+        };
+        let mut key_exprs = ptr::null_mut();
+        for i in 0..(keys.nkey as usize) {
+            if let Some(ex) = exprs.get((keys.key_att[i] - 1) as usize) {
+                key_exprs = pg_lappend(key_exprs, ex.as_ptr().cast())?.cast();
+            }
+        }
+        let gucs = pg_gucs()?;
+        let (hash_budget, work_budget, blcksz) = (gucs.value0 / 2, gucs.value1 / 2, gucs.index1 as f64);
+        let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
+        let ndv =
+            crate::plan::node::direct::estimate_groups(root.as_ptr().cast(), key_exprs.cast(), ca.cost0)?.max(1.0);
+        let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
+        let limit = hash_budget as f64;
+        let outside = if ndv * width > limit { 1.0 - limit / (ndv * width) } else { 0.0 };
+        let groups = ndv.min(ca.cost0.max(1.0));
+        let sbytes = groups.max(1.0) * width;
+        let spages = (sbytes / blcksz).ceil();
+        let log_arg = if bound > 0 { groups.min(2.0 * f64::from(bound)).max(2.0) } else { groups.max(2.0) };
+        let mut scost = 2.0 * cpu_op * groups.max(1.0) * log_arg.log2();
+        let eff_bytes = if bound == 0 { sbytes } else { sbytes.min(2.0 * f64::from(bound) * width) };
+        if eff_bytes > (work_budget as f64) {
+            scost += 2.0 * spages * (0.75 * seq_pg + 0.25 * rand_pg);
+        }
+        let total = ca.cost1
+            + ca.cost0 * cpu_op * f64::from(keys.nkey + keys.nord + 1)
+            + groups * cpu_tup
+            + scost
+            + outside * (2.0 * seq_pg * (ca.cost0 * width / blcksz).ceil() + 2.0 * cpu_tup * ca.cost0);
+        let rows = if bound > 0 { groups.min(f64::from(bound)) } else { groups };
+        let packed = keys_pack(&keys)?;
+        let p = ca::first_path(partial, add, total, rows, root, rel, child, PgIntList::from_raw(packed.cast()), bound)?;
+        let ma = PgRef::<Path>::from_raw(p.cast()).ok_or_else(|| SiftError::invariant("missing first path"))?;
+        Ok(Some((ma, rows, ca.index1)))
     }
-    let (pathtarget, exprs) = (ca.arg1, ca.arg2);
-    let Some(keys) = first_keys(q, pathtarget, exprs.cast())? else {
-        return Ok(None);
-    };
-    let mut key_exprs = ptr::null_mut();
-    for i in 0..(keys.nkey as usize) {
-        key_exprs = pg_lappend(key_exprs, pg_list_nth(exprs.cast(), (keys.key_att[i] - 1) as usize)?)?.cast();
-    }
-    let gucs = pg_gucs()?;
-    let (hash_budget, work_budget) = (gucs.value0 / 2, gucs.value1 / 2);
-    let blcksz = gucs.index1 as f64;
-    let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-    let ndv = crate::plan::node::direct::estimate_groups(root.cast(), key_exprs.cast(), ca.cost0)?.max(1.0);
-    let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
-    let limit = hash_budget as f64;
-    let outside = if ndv * width > limit { 1.0 - limit / (ndv * width) } else { 0.0 };
-    let groups = ndv.min(ca.cost0.max(1.0));
-    let sbytes = groups.max(1.0) * width;
-    let spages = (sbytes / blcksz).ceil();
-    let log_arg = if bound > 0 { groups.min(2.0 * f64::from(bound)).max(2.0) } else { groups.max(2.0) };
-    let mut scost = 2.0 * cpu_op * groups.max(1.0) * log_arg.log2();
-    let eff_bytes = if bound == 0 { sbytes } else { sbytes.min(2.0 * f64::from(bound) * width) };
-    if eff_bytes > (work_budget as f64) {
-        scost += 2.0 * spages * (0.75 * seq_pg + 0.25 * rand_pg);
-    }
-    let total = ca.cost1
-        + ca.cost0 * cpu_op * f64::from(keys.nkey + keys.nord + 1)
-        + groups * cpu_tup
-        + scost
-        + outside * (2.0 * seq_pg * (ca.cost0 * width / blcksz).ceil() + 2.0 * cpu_tup * ca.cost0);
-    let rows = if bound > 0 { groups.min(f64::from(bound)) } else { groups };
-    let packed = keys_pack(&keys)?;
-    let ma = ca::first_path(partial, add, total, rows, root.cast(), rel, child, packed, bound)?;
-    Ok(Some((ma, rows, ca.index1)))
 }
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -289,7 +274,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
     _extra: *mut c_void,
 ) {
-    rs_void(|| {
+    rs_void(|| unsafe {
         if stage != UPPERREL_DISTINCT {
             return Ok(());
         }
@@ -297,36 +282,41 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if !gucs.flag0 {
             return Ok(());
         }
+        let (Some(root_r), Some(in_rel), Some(out_rel)) = (
+            PgRef::<PlannerInfo>::from_raw(root.cast()),
+            PgRef::<RelOptInfo>::from_raw(input_rel.cast()),
+            PgRef::<RelOptInfo>::from_raw(output_rel.cast()),
+        ) else {
+            return Ok(());
+        };
         let a = ca::Paths { arg0: root.cast(), arg4: input_rel.cast(), ..Default::default() }.run()?;
-        let q = a.arg1;
-        let fl = native_ast::query_flags(q as *const _);
-        if ((fl >> 6) & 1) == 0 || !reads_owned_table(root, a.index0)? {
+        let Some(q) = PgRef::<Query>::from_raw(a.arg1.cast()) else {
+            return Ok(());
+        };
+        if ((native_ast::query_flags(a.arg1 as *const _) >> 6) & 1) == 0 || !reads_owned_table(root_r, a.index0)? {
             return Ok(());
         }
-        let bound = worker_bound(q, a.arg6, a.arg7)?;
-        if !a.arg2.is_null() {
-            let _ = make_first_path(root, output_rel.cast(), q, a.arg2, bound, false, true)?;
-        }
-        if !a.arg3.is_null() {
-            let partial = a.arg3;
-            let pa = ca::PathTarget { arg0: partial, ..Default::default() }.run()?;
-            if pa.flag0 {
-                if bound > 0 {
-                    if let Some((local, lrows, pworkers)) =
-                        make_first_path(root, input_rel.cast(), q, partial, bound, true, false)?
-                    {
-                        let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
-                        let ga = ca::gather(true, rows, root.cast(), input_rel.cast(), local)?;
-                        let _ = make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
-                    }
-                }
-                let ga = ca::gather(false, 0.0, root.cast(), input_rel.cast(), partial)?;
-                let _ = make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
+        let bound = worker_bound(a.arg1, a.arg6, a.arg7)?;
+        let max_cols = sift_host_limit_get(c"first_cols".as_ptr(), 32).clamp(0, 32) as usize;
+        let add_final = |raw: *mut sift_abi::PgNode| -> Result<(), SiftError> {
+            if let Some(p) = PgRef::<Path>::from_raw(raw.cast()) {
+                let _ = make_first_path(root_r, out_rel, q, p, bound, max_cols, false, true)?;
             }
+            Ok(())
+        };
+        add_final(a.arg2)?;
+        if let Some(partial) = PgRef::<Path>::from_raw(a.arg3.cast())
+            && (ca::PathTarget { arg0: a.arg3, ..Default::default() }).run()?.flag0
+        {
+            if bound > 0
+                && let Some((local, lrows, pworkers)) =
+                    make_first_path(root_r, in_rel, q, partial, bound, max_cols, true, false)?
+            {
+                let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
+                add_final(ca::gather(true, rows, root_r, in_rel, local)?.cast())?;
+            }
+            add_final(ca::gather(false, 0.0, root_r, in_rel, partial)?.cast())?;
         }
-        if !a.arg5.is_null() {
-            let _ = make_first_path(root, output_rel.cast(), q, a.arg5, bound, false, true)?;
-        }
-        Ok(())
+        add_final(a.arg5)
     });
 }

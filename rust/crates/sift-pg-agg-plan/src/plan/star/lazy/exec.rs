@@ -34,7 +34,7 @@ unsafe fn lazy_persist_bind(
         if heap.is_null() || limit == 0 || !pg_gucs()?.flag1 {
             return Ok(None);
         }
-        if dimcache_unstable((*lz_spec).qual_nodes.cast())? {
+        if dimcache_unstable(sift_pg_base::pg::borrow::PgRef::from_raw((*lz_spec).qual_nodes.cast()))? {
             return Ok(None);
         }
         dimcache_init()?;
@@ -42,12 +42,15 @@ unsafe fn lazy_persist_bind(
         if cache_cx.is_null() {
             return Ok(None);
         }
-        let mut t = SiftDimTry::new(ptr::null_mut(), lz_snap);
-        if !dimcache_journal_try(&mut t, heap.cast(), lz_snap)? {
+        let (Some(heap_ref), Some(snap_ref)) = (heap.cast::<sift_abi::HostRel>().as_ref(), lz_snap.as_ref()) else {
+            return Ok(None);
+        };
+        let mut t = SiftDimTry::new(None, Some(snap_ref));
+        if !dimcache_journal_try(&mut t, heap_ref, snap_ref)? {
             return Ok(None);
         }
         let mut heap_loc = CRelFileLocator::default();
-        let (_, rel_hash, userid, _, _) = rel_meta(heap.cast(), &mut heap_loc, ptr::null_mut())?;
+        let (_, rel_hash, userid, _, _) = rel_meta(heap_ref, Some(&mut heap_loc), None)?;
         let (btree_loc, index_hash) = index_loc_and_hash((*lz_spec).index_relid)?;
         let cur_expr = expr_epoch();
         let cur_type = type_epoch();

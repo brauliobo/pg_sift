@@ -18,8 +18,6 @@ pub mod driver;
 #[cfg(feature = "host-pg")]
 pub mod explain;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
 pub mod gpu;
 #[cfg(feature = "host-pg")]
 pub mod misc;
@@ -63,19 +61,14 @@ pub fn hbytes_put(buf: *mut sift_abi::PgNode, src: *const sift_abi::PgNode, len:
     direct::hbytes_put_raw(buf, src, len)
 }
 #[inline]
-pub fn nlp_param(nlp: *mut sift_abi::PgNode) -> Result<(i32, *mut sift_abi::PgNode), SiftError> {
-    let (_, _, _, arg2, idx0, _, _) =
-        ca::append_op(false, true, false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), nlp, 0)?;
-    Ok((idx0, arg2))
-}
-#[inline]
 pub fn exec_slot_meta(
-    node: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
-    scan_slot: *mut sift_abi::HostSlot,
-    ec: *mut sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    ca::slot_meta(node, estate.cast(), scan_slot.cast(), ec)
+    estate: &sift_abi::PgExecutorState,
+    scan_slot: &sift_abi::HostSlot,
+    ec: &sift_abi::PgExprContext,
+) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::PgTupleDesc, *mut sift_abi::HostMemCtx), SiftError> {
+    use sift_pg_base::pg::executor::{Executor, ExprScope};
+    let desc = unsafe { (*scan_slot.as_ptr().cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor.cast() };
+    Ok((estate.memory().as_ptr(), desc, ec.row_memory().as_ptr()))
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
@@ -304,12 +297,14 @@ pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
 }
 pub fn group_sort_ref(clause: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(ca::sortref(0, ptr::null_mut(), clause, ptr::null_mut())?.oid2)
+    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::SortGroupClause>::from_raw(clause.cast()) }
+        .map_or(0, |s| s.tle_sort_group_ref()))
 }
 pub fn projection_context(
-    expr_context: *mut sift_abi::PgExprContext,
-    slot: *mut sift_abi::PgNode,
+    _expr_context: *mut sift_abi::PgExprContext,
+    _slot: *mut sift_abi::PgNode,
     projection: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(ca::slot_meta(ptr::null_mut(), expr_context.cast(), slot, projection)?.2)
+    use sift_pg_base::pg::executor::ExprScope;
+    Ok(unsafe { &*projection.cast::<sift_abi::PgExprContext>() }.row_memory().as_ptr().cast())
 }

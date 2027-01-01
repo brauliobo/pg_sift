@@ -268,7 +268,10 @@ pub(crate) fn handle_dg_ext(
                             n = pg_strip_relabel(fe[3])?;
                         }
                     }
-                    out[0] = join_host::ext::cte_series_nonempty(p_u64(a))?;
+                    out[0] = u64::from(crate::plan::cte::exports::sift_cte_series_nonempty(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)),
+                        None,
+                    )?);
                     out[1] = n;
                 } else {
                     let rti = c as u32;
@@ -281,7 +284,10 @@ pub(crate) fn handle_dg_ext(
                             && ((rte0.0 >> 11) & 1) == 0
                             && list_len(p_u64::<sift_abi::PgList>(rte1.2))? == 1
                         {
-                            out[0] = join_host::ext::cte_func_series_nonempty(super::super::list_first(p_u64(rte1.2)))?;
+                            out[0] =
+                                u64::from(join_host::ext::func_series_nonempty(sift_plan_ir::pg_ast::PgPtr::new(
+                                    super::super::list_first::<sift_abi::PgNode>(p_u64(rte1.2)),
+                                ))?);
                         }
                     }
                 }

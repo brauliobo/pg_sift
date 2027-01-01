@@ -170,22 +170,25 @@ fn describe(outerrel: *mut sift_abi::PgNode, sub: u64, id: &mut Idiom) -> Result
     Ok(true)
 }
 fn sorted_input(inp: &mut CSiftAggInput, id: &Idiom, oid: u32, is_table: bool) -> Result<bool, SiftError> {
-    let ks = join_host::ext::input_add_var(ptr::from_mut(inp).cast(), u64_p(id.dim_k))? as i64 as i32;
-    let ts = join_host::ext::input_add_var(ptr::from_mut(inp).cast(), u64_p(id.dim_ts))? as i64 as i32;
-    if ks < 0 || ts < 0 {
-        return Ok(false);
-    }
-    let atts = [i32::from(inp.col[ks as usize].attno), i32::from(inp.col[ts as usize].attno)];
-    if join_host::ext::rel_sorted_by(u64::from(oid), u64::from(is_table), atts.as_ptr() as *mut sift_abi::PgNode)? == 0
-    {
-        return Ok(false);
-    }
-    for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(id.projected.cast()) } {
-        if (join_host::ext::input_add_value(ptr::from_mut(inp).cast(), v)? as i64 as i32) < 0 {
+    unsafe {
+        let ks = sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_var(inp, id.dim_k.cast()))?;
+        let ts = sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_var(inp, id.dim_ts.cast()))?;
+        if ks < 0 || ts < 0 {
             return Ok(false);
         }
+        let atts = [i32::from(inp.col[ks as usize].attno), i32::from(inp.col[ts as usize].attno)];
+        if join_host::ext::rel_sorted_by(u64::from(oid), u64::from(is_table), atts.as_ptr() as *mut sift_abi::PgNode)?
+            == 0
+        {
+            return Ok(false);
+        }
+        for v in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(id.projected.cast()) {
+            if sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_value(inp, v.cast()))? < 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 pub fn sift_agg_asof_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -282,7 +285,9 @@ pub fn sift_agg_asof_paths(
         let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         if join_host::ext::rel_ordered(drte0.1, 1)? != 0 {
             let tbl = join_host::open_table(drte0.1)?;
-            join_host::ext::tail::input_init_table((&raw mut inp).cast(), tbl)?;
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_table(&raw mut inp, tbl.cast()))?
+            };
             join_host::close_table(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
             found_host = sorted_input(&mut inp, &id, drte0.1 as u32, true)?;
             host_oid = drte0.1 as u32;
@@ -294,7 +299,11 @@ pub fn sift_agg_asof_paths(
             for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((ixs).cast()) } {
                 let ix0 = join_host::structs::tail::index(ix.cast())?;
                 if ((ix0[2] >> 32) & 3) == 0 && join_host::ext::rel_ordered(ix0[0], 0)? != 0 {
-                    join_host::ext::tail::input_init_info((&raw mut inp).cast(), ix.cast())?;
+                    unsafe {
+                        sift_pg_base::pg::pg_try_call(|| {
+                            join_host::ext::sift_agg_input_init_info(&raw mut inp, ix.cast())
+                        })?
+                    };
                     if sorted_input(&mut inp, &id, ix0[0] as u32, false)? {
                         found_host = true;
                         host_oid = ix0[0] as u32;

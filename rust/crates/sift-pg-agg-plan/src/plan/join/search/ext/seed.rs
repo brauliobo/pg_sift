@@ -355,11 +355,10 @@ pub(crate) fn handle_er_ext(
                 let parse = join_host::structs::planner(p_u64(p0[0]))?[0];
                 let having = p_u64::<u8>(join_host::structs::query_limits(parse)?[0]);
                 let fail = (join_host::ext::planned_expr_may_raise(p_u64(p0[0]), w0_res.cast())? as u32)
-                    | ((join_host::ext::aggregate_errors(sp.gen_written.cast(), ptr::null_mut(), ptr::null_mut())?[0]
-                        as u32)
-                        << 1)
-                    | ((join_host::ext::aggregate_errors(sp.genref.cast(), ptr::null_mut(), ptr::null_mut())?[0]
-                        as u32)
+                    | (u32::from(
+                        !sp.gen_written.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.gen_written.cast())?,
+                    ) << 1)
+                    | (u32::from(!sp.genref.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.genref.cast())?)
                         << 2)
                     | (((p3[0] as u32 >> 1) & 1) << 3)
                     | ((join_host::ext::planned_expr_may_raise(p_u64(p0[0]), sp.filter.cast())? as u32) << 4)
@@ -392,13 +391,12 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 let p0 = join_host::structs::tail::aggregate_plan(a.cast())?;
                 let x_ptr: *mut u8;
                 if !sh.series.is_null() {
-                    if join_host::ext::series_seed(
+                    if !crate::plan::pb::exports::card::sift_agg_series_seed(
                         a.cast(),
                         sh.elem.cast(),
                         crate::plan::join::search::ptr_cast(sh.series),
-                        u64::from(sh.elem_left),
-                    )? == 0
-                    {
+                        sh.elem_left,
+                    )? {
                         return Ok(out);
                     }
                     x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
@@ -435,7 +433,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 } else {
                     join_host::structs::tail::set_aggplan_test_dims(a.cast(), sh.test_dims.cast())?;
                     if allow_tests && sh.splits.is_null() {
-                        join_host::ext::tail::unnest_exists_seed(a.cast(), extra.cast())?;
+                        crate::plan::unnest::exists::plan::unnest_exists_seed_inner(&mut *a.cast(), extra.cast())?;
                     }
                     let mut cur_x = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                     if cur_x.is_null() {
@@ -474,7 +472,11 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 if varno == relid {
                     ok = join_host::ext::plan_read_column(a.cast(), v.cast(), 0, &mut col)? != 0;
                 } else if !p1.relation.is_null() && varno == elem_relid {
-                    ok = join_host::ext::unnest_column(a.cast(), v.cast(), (&raw mut col).cast())? != 0;
+                    if let Some(found) = crate::plan::unnest::jsonb_seed::unnest_column_inner(&mut *a.cast(), v.cast())?
+                    {
+                        col = found;
+                        ok = true;
+                    }
                 } else {
                     let sh_td = (&*pc_u64::<CSiftAggJoinShape>(b)).test_dims;
                     let mut hit_td = false;
@@ -484,12 +486,14 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                             if d >= td.dim && d < td.dim + td.ndims && !td.elem_rel.is_null() {
                                 let td_eid = (join_host::structs::relation(td.elem_rel.cast())?[0] >> 32) as u32;
                                 if varno == td_eid {
-                                    ok = join_host::ext::unnest_test_elem_col(
-                                        a.cast(),
-                                        d as u64,
+                                    if let Some(found) = crate::plan::unnest::test_dim_plan::unnest_test_elem_col_impl(
+                                        &mut *a.cast(),
+                                        d as i32,
                                         v.cast(),
-                                        (&raw mut col).cast(),
-                                    )? != 0;
+                                    )? {
+                                        col = found;
+                                        ok = true;
+                                    }
                                     hit_td = true;
                                     break;
                                 }
@@ -497,7 +501,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                         }
                     }
                     if !hit_td {
-                        let found = join_host::ext::star_column(a.cast(), v.cast())?;
+                        let found = crate::plan::star::columns::column(&mut *a.cast(), v.cast())?;
                         ok = found.is_some();
                         col = found.unwrap_or(col);
                     }
@@ -528,19 +532,12 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     let p1 = join_host::structs::tail::element_plan(a.cast());
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
                     if !sh.test_dims.is_null() && d >= sh.nmain {
-                        let mut n_er = p1.relation;
-                        let mut n_em = p1.map;
-                        let mut n_es = p1.stream;
-                        if join_host::ext::unnest_test_info(
-                            a.cast(),
-                            d as u64,
-                            (&raw mut n_er).cast(),
-                            (&raw mut n_em).cast(),
-                            (&raw mut n_es).cast(),
-                        )? == 0
-                        {
+                        let Some(info) =
+                            crate::plan::unnest::exists::plan::unnest_test_info_inner(&*a.cast(), d as i32, true)?
+                        else {
                             return Ok(out);
-                        }
+                        };
+                        let (n_er, n_em, n_es) = (info.elem_rel.cast(), info.elem_map.cast_mut().cast(), info.stream);
                         join_host::ext::tail::set_aggplan_elem_rel_fields(
                             a.cast(),
                             n_er,
@@ -700,7 +697,10 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 let mask =
                     sift_col_api::agg_join::empty_reads::dim_null_skip_mask(&HOST, p0[0], p0[2], b)? as u64 as u32;
                 (*p_u64::<CSiftAggExt>(p0[3])).dim_null_skips_fact = mask;
-                out[0] = u64::from(p2[0] == 0 || join_host::ext::unnest_seed_test_dims(a.cast(), p_u64(b))? != 0);
+                out[0] = u64::from(
+                    p2[0] == 0
+                        || crate::plan::unnest::test_dim_plan::unnest_seed_test_dims_impl(&mut *a.cast(), p_u64(b))?,
+                );
             }
             209 => {
                 if c == 0 {
@@ -711,7 +711,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     let p2 = join_host::structs::tail::aggregate_ops(a.cast())?;
                     let p3 = join_host::structs::tail::aggregate_flags(a.cast())?;
                     let x = &*pc_u64::<CSiftAggExt>(p0[3]);
-                    let td_ok = p2[0] != 0 && join_host::ext::test_dim_keys_exact_safe(a.cast())? != 0;
+                    let td_ok = p2[0] != 0 && crate::ile::jsonb_exact::sift_agg_test_dim_keys_exact_safe(a.cast())?;
                     out[0] = p0[3];
                     out[1] = u64::from(x.elem.semi)
                         | (u64::from(p2[0] != 0) << 1)

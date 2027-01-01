@@ -1,4 +1,64 @@
 use super::*;
+use core::ptr;
+use sift_abi::acc::Acc;
+use sift_abi::handles::{AggGen, AggGenAgg, SiftAggScanSrc};
+use sift_abi::{HostMemCtx, PgCustomScanState, PgExecutorState};
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
+use sift_pg_sys::pg::{Node, Plan as PgPlan, PlanState, PlannerInfo, RelOptInfo, TargetEntry};
+
+type NRef<'a> = PgRef<'a, Node>;
+type NList<'a> = PgListRef<'a, Node>;
+
+#[derive(Debug)]
+pub enum AppendOp<'a> {
+    FuseArm(&'a PgExecutorState, PgRef<'a, PgPlan>),
+    SpecMayRaise(NList<'a>, u32),
+    ProbeSpecMayRaise(NList<'a>, &'a SiftAggScanSrc),
+}
+
+#[derive(Debug)]
+pub enum CustomOp<'a> {
+    SetCustomPs(&'a PgCustomScanState, NList<'a>),
+    SetScanTlist(PgRef<'a, PgPlan>, NList<'a>),
+    IsWindowPlan(PgRef<'a, PgPlan>),
+    CopyTargetEntry(PgRef<'a, TargetEntry>, Option<NRef<'a>>),
+    Inspect(&'a PgCustomScanState),
+}
+
+#[derive(Debug)]
+pub enum GenInfoOp<'a> {
+    Gen(&'a AggGen),
+    Mode(&'a AggGenAgg),
+    ClearMode(&'a AggGenAgg),
+    ClearHeld(&'a AggGenAgg),
+    SetHeld(&'a AggGenAgg, &'a sift_pg_base::pg::PgOwned<'a, crate::plan::order::osa::RsOsaHeld>),
+    SetNsid(&'a AggGenAgg, u32),
+}
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct GenInfo {
+    pub flag0: bool,
+    pub arg1: Ptr,
+    pub arg2: Ptr,
+    pub arg3: Ptr,
+    pub index1: i32,
+    pub oid1: u32,
+    pub oid2: u32,
+    pub oid3: u32,
+    pub oid4: u32,
+    pub oid5: u32,
+}
+
+#[derive(Debug)]
+pub enum EvalOp<'a> {
+    CreateExprCtx(&'a CSiftAggSpec),
+    NewKeyExpr(McxtRef<'a>, PgRef<'a, PlanState>, &'a CSiftAggExt, NRef<'a>),
+    OsaEligible(NRef<'a>),
+}
+
 request!(
     Planstate {
         cache_enabled: bool,
@@ -223,11 +283,9 @@ request!(
         a.ordering
     )
 );
-pub fn target_info(mut op: u32, child: Ptr, att: i32) -> Result<(bool, u32), SiftError> {
-    let (mut ok, mut typ) = (false, 0u32);
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_target(&raw mut ok, child.cast(), att, &raw mut op, &raw mut typ))?;
-    }
+pub fn target_info(child: PgRef<'_, PgPlan>, att: i32) -> Result<(bool, u32), SiftError> {
+    let (mut ok, mut op, mut typ) = (false, 3u32, 0u32);
+    unsafe { host_result!(sift_ca_target(&raw mut ok, child.as_ptr().cast(), att, &raw mut op, &raw mut typ))? };
     Ok((ok, typ))
 }
 request!(
@@ -258,199 +316,150 @@ request!(
         a.relation
     )
 );
-#[allow(clippy::too_many_arguments)]
-pub fn append_op(
-    mut f0: bool,
-    mut f1: bool,
-    mut f2: bool,
-    mut a0: Ptr,
-    mut a1: Ptr,
-    mut a2: Ptr,
-    a3: Ptr,
-    mut oid1: u32,
-) -> Result<(bool, bool, bool, Ptr, i32, u32, u32), SiftError> {
-    let (mut idx0, mut oid0, mut oid2) = (0i32, 5u32, 0u32);
-    let in_a0 = a0;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_append(
-            &raw mut f0,
-            &raw mut f1,
-            &raw mut f2,
-            (&raw mut a0).cast(),
-            (&raw mut a1).cast(),
-            &raw mut a2,
-            &raw mut idx0,
-            &raw mut oid0,
-            &raw mut oid1,
-            &raw mut oid2,
-            in_a0.cast(),
-            a3.cast()
-        ))?;
-    }
-    Ok((f0, f1, f2, a2, idx0, oid1, oid2))
+pub fn append_op(op: AppendOp<'_>) -> Result<(bool, bool, bool, u32), SiftError> {
+    let (mut f0, mut f1, mut f2, mut a0, mut a1, mut a2, mut oid1) = match op {
+        AppendOp::FuseArm(estate, plan) => (false, true, false, estate.as_ptr().cast(), NULL, plan.as_ptr().cast(), 0),
+        AppendOp::SpecMayRaise(pl, mask) => (false, false, false, pl.as_ptr().cast(), NULL, NULL, mask),
+        AppendOp::ProbeSpecMayRaise(pl, fact) => {
+            (false, false, true, pl.as_ptr().cast(), fact.as_ptr().cast(), NULL, 0)
+        }
+    };
+    let (mut idx0, mut oid0, mut oid2, in_a0) = (0i32, 5u32, 0u32, a0);
+    let (pf0, pf1, pf2) = (&raw mut f0, &raw mut f1, &raw mut f2);
+    let (pa0, pa1, pa2) = (&raw mut a0, &raw mut a1, &raw mut a2);
+    let (pi0, po0, po1, po2) = (&raw mut idx0, &raw mut oid0, &raw mut oid1, &raw mut oid2);
+    unsafe { host_result!(sift_ca_append(pf0, pf1, pf2, pa0, pa1, pa2, pi0, po0, po1, po2, in_a0, NULL))? };
+    Ok((f0, f1, f2, oid2))
 }
-pub fn register_dim(root: Ptr, dim: Ptr, plan: Ptr) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_ca_register(root.cast(), dim.cast(), plan.cast())) }
+pub fn register_dim(
+    root: PgRef<'_, PlannerInfo>,
+    dim: PgRef<'_, RelOptInfo>,
+    plan: PgRef<'_, PgPlan>,
+) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_ca_register(root.as_ptr().cast(), dim.as_ptr().cast(), plan.as_ptr().cast())) }
 }
 #[allow(clippy::too_many_arguments)]
 pub fn aggref(
     flag0: bool,
-    a0: Ptr,
-    a1: Ptr,
-    a2: Ptr,
-    a3: Ptr,
+    filter: Option<NRef<'_>>,
+    args: NList<'_>,
+    argtypes: PgOidList<'_>,
+    order: NList<'_>,
     index0: i32,
     oid1: u32,
     oid2: u32,
     oid3: u32,
     oid4: u32,
-) -> Result<Ptr, SiftError> {
+) -> Result<*mut Node, SiftError> {
+    let (f, a, t, o, mut out) = (
+        filter.map_or(NULL, |x| x.as_ptr().cast()),
+        args.as_ptr().cast(),
+        argtypes.as_ptr().cast(),
+        order.as_ptr().cast(),
+        NULL,
+    );
+    unsafe { host_result!(sift_ca_aggref(flag0, f, a, t, o, &raw mut out, index0, oid1, oid2, oid3, oid4))? };
+    Ok(out.cast())
+}
+pub fn custom_op(op: CustomOp<'_>) -> Result<(bool, *mut Node, *mut Node, *mut Node), SiftError> {
+    let (f0, f1, f3, f4, mut state, mut rewritten) = match op {
+        CustomOp::SetCustomPs(css, cps) => (false, false, false, true, css.as_ptr().cast(), cps.as_ptr().cast()),
+        CustomOp::SetScanTlist(plan, tlist) => (true, false, false, false, plan.as_ptr().cast(), tlist.as_ptr().cast()),
+        CustomOp::IsWindowPlan(plan) => (false, true, false, false, plan.as_ptr().cast(), NULL),
+        CustomOp::CopyTargetEntry(te, expr) => {
+            (false, false, true, false, te.as_ptr().cast(), expr.map_or(NULL, |e| e.as_ptr().cast()))
+        }
+        CustomOp::Inspect(css) => (false, false, false, false, css.as_ptr().cast(), NULL),
+    };
+    let (mut f2, mut targets, mut children, in_state) = (false, NULL, NULL, state);
+    let (ps, pr, pt, pc) = (&raw mut state, &raw mut rewritten, &raw mut targets, &raw mut children);
+    unsafe { host_result!(sift_ca_custom(f0, f1, &raw mut f2, f3, f4, ps, pr, pt, pc, in_state))? };
+    Ok((f2, rewritten.cast(), targets.cast(), children.cast()))
+}
+pub fn change_var(key: NRef<'_>, varno: i32) -> Result<*mut Node, SiftError> {
     let mut out = NULL;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_aggref(
-            flag0,
-            a0.cast(),
-            a1.cast(),
-            a2.cast(),
-            a3.cast(),
-            (&raw mut out).cast(),
-            index0,
-            oid1,
-            oid2,
-            oid3,
-            oid4
-        ))?;
-    }
-    Ok(out)
+    unsafe { host_result!(sift_ca_change_var(key.as_ptr().cast(), &raw mut out, varno))? };
+    Ok(out.cast())
 }
-pub fn custom_op(
-    f0: bool,
-    f1: bool,
-    f3: bool,
-    f4: bool,
-    mut state: Ptr,
-    mut rewritten: Ptr,
-) -> Result<(bool, Ptr, Ptr, Ptr), SiftError> {
-    let (mut f2, mut targets, mut children) = (false, NULL, NULL);
-    let in_state = state;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_custom(
-            f0,
-            f1,
-            &raw mut f2,
-            f3,
-            f4,
-            &raw mut state,
-            (&raw mut rewritten).cast(),
-            &raw mut targets,
-            (&raw mut children).cast(),
-            in_state.cast()
-        ))?;
-    }
-    Ok((f2, rewritten, targets, children))
+pub fn quals(
+    init_heap: bool,
+    spec: &CSiftAggSpec,
+    ps: PgRef<'_, PlanState>,
+    cx: Option<McxtRef<'_>>,
+) -> Result<(*mut Node, *mut Node, *mut Node, *mut HostMemCtx), SiftError> {
+    let (mut a0, mut a1, mut a2) =
+        (ptr::from_ref(spec).cast_mut().cast(), ps.as_ptr().cast(), cx.map_or(NULL, |c| c.as_ptr().cast()));
+    let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
+    let (p0, p1, p2, p3, p4, p5, p6) =
+        (&raw mut a0, &raw mut a1, &raw mut a2, &raw mut a3, &raw mut a4, &raw mut a5, &raw mut a6);
+    unsafe { host_result!(sift_ca_quals(p0, p1, p2, p3, p4, p5, p6, init_heap))? };
+    Ok((a3.cast(), a4.cast(), a5.cast(), a6.cast()))
 }
-pub fn change_var(key: Ptr, varno: i32) -> Result<Ptr, SiftError> {
+pub fn expression(
+    spec: &CSiftAggSpec,
+    cx: McxtRef<'_>,
+    ps: PgRef<'_, PlanState>,
+    idx: i32,
+) -> Result<*mut Node, SiftError> {
+    let (s, c, p, mut out) = (ptr::from_ref(spec).cast_mut().cast(), cx.as_ptr().cast(), ps.as_ptr().cast(), NULL);
+    unsafe { host_result!(sift_ca_expression(s, c, p, &raw mut out, idx))? };
+    Ok(out.cast())
+}
+pub fn eval(op: EvalOp<'_>) -> Result<(bool, *mut Node), SiftError> {
+    let (mut flag0, a0, a1, a2, a3, idx) = match op {
+        EvalOp::CreateExprCtx(spec) => (true, ptr::from_ref(spec).cast_mut().cast(), NULL, NULL, NULL, 0),
+        EvalOp::NewKeyExpr(cx, ps, ext, expr) => (
+            false,
+            cx.as_ptr().cast(),
+            ps.as_ptr().cast(),
+            ptr::from_ref(ext).cast_mut().cast(),
+            expr.as_ptr().cast(),
+            0,
+        ),
+        EvalOp::OsaEligible(node) => (false, node.as_ptr().cast(), NULL, NULL, NULL, 4),
+    };
     let mut out = NULL;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_change_var(key.cast(), (&raw mut out).cast(), varno))?;
-    }
-    Ok(out)
+    unsafe { host_result!(sift_ca_eval(&raw mut flag0, a0, a1, a2, a3, &raw mut out, idx))? };
+    Ok((flag0, out.cast()))
 }
-pub fn window_info(expr: Ptr) -> Result<(Ptr, u32, u32, u32, u32, i32, bool), SiftError> {
-    let (mut flt, mut o1, mut o2, mut o3, mut o4, mut loc, mut star) = (NULL, 0, 0, 0, 0, 0, false);
-    sift_pg_base::guard::call_host(|_| unsafe {
-        sift_ca_window(
-            expr.cast(),
-            (&raw mut flt).cast(),
-            &raw mut o1,
-            &raw mut o2,
-            &raw mut o3,
-            &raw mut o4,
-            &raw mut loc,
-            &raw mut star,
+pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
+    let (flag1, mut index0, mut arg0, arg1, oid5) = match op {
+        GenInfoOp::Gen(agen) => (true, 0, agen.as_ptr().cast(), NULL, 0),
+        GenInfoOp::Mode(ga) => (false, 1, ga.as_ptr().cast(), NULL, 0),
+        GenInfoOp::ClearMode(ga) => (false, 2, ga.as_ptr().cast(), NULL, 0),
+        GenInfoOp::ClearHeld(ga) => (false, 3, ga.as_ptr().cast(), NULL, 0),
+        GenInfoOp::SetHeld(ga, held) => (false, 3, ga.as_ptr().cast(), held.as_opaque().cast(), 0),
+        GenInfoOp::SetNsid(ga, nsid) => (false, 4, ga.as_ptr().cast(), NULL, nsid),
+    };
+    let mut g = GenInfo { arg1, oid5, ..Default::default() };
+    let (mut oid0, in_a0) = (8u32, arg0);
+    crate::guard::call_host(|_err| unsafe {
+        sift_ca_gen_info(
+            &raw mut g.flag0,
+            flag1,
+            &raw mut arg0,
+            &raw mut g.arg1,
+            &raw mut g.arg2,
+            &raw mut g.arg3,
+            &raw mut index0,
+            &raw mut g.index1,
+            &raw mut oid0,
+            &raw mut g.oid1,
+            &raw mut g.oid2,
+            &raw mut g.oid3,
+            &raw mut g.oid4,
+            &raw mut g.oid5,
+            in_a0,
         )
     })?;
-    Ok((flt, o1, o2, o3, o4, loc, star))
+    Ok(g)
 }
-pub fn quals(flag0: bool, mut a0: Ptr, mut a1: Ptr, mut a2: Ptr) -> Result<(Ptr, Ptr, Ptr, Ptr), SiftError> {
-    let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_quals(
-            (&raw mut a0).cast(),
-            (&raw mut a1).cast(),
-            (&raw mut a2).cast(),
-            (&raw mut a3).cast(),
-            (&raw mut a4).cast(),
-            (&raw mut a5).cast(),
-            (&raw mut a6).cast(),
-            flag0
-        ))?;
-    }
-    Ok((a3, a4, a5, a6))
+pub fn keep(agen: &AggGen, ga: &AggGenAgg, acc: &mut Acc, val: u64) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_ca_keep(agen.as_ptr(), ga.as_ptr(), ptr::from_mut(acc), val)) }
 }
-pub fn expression(spec: Ptr, cx: Ptr, ps: Ptr, idx: i32) -> Result<Ptr, SiftError> {
-    let mut out = NULL;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_expression(spec.cast(), cx.cast(), ps.cast(), (&raw mut out).cast(), idx))?;
-    }
-    Ok(out)
-}
-pub fn eval(mut flag0: bool, a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, idx: i32) -> Result<(bool, Ptr), SiftError> {
-    let mut out = NULL;
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_eval(
-            &raw mut flag0,
-            a0.cast(),
-            a1.cast(),
-            a2.cast(),
-            a3.cast(),
-            &raw mut out,
-            idx
-        ))?;
-    }
-    Ok((flag0, out))
-}
-pub fn gen_info(flag1: bool, index0: i32, arg0: Ptr, arg1: Ptr, oid5: u32) -> Result<GenInfo, SiftError> {
-    GenInfo { oid0: 8, flag1, index0, arg0, arg1, oid5, ..Default::default() }.run()
-}
-request!(
-    GenInfo {
-        flag0: bool,
-        flag1: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        index0: i32,
-        index1: i32,
-        oid0: u32,
-        oid1: u32,
-        oid2: u32,
-        oid3: u32,
-        oid4: u32,
-        oid5: u32
-    } | a,
-    _err | sift_ca_gen_info(
-        &raw mut a.flag0,
-        a.flag1,
-        &raw mut a.arg0,
-        &raw mut a.arg1,
-        &raw mut a.arg2,
-        (&raw mut a.arg3).cast(),
-        &raw mut a.index0,
-        &raw mut a.index1,
-        &raw mut a.oid0,
-        &raw mut a.oid1,
-        &raw mut a.oid2,
-        &raw mut a.oid3,
-        &raw mut a.oid4,
-        &raw mut a.oid5,
-        a.arg0.cast()
-    )
-);
-pub fn keep(agen: Ptr, ga: Ptr, acc: Ptr, val: u64) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_ca_keep(agen.cast(), ga.cast(), acc.cast(), val)) }
-}
-pub fn each_acc(ga: Ptr, h: Ptr) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_ca_each(ga.cast(), h)) }
+pub fn each_acc(
+    ga: &AggGenAgg,
+    arg: sift_pg_base::pg::PgOwned<'_, crate::plan::order::osa::RsOsaHeld>,
+) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_ca_each(ga.as_ptr(), arg.as_opaque().cast())) }
 }

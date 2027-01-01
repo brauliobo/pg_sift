@@ -49,7 +49,12 @@ fn pair_source(p_r: PgRef<'_, sys::Node>, n_r: PgRef<'_, sys::Node>, out: &mut C
     if !p1.relation.is_null() {
         let erelids = p_u64::<u8>(join_host::structs::relation(p1.relation)?[1]);
         if bms_equal(pg_pull_varnos(p_u64(p0[0]), n)?, erelids.cast())? {
-            return Ok(join_host::ext::unnest_column(p, n, ptr::from_mut(out).cast())? != 0);
+            let Some(col) = (unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(&mut *p.cast(), n)? })
+            else {
+                return Ok(false);
+            };
+            *out = col;
+            return Ok(true);
         }
     }
     if tag != 1 {
@@ -66,8 +71,7 @@ fn pair_source(p_r: PgRef<'_, sys::Node>, n_r: PgRef<'_, sys::Node>, out: &mut C
     if varlevelsup != 0 {
         return Ok(false);
     }
-    Ok(join_host::ext::plan_read_column(p, n, 1, out)? != 0
-        || join_host::ext::plan_doc_column(p, n, out)? != 0)
+    Ok(join_host::ext::plan_read_column(p, n, 1, out)? != 0 || join_host::ext::plan_doc_column(p, n, out)? != 0)
 }
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
     if n != 0 && pg_node_tag(p_u64(n))? == 1 {
@@ -177,9 +181,10 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                 } else {
                     let src = cb_mutate_unnulled(u64_p(b))?;
                     out[0] = src;
-                    out[1] = join_host::ext::each_value_read(a.cast(), p_u64(src))?
-                        | (join_host::ext::result_type(0, 0, p_u64(src))?[3] << 1)
-                        | (join_host::ext::node_may_raise(p_u64(src))? << 2);
+                    out[1] =
+                        u64::from(crate::plan::unnest::jsonb_seed::each_value_read_impl(&mut *a.cast(), p_u64(src))?)
+                            | (join_host::ext::result_type(0, 0, p_u64(src))?[3] << 1)
+                            | (join_host::ext::node_may_raise(p_u64(src))? << 2);
                 }
             }
             181 => {
@@ -220,7 +225,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
             }
             185 => {
                 if c == 0 {
-                    out[0] = join_host::ext::quals_in_order(a.cast(), b.cast())?;
+                    out[0] = u64_p(crate::plan::unnest::plan::quals_in_order_inner(a.cast(), b.cast())?);
                 } else {
                     let x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                     let x = &mut *x_ptr.cast::<CSiftAggExt>();
@@ -242,11 +247,11 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     let mut ok = true;
                     for w in super::super::list_iter::<c_void>(args.cast()) {
                         let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), ptr::null_mut())?[1]);
-                        let flag = join_host::ext::unnest_split_flag(
-                            a.cast(),
-                            crate::plan::join::search::ptr_cast(sx.sp),
+                        let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
+                            &*a.cast(),
+                            sx.sp.cast(),
                             wres.cast(),
-                        )? as i64 as i32;
+                        )?;
                         if flag < 0 {
                             ok = false;
                             break;
@@ -264,12 +269,12 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     }
                     let mut e = 0u64;
                     if ok {
-                        let els = join_host::ext::exists_split_else(b.cast())?;
-                        let flag = join_host::ext::unnest_split_flag(
-                            a.cast(),
-                            crate::plan::join::search::ptr_cast(sx.sp),
-                            els,
-                        )? as i64 as i32;
+                        let els = crate::ile::exists_split::split_else_impl(&*b.cast())?.cast_mut();
+                        let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
+                            &*a.cast(),
+                            sx.sp.cast(),
+                            els.cast(),
+                        )?;
                         if flag < 0 {
                             ok = false;
                         } else {

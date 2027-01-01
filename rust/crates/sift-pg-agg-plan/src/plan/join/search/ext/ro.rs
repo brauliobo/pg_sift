@@ -126,11 +126,13 @@ fn pre_derive_raises(
             }
             if dk == SVD_PG_EXPR {
                 let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-                join_host::ext::tail::pgexpr_item(
-                    p1.spec,
-                    crate::plan::join::search::ptr_cast(&raw const sp.derive[k]),
-                    (&raw mut it).cast(),
-                )?;
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::plan::s1::exports::sift_agg_pgexpr_item(
+                        p1.spec.cast(),
+                        (&raw const sp.derive[k]).cast(),
+                        (&raw mut it).cast(),
+                    )
+                })?;
                 let mut expr = it.expr;
                 if !quals.is_null() && !sh.is_null() {
                     let mut map = PgExprFactMap {
@@ -332,13 +334,13 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     };
                     if join_host::ext::planned_expr_may_raise(a.cast(), expr)? != 0
                         && (kind.is_null()
-                            || join_host::ext::jsonb_expr_typeof_checked(
+                            || !crate::ile::jsonb::planned_expr_typeof_checked(
                                 a.cast(),
                                 sh.fact.cast(),
-                                frelid,
+                                frelid as u32,
                                 arg0,
-                                kind.cast(),
-                            )? == 0)
+                                crate::guard::cstr_or_empty(kind.cast()),
+                            )?)
                     {
                         out[0] = 1;
                         break;
@@ -364,7 +366,9 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let (mut nontest, mut tests, mut guarded) = (false, false, false);
                     for ri in super::super::list_iter::<c_void>(fbri.cast()) {
                         let r0 = join_host::structs::restriction(ri.cast(), 0)?;
-                        guarded |= join_host::ext::guarded_qual(p_u64(p0[0]), fact.cast(), ri.cast())? != r0[0];
+                        guarded |=
+                            u64_p(crate::plan::qual::filter::guarded_qual_impl(p_u64(p0[0]), fact.cast(), ri.cast())?)
+                                != r0[0];
                         if ((r0[1] >> 3) & 1) != 0 || (pe && ri == crate::plan::join::search::ptr_cast(sh.sub_qual)) {
                             continue;
                         }
@@ -379,7 +383,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             nontest = true;
                         }
                     }
-                    if tests && join_host::ext::unnest_tests_exact_safe(a.cast())? != 0 {
+                    if tests && crate::ile::jsonb_exact::sift_agg_unnest_tests_exact_safe(a.cast())? {
                         tests = false;
                     }
                     let iq_safe = sp.indexqual.is_null()
@@ -474,12 +478,23 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 } else if c == -3 {
                     exports::join_refuse_unread_lookup()?;
                 } else if c == -1 {
-                    out[0] = join_host::ext::tail::join_eclasses_raise(a.cast(), p_u64(b))?;
-                } else if join_host::ext::tail::join_rel_raises(a.cast(), p_u64(in_u64[0]), in_u64[1])? != 0 {
+                    out[0] = u64::from(crate::plan::pb::join_star::join_eclasses_raise_rs(a.cast(), p_u64(b))?);
+                } else if crate::plan::pb::join_safety::join_rel_raises_impl(
+                    a.cast(),
+                    p_u64(in_u64[0]),
+                    crate::pg::u64_ptr::<sift_abi::PgBitmapset>(in_u64[1]),
+                )? {
                     let one = p_u64::<u8>(bms_singleton(in_u64[3] as u32)?);
-                    let ok = join_host::ext::tail::join_dim_always_read(a.cast(), p_u64(b), one.cast())? != 0
-                        && join_host::ext::tail::join_path_always_read_first(a.cast(), p_u64(in_u64[2]), one.cast())?
-                            != 0;
+                    let ok = crate::plan::pb::exports::card::sift_agg_join_dim_always_read(
+                        a.cast(),
+                        p_u64::<sift_abi::PgNode>(b).cast(),
+                        one.cast(),
+                    )? && crate::plan::pb::exports::card::sift_agg_join_path_always_read_first(
+                        a.cast(),
+                        p_u64::<sift_abi::PgNode>(in_u64[2]).cast(),
+                        one.cast(),
+                        false,
+                    )?;
                     out[0] = u64::from(!ok);
                 }
             }
@@ -530,8 +545,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[0])),
                         )
                     })?;
-                    let piped =
-                        join_host::ext::aggregate_errors(ptr::null_mut(), ptr::null_mut(), p_u64(p0[3]))?[2] != 0;
+                    let piped = p0[3] != 0 && crate::plan::host::inlines::sift_agg_ext_piped(p_u64(p0[3]));
                     let keeps = join_host::ext::piped_keeps_fact(a.cast())? != 0;
                     out[0] = u64::from(piped)
                         | (u64::from(gen_r) << 1)
@@ -549,12 +563,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let pq: *mut u8 = p_u64(in_u64[0]);
                     let x = &*pc_u64::<CSiftAggExt>(p0[3]);
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
-                    let mut r = join_host::ext::tail::join_dim_raises(
-                        p0[0],
+                    let mut r = crate::plan::pb::exports::join::sift_agg_join_dim_raises(
+                        p_u64(p0[0]),
                         crate::plan::join::search::ptr_cast(&raw const sh.dim[j]),
                         pq.cast(),
-                    )? != 0
-                        || virtual_expr_may_raise_after(p0[0], PgRef::from_raw(x.on[j].cast()), None)?;
+                    )? || virtual_expr_may_raise_after(p0[0], PgRef::from_raw(x.on[j].cast()), None)?;
                     for k in 0..sh.dim[j].nkeys.max(0) as usize {
                         if r {
                             break;
@@ -584,7 +597,10 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 3 => {
                     let p0 = join_host::structs::tail::aggregate_plan(a.cast())?;
                     let pe_unk = (&*pc_u64::<CSiftAggExt>(p0[3])).probe_empty == 4;
-                    let mem_r = join_host::ext::tail::join_memoize_params_may_raise(p_u64(p0[0]), p_u64(b))? != 0;
+                    let mem_r = crate::plan::pb::exports::join::sift_agg_join_memoize_params_may_raise(
+                        p_u64::<sift_abi::PgNode>(p0[0]).cast(),
+                        p_u64::<sift_abi::PgNode>(b).cast(),
+                    )?;
                     let td_reord =
                         pc_u64::<CSiftAggJoinShape>(b).as_ref().map_or(Ok(false), exports::join_test_dims_reordered)?;
                     out[0] = u64::from(pe_unk) | (u64::from(mem_r) << 1) | (u64::from(td_reord) << 2);
@@ -592,9 +608,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 4 => {
                     let rel = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[1]);
                     let tuples_bits = join_host::structs::relation_size(rel.cast())?[1];
-                    join_host::ext::tail::arm_refused_rows(
-                        crate::plan::join::search::ptr_cast(SIFT_AGG_ARM_SINGLE.as_ptr()),
-                        tuples_bits,
+                    crate::plan::pb::exports::sift_agg_arm_refused_rows(
+                        SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
+                        12,
+                        ptr::null_mut(),
+                        f64::from_bits(tuples_bits),
                     )?;
                     out[0] = join_host::ext::refused_at(a.cast())?;
                 }
@@ -624,6 +642,6 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
     }
 }
 fn spec_gen_raises(sp: &CSiftAggSpec) -> Result<bool, SiftError> {
-    Ok(join_host::ext::aggregate_errors(sp.gen_written.cast(), ptr::null_mut(), ptr::null_mut())?[0] != 0
-        || join_host::ext::aggregate_errors(sp.genref.cast(), ptr::null_mut(), ptr::null_mut())?[0] != 0)
+    Ok((!sp.gen_written.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.gen_written.cast())?)
+        || (!sp.genref.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.genref.cast())?))
 }

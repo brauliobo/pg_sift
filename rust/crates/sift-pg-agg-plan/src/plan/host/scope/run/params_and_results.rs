@@ -52,8 +52,13 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let agg_oid = a.value;
             let vol = is_vol(tfn_id)? || is_vol(ffn)?;
             let par = is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
-            let pgcat = unsafe { pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64) }? == 11;
-            let osa = !a.plan.is_null() && osa_shippable(a.plan.cast())?;
+            let (pgcat, osa_node) = unsafe {
+                (
+                    pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64)? == 11,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.plan.cast()),
+                )
+            };
+            let osa = osa_node.map_or(Ok(false), osa_shippable)?;
             a.action = u64::from(vol)
                 | (u64::from(cfn != 0) << 1)
                 | (u64::from(is_polymorphic(tty as u32)) << 2)

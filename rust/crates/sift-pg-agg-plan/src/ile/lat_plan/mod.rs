@@ -510,12 +510,21 @@ pub unsafe fn sift_agg_lateral_adopt(
     dim_paths: *const PgList,
     dim_plans: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    for (p, plan) in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dim_paths.cast())
+    unsafe {
+        let Some(root_r) = sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) else {
+            return Ok(());
+        };
+        for (p, plan) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dim_paths.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dim_plans.cast()))
-    } {
-        let parent = native::path_facts_raw(p)?[7];
-        register_dim(root.cast(), crate::pg::node_ptr(parent).cast(), plan.cast())?;
+        {
+            let parent = native::path_facts_raw(p)?[7];
+            if let (Some(dim_r), Some(plan_r)) = (
+                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(parent).cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(plan.cast()),
+            ) {
+                register_dim(root_r, dim_r, plan_r)?;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }

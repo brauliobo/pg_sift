@@ -21,7 +21,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
     unsafe {
         rs_void(|| {
             let spec = require_ref(spec_ptr, "spec")?;
-            let (_, _, analyze, _) = explain_meta(es)?;
+            let (_, _, analyze, _) = explain_meta(&*es)?;
             let k = if spec.topk_count.is_null() || analyze {
                 i64::from(spec.topk)
             } else {
@@ -78,12 +78,11 @@ pub unsafe extern "C" fn sift_agg_explain_heap_checks(
     dead: u64,
     why: *const u64,
 ) {
-    rs_void(|| {
-        let (is_text, _, _, _) = explain_meta(es)?;
+    rs_void(|| unsafe {
+        let (is_text, _, _, _) = explain_meta(&*es)?;
         let mut w = [0u64; VET_NWHY];
         if !why.is_null() {
-            // SAFETY: caller passes null or an array of `VET_NWHY` `u64` counters.
-            w.copy_from_slice(unsafe { opt_slice(why, VET_NWHY) });
+            w.copy_from_slice(opt_slice(why, VET_NWHY));
         }
         let ops = build_heap_checks_ops(is_text, blocks, dead, &w);
         emit_explain_ops(es, &ops)
@@ -105,17 +104,18 @@ pub unsafe extern "C" fn sift_agg_explain(
 ) {
     rs_void(|| {
         // SAFETY: C entry point called with valid `st_ptr` and optional NUL-terminated C strings.
-        let (s, simd_s, group_mode, par_strategy, fallback_reason) = unsafe {
+        let (s, es_ref, simd_s, group_mode, par_strategy, fallback_reason) = unsafe {
             let s = require_ref(st_ptr, "explain_stats")?;
             (
                 s,
+                &*es,
                 cstr_opt(simd).unwrap_or(""),
                 cstr_opt(s.group_mode),
                 cstr_opt(s.par_strategy),
                 cstr_opt(s.fallback_reason),
             )
         };
-        let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
+        let (is_text, verbose, _, sift_wanted) = explain_meta(es_ref)?;
         let need_names = (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0) && (sift_wanted || !is_text);
         let pname = if need_names { rel_name_opt(s.planned_preagg_oid)? } else { None };
         let aoid = if s.derived_preagg_used {

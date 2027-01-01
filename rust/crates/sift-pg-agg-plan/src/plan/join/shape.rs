@@ -407,7 +407,7 @@ pub fn join_chain_dims(
         if has_raising {
             break;
         }
-        has_raising = join_host::ext::tail::join_dim_quals_raise(root, sh.dim[r].rels.cast())? != 0;
+        has_raising = crate::plan::pb::join_star::join_dim_quals_raise_rs(root.cast(), sh.dim[r].rels.cast())?;
     }
     let mut progress = true;
     while progress {
@@ -488,7 +488,15 @@ pub fn join_chain_dims(
                 };
                 let rel_pl = join_host::structs::relation_paths_ptrs(rel)[0];
                 let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
-                let cands = join_host::ext::dim_join_paths(root, rel, pe.cast(), pd.cast(), u64::from(!is_semi_pure))?;
+                let cands = unsafe {
+                    crate::ile::dim_keys::sift_agg_dim_join_paths(
+                        root.cast(),
+                        rel.cast(),
+                        pe.cast(),
+                        pd.cast(),
+                        !is_semi_pure,
+                    )?
+                };
                 let (pl_list, c_list, pe_r, pd_r) = unsafe {
                     (
                         PgListRef::<sys::Node>::from_raw(rel_pl.cast()),
@@ -555,7 +563,11 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
     }
     let erelid = (join_host::structs::relation(sh.elem.cast())?[0] >> 32) as u32;
     let elem = bms_singleton(erelid)?;
-    let elem_raises = join_host::ext::tail::join_rel_raises(root, sh.elem.cast(), elem)? != 0;
+    let elem_raises = crate::plan::pb::join_safety::join_rel_raises_impl(
+        root.cast(),
+        sh.elem.cast(),
+        crate::pg::u64_ptr::<sift_abi::PgBitmapset>(elem),
+    )?;
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {
         let mut non_elem = false;
@@ -660,9 +672,13 @@ pub fn join_demotes_lateral_fact(
                 continue;
             }
             let mut dummy = CSiftAggElemRte::default();
-            let mut fn_ptr = 0u64;
+            let (Some(other_r), Some(elem_r)) =
+                (unsafe { PgRef::from_raw(other.cast()) }, unsafe { PgRef::from_raw(elem.cast()) })
+            else {
+                continue;
+            };
             if crate::plan::unnest::jsonb::unnest_rte_joined_inner(root.cast(), other.cast(), elem.cast(), &mut dummy)?
-                || join_host::ext::series_rte(root, other, elem, (&raw mut fn_ptr).cast())? != 0
+                || join_host::ext::series_rte(root_r, other_r, elem_r)?.is_some()
             {
                 return Ok(true);
             }

@@ -12,7 +12,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_plan(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, arg4: *mut *mut PgNode, arg5: *mut *mut PgNode, arg6: *mut *mut PgNode, arg7: *mut *mut PgNode, index0: *mut i32, input_p1: *mut PgNode) -> SiftStatus;
     pub(super) fn sift_ca_ordering(arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, index0: *mut i32, input_b0: bool) -> SiftStatus;
     pub(super) fn sift_ca_statement(flag0: *mut bool, flag1: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, arg4: *mut *mut PgNode, arg5: *mut *mut PgNode, arg6: *mut *mut PgNode, index0: *mut i32, oid1: u32) -> SiftStatus;
-    pub(super) fn sift_ca_window(win: *const PgNode, filter: *mut *mut PgNode, function: *mut u32, ty: *mut u32, collation: *mut u32, input_collation: *mut u32, location: *mut i32, star: *mut bool) -> SiftStatus;
     pub(super) fn sift_ca_gen_info(flag0: *mut bool, flag1: bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, index0: *mut i32, index1: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: *mut u32, oid4: *mut u32, oid5: *mut u32, input_p0: *mut PgNode) -> SiftStatus;
 }
 sift_pg_base::pg_status! {

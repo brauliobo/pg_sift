@@ -68,8 +68,8 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/runtime/scope_join.rs	27
 rust/crates/sift-pg-agg-plan/src/plan/host/inlines.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/mod.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	26
-rust/crates/sift-pg-agg-plan/src/plan/host/join/ext/mod.rs	8
-rust/crates/sift-pg-agg-plan/src/plan/host/join/ext/tail.rs	2
+rust/crates/sift-pg-agg-plan/src/plan/host/join/ext/mod.rs	7
+rust/crates/sift-pg-agg-plan/src/plan/host/join/ext/tail.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	28
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	5

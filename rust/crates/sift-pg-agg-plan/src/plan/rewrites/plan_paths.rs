@@ -128,7 +128,8 @@ pub fn add_join_path_impl(
         } else {
             crate::plan::unnest::plan_cost::unnest_rows_inner(ap, pg_rows)?
         };
-        let num_paths = numeric_paths(&raw const ap.spec)?;
+        let num_paths =
+            numeric_paths(&ap.spec, sift_pg_base::pg::borrow::PgIntList::from_raw(ap.spec.exact_numeric_paths.cast()))?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
         let postgres = path_avgs > 0 || !num_paths.is_null();
         ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.parts.is_empty() {

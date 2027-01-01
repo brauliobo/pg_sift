@@ -12,12 +12,12 @@ use crate::plan::dim::cache::{
 use crate::plan::dim::registry::{
     CDimHashPair, dimcache_find_live_inner, dimcache_publish_inner, dimcache_retire_key_inner, expr_epoch, type_epoch,
 };
-use crate::plan::node::ca;
+use crate::plan::node::ca::{self, LocatorOp};
 use crate::plan::node::{pg_alloc_cx, pg_mcxt_create};
 use core::cell::Cell;
 use core::ptr;
-use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_agg_vexpr::dim_cache::{
     BitmapNodeSnap, DimCacheRefuse, DimPlanHost, DimShapeId, PlanNodeSnap, collect_plan, format_multi_identity_prefix,
     format_plain_identity,
@@ -25,13 +25,16 @@ use sift_agg_vexpr::dim_cache::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg::Node;
 struct RsDimPlanHost<'a> {
     t: &'a mut SiftDimTry,
 }
 impl RsDimPlanHost<'_> {
-    fn add_stamp(&mut self, heap: *mut HostRel) -> Result<DimCacheRefuse, SiftError> {
+    fn add_stamp(&mut self, heap: &HostRel) -> Result<DimCacheRefuse, SiftError> {
         let mut loc = CRelFileLocator::default();
-        let (relid, rel_hash, _, _, has_rls) = rel_meta(heap, &mut loc, ptr::null_mut())?;
+        let (relid, rel_hash, _, _, has_rls) = rel_meta(heap, Some(&mut loc), None)?;
         if self.t.stamps.iter().any(|s| s.relid == relid) {
             return Ok(DimCacheRefuse::Ok);
         }
@@ -43,133 +46,128 @@ impl RsDimPlanHost<'_> {
             return Ok(DimCacheRefuse::NoJournal);
         }
         let (index_loc, index_hash) = index_loc_and_hash(ioid)?;
-        self.t.stamps.push(DimStamp {
-            heap,
-            relid,
-            index: ioid,
-            rel_hash,
-            index_hash,
-            loc,
-            index_loc,
-            desc: ptr::null_mut(),
-            stamp: CSiftConnStamp::default(),
-            stamped: false,
-        });
+        self.t.stamps.push(DimStamp::new(heap, relid, ioid, rel_hash, index_hash, loc, index_loc));
         Ok(DimCacheRefuse::Ok)
     }
 }
 impl DimPlanHost for RsDimPlanHost<'_> {
     type Err = SiftError;
     fn inspect_plan(&mut self, ps: usize) -> Result<PlanNodeSnap, SiftError> {
-        let ps_ptr = ps as *mut u8;
-        let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), true)?;
-        let mut snap = PlanNodeSnap { node_tag: a.tag, has_subplan: a.has_subplans, ..PlanNodeSnap::default() };
-        if snap.has_subplan {
-            return Ok(snap);
-        }
-        let plan = a.plan;
-        let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
-        let qual = p0.quals;
-        let tlist = p0.targets;
-        snap.unstable_base = dimcache_unstable(qual)? || dimcache_unstable(tlist)?;
-        if snap.unstable_base {
-            return Ok(snap);
-        }
-        snap.type_sensitive = dimcache_type_sensitive(qual.cast())? || dimcache_type_sensitive(tlist.cast())?;
-        snap.qual_str = node_to_string(qual, None)?;
-        snap.tlist_str = node_to_string(tlist, None)?;
-        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
-        if a.scan_ok {
-            let filters = a.quals;
-            let heap = a.relation;
-            snap.kind = 1;
-            snap.extra_unstable = dimcache_unstable(filters)?;
-            snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(filters.cast())?;
-            let (relid, _, _, _, _) = rel_meta(heap.cast(), ptr::null_mut(), ptr::null_mut())?;
-            snap.relid = relid;
-            snap.indexid = p1.index_id;
-            snap.extra_str = if snap.extra_unstable { String::new() } else { node_to_string(filters, None)? };
-            snap.heap_ptr = heap as usize;
-            return Ok(snap);
-        }
-        let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
-        match b.kind {
-            2 | 9 => {
-                snap.kind = 2;
-                snap.child0 = a.outer as usize;
+        unsafe {
+            let ps_ptr = ps as *mut u8;
+            let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), true)?;
+            let mut snap = PlanNodeSnap { node_tag: a.tag, has_subplan: a.has_subplans, ..PlanNodeSnap::default() };
+            if snap.has_subplan {
+                return Ok(snap);
             }
-            3 => {
-                snap.kind = 3;
-                snap.child0 = b.child_or_index as usize;
+            let plan = a.plan;
+            let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+            let (qual, tlist) = (p0.quals, p0.targets);
+            let (qual_r, tlist_r) = (PgRef::<Node>::from_raw(qual.cast()), PgRef::<Node>::from_raw(tlist.cast()));
+            snap.unstable_base = dimcache_unstable(qual_r)? || dimcache_unstable(tlist_r)?;
+            if snap.unstable_base {
+                return Ok(snap);
             }
-            4 => {
-                let bqual = p1.expressions;
-                let heap = b.relation;
-                snap.kind = 4;
-                snap.extra_unstable = dimcache_unstable(bqual)?;
-                snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(bqual.cast())?;
-                let (relid, _, _, _, _) = rel_meta(heap.cast(), ptr::null_mut(), ptr::null_mut())?;
-                snap.relid = relid;
-                snap.extra_str = if snap.extra_unstable { String::new() } else { node_to_string(bqual, None)? };
+            snap.type_sensitive = dimcache_type_sensitive(qual.cast())? || dimcache_type_sensitive(tlist.cast())?;
+            snap.qual_str = node_to_string(qual_r, None)?;
+            snap.tlist_str = node_to_string(tlist_r, None)?;
+            let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+            let fill_rel = |snap: &mut PlanNodeSnap,
+                            kind: i32,
+                            q: *mut sift_abi::PgNode,
+                            heap: *mut sift_abi::PgNode|
+             -> Result<(), SiftError> {
+                let q_r = PgRef::<Node>::from_raw(q.cast());
+                let heap_r = heap.cast::<HostRel>().as_ref().ok_or_else(|| SiftError::invariant("missing relation"))?;
+                snap.kind = kind;
+                snap.extra_unstable = dimcache_unstable(q_r)?;
+                snap.extra_type_sensitive = !snap.extra_unstable && dimcache_type_sensitive(q.cast())?;
+                snap.relid = rel_meta(heap_r, None, None)?.0;
+                snap.extra_str = if snap.extra_unstable { String::new() } else { node_to_string(q_r, None)? };
                 snap.heap_ptr = heap as usize;
-                snap.child0 = a.outer as usize;
+                Ok(())
+            };
+            if a.scan_ok {
+                fill_rel(&mut snap, 1, a.quals, a.relation)?;
+                snap.indexid = p1.index_id;
+                return Ok(snap);
             }
-            5 | 6 => {
-                snap.kind = b.kind as i32;
-                let n = b.children.max(0) as usize;
-                if n > 0 && !b.child_or_index.is_null() {
-                    snap.children =
-                        unsafe { crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n) }
+            let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
+            match b.kind {
+                2 | 9 => {
+                    snap.kind = 2;
+                    snap.child0 = a.outer as usize;
+                }
+                3 => {
+                    snap.kind = 3;
+                    snap.child0 = b.child_or_index as usize;
+                }
+                4 => {
+                    fill_rel(&mut snap, 4, p1.expressions, b.relation)?;
+                    snap.child0 = a.outer as usize;
+                }
+                5 | 6 => {
+                    snap.kind = b.kind as i32;
+                    let n = b.children.max(0) as usize;
+                    if n > 0 && !b.child_or_index.is_null() {
+                        snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
                             .iter()
                             .map(|&p| p as usize)
                             .collect();
+                    }
                 }
+                7 | 8 => {
+                    let jq = p1.expressions;
+                    let jq_r = PgRef::<Node>::from_raw(jq.cast());
+                    snap.kind = 7;
+                    snap.join_type = p1.option;
+                    let unstable = dimcache_unstable(jq_r)?;
+                    snap.extra_unstable = unstable;
+                    snap.extra_type_sensitive = !unstable && dimcache_type_sensitive(jq.cast())?;
+                    snap.extra_str = if unstable { String::new() } else { node_to_string(jq_r, None)? };
+                    snap.child0 = a.outer as usize;
+                    snap.child1 = a.inner as usize;
+                }
+                _ => {}
             }
-            7 | 8 => {
-                let jq = p1.expressions;
-                snap.kind = 7;
-                snap.join_type = p1.option;
-                let unstable = dimcache_unstable(jq)?;
-                snap.extra_unstable = unstable;
-                snap.extra_type_sensitive = !unstable && dimcache_type_sensitive(jq.cast())?;
-                snap.extra_str = if unstable { String::new() } else { node_to_string(jq, None)? };
-                snap.child0 = a.outer as usize;
-                snap.child1 = a.inner as usize;
-            }
-            _ => {}
+            Ok(snap)
         }
-        Ok(snap)
     }
     fn inspect_bitmap(&mut self, ps: usize) -> Result<BitmapNodeSnap, SiftError> {
-        let ps_ptr = ps as *mut u8;
-        let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), false)?;
-        let mut snap = BitmapNodeSnap { has_subplan: a.has_subplans, ..BitmapNodeSnap::default() };
-        if snap.has_subplan {
-            return Ok(snap);
-        }
-        let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
-        if !b.index_quals.is_null() {
-            let quals = b.index_quals;
-            let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
-            snap.kind = 1;
-            snap.indexid = p1.index_id;
-            snap.unstable = dimcache_unstable(quals)?;
-            snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals.cast())?;
-            snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals, None)? };
-        } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
-            snap.kind = b.bitmap_kind as i32;
-            let n = b.children.max(0) as usize;
-            if n > 0 && !b.child_or_index.is_null() {
-                snap.children = unsafe { crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n) }
-                    .iter()
-                    .map(|&p| p as usize)
-                    .collect();
+        unsafe {
+            let ps_ptr = ps as *mut u8;
+            let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), false)?;
+            let mut snap = BitmapNodeSnap { has_subplan: a.has_subplans, ..BitmapNodeSnap::default() };
+            if snap.has_subplan {
+                return Ok(snap);
             }
+            let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
+            if !b.index_quals.is_null() {
+                let quals = b.index_quals;
+                let quals_r = PgRef::<Node>::from_raw(quals.cast());
+                let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
+                snap.kind = 1;
+                snap.indexid = p1.index_id;
+                snap.unstable = dimcache_unstable(quals_r)?;
+                snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals.cast())?;
+                snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals_r, None)? };
+            } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
+                snap.kind = b.bitmap_kind as i32;
+                let n = b.children.max(0) as usize;
+                if n > 0 && !b.child_or_index.is_null() {
+                    snap.children = crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
+                        .iter()
+                        .map(|&p| p as usize)
+                        .collect();
+                }
+            }
+            Ok(snap)
         }
-        Ok(snap)
     }
     fn add_stamp(&mut self, heap: usize) -> Result<DimCacheRefuse, SiftError> {
-        RsDimPlanHost::add_stamp(self, heap as *mut HostRel)
+        let heap = unsafe { (heap as *mut HostRel).as_ref() }
+            .ok_or_else(|| SiftError::invariant("missing dimension stamp relation"))?;
+        RsDimPlanHost::add_stamp(self, heap)
     }
 }
 pub unsafe fn sift_dimcache_try(
@@ -184,8 +182,9 @@ pub unsafe fn sift_dimcache_try(
         if xd.prow_ref != 0 || !a.cache_enabled || (xd.nkeys == 0 && a.rows <= 16.0) {
             return Ok(ptr::null_mut());
         }
-        let snap = a.snapshot;
-        let mut t = Box::new(SiftDimTry::new(mcx, snap.cast()));
+        let snap = a.snapshot.cast::<HostSnap>().as_ref();
+        let mcx_ref = (!mcx.is_null()).then(|| McxtRef::from_raw(mcx));
+        let mut t = Box::new(SiftDimTry::new(mcx_ref, snap));
         let sid = shape_id(sh);
         let nk = sh.nkeys.max(0) as usize;
         let np = sh.npay.max(0) as usize;
@@ -193,10 +192,14 @@ pub unsafe fn sift_dimcache_try(
             let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
             let sp0 = crate::plan::node::snapshot::plan_state(s.scan, false)?;
             let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
-            if dimcache_unstable(s.filters)?
-                || dimcache_unstable(p0.targets)?
-                || dimcache_unstable(sp_plan.targets)?
-                || !dimcache_journal_try(&mut t, s.heap, snap.cast())?
+            let (Some(heap_r), Some(snap_r)) = (s.heap.as_ref(), snap) else {
+                return Ok(ptr::null_mut());
+            };
+            let fl_r = PgRef::<Node>::from_raw(s.filters.cast());
+            if dimcache_unstable(fl_r)?
+                || dimcache_unstable(PgRef::from_raw(p0.targets.cast()))?
+                || dimcache_unstable(PgRef::from_raw(sp_plan.targets.cast()))?
+                || !dimcache_journal_try(&mut t, heap_r, snap_r)?
             {
                 return Ok(ptr::null_mut());
             }
@@ -207,16 +210,16 @@ pub unsafe fn sift_dimcache_try(
             for k in 0..nk {
                 let e = scan_expr(ps.cast(), xd.kcol[k])?;
                 t.type_sensitive |= dimcache_type_sensitive(e.cast())?;
-                kexprs.push(node_to_string(e.cast(), Some(scanrelid))?);
+                kexprs.push(node_to_string(PgRef::from_raw(e.cast()), Some(scanrelid))?);
             }
             let mut pexprs = Vec::with_capacity(np);
             for c in 0..np {
                 let e = scan_expr(ps.cast(), xd.pcol[c])?;
                 t.type_sensitive |= dimcache_type_sensitive(e.cast())?;
-                pexprs.push(node_to_string(e.cast(), Some(scanrelid))?);
+                pexprs.push(node_to_string(PgRef::from_raw(e.cast()), Some(scanrelid))?);
             }
-            let fstr = node_to_string(s.filters, Some(scanrelid))?;
-            let (relid, _, userid, _, _) = rel_meta(s.heap, ptr::null_mut(), ptr::null_mut())?;
+            let fstr = node_to_string(fl_r, Some(scanrelid))?;
+            let (relid, _, userid, _, _) = rel_meta(heap_r, None, None)?;
             let keys_ref: Vec<(i32, &str)> = (0..nk).map(|i| (sh.kcls[i] as i32, kexprs[i].as_str())).collect();
             let pays_ref: Vec<(i32, u8, &str)> =
                 (0..np).map(|i| (sh.pcls[i] as i32, sh.pwidth[i], pexprs[i].as_str())).collect();
@@ -246,8 +249,11 @@ pub unsafe fn sift_dimcache_try(
     }
 }
 fn multi_readable(t: &SiftDimTry, stamps: &[DimStamp]) -> Result<bool, SiftError> {
+    let (_, Some(snap)) = t.rel_snap()? else {
+        return Err(SiftError::invariant("missing dimension snapshot"));
+    };
     for (i, s) in stamps.iter().enumerate() {
-        if !crate::plan::dim::cache::dim_locator(4, s.index, t.stamps[i].heap, &s.stamp, t.snap)? {
+        if !ca::locator(s.index, LocatorOp::Unchanged(t.stamps[i].heap_ref()?, &s.stamp, snap))?.0 {
             return Ok(false);
         }
     }
@@ -257,10 +263,18 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     if t.stamped {
         return Ok(true);
     }
+    let (_, Some(snap)) = t.rel_snap()? else {
+        return Err(SiftError::invariant("missing dimension snapshot"));
+    };
+    let snap = snap.as_ptr();
+    let snap_ref = unsafe { &*snap };
     for s in &mut t.stamps {
-        if !crate::plan::dim::cache::dim_locator(5, s.index, s.heap, &raw mut s.stamp, t.snap)? {
+        let heap = s.heap_ref()?;
+        let mut stamp = s.stamp;
+        if !ca::locator(s.index, LocatorOp::Take(heap, &mut stamp, snap_ref))?.0 {
             return Ok(false);
         }
+        s.stamp = stamp;
         s.stamped = true;
     }
     t.stamped = true;
@@ -307,54 +321,40 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut sift_abi::PgNode,
     Ok(t.rcx.cast())
 }
 pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(t.rcx) };
-    let res: Result<*mut DimEnt, SiftError> = (|| {
-        let mut e = Box::new(DimEnt {
-            key: t.key.clone(),
-            rel_hash: 0,
-            index_hash: 0,
-            loc: CRelFileLocator::default(),
-            index: 0,
-            index_loc: CRelFileLocator::default(),
-            desc: ptr::null_mut(),
-            stamp: CSiftConnStamp::default(),
-            stamps: Vec::new(),
-            dim: ptr::null_mut(),
-            probes: ptr::null_mut(),
-            expr_epoch: t.expr_epoch,
-            type_epoch: t.type_epoch,
-            cx: t.rcx,
-            used: 0,
-            pins: 0,
-            dead: false,
-            stale: false,
-            _owned: ptr::null_mut(),
-        });
-        if !t.stamps.is_empty() {
-            e.stamps.reserve(t.stamps.len());
-            for s in &t.stamps {
-                let mut ns = *s;
-                ns.heap = ptr::null_mut();
-                let _ = rel_meta(s.heap, ptr::null_mut(), (&raw mut ns.desc).cast())?;
-                e.stamps.push(ns);
+    unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.rcx);
+        let res: Result<*mut DimEnt, SiftError> = (|| {
+            let rcx_ref = (!t.rcx.is_null()).then(|| McxtRef::from_raw(t.rcx));
+            let mut e = Box::new(DimEnt::new(t.key.clone(), t.expr_epoch, t.type_epoch, rcx_ref));
+            if !t.stamps.is_empty() {
+                e.stamps.reserve(t.stamps.len());
+                for s in &t.stamps {
+                    let mut desc = ptr::null_mut();
+                    let _ = rel_meta(s.heap_ref()?, None, Some(&mut desc))?;
+                    e.stamps.push((*s).with_desc(desc));
+                }
+            } else {
+                let (Some(heap), _) = t.rel_snap()? else {
+                    return Err(SiftError::invariant("missing dimension relation"));
+                };
+                let (mut loc, mut desc) = (CRelFileLocator::default(), ptr::null_mut());
+                let (_, rhash, _, _, _) = rel_meta(heap, Some(&mut loc), Some(&mut desc))?;
+                let (_, ihash) = index_loc_and_hash(t.index)?;
+                e.set_desc(desc);
+                e.rel_hash = rhash;
+                e.index_hash = ihash;
+                e.loc = loc;
+                e.index = t.index;
+                e.index_loc = t.index_loc;
+                e.stamp = t.stamp;
             }
-        } else {
-            let mut loc = CRelFileLocator::default();
-            let (_, rhash, _, _, _) = rel_meta(t.heap, &mut loc, (&raw mut e.desc).cast())?;
-            let (_, ihash) = index_loc_and_hash(t.index)?;
-            e.rel_hash = rhash;
-            e.index_hash = ihash;
-            e.loc = loc;
-            e.index = t.index;
-            e.index_loc = t.index_loc;
-            e.stamp = t.stamp;
-        }
-        let (raw, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(t.rcx, *e) }?;
-        unsafe { (*raw)._owned = owned.cast() };
-        Ok(raw)
-    })();
-    drop(_old_mcxt);
-    res
+            let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(t.rcx, *e)?;
+            (*raw)._owned = owned.cast();
+            Ok(raw)
+        })();
+        drop(_old_mcxt);
+        res
+    }
 }
 pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, SiftError> {
     unsafe {

@@ -29,7 +29,6 @@ pub(crate) struct RsGenKey {
     typbyval: bool,
     by_image: bool,
     finfos: *mut sift_pg_sys::pg::FmgrInfo,
-    finfo_sz: usize,
     cx: *mut HostMemCtx,
     vcx: *mut c_void,
 }
@@ -37,10 +36,9 @@ pub(crate) struct RsGenKey {
 impl RsGenKey {
     pub(crate) fn new(cx: PgRef<'_, HostMemCtx>, typid: u32, collid: u32) -> Result<*mut Self, SiftError> {
         let cx_p = cx.as_ptr();
-        let probe = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
-        let fsz = probe.value0 as usize;
-        let finfos = pg_alloc_cx(cx_p, 3 * fsz, 8, true)?.cast::<sift_pg_sys::pg::FmgrInfo>();
-        let tc = ca::type_info(typid, finfos.cast(), cx_p.cast())?;
+        type Functions = [sift_pg_sys::pg::FmgrInfo; 3];
+        let finfos = pg_alloc_cx(cx_p, size_of::<Functions>(), align_of::<Functions>(), true)?.cast::<Functions>();
+        let tc = ca::type_info(typid, Some(unsafe { (&mut *finfos, &*cx_p) }))?;
         let k = pg_alloc_cx(cx_p, size_of::<Self>(), align_of::<Self>(), true)?.cast::<Self>();
         // SAFETY: `cx_p` is a live PostgreSQL memory context and `k` is freshly allocated in it.
         let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx_p, GenKeyTable::new()) }?;
@@ -55,8 +53,7 @@ impl RsGenKey {
                 typlen: tc.index0 as i16,
                 typbyval: tc.flag2,
                 by_image: !tc.flag1,
-                finfos,
-                finfo_sz: fsz,
+                finfos: finfos.cast(),
                 cx: cx_p,
                 vcx: vcx.cast(),
             };
@@ -88,8 +85,8 @@ impl RsGenKey {
     }
 
     pub(crate) fn equal(&self, a_val: usize, b_val: usize) -> Result<bool, SiftError> {
-        // SAFETY: `self.finfos` has 3 `FmgrInfo` slots of size `self.finfo_sz`; slot 1 is the equality function.
-        let eq_finfo = unsafe { self.finfos.byte_add(self.finfo_sz) };
+        // SAFETY: `self.finfos` has 3 `FmgrInfo` slots; slot 1 is the equality function.
+        let eq_finfo = unsafe { self.finfos.add(1) };
         crate::plan::node::direct::fn_call2_coll(eq_finfo.cast(), self.collid, a_val as u64, b_val as u64)
     }
 
@@ -169,7 +166,7 @@ pub fn sift_genkey_supported(typid: u32) -> bool {
     rs_out(|| genkey_supported(typid))
 }
 pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
-    let tc = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
+    let tc = ca::type_info(typid, None)?;
     Ok(tc.flag0 && (tc.flag1 || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
 

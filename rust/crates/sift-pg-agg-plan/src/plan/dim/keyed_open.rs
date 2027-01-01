@@ -19,7 +19,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -171,9 +171,10 @@ fn keyed_shape(
         return Ok(None);
     }
     let mut params_bms = ptr::null_mut();
-    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(nlp.secondary.cast()) } {
-        let p = i_item;
-        let (paramno, var) = crate::plan::node::nlp_param(p)?;
+    for p in unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast()) }
+        .of::<sift_pg_sys::pg::NestLoopParam>()
+    {
+        let (paramno, var) = (p.paramno(), p.paramval().map_or(ptr::null_mut(), |v| v.as_ptr().cast()));
         let vpacked = pg_fields::var_info(var as *const _);
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
@@ -192,7 +193,7 @@ fn keyed_shape(
     let heap = sb.relation;
     let btree = sb.child_or_index;
     let (ha, _, _) = heap_btree_meta(heap.cast(), btree)?;
-    if !ha.flag0 || dimcache_unstable(ha.arg2)? {
+    if !ha.flag0 || dimcache_unstable(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ha.arg2.cast()) })? {
         return Ok(None);
     }
     Ok(Some((heap, btree)))
@@ -200,11 +201,16 @@ fn keyed_shape(
 fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
     unsafe {
         let psa = snapshot::plan_state(ps, false)?;
-        let snap = psa.snapshot;
+        let Some(snap) = psa.snapshot.cast::<sift_abi::HostSnap>().as_ref() else {
+            return Ok(false);
+        };
         let Some((heap, btree)) = keyed_shape(ps, k)? else {
             return Ok(false);
         };
-        if !dimcache_journal_try(&mut k.t, heap.cast(), snap.cast())? {
+        let Some(heap_ref) = heap.cast::<sift_abi::HostRel>().as_ref() else {
+            return Ok(false);
+        };
+        if !dimcache_journal_try(&mut k.t, heap_ref, snap)? {
             return Ok(false);
         }
         let params = nestloop_params(k.loop_ps)?;
@@ -311,25 +317,12 @@ pub(crate) unsafe fn dimcache_keyed_open(
         }
         let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let mut t = SiftDimTry::new(Some(sift_pg_base::pg::McxtRef::from_raw(cx)), None);
+        t.type_sensitive = true;
         let (k, owned) = sift_pg_base::pg::mcxt::pg_own_box(
             cx,
             RsKeyedDim {
-                t: SiftDimTry {
-                    mcx: cx,
-                    rcx: ptr::null_mut(),
-                    snap: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                    index: 0,
-                    index_loc: CRelFileLocator::default(),
-                    stamp: CSiftConnStamp::default(),
-                    stamps: Vec::new(),
-                    key: String::new(),
-                    expr_epoch: 0,
-                    type_epoch: 0,
-                    type_sensitive: true,
-                    stamped: false,
-                    _owned: ptr::null_mut(),
-                },
+                t,
                 loop_ps: ptr::null_mut(),
                 wrappers: Vec::new(),
                 inner: ptr::null_mut(),

@@ -13,7 +13,15 @@ impl ExprWalk for RescanWalk {
         let w = self;
         if tag == 3 {
             let pkind = (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) as u32;
-            if pkind == 1 && (w.depth == 0 || join_host::ext::tail::initplan_of(w.root.cast(), p_u64(n))?.is_null()) {
+            if pkind == 1
+                && (w.depth == 0
+                    || unsafe {
+                        sift_pg_base::pg::pg_try_call(|| {
+                            crate::ile::safety::initplan_of(w.root.cast(), p_u64::<sift_abi::PgNode>(n).cast())
+                        })
+                    }?
+                    .is_null())
+            {
                 return Ok(true);
             }
         }

@@ -2,142 +2,134 @@ use super::{SIFT_VEC_LEN, rs_out, rs_void};
 use crate::plan::group::node::sift_agg_group_next;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::join::batch_pipe::{CSiftPipeBatch, sift_pipe_batch_finalize, sift_pipe_batch_reset};
-use crate::plan::node::ca;
+use crate::plan::node::ca::{self, NodeOp, ScanSlotOp};
 use crate::plan::node::driver::{
     exec_begin_run, exec_bind_params_run, exec_end_run, exec_par_estimate_run, exec_project_row_out, exec_rescan_run,
     exec_run_run,
 };
 use crate::plan::node::scan::agg_parallel;
+use crate::plan::node::snapshot;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_abi::handles::SiftAggState;
+use sift_abi::{HostMemCtx, HostSlot, PgExecutorState};
+use sift_host::SiftError;
+use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::{ParallelContext, ScanState};
+
 /* ---- Public & CustomExec callbacks ---- */
 pub unsafe fn exec_agg_bind_params(st: *mut sift_abi::PgNode) {
-    rs_void(|| exec_bind_params_run(st));
+    rs_void(|| exec_bind_params_run(unsafe { &*st.cast::<SiftAggState>() }));
 }
+
 pub unsafe extern "C" fn sift_ca_agg_begin(
     node: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: *mut PgExecutorState,
     eflags: c_int,
 ) {
-    rs_void(|| exec_begin_run(node.cast(), estate, eflags));
+    rs_void(|| unsafe { exec_begin_run(&*node.cast(), &*estate, eflags) });
 }
-pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut sift_abi::HostSlot) -> bool {
-    rs_out(|| {
-        let snap = crate::plan::node::snapshot::aggregate(arg.cast())?;
-        if agg_parallel(arg.cast(), snap.parallel)? {
-            return ca::next_row_op(true, false, arg.cast(), slot.cast());
+
+pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut HostSlot) -> bool {
+    rs_out(|| unsafe {
+        let (st, slot) = (&*arg.cast::<SiftAggState>(), &*slot);
+        if agg_parallel(st, ca::execution(st)?.parallel)? {
+            return ca::next_row_op(true, false, st, Some(slot));
         }
-        let sl = crate::plan::node::snapshot::result_slot(arg.cast(), slot.cast())?;
-        let vals = sl.values.cast::<usize>();
-        let nulls = sl.nulls.cast::<bool>();
-        let mut grp = sl.group.cast::<CSiftAggGroup>();
-        while !unsafe { sift_agg_group_next(grp, vals, nulls) } {
-            if !ca::next_row_op(false, true, arg.cast(), ptr::null_mut())? {
+        let sl = ca::values(st, slot)?;
+        let (vals, nulls, mut grp) = (sl.values.cast::<usize>(), sl.nulls, sl.group);
+        while !sift_agg_group_next(grp, vals, nulls) {
+            if !ca::next_row_op(false, true, st, None)? {
                 return Ok(false);
             }
-            let sl2 = crate::plan::node::snapshot::result_slot(arg.cast(), slot.cast())?;
-            grp = sl2.group.cast::<CSiftAggGroup>();
+            grp = ca::values(st, slot)?.group;
         }
         Ok(true)
     })
 }
-pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
+
+pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
     unsafe {
         rs_out(|| {
-            let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
-            let slot = n0.slot;
-            let snap = crate::plan::node::snapshot::aggregate(ss.cast())?;
-            let spec = &*snap.spec.cast::<CSiftAggSpec>();
-            if !snap.ran && (spec.rows || !agg_parallel(ss.cast(), snap.parallel)?) {
-                exec_run_run(ss.cast(), n0.estate.cast())?;
+            let st = &*ss.cast::<SiftAggState>();
+            let n0 = snapshot::scan_node(ss.cast())?;
+            let slot = &*n0.slot.cast::<HostSlot>();
+            let snap = ca::execution(st)?;
+            let spec = snap.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?;
+            if !snap.ran && ((*spec.as_ptr()).rows || !agg_parallel(st, snap.parallel)?) {
+                exec_run_run(st, &*n0.estate.cast::<PgExecutorState>())?;
             }
-            let mut rm = crate::plan::node::snapshot::run_state(ss.cast())?;
-            if spec.nord > 0 && rm.order.is_null() {
-                ca::order_op(true, false, ss.cast(), slot)?;
-                rm = super::snapshot::run_state(ss.cast())?;
+            let mut rm = ca::outputs(st)?;
+            if (*spec.as_ptr()).nord > 0 && !rm.ordered {
+                ca::order_op(true, false, st, slot)?;
+                rm = ca::outputs(st)?;
             }
-            crate::plan::node::clear_slot(slot.cast())?;
-            let (_, _, ptm) = super::exec_slot_meta(ss.cast(), n0.estate.cast(), slot.cast(), n0.context)?;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
-            let got = if !rm.rows.is_null() {
-                if !rm.batch.is_null() {
-                    crate::plan::node::snapshot::next_batch(ss.cast(), slot)?
+            crate::plan::node::clear_slot(slot.as_ptr())?;
+            let (_, _, ptm) = super::exec_slot_meta(&*n0.estate.cast(), slot, &*n0.context.cast())?;
+            let _mcxt = PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
+            let got = if let Some(rows) = rm.rows {
+                if rm.batched {
+                    ca::next_row_op(false, false, st, Some(slot))?
+                } else if snapshot::next_row(st)? {
+                    let sl = ca::values(st, slot)?;
+                    exec_project_row_out(&*spec.as_ptr(), rows, sl.totals, sl.totals_null, sl.values, sl.nulls);
+                    true
                 } else {
-                    let rn = crate::plan::node::snapshot::next_row(ss.cast())?;
-                    if rn.found {
-                        let sl = crate::plan::node::snapshot::result_slot(ss.cast(), slot)?;
-                        {
-                            exec_project_row_out(
-                                snap.spec.cast(),
-                                rm.rows,
-                                sl.totals.cast(),
-                                sl.totals_null.cast(),
-                                sl.values.cast(),
-                                sl.nulls.cast(),
-                            );
-                        }
-                        true
-                    } else {
-                        false
-                    }
+                    false
                 }
-            } else if !rm.topk.is_null() {
-                ca::order_op(false, true, ss.cast(), slot)?
-            } else if !rm.order.is_null() {
-                crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?
+            } else if rm.topk.is_some() {
+                ca::order_op(false, true, st, slot)?
+            } else if rm.ordered {
+                ca::order_op(false, false, st, slot)?
             } else {
-                sift_ca_agg_group_next(ss.cast(), slot.cast())
+                sift_ca_agg_group_next(ss.cast(), slot.as_ptr())
             };
             if !got {
                 return Ok(ptr::null_mut());
             }
-            Ok(crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot.cast()))
+            Ok(crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot.as_ptr()))
         })
         .cast()
     }
 }
-pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut sift_abi::PgCustomScanState) -> *mut sift_abi::HostSlot {
+
+pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut sift_abi::PgCustomScanState) -> *mut HostSlot {
     unsafe {
         rs_out(|| {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-            let n0 = crate::plan::node::snapshot::scan_node(node.cast())?;
-            let mut snap = crate::plan::node::snapshot::aggregate(node.cast())?;
+            let st = &*node.cast::<SiftAggState>();
+            let _mcxt = PgMcxtGuard::switch(ptr::null_mut());
+            let n0 = snapshot::scan_node(node.cast())?;
+            let mut snap = ca::execution(st)?;
             if snap.deferred {
-                crate::plan::node::snapshot::clear_deferred(node.cast())?;
-                ca::route_scan(true, node.cast(), ptr::null_mut(), snap.flags)?;
+                ca::mark_deferred(st)?;
+                ca::route_scan(true, st, None, snap.flags)?;
                 for k in 0..snap.sources {
-                    ca::runtime(false, false, true, node.cast(), ptr::null_mut(), k)?;
+                    ca::runtime(false, false, true, st, None, k)?;
                 }
             }
-            if snap.path_avgs != 0 && !snap.ran && !agg_parallel(node.cast(), snap.parallel)? {
-                exec_run_run(node.cast(), n0.estate.cast())?;
-                snap = crate::plan::node::snapshot::aggregate(node.cast())?;
+            if snap.path_avgs != 0 && !snap.ran && !agg_parallel(st, snap.parallel)? {
+                exec_run_run(st, &*n0.estate.cast::<PgExecutorState>())?;
+                snap = ca::execution(st)?;
             }
-            if !snap.fallback.is_null() {
-                crate::plan::node::snapshot::fallback_slot(node.cast())
-            } else {
-                ca::scan_slot(false, node.cast(), 1)
-            }
+            if snap.has_fallback { ca::fallback_slot(st) } else { ca::scan_slot(ScanSlotOp::ExecAggregate(&*node)) }
         })
         .cast()
     }
 }
+
 pub unsafe extern "C" fn sift_ca_agg_batch_next(ctx: *mut c_void, out: *mut CSiftPipeBatch) -> bool {
     unsafe {
         rs_out(|| {
-            sift_pipe_batch_reset(&mut *out);
-            while usize::from((&*out).nrows) < SIFT_VEC_LEN {
+            let batch = &mut *out;
+            sift_pipe_batch_reset(batch);
+            while usize::from(batch.nrows) < SIFT_VEC_LEN {
                 let slot = sift_ca_agg_exec(ctx.cast());
                 if !slot_has_row(slot.cast()) {
                     break;
                 }
-                ca::rescan_node(false, false, false, ctx.cast(), out.cast(), slot.cast())?;
+                ca::node_op(NodeOp::AppendSlot(batch, &*slot))?;
             }
-            let batch = &mut *out;
             if batch.nrows == 0 {
                 return Ok(false);
             }
@@ -146,18 +138,27 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(ctx: *mut c_void, out: *mut CSif
         })
     }
 }
+
 pub unsafe extern "C" fn sift_ca_agg_end(node: *mut sift_abi::PgCustomScanState) {
-    rs_void(|| {
-        let (ran, stats) = crate::plan::node::snapshot::run_stats(node.cast())?;
-        unsafe { exec_end_run(node.cast(), stats.cast::<CSiftAggScanStats>(), ran) }
+    rs_void(|| unsafe {
+        let st = &*node.cast::<SiftAggState>();
+        let (ran, stats) = ca::run_done(st)?;
+        exec_end_run(st, stats, ran)
     });
 }
+
 pub unsafe extern "C" fn sift_ca_agg_rescan(node: *mut sift_abi::PgCustomScanState) {
-    rs_void(|| exec_rescan_run(node.cast()));
+    rs_void(|| exec_rescan_run(unsafe { &*node.cast::<SiftAggState>() }));
 }
+
 pub unsafe extern "C" fn sift_ca_agg_par_estimate(
     node: *mut sift_abi::PgCustomScanState,
     pcxt: *mut ParallelContext,
 ) -> usize {
-    rs_out(|| exec_par_estimate_run(node.cast(), pcxt.cast()))
+    rs_out(|| unsafe {
+        let st = &*node.cast::<SiftAggState>();
+        let pcxt = PgRef::from_raw(pcxt).ok_or_else(|| SiftError::invariant("missing parallel context"))?;
+        let estate = snapshot::scan_node(node.cast())?.estate.cast::<PgExecutorState>().as_ref();
+        exec_par_estimate_run(st, estate, pcxt)
+    })
 }

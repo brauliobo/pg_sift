@@ -16,8 +16,8 @@ use crate::hooks::{
     sift_rs_group_rows_replay,
 };
 use crate::plan::group::node::{
-    host_finish_cparts, host_free_host, host_hash_mem_limit, host_held_any_overflow, host_new_group, host_new_tail,
-    host_raise_overflow, host_set_init_alloc,
+    held_any, host_finish_cparts, host_free_host, host_hash_mem_limit, host_new_group, host_new_tail,
+    host_raise_overflow,
 };
 use core::mem::size_of;
 use core::ptr;
@@ -85,8 +85,7 @@ pub unsafe fn group_new_run(
             st.packed = pack_plan_set(sp, st);
             st.wide = !st.packed && (st.nk > 1 || (st.nk == 1 && is_text_oid(sp.keys[st.kidx[0] as usize].typid)));
             st.plain_row = !sp.constant_groups;
-            let mut sa = CGrpArgs { g, set: set_ptr, ..CGrpArgs::default() };
-            host_set_init_alloc(&mut sa)?;
+            crate::plan::node::ca::shape(&*g.cast(), &*set_ptr.cast())?;
             if sp.sets.count() == 0 && grp.ndist() == 0 && st.nk > 0 {
                 st.ht.set_lock_at(sp.lock_k);
             }
@@ -154,9 +153,7 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
     if grp.spill_overflow {
         return Ok(true);
     }
-    let mut ha = CGrpArgs { g: g.cast_mut(), ..CGrpArgs::default() };
-    host_held_any_overflow(&mut ha)?;
-    Ok(ha.flag_a)
+    held_any(grp, false)
 }
 #[inline]
 pub(crate) unsafe fn tables_next_inner(

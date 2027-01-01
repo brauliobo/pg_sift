@@ -36,7 +36,7 @@ use crate::plan::host::externs::{
 };
 use crate::plan::node::datum::vec_datum_res;
 use crate::plan::node::direct::tuplestore_gettupleslot;
-use crate::plan::node::misc::{sift_agg_exec_begin, sift_agg_exec_reset};
+use crate::plan::node::misc::sift_agg_exec_begin;
 use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
