@@ -468,7 +468,11 @@ impl FactPaths for JoinFact<'_> {
             let children = PgListRef::from_raw(crate::pg::u64_ptr(children));
             if js.topk > 0 {
                 let scan = crate::plan::ir::emit_cost::plan_rows_scan_price(plan, in_rows)?;
-                crate::plan::tail::topn_cost::rows_add_impl(plan, js.topk, in_rows, in_rows, scan, children, xs, total)
+                use sift_pg_base::pg::planner::live;
+                let target = (live(plan.root)?, live(plan.out)?);
+                crate::plan::tail::topn_cost::rows_add_impl(
+                    target, plan, js.topk, in_rows, in_rows, scan, children, xs, total,
+                )
             } else {
                 let having = js.extra.and_then(|extra| {
                     PgRef::from_raw(

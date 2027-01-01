@@ -19,9 +19,6 @@ pub enum PathHookOp {
     InvertBuild = 9,
     ExpandGsets = 10,
     DistKeyBuild = 11,
-    SubqConstFor = 12,
-    SubqAddOrdered = 13,
-    SubqCopyOrdered = 14,
 }
 
 /// Returns true when any subpath under `p` contains a `GatherPath` or `GatherMergePath`.
@@ -421,52 +418,4 @@ pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Resul
         walk_distinct_keys(h, k, &mut found)?;
     }
     Ok(found)
-}
-
-/// Entrypoint for `sift_agg_subquery_ordered` (`pg_hooks.c`).
-pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    rel: u64,
-    rti: u32,
-    q_pathkeys: u64,
-    rel_paths: u64,
-) -> Result<(), H::Error> {
-    if q_pathkeys == 0 {
-        return Ok(());
-    }
-    let qpks = h.list_collect(q_pathkeys)?;
-    let mut to_add = Vec::new();
-    for p in h.list_collect(rel_paths)? {
-        let info = h.ext0(PHK_EXT_OP, p, 2, 0, PathHookOp::PathFields as i32)?;
-        if info[0] == 0 || info[1] == 0 {
-            continue;
-        }
-        let own_pks = h.list_collect(info[1])?;
-        let mut own = 0usize;
-        let mut n = 0usize;
-        for &pk in &qpks {
-            if own < own_pks.len() && own_pks[own] == pk {
-                own += 1;
-            } else if h.ext3(PHK_EXT_OP, rel, pk, rti as u64, PathHookOp::SubqConstFor as i32)? == 0 {
-                break;
-            }
-            n += 1;
-        }
-        if own == own_pks.len() && n > own_pks.len() {
-            to_add.push((p, n));
-        }
-    }
-    let mut added = Vec::with_capacity(to_add.len());
-    for (p, n) in to_add {
-        let np = h.ext(PHK_EXT_OP, rel, p, q_pathkeys, PathHookOp::SubqCopyOrdered as i32, &[], &[n as i32])?[0];
-        if np != 0 {
-            added.push(np);
-        }
-    }
-    for np in added {
-        let _ = h.ext0(PHK_EXT_OP, rel, np, 0, PathHookOp::SubqAddOrdered as i32)?;
-    }
-    let _ = root;
-    Ok(())
 }

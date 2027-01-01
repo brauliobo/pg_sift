@@ -47,7 +47,7 @@ pub fn make_path_impl<'a>(
     pathkeys: PgListRef<'a, sys::Node>,
     custom_private: PgListRef<'a, sys::Node>,
     custom_paths: PgListRef<'a, sys::Path>,
-) -> Result<PgRef<'a, sys::CustomPath>, SiftError> {
+) -> Result<crate::plan::host::pg::PathCandidate<'a>, SiftError> {
     let node = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
     // SAFETY: make_or_copy allocates a CustomPath in the current planner context.
     let cp = unsafe { sift_pg_base::pg::planner::live::<sys::CustomPath, _>(node)? };
@@ -56,7 +56,8 @@ pub fn make_path_impl<'a>(
     set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
     set::path_keys(node, pathkeys.as_ptr().cast(), clamped.to_bits());
     sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
-    Ok(cp)
+    // SAFETY: the new custom path has not been shared.
+    unsafe { crate::plan::host::pg::PathCandidate::new(node) }
 }
 
 fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: &[i32]) -> Result<[u64; 4], SiftError> {
@@ -423,10 +424,19 @@ pub unsafe extern "C" fn sift_agg_add_path(
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        let p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
-        if !p.is_null() {
-            run_pg((), || crate::plan::host::pg::add_path(output_rel.cast(), p.cast()).map(drop));
-        }
+        run_pg((), || {
+            make_path_impl(
+                PgRef::from_raw(output_rel.cast()),
+                PgRef::from_raw(methods.cast()),
+                startup,
+                total,
+                rows,
+                PgListRef::from_raw(pathkeys.cast()),
+                PgListRef::from_raw(custom_private.cast()),
+                PgListRef::from_raw(custom_paths.cast()),
+            )?
+            .publish()
+        });
     }
 }
 
@@ -453,7 +463,7 @@ pub unsafe extern "C" fn sift_agg_make_path(
                 PgListRef::from_raw(custom_private.cast()),
                 PgListRef::from_raw(custom_paths.cast()),
             ))
-            .map(|p| p.as_ptr().cast())
+            .map(|p| p.into_raw().cast())
         })
     }
 }

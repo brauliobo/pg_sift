@@ -401,6 +401,8 @@ pg_call!(make_alias, sift_ap_make_alias, (name: Ptr, duplicate: u64, columns: Pt
 pg_call!(grouping_set, sift_ap_grouping_set, (kind: i64, content: Ptr, location: i64), Ptr);
 pg_call!(copy_entry, sift_ap_copy_entry, (entry: Borrowed), Ptr);
 
+mod publish;
+pub use publish::*;
 mod ext;
 pub use ext::*;
 pub(crate) fn alloc(bytes: u64) -> Result<Ptr, SiftError> {

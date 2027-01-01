@@ -7,10 +7,9 @@ use crate::ile::unique_key::{UniqueIndexKey, unique_index_on};
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
-    RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
-    REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
-    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR,
-    SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR, TAG_SUBQ_PATH,
+    RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
+    REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
+    REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, make_query_impl};
 use crate::plan::bridge::pg::{
@@ -23,8 +22,9 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::cte::leaf::{FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, child, node_list};
 use crate::plan::host::client::read;
+use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
 use crate::plan::tail::order_paths::OwnedAggSpec;
 use core::ffi::c_void;
@@ -225,7 +225,6 @@ pub fn topk_paths_impl(
         let par_aware = ((p0[0] >> 16) & 1) != 0;
         // SAFETY: `sp` owns a live unpacked `CSiftAggSpec`.
         let (pavgs, hnum) = (sift_agg_spec_path_avgs(&sp), sift_agg_has_numeric_paths(Some(&sp)));
-        let mut top = ptr::null_mut::<PgNode>();
         if sp.sets.count() == 0
             && sp.topk == 0
             && sp.nord == 0
@@ -238,7 +237,7 @@ pub fn topk_paths_impl(
             sp.topk = k;
             sp.topk_count = rows_count_of_impl(parse)?.cast();
             sp.having = cpriv.get(2).is_some();
-            top = (catalog::copy_custom(path)?).cast();
+            let top = catalog::copy_custom(path)?;
             // SAFETY: copy_custom returns a live path for this planner's ordered relation.
             let (base, target) =
                 unsafe { (sift_pg_base::pg::planner::live(top)?, PgRef::from_raw(crate::pg::node_ptr(target).cast())) };
@@ -251,14 +250,13 @@ pub fn topk_paths_impl(
             let pk = host_spec::spec_pack_impl(sp.as_ptr())?;
             let priv_l = list_make3(pk, cpriv.get(1).cast(), cpriv.get(2).cast())?;
             set::custom_private(top.cast(), priv_l);
+            // SAFETY: only this batch owns the freshly copied path.
+            to_add.push(unsafe { PathCandidate::new(top)? });
         }
         sp.free()?;
-        if !top.is_null() {
-            to_add.push(top);
-        }
     }
     for top in to_add {
-        let _ = crate::plan::host::pg::add_path(output_rel.as_ptr().cast(), top.cast())?;
+        top.publish()?;
     }
     Ok(())
 }
@@ -308,29 +306,11 @@ fn pg_hooks_ext(
     c: u64,
     d: i32,
     in_u64: &[u64],
-    in_i32: &[i32],
+    _in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp, cp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b), crate::pg::node_ptr(c));
     match d {
-        1 if b == 2 => {
-            let mut sub = if tag_of(ap) == TAG_SUBQ_PATH {
-                crate::pg::node_ptr(nodes::path_children(unsafe { PgRef::from_raw(ap.cast()) })[0])
-            } else {
-                ptr::null_mut()
-            };
-            if !sub.is_null() && tag_of(sub) == TAG_PROJ_PATH {
-                sub = crate::pg::node_ptr(nodes::path_children(unsafe { PgRef::from_raw(sub.cast()) })[0]);
-            }
-            let gm = snapshot::plan_methods().group;
-            out[0] = u64::from(
-                !sub.is_null()
-                    && tag_of(sub) == TAG_CUSTOM_PATH
-                    && crate::pg::node_ptr(nodes::path_children(unsafe { PgRef::from_raw(sub.cast()) })[1])
-                        == gm.cast(),
-            );
-            out[1] = crate::plan::host::client::fd_get(ap, fields::FD_PATH_PATHKEYS);
-        }
         8 => {
             let eo = nodes::operator(cp);
             let key = UniqueIndexKey {
@@ -463,15 +443,6 @@ fn pg_hooks_ext(
                 out[0] = make_zero_or_one(iz, loc)?;
             }
         }
-        12 => out[0] = u64::from(constant_for(unsafe { borrow_node(ap) }, unsafe { borrow_node(bp) }, c as u32)?),
-        13 => {
-            let _ = crate::plan::host::pg::add_path(ap, bp)?;
-        }
-        14 => {
-            let np = crate::plan::host::pg::make_or_copy(24, bp)?;
-            set::path_keys(np, list_copy_head(cp, in_i32[0])?, 0);
-            out[0] = u64_p(np);
-        }
         _ => {}
     }
     Ok(out)
@@ -509,15 +480,38 @@ pub fn sift_agg_subquery_ordered(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'
     }
     unsafe {
         run_pg((), || {
-            let host = PtRestHost::new(&pg_hooks_ext);
-            let pl = rel.pathlist();
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(
-                37,
-                &host,
-                &[u64_p(root.as_ptr()), u64_p(rel.as_ptr()), u64::from(rti), u64_p(qpks.as_ptr()), u64_p(pl.as_ptr())],
-                &mut out,
-            )?;
+            let mut pending = Vec::new();
+            for scan in rel.pathlist().of::<sys::SubqueryScanPath>() {
+                let Some(mut child) = scan.subpath() else { continue };
+                if let Some(projection) = child.cast::<sys::ProjectionPath>() {
+                    let Some(inner) = projection.subpath() else { continue };
+                    child = inner;
+                }
+                let Some(custom) = child.cast::<sys::CustomPath>() else { continue };
+                let keys = scan.path().pathkeys();
+                if custom.methods().cast_mut().cast::<PgNode>() != snapshot::plan_methods().group.cast()
+                    || keys.is_empty()
+                {
+                    continue;
+                }
+                let (mut own, mut n) = (0, 0);
+                for key in qpks.iter().flatten() {
+                    if keys.get(own) == Some(key) {
+                        own += 1;
+                    } else if !constant_for(crate::pg::opt_abi(Some(rel)), crate::pg::opt_abi(Some(key)), rti)? {
+                        break;
+                    }
+                    n += 1;
+                }
+                if own == keys.len() && n > own {
+                    let copy = crate::plan::host::pg::make_or_copy(24, scan.as_ptr().cast())?;
+                    set::path_keys(copy, list_copy_head(qpks.as_ptr().cast(), n as i32)?, 0);
+                    pending.push(PathCandidate::new(copy)?);
+                }
+            }
+            for path in pending {
+                path.publish()?;
+            }
             Ok(())
         });
     }

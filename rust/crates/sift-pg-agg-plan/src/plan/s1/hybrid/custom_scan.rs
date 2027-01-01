@@ -146,7 +146,7 @@ pub unsafe fn add_parallel_path(
             create_gather_path(
                 a0.as_ptr().cast(),
                 a2.as_ptr().cast(),
-                cp.as_ptr().cast(),
+                cp.into_raw().cast(),
                 tgt.cast(),
                 ptr::null_mut(),
                 (&raw mut gr).cast(),
@@ -156,8 +156,8 @@ pub unsafe fn add_parallel_path(
     .cast::<PgNode>();
     fd_set(g, FD_PATH_STARTUP_COST, f[0].to_bits());
     fd_set(g, FD_PATH_TOTAL_COST, f[0].to_bits());
-    pg::add_path(a2.as_ptr(), g)?;
-    Ok(())
+    // SAFETY: the gather path is fresh and owns the custom subpath.
+    unsafe { pg::PathCandidate::new(g)? }.publish()
 }
 pub fn query_has_extern_param(a0: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];

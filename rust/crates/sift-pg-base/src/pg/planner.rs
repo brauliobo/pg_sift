@@ -203,19 +203,6 @@ pub fn workers(rel: PgRef<'_, sys::RelOptInfo>, pages: u32) -> Result<i32, SiftE
         sys::compute_parallel_worker(raw(rel), f64::from(pages.max(1)), -1.0, sys::max_parallel_workers_per_gather)
     })?)
 }
-pub fn add_partial_path(
-    rel: PgRef<'_, sys::RelOptInfo>,
-    path: PgRef<'_, sys::Path>,
-    workers: i32,
-) -> Result<(), SiftError> {
-    // SAFETY: both are live, and the relation takes the path.
-    Ok(guard(|| unsafe {
-        let made = &mut *raw(path);
-        (made.parallel_aware, made.parallel_safe, made.parallel_workers) = (true, true, workers);
-        sys::add_partial_path(raw(rel), made);
-    })?)
-}
-
 pub fn set_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64) {
     // SAFETY: the path is live, and nothing else holds a reference to its fields.
     unsafe { ((*raw(path)).startup_cost, (*raw(path)).total_cost) = (startup, total) }

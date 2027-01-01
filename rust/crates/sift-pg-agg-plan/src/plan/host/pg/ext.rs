@@ -315,8 +315,6 @@ pg_call!(equivalent_members, sift_ap_equivalent_members, (group: Borrowed, relid
 pg_direct!(pub(crate) explain_text(state: Ptr, key: Ptr, value: Ptr) -> () => server::ExplainPropertyText(key.cast(), value.cast(), state.cast()));
 pg_direct!(pub(crate) explain_integer(state: Ptr, key: Ptr, value: i64) -> () => server::ExplainPropertyInteger(key.cast(), ptr::null(), value, state.cast()));
 pg_direct!(pub(crate) explain_list(state: Ptr, key: Ptr, value: Ptr) -> () => server::ExplainPropertyList(key.cast(), value.cast(), state.cast()));
-pg_action!(add_path, sift_ap_add_path, (rel:Ptr, path:Ptr));
-pg_action!(add_partial_path, sift_ap_add_partial_path, (rel:Ptr, path:Ptr));
 pg_action!(cheapest, sift_ap_cheapest, (rel:Ptr));
 pg_call!(sort_path, sift_ap_sort_path, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, limit:f64), Ptr);
 pg_call!(incremental_sort, sift_ap_incremental_sort, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, presorted:i64, limit:f64), Ptr);
@@ -334,7 +332,6 @@ pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
 pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
 pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);
 pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Option<sift_pg_base::pg::borrow::PgRef<'_, sys::pg::PathTarget>> => sift_pg_base::pg::borrow::PgRef::from_raw(externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast()));
-pg_call!(custom_path, sift_ap_custom_path, (rel: Borrowed, paths: Borrowed, private_data: Borrowed, keys: Borrowed, methods: Borrowed, rows:f64, startup:f64, total:f64), Ptr);
 pg_call!(postgres_path, sift_ap_postgres_path, (root: Borrowed, rel: Borrowed, input: Borrowed, target: Borrowed, keys: Borrowed, rows:f64), Ptr);
 pg_call!(copy_path, sift_ap_copy_path, (path: Borrowed), Ptr);
 pg_call!(sort_tle, sift_ap_sort_tle, (clause:Ptr, targets:Ptr), Ptr);

@@ -8,6 +8,7 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::pg::{lappend, list_copy_head, list_make3, list_ptrs, make_var, tag_of};
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
+use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::rewrites::path_build::make_path_impl;
@@ -26,12 +27,13 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
-fn rows_sorted(
+fn rows_sorted<'a>(
     planner: PgRef<'_, sys::PlannerInfo>,
     output: PgRef<'_, sys::RelOptInfo>,
-    input: PgRef<'_, sys::Path>,
+    candidate: PathCandidate<'a>,
     tie_rows: f64,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PathCandidate<'a>, SiftError> {
+    let input = candidate.path();
     let (root, out_rel, path) = (planner.as_ptr().cast(), output.as_ptr().cast(), input.as_ptr().cast());
     let spks = planner.sort_pathkeys().as_ptr();
     let lim = planner.limit_tuples().to_bits();
@@ -39,11 +41,13 @@ fn rows_sorted(
         PgRef::from_raw(input.pathkeys().as_ptr().cast())
     })?;
     if cnt.0 != 0 {
-        return Ok(path);
+        return Ok(candidate);
     }
     let presorted = cnt.1 as i64 as i32;
     if presorted == 0 {
-        return Ok(crate::plan::host::pg::sort_path(root, out_rel, path, spks.cast(), f64::from_bits(lim))?);
+        let sort = crate::plan::host::pg::sort_path(root, out_rel, path, spks.cast(), f64::from_bits(lim))?;
+        // SAFETY: the new sort path owns the input.
+        return unsafe { PathCandidate::new(sort) };
     }
     let sort = crate::plan::host::pg::incremental_sort(
         root,
@@ -62,7 +66,8 @@ fn rows_sorted(
     let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
     let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
     set::path_cost(sort, ns.to_bits(), nt.to_bits());
-    Ok(sort)
+    // SAFETY: the new incremental sort path owns the input.
+    unsafe { PathCandidate::new(sort) }
 }
 pub fn heap_fetch_cost(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) -> Result<f64, SiftError> {
     let spc_rnd = f64::from_bits(catalog::page_costs(u64::from(rel.reltablespace()))?);
@@ -160,7 +165,8 @@ fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> 
     let off_c = crate::plan::pb::cost_scan::sift_agg_topk_offset_cost(fed, bound, page);
     Ok(hc.max(cpu_op * fed * (page + 1.0).log2() + off_c))
 }
-pub fn rows_path(
+pub fn rows_path<'a>(
+    (planner, output): (PgRef<'_, sys::PlannerInfo>, PgRef<'a, sys::RelOptInfo>),
     ap: &mut CAggPlan,
     k: u32,
     offered: f64,
@@ -169,9 +175,8 @@ pub fn rows_path(
     dims: PgListRef<'_, sift_pg_sys::pg::Node>,
     dims_startup: f64,
     dims_total: f64,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PathCandidate<'a>, SiftError> {
     unsafe {
-        let planner = ap.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?;
         let query = planner.parse().ok_or_else(|| SiftError::invariant("missing row query"))?;
         let root = planner.as_ptr();
         let sc = query.sort_clause();
@@ -197,11 +202,9 @@ pub fn rows_path(
         let has_tests = !ap.tests.is_null() && dims.is_empty();
         let ex_c = if has_tests { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(ap)? } else { 0.0 };
         let roc = rows_order_cost(ap, sz0, sz1, fed, sz2)?;
-        let sec =
-            sort_exprs_cost(ap.inputs().planner.ok_or_else(|| SiftError::invariant("missing row planner"))?, fed)?;
+        let sec = sort_exprs_cost(planner, fed)?;
         let fc_unit = crate::plan::pb::read::sift_agg_fetch_cost(ap.is_table);
-        let output = ap.inputs().output.ok_or_else(|| SiftError::invariant("missing row output"))?.as_ptr();
-        let out3 = nodes::relation_cost(PgRef::from_raw(output.cast()));
+        let out3 = nodes::relation_cost(Some(output));
         let cpu_tup = snapshot::planner_settings().tuple_cost;
         let fc_tot = fetch_cost(ap, (sz1 - off).max(0.0))?;
         let (pr0, pr1, pr2) = topn_rows_path_prices(
@@ -223,7 +226,7 @@ pub fn rows_path(
         );
         let gm = snapshot::plan_methods().group;
         let custom = make_path_impl(
-            PgRef::from_raw(ap.out.cast()),
+            Some(output),
             PgRef::from_raw(gm.cast()),
             pr1,
             pr2,
@@ -258,14 +261,11 @@ pub fn rows_path(
         crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(path)?)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(path, list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?);
-        let inputs = ap.inputs();
-        let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else {
-            return Err(SiftError::invariant("incomplete row path"));
-        };
-        rows_sorted(planner, output, custom.path(), sz3)
+        rows_sorted(planner, output, custom, sz3)
     }
 }
 pub fn rows_add_impl(
+    target: (PgRef<'_, sys::PlannerInfo>, PgRef<'_, sys::RelOptInfo>),
     ap: &mut CAggPlan,
     k: u32,
     offered: f64,
@@ -277,9 +277,7 @@ pub fn rows_add_impl(
 ) -> Result<(), SiftError> {
     let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(unsafe { ap.spec.ext.as_ref() }, dims, scan)?;
     if extra >= 0.0 {
-        let rp = rows_path(ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?;
-        let output = ap.inputs().output.ok_or_else(|| SiftError::invariant("missing row output"))?;
-        crate::plan::host::pg::add_path(output.as_ptr().cast(), rp)?;
+        rows_path(target, ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?.publish()?;
     }
     Ok(())
 }

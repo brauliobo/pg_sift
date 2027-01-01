@@ -20,6 +20,7 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PtRestHost;
+use crate::plan::host::pg::PathCandidate;
 use sift_abi::{HostPlannerInfo, PgNode};
 
 use crate::plan::consts::SIFT_OPEN_OPS;
@@ -340,21 +341,21 @@ fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Res
     *scan = scan_cost(&in_c).total;
     Ok(true)
 }
-fn rows_rel_path(
+fn rows_rel_path<'a>(
     planner: PgRef<'_, sys::PlannerInfo>,
     base: PgRef<'_, sys::RelOptInfo>,
-    output: PgRef<'_, sys::RelOptInfo>,
+    output: PgRef<'a, sys::RelOptInfo>,
     k: u32,
     from_store: bool,
-) -> Result<*mut PgNode, SiftError> {
-    let Some(query) = planner.parse() else { return Ok(ptr::null_mut()) };
+) -> Result<Option<PathCandidate<'a>>, SiftError> {
+    let Some(query) = planner.parse() else { return Ok(None) };
     let relid = planner.rte(base.relid() & 0xffff).map_or(0, |entry| entry.relid());
     let rows = base.rows();
     let limit = f64::from(k) - offset_rows(query);
     let topk_lim = snapshot::expression_limits().topk_k as u32;
     let has_win = query.has_window_funcs();
     if rows_limit_skip_check(k, SIFT_AGG_ROWS_ALL, topk_lim, limit, rows, has_win) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let mut scan = 0.0f64;
     let plan = |oid| {
@@ -367,12 +368,12 @@ fn rows_rel_path(
     if crate::ile::util::rel_owned_impl(relid, true)? {
         let mut p = plan(relid);
         return if rows_table_scan(&mut p, relid, k, &mut scan)? {
-            rows_path(&mut p, k, rows, scan, rows, PgListRef::NIL, 0.0, 0.0)
+            rows_path((planner, output), &mut p, k, rows, scan, rows, PgListRef::NIL, 0.0, 0.0).map(Some)
         } else {
-            Ok(ptr::null_mut())
+            Ok(None)
         };
     }
-    let mut best = ptr::null_mut::<PgNode>();
+    let mut best: Option<PathCandidate<'a>> = None;
     for ix in base.indexlist().of::<sys::IndexOptInfo>() {
         if !index_owned_impl(Some(ix))? {
             continue;
@@ -389,12 +390,12 @@ fn rows_rel_path(
         }
         let (mut open, mut walks) = (0.0f64, false);
         let fed = rows_index_price_impl(planner, base, ix, &p.spec, &mut open, &mut scan, &mut walks)?;
-        let path = rows_path(&mut p, k, rows, scan, fed, PgListRef::NIL, 0.0, 0.0)?;
-        if best.is_null() || f64::from_bits(read::path_total(path)) < f64::from_bits(read::path_total(best)) {
-            best = path.cast();
+        let path = rows_path((planner, output), &mut p, k, rows, scan, fed, PgListRef::NIL, 0.0, 0.0)?;
+        if best.as_ref().is_none_or(|old| path.path().total_cost() < old.path().total_cost()) {
+            best = Some(path);
         }
     }
-    Ok(best.cast())
+    Ok(best)
 }
 fn rebind_path_parent(mut base: PgRef<'_, sys::Path>, rel: PgRef<'_, sys::RelOptInfo>) {
     loop {
@@ -467,9 +468,8 @@ pub fn add_rows_paths_impl(
         return Ok(());
     }
     set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
-    let path = rows_rel_path(planner, base, output, k, false)?;
-    if !path.is_null() {
-        let _ = crate::plan::host::pg::add_path(output_rel, path)?;
+    if let Some(path) = rows_rel_path(planner, base, output, k, false)? {
+        path.publish()?;
     }
     Ok(())
 }
@@ -607,7 +607,8 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(root: *mut HostPlannerInfo, re
             if kind != RELOPT_BASEREL || !crate::ile::keys_src::base_rel_ok_impl(planner, base)? {
                 return Ok(ptr::null_mut());
             }
-            rows_rel_path(planner, base, base, SIFT_AGG_ROWS_ALL, true).map(|p| p.cast())
+            rows_rel_path(planner, base, base, SIFT_AGG_ROWS_ALL, true)
+                .map(|p| p.map_or(ptr::null_mut(), |p| p.into_raw().cast()))
         })
     }
 }

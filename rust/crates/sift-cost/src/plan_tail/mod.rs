@@ -57,7 +57,6 @@ pub(crate) const PT_ENTRY_PG_GSETS_PATH: u32 = 33;
 pub(crate) const PT_ENTRY_PRICE_DISTINCT_SORTS: u32 = 34;
 pub(crate) const PT_ENTRY_INVERT_PARENTS: u32 = 35;
 pub(crate) const PT_ENTRY_DISTINCT_KEY_PRESENCE: u32 = 36;
-pub(crate) const PT_ENTRY_SUBQUERY_ORDERED: u32 = 37;
 
 #[inline]
 fn arg(args: &[u64], i: usize) -> u64 {
@@ -122,7 +121,7 @@ pub fn run_plan_tail_entry<H: PlanTailHost>(entry: u32, h: &H, args: &[u64], out
         set_out(out, 0, v);
         return Ok(());
     }
-    let (a0, a1, a2) = (arg(args, 0), arg(args, 1), arg(args, 2));
+    let (a0, a1) = (arg(args, 0), arg(args, 1));
     match entry {
         PT_ENTRY_DATE_SHIFT_DAY => {
             if let Some((base, days)) = date_shift::union_date_shift_day(h, a0)? {
@@ -158,14 +157,11 @@ pub fn run_plan_tail_entry<H: PlanTailHost>(entry: u32, h: &H, args: &[u64], out
             set_out(out, 2, u64::from(unm));
         }
         PT_ENTRY_ORDER_PATHS => order_plan::run_order_paths(h, a0, a1)?,
-        PT_ENTRY_ORDER_PUSH_PATHS => order_plan::run_order_push_paths(h, a0, a1, a2)?,
+        PT_ENTRY_ORDER_PUSH_PATHS => order_plan::run_order_push_paths(h, a0, a1)?,
         PT_ENTRY_ROWS_QUIET => {
             let (ok, unbounded) = rows_topn::run_rows_quiet(h)?;
             set_out(out, 0, u64::from(ok));
             set_out(out, 1, u64::from(unbounded));
-        }
-        PT_ENTRY_SUBQUERY_ORDERED => {
-            path_hooks::run_subquery_ordered(h, a0, a1, a2 as u32, arg(args, 3), arg(args, 4))?;
         }
         _ => {}
     }

@@ -255,7 +255,7 @@ pub(crate) fn compile_path<'a>(
     let ok = crate::plan::rewrites::plan::compile_on_impl(ap, extra, group.expressions)?;
     Ok((p_ref, members_flags(p_ref, ok)?))
 }
-pub(crate) fn add_path(
+pub(crate) fn offer_group(
     group: &GroupPlan<'_>,
     plan: NodeOpt<'_>,
     source: NodeOpt<'_>,

@@ -321,6 +321,8 @@ class Source:
         depth, extern_c_depth = 0, None
         repr_c, no_mangle, export_name, has_inline = False, False, None, False
         crate = self.path.split("/")[2] if len(self.path.split("/")) >= 3 else ""
+        planner = crate in ("sift-pg-agg-plan", "sift-pg-agg-plan-cold", "sift-planner", "sift-plan-ir")
+        publishes = self.path.endswith("/plan/host/pg/publish.rs") or "/plan/scope/" in self.path
         is_pg = crate in PG_CRATES
         i = 0
         while i < n:
@@ -332,6 +334,8 @@ class Source:
                 if en is not None:
                     export_name = en
             w = words[i]
+            if planner and not publishes and w in ("add_path", "add_partial_path", "sift_ap_add_path", "sift_ap_add_partial_path"):
+                self.ignored.append((lines[i], "Build a PathCandidate and consume it with publish() so PostgreSQL cannot free a borrowed path."))
             if w == "thread_local" and i + 2 < n and words[i + 1] == "!" and words[i + 2] == "{":
                 self.thread_local_count += 1
             if is_pg:

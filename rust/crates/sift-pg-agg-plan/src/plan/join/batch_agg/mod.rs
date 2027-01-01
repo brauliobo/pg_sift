@@ -409,17 +409,18 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         );
         let priv_l = list_make_ptrs(&[scan_tlist, bp.keys, agg_items, pg_copy_object(crate::pg::node_ptr(having))?])?;
         let cpaths = list_make_ptrs(&[u64_p(in_path)])?;
-        let cp = join_host::complex::tail::custom_path_for_dimension(
-            unsafe { PgRef::from_raw(out_r.cast()) },
-            startup.to_bits(),
-            total.to_bits(),
-            groups.to_bits(),
-            unsafe { PgRef::from_raw(priv_l) },
-            unsafe { PgRef::from_raw(cpaths) },
-            (ip1[3] >> 32) as i32 as i64 as u64,
-        )?;
-        crate::plan::host::pg::add_path(out_r.cast(), cp)?;
-        Ok(())
+        join_host::complex::tail::join_custom_path(
+            2,
+            unsafe { sift_pg_base::pg::planner::live(out_r)? },
+            [startup, total, groups],
+            unsafe { PgListRef::from_raw(priv_l.cast()) },
+            unsafe { PgListRef::from_raw(cpaths.cast()) },
+            (ip1[3] >> 32) as i32,
+            false,
+            false,
+            0,
+        )?
+        .publish()
     });
 }
 pub fn bagg_plan_path(

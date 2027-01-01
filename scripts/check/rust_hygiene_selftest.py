@@ -135,6 +135,10 @@ def _run(mod):
         w(b, "pub struct PgPtr(pub u64);")
         ok, err = run()
         assert not ok and "opaque PostgreSQL node pointer" in err, err
+        planner = "rust/crates/sift-pg-agg-plan/src/plan/tail/order_paths.rs"
+        for call in ("pg::add_path(rel, path)", "sys::add_partial_path(rel, path)", "use pg::add_path as send"):
+            assert mod.Source(planner, call).ignored, call
+        assert not mod.Source(planner, 'candidate.publish()?; // add_path').ignored
         for name in ("node_get", "jpg4", "sift_rs_pl_cte_call"):
             w(b, f"fn {name}(op: u32) {{}}")
             ok, err = run()

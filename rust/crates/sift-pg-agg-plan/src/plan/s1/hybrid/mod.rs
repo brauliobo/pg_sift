@@ -209,7 +209,7 @@ pub fn add_scan_path(
         ptr::null_mut()
     };
     let meth = unsafe { sift_ap_s1_cb(0) };
-    let cp = unsafe {
+    let candidate = unsafe {
         use sift_pg_base::pg::borrow::{PgListRef, PgRef};
         crate::plan::rewrites::path_build::make_path_impl(
             PgRef::from_raw(a1.cast()),
@@ -222,7 +222,7 @@ pub fn add_scan_path(
             PgListRef::from_raw(ptr::null()),
         )
     }?;
-    let cp = cp.as_ptr().cast::<PgNode>();
+    let cp = candidate.as_ptr().cast::<PgNode>();
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
     if (sub & 4) != 0 {
         let rw = read::path_rows(cp);
@@ -237,8 +237,7 @@ pub fn add_scan_path(
             )
         }?;
     }
-    pg::add_path(a1, cp)?;
-    Ok(())
+    candidate.publish()
 }
 pub fn compile_grouped_aggregate(
     a0: *mut PgNode,

@@ -354,18 +354,20 @@ pub fn sift_agg_asof_paths(
         let la_node = join_host::make_integer(u64::from(lookahead))?;
         let priv_l = list_make_ptrs(&[head, u64_p(vars), u64_p(id.sub_attno), la_node])?;
         let cpaths = list_make_ptrs(&[u64_p(fact)])?;
-        let cp = unsafe {
-            join_host::complex::tail::cost_join_cb(
-                PgRef::from_raw(jr.cast()),
-                startup.to_bits(),
-                total.to_bits(),
-                jr_rows.to_bits(),
-                PgRef::from_raw(priv_l),
-                PgRef::from_raw(cpaths),
+        unsafe {
+            join_host::complex::tail::join_custom_path(
+                1,
+                sift_pg_base::pg::planner::live(jr)?,
+                [startup, total, jr_rows],
+                PgListRef::from_raw(priv_l.cast()),
+                PgListRef::from_raw(cpaths.cast()),
+                -1,
+                false,
+                false,
+                0,
             )
-        }?;
-        crate::plan::host::pg::add_path(jr.cast(), cp)?;
-        Ok(())
+        }?
+        .publish()
     });
 }
 pub fn asof_plan_path(

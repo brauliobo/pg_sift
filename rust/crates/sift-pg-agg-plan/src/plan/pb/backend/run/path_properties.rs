@@ -281,7 +281,6 @@ pub(crate) fn parallel_workers(
     }? as i32)
 }
 pub(crate) fn partial_path(
-    rel: PlanRelOpt<'_>,
     serial: NodeOpt<'_>,
     workers: i32,
     rows: f64,
@@ -289,14 +288,11 @@ pub(crate) fn partial_path(
     total: f64,
 ) -> Result<(), SiftError> {
     let par = pg::make_or_copy(21, serial.as_ptr())?;
-    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_AWARE, 1);
-    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_SAFE, 1);
-    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_WORKERS, workers as u64);
-    crate::plan::host::client::fd_set(par, FD_PATH_ROWS, rows.to_bits());
-    crate::plan::host::client::fd_set(par, FD_PATH_STARTUP_COST, startup.to_bits());
-    crate::plan::host::client::fd_set(par, FD_PATH_TOTAL_COST, total.to_bits());
-    pg::add_partial_path(rel.as_ptr().cast(), par)?;
-    Ok(())
+    // SAFETY: the copy is private until publication.
+    let candidate = unsafe { pg::PathCandidate::new(par)? };
+    sift_pg_base::pg::planner::set_path_rows(candidate.path(), rows);
+    sift_pg_base::pg::planner::set_costs(candidate.path(), startup, total);
+    candidate.parallelism(true, true, workers).publish()
 }
 pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;

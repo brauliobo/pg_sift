@@ -393,17 +393,19 @@ fn add_push_path(
         let join_priv = list_make_ptrs(&[u64_p(q), dvar_cp, u64_p(semi_node)])?;
         let cpriv = list_make_ptrs(&[u64_p(spec_packed), u64_p(scan_tlist.as_ptr()), having, u64_p(join_priv)])?;
         let cpaths = list_make_ptrs(&[u64_p(j.dim_path)])?;
-        let cp = join_host::complex::tail::cost_join_cb_0_3_5(
-            PgRef::from_raw(out),
-            startup.to_bits(),
-            total.to_bits(),
-            est_rows.to_bits(),
-            PgRef::from_raw(cpriv),
-            PgRef::from_raw(cpaths),
+        let cp = join_host::complex::tail::join_custom_path(
+            3,
+            sift_pg_base::pg::planner::live(out)?,
+            [startup, total, est_rows],
+            PgListRef::from_raw(cpriv.cast()),
+            PgListRef::from_raw(cpaths.cast()),
+            0,
+            false,
+            false,
+            0,
         )?;
-        crate::plan::tail::order_paths::sift_agg_order_push_paths(PgRef::from_raw(root.cast()), out.cast(), cp.cast())?;
-        crate::plan::host::pg::add_path(out, cp)?;
-        Ok(())
+        crate::plan::tail::order_paths::sift_agg_order_push_paths(PgRef::from_raw(root.cast()), &cp)?;
+        cp.publish()
     }
 }
 pub fn push_small_side(root: PgRef<'_, sys::Node>, rel: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {

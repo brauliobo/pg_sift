@@ -246,7 +246,8 @@ pub(crate) fn semi_join(
     }
     if !cl.is_null() {
         let hj = pg::hashjoin_path(rt, jr, 0, ou, inn, ex, cl, 0, 0, rlist, ptr::null_mut())?;
-        pg::add_path(jr, hj)?;
+        // SAFETY: hashjoin_path just allocated this path.
+        unsafe { pg::PathCandidate::new(hj)? }.publish()?;
     }
     Ok(())
 }

@@ -18,6 +18,7 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::{child, node_list};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{fields, rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
@@ -44,8 +45,14 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftErr
     Ok(Some(s))
 }
 fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
-    let ob =
-        core::cell::RefCell::new(OrderBuild { s: None, scan_tlist: None, paid: false, exprs: None, any_expr: false });
+    let ob = core::cell::RefCell::new(OrderBuild {
+        pending: Vec::new(),
+        s: None,
+        scan_tlist: None,
+        paid: false,
+        exprs: None,
+        any_expr: false,
+    });
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, i| {
         order_ext(
             &mut ob.borrow_mut(),
@@ -60,9 +67,13 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, args, &mut out)?;
+    for path in ob.borrow_mut().pending.drain(..) {
+        path.publish()?;
+    }
     Ok(out)
 }
 struct OrderBuild<'pg> {
+    pending: Vec<PathCandidate<'pg>>,
     s: Option<OwnedAggSpec>,
     scan_tlist: NodeOpt<'pg>,
     paid: bool,
@@ -122,7 +133,7 @@ fn make_ordered_copy<'pg>(
     pathkeys: NodeOpt<'pg>,
     s: &CSiftAggSpec,
     paid: bool,
-) -> Result<NodeOpt<'pg>, SiftError> {
+) -> Result<PathCandidate<'pg>, SiftError> {
     let top = catalog::copy_custom(cp.node())?;
     set::path_keys(top, pathkeys.node(), 0);
     if !paid {
@@ -149,7 +160,8 @@ fn make_ordered_copy<'pg>(
     let packed = host_spec::spec_pack_impl(ptr::from_ref(s))?;
     crate::plan::host::client::list_replace(priv_l, 0, packed);
     set::custom_private(top, priv_l.cast());
-    Ok(unsafe { borrow_node(top) })
+    // SAFETY: copy_custom allocated a distinct custom path.
+    unsafe { PathCandidate::new(top) }
 }
 fn allocation<T>(items: &sift_pg_base::abi::counted::CountedArray<T>) -> *mut T {
     if items.is_empty() { ptr::null_mut() } else { items.as_ptr().cast_mut() }
@@ -268,8 +280,12 @@ fn order_ext<'pg>(
         4 => {
             if let Some(sp) = b.s.as_deref_mut() {
                 sp.ord_expr = if b.any_expr { b.exprs.cast() } else { ptr::null_mut() };
-                out[0] = make_ordered_copy(a, unsafe { borrow_node(crate::pg::node_ptr(c_arg)) }, c, sp, b.paid)?.node()
-                    as usize as u64;
+                let path = make_ordered_copy(a, unsafe { borrow_node(crate::pg::node_ptr(c_arg)) }, c, sp, b.paid)?;
+                if c.is_some() {
+                    b.pending.push(path);
+                } else {
+                    out[0] = u64_p(path.into_raw());
+                }
             }
         }
         5 => {
@@ -368,9 +384,6 @@ fn order_ext<'pg>(
             out[0] = crate::plan::host::client::fd_get(a.node(), fields::FD_RELOPTINFO_PATHLIST);
             out[1] = (snapshot::planner_settings().flags >> 1) & 1;
         }
-        16 => {
-            let _ = crate::plan::host::pg::add_path(a.node(), crate::pg::node_ptr(c_arg))?;
-        }
         _ => {}
     }
     Ok(out)
@@ -458,12 +471,12 @@ pub fn order_paths_impl(
             sp.ord_expr = ptr::null_mut();
             sp.ord[0] =
                 CSiftAggTopKItem { pos, sortop, collid: pk_info[1] as u32, nulls_first: (pk_info[0] >> 32) != 0 };
-            added.push(make_ordered_copy(root, path, pks, &sp, paid)?.node());
+            added.push(make_ordered_copy(root, path, pks, &sp, paid)?);
             sp.free()?;
         }
         if handled {
             for np in added {
-                let _ = crate::plan::host::pg::add_path(out_rel.as_ptr().cast(), np)?;
+                np.publish()?;
             }
             return Ok(());
         }
@@ -471,12 +484,8 @@ pub fn order_paths_impl(
     let _ = run_order_entry(25, &[root.node() as usize as u64, out_rel.as_ptr() as usize as u64])?;
     Ok(())
 }
-pub fn sift_agg_order_push_paths(
-    root: PlanRootOpt<'_>,
-    out_rel: *mut c_void,
-    cp: *const c_void,
-) -> Result<(), SiftError> {
-    run_order_entry(26, &[root.as_ptr() as usize as u64, out_rel as usize as u64, cp as usize as u64])?;
+pub fn sift_agg_order_push_paths(root: PlanRootOpt<'_>, cp: &PathCandidate<'_>) -> Result<(), SiftError> {
+    run_order_entry(26, &[u64_p(root.as_ptr()), u64_p(cp.as_ptr())])?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
@@ -522,7 +531,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
                         keys.as_ptr().cast(),
                         rel.lateral_relids().as_ptr().cast(),
                     )?;
-                    crate::plan::host::pg::add_path(rel.as_ptr().cast(), sp)?;
+                    PathCandidate::new(sp)?.publish()?;
                 }
                 Ok(())
             })

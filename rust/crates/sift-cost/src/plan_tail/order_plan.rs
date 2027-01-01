@@ -22,7 +22,6 @@ pub enum OrderPlanOp {
     PathSub = 12,
     RootOrders = 14,
     OutPaths = 15,
-    AddPath = 16,
 }
 
 const INDEX_VAR: u64 = -3i32 as u32 as u64;
@@ -394,13 +393,7 @@ fn reorder_chain<H: PlanTailHost>(h: &H, subroot: u64, path: u64, wants: &[Want]
     }
 }
 
-fn order_alternatives<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    cp: u64,
-    wanted: &[u64],
-    dst_paths: &mut Vec<u64>,
-) -> Result<(), H::Error> {
+fn order_alternatives<H: PlanTailHost>(h: &H, root: u64, cp: u64, wanted: &[u64]) -> Result<(), H::Error> {
     let rows_bits = h.ext(ORD_EXT_OP, cp, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[0];
     if f64::from_bits(rows_bits) < 2.0 {
         return Ok(());
@@ -412,10 +405,7 @@ fn order_alternatives<H: PlanTailHost>(
         }
         let wants = wants_of(h, pks)?;
         if want_items(h, bg[1], bg[2] as usize, &wants)? {
-            let np = h.ext3(ORD_EXT_OP, root, cp, pks, OrderPlanOp::OrderedCopy as i32)?;
-            if np != 0 {
-                dst_paths.push(np);
-            }
+            h.ext3(ORD_EXT_OP, root, cp, pks, OrderPlanOp::OrderedCopy as i32)?;
         }
         let _ = h.ext0(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32)?;
     }
@@ -443,30 +433,22 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64) -
         return Ok(());
     }
     let wanted = h.list_collect(h.ext1(ORD_EXT_OP, root, OrderPlanOp::RootOrders as i32)?)?;
-    let mut added = Vec::new();
     for &p in &paths {
         if h.tag(p)? == PT_TAG_CUSTOM_PATH {
             let tc = f64::from_bits(h.ext(ORD_EXT_OP, p, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[1]);
             if force && tc > cheapest * 1.01 {
                 continue;
             }
-            order_alternatives(h, root, p, &wanted, &mut added)?;
+            order_alternatives(h, root, p, &wanted)?;
         }
-    }
-    for np in added {
-        let _ = h.ext0(ORD_EXT_OP, out_rel, np, 0, OrderPlanOp::AddPath as i32)?;
     }
     Ok(())
 }
 
 /// Entrypoint for `sift_agg_order_push_paths`.
-pub(crate) fn run_order_push_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64, cp: u64) -> Result<(), H::Error> {
+pub(crate) fn run_order_push_paths<H: PlanTailHost>(h: &H, root: u64, cp: u64) -> Result<(), H::Error> {
     let wanted = h.list_collect(h.ext2(ORD_EXT_OP, root, 1, OrderPlanOp::RootOrders as i32)?)?;
-    let mut added = Vec::new();
-    order_alternatives(h, root, cp, &wanted, &mut added)?;
-    for np in added {
-        let _ = h.ext0(ORD_EXT_OP, out_rel, np, 0, OrderPlanOp::AddPath as i32)?;
-    }
+    order_alternatives(h, root, cp, &wanted)?;
     Ok(())
 }
 

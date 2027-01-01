@@ -221,7 +221,7 @@ pub fn hybrid_par_add_partial_rs(
         return Ok(());
     }
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
-    backend::run::path_properties::partial_path(rel, serial, nworkers, srows, sstart, stotal)
+    backend::run::path_properties::partial_path(serial, nworkers, srows, sstart, stotal)
 }
 pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
     unsafe {

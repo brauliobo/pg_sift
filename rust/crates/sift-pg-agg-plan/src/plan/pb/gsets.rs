@@ -640,7 +640,7 @@ pub(super) fn source_group_path_rs<'a>(
                 continue;
             }
             if ok {
-                group::add_path(&group, plan, source, rel, max_par > 0 && const_keys_as_written_rs(plan)?)?;
+                group::offer_group(&group, plan, source, rel, max_par > 0 && const_keys_as_written_rs(plan)?)?;
             }
             break;
         }

@@ -104,28 +104,35 @@ pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *
     }
     Ok((rinfos, ix, first_ri.cast()))
 }
-fn join_custom_path(
+pub(crate) fn join_custom_path<'a>(
     kind: u64,
-    rel: NodeOpt<'_>,
-    [startup, total, rows]: [u64; 3],
-    private: NodeOpt<'_>,
-    children: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    let [startup, total, rows] = [startup, total, rows].map(f64::from_bits);
-    pg::custom_path(rel, None, private, children, unsafe { PgRef::from_raw(join_cb(17 + kind)?) }, startup, total, rows)
-}
-pub fn cost_join_cb(
-    a: NodeOpt<'_>,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: NodeOpt<'_>,
-    value4: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    let cp = join_custom_path(1, a, [value0, value1, value2], value3, value4)?;
-
-    summary::force_price(cp)?;
-    Ok(cp)
+    rel: PgRef<'a, sys::RelOptInfo>,
+    [startup, total, rows]: [f64; 3],
+    private: PgListRef<'a, Node>,
+    children: PgListRef<'a, sys::Path>,
+    disabled: i32,
+    parallel: bool,
+    safe: bool,
+    workers: i32,
+) -> Result<pg::PathCandidate<'a>, SiftError> {
+    // SAFETY: the join registry owns these method tables for the backend lifetime.
+    let methods = unsafe { PgRef::from_raw(join_cb(17 + kind)?.cast()) };
+    let path = crate::plan::rewrites::path_build::make_path_impl(
+        Some(rel),
+        methods,
+        startup,
+        total,
+        rows,
+        PgListRef::NIL,
+        private,
+        children,
+    )?
+    .parallelism(parallel, safe, workers);
+    if disabled >= 0 {
+        pg::set_disabled(path.as_ptr().cast(), i64::from(disabled))?;
+    }
+    summary::force_price(path.as_ptr().cast())?;
+    Ok(path)
 }
 pub fn custom_scan_plan(
     b: u64,
@@ -155,35 +162,6 @@ pub fn custom_scan_plan(
     out[0] = cs.cast();
     Ok(out)
 }
-pub fn custom_path_for_dimension(
-    a: NodeOpt<'_>,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: NodeOpt<'_>,
-    value4: NodeOpt<'_>,
-    value5: u64,
-) -> Result<*mut PgNode, SiftError> {
-    let cp = join_custom_path(2, a, [value0, value1, value2], value3, value4)?;
-    if (value5 as i64) >= 0 {
-        pg::set_disabled(cp, value5 as i64)?;
-    }
-    summary::force_price(cp)?;
-    Ok(cp)
-}
-pub fn cost_join_cb_0_3_5(
-    a: NodeOpt<'_>,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: NodeOpt<'_>,
-    value4: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    let cp = join_custom_path(3, a, [value0, value1, value2], value3, value4)?;
-    pg::set_disabled(cp, 0)?;
-    summary::force_price(cp)?;
-    Ok(cp)
-}
 pub fn page_costs(a: u64) -> Result<u64, SiftError> {
     let ap = pg::page_costs(a)?;
     Ok(ap.random.to_bits())
@@ -200,55 +178,6 @@ pub(crate) fn target_sort_cost(root: PgRef<'_, PlannerInfo>, path: PgRef<'_, sys
         -1.0,
     )?
     .total)
-}
-pub(crate) struct JoinCandidate<'a> {
-    rel: PgRef<'a, sys::RelOptInfo>,
-    path: core::ptr::NonNull<PgNode>,
-    parallel: bool,
-}
-impl JoinCandidate<'_> {
-    pub(crate) fn publish(self) -> Result<(), SiftError> {
-        let parent = self.rel.as_ptr().cast();
-        if self.parallel {
-            pg::add_partial_path(parent, self.path.as_ptr())
-        } else {
-            pg::add_path(parent, self.path.as_ptr())
-        }
-    }
-}
-pub(crate) fn build_join_path<'a>(
-    rel: PgRef<'a, sys::RelOptInfo>,
-    startup: f64,
-    total: f64,
-    rows: f64,
-    private: PgListRef<'a, Node>,
-    children: PgListRef<'a, sys::Path>,
-    disabled: i32,
-    parallel: bool,
-    safe: bool,
-    workers: i32,
-) -> Result<JoinCandidate<'a>, SiftError> {
-    let methods = join_cb(17)?;
-    let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
-    let path = core::ptr::NonNull::new(cp).ok_or_else(|| SiftError::invariant("missing join path"))?;
-    let parent = rel.as_ptr();
-    fd_set(cp, FD_PATH_PATHTYPE, snapshot::immutable_tags().custom_scan);
-    fd_set_ptr(cp, FD_PATH_PARENT, parent);
-    fd_set_ptr(cp, FD_PATH_PATHTARGET, rel.reltarget().map_or(core::ptr::null_mut(), |t| t.as_ptr()));
-    fd_set(cp, FD_PATH_ROWS, pg::clamp_rows(rows)?.to_bits());
-    fd_set(cp, FD_PATH_STARTUP_COST, startup.to_bits());
-    fd_set(cp, FD_PATH_TOTAL_COST, total.to_bits());
-    fd_set(cp, FD_PATH_PARALLEL_AWARE, u64::from(parallel));
-    fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from(safe));
-    fd_set(cp, FD_PATH_PARALLEL_WORKERS, workers as u64);
-    fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PATHS, children.as_ptr());
-    fd_set_ptr(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE, private.as_ptr());
-    fd_set_ptr(cp, FD_CUSTOMPATH_METHODS, methods);
-    if disabled >= 0 {
-        pg::set_disabled(cp, i64::from(disabled))?;
-    }
-    summary::force_price(cp)?;
-    Ok(JoinCandidate { rel, path, parallel })
 }
 pub fn pathkeys_prefix(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let ap = pg::pathkeys_prefix(a, b)?;

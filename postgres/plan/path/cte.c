@@ -255,8 +255,6 @@ AP_PG_CALL(sift_ap_hashjoin_path, (void *root, void *rel, uint64 kind, void *out
 	JoinCostWorkspace ws;
 				initial_cost_hashjoin((PlannerInfo *) root, &ws, (JoinType) kind, (List *) clauses, (Path *) outer, (Path *) inner, (JoinPathExtraData *) extra, (int) parallel);
 				*out = create_hashjoin_path((PlannerInfo *) root, (RelOptInfo *) rel, (JoinType) kind, &ws, (JoinPathExtraData *) extra, (Path *) outer, (Path *) inner, aware != 0, (List *) restricts, (Relids) required, (List *) clauses))
-AP_PG_CALL(sift_ap_custom_path, (void *rel, void *paths, void *private_data, void *keys, void *methods, double rows, double startup, double total, void **out, SiftErrBuf *err),
-	*out=(void *) sift_agg_make_path((RelOptInfo *) rel, methods != NULL ? (const CustomPathMethods *) methods : &sift_agg_scope_path_methods, rows,startup,total,(List *) paths,(List *) private_data,(List *) keys))
 AP_PG_CALL(sift_ap_postgres_path, (void *root, void *rel, void *input, void *target, void *keys, double rows, void **out, SiftErrBuf *err),
 	*out=(void *) sift_agg_postgres_path((PlannerInfo *) root, (RelOptInfo *) rel, (RelOptInfo *) input, (PathTarget *) target, (List *) keys, rows))
 AP_PG_CALL(sift_ap_copy_path, (void *path, void **out, SiftErrBuf *err),

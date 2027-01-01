@@ -243,7 +243,8 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let sip_path = |total, rows| {
         make_path_impl(Some(fact), methods, open + dim_cost, total, rows, PgListRef::NIL, private, PgListRef::NIL)
     };
-    crate::plan::host::pg::add_path(rel.cast(), raw(sip_path(total, rows)?))?;
+    let serial = sip_path(total, rows)?;
+    let mut partial = None;
     if fact.consider_parallel()
         && j.dim.consider_parallel()
         && planner.glob().is_some_and(PgRef::parallel_mode_ok)
@@ -254,9 +255,12 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
         if nw > 0 {
             let div = sift_rs_sip_par_div(nw, g.parallel_leader_participation);
             let par_tot = open + dim_cost + (total - dim_cost - open) / div;
-            let path = sip_path(par_tot, rows / div)?;
-            planner::add_partial_path(fact, path.path(), nw)?;
+            partial = Some(sip_path(par_tot, rows / div)?.parallelism(true, true, nw));
         }
+    }
+    serial.publish()?;
+    if let Some(path) = partial {
+        path.publish()?;
     }
     Ok(true)
 }

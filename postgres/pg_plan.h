@@ -709,7 +709,6 @@ extern SiftStatus sift_ap_sort_operator(void *key, uint64 ty, uint64 *out, SiftE
 extern SiftStatus sift_ap_outer_nulling(void *root, void *var, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_custom(void *path, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_hashjoin_path(void *root, void *rel, uint64 kind, void *outer, void *inner, void *extra, void *clauses, int64 parallel, uint64 aware, void *restricts, void *required, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_custom_path(void *rel, void *paths, void *private_data, void *keys, void *methods, double rows, double startup, double total, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_postgres_path(void *root, void *rel, void *input, void *target, void *keys, double rows, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_path(void *path, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_sort_tle(void *clause, void *targets, void **out, SiftErrBuf *err);

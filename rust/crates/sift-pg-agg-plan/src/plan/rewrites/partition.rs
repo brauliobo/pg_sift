@@ -508,7 +508,7 @@ pub fn add_rows_partition_paths_impl(
     let prune_start =
         unsafe { pg_try_call(|| sift_agg_part_prune_at_start((&raw const first.spec).cast_mut().cast())) }?;
     let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
-    rows_add_impl(&mut first, k, input.rows() / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
+    rows_add_impl((root, out), &mut first, k, input.rows() / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
 }
 
 pub unsafe extern "C" fn sift_agg_top_attno_of(

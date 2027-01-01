@@ -267,7 +267,7 @@ pub(in crate::plan::join::search) fn make_join_path<'a>(
     rows: f64,
     parallel_aware: bool,
     parallel_workers: i32,
-) -> Result<join_host::complex::tail::JoinCandidate<'a>, SiftError> {
+) -> Result<crate::plan::host::pg::PathCandidate<'a>, SiftError> {
     let gucs = pg_cost_gucs()?;
     let hmem = join_host::ext::budgets(0)?[0];
     let dis_hj = !gucs.enable_hashjoin && (gucs.enable_mergejoin || gucs.enable_nestloop);
@@ -306,11 +306,10 @@ pub(in crate::plan::join::search) fn make_join_path<'a>(
     let cpaths = list_make_ptrs(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?;
     // SAFETY: the fresh lists contain private nodes and the two live input paths respectively.
     let (private, children) = unsafe { (PgListRef::from_raw(priv_list.cast()), PgListRef::from_raw(cpaths.cast())) };
-    join_host::complex::tail::build_join_path(
+    join_host::complex::tail::join_custom_path(
+        0,
         joinrel,
-        costs.startup,
-        costs.total,
-        rows,
+        [costs.startup, costs.total, rows],
         private,
         children,
         dis_nodes,

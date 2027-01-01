@@ -168,7 +168,7 @@ impl<'a> JoinSearch<'a> {
         }
         Ok(())
     }
-    fn candidates(&self) -> Result<[Option<join_host::complex::tail::JoinCandidate<'a>>; 2], SiftError> {
+    fn candidates(&self) -> Result<[Option<crate::plan::host::pg::PathCandidate<'a>>; 2], SiftError> {
         pg::count_join()?;
         let shape = shape_type(self.kind);
         // SAFETY: the hook owns this list and its restriction nodes for the planning call.
