@@ -70,7 +70,7 @@ fn rdr_wide_read_rs(
     t: &mut Reader<'_>,
     leaf: usize,
     p: Option<&TblPartRs<'_>>,
-    v: Option<&SiftColVecC>,
+    v: Option<super::datum_io::Decoded<'_>>,
     n: usize,
     dflt: u64,
     dnull: bool,
@@ -100,27 +100,16 @@ fn rdr_wide_read_rs(
     let (nd, off, bytes) = {
         // SAFETY: `t.wcxt[leaf]` is owned by `t`.
         let _mcxt = unsafe { PgMcxtGuard::switch(t.wcxt[leaf]) };
-        let v_nulls = v.map_or(ptr::null(), |vr| vr.nulls);
-        let null_words = if v_nulls.is_null() {
-            &[][..]
-        } else {
-            // SAFETY: `v_nulls` covers at least `n` rows.
-            unsafe { opt_slice(v_nulls, n.div_ceil(64)) }
-        };
         let def_ref = p.map(|pr| column_def(pr, pr.col[leaf]));
         for i in 0..n {
-            let isnull = if v.is_some() { bit_is_set(null_words, i as u32) } else { dnull };
+            let isnull = if let Some(col) = v { col.flags(i as u32)?.0 } else { dnull };
             b_data_sl[i] = 0;
             b_isnull_sl[i] = u8::from(isnull);
             if isnull {
                 has_null = true;
                 continue;
             }
-            let d = if let (Some(vr), Some(def)) = (v, def_ref) {
-                crate::dml::datum_io::value_out_rs(desc, attno, def, vr, i as u32)?
-            } else {
-                dflt
-            };
+            let d = if let (Some(vr), Some(def)) = (v, def_ref) { vr.datum(&attr, def, i)? } else { dflt };
             let det = crate::table::f2::pg::datum_bytes(ptr::from_ref(desc).cast_mut().cast(), d as usize, attno)?;
             // SAFETY: `datum_bytes` gave out `length` readable bytes.
             let value = unsafe { opt_slice(det.data.cast::<u8>(), det.length) };
@@ -327,7 +316,16 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
             let v = srcsel_read_col(&mut t.sel, &mut p.unit, col)?;
             let vc = &v;
             if lf.wide && !(t.raw[lf_i] && !vc.dict.is_null()) {
-                return rdr_wide_read_rs(t, lf_i, Some(p), Some(vc), v.n as usize, 0, false, vec_r);
+                return rdr_wide_read_rs(
+                    t,
+                    lf_i,
+                    Some(p),
+                    Some(super::datum_io::Decoded::borrow(vc)),
+                    v.n as usize,
+                    0,
+                    false,
+                    vec_r,
+                );
             }
             let sbuf = prep_src_buf(t.cxt, &mut t.buf[lf_i], u64::from(v.n))?;
             crate::dml::stor_direct::srcsel_fill(&mut t.sel, lf, &v, &sbuf, &mut t.dict[lf_i], vec_r)?;

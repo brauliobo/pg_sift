@@ -190,23 +190,14 @@ fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool
     let leaf_u = leaf as usize;
     let at = ensure_window_rs(g, pos, leaf_u)?;
     // SAFETY: `g.vec[leaf_u]` holds a decoded `SiftColVecC` for the current unit window.
-    let vec_c = &g.vec[leaf_u];
-    let nwords = ((at as usize) >> 6) + 1;
-    // SAFETY: `vec_c.nulls` and `vec_c.ovf` are null or cover at least `at + 1` rows.
-    let is_null = !vec_c.nulls.is_null() && bit_is_set(unsafe { opt_slice(vec_c.nulls, nwords) }, at);
+    let column = unsafe { super::datum_io::Decoded::borrow(&g.vec[leaf_u]) };
+    let (is_null, is_ovf) = column.flags(at)?;
     if is_null {
-        let is_ovf = !vec_c.ovf.is_null() && bit_is_set(unsafe { opt_slice(vec_c.ovf, nwords) }, at);
         if is_ovf {
             let exc = g.sources[g.cur].exc as usize;
             let eat = ensure_window_rs(g, pos, exc)? as usize;
             // SAFETY: `g.vec[exc]` is a decoded var-length `SiftColVecC` covering `eat`.
-            let row = unsafe {
-                let ev = &g.vec[exc];
-                let voff_sl = opt_slice(ev.voff, eat + 2);
-                let (off0, off1) = (voff_sl[eat], voff_sl[eat + 1]);
-                let base: *const u8 = ev.vbytes.cast::<u8>().add(off0 as usize);
-                opt_slice(base, off1.saturating_sub(off0) as usize)
-            };
+            let row = unsafe { super::datum_io::Decoded::borrow(&g.vec[exc]) }.bytes(eat)?;
             if let Some(image) = find_exception(row, a as c_int) {
                 let d = crate::dml::datum_io::image_datum_rs(ai.byval, ai.length, image)?;
                 return Ok((d, false));
@@ -214,9 +205,7 @@ fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool
         }
         return Ok((0, true));
     }
-    let (def, desc) = (&g.sources[g.cur].schema.cols()[leaf_u], g.desc);
-    let d = crate::dml::datum_io::value_out_rs(desc, a as c_int, def, vec_c, at)?;
-    Ok((d, false))
+    Ok((column.datum(&ai, &g.sources[g.cur].schema.cols()[leaf_u], at as usize)?, false))
 }
 pub(crate) fn row_tuple_rs(
     g: &mut GscanState<'_>,
