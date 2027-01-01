@@ -4,12 +4,12 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_base::sys::pg::{self, BufFile};
 
 /// A temporary file, deleted when this value goes away.
-pub(crate) struct TempFile<'a> {
+pub(crate) struct SearchTempFile<'a> {
     file: *mut BufFile,
     context: PhantomData<McxtRef<'a>>,
 }
 
-impl<'a> TempFile<'a> {
+impl<'a> SearchTempFile<'a> {
     pub(crate) fn create(cx: McxtRef<'a>) -> Result<Self, PgError> {
         // SAFETY: the file lives in the context that is current.
         let file = cx.switch(|| guard(|| unsafe { pg::BufFileCreateTemp(false) }))?;
@@ -38,7 +38,7 @@ impl<'a> TempFile<'a> {
     }
 }
 
-impl Drop for TempFile<'_> {
+impl Drop for SearchTempFile<'_> {
     fn drop(&mut self) {
         // Closing writes what is left in the buffer. That can fail, but nobody reads the file any more, and the
         // resource owner of the transaction closes it then.

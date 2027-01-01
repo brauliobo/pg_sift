@@ -5,7 +5,7 @@ use crate::index_access::document::{BuildRow, IndexedValue, KeyText};
 use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_mem_sample, bm25a_rel_name};
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::stored::Stored;
-use crate::index_access::temp_file::TempFile;
+use crate::index_access::temp_file::SearchTempFile;
 use crate::index_access::{check_interrupts, child_context};
 use core::ptr;
 use sift_bm25::SIFT_FIELD_SEP;
@@ -23,7 +23,7 @@ pub(crate) struct BuildText<'a> {
     context: McxtRef<'a>,
     bytes: Vec<u8>,
     room: usize,
-    file: Option<TempFile<'a>>,
+    file: Option<SearchTempFile<'a>>,
     len: usize,
 }
 
@@ -46,7 +46,7 @@ impl<'a> BuildText<'a> {
             return Err(SiftError::invariant("sift: a build document exceeds the maximum text size"));
         }
         if self.file.is_none() && bytes.len() > self.room - self.len {
-            self.file.insert(TempFile::create(self.context)?).write(&self.bytes)?;
+            self.file.insert(SearchTempFile::create(self.context)?).write(&self.bytes)?;
         }
         match &mut self.file {
             Some(file) => file.write(bytes)?,

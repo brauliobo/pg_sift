@@ -9,7 +9,7 @@ use crate::index_access::host::system::{bm25a_blcksz, bm25a_mem_sample};
 use crate::index_access::safe_requests::limit;
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
 use crate::index_access::stored::Stored;
-use crate::index_access::temp_file::TempFile;
+use crate::index_access::temp_file::SearchTempFile;
 use crate::index_access::{check_interrupts, pack_tid};
 use crate::runs::entry::{run_new_home, runs_run_note_term};
 use crate::runs::{
@@ -149,7 +149,7 @@ impl SortedWords<'_> {
     }
 
     /// The next term with all its occurrences. Its positions after the first go to the start of `positions`.
-    fn next_term(&mut self, mut positions: Option<&mut TempFile<'_>>) -> Result<Option<Term>, SiftError> {
+    fn next_term(&mut self, mut positions: Option<&mut SearchTempFile<'_>>) -> Result<Option<Term>, SiftError> {
         let Some(first) = self.next else { return Ok(None) };
         let mut term = Term {
             name: first.term,
@@ -194,7 +194,7 @@ impl SortedWords<'_> {
 }
 
 /// Writes the gaps between the occurrences that `word` counts, and returns their bytes.
-fn write_steps(file: &mut TempFile<'_>, word: &DocOccurrence) -> Result<usize, SiftError> {
+fn write_steps(file: &mut SearchTempFile<'_>, word: &DocOccurrence) -> Result<usize, SiftError> {
     let mut left = word.count - 1;
     if left == 0 {
         return Ok(0);
@@ -283,7 +283,7 @@ impl DocumentRun {
         term: &Term,
         length: u32,
         max_count: u32,
-        positions: Option<&mut TempFile<'_>>,
+        positions: Option<&mut SearchTempFile<'_>>,
     ) -> Result<(), SiftError> {
         let mut head = [0; SIFT_MAX_TERM_BYTES + 80];
         let Term { count, first, positioned, position_bytes, .. } = *term;
@@ -332,7 +332,7 @@ pub(crate) fn build_document_run(
     let limits = Limits::current();
     let field_lengths = words.field_lengths(fields, &limits)?;
     let field_lengths = &field_lengths[..fields];
-    let mut positions = if bs.positions { Some(TempFile::create(cx)?) } else { None };
+    let mut positions = if bs.positions { Some(SearchTempFile::create(cx)?) } else { None };
     let mut run = DocumentRun::begin(bs, doc, length, field_lengths)?;
     let mut terms = 0;
     while let Some(term) = words.next_term(positions.as_mut())? {
