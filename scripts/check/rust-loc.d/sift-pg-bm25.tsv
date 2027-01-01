@@ -1,4 +1,4 @@
-58599
+58489
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
