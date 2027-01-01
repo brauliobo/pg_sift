@@ -51,7 +51,8 @@ CELLS = {
 CELL_KIND = {field: kind for kind, fields in CELLS.items() for field in fields.split()}
 # The structs that begin other nodes, and the members under which a node can hold them.
 FAMILIES = {
-    "Expr": "xpr", "Plan": "plan scan.plan join.plan", "Scan": "scan", "Join": "join", "Path": "path jpath.path", "JoinPath": "jpath",
+    "Expr": "xpr", "Plan": "plan scan.plan join.plan sort.plan", "Scan": "scan", "Join": "join",
+    "Path": "path jpath.path spath.path", "JoinPath": "jpath",
     "PlanState": "ps ss.ps js.ps", "ScanState": "ss", "JoinState": "js",
 }
 

@@ -431,8 +431,13 @@ fn rank_sort_ok(
 }
 fn rank_walk_list(plans: PgListRef<'_, sys::Node>, parallel: bool) -> Result<(), SiftError> {
     for (i, item) in plans.iter().enumerate() {
-        let np = rank_walk(item.and_then(PgRef::cast::<sys::Plan>), false, parallel)?;
-        set_list_item(plans, i, np.map(PgRef::node));
+        let Some(item) = item else { continue };
+        let Some(plan) = item.cast::<sys::Plan>() else { continue };
+        if let Some(np) = rank_walk(Some(plan), false, parallel)?
+            && np.as_ptr() != plan.as_ptr()
+        {
+            set_list_item(plans, i, Some(np.node()));
+        }
     }
     Ok(())
 }
@@ -489,10 +494,14 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
         let subs = stmt.subplans();
         let par_needed = stmt.parallel_mode_needed();
         for (i, item) in subs.iter().enumerate() {
-            let sp = item.and_then(PgRef::cast::<sys::Plan>);
-            let par = par_needed && sp.is_some_and(|p| p.parallel_safe());
-            let nsp = rank_walk(sp, false, par)?;
-            set_list_item(subs, i, nsp.map(PgRef::node));
+            let Some(item) = item else { continue };
+            let Some(sp) = item.cast::<sys::Plan>() else { continue };
+            let par = par_needed && sp.parallel_safe();
+            if let Some(nsp) = rank_walk(Some(sp), false, par)?
+                && nsp.as_ptr() != sp.as_ptr()
+            {
+                set_list_item(subs, i, Some(nsp.node()));
+            }
         }
         Ok(())
     });
