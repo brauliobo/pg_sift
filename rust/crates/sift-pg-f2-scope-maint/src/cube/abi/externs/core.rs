@@ -124,9 +124,9 @@ pub unsafe fn sift_f2a_probe_lower_bound(
 pub unsafe fn sift_f2a_probe_lookup_member(
     probe: *const c_void,
     member: i64,
-    first: &mut u64,
-    end: &mut u64,
-    found_out: &mut bool,
+    first: *mut u64,
+    end: *mut u64,
+    found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
     let (mut start, mut limit) = (0u64, 0u64);
@@ -135,7 +135,7 @@ pub unsafe fn sift_f2a_probe_lookup_member(
             if let Some(f) = pr.lookup_member { f(pr.arg, member, &raw mut start, &raw mut limit) } else { false }
         })
     }?;
-    (*first, *end, *found_out) = (start, limit, found);
+    unsafe { (*first, *end, *found_out) = (start, limit, found) };
     Ok(())
 }
 #[inline]
@@ -160,45 +160,19 @@ pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::
         if let Some(f) = pr.close { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } else { Ok(()) }
     }
 }
-pub unsafe fn sift_f2a_scope_excl_cube_mask(
-    meta: &crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    month: i32,
-    need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
-            meta, key_ord, month, need, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
-}
-pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
-    meta: &crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    year: i32,
-    need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-            meta, key_ord, year, need, out, ok_out,
-        );
-        f2a_fit_cube_if_ok(meta, out, ok_out, st)
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_scope_excl_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, &mut *ok_out,),);
+    pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, &mut *ok_out,),);
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
-    em_v: &SiftEmitC,
-    hdr_v: &SiftScopeMetaHeaderC,
+    em_v: *const SiftEmitC,
+    hdr_v: *const SiftScopeMetaHeaderC,
     parts_out: *mut *const SiftScopePartMapEntryC,
     owners_out: *mut *const u64,
     phys_first_out: *mut *const u32,
-    nparts_out: &mut u32,
-    max_part_gen_out: &mut u64,
-    meta_epoch_out: &mut u64,
+    nparts_out: *mut u32,
+    max_part_gen_out: *mut u64,
+    meta_epoch_out: *mut u64,
     pcontrib_sec_out: &mut Section<'_>,
     owned_parts_out: *mut *mut SiftScopePartMapEntryC,
     owned_owners_out: *mut *mut u64,

@@ -15,13 +15,14 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
-    sift_sday_free, sift_sday_init, sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge,
+    sift_rs_f2a_smonth_from_days, sift_sday_free, sift_sday_init, sift_syear_free,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dim::{sift_sdim_group_for, sift_sdim_search, sift_sdim_sort};
 use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_has_member};
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
+use crate::f2::cube::part_contrib_codec::load_cold;
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
@@ -145,7 +146,7 @@ fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<
 }
 unsafe fn note_pair_changes(
     old: &SiftScopeMetaC,
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
@@ -216,7 +217,7 @@ pub(crate) unsafe fn load_member_keys_vec(old: &SiftScopeMetaC, member: i64) -> 
     }
 }
 unsafe fn note_owners(
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
     member: i64,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -235,7 +236,7 @@ pub unsafe fn sift_scope_member_lower(v: *const c_void, size: usize, n: u32, mem
 }
 pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: &SiftScopeRowHitsC,
-    dirty: &[SiftScopeDirtyC],
+    dirty: *const SiftScopeDirtyC,
     n: u32,
     off: &mut *mut u32,
     res_out: &mut *mut u32,
@@ -244,7 +245,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         sift_f2a_phase_visit_dirty(3);
         let hr = &*held;
         let mut kg: Vec<u64> = Vec::new();
-        let dirty_s = dirty;
+        let dirty_s = sift_pg_base::guard::opt_slice(dirty, (n) as usize);
         for k in 0..n {
             let dk = &dirty_s[k as usize];
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
@@ -318,7 +319,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let mut exact_mult = false;
             sift_rs_f2a_scope_member_keys_exact(old, &mut exact_mult)?;
             for &m_id in &sorted {
-                note_pair_changes(old, &*pm, m_id, exact_mult, &mut c)?;
+                note_pair_changes(old, pm, m_id, exact_mult, &mut c)?;
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
@@ -336,7 +337,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 }
             }
             for &m_id in &sorted {
-                note_owners(&*pm, m_id, &mut c)?;
+                note_owners(pm, m_id, &mut c)?;
             }
         }
         let nedited = c.len();
@@ -344,7 +345,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let cur_m = sift_pg_base::guard::opt_slice(held, nh as usize)[i].member;
             let dup = i > 0 && { sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m };
             if !dup {
-                note_owners(&*pm, cur_m, &mut h)?;
+                note_owners(pm, cur_m, &mut h)?;
             }
         }
         if whole {

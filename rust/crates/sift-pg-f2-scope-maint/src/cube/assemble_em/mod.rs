@@ -234,7 +234,7 @@ unsafe fn em_collect_affected_ents(
                     let st = sift_rs_f2a_pck2_collect_node_ents(
                         &*snap.old,
                         &nd,
-                        snap.sub,
+                        &*snap.sub,
                         &mut pg_ents,
                         &mut pg_n,
                         &mut pg_cap,

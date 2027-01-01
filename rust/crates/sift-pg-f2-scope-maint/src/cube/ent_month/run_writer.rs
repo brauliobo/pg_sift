@@ -14,7 +14,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         let mut cube = SiftScopeCubeAccC::default();
         let mut leaf =
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
-        em_slot_to_cube(ar, src_slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
+        em_slot_to_cube(ar, src_slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
         em_slot_add_cube(ar, dst_slot, &cube, false)?;
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),
@@ -75,22 +75,22 @@ fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
 pub unsafe fn sift_rs_f2a_em_begin(
     mcxt: &HostMemCtx,
     shape: SiftScopeShapeC,
-    bin_cut: Option<&[[f64; 2]]>,
+    bin_cut: *const [f64; 2],
     budget: usize,
     nrows: u64,
-) -> Result<core::ptr::NonNull<SiftEntityMonthAccC>, sift_host::SiftError> {
+    out: *mut *mut SiftEntityMonthAccC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let a_ptr = palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
         let a = &mut *a_ptr;
         a.mcxt = mcxt.as_ptr();
         a.shape = em_shape(shape);
         a.ndim_all = u32::from(a.shape.ndims) + u32::from(a.shape.nrollups);
-        a.has_cut = bin_cut.is_some();
-        if let Some(cut) = bin_cut {
-            let n = cut.len().min(SIFT_SCOPE_MEAS_CAP as usize);
-            a.bin_cut[..n].copy_from_slice(&cut[..n]);
-        } else {
+        a.has_cut = !bin_cut.is_null();
+        if !a.has_cut {
             a.shape.dim_bins = false;
+        } else {
+            sift_pg_base::guard::copy_opt(bin_cut, a.bin_cut.as_mut_ptr(), SIFT_SCOPE_MEAS_CAP as usize);
         }
         a.max_entries =
             if nrows == 0 { u32::MAX } else { (nrows / SIFT_ENT_MONTH_MIN_ROWS).min(u64::from(u32::MAX)) as u32 };
@@ -119,22 +119,28 @@ pub unsafe fn sift_rs_f2a_em_begin(
         let tfl = sift_f2a_temp_file_limit();
         a.nparts = if tfl != 0 && np >= 2 { np } else { 0 };
         a.part_bits = a.nparts.max(1).next_power_of_two().trailing_zeros();
-        Ok(core::ptr::NonNull::new_unchecked(a_ptr))
+        *out = a_ptr;
+        Ok(())
     }
 }
 pub unsafe fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
     a.abort_flag = flag;
     a.shared_hll = hll;
 }
-pub fn sift_em_set_shard(a: &mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
-    a.shard_id = shard_id;
-    a.shard_n = shard_n;
+pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
+    if !a.is_null() {
+        unsafe {
+            let a = &mut *a;
+            a.shard_id = shard_id;
+            a.shard_n = shard_n;
+        }
+    }
 }
-pub unsafe fn sift_em_set_part(a: Option<&mut SiftEntityMonthAccC>, part_id: u64) {
-    let Some(a) = a else {
+pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
+    if a.is_null() {
         return;
-    };
-    let ar = &mut *a;
+    }
+    let ar = unsafe { &mut *a };
     if !ar.drop_part_id && ar.cur_part_id != part_id {
         ar.cur_part_id = part_id;
         if part_id != 0 {
@@ -148,11 +154,12 @@ pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC) {
     }
     (a.nruns, a.spills) = (0, 0);
 }
-pub(crate) unsafe fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: bool) {
+unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
     unsafe {
-        let Some(ar) = a else {
+        if a.is_null() {
             return;
-        };
+        }
+        let ar = &mut *a;
         if ar.sparse {
             return;
         }
@@ -160,7 +167,7 @@ pub(crate) unsafe fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: b
         ar.n = 0;
         ar.last_valid = false;
         em_close_runs(ar);
-        sift_f2a_em_close_parts(ar);
+        sift_f2a_em_close_parts(&mut *a);
         if !ar.slots.is_null() {
             pfree(ar.slots);
             ar.slots = ptr::null_mut();
@@ -178,8 +185,11 @@ pub(crate) unsafe fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: b
         sift_f2a_em_test_note_sparse_drop();
     }
 }
-pub unsafe fn sift_em_drop(a: Option<&mut SiftEntityMonthAccC>) {
+pub unsafe fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
     unsafe { em_drop_impl(a, false) };
+}
+pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
+    unsafe { em_drop_impl(a, true) };
 }
 #[inline]
 pub fn sift_rs_f2a_em_flush_frame(file: &SpillFile, frame: &mut PgBytes<'_>) -> Result<(), sift_host::SiftError> {
@@ -259,7 +269,7 @@ impl EmRunWriter<'_> {
             let clen = self.cube.len() as u32;
             let mut dm_tag = 0u8;
             if !dm.is_null() {
-                sift_rs_f2a_em_dm_encode(dm.as_ref(), u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
+                sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
             }
             let dm_bytes = (self.cube.len() as u32 - clen) as u16;
             let rec_len = 24u32 + self.cube.len() as u32;

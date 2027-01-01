@@ -250,7 +250,7 @@ unsafe fn reconcile(
                     let mut ord = 0u32;
                     let mut key = 0i64;
                     sift_rs_f2a_spm_ordinal_at(&*d.live, q, &mut ord)?;
-                    sift_rs_f2a_spm_key_of(d.live, ord, &mut key)?;
+                    sift_rs_f2a_spm_key_of(&*d.live, ord, &mut key)?;
                     fl.push(SiftScopeMemberKeyC { member: m_id, key });
                 }
                 tk += 1;

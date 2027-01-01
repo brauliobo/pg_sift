@@ -89,7 +89,7 @@ pub(super) fn key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNee
     let mut cube = SiftScopeCubeAccC::default();
     unsafe {
         let root = scope_root_at(meta, key);
-        if !sift_scope_key_cube_mask(meta, (&raw const root).cast(), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
+        if !sift_scope_key_cube_mask(meta, &*((&raw const root).cast()), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
             return None;
         }
         let shape = cube.shape;

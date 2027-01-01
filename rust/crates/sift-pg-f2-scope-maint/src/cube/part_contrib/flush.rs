@@ -49,19 +49,19 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
                 return Ok(());
             }
             let (mut blob, mut ok) = (Vec::new(), false);
-            sift_rs_f2a_pcontrib_encode_l2(src, src_root, src_ord, &mut blob, &mut ok)?;
+            sift_rs_f2a_pcontrib_encode_l2(src, &*src_root, src_ord, &mut blob, &mut ok)?;
             if !ok {
                 return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope part contrib: failed to encode single-part L2 cube",
                 ));
             }
-            return sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, blob.as_ptr().cast(), blob.len() as u32);
+            return sift_rs_f2a_pcw_add_bytes(&mut *w, dst_ord, pid, blob.as_ptr().cast(), blob.len() as u32);
         }
         for i in span {
             let cube = dir.entry(i)?;
             if skip_parts.binary_search(&cube.part_id).is_err() {
-                sift_rs_f2a_pcw_copy_section(w, dst_ord, cube.part_id, dir.cubes, cube.off, cube.len)?;
+                sift_rs_f2a_pcw_copy_section(&mut *w, dst_ord, cube.part_id, dir.cubes, cube.off, cube.len)?;
             }
         }
         Ok(())
@@ -89,7 +89,7 @@ unsafe fn pcw_key_span(sorted: Section<'_>, n: u32, start: u32, multi: &mut bool
     }
 }
 unsafe fn pcw_merge_group(
-    dst: *mut crate::cube::abi::SiftScopePoolC,
+    dst: &mut crate::cube::abi::SiftScopePoolC,
     src_sec: Section<'_>,
     sorted: Section<'_>,
     g_lo: u32,
@@ -186,7 +186,7 @@ unsafe fn pcw_append_dir_and_seal(
 }
 
 pub unsafe fn sift_rs_f2a_pcw_finish(
-    w: *mut SiftPartContribWriterC,
+    w: &mut SiftPartContribWriterC,
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         let out_dir = if used_sorted_dir { dst_dir } else { old_dir };
         let out_dir_cx = if used_sorted_dir { dst_cx } else { old_cx };
         sift_f2a_scpool_init(out_dir, sift_pg_base::pg::context(out_dir_cx), wr.pool_inline)?;
-        sift_f2a_scpool_attach_budget(out_dir.cast(), sort_budget);
+        sift_f2a_scpool_attach_budget(&mut *out_dir.cast(), sort_budget);
         let mut merge_cx = ptr::null_mut();
         sift_f2a_allocset_exact_create(
             sift_pg_base::pg::context(old_cx),
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                     e.cube_off = off;
                 } else {
                     pcw_merge_group(
-                        dst_blob.cast(),
+                        &mut *dst_blob.cast(),
                         pool_sec,
                         sorted,
                         i,
@@ -349,7 +349,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         };
         sift_rs_f2a_pcontrib_encode(&kr.l2_all, &kr.l2_months, ptr::null(), ex_all, ex_mo, ptr::null(), &mut buf)?;
         let blob = buf.as_slice();
-        sift_rs_f2a_pcw_add_bytes(pcw, kr.ord, kr.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
+        sift_rs_f2a_pcw_add_bytes(&mut *pcw, kr.ord, kr.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
         drop(buf);
         sift_scube_free(&mut kr.l2_all);
         scube_init_inner(&mut kr.l2_all, shape)?;

@@ -90,8 +90,8 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             (p.all.as_ptr(), p.months.as_ptr().cast::<c_void>(), p.days.as_ptr().cast::<c_void>());
         let live = p.cube_live.as_ptr();
         if *live {
-            sift_scube_clear(all_p);
-            sift_smonth_clear(months_p.cast());
+            sift_scube_clear(&mut *all_p);
+            sift_smonth_clear(&mut *months_p.cast());
             sift_sday_clear(days_p.cast());
         } else {
             sift_scube_init(all_p, sc.shape);

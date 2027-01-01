@@ -24,20 +24,12 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_mask(
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    day: &mut [SiftScopeCubeAccC],
-    has: &mut [bool],
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = v3_days_scan(
-            m,
-            key_ord,
-            excl_mode,
-            lo_day,
-            hi_day,
-            meas_mask,
-            DayTarget::Days(day.as_mut_ptr(), has.as_mut_ptr()),
-        )?;
+        *ok_out = v3_days_scan(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Days(day, has))?;
         Ok(())
     }
 }
@@ -49,8 +41,8 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_need(
     hi_day: i32,
     has_need: bool,
     need: crate::scope::store::hot_cache::CSiftScopeNeedMask,
-    day: &mut [SiftScopeCubeAccC],
-    has: &mut [bool],
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -69,8 +61,8 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
-    day: &mut [SiftScopeCubeAccC],
-    has: &mut [bool],
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -92,7 +84,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
     key_ord: u32,
     month: i32,
     _distinct: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -194,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_excl_month_range_cube(
     mo_lo: i32,
     mo_hi: i32,
     distinct: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -215,7 +207,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
     key_ord: u32,
     year: i32,
     _distinct: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -370,7 +362,7 @@ pub(crate) unsafe fn read_l2_month_range_stored(
     mo_lo: i32,
     mo_hi: i32,
     need_c: crate::cube::abi::SiftScopeNeedMaskC,
-    out_ptr: &mut SiftScopeCubeAccC,
+    out_ptr: *mut SiftScopeCubeAccC,
     have: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -439,7 +431,7 @@ pub(crate) unsafe fn read_excl_month_range_stored(
     mo_lo: i32,
     mo_hi: i32,
     need_c: crate::cube::abi::SiftScopeNeedMaskC,
-    out_ptr: &mut SiftScopeCubeAccC,
+    out_ptr: *mut SiftScopeCubeAccC,
     have: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[CUBE_GRANULES] += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
+            status = sift_rs_f2a_homes_runs(&mut *v.homes, &*src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
             if status.is_ok() {
                 let pgen = if has_source { active_gen } else { part_gen_in(*v.parts_ptr, *v.nparts, gidx) };
                 status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen);
@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         {
             let homes = if (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 { v.homes.cast_const() } else { ptr::null() };
             status = sift_rs_f2a_mpost_note_granule(
-                v.mpost,
+                &mut *v.mpost,
                 *v.cur_part_id,
                 gidx,
                 &h,
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, true);
                     } else {
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
+                        status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut _t);
                     }
                 }
                 if status.is_ok() {
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             } else if sp.row_filter || nlive < h.nrows || h.nabsorbed > 0 {
                 let mut touched = false;
-                status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched);
+                status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut touched);
                 if status.is_ok() {
                     *v.stats_core.add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
                 }
@@ -146,8 +146,13 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     status = spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord);
                 }
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
-                    status =
-                        sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
+                    status = sift_rs_f2a_homes_runs(
+                        &mut *v.homes,
+                        &*src,
+                        gidx,
+                        &h,
+                        sift_pg_base::pg::context(*v.caller_ptr),
+                    );
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
@@ -163,7 +168,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                         let skip = if (fit & SIFT_HOMES_LACK) != 0 { u32::MAX } else { o };
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t);
+                        status = granule_cut(b, &v, &sp, &*src, gidx, &h, skip, &mut _t);
                     } else {
                         if ord < 0 {
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
@@ -176,12 +181,12 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else {
                 let mut hits_range = true;
                 if h.member.has_min_max {
-                    status = sift_rs_f2a_spm_range_hits(v.pm, h.member.min, h.member.max, &mut hits_range);
+                    status = sift_rs_f2a_spm_range_hits(&*v.pm, h.member.min, h.member.max, &mut hits_range);
                 }
                 if status.is_ok() && h.member.has_min_max && !hits_range {
                     if sbld_mpost_want(&v, gidx) && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0 {
                         status = sift_rs_f2a_mpost_note_granule(
-                            v.mpost,
+                            &mut *v.mpost,
                             *v.cur_part_id,
                             gidx,
                             &h,
@@ -199,7 +204,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 } else if status.is_ok() {
                     sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                     let mut _t = false;
-                    status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
+                    status = granule_cut(b, &v, &sp, &*src, gidx, &h, u32::MAX, &mut _t);
                 }
             }
         }

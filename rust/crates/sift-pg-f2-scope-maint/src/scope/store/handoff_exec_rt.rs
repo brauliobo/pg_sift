@@ -131,7 +131,7 @@ unsafe fn handoff_pool_open(
         let mcxt = sift_host_current_mcxt();
         sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?;
         if !pb.is_null() {
-            sift_scpool_attach_budget(pool, pb.cast());
+            sift_scpool_attach_budget(&mut *pool, pb.cast());
         }
         *has_pool = true;
         Ok(())

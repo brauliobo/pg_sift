@@ -23,8 +23,8 @@ impl Drop for SubStateGuard {
 }
 
 unsafe fn sub_gran_checked(
-    l2: *mut SiftKeySubStateC,
-    src: *const SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
+    src: &SiftKeySubStateC,
     losses: &mut SubLosses,
     exact: &mut bool,
 ) -> Result<(), SiftError> {
@@ -54,7 +54,7 @@ unsafe fn sub_gran_checked(
 unsafe fn repair_l2_from_slices(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
-    l2: *mut SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     loss_mo: &SiftScopeSubLossC,
 ) -> Result<bool, SiftError> {
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
             }
             if exact && !gone.is_null() {
-                sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
+                sift_rs_f2a_scope_sub_dsets_exact(l2, &*gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
             }
             if exact && lossless_ret {
                 losses.all.dsets = 0;

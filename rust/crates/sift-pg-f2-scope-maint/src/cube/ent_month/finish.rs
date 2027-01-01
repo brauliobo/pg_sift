@@ -3,13 +3,18 @@ use super::spill::{EmSink, em_merge, em_write_run};
 use super::*;
 use crate::cube::out::ScopeOut;
 pub unsafe fn sift_rs_f2a_em_get(
-    ar: &mut SiftEntityMonthAccC,
+    a: *mut SiftEntityMonthAccC,
     mut k: EmKeyC,
     part_ok: bool,
-) -> Result<Option<u32>, sift_host::SiftError> {
+    slot_out: &mut *mut c_char,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let ar = {
+            *slot_out = ptr::null_mut();
+            &mut *a
+        };
         if ar.sparse {
-            return Ok(None);
+            return Ok(());
         }
         if ar.drop_part_id {
             k.part_id = 0;
@@ -22,10 +27,11 @@ pub unsafe fn sift_rs_f2a_em_get(
             && ar.last_key.part_id == k.part_id
         {
             sift_f2a_em_test_note_slot_cache_hit();
-            return Ok(Some(ar.last_idx));
+            *slot_out = em_slot_at(ar, ar.last_idx);
+            return Ok(());
         }
         if ar.ht_cap == 0 {
-            sift_rs_f2a_em_rehash(ar, 256)?;
+            sift_rs_f2a_em_rehash(&mut *a, 256)?;
         }
         let h64 = em_hash64(&k);
         let mut at = ((h64 ^ (h64 >> 32)) as u32) & (ar.ht_cap - 1);
@@ -45,17 +51,19 @@ pub unsafe fn sift_rs_f2a_em_get(
                 ar.last_key = k;
                 ar.last_idx = idx;
                 ar.last_valid = true;
-                return Ok(Some(idx));
+                *slot_out = slot;
+                return Ok(());
             }
             at = (at + 1) & (ar.ht_cap - 1);
         }
         if ar.n == ar.max_entries {
-            if sift_rs_f2a_em_collapse_parts(ar)? {
+            let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
+            if collapsed {
                 k.part_id = 0;
-                return sift_rs_f2a_em_get(ar, k, part_ok);
+                return sift_rs_f2a_em_get(a, k, part_ok, slot_out);
             }
-            sift_em_drop(Some(ar));
-            return Ok(None);
+            sift_em_drop(a);
+            return Ok(());
         }
         em_hll_add(&mut ar.hll, h64);
         if !ar.drop_part_id {
@@ -67,17 +75,19 @@ pub unsafe fn sift_rs_f2a_em_get(
         if (ar.hll_adds & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
             em_hll_union(ar);
             if em_too_sparse(ar) {
-                if sift_rs_f2a_em_collapse_parts(ar)? {
+                let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
+                if collapsed {
                     k.part_id = 0;
-                    return sift_rs_f2a_em_get(ar, k, part_ok);
+                    return sift_rs_f2a_em_get(a, k, part_ok, slot_out);
                 }
-                sift_em_drop(Some(ar));
-                return Ok(None);
+                sift_em_drop(a);
+                return Ok(());
             }
         }
         if part_ok && ar.n > 0 && em_mem_used(ar) + em_slot_width(ar) > ar.budget {
-            if sift_rs_f2a_em_part_open(ar)? {
-                return Ok(None);
+            let opened = sift_rs_f2a_em_part_open(&mut *a)?;
+            if opened {
+                return Ok(());
             }
         }
         let mut cap = ar.cap;
@@ -94,15 +104,18 @@ pub unsafe fn sift_rs_f2a_em_get(
             let max_by_b = (slot_budget.saturating_sub(ov_nodim)) / width;
             cap = (cap as usize).min(max_by_b).max((ar.cap as usize).max(1)) as u32;
             if ar.n > 0 && (cap == ar.n || (cap as usize) * width + overhead > ar.budget) {
-                if part_ok && sift_rs_f2a_em_part_open(ar)? {
-                    return Ok(None);
+                if part_ok {
+                    let opened = sift_rs_f2a_em_part_open(&mut *a)?;
+                    if opened {
+                        return Ok(());
+                    }
                 }
-                sift_rs_f2a_em_spill(ar)?;
+                sift_rs_f2a_em_spill(a)?;
                 if ar.sparse {
-                    return Ok(None);
+                    return Ok(());
                 }
                 if ar.n > 0 || (ar.drop_part_id && k.part_id != 0) {
-                    return sift_rs_f2a_em_get(ar, k, part_ok);
+                    return sift_rs_f2a_em_get(a, k, part_ok, slot_out);
                 }
                 at = ((h64 ^ (h64 >> 32)) as u32) & (ar.ht_cap - 1);
                 cap = ar.cap;
@@ -125,55 +138,64 @@ pub unsafe fn sift_rs_f2a_em_get(
             }
             drop(_mcxt);
         }
-        let idx = ar.n;
-        let slot = em_slot_at(ar, idx);
+        let slot = em_slot_at(ar, ar.n);
         sift_pg_base::guard::opt_slice_mut(slot, ar.slot_size).fill(0);
         let h = &mut *slot.cast::<EmSlotHdrC>();
         h.k = k;
-        set_slot_dim_slot(h, idx);
+        set_slot_dim_slot(h, ar.n);
         if !ar.slot_dims.is_null() {
-            let ds = em_slot_dims(ar, idx);
+            let ds = em_slot_dims(ar, ar.n);
             sift_pg_base::zero::zero_slice(ds, ar.ndim_all as usize);
             sift_scube_dim_init_arr(&ar.shape, ds);
         }
         ar.n += 1;
         if u64::from(ar.n) * 2 > u64::from(ar.ht_cap) {
-            sift_rs_f2a_em_rehash(ar, ar.ht_cap * 2)?;
+            sift_rs_f2a_em_rehash(&mut *a, ar.ht_cap * 2)?;
         } else {
             ar.ht.add(at as usize).write(ar.n);
         }
         ar.last_key = k;
-        ar.last_idx = idx;
+        ar.last_idx = ar.n - 1;
         ar.last_valid = true;
-        Ok(Some(idx))
+        *slot_out = slot;
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
-    ar: Option<&mut SiftEntityMonthAccC>,
+    a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(ar) = ar else {
+        if a.is_null() {
             return Ok(());
-        };
-        if src.row_count == 0 || !em_accept_entity(ar, entity_id)? {
+        }
+        let (ar, sr) = (&mut *a, &*src);
+        if sr.row_count == 0 {
             return Ok(());
+        }
+        match em_accept_entity(a, entity_id) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(e) => return Err(e),
         }
         if ar.n > 0 && em_mem_used(ar) > ar.budget {
-            sift_rs_f2a_em_spill(ar)?;
+            sift_rs_f2a_em_spill(a)?;
         }
         let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
-        let Some(slot_idx) = sift_rs_f2a_em_get(ar, k, false)? else {
-            return Ok(());
-        };
-        em_slot_add_cube(ar, em_slot_at(ar, slot_idx), src, true)
+        let mut slot = ptr::null_mut();
+        let st = sift_rs_f2a_em_get(a, k, false, &mut slot);
+        if !st.is_ok() || slot.is_null() {
+            return st;
+        }
+        em_slot_add_cube(ar, slot, sr, true)
     }
 }
-unsafe fn em_accept_entity(ar: &mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
+unsafe fn em_accept_entity(a: *mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let ar = &mut *a;
         if ar.sparse {
             return Ok(false);
         }
@@ -181,14 +203,18 @@ unsafe fn em_accept_entity(ar: &mut SiftEntityMonthAccC, entity_id: i64) -> Resu
             return Ok(false);
         }
         ar.calls = ar.calls.wrapping_add(1);
-        if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 && sift_rs_f2a_em_aborted(ar)? {
-            return Ok(false);
+        if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
+            let mut ab = false;
+            sift_rs_f2a_em_aborted(a, &mut ab)?;
+            if ab {
+                return Ok(false);
+            }
         }
         Ok(true)
     }
 }
 pub unsafe fn sift_rs_f2a_em_add_cube(
-    a: Option<&mut SiftEntityMonthAccC>,
+    a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
@@ -197,146 +223,170 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
     unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src) }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
-    ar: Option<&mut SiftEntityMonthAccC>,
+    a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     r: &SiftScopeRowsC,
     row: u32,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(ar) = ar else {
-            return Ok(());
-        };
-        if !em_accept_entity(ar, entity_id)? {
+        if a.is_null() {
             return Ok(());
         }
+        let (ar, rr) = (&mut *a, &*r);
+        match em_accept_entity(a, entity_id) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(e) => return Err(e),
+        }
         let ri = row as usize;
-        let month_id = if !r.time.is_null()
-            && (r.time_null.is_null() || { sift_pg_base::guard::opt_slice(r.time_null, r.n as usize)[ri] == 0 })
+        let month_id = if !rr.time.is_null()
+            && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 })
         {
-            scope_month_of(sift_pg_base::guard::opt_slice(r.time, r.n as usize)[ri])
+            scope_month_of(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri])
         } else {
             SIFT_SCOPE_NO_MONTH
         };
         let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
-        sift_rs_f2a_em_add_row_key(ar, &k, r, row)
+        sift_rs_f2a_em_add_row_key(a, &k, r, row)
     }
 }
 unsafe fn fold_rows(
-    a: &mut SiftEntityMonthAccC,
-    src: &crate::cube::abi::SiftScopeGranSourceC,
+    a: *mut SiftEntityMonthAccC,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     entity_id: i64,
     is_excl: u8,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if !src.has_rows() {
+        if !src.as_ref().is_some_and(crate::cube::abi::SiftScopeGranSourceC::has_rows) {
             return Ok(false);
         }
         let mut rows = SiftScopeRowsFullC::default();
-        src.rows(gidx, &mut rows)?;
-        let rb = rows.as_rows();
+        (*src).rows(gidx, &mut rows)?;
+        let rb = (&rows).as_rows();
         for r in 0..rb.n {
-            sift_rs_f2a_em_add_row_map(Some(a), entity_id, rb, r, is_excl)?;
+            sift_rs_f2a_em_add_row_map(a, entity_id, rb, r, is_excl)?;
         }
         Ok(true)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
-    a: Option<&mut SiftEntityMonthAccC>,
-    src: Option<&crate::cube::abi::SiftScopeGranSourceC>,
+    a: *mut SiftEntityMonthAccC,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
-    gc: Option<&SiftScopeGranCubeC>,
+    gc: *const SiftScopeGranCubeC,
     by_month: bool,
     is_excl: u8,
-) -> Result<bool, sift_host::SiftError> {
+    used_rows_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(a) = a else {
-            return Ok(false);
-        };
-        if !sift_em_live(Some(a)) {
-            return Ok(false);
+        *used_rows_out = false;
+        if !sift_em_live(a) {
+            return Ok(());
         }
-        let src = src.ok_or_else(|| sift_host::SiftError::invariant("entity_month: missing granule source"))?;
-        let entity_id = h.member.min;
-        if by_month && h.time.nnull > 0 && h.time.nnull < h.nrows && fold_rows(a, src, gidx, entity_id, is_excl)? {
-            return Ok(true);
+        let hr = &*h;
+        let entity_id = hr.member.min;
+        if by_month && hr.time.nnull > 0 && hr.time.nnull < hr.nrows {
+            *used_rows_out = fold_rows(a, src, gidx, entity_id, is_excl)?;
+            if *used_rows_out {
+                return Ok(());
+            }
         }
         let own;
-        let gcr = match gc {
-            Some(gc) => gc,
-            None => {
-                own = src.cube(gidx)?;
-                &own
-            }
+        let gcr = if gc.is_null() {
+            own = (*src).cube(gidx)?;
+            &own
+        } else {
+            &*gc
         };
         if by_month && !gcr.months.is_null() {
             let mt = &*gcr.months;
             if mt.n > 0 {
                 for me in sift_pg_base::guard::opt_slice(mt.e, mt.n.max(0) as usize) {
-                    sift_rs_f2a_em_add_cube_map(Some(a), entity_id, me.month_id, is_excl, &me.cube)?;
+                    sift_rs_f2a_em_add_cube_map(a, entity_id, me.month_id, is_excl, &me.cube)?;
                 }
-                return Ok(false);
+                return Ok(());
             }
         }
-        if by_month && h.time.nnull == 0 && h.nrows > 0 && fold_rows(a, src, gidx, entity_id, is_excl)? {
-            return Ok(true);
+        if by_month && hr.time.nnull == 0 && hr.nrows > 0 {
+            *used_rows_out = fold_rows(a, src, gidx, entity_id, is_excl)?;
+            if *used_rows_out {
+                return Ok(());
+            }
         }
-        if !gcr.all.is_null() && (*gcr.all).row_count > 0 {
-            sift_rs_f2a_em_add_cube_map(Some(a), entity_id, SIFT_SCOPE_NO_MONTH, is_excl, &*gcr.all)?;
+        if !gcr.all.is_null() {
+            if (&*gcr.all).row_count > 0 {
+                return sift_rs_f2a_em_add_cube_map(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, &*gcr.all);
+            }
         }
-        Ok(false)
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_em_finish(
-    ar: &mut SiftEntityMonthAccC,
+    a: *mut SiftEntityMonthAccC,
     out: &mut dyn ScopeOut,
-) -> Result<bool, sift_host::SiftError> {
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_f2a_phase_visit_em(2);
-        if ar.sparse || sift_rs_f2a_em_aborted(ar)? {
-            return Ok(false);
+        let ar = {
+            sift_f2a_phase_visit_em(2);
+            *ok_out = false;
+            &mut *a
+        };
+        if ar.sparse {
+            return Ok(());
+        }
+        let mut aborted = false;
+        sift_rs_f2a_em_aborted(a, &mut aborted)?;
+        if aborted {
+            return Ok(());
         }
         em_hll_union(ar);
-        if em_too_sparse(ar) && !sift_rs_f2a_em_collapse_parts(ar)? {
-            sift_em_drop(Some(ar));
-            return Ok(false);
+        if em_too_sparse(ar) {
+            let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
+            if !collapsed {
+                sift_em_drop(a);
+                return Ok(());
+            }
         }
-        sift_rs_f2a_em_drain_parts(ar)?;
+        sift_rs_f2a_em_drain_parts(a)?;
         if ar.sparse {
-            return Ok(false);
+            return Ok(());
         }
         if ar.n == 0 && ar.nruns == 0 {
-            return Ok(true);
+            *ok_out = true;
+            return Ok(());
         }
         if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
             let raw_entries = u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
             if raw_entries > u64::from(ar.max_entries)
-                || sift_em_hll_estimate(&ar.hll[..EM_HLL_M]) > f64::from(ar.max_entries) * 0.85
+                || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
             {
-                let _collapsed = sift_rs_f2a_em_collapse_parts(ar)?;
+                let _collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             }
         }
         while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {
             let total = ar.nruns + u32::from(ar.n != 0);
             let take = 2 + (total - 2) % (ar.fan_in - 1);
             let first = ar.nruns - take + u32::from(ar.n != 0);
-            em_write_run(ar, first)?;
+            em_write_run(a, first)?;
             em_release_dims(ar, false);
             ar.n = 0;
         }
         let mut eo = EmOut::new(out, 0, ptr::null_mut())?;
-        let (max_entries, abort_flag) = (ar.max_entries, ar.abort_flag);
-        let res = em_merge(ar, 0, &mut EmSink::Finish(&mut eo, max_entries, abort_flag));
+        let (max_entries, abort_flag, mut ok) = (ar.max_entries, ar.abort_flag, true);
+        let mut status = em_merge(a, 0, &mut EmSink::Finish(&mut eo, max_entries, abort_flag), &mut ok);
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
         em_close_runs(ar);
-        let ok = res?;
-        if ok {
-            eo.finish()?;
+        if status.is_ok() && ok {
+            status = eo.finish();
         }
-        Ok(ok)
+        status?;
+        *ok_out = ok;
+        Ok(())
     }
 }

@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut l1_hi = vec![0u32; total_nodes.max(1)];
         let mut l1_dayindex = Vec::with_capacity(total_nodes);
         let mut di_cache: (*const SiftScopeMetaC, Option<Section<'static>>) = (ptr::null(), None);
-        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, em, &mut l0_off64)?;
+        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, &*em, &mut l0_off64)?;
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L1, &mut s)?;
         let mut nnodes = 0u32;
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     s,
                     nnodes,
                     i,
-                    node_rec,
+                    &*node_rec,
                     Section::EMPTY,
                     &mut descs[idx],
                     &mut l1_hi[idx],

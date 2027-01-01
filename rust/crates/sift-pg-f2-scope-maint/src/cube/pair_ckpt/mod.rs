@@ -31,11 +31,11 @@ pub(super) unsafe fn pck2_begin_open<T>(
     }
 }
 pub(super) unsafe fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
-    unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, ok)) }
+    unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
 }
 pub(crate) unsafe fn pck2_stage_flush_pool(
     stage: &mut SiftPck2StageC,
-    pool: *mut crate::cube::abi::SiftScopePoolC,
+    pool: &mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -94,7 +94,7 @@ use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     s: Section<'_>,
     h: *mut SiftPairCkptV2HdrC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, hr) = {
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_f2a_pck2_check(s: Section<'_>) -> Result<bool, SiftError> 
         Ok(sum_mem == h.nmembers)
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: *mut bool) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
         sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok)?;
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: *mut bool) -> Re
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     st: &mut SiftPck2StageC,
-    pool: *mut crate::cube::abi::SiftScopePoolC,
+    pool: &mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
                 if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || stage.nruns >= PCK2_STAGE_RUNS {
                     status = pck2_stage_flush_pool(
                         &mut stage,
-                        pool.as_mut_ptr().cast(),
+                        &mut *pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
                 total_members += 1;
                 status = sift_rs_f2a_pck2_stage_flush(
                     &mut stage,
-                    pool.as_mut_ptr().cast(),
+                    &mut *pool.as_mut_ptr().cast(),
                     &mut blocks,
                     &mut nblocks,
                     &mut bcap,
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
 }
 pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     out: &mut dyn ScopeOut,
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut handled = false;

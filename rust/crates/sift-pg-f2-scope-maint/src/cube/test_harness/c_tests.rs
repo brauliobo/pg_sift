@@ -63,14 +63,14 @@ unsafe fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
     unsafe {
         for i in 0..m.hdr.nkeys.min(MAX_WALK) {
             let root = root_at(m, i)?;
-            read_cube(|acc, ok| sift_rs_f2a_scope_key_cube(m, &root, SIFT_SCOPE_NO_MONTH, acc, ok))?;
-            granule_refs(|refs, n| sift_rs_f2a_scope_key_refs(m, &root, refs, n))?;
+            read_cube(|acc, ok| sift_rs_f2a_scope_key_cube(m, &root, SIFT_SCOPE_NO_MONTH, acc, &mut *ok))?;
+            granule_refs(|refs, n| sift_rs_f2a_scope_key_refs(m, &root, refs, &mut *n))?;
             sift_scope_l2_find(m, root.scope_key, &mut SiftScopeL2RootC::default());
         }
         for i in 0..m.hdr.nl1_nodes.min(MAX_WALK) {
             let node = node_at(m, i)?;
             read_cube(|acc, ok| {
-                sift_rs_f2a_scope_node_cube_needs_stored(m, &node, SIFT_SCOPE_NO_MONTH, true, true, acc, ok)
+                sift_rs_f2a_scope_node_cube_needs_stored(m, &node, SIFT_SCOPE_NO_MONTH, true, true, acc, &mut *ok)
             })?;
             let mut refs = vec![SiftScopeGranRefC::default(); node.nrefs.max(1) as usize];
             sift_rs_f2a_scope_node_refs(m, &node, refs.as_mut_ptr(), &mut 0)?;
@@ -93,7 +93,7 @@ unsafe fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
                     true,
                     shape,
                     acc,
-                    ok,
+                    &mut *ok,
                 )
             })?;
         }
@@ -159,7 +159,7 @@ unsafe extern "C" fn sift_test_cube_read(bytes: *const u8, len: u32) {
     unsafe {
         rs_void(|| {
             read_cube(|acc, ok| {
-                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(bytes.cast(), len, acc, true, true, ok)
+                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(bytes.cast(), len, acc, true, true, &mut *ok)
             })
         });
     }
@@ -327,7 +327,7 @@ unsafe extern "C" fn sift_mpost_lookup_parts(
                 covered,
                 cb,
                 cb_arg,
-                o,
+                &mut *o,
             )
         })
     }
@@ -339,7 +339,7 @@ unsafe extern "C" fn sift_mpost_merge_sources(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(job.cast(), out_pool, out_sec, o)
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(job.cast(), out_pool, out_sec, &mut *o)
         })
     }
 }

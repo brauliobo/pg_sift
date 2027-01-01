@@ -72,7 +72,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Record + Default>(
     }
 }
 pub(super) unsafe fn stitch_l1_nodes(
-    hr: *mut CSiftHandoffReader,
+    hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: *mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
@@ -107,14 +107,14 @@ pub(super) unsafe fn stitch_l1_nodes(
                 d.key_ordinal += key_ord_base;
                 let (new_hi, need_off64) =
                     crate::f2::cube::emit::sections::relocate_l1_node_wide(&mut d, old_base, new_at, blen);
-                sift_rs_f2a_emit_stream_stitch_l1_desc(st, &d, new_hi, need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_l1_desc(&mut *st, &d, new_hi, need_off64)?;
             }
             Ok(())
         })
     }
 }
 pub(super) unsafe fn stitch_roots_and_topk(
-    hr: *mut CSiftHandoffReader,
+    hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: *mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
@@ -171,7 +171,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     }
                 }
                 let tp = if tlens[i] > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
-                sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlens[i], need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_root(&mut *st, &mut r, tp, tlens[i], need_off64)?;
                 toff += tlens[i] as usize;
             }
             Ok(())

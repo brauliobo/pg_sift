@@ -2,7 +2,7 @@ use super::unspill::{ensure_l1_excl, fold_months_leaves};
 use super::*;
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_gran_tables(
-    dst_all: *mut SiftScopeCubeAccC,
+    dst_all: &mut SiftScopeCubeAccC,
     dst_months: *mut SiftScopeMonthTableC,
     dst_days: *mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
@@ -13,10 +13,10 @@ unsafe fn merge_gran_tables(
     unsafe {
         sift_rs_f2a_scube_merge(dst_all, gcr.all)?;
         if ht && !gcr.days.is_null() {
-            sift_rs_f2a_sday_merge(dst_days, sh, gcr.days)?;
+            sift_rs_f2a_sday_merge(dst_days, sh, &*gcr.days)?;
         }
         if ht && fold_months && !gcr.months.is_null() {
-            sift_rs_f2a_smonth_merge(dst_months, sh, gcr.months)?;
+            sift_rs_f2a_smonth_merge(dst_months, sh, &*gcr.months)?;
         }
         Ok(())
     }
@@ -63,17 +63,17 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
             st = sift_rs_f2a_scube_merge_leaves(&mut *l1_all, &*gcr.all);
         }
         if st.is_ok() && ht && !gcr.days.is_null() {
-            st = sift_rs_f2a_sday_merge(l1_dy, l1_sh, gcr.days);
+            st = sift_rs_f2a_sday_merge(l1_dy, l1_sh, &*gcr.days);
         }
         st?;
         if ht && !gcr.months.is_null() {
-            sift_rs_f2a_smonth_merge(l2_mo, sh, gcr.months)?;
+            sift_rs_f2a_smonth_merge(l2_mo, sh, &*gcr.months)?;
             if gcr.days.is_null() {
-                fold_months_leaves(l1_mo, l1_sh, gcr.months, false)?;
+                fold_months_leaves(l1_mo, l1_sh, &*gcr.months, false)?;
             } else if !gcr.all.is_null() {
                 let allr = &*gcr.all;
                 if allr.has_time && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max)) {
-                    fold_months_leaves(l1_mo, l1_sh, gcr.months, true)?;
+                    fold_months_leaves(l1_mo, l1_sh, &*gcr.months, true)?;
                 }
             }
         }
@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             *rid = start + (j as u32);
         }
         if sbld_l1_meas_only(&sp) {
-            sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, rows, rids.as_ptr(), len)?;
+            sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, &*rows, rids.as_ptr(), len)?;
         } else {
             let l1e = &mut *(&*k).l1_excl;
             sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -380,7 +380,7 @@ impl MonthAddCursor {
                         );
                     }
                 } else {
-                    let after = sift_scube_bytes(self.cur_c);
+                    let after = sift_scube_bytes(&*self.cur_c);
                     tr.bytes = tr.bytes.wrapping_add(after.wrapping_sub(self.cur_before));
                 }
             }
@@ -401,7 +401,7 @@ impl MonthAddCursor {
             if self.cur_mid != Some(mid) {
                 self.flush(t);
                 let mut c = ptr::null_mut();
-                sift_rs_f2a_smonth_get(t, mid, shape, &mut c)?;
+                sift_rs_f2a_smonth_get(&mut *t, mid, shape, &mut c)?;
                 self.cur_mid = Some(mid);
                 self.cur_c = c;
                 let cs = (&*c).shape;
@@ -409,7 +409,7 @@ impl MonthAddCursor {
                 if self.cur_flat {
                     self.cur_nl = (&*c).null_leaves;
                 } else {
-                    self.cur_before = sift_scube_bytes(c);
+                    self.cur_before = sift_scube_bytes(&*c);
                 }
             }
             scube_add_row_inner(self.cur_c, sr, 0, bin_cut)

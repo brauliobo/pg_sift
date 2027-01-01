@@ -66,7 +66,7 @@ unsafe fn sday_undump(
     p: *const c_char,
     len: u32,
     shape: SiftScopeShapeC,
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if len == 0 {
@@ -121,7 +121,7 @@ unsafe fn sday_undump(
 pub unsafe fn sift_rs_f2a_key_tables_put(
     out: &mut PgBytes<'_>,
     all: &SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
+    months: &SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -247,7 +247,7 @@ unsafe fn fold_tables(
     r: &mut RawRd,
     all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         fold_cube(r, all)?;
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
     shape: SiftScopeShapeC,
     all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
     next_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

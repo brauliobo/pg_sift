@@ -28,7 +28,7 @@ unsafe fn copy_and_stitch_descs<T>(
     }
 }
 unsafe fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(
-    pool: *mut SiftScopePoolC,
+    pool: &mut SiftScopePoolC,
     val: &T,
     count: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -123,7 +123,7 @@ unsafe fn stitch_opt_shard(
                     rebind_l2_root(hr_sec, ft.l2_off, &mut r, &mut *info.l2_pool, opt, &mut need_off64, &mut scratch)?;
                 }
                 let tp = if tlen > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
-                sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlen, need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_root(&mut *st, &mut r, tp, tlen, need_off64)?;
                 toff += tlen as usize;
                 opt_drain_year_cells(&mut y_cur, opt, key_ord_base, k, 0, true)?;
                 if info.has_excl
@@ -150,9 +150,9 @@ unsafe fn stitch_opt_shard(
                             &mut *info.excl_pool,
                             opt,
                         )?;
-                        append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months)?;
+                        append_pod_and_inc(&mut *info.excl_month_pool, &em, info.nexcl_months)?;
                     }
-                    append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys)?;
+                    append_pod_and_inc(&mut *info.excl_key_pool, &ek, info.nexcl_keys)?;
                 }
             }
         }
@@ -200,7 +200,7 @@ impl ParStitchCtx {
     ) {
         let i = idx as usize;
         unsafe {
-            sift_f2a_handoff_reader_close(reader);
+            sift_f2a_handoff_reader_close(&mut *reader);
             if ok && plan.shard_len[i].disk_len > 0 {
                 let _ = sift_f2a_handoff_delete_file(&mut *self.fs, name.as_ptr().cast());
             }
@@ -274,7 +274,15 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 if ft.nkeys > 0 {
                     let (key_ord_base, l1_node_base) = (*info.nkeys, *info.nnodes);
                     sift_f2a_par_stitch_hook(idx, &info)?;
-                    stitch_l1_nodes(hr.as_mut_ptr().cast(), &ft, st, &info, key_ord_base, l1_node_base, &mut io_buf)?;
+                    stitch_l1_nodes(
+                        &mut *hr.as_mut_ptr().cast(),
+                        &ft,
+                        st,
+                        &info,
+                        key_ord_base,
+                        l1_node_base,
+                        &mut io_buf,
+                    )?;
                     let mm_byte_base = (&*info.mm_pool).len;
                     shard_copy_to_write(hr.as_mut_ptr().cast(), ft.mm_off, ft.mm_len, &mut *info.mm_pool, &mut io_buf)?;
                     if let Some(opt) = sift_emit_stream_opt(st).as_mut() {
@@ -302,7 +310,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             (&*info.l2_pool).len
                         };
                         stitch_roots_and_topk(
-                            hr.as_mut_ptr().cast(),
+                            &mut *hr.as_mut_ptr().cast(),
                             &ft,
                             st,
                             &info,
@@ -342,7 +350,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             ctx.close_shard(plan, idx, hr.as_mut_ptr(), &name, sres.is_ok());
             sres?;
             if !jr.range_done.is_null() {
-                sift_f2a_merge_job_range_done(job)?;
+                sift_f2a_merge_job_range_done(&*job)?;
             }
             if !jr.peak_bytes.is_null() && (idx.is_multiple_of(8) || idx + 1 == plan.nitems) {
                 let cur = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(root_cx), true) as u64;
@@ -369,7 +377,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
             if slen.raw_len == 0 {
                 if slot >= 0 {
                     plan.shard_slot[idx as usize] = 0;
-                    sift_f2a_par_plan_slot_release(ctx.plan, slot);
+                    sift_f2a_par_plan_slot_release(&mut *ctx.plan, slot);
                 }
                 continue;
             }

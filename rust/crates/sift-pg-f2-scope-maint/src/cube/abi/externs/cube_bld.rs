@@ -77,7 +77,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
         for pool in [&mut b.l0pool, &mut b.entries_pool, &mut b.l1pool, raw_a, raw_b] {
             pool.spill.close_files();
         }
-        sift_f2a_mpost_close_files(&raw mut b.mpost);
+        sift_f2a_mpost_close_files(&mut b.mpost);
         crate::f2::cube::ent_month::run_writer::sift_em_drop_unwind(b.em);
         b.em = ptr::null_mut();
     }
@@ -170,7 +170,7 @@ pub fn sift_f2a_spec_join_info(spec: &SiftScopeBuildSpecC, shape: &mut SiftScope
     *flags = sp.flags;
 }
 unsafe extern "C" fn pcw_pools_reset_cb(arg: *mut c_void) {
-    unsafe { sift_f2a_pcw_pools_abort(arg.cast()) };
+    unsafe { sift_f2a_pcw_pools_abort(&mut *arg.cast()) };
 }
 pub unsafe fn sift_f2a_pcw_pools_create(
     cx: &HostMemCtx,
@@ -195,7 +195,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
             sift_pg_base::pg::context(own_cx),
             pool_inline,
         )?;
-        crate::f2::cube::pool::sift_scpool_attach_budget(&raw mut p_ref.blob_pool, budget);
+        crate::f2::cube::pool::sift_scpool_attach_budget(&mut p_ref.blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(
             &raw mut p_ref.entry_sort,
             sift_pg_base::pg::context(own_cx),
@@ -210,7 +210,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
+pub unsafe fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
     unsafe {
         let p = &mut *p_v;
         p.blob_pool.spill.close_files();
@@ -246,7 +246,7 @@ pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: boo
     }
 }
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
-    job_v: *const SiftScopeMergeJobC,
+    job_v: &SiftScopeMergeJobC,
     nsrc: &mut u32,
     metas_out: &mut *const *const SiftScopeMetaC,
     shape: *mut SiftScopeShapeC,
@@ -286,9 +286,9 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
     job_v: &RustRefreshJob,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
-    nparts: *mut u32,
+    nparts: &mut u32,
     dirty_part_ids: *mut *const u64,
-    ndirty_part_ids: *mut u32,
+    ndirty_part_ids: &mut u32,
 ) {
     unsafe {
         let j = job_v;

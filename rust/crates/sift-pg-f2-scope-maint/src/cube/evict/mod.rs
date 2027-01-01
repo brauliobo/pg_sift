@@ -104,7 +104,7 @@ fn run_start_at(limit: usize, step: usize) -> usize {
     limit - step.clamp(limit / 8, limit / 2)
 }
 /// Keeps in `max` the most that one step has added to the memory of the build.
-pub(crate) unsafe fn step_note(b: *mut crate::cube::abi::RustScopeBuild, max: *mut usize, from: usize) -> usize {
+pub(crate) unsafe fn step_note(b: *mut crate::cube::abi::RustScopeBuild, max: &mut usize, from: usize) -> usize {
     unsafe {
         let used = sift_f2a_bld_mem_used(b);
         *max = (*max).max(used.saturating_sub(from));
@@ -342,7 +342,7 @@ unsafe fn unspill_months(
                 if !ok {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }
-                let res = sift_rs_f2a_smonth_merge_cube(dst, sp.shape, dir[2 * i] as i32, &raw const cube);
+                let res = sift_rs_f2a_smonth_merge_cube(dst, sp.shape, dir[2 * i] as i32, &cube);
                 sift_scube_free(&raw mut cube);
                 res?;
                 off += clen as usize;
@@ -382,8 +382,8 @@ unsafe fn read_spill_subblock(
 unsafe fn read_spill_node_days(
     sec: Section<'_>,
     nd: &NodeRecC,
-    days: *mut SiftScopeDayTableC,
-    excl_days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
+    excl_days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let d = &nd.d;

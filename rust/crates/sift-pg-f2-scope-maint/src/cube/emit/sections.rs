@@ -67,9 +67,9 @@ pub fn sift_rs_f2a_scope_stream_range(
     }
     Ok(())
 }
-pub(crate) fn sift_rs_f2a_emit_block(
+pub(crate) unsafe fn sift_rs_f2a_emit_block(
     out: &mut dyn ScopeOut,
-    p: Option<&[u8]>,
+    p: *const c_char,
     section: Section<'_>,
     lo: u64,
     len: u32,
@@ -78,15 +78,15 @@ pub(crate) fn sift_rs_f2a_emit_block(
     nmonths: u32,
     delta: i64,
 ) -> Result<(), sift_host::SiftError> {
-    if p.is_none() && (nmonths == 0 || delta == 0) {
+    if p.is_null() && (nmonths == 0 || delta == 0) {
         return sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len));
     }
     let copy;
-    let bytes: &[u8] = if p.is_none() {
+    let bytes: &[u8] = if p.is_null() {
         copy = section.view(lo, u64::from(len))?;
         &copy
     } else {
-        p.unwrap_or_default()
+        unsafe { opt_slice(p.cast(), len as usize) }
     };
     if nmonths == 0 || delta == 0 {
         return out.append(bytes);
@@ -115,17 +115,7 @@ pub(super) unsafe fn emit_aligned_block(
         if p.is_null() && delta == 0 && sec.fits(off, aligned) && out.borrow(sec, off, aligned)? {
             return Ok(());
         }
-        sift_rs_f2a_emit_block(
-            out,
-            sift_pg_base::guard::some_slice(p.cast(), len as usize),
-            sec,
-            off,
-            len,
-            base,
-            cells,
-            nmonths,
-            delta,
-        )
+        sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta)
     }
 }
 pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u64) {
@@ -163,10 +153,12 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
         Ok(())
     }
 }
-pub fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: &mut [SiftScopeSecEntryC], nsec: &mut u32, start: u64) {
-    let i = *nsec as usize;
-    dir[i].len = out.len() - start;
-    *nsec += 1;
+pub unsafe fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: *mut SiftScopeSecEntryC, nsec: &mut u32, start: u64) {
+    unsafe {
+        let i = *nsec as usize;
+        sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len = out.len() - start;
+        *nsec += 1;
+    }
 }
 unsafe fn l0_read_batch(
     em: &SiftEmitC,
@@ -207,7 +199,7 @@ fn l0_expand_entry(
 }
 pub unsafe fn sift_rs_f2a_emit_l0_section(
     out: &mut dyn ScopeOut,
-    dir: &mut [SiftScopeSecEntryC],
+    dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     em: &SiftEmitC,
     off64: &mut bool,
@@ -215,13 +207,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     unsafe {
         let emr = &*em;
         let use64 = emr.l0.len() > u64::from(u32::MAX);
-        dir.as_mut_ptr().add(*nsec as usize).write(SiftScopeSecEntryC {
-            tag: SEC_SCOPE_L0_SLICE,
-            flags: 0,
-            pad: 0,
-            off: 0,
-            len: 0,
-        });
+        dir.add(*nsec as usize).write(SiftScopeSecEntryC { tag: SEC_SCOPE_L0_SLICE, flags: 0, pad: 0, off: 0, len: 0 });
         if out.len() == 0 {
             sift_rs_f2a_scope_stream_range(out, emr.l0.get(), 0, emr.l0.len())?;
         } else if emr.l0.get().memory().is_some_and(|b| !b.is_empty())
@@ -283,7 +269,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let f: [u32; 2] = [emr.l0_nentries, if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
         out.put(&f)?;
         out.put(&emr.l0.len())?;
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, 0);
+        sift_emit_end_section(out, dir, nsec, 0);
         Ok(())
     }
 }
@@ -297,7 +283,7 @@ pub unsafe fn sift_emit_parts(em: &mut SiftEmitC, source: *const c_void, parts: 
         emr.parts = parts;
         if !source.is_null() {
             let (mut src_nparts, mut src_max_gen, mut _has_owners) = (0u32, 0u64, false);
-            sift_f2a_part_source_info(&*source.cast(), &mut src_nparts, &mut src_max_gen, &mut _has_owners);
+            sift_f2a_part_source_info(source.cast(), &mut src_nparts, &mut src_max_gen, &mut _has_owners);
             emr.hdr.nparts = src_nparts;
             emr.hdr.max_part_gen = src_max_gen;
         } else {

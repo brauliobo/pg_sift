@@ -114,7 +114,7 @@ pub(crate) unsafe fn close_sources(srcs: &mut CFuseParSrcs) {
             let source = &mut *srcs.src.add(i);
             sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut());
             if core::mem::take(&mut *srcs.meta_open.add(i)) {
-                let _ = sift_rs_f2a_scope_meta_close(srcs.metas.add(i));
+                let _ = sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i));
             }
             (*srcs.readers.add(i)).close();
         }

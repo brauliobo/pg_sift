@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         let from = sift_f2a_bld_mem_used(b);
         let blk = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n)?;
         sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
-        step_note(b, bld_view(&mut *b).write_max, from);
+        step_note(b, &mut *bld_view(&mut *b).write_max, from);
         let allocd = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(acc_cx), true);
         open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2)?;
         n.block_off = (*l1pool).len;

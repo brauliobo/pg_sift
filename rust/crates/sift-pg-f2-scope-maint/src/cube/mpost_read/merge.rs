@@ -131,7 +131,7 @@ unsafe fn decode_meta_part_cached(
     hdr: &SiftMemberPostHdrC,
     part: &SiftMemberPostPartC,
     span_buf: &mut Vec<SiftMpostSpanC>,
-    acc: *mut SiftMpostAccC,
+    acc: &mut SiftMpostAccC,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(7);
@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(6);
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         let (mut part_source, mut has_part_source) = (ptr::null(), false);
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
         sift_f2a_merge_job_mpost_info(
-            job.cast(),
+            &*job.cast(),
             &mut nsrc,
             &mut srcs,
             &mut metas,

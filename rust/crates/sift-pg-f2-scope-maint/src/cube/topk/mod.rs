@@ -248,7 +248,7 @@ pub(crate) fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool 
 }
 pub(crate) unsafe fn scope_topk_get_ring_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
@@ -287,10 +287,10 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
 }
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { scope_topk_get_ring_inner(m, r, ring, out, &mut *n_out) }
 }

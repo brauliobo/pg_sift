@@ -86,7 +86,7 @@ pub fn sift_newest_cmp(ar: &SiftScopeNewestC, br: &SiftScopeNewestC) -> i32 {
     newest_cmp(&ar.as_newest(), &br.as_newest())
 }
 pub unsafe fn sift_rs_f2a_topk_order_add(
-    o: *mut SiftTopKOrderC,
+    o: &mut SiftTopKOrderC,
     cx: &HostMemCtx,
     base: u32,
     rank: u32,

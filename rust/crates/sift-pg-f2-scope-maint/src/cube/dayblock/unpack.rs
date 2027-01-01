@@ -303,10 +303,18 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
         Ok(())
     }
 }
+pub unsafe fn sift_rs_f2a_l1_days_read(
+    bytes: *const c_char,
+    len: u32,
+    dst: &mut SiftScopeDayTableC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_l1_days_read_range(bytes, len, i32::MIN, i32::MAX, mm_all(), dst, ok_out) }
+}
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
-    months: &SiftScopeMonthTableC,
-    days: &SiftScopeDayTableC,
+    months: *const SiftScopeMonthTableC,
+    days: *const SiftScopeDayTableC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -506,7 +514,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
 ) -> Result<bool, SiftError> {
     unsafe { day_walk_inner(bytes, entry, &mut DayDestination::Table(dst)) }
 }
-pub unsafe fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
+pub unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
@@ -519,7 +527,7 @@ pub unsafe fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
             minmax: ar.shape.minmax,
             ..SiftScopeShapeC::default()
         };
-        sift_scube_free_tables(ar);
+        sift_scube_free_tables(a);
         ar.shape = flat;
     }
 }

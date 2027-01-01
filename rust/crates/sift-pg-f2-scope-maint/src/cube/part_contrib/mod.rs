@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_f2a_scope_node_part_id(
         }
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut nr = 0u32;
-        sift_rs_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut nr)?;
+        sift_rs_f2a_scope_node_refs(m, &*nd, refs.as_mut_ptr(), &mut nr)?;
         sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out)
     }
 }
@@ -276,11 +276,11 @@ pub unsafe fn sift_rs_f2a_pcw_close(w: *mut SiftPartContribWriterC) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_pcw_abort(w: *mut SiftPartContribWriterC) {
+pub unsafe fn sift_pcw_abort(w: &mut SiftPartContribWriterC) {
     unsafe {
         let wr = &*w;
         if wr.inited && !wr.p.is_null() {
-            sift_f2a_pcw_pools_abort(wr.p.cast());
+            sift_f2a_pcw_pools_abort(&mut *wr.p.cast());
         }
     }
 }
@@ -309,7 +309,7 @@ unsafe fn pcw_push_entry(
             PcontribPushAction::AppendOrdered => {
                 if !ost.dir_inited() {
                     sift_f2a_scpool_init(dir_pool, sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
-                    sift_f2a_scpool_attach_budget(dir_pool.cast(), sort_budget);
+                    sift_f2a_scpool_attach_budget(&mut *dir_pool.cast(), sort_budget);
                     ost.set_dir_inited(true);
                 }
                 (*dir_pool.cast::<crate::cube::abi::SiftScopePoolC>())
@@ -340,7 +340,7 @@ unsafe fn pcw_push_entry(
     }
 }
 unsafe fn append_contribution(
-    w: *mut SiftPartContribWriterC,
+    w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
     len: u32,
@@ -359,7 +359,7 @@ unsafe fn append_contribution(
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_add_bytes(
-    w: *mut SiftPartContribWriterC,
+    w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
     bytes: *const c_char,
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_copy_section(
-    w: *mut SiftPartContribWriterC,
+    w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
     sec: Section<'_>,

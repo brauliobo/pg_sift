@@ -63,7 +63,7 @@ pub unsafe fn sift_smonth_merge_cube(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     month_id: i32,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) {
     unsafe { rs_void(|| crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_merge_cube(t, shape, month_id, src)) };
 }
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_spm_member_at(pm: &SiftScopePairMapC, pos: u32) -> Sif
     }
 }
 pub(crate) unsafe fn sift_spm_ordinal_at(pm: &SiftScopePairMapC, pos: u64) -> u32 {
-    unsafe { rs_out(0u32, |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_ordinal_at(pm, pos, o)) }
+    unsafe { rs_out(0u32, |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_ordinal_at(pm, pos, &mut *o)) }
 }
 pub(crate) unsafe fn sift_spm_patched(
     pm: *const SiftScopePairMapC,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_spm_patched(
         rs_out(ptr::null_mut(), |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(pm, members, nm, now, nnow, o))
     }
 }
-pub(crate) unsafe fn sift_topk_order_add(o: *mut SiftTopKOrderC, cx: &HostMemCtx, base: u32, rank: u32) {
+pub(crate) unsafe fn sift_topk_order_add(o: &mut SiftTopKOrderC, cx: &HostMemCtx, base: u32, rank: u32) {
     unsafe { rs_void(|| crate::f2::cube::heap::sift_rs_f2a_topk_order_add(o, cx, base, rank)) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -102,7 +102,9 @@ pub(crate) unsafe fn sift_v3_key_months(
     months_out: *mut *mut i32,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o| crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_months(m, key_ord, months_out, o))
+        rs_out(0u32, |o| {
+            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_months(m, key_ord, months_out, &mut *o)
+        })
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -110,7 +112,7 @@ pub(crate) unsafe fn sift_v3_part_owner_at(m: &crate::cube::abi::SiftScopeMetaC,
     unsafe { rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_owner_at(m, i, o)) }
 }
 pub(crate) unsafe fn sift_v3_part_phys_first_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u32 {
-    unsafe { rs_out(0u32, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_phys_first_at(m, i, o)) }
+    unsafe { rs_out(0u32, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_phys_first_at(m, i, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_v3_resolve_local(
@@ -146,7 +148,17 @@ pub(crate) unsafe fn sift_scope_dirty_fast(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, ptr::null(), 0, false, out, o)
+            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
+                old,
+                pm,
+                members,
+                nm,
+                ptr::null(),
+                0,
+                false,
+                out,
+                &mut *o,
+            )
         })
     }
 }

@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     added_grans: u64,
     pool_inline: u64,
-    out_pool: *mut SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
     repair_all: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     live_old_grans: u64,
     added_grans: u64,
     pool_inline: u64,
-    out_pool: *mut SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

@@ -194,10 +194,10 @@ unsafe fn add_leaves(
                 let mor = &mut *mo;
                 for ame in sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) {
                     let mut c = ptr::null_mut();
-                    smonth_get_inner(mo, ame.month_id, l1_sh, &mut c)?;
-                    let before = sift_scube_bytes(c);
+                    smonth_get_inner(&mut *mo, ame.month_id, l1_sh, &mut c)?;
+                    let before = sift_scube_bytes(&*c);
                     sift_rs_f2a_scube_merge_leaves(&mut *c, &ame.cube)?;
-                    let after = sift_scube_bytes(c);
+                    let after = sift_scube_bytes(&*c);
                     mor.bytes = mor.bytes.wrapping_add(after.wrapping_sub(before));
                 }
             }

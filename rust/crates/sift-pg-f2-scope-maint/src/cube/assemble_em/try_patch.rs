@@ -303,13 +303,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         if status.is_ok() {
                             for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize)
                             {
-                                status = sift_rs_f2a_pcw_add_bytes(
-                                    &raw mut pat_pcw,
-                                    pl.old_ord,
-                                    pc.part_id,
-                                    pc.bytes,
-                                    pc.len,
-                                );
+                                status =
+                                    sift_rs_f2a_pcw_add_bytes(&mut pat_pcw, pl.old_ord, pc.part_id, pc.bytes, pc.len);
                                 if !status.is_ok() {
                                     break;
                                 }
@@ -428,7 +423,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let (mut nsec, mut l0_off64) = (0u32, false);
-        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, em, &mut l0_off64)?;
+        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, &*em, &mut l0_off64)?;
         let (mut s, l1_delta, pool_l1) = concat_sec_vals(
             &mut *out,
             dir.as_mut_ptr(),
@@ -557,8 +552,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut pc_pool_inited = false;
         let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut have_em_pool = false;
-        let mut status =
-            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, job, &raw mut mp_pool, &mut emr.member_postings);
+        let mut status = crate::f2::cube::assemble::merge_mpost_checked(
+            old,
+            fresh,
+            &*job,
+            &raw mut mp_pool,
+            &mut emr.member_postings,
+        );
         if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let added_grans = u64::from(snap.all_hi - snap.all_lo);
             let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
@@ -598,7 +598,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if status.is_ok() && track_pcontrib {
             let mut pat_pcontrib = Section::EMPTY;
             status = sift_rs_f2a_pcw_finish(
-                &raw mut pat_pcw,
+                &mut pat_pcw,
                 sinfo.shape,
                 sinfo.time_leaf >= 0,
                 (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,

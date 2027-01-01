@@ -19,7 +19,7 @@ pub(crate) const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
 unsafe fn direct_fold_l1_run(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     rids_ptr: *const u32,
     rstart: u32,
     rlen: u32,
@@ -135,7 +135,7 @@ fn offer_run_topk(
 unsafe fn fold_member_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    mf: *mut SiftMemberFoldC,
+    mf: &mut SiftMemberFoldC,
     excl: bool,
     thin: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -169,7 +169,7 @@ unsafe fn cut_apply_excl_run(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     gidx: u32,
     rn: &SiftMemberRunC,
     folds: *mut SiftMemberFoldC,
@@ -184,7 +184,7 @@ unsafe fn cut_apply_excl_run(
             if seen[uid] != pgen {
                 seen[uid] = pgen;
                 let mf = folds.add(uid);
-                fold_member_cube(b, k, mf, true, ptr::null_mut())?;
+                fold_member_cube(b, k, &mut *mf, true, ptr::null_mut())?;
                 if keep_dual {
                     let coded = !(&*k).members_unknown;
                     sift_rs_f2a_sbld_member_note(k, (&*mf).member, coded)?;
@@ -209,7 +209,7 @@ pub(super) unsafe fn granule_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     skip_ord: u32,
@@ -261,7 +261,7 @@ pub(super) unsafe fn granule_cut(
             && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0
             && !(h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
         {
-            sift_rs_f2a_mpost_note_rows(v.mpost, *v.cur_part_id, gidx, rows.member, rows.member_null, rows.n, h)?;
+            sift_rs_f2a_mpost_note_rows(&mut *v.mpost, *v.cur_part_id, gidx, rows.member, rows.member_null, rows.n, h)?;
         }
         let mut mset = SiftMembershipsC {
             cx: v.gran_cx,
@@ -531,7 +531,7 @@ pub(super) unsafe fn granule_cut(
                             status = fold_member_cube(
                                 b,
                                 k,
-                                mf,
+                                &mut *mf,
                                 false,
                                 if stored { (&raw mut thin) } else { ptr::null_mut() },
                             );

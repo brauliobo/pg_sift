@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,
     ngranules: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;

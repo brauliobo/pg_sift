@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOu
 }
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: &mut dyn ScopeOut,
-    d: *const SiftScopeDictC,
+    d: &SiftScopeDictC,
     wide: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -232,12 +232,12 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     blk: &mut PgBytes<'_>,
-    months: *const SiftScopeMonthTableC,
+    months: &SiftScopeMonthTableC,
     all_off: u32,
     all_len: u32,
     mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
-    dir_out: *mut u32,
+    dir_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_emit(0);
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
             }
             return sift_rs_f2a_scope_write_months_ex(
                 blk,
-                months,
+                &*months,
                 rr.all_cube_off,
                 rr.all_cube_len,
                 opt,

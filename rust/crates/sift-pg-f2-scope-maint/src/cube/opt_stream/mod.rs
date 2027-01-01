@@ -92,9 +92,9 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host:
             sift_f2a_scpool_init(pool, sift_pg_base::pg::context(w.mcxt), lim)?;
         }
         if !w.budget.is_null() {
-            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), w.budget);
-            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), w.budget);
-            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), w.budget);
         }
         w.active = true;
         Ok(())
@@ -118,9 +118,9 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut crate
     w.budget = budget.cast();
     if w.active && !budget.is_null() {
         unsafe {
-            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget.cast());
-            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget.cast());
-            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), budget.cast());
         }
     }
 }

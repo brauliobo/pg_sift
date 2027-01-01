@@ -47,12 +47,12 @@ pub unsafe fn sift_scope_key_refs(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, out:
 /// Gives a cube that a key has the measures that all of the object covers.
 unsafe fn fitted(
     m: &SiftScopeMetaC,
-    out: &mut SiftScopeCubeAccC,
-    read: impl FnOnce(&mut SiftScopeCubeAccC, &mut bool) -> Result<(), SiftError>,
+    out: *mut SiftScopeCubeAccC,
+    read: impl FnOnce(*mut bool) -> Result<(), SiftError>,
 ) -> bool {
     unsafe {
         rs_out(false, |found| {
-            read(out, &mut *found)?;
+            read(found)?;
             if *found { sift_f2a_scope_meta_fit(m, &mut *out) } else { Ok(()) }
         })
     }
@@ -62,15 +62,15 @@ pub(crate) unsafe fn sift_scope_key_cube_mask(
     r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe { fitted(m, out, |out, found| sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found)) }
+    unsafe { fitted(m, out, |found| sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found)) }
 }
 pub unsafe fn sift_scope_key_cube(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
 ) -> bool {
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_cube(&*m, r, month, out, &mut *o)) }
 }
@@ -94,9 +94,9 @@ pub(crate) unsafe fn sift_scope_key_dayrange_cube(
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
 ) -> bool {
     unsafe {
-        fitted(m, out, |out, found| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, found))
+        fitted(m, out, |found| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, found))
     }
 }

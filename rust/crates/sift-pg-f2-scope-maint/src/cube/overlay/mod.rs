@@ -20,7 +20,7 @@ use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn merge_and_free_cubes(
-    dst: *mut SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
     mut cubes: MemberCubes,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -328,7 +328,7 @@ unsafe fn nodes_cube(
         }
         if ed.nown > 0 {
             let own = opt_slice(ed.own, ed.nown as usize);
-            merge_and_free_cubes(out, fetch_member_cubes(e, own, span_month(q.month))?)?;
+            merge_and_free_cubes(&mut *out, fetch_member_cubes(e, own, span_month(q.month))?)?;
         }
         Ok(true)
     }

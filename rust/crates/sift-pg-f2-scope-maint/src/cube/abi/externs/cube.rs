@@ -19,17 +19,19 @@ pub fn sift_f2a_monthmap_offset(meta: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> 
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_info(spec: &SiftScopeBuildSpecC, member_leaf: &mut i16, time_leaf: &mut i16) {
-    let sp = &*spec;
-    *member_leaf = sp.member_leaf;
-    *time_leaf = sp.time_leaf;
+pub unsafe fn sift_f2a_spec_rings_info(spec: *const SiftScopeBuildSpecC, member_leaf: &mut i16, time_leaf: &mut i16) {
+    unsafe {
+        let sp = &*spec;
+        *member_leaf = sp.member_leaf;
+        *time_leaf = sp.time_leaf;
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: &[i16]) {
+pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: *const i16) {
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
-        sift_pg_base::guard::copy_opt(extra.as_ptr(), sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
+        sift_pg_base::guard::copy_opt(extra, sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
     }
 }
 #[inline]
@@ -57,7 +59,7 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
     r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -73,7 +75,7 @@ pub unsafe fn sift_f2a_scope_node_cube_needs(
     month: i32,
     distinct: bool,
     dim_bins: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -89,7 +91,7 @@ pub unsafe fn sift_f2a_scope_slice_cube_needs(
     slice_id: u32,
     distinct: bool,
     dim_bins: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -105,7 +107,7 @@ pub unsafe fn sift_f2a_scope_key_year_cube_mask(
     key_ord: u32,
     year: i32,
     need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -151,31 +153,35 @@ pub unsafe fn sift_f2a_allocset_exact_create(
 }
 #[inline]
 pub unsafe fn sift_f2a_spec_sub_info(
-    spec: &SiftScopeBuildSpecC,
+    spec: *const SiftScopeBuildSpecC,
     shape: &mut SiftScopeShapeC,
     old_src: &mut *const crate::cube::abi::SiftScopeGranSourceC,
     bin_cut: &mut *const [f64; 2],
     retired_lossless: &mut bool,
 ) {
-    let sp = &*spec;
-    *shape = sp.shape;
-    *old_src = sp.old_src;
-    *bin_cut = sp.bin_cut.as_ptr();
-    *retired_lossless = sp.retired_lossless;
+    unsafe {
+        let sp = &*spec;
+        *shape = sp.shape;
+        *old_src = sp.old_src;
+        *bin_cut = sp.bin_cut.as_ptr();
+        *retired_lossless = sp.retired_lossless;
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_spec_row_delta_info(
-    spec: &SiftScopeBuildSpecC,
+    spec: *const SiftScopeBuildSpecC,
     shape: &mut SiftScopeShapeC,
     bin_cut: &mut *const [f64; 2],
     taken_src: &mut *const crate::cube::abi::SiftScopeGranSourceC,
     moves: &mut bool,
 ) {
-    let sp = &*spec;
-    *shape = sp.shape;
-    *bin_cut = sp.bin_cut.as_ptr();
-    *taken_src = sp.taken_src;
-    *moves = sp.moves;
+    unsafe {
+        let sp = &*spec;
+        *shape = sp.shape;
+        *bin_cut = sp.bin_cut.as_ptr();
+        *taken_src = sp.taken_src;
+        *moves = sp.moves;
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_call_dset_gone(
@@ -194,13 +200,15 @@ pub unsafe fn sift_f2a_call_dset_gone(
 }
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_row_delta_info(
-    job: &mut RustRefreshJob,
+    job: *mut RustRefreshJob,
     sub_granules_ptr: &mut *mut u64,
     new_l0_slices: &mut u32,
 ) {
-    let j = &mut *job;
-    *sub_granules_ptr = &raw mut j.sub_granules;
-    *new_l0_slices = j.new_l0_slices;
+    unsafe {
+        let j = &mut *job;
+        *sub_granules_ptr = &raw mut j.sub_granules;
+        *new_l0_slices = j.new_l0_slices;
+    }
 }
 #[inline]
 pub fn sift_f2a_refresh_job_row_delta_update(

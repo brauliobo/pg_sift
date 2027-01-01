@@ -106,7 +106,7 @@ unsafe fn coalesce_end_run<'a>(
                 continue;
             }
             if j + 1 < raw_n {
-                let nxt = match raw_node_val(ev_nodes, ev_n, final_node, j + 1) {
+                let nxt = match raw_node_val(ev_nodes, ev_n, &*final_node, j + 1) {
                     Ok(v) => v,
                     Err(e) => {
                         status = Err(e);
@@ -114,7 +114,7 @@ unsafe fn coalesce_end_run<'a>(
                     }
                 };
                 if can_coal_pair(&node, &nxt, nrefs) {
-                    status = load_end_node_at(next, l1_sec, ev_nodes, ev_n, final_node, final_blk, j + 1);
+                    status = load_end_node_at(next, l1_sec, ev_nodes, ev_n, &*final_node, final_blk, j + 1);
                     if !status.is_ok() {
                         break;
                     }
@@ -219,7 +219,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
 unsafe fn raw_node_val(
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: *const NodeRecC,
+    final_node: &NodeRecC,
     idx: u32,
 ) -> Result<NodeRecC, sift_host::SiftError> {
     unsafe {
@@ -278,7 +278,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         let indep = scope_independent_slices(sp.flags, sp.time_leaf);
         let mut j = 0u32;
         while status.is_ok() && j < raw_n {
-            let nj = match raw_node_val(ev_nodes, ev_n, final_node, j) {
+            let nj = match raw_node_val(ev_nodes, ev_n, &*final_node, j) {
                 Ok(v) => v,
                 Err(e) => {
                     status = Err(e);
@@ -287,7 +287,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             };
             let mut can_coal = false;
             if j + 1 < raw_n && !indep {
-                let nj1 = match raw_node_val(ev_nodes, ev_n, final_node, j + 1) {
+                let nj1 = match raw_node_val(ev_nodes, ev_n, &*final_node, j + 1) {
                     Ok(v) => v,
                     Err(e) => {
                         status = Err(e);
@@ -301,10 +301,10 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     core::mem::swap(&mut cur, &mut next);
                     next.valid = false;
                 } else {
-                    status = load_end_node_at(&mut cur, l1_sec, ev_nodes, ev_n, final_node, final_blk, j);
+                    status = load_end_node_at(&mut cur, l1_sec, ev_nodes, ev_n, &*final_node, final_blk, j);
                 }
                 if status.is_ok() {
-                    status = load_end_node_at(&mut next, l1_sec, ev_nodes, ev_n, final_node, final_blk, j + 1);
+                    status = load_end_node_at(&mut next, l1_sec, ev_nodes, ev_n, &*final_node, final_blk, j + 1);
                 }
                 if !status.is_ok() {
                     break;
@@ -345,7 +345,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                             SIFT_SCOPE_SPILL_BLK,
                             1,
                         )?;
-                        sift_scpool_attach_budget(&raw mut coal_pool, *v.pool_budget_ptr);
+                        sift_scpool_attach_budget(&mut coal_pool, *v.pool_budget_ptr);
                         have_coal = true;
                     }
                     item.block_off = coal_pool.len;
@@ -432,7 +432,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 final_g += u32::from(cn.node.nrefs);
             }
         }
-        sift_scsort_close(ordered);
+        sift_scsort_close(&mut *ordered);
         if have_coal {
             sift_scpool_close(&raw mut coal_pool);
         }

@@ -73,37 +73,11 @@ pub(super) unsafe fn peek_merge_step(
         Ok((has, PeekStep { prev_cx, res, take_left }))
     }
 }
-pub(crate) unsafe fn join_key_plain(
-    dst: *mut SiftEmitStreamState,
-    job: &crate::cube::abi::RustRefreshJob,
-    fresh: &SiftScopeMetaC,
-    kp: &SiftCubeKeyPlanC,
-    old_ord: u32,
-    fbuf: Option<&SiftScopeL2RootC>,
-    wide: bool,
-    allow_part_local: bool,
-    emitted: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_refresh_join_key_stream(
-            dst,
-            job,
-            fresh,
-            kp,
-            old_ord,
-            fbuf.map_or(ptr::null(), ptr::from_ref),
-            wide,
-            allow_part_local,
-            None,
-            emitted,
-        )
-    }
-}
 pub(crate) unsafe fn merge_mpost_checked(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
-    job: *const crate::cube::abi::RustRefreshJob,
-    mp_pool: *mut crate::cube::abi::SiftScopePoolC,
+    job: &crate::cube::abi::RustRefreshJob,
+    mp_pool: &mut crate::cube::abi::SiftScopePoolC,
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     let mut mpok = false;
@@ -119,7 +93,7 @@ pub(crate) unsafe fn merge_mpost_checked(
     st
 }
 pub(super) unsafe fn copy_key_and_pcontrib(
-    dst: *mut SiftEmitStreamState,
+    dst: &mut SiftEmitStreamState,
     (src_meta, src_ord, src_root): (Option<&SiftScopeMetaC>, u32, &SiftScopeL2RootC),
     remap: Option<&RefMapper<'_>>,
     pcw: Option<(*mut SiftPartContribWriterC, u32, &mut ContribCursor<'_>)>,
@@ -155,12 +129,12 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_init_budget, sift_scope_parts_base_order,
 };
 use crate::f2::cube::pool::{
-    pool_take, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_entries,
-    sift_scpool_close, sift_scpool_section,
+    pool_take, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_entries, sift_scpool_close,
+    sift_scpool_section,
 };
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
-use crate::f2::cube::{palloc, palloc_huge, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc, palloc_huge, pfree};
 use crate::host::sift_host_current_mcxt;
 use sift_abi::pg::BLCKSZ;
 const SIFT_SCOPE_SPILL_SLOTS_DEFAULT: usize = 2;
@@ -282,7 +256,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             sift_f2a_mcxt_delete(repair_cx);
             return st;
         }
-        let st = sift_rs_f2a_refresh_kept_spool(job, p);
+        let st = sift_rs_f2a_refresh_kept_spool(&mut *job, &mut *p);
         if st.is_ok() {
             repair_outputs_keep(pr);
         }
@@ -303,8 +277,11 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             let need = pr.ndrop + u32::from(nd.nrefs);
             if need > cap {
                 cap = (cap * 2).max(need);
-                pr.drop = repalloc_or_alloc(pr.drop.cast(), (cap as usize) * 4).cast::<u32>();
-                pr.dead_slices = repalloc_or_alloc(pr.dead_slices.cast(), (cap as usize) * 4).cast::<u32>();
+                pr.drop = crate::cube::common::regrow_in(core::ptr::null_mut(), pr.drop.cast(), (cap as usize) * 4)
+                    .cast::<u32>();
+                pr.dead_slices =
+                    crate::cube::common::regrow_in(core::ptr::null_mut(), pr.dead_slices.cast(), (cap as usize) * 4)
+                        .cast::<u32>();
             }
             for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
@@ -395,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
     job: &crate::cube::abi::RustRefreshJob,
     fresh: &SiftScopeMetaC,
-    plan: *const SiftCubeKeyPlanC,
+    plan: &SiftCubeKeyPlanC,
     o_ord: u32,
     froot: *const SiftScopeL2RootC,
     wide: bool,
@@ -406,7 +383,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     unsafe {
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let snap = {
-            sift_f2a_rjob_get(job, &raw mut snap);
+            sift_f2a_rjob_get(job, &mut snap);
             snap
         };
         let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (&*snap.sub).nkeys);
@@ -448,9 +425,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
             st,
             &*snap.spec_ptr,
             pl.key,
-            src.as_ptr(),
+            &src,
             2,
-            depth.as_ptr(),
+            &depth,
             oldr.ntopk_rings,
             wide,
             false,

@@ -12,7 +12,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
         let mr = m;
         let mv = MetaView::new(mr);
         if mv.is_native_v3() {
-            return sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen.as_mut(), granule_id.as_mut(), found_out);
+            return sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen, granule_id, found_out);
         }
         let part_entry = if !mv.parts().is_empty() {
             let parts = mv.parts();
@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out) }
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     month: i32,
     distinct: bool,
     dim_bins: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -340,15 +340,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 .view(base + u64::from(nr.day_off), u64::from(nr.day_len))
                 .inspect_err(|_| sift_sday_free(&mut days))?;
             let mut ok = false;
-            let st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                dbytes.as_ptr().cast(),
-                nr.day_len,
-                i32::MIN,
-                i32::MAX,
-                crate::f2::cube::extrema::mm_all(),
-                &mut days,
-                &mut ok,
-            );
+            let st = sift_rs_f2a_l1_days_read(dbytes.as_ptr().cast(), nr.day_len, &mut days, &mut ok);
             drop(dbytes);
             if !st.is_ok() || !ok {
                 sift_sday_free(&mut days);

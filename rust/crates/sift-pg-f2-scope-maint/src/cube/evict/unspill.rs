@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             } else {
                 &mut (&mut *k_ref.excl).days as *mut SiftScopeDayTableC
             };
-            read_spill_node_days(sec, &node, &mut k_ref.l2_days, excl_days)?;
+            read_spill_node_days(sec, &node, &mut k_ref.l2_days, &mut *excl_days)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
         Ok(())
@@ -102,7 +102,7 @@ unsafe fn spill_l2_months(
             };
             if status.is_ok() {
                 unsafe {
-                    sift_scpool_attach_budget(v.spills, *v.pool_budget_ptr);
+                    sift_scpool_attach_budget(&mut *v.spills, *v.pool_budget_ptr);
                     *v.spills_open = true;
                 }
             }
@@ -498,7 +498,7 @@ pub(crate) unsafe fn ensure_l1_excl(
 pub(super) unsafe fn fold_months_leaves(
     dst: *mut SiftScopeMonthTableC,
     l1_sh: SiftScopeShapeC,
-    src: *const SiftScopeMonthTableC,
+    src: &SiftScopeMonthTableC,
     only_oob: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -509,7 +509,7 @@ pub(super) unsafe fn fold_months_leaves(
             let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
             if !only_oob || !sift_day_time_ok(ms) {
                 let mut slot = ptr::null_mut();
-                sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot)?;
+                sift_rs_f2a_smonth_get(&mut *dst, mo, l1_sh, &mut slot)?;
                 sift_rs_f2a_scube_merge_leaves(&mut *slot, &entry.cube)?;
             }
         }

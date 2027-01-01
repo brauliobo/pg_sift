@@ -10,7 +10,7 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = m;
@@ -28,7 +28,7 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube(
     m: &SiftScopeMetaC,
     slice_id: u32,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe { sift_f2a_scope_slice_cube_needs(m, slice_id, true, true, out, ok_out) }
 }
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
     year: i32,
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = m;
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
     year: i32,
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_f2a_scope_key_year_cube_mask_with_root(m, ptr::null(), key_ord, year, need, out, ok_out) }
 }
@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     year: i32,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe { sift_f2a_scope_key_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
 }

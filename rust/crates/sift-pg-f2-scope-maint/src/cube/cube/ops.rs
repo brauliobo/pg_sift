@@ -53,7 +53,7 @@ unsafe fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Res
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
+pub(crate) unsafe fn sift_scube_bytes(a: &SiftScopeCubeAccC) -> usize {
     unsafe {
         let ar = &*a;
         let live_leaves = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;

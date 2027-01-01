@@ -53,7 +53,7 @@ pub(crate) mod contrib;
 pub mod query;
 pub(crate) use contrib::{ContribCube, ContribCursor, ContribDir};
 unsafe fn v3_merge_cube_acc(
-    dst: &mut SiftScopeCubeAccC,
+    dst: *mut SiftScopeCubeAccC,
     have: &mut bool,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -62,7 +62,7 @@ unsafe fn v3_merge_cube_acc(
             scube_init_inner(dst, src.shape)?;
             *have = true;
         }
-        scube_merge_inner(&mut *dst, src)
+        scube_merge_inner(dst, src)
     }
 }
 unsafe fn v3_foreach_key_blob_bounds<F>(
@@ -166,7 +166,7 @@ unsafe fn v3_key_cube_common(
                         bh.all_len,
                         distinct,
                         dim_bins,
-                        &mut c,
+                        &raw mut c,
                         &mut ok,
                     )?;
                     if !ok {
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_key_month_range_cube_needs(
     mo_hi: i32,
     distinct: bool,
     dim_bins: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     month: i32,
     distinct: bool,
     dim_bins: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_v3_key_month_range_cube_needs(m, key_ord, month, month, distinct, dim_bins, out, ok_out) }
@@ -242,7 +242,7 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     key_ord: u32,
     year: i32,
     distinct: bool,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -305,13 +305,13 @@ unsafe fn v3_fold_excl_blobs(
 }
 pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
+    r: *const SiftScopeL2RootC,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    out: &mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = v3_days_scan_with_root(m, &*r, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;
@@ -468,7 +468,7 @@ unsafe fn v3_days_scan_with_root(
                 DayTarget::Days(day_arr, has_arr) => {
                     let idx = (de.day_id - lo_day) as usize;
                     v3_merge_cube_acc(
-                        &mut *day_arr.add(idx),
+                        day_arr.add(idx),
                         &mut sift_pg_base::guard::opt_slice_mut(
                             *has_arr,
                             (i64::from(hi_day) - i64::from(lo_day) + 1) as usize,

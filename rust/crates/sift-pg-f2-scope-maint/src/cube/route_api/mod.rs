@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_scope_topk_get_ring(
     ring: u32,
     out: *mut SiftScopeNewestC,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_topk_get_ring(m, r, ring, out, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_topk_get_ring(m, r, ring, out, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_topk_get(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, out: *mut SiftScopeNewestC) -> u32 {
@@ -67,11 +67,11 @@ pub(crate) unsafe fn sift_scope_topk_get(m: &SiftScopeMetaC, r: &SiftScopeL2Root
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_nmonths(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_nmonths(m, r, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_ngranules(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_ngranules(m, r, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_ngranules(m, r, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_buckets(
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
     out: *mut SiftScopeMonthBucketC,
     max: u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_scope_latest(
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest_ring(
@@ -117,6 +117,6 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     tie_at_cut: *mut bool,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o| sift_rs_f2a_scope_latest_ring(m, r, ring, n, filtered, e, out, from_ring, tie_at_cut, o))
+        rs_out(0u32, |o| sift_rs_f2a_scope_latest_ring(m, r, ring, n, filtered, e, out, from_ring, tie_at_cut, &mut *o))
     }
 }

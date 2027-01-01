@@ -5,7 +5,7 @@ const fn id_hash(id: i32) -> u32 {
 }
 pub unsafe fn sift_rs_f2a_idix_rebuild(
     ht: *mut *mut u32,
-    cap: *mut u32,
+    cap: &mut u32,
     base: *const u8,
     stride: usize,
     n: u32,

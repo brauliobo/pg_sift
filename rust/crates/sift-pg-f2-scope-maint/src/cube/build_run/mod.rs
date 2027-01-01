@@ -171,13 +171,13 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
         )?;
         {
             let pb = *v.pool_budget_ptr;
-            sift_scpool_attach_budget(v.l0pool, pb);
-            sift_scpool_attach_budget(v.entries_pool, pb);
-            sift_scpool_attach_budget(v.l1pool, pb);
+            sift_scpool_attach_budget(&mut *v.l0pool, pb);
+            sift_scpool_attach_budget(&mut *v.entries_pool, pb);
+            sift_scpool_attach_budget(&mut *v.l1pool, pb);
         }
         if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
             sift_rs_f2a_homes_init(
-                v.homes,
+                &mut *v.homes,
                 sift_pg_base::pg::context(v.run_cx),
                 (*v.pool_budget_ptr).cast::<c_void>(),
             )?;

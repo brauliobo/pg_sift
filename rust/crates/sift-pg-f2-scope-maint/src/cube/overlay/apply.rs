@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
             read = key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc)?;
         }
         if !own.is_empty() {
-            merge_and_free_cubes(acc, fetch_member_cubes(e, &own, span)?)?;
+            merge_and_free_cubes(&mut *acc, fetch_member_cubes(e, &own, span)?)?;
         }
         if let Some(mut added) = e.added_cube(key, store_span(span))? {
             let mres = scube_merge_inner(acc, &added);

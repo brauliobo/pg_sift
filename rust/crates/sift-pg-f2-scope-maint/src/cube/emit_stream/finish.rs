@@ -50,7 +50,7 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
 unsafe fn finish_desc_section(
     out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     pay: &mut SiftScopePoolC,
     has_pay: &mut bool,
@@ -191,7 +191,7 @@ unsafe fn dump_shard_pool(
 pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     st: *mut SiftEmitStreamState,
     out: &mut dyn ScopeOut,
-    ft: *mut SiftParShardFooterC,
+    ft: &mut SiftParShardFooterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (s, ftr) = (&mut *st, &mut *ft);
@@ -305,8 +305,8 @@ pub unsafe fn sift_emit_stream_stitch_info(st: *mut SiftEmitStreamState) -> Sift
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
-    st: *mut SiftEmitStreamState,
-    root: *mut SiftScopeL2RootC,
+    st: &mut SiftEmitStreamState,
+    root: &mut SiftScopeL2RootC,
     topk_bytes: *const c_char,
     topk_len: u32,
     need_off64: bool,
