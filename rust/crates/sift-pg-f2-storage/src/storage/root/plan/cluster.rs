@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::run_ffi;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
@@ -73,7 +73,7 @@ unsafe fn col_clustering_inner(
                         }
                         Some(zones) => {
                             let ng = item.ngranules as usize;
-                            let gdir = opt_slice((*pin).gdir, ng);
+                            let gdir = (*pin).granules();
                             for g in 0..ng {
                                 if exc_has(exc, g as u32, c) {
                                     nbad += 1;
