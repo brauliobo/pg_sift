@@ -376,9 +376,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         root.link.derived_gen = root.part.part_gen;
         crate::pg_result(index, || build.guard.track_part(&root.part, 0));
         sift_f2s_unnamed_named(index);
-        build.ledger.n = 0;
-        build.ledger.header.total_derived_bytes = 0;
-        build.ledger.total_slack_bytes = 0;
+        build.ledger.reset_scope_records();
         append_and_link_record(index, &*base.rel, build_ptr, build, &root);
         true
     }

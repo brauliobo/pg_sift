@@ -95,6 +95,18 @@ impl SiftDerivedOutput {
 }
 
 impl SiftDerivedLedger {
+    /// Discards the superseded scope payloads before replaying the links to their replacements.
+    ///
+    /// # Safety
+    /// The build owns the in-memory records and no reader retains a reference to them.
+    pub unsafe fn reset_scope_records(&mut self) {
+        // SAFETY: the build is the sole owner of the array.
+        unsafe { self.records.free() };
+        self.n = 0;
+        self.header.total_derived_bytes = 0;
+        self.total_slack_bytes = 0;
+    }
+
     const fn slack(&self, record: &SiftDerivedRecord) -> u64 {
         if self.has_diag { payload_slack_bytes(record.link.derived_gen, record.part.nbytes) } else { 0 }
     }
