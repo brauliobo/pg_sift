@@ -10,7 +10,7 @@ use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
 use sift_pg_base::abi::engine::SiftTidBridge;
 use sift_pg_base::abi::shared_types::CColView;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::some_slice;
 use sift_pg_base::pg::{IndexRel, McxtRef};
 use sift_pg_bm25::bm25::{FacetBatch, FacetStore, FacetVisit};
 use sift_pg_col::am::index_api::sift_col_rel;
@@ -101,8 +101,8 @@ unsafe extern "C" fn visit_batch(visit: *mut c_void, batch: *const CSiftHybridBa
     unsafe {
         let (visit, batch) = (&mut *visit.cast::<Visit<'_, '_>>(), &*batch);
         let column = &*batch.cols.cast::<CColView>().add(visit.leaf);
-        let rows = opt_slice(batch.tid, batch.n.max(0) as usize);
-        let live = (!batch.live.is_null()).then(|| opt_slice(batch.live, rows.len().div_ceil(64)));
+        let rows = some_slice(batch.tid, batch.n.max(0) as usize).unwrap_or_default();
+        let live = some_slice(batch.live, rows.len().div_ceil(64));
         (visit.visit)(&FacetBatch { rows, live, column });
     }
 }

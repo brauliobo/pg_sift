@@ -414,13 +414,13 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
         let mut padded = enc;
         padded.resize(enc_len + 8, 0);
 
-        let mut bk = core::mem::MaybeUninit::new(<SiftPosBlk as FromZeros>::new_zeroed()).assume_init();
-        assert!(sift_posblk_open(&mut bk, padded.as_ptr(), enc_len as u32, postings.len() as u32));
+        let mut bk = <SiftPosBlk as FromZeros>::new_zeroed();
+        assert!(sift_posblk_open(&mut bk, &padded[..enc_len], postings.len() as u32));
         let mut rebuilt = Vec::new();
         for (i, &exp) in postings.iter().enumerate() {
             assert_eq!(bk.cnt[i] as usize, exp.len());
             let mut got = vec![0u32; exp.len()];
-            assert!(sift_posblk_get(&mut bk, i as u32, got.as_mut_ptr()));
+            assert!(sift_posblk_get(&mut bk, i as u32, &mut got));
             assert_eq!(got, exp);
 
             rebuilt.extend_from_slice(&sift_rs_posblk_record_vec(&mut bk, i as u32).unwrap());
