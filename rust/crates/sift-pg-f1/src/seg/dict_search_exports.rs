@@ -15,7 +15,6 @@ use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
 use crate::table::col::dict_order::sift_cdict_match;
 use crate::table::col::dict_ser::sift_cdict_tsig_fill;
 use crate::table::views::CDictView;
-use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
@@ -54,14 +53,7 @@ pub unsafe fn sift_rs_look_find(
     unsafe {
         let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
         let key = opt_slice(s.cast::<u8>(), len as usize);
-        let code = if l.hash_at != 0 {
-            look_find_hash(l, key)?
-        } else {
-            look_cache(l);
-            let pos = sorted_bound(l, key, false)?;
-            if pos < l.n && sorted_cmp(l, pos, key)? == Ordering::Equal { i64::from(look_perm(l, pos)?) } else { -1 }
-        };
-        *out = code;
+        *out = if l.hash_at != 0 { look_find_hash(l, key)? } else { Bisection::new(l).find(key)? };
         Ok(())
     }
 }
@@ -81,16 +73,14 @@ pub unsafe fn sift_rs_look_match(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
+        let lut_sl = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
         if colop_scans(op) {
-            let mut passed = 0u32;
-            let cnt = look_contains(l, op, c, nvals, lut, &mut passed)?;
-            *out = cnt;
+            *out = look_contains(l, op, opt_slice(c, nvals as usize), lut_sl)?.0;
             return Ok(());
         }
-        look_cache(l);
-        let (from, to) = sorted_range(l, op, &*c)?;
+        let key = opt_slice((*c).as_str_ptr(), (*c).len as usize);
+        let (from, to) = Bisection::new(l).range(op, key)?;
         let lr = &*l;
-        let lut_sl = opt_slice_mut(lut, (lr.n as usize).div_ceil(64));
         let mut codes = [0u32; 1024];
         for pos in (from..to).step_by(codes.len()) {
             let k = (to - pos).min(codes.len() as u32);
@@ -126,8 +116,8 @@ pub unsafe fn sift_rs_look_match_blocks(
     unsafe {
         let l = &mut *borrow_lookup(&*look.cast::<DictLookup>());
         let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
-            let mut passed = 0u32;
-            look_contains(l, op, c, nvals, lut, &mut passed)?
+            let words = opt_slice_mut(lut, (l.n as usize).div_ceil(64));
+            look_contains(l, op, opt_slice(c, nvals as usize), words)?.0
         } else {
             let lr = &*l;
             let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
@@ -317,8 +307,7 @@ pub(crate) fn dict_tsig(seg: Segment<'_>, col: c_int, needle: &[u8]) -> Result<O
         xplen: 0,
         tag: 0,
     };
-    let mut p = 0u32;
     // SAFETY: `lr` belongs to `seg`, `c` points to `needle`, and `lut` has room for `n` bits.
-    unsafe { look_contains(&mut lr, SIFT_COL_CMP_CONTAINS as i32, &c, 1, lut.as_mut_ptr(), &mut p)? };
+    let (_, p) = unsafe { look_contains(&mut lr, SIFT_COL_CMP_CONTAINS as i32, &[c], &mut lut)? };
     Ok(Some((p, n.div_ceil(DICT_BLOCK as u32))))
 }

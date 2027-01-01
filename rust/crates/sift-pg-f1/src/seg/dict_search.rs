@@ -14,12 +14,13 @@ use crate::seg::{
     SiftCBisectSlotsC, head_cached, seg_corrupt,
 };
 use crate::table::col::dict::SiftColValueC;
-use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
+use crate::table::col::dict_order::sift_cstrs_contains;
+use core::cell::Cell;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::ptr;
 pub(super) use sift_abi::col::DICT_PARSE_THRESHOLD;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 pub(super) const HASH_WINDOW: u32 = 32;
 pub(super) const SIG_CHUNK: u32 = 64 * 1024;
@@ -33,118 +34,123 @@ pub(super) fn tsig_bit(tri: &[u8], lg: u32) -> u32 {
     let x = u32::from(tri[0]) | (u32::from(tri[1]) << 8) | (u32::from(tri[2]) << 16);
     x.wrapping_mul(0x9E37_79B1u32) >> (32 - lg)
 }
-#[inline]
-unsafe fn look_slot(l: &DictLookC, pos: u32) -> *mut BisectSlotC {
-    if l.slots.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe {
-        let sl = l.slots.cast::<SiftCBisectSlotsC>();
-        let idx = ((pos.wrapping_mul(0x9E37_79B1u32)) >> 8) & (*sl).mask;
-        sl.add(1).cast::<BisectSlotC>().add(idx as usize)
-    }
+pub(super) struct Bisection<'a> {
+    dict: &'a mut DictLookC,
+    seg: Segment<'a>,
+    slots: &'a [Cell<BisectSlotC>],
+    spent: Option<&'a Cell<u64>>,
 }
-pub(super) unsafe fn look_perm(lr: &DictLookC, pos: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let s = look_slot(lr, pos);
-        if !s.is_null() && (*s).pos1 == pos + 1 {
-            return Ok((*s).code);
+impl<'a> Bisection<'a> {
+    pub(super) unsafe fn new(dict: &'a mut DictLookC) -> Self {
+        // SAFETY: the lookup belongs to an open segment that pins both cache entries.
+        unsafe {
+            if !dict.bc_tried {
+                dict.bc_tried = true;
+                if dict.n >= BISECT_MIN && head_cached() {
+                    if dict.bc.is_null() {
+                        dict.bc = sift_cseg_bisect(dict.seg.cast(), dict.col).cast();
+                    }
+                    dict.slots = sift_cseg_bisect_slots(dict.seg.cast(), dict.col, dict.n).cast();
+                }
+            }
+            let head = dict.slots.cast::<SiftCBisectSlotsC>();
+            let slots = match head.as_ref() {
+                Some(h) => opt_slice(head.add(1).cast(), h.mask as usize + 1),
+                None => &[],
+            };
+            let spent = dict.bc.cast::<Cell<u64>>().as_ref();
+            Self { seg: Segment::from_raw(dict.seg), slots, spent, dict }
         }
-        read_perm(lr, pos)
     }
-}
-unsafe fn read_perm(lr: &DictLookC, pos: u32) -> Result<u32, SiftError> {
-    unsafe {
-        if !lr.bc.is_null() {
-            (*lr.bc).spent += DICT_READ_COST;
+    fn slot(&self, pos: u32) -> Option<&'a Cell<BisectSlotC>> {
+        let mask = self.slots.len().checked_sub(1)?;
+        Some(&self.slots[(pos.wrapping_mul(0x9E37_79B1) >> 8) as usize & mask])
+    }
+    fn read_perm(&self, pos: u32) -> Result<u32, SiftError> {
+        if let Some(spent) = self.spent {
+            spent.set(spent.get() + DICT_READ_COST);
         }
         let mut code = [0u32; 1];
-        dict_perm_read(Segment::from_raw(lr.seg), lr, pos, &mut code)?;
+        dict_perm_read(self.seg, self.dict, pos, &mut code)?;
         let code = code[0];
-        if code >= lr.n {
+        if code >= self.dict.n {
             return Err(seg_corrupt(format!(
                 "The order of the dictionary of leaf {} names code {code} of {}.",
-                lr.col, lr.n
+                self.dict.col, self.dict.n
             )));
         }
         Ok(code)
     }
-}
-unsafe fn look_sorted_bytes(l: &mut DictLookC, pos: u32) -> Result<&[u8], SiftError> {
-    unsafe {
-        let slot = look_slot(l, pos).as_mut();
-        if let Some(sr) = slot {
-            if sr.pos1 == pos + 1 {
-                sr.hits = sr.hits.saturating_add(1);
-                if sr.len != BISECT_NOSTR {
-                    return Ok(&sr.str_buf[..usize::from(sr.len)]);
-                }
-                return look_bytes(l, sr.code);
+    fn compare(&mut self, pos: u32, key: &[u8]) -> Result<Ordering, SiftError> {
+        let cached = self.slot(pos).map(|slot| (slot, slot.get()));
+        if let Some((slot, mut hit)) = cached.filter(|(_, s)| s.pos1 == pos + 1) {
+            hit.hits = hit.hits.saturating_add(1);
+            slot.set(hit);
+            if hit.len != BISECT_NOSTR {
+                return Ok(hit.str_buf[..usize::from(hit.len)].cmp(key));
             }
-            let code = read_perm(l, pos)?;
-            let bytes = look_bytes(l, code)?;
-            if sr.pos1 == 0 || sr.hits == 0 {
-                sr.pos1 = pos + 1;
-                sr.code = code;
-                sr.hits = 0;
-                sr.len = if bytes.len() <= BISECT_STR {
-                    sr.str_buf[..bytes.len()].copy_from_slice(bytes);
+            // SAFETY: the lookup borrow holds the decoder buffer through this comparison.
+            return Ok(unsafe { look_bytes(self.dict, hit.code)? }.cmp(key));
+        }
+        let code = self.read_perm(pos)?;
+        // SAFETY: the lookup borrow holds the decoder buffer through the slot update.
+        let bytes = unsafe { look_bytes(self.dict, code)? };
+        if let Some((slot, mut entry)) = cached {
+            if entry.pos1 == 0 || entry.hits == 0 {
+                entry.pos1 = pos + 1;
+                entry.code = code;
+                entry.hits = 0;
+                entry.len = if bytes.len() <= BISECT_STR {
+                    entry.str_buf[..bytes.len()].copy_from_slice(bytes);
                     bytes.len() as u16
                 } else {
                     BISECT_NOSTR
                 };
             } else {
-                sr.hits -= 1;
+                entry.hits -= 1;
             }
-            return Ok(bytes);
+            slot.set(entry);
         }
-        let code = read_perm(l, pos)?;
-        look_bytes(l, code)
+        Ok(bytes.cmp(key))
     }
-}
-pub(super) unsafe fn look_cache(lr: &mut DictLookC) {
-    unsafe {
-        if !lr.bc_tried {
-            lr.bc_tried = true;
-            if lr.n >= BISECT_MIN && head_cached() {
-                if lr.bc.is_null() {
-                    lr.bc = sift_cseg_bisect(lr.seg.cast(), lr.col).cast();
-                }
-                lr.slots = sift_cseg_bisect_slots(lr.seg.cast(), lr.col, lr.n).cast();
-            }
-        }
-    }
-}
-pub(super) unsafe fn sorted_cmp(l: &mut DictLookC, pos: u32, key: &[u8]) -> Result<Ordering, SiftError> {
-    Ok(unsafe { look_sorted_bytes(l, pos)? }.cmp(key))
-}
-pub(super) unsafe fn sorted_bound(l: &mut DictLookC, key: &[u8], upper: bool) -> Result<u32, SiftError> {
-    unsafe {
-        Ok(sift_host::sort::try_partition_point_usize(0, l.n as usize, |mid| {
-            let ord = sorted_cmp(l, mid as u32, key)?;
+    fn bound(&mut self, key: &[u8], upper: bool) -> Result<u32, SiftError> {
+        Ok(sift_host::sort::try_partition_point_usize(0, self.dict.n as usize, |mid| {
+            let ord = self.compare(mid as u32, key)?;
             Ok(if upper { ord != Ordering::Greater } else { ord == Ordering::Less })
         })? as u32)
     }
-}
-pub(super) unsafe fn sorted_range(l: &mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
-    unsafe {
-        let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
-        let n = l.n;
+    fn equal(&mut self, key: &[u8]) -> Result<(u32, u32), SiftError> {
+        let from = self.bound(key, false)?;
+        let found = from < self.dict.n && self.compare(from, key)? == Ordering::Equal;
+        Ok((from, from + u32::from(found)))
+    }
+    pub(super) fn find(&mut self, key: &[u8]) -> Result<i64, SiftError> {
+        let (pos, end) = self.equal(key)?;
+        if pos == end {
+            return Ok(-1);
+        }
+        match self.slot(pos).map(Cell::get).filter(|s| s.pos1 == pos + 1) {
+            Some(s) => Ok(i64::from(s.code)),
+            None => self.read_perm(pos).map(i64::from),
+        }
+    }
+    pub(super) fn range(&mut self, op: c_int, key: &[u8]) -> Result<(u32, u32), SiftError> {
+        let n = self.dict.n;
         match op as u32 {
-            SIFT_COL_CMP_LT => Ok((0, sorted_bound(l, key, false)?)),
-            SIFT_COL_CMP_LE => Ok((0, sorted_bound(l, key, true)?)),
-            SIFT_COL_CMP_GT => Ok((sorted_bound(l, key, true)?, n)),
-            SIFT_COL_CMP_GE => Ok((sorted_bound(l, key, false)?, n)),
+            SIFT_COL_CMP_LT => Ok((0, self.bound(key, false)?)),
+            SIFT_COL_CMP_LE => Ok((0, self.bound(key, true)?)),
+            SIFT_COL_CMP_GT => Ok((self.bound(key, true)?, n)),
+            SIFT_COL_CMP_GE => Ok((self.bound(key, false)?, n)),
             SIFT_COL_CMP_PREFIX => {
                 if key.is_empty() {
                     return Ok((0, n));
                 }
-                let from = sorted_bound(l, key, false)?;
+                let from = self.bound(key, false)?;
                 let mut next = key.to_vec();
                 while let Some(last) = next.last_mut() {
                     if *last < u8::MAX {
                         *last += 1;
-                        let to = sorted_bound(l, &next, false)?;
+                        let to = self.bound(&next, false)?;
                         return Ok((from, to));
                     }
                     next.pop();
@@ -200,90 +206,77 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC, needle: &[u8]) -> Result
     }
 }
 pub(super) unsafe fn look_contains(
-    l: &mut DictLookC,
+    lr: &mut DictLookC,
     op: c_int,
-    c: *const SiftColValueC,
-    nvals: c_int,
-    lut: *mut u64,
-    passed_out: &mut u32,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let (lr, cr) = (l, &*c);
-        let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COL_CMP_CONTAINS && cr.len >= 3 {
-            (cr.len - 2) as usize
-        } else {
-            0
-        };
-        let sigbytes = if lr.sig_at != 0 { (1u32 << lr.sig_lg) / 8 } else { 0 };
-        let per = if nbits > 0 { (SIG_CHUNK / sigbytes).max(1) } else { 1 };
-        let mut bits = Vec::new();
-        let mut sig = Vec::new();
-        if nbits > 0 {
-            let s = crate::guard::opt_slice(cr.as_str_ptr(), cr.len as usize);
-            bits.reserve(nbits);
-            for j in 0..nbits {
-                bits.push(tsig_bit(&s[j..j + 3], lr.sig_lg));
-            }
-            sig.resize((per as usize) * (sigbytes as usize), 0u8);
-        }
-        let seg = Segment::from_raw(lr.seg);
-        let nblks = lr.n.div_ceil(DICT_BLOCK as u32);
-        let mut count = 0u32;
-        let mut first = 0u32;
-        let mut got = 0u32;
-        *passed_out = 0;
-        let mut off = [0u32; DICT_BLOCK + 1];
-        for b in 0..nblks {
-            let cnt = (DICT_BLOCK as u32).min(lr.n - b * (DICT_BLOCK as u32));
-            if nbits > 0 {
-                if b >= first + got {
-                    first = b;
-                    got = per.min(nblks - b);
-                    seg.read(
-                        lr.sig_at + u64::from(b) * u64::from(sigbytes),
-                        &mut sig[..(got as usize) * (sigbytes as usize)],
-                    )?;
-                }
-                let sbase = ((b - first) as usize) * (sigbytes as usize);
-                let sb = &sig[sbase..sbase + (sigbytes as usize)];
-                let mut may = true;
-                for &bit in &bits {
-                    if ((sb[(bit >> 3) as usize] >> (bit & 7)) & 1) == 0 {
-                        may = false;
-                        break;
-                    }
-                }
-                if !may {
-                    continue;
-                }
-            }
-            *passed_out += 1;
-            if lr.blkno != b {
-                look_load_impl(lr, b)?;
-            }
-            for (slot, &boff) in off.iter_mut().zip(lr.blkoff.iter()).take((cnt as usize) + 1) {
-                *slot = u32::from(boff);
-            }
-            if (op as u32) == SIFT_COL_CMP_SUFFIX {
-                let mut w = 0u64;
-                for i in 0..(cnt as usize) {
-                    let ok =
-                        sift_cstr_matches(op, lr.blkraw.as_ptr().add(off[i] as usize).cast(), off[i + 1] - off[i], c);
-                    if ok {
-                        w |= 1u64 << i;
-                    }
-                }
-                *lut.add(b as usize) = w;
-            } else {
-                sift_cstrs_contains(lut.add(b as usize), lr.blkraw.as_ptr().cast(), off.as_ptr(), cnt, op, c, nvals);
-            }
-            count += (*lut.add(b as usize)).count_ones();
-        }
-        if lr.sig_at != 0 && (*passed_out) * 2 > nblks {
-            sift_cseg_dict_heavy(lr.seg.cast(), lr.col, u64::from(lr.n) * DICT_PARSE_COST);
-        }
-        Ok(count)
+    values: &[SiftColValueC],
+    lut: &mut [u64],
+) -> Result<(u32, u32), SiftError> {
+    let first_value = &values[0];
+    // SAFETY: the caller holds the lookup and all search values through this scan.
+    let (seg, needle) =
+        unsafe { (Segment::from_raw(lr.seg), opt_slice(first_value.as_str_ptr(), first_value.len as usize)) };
+    let mut bits = Vec::new();
+    let mut sig = Vec::new();
+    let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };
+    if sigbytes != 0 && op as u32 == SIFT_COL_CMP_CONTAINS {
+        bits.extend(needle.windows(3).map(|tri| tsig_bit(tri, lr.sig_lg)));
     }
+    let per = if bits.is_empty() { 0 } else { (SIG_CHUNK as usize / sigbytes).max(1) };
+    sig.resize(per * sigbytes, 0u8);
+    let nblks = lr.n.div_ceil(DICT_BLOCK as u32);
+    let (mut count, mut passed) = (0u32, 0u32);
+    let mut off = [0u32; DICT_BLOCK + 1];
+    for (b, word) in lut[..nblks as usize].iter_mut().enumerate() {
+        if per != 0 {
+            let index = b % per;
+            if index == 0 {
+                let got = per.min(nblks as usize - b);
+                seg.read(lr.sig_at + (b * sigbytes) as u64, &mut sig[..got * sigbytes])?;
+            }
+            let block = &sig[index * sigbytes..][..sigbytes];
+            if bits.iter().any(|&bit| block[(bit >> 3) as usize] & (1 << (bit & 7)) == 0) {
+                continue;
+            }
+        }
+        passed += 1;
+        let b = b as u32;
+        if lr.blkno != b {
+            // SAFETY: the lookup is exclusively borrowed and b is in the dictionary.
+            unsafe { look_load_impl(lr, b)? };
+        }
+        let cnt = (DICT_BLOCK as u32).min(lr.n - b * DICT_BLOCK as u32) as usize;
+        let offsets = &lr.blkoff[..=cnt];
+        if op as u32 == SIFT_COL_CMP_SUFFIX {
+            *word = 0;
+            for (i, pair) in offsets.windows(2).enumerate() {
+                if lr.blkraw[usize::from(pair[0])..usize::from(pair[1])].ends_with(needle) {
+                    *word |= 1u64 << i;
+                }
+            }
+        } else {
+            for (slot, &at) in off.iter_mut().zip(offsets) {
+                *slot = u32::from(at);
+            }
+            // SAFETY: each decoded block fits one word and has cnt + 1 offsets.
+            unsafe {
+                sift_cstrs_contains(
+                    word,
+                    lr.blkraw.as_ptr().cast(),
+                    off.as_ptr(),
+                    cnt as u32,
+                    op,
+                    values.as_ptr(),
+                    values.len() as c_int,
+                )
+            };
+        }
+        count += word.count_ones();
+    }
+    if lr.sig_at != 0 && passed * 2 > nblks {
+        // SAFETY: the lookup pins its segment through this scan.
+        unsafe { sift_cseg_dict_heavy(lr.seg.cast(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
+    }
+    Ok((count, passed))
 }
 pub(super) fn count_block(
     seg: Segment<'_>,
@@ -342,16 +335,8 @@ pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC, pos: u32) -> Result<u32,
     Ok(base)
 }
 pub(super) unsafe fn dict_places(l: &mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
-    unsafe {
-        look_cache(l);
-        if (op as u32) == SIFT_COL_CMP_EQ {
-            let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
-            let from = sorted_bound(l, key, false)?;
-            let to = if from < l.n && sorted_cmp(l, from, key)? == Ordering::Equal { from + 1 } else { from };
-            Ok((from, to))
-        } else {
-            sorted_range(l, op, c)
-        }
-    }
+    // SAFETY: the caller holds the search key and the segment for the duration of the lookup.
+    let (mut search, key) = unsafe { (Bisection::new(l), opt_slice(c.as_str_ptr(), c.len as usize)) };
+    if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }
 }
 pub use super::dict_search_exports::*;
