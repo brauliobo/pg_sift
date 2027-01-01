@@ -11,7 +11,8 @@ use sift_pg_base::{
     },
     sys::pg::{
         Alias, Bitmapset, Const, FuncExpr, HashPath, IncrementalSortPath, IndexOptInfo, IndexPath, JoinPath, ListCell,
-        Node, NodeTag, OpExpr, Path, Plan, PlannerInfo, Query, RangeTblEntry, RelOptInfo, RowCompareExpr, Sort, Var,
+        Node, NodeTag, OpExpr, Path, Plan, PlannerInfo, Query, RangeTblEntry, RelOptInfo, RowCompareExpr, Sort,
+        SortPath, Var,
     },
 };
 
@@ -98,8 +99,10 @@ fn every_kind_of_path_is_a_path() {
     assert!(borrow(&*var).cast::<Path>().is_none());
     let inc_path = node(NodeTag::T_IncrementalSortPath, |p: &mut IncrementalSortPath| p.spath.path.rows = 11.0);
     assert_eq!(borrow(&*inc_path).cast::<Path>().unwrap().rows(), 11.0);
+    assert_eq!(borrow(&*inc_path).cast::<SortPath>().unwrap().path().rows(), 11.0);
     let inc_plan = node(NodeTag(NodeTag::T_Sort.0 + 1), |p: &mut Sort| p.plan.plan_rows = 13.0);
     assert_eq!(borrow(&*inc_plan).cast::<Plan>().unwrap().plan_rows(), 13.0);
+    assert_eq!(borrow(&*inc_plan).cast::<Sort>().unwrap().plan().plan_rows(), 13.0);
 }
 
 #[test]
