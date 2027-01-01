@@ -55,7 +55,7 @@ unsafe fn col_opt_err_rs(opt: &'static CStr, val: Option<&CStr>, err: &CStr) -> 
 pub(crate) unsafe fn relops_init_prepare_rs(
     index: &HostRel,
     r: &sift_abi::handles::SiftColRel,
-    names: PgRef<'_, *mut c_char>,
+    names: PgRef<'_, Option<PgRef<'_, c_char>>>,
 ) -> Result<(F1RelOptViewC, u32, u32, u32), SiftError> {
     unsafe {
         let _r_cp = pg_leaf!(RootColumn; i32s_0: 1, p0: index.as_ptr(), p1: r.as_ptr(), p2: names.as_ptr()).try_run()?;
@@ -80,7 +80,7 @@ pub(crate) unsafe fn relops_init_prepare_rs(
         ];
         let view = F1SchemaView::from_ptr(schema);
         let ncols = view.map_or(0, |v| v.cols().len());
-        let names_sl = opt_slice(names.as_ptr().cast::<Option<PgRef<'_, c_char>>>(), ncols);
+        let names_sl = opt_slice(names.as_ptr(), ncols);
         let col_names = crate::pagg::opt_parse::ColNames::new(view, names_sl);
         for (opt_name, which, parse) in parsers {
             let val = opt_cstr(index, which);

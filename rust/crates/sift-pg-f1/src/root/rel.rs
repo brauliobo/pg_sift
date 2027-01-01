@@ -11,6 +11,7 @@ use crate::root::relation_access::{
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
 use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -74,7 +75,7 @@ unsafe fn f1_init_rel_impl(
     index: &HostRel,
     r: &sift_abi::handles::SiftColRel,
     defs: PgRef<'_, SiftColDef>,
-    names: PgRef<'_, *mut c_char>,
+    names: PgRef<'_, Option<PgRef<'_, c_char>>>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
@@ -131,7 +132,7 @@ unsafe fn f1_init_rel_impl(
                 let target = CStr::from_ptr(cptr).to_bytes();
                 let mut found = false;
                 for i in 0..n {
-                    if sift_pg_base::cstr::cstr_bytes(*names.as_ptr().add(i)) == target {
+                    if sift_pg_base::cstr::cstr_bytes((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const())) == target {
                         found = true;
                         break;
                     }
@@ -143,7 +144,7 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-        let names_sl = opt_slice(names.as_ptr().cast::<Option<PgRef<'_, c_char>>>(), n);
+        let names_sl = opt_slice(names.as_ptr(), n);
         let col_names = crate::pagg::opt_parse::ColNames::new(F1SchemaView::from_ptr(view.schema), names_sl);
         relops_init_specs_part2_rs(
             index,
@@ -167,7 +168,7 @@ unsafe fn f1_init_rel_impl(
                 continue;
             }
             let attno = (*defs.as_ptr().add(i)).attno;
-            let col_name = sift_pg_base::guard::cstr_or_empty(*names.as_ptr().add(i));
+            let col_name = sift_pg_base::guard::cstr_or_empty((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()));
             let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.as_ptr()).try_run()?;
             let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
@@ -199,7 +200,7 @@ unsafe fn f1_init_rel_impl(
         let sc = &*view.schema;
         for (i, col) in sift_pg_base::guard::opt_slice(sc.cols_ptr(), n).iter().enumerate() {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
-                let nm = sift_pg_base::guard::cstr_or_empty(*names.as_ptr().add(i));
+                let nm = sift_pg_base::guard::cstr_or_empty((*names.as_ptr().add(i)).map_or(ptr::null(), |n| n.as_ptr().cast_const()));
                 let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
                 return pg_option_err(c"count_columns", opt_cstr(index, 4), &msg);
             }
@@ -243,7 +244,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
 ) {
     unsafe {
         pg_global::result(|| {
-            let (r, defs, names) = (r.as_ref(), PgRef::from_raw(defs), PgRef::from_raw(names));
+            let (r, defs, names) = (r.as_ref(), PgRef::from_raw(defs), PgRef::from_raw(names.cast()));
             let (Some(r), Some(defs), Some(names)) = (r, defs, names) else {
                 return Err(SiftError::invariant("index setup without its buffers"));
             };
