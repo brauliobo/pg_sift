@@ -2,18 +2,19 @@ use super::fold::{plain_batch_inner, vec_valid_at};
 use super::{SIFT_PACK_MAX_KEYS, append_key_str};
 use crate::hooks::agg_hash_bytes;
 use crate::hooks::{
-    GroupHashes, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
-    sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
+    GroupHashes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
+    sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
 };
 use crate::hooks::{
-    group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
-    sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
+    group_dist_tiers, group_filter_use, sift_ht_presize, sift_ht_reserve_batch, sift_ht_upsert_batch,
+    sift_ht_upsert_wide_lazy, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows, sift_rs_group_rows_split,
+    sift_str_batch_upsert, sift_tlht_bytes, sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
 };
 use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 use crate::hooks::{sift_pack_batch, sift_pack_plan};
 use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::group::genkeys::genkeys_apply_res;
-use crate::plan::node::{ca, direct, pg_alloc_cx, pg_realloc, reset_expr};
+use crate::plan::node::{ca, pg_alloc_cx, pg_realloc, reset_expr};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
@@ -24,9 +25,15 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::CSiftTwoLevelHT;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::group::fast::{
+    SiftRsWideDictUpsertArgs, sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
+};
+use sift_pg_agg_exec::leaf::grp_compact::{sift_rs_group_compact_batch_run, sift_rs_group_gid_fold_slice_run};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
 use sift_simd::agg::hash1;
 use sift_simd::bits::mask_to_sel16;
@@ -42,12 +49,12 @@ fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bo
         && u64::from(set.ht.count()) + u64::from(chunk_cap) > u64::from(set.ht.grow_at());
     set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
 }
-unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
+unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
     unsafe {
         let d = &*kv.dict_ptr().cast::<CSiftGranuleDict>();
         let ncodes = d.n + 1;
-        direct::ht_reserve_batch(set.cast(), u32::from(n).min(ncodes))?;
-        let grp = &mut *g;
+        c_try(|| sift_ht_reserve_batch(&raw mut set.ht, u32::from(n).min(ncodes)))?;
+
         let (new_cap, need_grow, new_epoch, zero_all) = plan_code_epoch(ncodes, grp.code_cap, grp.code_epoch_cur);
         if need_grow {
             let n = new_cap as usize;
@@ -77,25 +84,33 @@ unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftV
         let epochs = sift_pg_base::guard::opt_slice_mut(grp.code_epoch, ncodes as usize);
         let slots = grp.code_slots;
         for k in 0..n as usize {
-            let row = (&*g).sel[k] as usize;
+            let row = grp.sel[k] as usize;
             let c = if vec_valid_at(kv, row) { core::ptr::read_unaligned(codes.add(row)) } else { d.n };
             let ci = c as usize;
             if epochs[ci] != new_epoch {
                 let null = c == d.n;
-                let buf = &mut (*g).kbuf;
+                let buf = &mut grp.kbuf;
                 buf.len = 0;
                 if !null {
                     append_key_str(buf, sift_pg_agg_exec::views::DictView::new(d).entry(ci))?;
                 }
                 let bytes = crate::guard::opt_slice(buf.buf, buf.len as usize);
                 let hash = hash1(agg_hash_bytes(bytes) ^ u64::from(null));
-                let (slot, _) = direct::ht_upsert_wide_lazy(set.cast(), hash, buf.buf.cast(), buf.len as u32, null)?;
-                output_slots(slots, ncodes as usize)[ci].write(CAggCodeSlot { slot: slot.cast(), hash });
+                let slot = c_try(|| {
+                    sift_ht_upsert_wide_lazy(
+                        &raw mut set.ht,
+                        hash,
+                        bytes.as_ptr(),
+                        bytes.len() as u32,
+                        u64::from(null),
+                        &mut false,
+                    )
+                })?;
+                output_slots(slots, ncodes as usize)[ci].write(CAggCodeSlot { slot, hash });
                 epochs[ci] = new_epoch;
             }
             // An epoch is published only after the slot is initialized.
             let cs = initialized_slot(slots, ci);
-            let grp = &mut *g;
             grp.slots[k] = cs.slot;
             grp.hash[k] = cs.hash;
         }
@@ -103,18 +118,16 @@ unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftV
     }
 }
 pub unsafe fn grouped_slots_inner(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    grp: &mut CSiftAggGroup,
+    st: &mut CAggSet,
     n: u16,
-    keyvec: *const *mut CSiftVec,
+    keys: &[*mut CSiftVec],
 ) -> Result<GroupHashes, SiftError> {
     unsafe {
-        let (grp, st) = (&mut *g, &mut *set);
-        let keys = sift_pg_base::guard::opt_slice(keyvec, (&*grp.spec).keys.len());
         let k0_ptr = keys[st.kidx[0] as usize];
         let k0 = &*k0_ptr;
         if st.wide && st.nk == 1 && k0.ty() == SVEC_DICT32 {
-            code_slots_inner(g, set, k0, n)?;
+            code_slots_inner(grp, st, k0, n)?;
             return Ok(GroupHashes::Inline);
         }
         if st.packed {
@@ -131,32 +144,71 @@ pub unsafe fn grouped_slots_inner(
                 grp.hash.as_mut_ptr(),
                 grp.ikey.as_mut_ptr(),
             );
-            direct::ht_upsert_batch(g.cast(), set.cast(), n)?;
+        } else if st.wide && st.nk == 1 && k0.ty() == SVEC_STRVIEW {
+            c_try(|| {
+                sift_str_batch_upsert(
+                    &raw mut st.ht,
+                    k0,
+                    grp.sel.as_ptr(),
+                    n,
+                    grp.hash.as_mut_ptr(),
+                    grp.slots.as_mut_ptr(),
+                )
+            })?;
             return Ok(GroupHashes::Inline);
-        }
-        if st.wide && st.nk == 1 && k0.ty() == SVEC_STRVIEW {
-            direct::str_batch_upsert(g.cast(), set.cast(), k0_ptr.cast(), n)?;
-            return Ok(GroupHashes::Inline);
-        }
-        if st.wide {
+        } else if st.wide {
             if grp.wb.buf.is_null() {
-                direct::wide_batch_init(g.cast(), n.max(64))?;
+                c_try(|| sift_wide_batch_init(&raw mut grp.wb, grp.cx, n.max(64)))?;
             }
-            let keys = keyvec.cast_mut().cast();
-            if direct::wide_dict_upsert(g.cast(), set.cast(), keys, n)? {
+            let mut handled = false;
+            call_host(|err| {
+                sift_rs_wide_dict_upsert(SiftRsWideDictUpsertArgs {
+                    wb: &raw mut grp.wb,
+                    cx: grp.cx,
+                    ht: &raw mut st.ht,
+                    kidx: st.kidx.as_ptr(),
+                    nk: st.nk,
+                    keyvec: keys.as_ptr(),
+                    sel: grp.sel.as_ptr(),
+                    n,
+                    hash: grp.hash.as_mut_ptr(),
+                    slots: grp.slots.as_mut_ptr(),
+                    handled_out: &mut handled,
+                    err,
+                })
+            })?;
+            if handled {
                 return Ok(GroupHashes::Inline);
             }
-            direct::wide_batch_build_upsert(g.cast(), set.cast(), keys, n)?;
+            host_result!(sift_rs_wide_batch_build(
+                &raw mut grp.wb,
+                st.kidx.as_ptr(),
+                st.nk,
+                keys.as_ptr(),
+                grp.sel.as_ptr(),
+                n
+            ))?;
+            host_result!(sift_rs_wide_batch_upsert(&raw mut st.ht, &raw mut grp.wb, n, grp.slots.as_mut_ptr()))?;
             return Ok(GroupHashes::Wide);
+        } else {
+            for k in 0..(n as usize) {
+                let r = grp.sel[k] as usize;
+                let valid = vec_valid_at(k0, r);
+                let x = if valid { vec_int_at(k0, r) } else { 0 };
+                grp.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
+                grp.hash[k] = hash1(x as u64);
+            }
         }
-        for k in 0..(n as usize) {
-            let r = grp.sel[k] as usize;
-            let valid = vec_valid_at(k0, r);
-            let x = if valid { vec_int_at(k0, r) } else { 0 };
-            grp.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
-            grp.hash[k] = hash1(x as u64);
-        }
-        direct::ht_upsert_batch(g.cast(), set.cast(), n)?;
+        let hashes = grp.hash.as_ptr();
+        let keys = grp.ikey.as_ptr();
+        let slots = grp.slots.as_mut_ptr();
+        c_try(|| {
+            if st.tlht.is_null() {
+                sift_ht_upsert_batch(&raw mut st.ht, hashes, keys.cast(), u32::from(n), slots);
+            } else {
+                sift_tlht_upsert_batch(st.tlht.cast(), hashes, keys.cast(), u32::from(n), slots);
+            }
+        })?;
         Ok(GroupHashes::Inline)
     }
 }
@@ -170,16 +222,17 @@ unsafe fn grouped_slice_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
-        let hash = if st.frozen && st.ht.count() == 0 {
+        let hashes = if st.frozen && st.ht.count() == 0 {
             for slot in grp.slots.iter_mut().take(n as usize) {
                 *slot = ptr::null_mut();
             }
             None
         } else {
-            Some(grouped_slots_inner(grp, st, n, keyvec)?)
+            let keys = crate::guard::opt_slice(keyvec, (&*grp.spec).keys.len());
+            Some(grouped_slots_inner(grp, st, n, keys)?)
         };
         if st.frozen {
-            n = sift_rs_group_rows_split(grp, st, raw_keyvec.cast(), argvec.cast(), hash, n)?;
+            n = sift_rs_group_rows_split(grp, st, raw_keyvec.cast(), argvec.cast(), hashes, n)?;
         } else if set_locked(st) {
             n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
         }
@@ -195,7 +248,7 @@ unsafe fn grouped_slice_inner(
                 host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n))?;
             }
         }
-        direct::group_gid_fold(g.cast(), set.cast(), n, argvec.cast_mut().cast())
+        sift_rs_group_gid_fold_slice_run(g, set, n, argvec)
     }
 }
 unsafe fn batch_rows_inner(
@@ -233,13 +286,7 @@ unsafe fn grouped_batch_inner(
         let (st, bsel) = (&*set, &*bs);
         let row_cap =
             if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(&*g) } else { VEC_LEN as u16 };
-        if direct::group_compact_batch_run(
-            g.cast(),
-            set.cast(),
-            bs.cast_mut().cast(),
-            keyvec.cast_mut().cast(),
-            argvec.cast_mut().cast(),
-        )? {
+        if sift_rs_group_compact_batch_run(g, set, bs, keyvec, argvec)? {
             return Ok(());
         }
         let (grp, st) = (&mut *g, &mut *set);
@@ -388,7 +435,7 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
         let room = sift_rs_group_presize_room(grp, st, max_presize);
         let target = presize_target(spec.groups_est, grp.nsets(), filtered, room, st.nk);
         if target > 0 {
-            direct::ht_presize(set.cast(), target)?;
+            c_try(|| sift_ht_presize(&raw mut st.ht, target))?;
         }
         Ok(())
     }

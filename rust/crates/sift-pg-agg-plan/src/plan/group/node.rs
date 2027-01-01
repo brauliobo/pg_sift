@@ -90,10 +90,11 @@ pub unsafe fn group_grouped_slots(
     keyvec: *const *const CSiftVec,
 ) -> *const u64 {
     rs_out(|| unsafe {
-        let source = crate::plan::group::driver::batch::grouped_slots_inner(g, set, n, keyvec.cast::<*mut CSiftVec>())?;
-        Ok(match source {
+        let spec = &*(*g).spec;
+        let keys: &[*mut CSiftVec] = crate::guard::opt_slice(keyvec.cast(), spec.keys.len());
+        Ok(match crate::plan::group::driver::batch::grouped_slots_inner(&mut *g, &mut *set, n, keys)? {
             GroupHashes::Inline => (*g).hash.as_ptr(),
-            GroupHashes::Wide => (*g).wb.hash.cast_const(),
+            GroupHashes::Wide => (*g).wb.hash,
         })
     })
 }

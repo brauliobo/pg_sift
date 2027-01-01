@@ -5,7 +5,7 @@ pub mod fold;
 #[cfg(feature = "host-pg")]
 pub mod lifecycle;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::sift_rs_group_ext_merge;
+use crate::hooks::{agg_gen_combine, agg_gen_unbound, sift_rs_group_ext_merge};
 use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
 use crate::plan::group::genkeys::genkeys_slice_res;
@@ -24,6 +24,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::consts::SIFT_PACK_MAX_KEYS;
 use sift_simd::agg::hash1;
@@ -139,7 +140,7 @@ pub unsafe fn group_merge_acc_run(
         }
         if is_gen_kind(call.kind) {
             let idx = a.offset_from((&*(*g).spec).calls.as_ptr()) as i32;
-            return direct::group_gen_combine(g.cast(), idx, d.cast(), s.cast_mut().cast());
+            return c_try(|| agg_gen_combine((*g).r#gen.cast(), idx, d.cast(), s.cast()));
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
@@ -164,7 +165,7 @@ pub unsafe fn group_scan_sink_run(
         grp.dist_budget = 0;
         ca::phase(0)?;
         if !(*g).r#gen.is_null() {
-            direct::group_gen_cleanup(g.cast(), false)?;
+            c_try(|| agg_gen_unbound((*g).r#gen.cast()))?;
         }
         Ok(())
     }

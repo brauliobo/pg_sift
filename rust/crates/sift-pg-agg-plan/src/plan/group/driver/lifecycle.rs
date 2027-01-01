@@ -2,6 +2,7 @@ use super::batch::{pack_plan_set, presize_set_inner};
 use super::exact_float;
 use crate::c::sift_host_free;
 use crate::guard::{call_host, opt_slice_mut};
+use crate::hooks::{agg_gen_finish, agg_gen_free, agg_gen_new, group_filter_init, group_sets_settle, sift_hbytes_init};
 use crate::hooks::{
     group_bulk_free, group_call_may_overflow, group_compact_eligible, group_compact_free, group_filter_free,
     group_note_peak, sift_agg_spec_fold_set, sift_mem_end, sift_tlht_destroy, sift_wide_batch_free,
@@ -29,10 +30,13 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_abi::group::CAggSet;
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
 use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_agg_exec::common::budget_update;
+use sift_pg_agg_exec::group::dist::sift_rs_group_dist_init;
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
+use sift_pg_agg_exec::leaf::grp_rec_out::sift_rs_group_bulk_settle;
 use sift_pg_agg_exec::leaf::grp_rec_out::{
     sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_key_datums, sift_rs_group_tlht_next,
 };
@@ -62,7 +66,11 @@ pub unsafe fn group_new_run(
         grp.exec_budget = &raw mut grp.local_budget;
         grp.tx.cx = cx;
         grp.dist_off = SIFT_HT_NO_EXT;
-        direct::group_init_extras(g.cast())?;
+        sift_rs_group_dist_init(g)?;
+        c_try(|| {
+            group_filter_init(g);
+            sift_hbytes_init(&raw mut (*g).kbuf, cx);
+        })?;
         let original = &*spec;
         let grp = &mut *g;
         let bytes = original.calls.len().max(1) * size_of::<u32>();
@@ -104,7 +112,7 @@ pub unsafe fn group_new_run(
             }
         }
         if original.calls.iter().any(|call| matches!(call.kind, 16 | 17)) {
-            direct::group_init_gen(g.cast(), spec.cast_mut().cast())?;
+            (*g).r#gen = c_try(|| agg_gen_new(spec.cast(), cx.cast(), (*g).budget))?.cast();
         }
         if !gk.is_null() {
             let rem = budget.saturating_sub((*g).dist_budget);
@@ -127,11 +135,12 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         sift_rs_group_rows_drain(&mut *g)?;
         host_result!(sift_rs_group_dist_finish(g))?;
-        direct::group_finish(g.cast(), false)?;
+        host_result!(sift_rs_group_bulk_settle(g))?;
+        c_try(|| group_sets_settle(g))?;
         sift_rs_group_spill_if_over(&mut *g)?;
         sift_rs_group_mem_check(&mut *g, true)?;
         if !(*g).r#gen.is_null() {
-            direct::group_finish(g.cast(), true)?;
+            c_try(|| agg_gen_finish((*g).r#gen.cast(), g.cast()))?;
             sift_rs_group_mem_check(&mut *g, true)?;
         }
         let grp = &mut *g;
@@ -321,7 +330,7 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             sift_r3_mcxt_delete(grp.tx.chunks);
         }
         if !grp.r#gen.is_null() {
-            direct::group_gen_cleanup(g.cast(), true)?;
+            c_try(|| agg_gen_free(grp.r#gen.cast()))?;
         }
         let grp = &mut *g;
         for set in grp.sets() {
