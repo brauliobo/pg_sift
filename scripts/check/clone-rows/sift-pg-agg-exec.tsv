@@ -219,6 +219,7 @@
 6	struct	CSiftAggPgItem
 51	struct	CSiftAggPipe
 5	struct	CSiftAggRangeSet
+34	struct	CSiftAggRecFn
 7	struct	CSiftAggRecHdr
 5	struct	CSiftAggRecSink
 9	struct	CSiftAggRelSource
