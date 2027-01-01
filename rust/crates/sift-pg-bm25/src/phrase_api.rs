@@ -246,10 +246,10 @@ fn kern_bm25(w: f32, tf: u8, knorm: f32) -> f32 {
     let t = f32::from(tf);
     w * (t / (t + knorm))
 }
-unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
+unsafe fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
     unsafe {
         if !l.wide.is_null() {
-            let tf = sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>());
+            let tf = sift_doc_leaf_tf(d, &*l.node.cast::<SiftQNode>());
             if tf > 0 {
                 let w = (&*leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))).w;
                 return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
@@ -259,7 +259,7 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         let mut best = 0.0f32;
         for &u_ptr in opt_slice(l.uniq, l.nuniq.max(0) as usize) {
             let u = &*u_ptr;
-            let tf = sift_doc_term_tf(d, u.term, u.len);
+            let tf = sift_doc_term_tf(d, opt_slice(u.term.cast(), u.len.max(0) as usize));
             if tf > 0 {
                 let sc = kern_bm25(u.w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
                 if sc > best {
@@ -270,15 +270,15 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         best
     }
 }
-unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
+unsafe fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
     unsafe {
-        let ntok = sift_doc_ntokens(d.as_ref()).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
+        let ntok = sift_doc_ntokens(Some(&*d)).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;
         for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
-            if l.scoring && (l.phrase.is_null() || sift_doc_match(d, l.phrase.cast::<SiftQNode>())) {
+            if l.scoring && (l.phrase.is_null() || sift_doc_match(d, &*l.phrase.cast::<SiftQNode>())) {
                 let lkn = if l.field != 0 && p.fscored {
-                    let fdl = sift_doc_field_dl(d.as_mut(), c_int::from(l.field)).max(0) as u16;
+                    let fdl = sift_doc_field_dl(Some(&mut *d), c_int::from(l.field)).max(0) as u16;
                     kern_knorm1(&p.bmf[(l.field - 1) as usize], fdl)
                 } else {
                     kn
@@ -292,9 +292,9 @@ unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
 pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
     unsafe {
         let bytes = pos_text_slice(&*doc);
-        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes.as_ptr().cast(), bytes.len() as c_int);
+        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
-            if !sift_doc_recheck(q.cast::<SiftQuery>(), d) {
+            if !sift_doc_recheck(&*q.cast::<SiftQuery>(), d) {
                 return false;
             }
         }
@@ -307,9 +307,9 @@ pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlen
 pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
     unsafe {
         let bytes = pos_text_slice(&*doc);
-        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes.as_ptr().cast(), bytes.len() as c_int);
+        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
-            if !sift_doc_match(d, (&*q).root.cast::<SiftQNode>()) {
+            if !sift_doc_match(d, &*(&*q).root.cast::<SiftQNode>()) {
                 return false;
             }
         }

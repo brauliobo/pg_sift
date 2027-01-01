@@ -26,7 +26,7 @@ impl CSiftIndexState {
     pub(crate) unsafe fn query_any(&mut self, texts: &[&[u8]]) -> &mut crate::SiftQuery {
         unsafe {
             &mut *sift_query_analyze(
-                crate::query_api::sift_query_parse_any(texts),
+                core::ptr::from_ref(crate::query_api::sift_query_parse_any(texts)),
                 core::ptr::from_ref(self.analyzer()).cast_mut(),
             )
         }

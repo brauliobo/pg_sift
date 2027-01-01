@@ -4,7 +4,7 @@ use crate::index_access::host::system::Bm25aSupportInfo;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanRel, PlanRoot};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -40,13 +40,13 @@ pub(crate) fn bm25a_query_weigh_try(
     weights: &[f64],
 ) -> Result<Vec<u8>, SiftError> {
     let n = names.len().min(weights.len());
-    let name_ptrs: Vec<*const c_char> = names[..n].iter().map(|s| s.as_ptr()).collect();
-    // SAFETY: `text`, `name_ptrs`, and `weights` all stay live for the guarded C-ABI calls.
+    // SAFETY: `text` stays live for the C parse entry; the weighed query lives in the current context.
     unsafe {
         let dep = guarded_call(|| {
             let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
-            let w = crate::query_api::sift_query_weigh(raw, n as c_int, name_ptrs.as_ptr(), weights.as_ptr());
-            crate::query_api::sift_query_deparse(w)
+            let field_names: Vec<&[u8]> = names[..n].iter().map(|s| s.as_bytes()).collect();
+            let w = crate::query_api::sift_query_weigh(&mut *raw, &field_names, &weights[..n]);
+            crate::query_api::sift_query_deparse(core::ptr::from_ref(w))
         })?;
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }

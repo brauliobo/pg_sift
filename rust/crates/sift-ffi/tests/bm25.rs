@@ -4,7 +4,7 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::dict::fst::FstView;
 use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
@@ -25,11 +25,11 @@ use sift_pg_bm25::query::{
     sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any, sift_rs_query_weigh,
 };
 use sift_pg_bm25::query_match::{
-    sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_drop, sift_rs_doc_leaf_tf, sift_rs_doc_match, sift_rs_doc_open,
+    sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_leaf_tf, sift_rs_doc_match, sift_rs_doc_open,
     sift_rs_doc_recheck, sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix, sift_rs_query_leaf_match,
     sift_rs_query_match_doc,
 };
-use sift_pg_bm25::{SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode, SiftQuery};
+use sift_pg_bm25::{SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode};
 use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
 
@@ -305,79 +305,42 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
 
 #[test]
 fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
-    let mut eb = SiftErrBuf::default();
     let lim = SiftBm25Limits::default();
     let mut an = analyzer(0, b"title,body");
     let an = &raw mut an;
 
     let qtext = r#"title:"fast search"^2 AND body:eng* AND NOT legacy~1"#;
-    let mut raw: *mut SiftQuery = ptr::null_mut();
-    let mut analyzed: *mut SiftQuery = ptr::null_mut();
     // SAFETY: valid pointers and active allocator stubs.
     unsafe {
-        assert!(sift_rs_query_parse(qtext.as_ptr().cast::<c_char>(), qtext.len() as i32, &lim, true, &mut raw).is_ok());
-        assert!(sift_rs_query_analyze(raw, an, &lim, &mut analyzed).is_ok());
-        assert!((*analyzed).analyzed && (*analyzed).needs_recheck);
+        let cx = sift_pg_bm25::query::sift_query_context();
+        let raw = sift_rs_query_parse(cx, qtext.as_bytes(), &lim, true).unwrap();
+        let analyzed = sift_rs_query_analyze(cx, raw, &*an, &lim).unwrap();
+        assert!(analyzed.analyzed && analyzed.needs_recheck);
 
-        let mut dep: *mut c_char = ptr::null_mut();
-        assert!(sift_rs_query_deparse(analyzed, true, &mut dep).is_ok());
-        let dep_s = CStr::from_ptr(dep).to_str().unwrap();
+        let dep = sift_rs_query_deparse(analyzed, true).unwrap();
+        let dep_s = core::str::from_utf8(&dep).unwrap();
         assert!(dep_s.contains("title:\"fast search\"^2"));
 
         let ok_doc = "Fast Search\x1Dengine";
         let bad_doc = "Fast Search\x1Dengine legacx";
-        let mut matched = false;
-        assert!(
-            sift_rs_query_match_doc(
-                analyzed,
-                an,
-                ok_doc.as_ptr().cast::<c_char>(),
-                ok_doc.len() as i32,
-                &lim,
-                &mut matched
-            )
-            .is_ok()
-        );
-        assert!(matched);
-        assert!(
-            sift_rs_query_match_doc(
-                analyzed,
-                an,
-                bad_doc.as_ptr().cast::<c_char>(),
-                bad_doc.len() as i32,
-                &lim,
-                &mut matched
-            )
-            .is_ok()
-        );
-        assert!(!matched);
+        assert!(sift_rs_query_match_doc(analyzed, &*an, ok_doc.as_bytes(), &lim).unwrap());
+        assert!(!sift_rs_query_match_doc(analyzed, &*an, bad_doc.as_bytes(), &lim).unwrap());
 
         // SiftDoc open/recheck/term_tf/field_dl/leaf_tf
-        let mut doc_ptr = ptr::null_mut();
-        assert!(
-            sift_rs_doc_open(an.as_ref(), ok_doc.as_ptr().cast::<c_char>(), ok_doc.len() as i32, &mut doc_ptr).is_ok()
-        );
-        assert_eq!(sift_doc_ntokens(doc_ptr.as_ref()), 3);
-        assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 1), 2);
-        assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 2), 1);
-        let doc = &mut *doc_ptr;
-        assert_eq!(sift_rs_doc_term_tf(doc, b"fast", 255), 1);
-        assert!(sift_rs_doc_recheck(&*analyzed, doc, 255).unwrap());
-        assert!(sift_rs_doc_match(doc, &*(*analyzed).root, 255).unwrap());
-        let first_child = *(*(*analyzed).root).child;
-        assert!(sift_rs_doc_leaf_tf(doc, &*first_child, 255).is_ok());
-        sift_rs_doc_drop(doc_ptr.cast::<c_void>());
+        let mut doc = sift_rs_doc_open(an.as_ref(), ok_doc.as_bytes()).unwrap();
+        assert_eq!(sift_doc_ntokens(Some(&doc)), 3);
+        assert_eq!(sift_doc_field_dl(Some(&mut doc), 1), 2);
+        assert_eq!(sift_doc_field_dl(Some(&mut doc), 2), 1);
+        assert_eq!(sift_rs_doc_term_tf(&mut doc, b"fast", 255), 1);
+        assert!(sift_rs_doc_recheck(analyzed, &mut doc, 255).unwrap());
+        assert!(sift_rs_doc_match(&mut doc, &*analyzed.root, 255).unwrap());
+        let first_child = *(*analyzed.root).child;
+        assert!(sift_rs_doc_leaf_tf(&mut doc, &*first_child, 255).is_ok());
 
         // parse_any + weigh + fuzzy_prepare + leaf_match + dead_prefix
-        let mut any_q: *mut SiftQuery = ptr::null_mut();
-        assert!(sift_rs_query_parse_any(&[b"alpha", b"beta"], &lim, true, &mut any_q).is_ok());
-        let fnames = [c"title".as_ptr(), c"body".as_ptr()];
-        let fweights = [3.0f64, 1.0f64];
-        assert_eq!(
-            sift_rs_query_weigh(any_q, 2, fnames.as_ptr(), fweights.as_ptr(), &lim, true, &mut eb),
-            SiftStatus::Ok
-        );
-        assert_eq!((*any_q).nleaves, 4);
+        let any_q = sift_rs_query_parse_any(cx, &[b"alpha", b"beta"], &lim, true).unwrap();
+        assert!(sift_rs_query_weigh(any_q, &[b"title", b"body"], &[3.0, 1.0], &lim, true).is_ok());
+        assert_eq!(any_q.nleaves, 4);
 
         let mut fz_buf = *b"search\0";
         let mut fz_tail = ['e', 'a', 'r', 'c', 'h'].map(u32::from);
@@ -403,9 +366,8 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
             tail: fz_tail.as_mut_ptr(),
             ntail: 5,
         };
-        assert_eq!(sift_rs_query_leaf_match(&fz, c"serch".as_ptr(), 5, true, &mut matched, &mut eb), SiftStatus::Ok);
-        assert!(matched);
-        assert!(sift_rs_query_leaf_dead_prefix(Some(&fz), c"szzzzzz".as_ptr(), 7, true) > 0);
+        assert!(sift_rs_query_leaf_match(&fz, b"serch", true).unwrap());
+        assert!(sift_rs_query_leaf_dead_prefix(Some(&fz), b"szzzzzz", true) > 0);
     }
 }
 

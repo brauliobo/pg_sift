@@ -185,6 +185,12 @@ pub(crate) fn guarded<T>(mut f: impl FnMut() -> Result<T, SiftError>) -> Result<
     // SAFETY: `f` runs once on this stack frame and its captures outlive the call.
     unsafe { crate::dispatch::host_try(&mut f) }?
 }
+/// Borrow a value allocated in `cx`. The value lives until that context is reset or deleted.
+#[inline]
+pub(crate) unsafe fn in_context<'a, T>(cx: &'a HostMemCtx, ptr: *mut T) -> &'a mut T {
+    let _keep = cx;
+    unsafe { &mut *ptr }
+}
 /// Moves `value` into a box that `mcxt` drops when it is reset or deleted.
 pub(crate) unsafe fn own_box<T>(mcxt: Option<&HostMemCtx>, value: T) -> Result<*mut T, SiftError> {
     Ok(unsafe { ContextBox::new(mcxt, value) }?.value.as_ptr())

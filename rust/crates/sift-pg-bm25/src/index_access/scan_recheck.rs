@@ -296,7 +296,7 @@ pub(crate) unsafe fn fb_bind_clause_rs<'a>(
                 sift_query_parse(bytes.as_ptr().cast(), bytes.len() as c_int)
             } else {
                 let texts = super::scan_init::query_array(datum);
-                if texts.is_empty() { ptr::null_mut() } else { sift_query_parse_any(texts) }
+                if texts.is_empty() { ptr::null_mut() } else { core::ptr::from_mut(sift_query_parse_any(texts)) }
             };
             let q = if !raw.is_null() { sift_query_analyze(raw, an) } else { ptr::null_mut() };
             requests::BindClause::run_checked(|r| {
@@ -346,12 +346,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     out = McxtRef::from_raw(a.slot.cast()).switch(|| {
                         let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
                         let bytes = pos_text_slice(&*t.cast());
-                        sift_doc_open(
-                            a.context.cast::<RsAnalyzer>().as_ref(),
-                            bytes.as_ptr().cast(),
-                            bytes.len() as c_int,
-                        )
-                        .cast()
+                        core::ptr::from_mut(sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), bytes)).cast()
                     });
                 }
             } else if op == 5 || op == 7 || op == 8 {

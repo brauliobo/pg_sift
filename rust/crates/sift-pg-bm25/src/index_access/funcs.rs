@@ -20,7 +20,7 @@ use crate::index_access::{check_stack_depth, pg_call};
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRoot, plan_live};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::Varlena;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
@@ -308,11 +308,7 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftErr
                 || dbytes.to_vec(),
                 |hl| {
                     hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| {
-                        sift_query_leaf_match(
-                            node_id as *const SiftQNode,
-                            tb.as_ptr().cast::<c_char>(),
-                            tb.len() as c_int,
-                        )
+                        sift_query_leaf_match(&*(node_id as *const SiftQNode), tb)
                     })
                 },
             );

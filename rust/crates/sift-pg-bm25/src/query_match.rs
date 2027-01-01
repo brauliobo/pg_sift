@@ -3,8 +3,7 @@ use crate::dispatch::regex_matches;
 use crate::guard::opt_slice;
 use crate::query::u32_to_qkind;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::{c_int, c_void};
 use sift_bm25::analyze::{SIFT_TERM_TAIL, term_encode_field_lim};
 use sift_bm25::query::{QKind, code_points, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
 use sift_bm25::{
@@ -38,37 +37,11 @@ pub(crate) fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Res
         }
     }
 }
-pub unsafe fn sift_rs_query_leaf_match(
-    leaf: *const SiftQNode,
-    term: *const c_char,
-    len: c_int,
-    utf8: bool,
-    out_match: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let node = leaf.as_ref().ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
-            let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-            let m = leaf_match_inner(node, bytes, utf8)?;
-            sift_pg_base::guard::write_opt(out_match, m);
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
+pub fn sift_rs_query_leaf_match(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
+    leaf_match_inner(leaf, term, utf8)
 }
-pub unsafe fn sift_rs_query_leaf_dead_prefix(
-    leaf: Option<&SiftQNode>,
-    term: *const c_char,
-    len: c_int,
-    utf8: bool,
-) -> c_int {
-    unsafe {
-        let Some(node) = leaf else {
-            return 0;
-        };
-        leaf_dead_prefix(node, opt_slice(term.cast::<u8>(), len.max(0) as usize), utf8) as i32
-    }
+pub fn sift_rs_query_leaf_dead_prefix(leaf: Option<&SiftQNode>, term: &[u8], utf8: bool) -> c_int {
+    leaf.map_or(0, |node| leaf_dead_prefix(node, term, utf8) as i32)
 }
 pub(crate) fn leaf_dead_prefix(node: &SiftQNode, term: &[u8], utf8: bool) -> usize {
     if u32_to_qkind(node.kind) != QKind::Fuzzy || term.is_empty() {
@@ -103,7 +76,7 @@ impl core::fmt::Debug for DocTok {
     }
 }
 impl RsDoc {
-    fn open(an: &RsAnalyzer, text: &[u8]) -> Result<Self, SiftError> {
+    pub(crate) fn open(an: &RsAnalyzer, text: &[u8]) -> Result<Self, SiftError> {
         let raw_toks = an.tokens(text)?;
         let nfields = usize::from(an.config.nfields);
         let mut sep = if nfields > 0 && text.contains(&SIFT_FIELD_SEP) {
@@ -268,17 +241,9 @@ impl RsDoc {
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_doc_open(
-    a: Option<&RsAnalyzer>,
-    text: *const c_char,
-    len: c_int,
-    out_doc: &mut *mut RsDoc,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_doc_open(a: Option<&RsAnalyzer>, text: &[u8]) -> Result<RsDoc, sift_host::SiftError> {
     let an = a.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
-    let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-    let doc = RsDoc::open(an, src)?;
-    *out_doc = Box::into_raw(Box::new(doc));
-    Ok(())
+    RsDoc::open(an, text)
 }
 pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<RsDoc>()) };
@@ -390,32 +355,21 @@ pub unsafe fn sift_rs_doc_recheck(
 ) -> Result<bool, SiftError> {
     doc.recheck(query, (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
-pub unsafe fn sift_rs_query_match_doc(
-    q: *const SiftQuery,
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-    lim: *const SiftBm25Limits,
-    out_match: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_query_match_doc(
+    q: &SiftQuery,
+    an: &RsAnalyzer,
+    text: &[u8],
+    lim: &SiftBm25Limits,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (Some(cq), Some(an)) = (q.as_ref(), a.as_ref()) else {
-            return Err(SiftError::invalid("sift_query_match_doc: null argument"));
-        };
-        if cq.root.is_null() {
-            *out_match = false;
-            return Ok(());
+        if q.root.is_null() {
+            return Ok(false);
         }
-        let root = &*cq.root;
+        let root = &*q.root;
         if u32_to_qkind(root.kind) == QKind::Nothing {
-            *out_match = false;
-            return Ok(());
+            return Ok(false);
         }
-        let limits = lim.as_ref().copied().unwrap_or_default();
-        let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
-        let mut doc = RsDoc::open(an, src)?;
-        let m = doc.eval_node(root, (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))?;
-        *out_match = m;
-        Ok(())
+        let mut doc = RsDoc::open(an, text)?;
+        doc.eval_node(root, (lim.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))
     }
 }
