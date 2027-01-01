@@ -7,18 +7,6 @@ use core::ptr;
 use sift_abi::{HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 #[derive(Clone, Copy, Debug)]
-pub struct NullTest {
-    pub arg: *mut PgNode,
-    pub row: u64,
-    pub kind: u64,
-}
-pub fn null_test(p0: *mut PgNode) -> NullTest {
-    let arg = fd_ptr(p0, FD_NULLTEST_ARG);
-    let ar = fd_get(p0, FD_NULLTEST_ARGISROW);
-    let nt = fd_get(p0, FD_NULLTEST_NULLTESTTYPE);
-    NullTest { arg: arg, row: ar, kind: nt }
-}
-#[derive(Clone, Copy, Debug)]
 pub struct BooleanExpr {
     pub args: *mut PgNode,
     pub kind: u64,
@@ -75,44 +63,6 @@ pub fn from_expr(p0: *mut PgNode) -> FromExpr {
     let fl = fd_ptr(p0, FD_FROMEXPR_FROMLIST);
     let q = fd_ptr(p0, FD_FROMEXPR_QUALS);
     FromExpr { from: fl, quals: q }
-}
-#[derive(Clone, Copy, Debug)]
-pub struct JoinExpr {
-    pub left: *mut PgNode,
-    pub right: *mut PgNode,
-    pub quals: *mut PgNode,
-    pub kind: u64,
-}
-pub fn join_expr(p0: NodeOpt<'_>) -> JoinExpr {
-    let la = fd_ptr(p0.as_ptr(), FD_JOINEXPR_LARG);
-    let ra = fd_ptr(p0.as_ptr(), FD_JOINEXPR_RARG);
-    let q = fd_ptr(p0.as_ptr(), FD_JOINEXPR_QUALS);
-    let jt = fd_get(p0.as_ptr(), FD_JOINEXPR_JOINTYPE);
-    JoinExpr { left: la, right: ra, quals: q, kind: jt }
-}
-#[derive(Clone, Copy, Debug)]
-pub struct Sublink {
-    pub query: *mut PgNode,
-    pub kind: u64,
-}
-pub fn sublink(p0: *mut PgNode) -> Sublink {
-    let ss = fd_ptr(p0, FD_SUBLINK_SUBSELECT);
-    let slt = fd_get(p0, FD_SUBLINK_SUBLINKTYPE);
-    Sublink { query: ss, kind: slt }
-}
-#[derive(Clone, Copy, Debug)]
-pub struct Scores {
-    pub targets: *mut PgNode,
-    pub having: *mut PgNode,
-    pub score: u64,
-    pub max_score: u64,
-}
-pub fn scores(p0: *mut PgNode) -> Scores {
-    let ptl = fd_ptr(p0, FD_PLANNERINFO_PROCESSED_TLIST);
-    let parse = fd_ptr(p0, FD_PLANNERINFO_PARSE);
-    let hq = fd_ptr(parse, FD_QUERY_HAVINGQUAL);
-    let g8 = snapshot::scan_settings();
-    Scores { targets: ptl, having: hq, score: g8.score, max_score: g8.max_score }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Window {

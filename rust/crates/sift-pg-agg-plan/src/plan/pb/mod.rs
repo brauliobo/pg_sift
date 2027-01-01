@@ -236,3 +236,13 @@ fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
             | F_FLOAT8_INT8
     ) || (include_float4 && funcid == F_FLOAT8_FLOAT4)
 }
+
+fn rel_ref(rel: crate::pg::PlanRelOpt<'_>) -> Option<PgRef<'_, sys::RelOptInfo>> {
+    // SAFETY: HostRelOptInfo is the ABI handle of the planner's RelOptInfo.
+    unsafe { PgRef::from_raw(rel.as_ptr().cast()) }
+}
+
+fn index_ref(index: crate::pg::PlanIndexOpt<'_>) -> Option<PgRef<'_, sys::IndexOptInfo>> {
+    // SAFETY: HostIndexOptInfo is the ABI handle of the planner's IndexOptInfo.
+    unsafe { PgRef::from_raw(index.as_ptr().cast()) }
+}

@@ -170,7 +170,7 @@ pub(crate) fn card_ensure_query_cols(
     }
     Ok(())
 }
-pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf) -> Result<SiftCardEst, SiftError> {
+pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>) -> Result<SiftCardEst, SiftError> {
     card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
     let q = cq.as_query();
     let mut out = SiftCardEst {
@@ -195,7 +195,7 @@ pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf) ->
 }
 pub(super) fn card_sample_kept_buf(
     sv: CardStatsView<'_>,
-    cq: &mut CardQueryBuf,
+    cq: &mut CardQueryBuf<'_>,
     kept: &mut [bool],
 ) -> Result<(), SiftError> {
     card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;

@@ -6,7 +6,6 @@ use super::{
     list_first, list_len, list_nth, node_tag, opt_abi, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
 use crate::pg::NodeOpt;
-use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
     AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
@@ -424,9 +423,10 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
     if tag == TAG_LIST && list_len(np) > 0 && node_tag(list_first(np)) == TAG_CONST {
         return Ok(false);
     }
-    if tag == TAG_SUBLINK {
-        let mi = query::node_fields::sublink(np);
-        if mi.kind != EXPR_SUBLINK || !crate::ile::safety::query_one_row_impl(mi.query)? {
+    if let Some(link) = n.cast::<sys::SubLink>() {
+        if link.sub_link_type() != sys::SubLinkType::EXPR_SUBLINK
+            || !crate::ile::safety::query_one_row_impl(link.subselect().as_ptr().cast())?
+        {
             return Ok(true);
         }
         *asked += 1;
@@ -598,14 +598,15 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
     )
 }
 pub fn reads_other_score_rs(root: RootOpt<'_>, relid: u32) -> Result<bool, SiftError> {
-    let pi = query::node_fields::scores(root.as_ptr().cast());
-    if pi.score == 0 && pi.max_score == 0 {
+    let Some(root) = root else { return Ok(false) };
+    let settings = crate::plan::host::snapshot::scan_settings();
+    let (score, max) = (settings.score, settings.max_score);
+    if score == 0 && max == 0 {
         return Ok(false);
     }
-    // SAFETY: `pi.targets` and `pi.having` are null or live PG nodes from `root`.
-    let (targets, having) = unsafe { (PgRef::from_raw(pi.targets), PgRef::from_raw(pi.having)) };
-    Ok(other_score_walk(targets, relid, pi.score, pi.max_score)?
-        || other_score_walk(having, relid, pi.score, pi.max_score)?)
+    let targets = opt_abi(root.processed_tlist().node());
+    let having = opt_abi(root.parse().and_then(|query| query.having_qual()));
+    Ok(other_score_walk(targets, relid, score, max)? || other_score_walk(having, relid, score, max)?)
 }
 pub(super) fn source_group_path_rs<'a>(
     root: RootOpt<'a>,

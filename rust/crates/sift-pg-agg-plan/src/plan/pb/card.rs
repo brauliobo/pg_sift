@@ -2,11 +2,11 @@ use super::backend::query;
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::is_widening_int_cast;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{list_first, list_len, list_nth, node_tag, pg_lappend};
+use super::{list_first, list_len, list_nth, node_tag, pg_lappend_ref};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRootOpt};
 use crate::plan::consts::{
-    IS_NULL, PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST,
-    TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
+    PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST, TAG_FUNCEXPR,
+    TAG_PARAM, TAG_VAR,
 };
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 use crate::plan::host::pg;
@@ -18,30 +18,30 @@ use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, NUMERICOID, TEXTOID, TIMESTAMP
 use sift_cost::card_real_pred_bound;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
 const SCP_KEY_EXISTS: c_int = 2;
 const SCP_KEY_ABSENT: c_int = 3;
 #[derive(Debug)]
-pub struct CardQueryBuf {
+pub struct CardQueryBuf<'a> {
     pub preds: [SiftCardPred; CARD_MAX_PREDS],
     pub npreds: usize,
     pub vals: Vec<u64>,
     pub val_offsets: [[usize; 2]; CARD_MAX_PREDS],
-    pub rest: *mut PgNode,
-    pub eq: [*const PgNode; CARD_MAX_PREDS],
+    pub rest: PgListRef<'a, sys::Node>,
+    pub eq: [NodeOpt<'a>; CARD_MAX_PREDS],
 }
-impl CardQueryBuf {
+impl CardQueryBuf<'_> {
     pub fn new(cap: usize) -> Self {
         Self {
             preds: [zero_pred(); CARD_MAX_PREDS],
             npreds: 0,
             vals: Vec::with_capacity(cap.max(1)),
             val_offsets: [[0, 0]; CARD_MAX_PREDS],
-            rest: ptr::null_mut(),
-            eq: [ptr::null(); CARD_MAX_PREDS],
+            rest: PgListRef::NIL,
+            eq: [None; CARD_MAX_PREDS],
         }
     }
     pub fn as_query(&mut self) -> SiftCardQuery {
@@ -62,7 +62,7 @@ impl CardQueryBuf {
             lead_col: -1,
             payload_cols: ptr::null(),
             npayload: 0,
-            has_uncovered: !self.rest.is_null(),
+            has_uncovered: !self.rest.is_empty(),
         }
     }
     fn add_pred(&mut self, kind: c_int, leaf: i32) -> Option<usize> {
@@ -171,7 +171,7 @@ fn op_name_to_code(name: &str) -> u8 {
     }
 }
 fn real_pred(
-    o: &mut CardQueryBuf,
+    o: &mut CardQueryBuf<'_>,
     op_code: u8,
     leaf: i32,
     k: *const sys::Const,
@@ -191,7 +191,7 @@ fn real_pred(
     };
     Ok(o.compare_pred_code(adj_op, leaf, bound, keep_flip))
 }
-fn op_pred(o: &mut CardQueryBuf, op: *const PgNode, relid: u32, ix: PlanIndexOpt<'_>) -> Result<bool, SiftError> {
+fn op_pred(o: &mut CardQueryBuf<'_>, op: *const PgNode, relid: u32, ix: PlanIndexOpt<'_>) -> Result<bool, SiftError> {
     let oi = query::tail::op_func_info(op.cast());
     if list_len(oi.args) != 2 {
         return Ok(false);
@@ -266,7 +266,7 @@ fn is_param_list(e: *const PgNode) -> Result<bool, SiftError> {
     Ok(ca == 0)
 }
 fn in_pred(
-    o: &mut CardQueryBuf,
+    o: &mut CardQueryBuf<'_>,
     sa: *const sys::ScalarArrayOpExpr,
     relid: u32,
     ix: PlanIndexOpt<'_>,
@@ -312,23 +312,22 @@ fn in_pred(
     Ok(false)
 }
 fn null_pred(
-    o: &mut CardQueryBuf,
-    nt: *const sys::NullTest,
+    o: &mut CardQueryBuf<'_>,
+    nt: PgRef<'_, sys::NullTest>,
     relid: u32,
     ix: PlanIndexOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let mi = query::node_fields::null_test(nt as *mut PgNode);
-    if mi.row != 0 {
+    if nt.argisrow() {
         return Ok(false);
     }
-    let leaf = leaf_of(ix, relid, mi.arg.cast())?;
+    let leaf = leaf_of(ix, relid, nt.arg().as_ptr().cast())?;
     if leaf < 0 {
         return Ok(false);
     }
-    let kind = if mi.kind == IS_NULL { SCP_IS_NULL } else { SCP_IS_NOT_NULL };
+    let kind = if nt.nulltesttype() == sys::NullTestType::IS_NULL { SCP_IS_NULL } else { SCP_IS_NOT_NULL };
     Ok(o.add_pred(kind, leaf).is_some())
 }
-fn key_pred(o: &mut CardQueryBuf, e: NodeOpt<'_>, relid: u32, ix: PlanIndexOpt<'_>) -> Result<bool, SiftError> {
+fn key_pred(o: &mut CardQueryBuf<'_>, e: NodeOpt<'_>, relid: u32, ix: PlanIndexOpt<'_>) -> Result<bool, SiftError> {
     let ka = backend::sift_range::json_column(e, ix, relid as u64)?;
     if ka.matched == 0 {
         return Ok(false);
@@ -348,41 +347,41 @@ pub fn const_array_len_rs(e: *const PgNode) -> Result<u32, SiftError> {
     let count = backend::run::array_count(e.cast_mut())?;
     Ok(count)
 }
-pub fn card_expr_pred(
-    out: &mut CardQueryBuf,
-    e: *const PgNode,
+pub fn card_expr_pred<'a>(
+    out: &mut CardQueryBuf<'a>,
+    expr: Option<PgRef<'a, sys::Node>>,
     relid: u32,
     ix: PlanIndexOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let ep = backend::sift_range::external_param(e.cast_mut())?;
-    if ep != 0 && !is_param_list(e)? {
+    let e = expr.as_ptr().cast();
+    if backend::sift_range::external_param(e)? != 0 && !is_param_list(e)? {
         return Ok(false);
     }
-    let taken = match node_tag(e.cast()) {
-        TAG_OPEXPR => {
-            let t = op_pred(out, e.cast(), relid, ix)?;
-            if t && out.npreds > 0 && out.preds[out.npreds - 1].kind == SCP_EQ {
-                out.eq[out.npreds - 1] = e.cast();
-            }
-            t
+    let taken = if let Some(op) = expr.and_then(PgRef::cast::<sys::OpExpr>) {
+        let taken = op_pred(out, op.as_ptr().cast(), relid, ix)?;
+        if taken && out.npreds > 0 && out.preds[out.npreds - 1].kind == SCP_EQ {
+            out.eq[out.npreds - 1] = crate::pg::opt_abi(expr);
         }
-        TAG_SAOP => in_pred(out, e.cast(), relid, ix)?,
-        TAG_NULLTEST => null_pred(out, e.cast(), relid, ix)?,
-        _ => false,
+        taken
+    } else if let Some(op) = expr.and_then(PgRef::cast::<sys::ScalarArrayOpExpr>) {
+        in_pred(out, op.as_ptr().cast(), relid, ix)?
+    } else if let Some(test) = expr.and_then(PgRef::cast::<sys::NullTest>) {
+        null_pred(out, test, relid, ix)?
+    } else {
+        false
     };
-    Ok(taken || unsafe { key_pred(out, PgRef::from_raw(e.cast()), relid, ix) }?)
+    Ok(taken || key_pred(out, crate::pg::opt_abi(expr), relid, ix)?)
 }
-pub fn build_card_query(
-    clauses: *const sift_abi::PgList,
+pub fn build_card_query<'a>(
+    clauses: PgListRef<'a, sys::Node>,
     relid: u32,
     ix: PlanIndexOpt<'_>,
-) -> Result<CardQueryBuf, SiftError> {
-    let iter = crate::plan::host::client::list_ptrs((clauses).cast());
-    let mut out = CardQueryBuf::new(iter.len().max(1));
-    for ri in iter {
-        let rii = query::restrict_info(ri.cast());
-        if !card_expr_pred(&mut out, rii.clause.cast(), relid, ix)? {
-            out.rest = pg_lappend(out.rest, ri)?;
+) -> Result<CardQueryBuf<'a>, SiftError> {
+    let mut out = CardQueryBuf::new(clauses.len());
+    for ri in clauses.iter() {
+        let clause = ri.and_then(PgRef::cast::<sys::RestrictInfo>).and_then(|r| r.clause()).map(PgRef::node);
+        if !card_expr_pred(&mut out, clause, relid, ix)? {
+            out.rest = pg_lappend_ref(out.rest, ri)?;
         }
     }
     Ok(out)
@@ -416,12 +415,12 @@ fn zero_pred() -> SiftCardPred {
         dict_n: 0,
     }
 }
-pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
     backend::sift_range::write_card_query(
         out_c,
         buf.preds.as_ptr() as *mut PgNode,
         buf.vals.as_ptr() as *mut PgNode,
-        buf.rest,
+        buf.rest.as_ptr().cast(),
         buf.eq.as_ptr() as *mut PgNode,
         buf.val_offsets.as_ptr() as *mut PgNode,
         buf.npreds as u64,

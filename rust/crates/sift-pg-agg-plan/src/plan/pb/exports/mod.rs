@@ -206,7 +206,12 @@ pub unsafe extern "C" fn sift_agg_const_array_len(e: *mut PgNode) -> u32 {
 }
 pub unsafe extern "C" fn sift_agg_card_query(cl: *mut PgNode, ri: u32, ix: *mut HostIndexOptInfo, o: *mut PgNode) {
     planner_entry(|| unsafe {
-        card_prune::export_card_query(cl.cast(), PgRef::from_raw(ix), PgRef::from_raw(o.cast()), ri)
+        card_prune::export_card_query(
+            sift_pg_base::pg::borrow::PgListRef::from_raw(cl.cast()),
+            PgRef::from_raw(ix),
+            PgRef::from_raw(o.cast()),
+            ri,
+        )
     })
 }
 pub unsafe extern "C" fn sift_agg_card_rel(

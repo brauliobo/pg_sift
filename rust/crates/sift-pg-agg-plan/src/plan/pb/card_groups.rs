@@ -47,7 +47,7 @@ fn own_quals_sel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, v_attno: i16) -> Re
     let sa = res?;
     Ok(sa)
 }
-fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
+fn leaf_values(cq: &CardQueryBuf<'_>, cs: &SiftColCardStats, leaf: i32) -> f64 {
     let (span, mut nd) = ((cs.max_i64 as f64) - (cs.min_i64 as f64) + 1.0, cs.ndv_est);
     for i in 0..cq.npreds {
         let p = &cq.preds[i];
@@ -260,7 +260,7 @@ fn key_groups(
     rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
-    cq: &CardQueryBuf,
+    cq: &CardQueryBuf<'_>,
     e: NodeOpt<'_>,
     rows: f64,
     dim_key_rels: PgSet<'_>,
@@ -360,8 +360,11 @@ pub fn card_groups_rs(
         }
         let _ = pg_list_free(vars.cast());
     }
-    let rli = query::rel_lists(rel.as_ptr().cast());
-    let cq = if view.is_some() { build_card_query(rli.restrictions, relid, ix)? } else { CardQueryBuf::new(1) };
+    let cq = if let (Some(_), Some(rel)) = (view, super::rel_ref(rel)) {
+        build_card_query(rel.baserestrictinfo(), relid, ix)?
+    } else {
+        CardQueryBuf::new(1)
+    };
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
     let dim_set = unsafe { PgSet::from_raw(dim_key_rels.cast()) };
@@ -378,7 +381,7 @@ pub fn card_groups_rs(
     if !dim_key_rels.is_null() {
         let _ = pg::bms_free(dim_key_rels.cast());
     }
-    let _ = pg_list_free(cq.rest.cast());
+    let _ = pg_list_free(cq.rest.as_ptr().cast());
     res?;
     if nge > 0 && known == 0 {
         return Ok(-1.0);

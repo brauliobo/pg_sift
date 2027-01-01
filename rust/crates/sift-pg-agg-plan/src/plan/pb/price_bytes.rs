@@ -473,7 +473,7 @@ pub(super) fn agg_price_rs(
     b.f_prune = b.f_prune.min(range_share.min(join_range_share));
     let range_prune = b.f_prune;
     let mut open_prune = b.f_prune;
-    let keep = card_undecided_rs(root, rel.as_ptr(), ix, b.view)?;
+    let keep = card_undecided_rs(root, rel, ix, b.view)?;
     let ri = query::rel_info(rel.as_ptr().cast());
     let rli = query::rel_lists(rel.as_ptr().cast());
     if nparts > 0 {
@@ -603,7 +603,6 @@ pub(crate) fn scan_price_rs(
     let lead = lead_heap_att_rs(ix)?;
     let b = scan_bytes_init(root, rel, ix, lead)?;
     let (root, ix) = unsafe { (PgRef::from_raw(root), PgRef::from_raw(ix)) };
-    let keep = card_undecided_rs(root, rel, ix, b.view)?;
     let (rel, filter_s, read_s, measure_s, pg_vquals_l, rest_l) = unsafe {
         (
             PgRef::from_raw(rel),
@@ -614,6 +613,7 @@ pub(crate) fn scan_price_rs(
             PgListRef::from_raw(rli.restrictions.cast()),
         )
     };
+    let keep = card_undecided_rs(root, rel, ix, b.view)?;
     let inp = fill_scan_price_inputs(
         root,
         rel,
