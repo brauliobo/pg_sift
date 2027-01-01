@@ -597,9 +597,9 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         unsafe {
             let out = sip_begin_attrs_vec(planner::live(rel)?, planner::live(cs)?)?;
             let na = out.len();
-            let a_ptr = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<i16>(), false)?.cast::<i16>();
-            let fv = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<usize>(), false)?.cast::<usize>();
-            let fn_p = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<bool>(), false)?.cast::<bool>();
+            let a_ptr = pg_alloc_in(None, na.max(1) * mem::size_of::<i16>(), false)?.cast::<i16>();
+            let fv = pg_alloc_in(None, na.max(1) * mem::size_of::<usize>(), false)?.cast::<usize>();
+            let fn_p = pg_alloc_in(None, na.max(1) * mem::size_of::<bool>(), false)?.cast::<bool>();
 
             guard::opt_slice_mut(a_ptr, na).copy_from_slice(&out);
             *attnos = a_ptr;

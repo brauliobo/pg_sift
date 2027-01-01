@@ -282,8 +282,8 @@ impl ExistsPlanHost for IleExHost<'_> {
             let erel = erel.as_ptr();
             let s = &mut *self.sh;
             if is_td {
-                let tdp = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExistsTestDim>(), true)?
-                    .cast::<CSiftAggExistsTestDim>();
+                let tdp =
+                    pg_alloc_in(None, mem::size_of::<CSiftAggExistsTestDim>(), true)?.cast::<CSiftAggExistsTestDim>();
                 *tdp = CSiftAggExistsTestDim {
                     ri: self.ri.map_or(ptr::null(), |ri| ri.as_ptr()),
                     sp: self.sp.as_ptr(),

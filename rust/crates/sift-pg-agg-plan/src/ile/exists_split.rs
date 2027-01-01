@@ -283,7 +283,7 @@ pub unsafe fn sift_agg_exists_split(
     }
     let Some(inner) = split.inner else { return Ok(false) };
     let cx = split.substitute(inner)?;
-    let sx = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExistsSplit>(), false)?.cast::<CSiftAggExistsSplit>();
+    let sx = pg_alloc_in(None, mem::size_of::<CSiftAggExistsSplit>(), false)?.cast::<CSiftAggExistsSplit>();
     // SAFETY: sx is freshly allocated for exactly one split.
     unsafe {
         sx.write(CSiftAggExistsSplit { sp: sp.as_ptr().cast(), inner: inner.as_ptr().cast(), cx: cx.as_ptr().cast() })

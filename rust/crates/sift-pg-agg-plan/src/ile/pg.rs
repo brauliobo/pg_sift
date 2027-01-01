@@ -7,7 +7,7 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
 use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
@@ -270,8 +270,8 @@ pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError>
 pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
 }
-pub fn pg_alloc_in(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
-    native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
+pub fn pg_alloc_in(cx: Option<sift_pg_base::pg::McxtRef<'_>>, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
+    native::alloc_ptr(cx.map_or(ptr::null_mut(), |cx| cx.as_ptr().cast()), sz.max(1) as u64, zero)
 }
 pub(super) fn raise_cte_level(rte: *mut PgNode, by: u64) {
     fd_set(rte, FD_RANGETBLENTRY_CTELEVELSUP, fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by);

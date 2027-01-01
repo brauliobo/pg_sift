@@ -347,8 +347,7 @@ pub(crate) fn rel_sources(
 ) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
     let sources = rel_sources_vec(root, rel)?;
     let n = sources.len();
-    let out =
-        pg_alloc_in(ptr::null_mut(), n.max(1) * mem::size_of::<CSiftAggRelSource>(), true)?.cast::<CSiftAggRelSource>();
+    let out = pg_alloc_in(None, n.max(1) * mem::size_of::<CSiftAggRelSource>(), true)?.cast::<CSiftAggRelSource>();
     if n > 0 {
         // SAFETY: `out` was just allocated with room for `n` `CSiftAggRelSource` elements.
         unsafe { sift_pg_base::guard::opt_slice_mut(out, n).copy_from_slice(&sources) };

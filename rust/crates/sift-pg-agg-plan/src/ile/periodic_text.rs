@@ -246,8 +246,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             } else {
                 Vec::new()
             };
-            let ranges_ptr =
-                pg_alloc_in(keep, (256 + 2) * mem::size_of::<CSiftAggRange>(), false)?.cast::<CSiftAggRange>();
+            let size = (256 + 2) * mem::size_of::<CSiftAggRange>();
+            let ranges_ptr = pg_alloc_in(Some(McxtRef::from_raw(keep)), size, false)?.cast::<CSiftAggRange>();
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
             let step = PeriodicStep { function, format, ttype, operand };
             let mut calls = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift periodic calendar")?;

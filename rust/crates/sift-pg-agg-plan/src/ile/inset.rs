@@ -116,7 +116,7 @@ unsafe fn array_ints_impl(
         };
         let array = array(d)?;
         let planner::ArrayValues { values: el, nulls: nl, count: cnt, .. } = planner::deconstruct(array)?;
-        let v = pg_alloc_in(keep.as_ptr(), (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
+        let v = pg_alloc_in(Some(keep), (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
         let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));
         for (&item, &is_null) in el_s.iter().zip(nl_s) {

@@ -154,7 +154,6 @@ pub(crate) mod read {
         query_rtable => pg_query_rtable;
         query_target_list => pg_query_target_list;
         rte_joinaliasvars => pg_rte_joinaliasvars;
-        plan_targetlist => pg_plan_targetlist;
         array_elements => pg_array_elements;
     }
     pointers! { PgNode;

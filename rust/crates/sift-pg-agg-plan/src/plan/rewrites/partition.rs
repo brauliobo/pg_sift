@@ -325,8 +325,8 @@ impl<'a> PartTemplate for Template<'a, '_> {
         let stmt = self.stmt;
         let plan = self.plan(slot);
         // SAFETY: the specification was filled by the compile above it.
-        let compiled = stmt.compile(plan)?
-            && (source.part_att.is_null() || unsafe { sift_agg_spec_renames(&raw const plan.spec)? });
+        let compiled =
+            stmt.compile(plan)? && (source.part_att.is_null() || unsafe { sift_agg_spec_renames(&plan.spec)? });
         plan.spec.date_range_raises = false;
         plan.spec.fuse_paths_flags = 0;
         plan.spec.may_raise = false;
