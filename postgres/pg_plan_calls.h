@@ -1,8 +1,8 @@
 #ifndef SIFT_AGG_PLAN_PG_CALLS_H
 #define SIFT_AGG_PLAN_PG_CALLS_H
+#include "agg/vec.h"
 
 /* === agg_plan_requests.h === */
-#pragma once
 typedef struct ApStarPlan
 {
 	void * plan;
