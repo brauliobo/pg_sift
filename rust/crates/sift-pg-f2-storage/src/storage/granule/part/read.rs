@@ -180,17 +180,9 @@ fn read_str_dict(
 }
 fn read_fsst_dict(dst: &HostMemCtx, table: &[u8], d: &mut CPartDict) -> Result<(), SiftError> {
     let damaged = || corrupt_err("The table of symbols of a column of the part is damaged.".to_string());
-    let len = u32::try_from(table.len()).map_err(|_| damaged())?;
-    let mut fsst = ptr::null_mut();
-    // SAFETY: `table` holds `len` bytes.
-    let nsym = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-        sift_r3_gp_fsst_read_table(dst.as_ptr(), table.as_ptr(), len, &mut fsst, output, eb)
-    })?;
-    if fsst.is_null() {
-        return Err(damaged());
-    }
-    d.fsst = fsst;
-    d.n = nsym;
+    let fsst = sift_r3_gp_fsst_read_table(dst, table)?.ok_or_else(damaged)?;
+    d.n = fsst.nsym;
+    d.fsst = ptr::from_mut(fsst).cast();
     Ok(())
 }
 fn read_zstd_dict(dst: &HostMemCtx, dict: &[u8], e: &CDictsEntry, d: &mut CPartDict) -> Result<(), SiftError> {

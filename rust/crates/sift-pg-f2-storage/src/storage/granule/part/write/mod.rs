@@ -335,7 +335,7 @@ fn put_dicts(
                 let is_zstd = !cdict[c].is_null();
                 let kind = if is_zstd { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };
                 let rawlen = lengths[c];
-                let n = if is_zstd { rawlen } else { sift_r3_gpw_fsst_nsym(fsst[c].cast()) };
+                let n = if is_zstd { rawlen } else { sift_r3_gpw_fsst_nsym(&*fsst[c].cast()) };
                 entries.push(CDictsEntry {
                     col: c as u16,
                     nchunks: dict_pack_nc(kind, 0),

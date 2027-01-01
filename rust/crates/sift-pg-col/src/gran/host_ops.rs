@@ -14,6 +14,8 @@ use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::handles::{SiftColStatsBuilder, SiftDictEnc};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SIFT_PAGE_PAYLOAD;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_core::codec::SiftFsst;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub unsafe fn sift_r3_gp_chunk_context(ptr: *const u8) -> *mut c_void {
@@ -26,30 +28,23 @@ pub fn sift_r3_gp_phase_visit(which: c_int) {
     unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };
 }
 #[inline]
-pub unsafe fn sift_r3_gp_fsst_read_table(
-    cx: *mut sift_abi::HostMemCtx,
-    src: *const u8,
-    len: u32,
-    out_fsst: &mut *mut c_void,
-    out_nsym: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+pub fn sift_r3_gp_fsst_read_table<'a>(
+    cx: McxtRef<'a>,
+    src: &[u8],
+) -> Result<Option<&'a mut SiftFsst>, sift_host::SiftError> {
+    let Ok(len) = u32::try_from(src.len()) else { return Ok(None) };
+    let mut decoded = None;
+    // SAFETY: the error frame owns its buffer and the codec receives exactly the available bytes.
+    crate::guard::call_host(|err| unsafe {
         crate::guard::run_ffi(err, || {
-            let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
-            *out_fsst = ptr::null_mut();
-            if sift_pg_core::codec::sift_fsst_read_table(tmp.as_mut_ptr(), src, len) == 0 {
-                return Ok(());
+            let mut table = SiftFsst::default();
+            if sift_pg_core::codec::sift_fsst_read_table(&mut table, src.as_ptr(), len) != 0 {
+                decoded = Some(cx.alloc(table)?);
             }
-            let p = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| {
-                crate::pg_prim::sift_cpg_palloc(cx, core::mem::size_of::<sift_pg_core::codec::SiftFsst>(), false, o, eb)
-            })?;
-            sift_pg_base::guard::copy_opt(tmp.as_ptr(), p.cast::<sift_pg_core::codec::SiftFsst>(), 1);
-            *out_fsst = p;
-            *out_nsym = (*p.cast::<sift_pg_core::codec::SiftFsst>()).nsym;
             Ok(())
         })
-    }
+    })?;
+    Ok(decoded)
 }
 #[inline]
 pub unsafe fn sift_r3_gp_visit_tids_cb_try(
@@ -127,8 +122,8 @@ pub unsafe fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
     c_res
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_fsst_nsym(fsst: *const sift_pg_core::codec::SiftFsst) -> u32 {
-    unsafe { (*fsst).nsym }
+pub fn sift_r3_gpw_fsst_nsym(fsst: &SiftFsst) -> u32 {
+    fsst.nsym
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_phase_visit(which: c_int) {
