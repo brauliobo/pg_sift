@@ -13,9 +13,7 @@ use crate::build::pg::spill::colb_spill_price;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    f1_limit_get, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, pg_error, rel_meta_info,
-};
+use crate::root::pg_callbacks::{f1_limit_get, mcxt_create, pg_error, rel_meta_info};
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
 use core::ffi::{c_int, c_void};
@@ -176,7 +174,7 @@ pub(crate) unsafe fn colb_btree_best(
     price: &mut BtPricing,
 ) -> Result<Option<Box<BtPlan>>, SiftError> {
     unsafe {
-        let pcx = mcxt_create(plan_cx.as_ptr(), c"sift_col build choice", false)?;
+        let pcx = mcxt_create(plan_cx.as_ptr().as_ref(), c"sift_col build choice", false)?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(
             &mut mt,
@@ -201,7 +199,7 @@ pub(crate) unsafe fn colb_btree_best(
                             price.cost = colb_btree_costs(heap)?;
                             price.costed = true;
                         }
-                        let cx = mcxt_create(pcx, c"sift_col build pick", false)?;
+                        let cx = mcxt_create(pcx.as_ref(), c"sift_col build pick", false)?;
                         let pick_res = (|| -> Result<Box<BtPlan>, SiftError> {
                             let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                             let cblks = env.nbuffers as u32;
@@ -289,7 +287,7 @@ pub(crate) unsafe fn colb_btree_best(
                             pg::release_strategy(strat);
                             #[cfg(feature = "testing")]
                             {
-                                let wb = mcxt_allocated(cx, true) as usize + sim.mem_bytes();
+                                let wb = (crate::pg::mcxt::mcxt_allocated(cx, true) as i64) as usize + sim.mem_bytes();
                                 crate::build::sift_test_col_pick_walk_bytes.store(wb as i32, Ordering::Relaxed);
                             }
                             let sr =
@@ -326,7 +324,7 @@ pub(crate) unsafe fn colb_btree_best(
                                 bound: out_bounds,
                             }))
                         })();
-                        mcxt_delete(cx);
+                        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
                         let c = pick_res?;
                         let bnm = &c.name;
                         if !names.is_empty() {
@@ -363,7 +361,7 @@ pub(crate) unsafe fn colb_btree_best(
             pg_mem_assert_within(&mut mt)?;
             Ok(best)
         })();
-        mcxt_delete(pcx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(pcx);
         res
     }
 }
@@ -583,7 +581,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         let same = kstart && t == ktail && kv == kval;
                         let bn = (*b.batch).nrows;
                         let flush = if same {
-                            bn >= 1024 && bn % 1024 == 0 && (mcxt_allocated(b.heldcxt, true) as usize) > b.run_cap
+                            bn >= 1024 && bn % 1024 == 0 && ((crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64) as usize) > b.run_cap
                         } else {
                             bn >= 2048
                         };
@@ -596,7 +594,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         ktail = t;
                         kval = kv;
                         crate::core::batch_copy::batch_add_row(&mut *b.batch, &row, [0, 0])?;
-                        mcxt_reset(b.tmpcxt);
+                        let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
 
                         let _ = pg::reset_expr_context(ec);
 

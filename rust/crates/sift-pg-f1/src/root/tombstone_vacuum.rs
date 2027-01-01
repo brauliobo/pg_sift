@@ -3,7 +3,7 @@ use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
 use crate::conn::pg::io::SIFT_TOMB_KEYS_KEY;
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
-use crate::root::pg_callbacks::{dir_read_snap, list_free, list_member_oid, rel_meta_info, test_flag, xid_op};
+use crate::root::pg_callbacks::{dir_read_snap, rel_meta_info, test_flag, xid_op};
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
 use crate::root::tomblog::{SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl};
@@ -52,13 +52,13 @@ unsafe fn journal_horizon_rs(
         let users = r_uc.p1;
         let children = r_uc.p2;
         if users.is_null() {
-            list_free(children.cast());
+            crate::pg::ast::list_free(children.cast());
             return Ok(fb);
         }
-        let all_in = sift_pg_base::pg::ast::list_iter_oid(children.cast()).all(|c| list_member_oid(users.cast(), c));
-        list_free(children.cast());
+        let all_in = sift_pg_base::pg::ast::list_iter_oid(children.cast()).all(|c| crate::pg::externs::list_member_oid(users.cast(), c));
+        crate::pg::ast::list_free(children.cast());
         if !all_in {
-            list_free(users.cast());
+            crate::pg::ast::list_free(users.cast());
             return Ok(fb);
         }
         let mut min_xmin = 0u32;
@@ -71,7 +71,7 @@ unsafe fn journal_horizon_rs(
             ) {
                 Ok(u) => u,
                 Err(e) => {
-                    list_free(users.cast());
+                    crate::pg::ast::list_free(users.cast());
                     return Err(e.into());
                 }
             };
@@ -123,7 +123,7 @@ unsafe fn journal_horizon_rs(
             })();
             drop(u);
             if let Err(e) = u_res {
-                list_free(users.cast());
+                crate::pg::ast::list_free(users.cast());
                 return Err(e);
             }
             if !ok {
@@ -131,7 +131,7 @@ unsafe fn journal_horizon_rs(
                 break;
             }
         }
-        list_free(users.cast());
+        crate::pg::ast::list_free(users.cast());
         if !ok_all || !found {
             return Ok(fb);
         }

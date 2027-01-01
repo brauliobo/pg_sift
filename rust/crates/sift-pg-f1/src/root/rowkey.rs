@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::abi::pg_req::{RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOptions, RootWriteBuffer};
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
-use crate::root::pg_callbacks::{list_free, opt_str, pg_notice, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{opt_str, pg_notice, rel_meta_info, xid_op};
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
 use core::ffi::{c_char, c_int, c_void};
@@ -94,7 +94,7 @@ pub(crate) unsafe fn unique_on_impl(
             }
             Ok(())
         })();
-        list_free(oids.cast());
+        crate::pg::ast::list_free(oids.cast());
         res?;
         Ok(found)
     }
@@ -110,7 +110,9 @@ pub(crate) unsafe fn row_key_unique_impl(heap: &sift_abi::HostRel, att: i16) -> 
 fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
     let name = crate::conn::pg::io::namespace_name(oid)?;
     let repack = unsafe { cstr_bytes(name.cast()) } == b"repack";
-    unsafe { crate::root::pg_callbacks::pfree(name) };
+    if !name.is_null() {
+        unsafe { crate::pg::externs::pfree(name.cast()) };
+    }
     Ok(repack)
 }
 fn repack_copy_impl(heap: &sift_abi::HostRel) -> Result<bool, SiftError> {

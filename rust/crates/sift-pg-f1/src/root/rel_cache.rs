@@ -6,9 +6,7 @@ use crate::common::host_out;
 use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
-use crate::root::pg_callbacks::{
-    dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete, rel_exists, rel_meta_info,
-};
+use crate::root::pg_callbacks::{dir_read_snap, dir_version, f1_limit_get, mcxt_create, rel_exists, rel_meta_info};
 use crate::root::relation_access::{
     rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs, relops_pagg_hash_rs,
 };
@@ -188,10 +186,10 @@ pub(super) struct RcFoldCtx {
 }
 pub(super) unsafe fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Result<RcFoldCtx, SiftError> {
     unsafe {
-        let cx = mcxt_create(ptr::null_mut(), c"sift_col leaf statistics", true)?;
+        let cx = mcxt_create(None, c"sift_col leaf statistics", true)?;
         let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx, b0: true);
         if let Err(e) = r_rel.try_call() {
-            mcxt_delete(cx);
+            let _ = crate::pg::mcxt::host_mcxt_delete(cx);
             return Err(e);
         }
         let lim = if init_limit > 0 { f1_limit_get(c"pre_census_units", i64::from(init_limit)) as c_int } else { 0 };
@@ -274,7 +272,7 @@ pub(super) fn fold_segments(
         }
         Ok(nfold)
     })();
-    unsafe { mcxt_delete(cx) };
+    let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(cx) };
     res
 }
 pub(super) type LeafPtrs = (*const SiftColLeafStatsC, *const c_void, *const SiftColLeafStatsC, *const c_void);

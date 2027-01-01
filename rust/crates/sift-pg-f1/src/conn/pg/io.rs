@@ -14,9 +14,7 @@ use crate::conn::{
 use crate::dml::open_table::in_context;
 use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, sift_keymap_type, sift_member_hash};
 use crate::root::am::sift_col_stmt_cid;
-use crate::root::pg_callbacks::{
-    NO_LOCK, cstr_of, dir_read_snap, list_free, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{NO_LOCK, cstr_of, dir_read_snap, pg_error, pstrdup, rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_impl, sift_rs_col_log_create};
@@ -380,7 +378,7 @@ pub(crate) unsafe fn conn_relation_oid_impl(
         Ok(()) => rrv.u32s_0,
         Err(e) => {
             if !home.is_null() {
-                unsafe { pfree(home) };
+                unsafe { crate::pg::externs::pfree(home.cast()) };
             }
             return Err(e);
         }
@@ -397,7 +395,7 @@ pub(crate) unsafe fn conn_relation_oid_impl(
                 pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: ns, p1: name.cast_mut(), i32s_2: lock, b0: true);
             let res2 = unsafe { rrv2.try_call() };
             if !ns.is_null() {
-                unsafe { pfree(ns) };
+                unsafe { crate::pg::externs::pfree(ns.cast()) };
             }
             res2?;
             relid = rrv2.u32s_0;
@@ -405,20 +403,20 @@ pub(crate) unsafe fn conn_relation_oid_impl(
                 break;
             }
         }
-        unsafe { list_free(ancs.cast()) };
+        unsafe { crate::pg::ast::list_free(ancs.cast()) };
         if relid == 0 && !missing_ok {
             let mut rrv3 =
                 pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: home, p1: name.cast_mut(), i32s_2: lock, b0: false);
             let res3 = unsafe { rrv3.try_call() };
             if !home.is_null() {
-                unsafe { pfree(home) };
+                unsafe { crate::pg::externs::pfree(home.cast()) };
             }
             res3?;
             return Ok(rrv3.u32s_0);
         }
     }
     if !home.is_null() {
-        unsafe { pfree(home) };
+        unsafe { crate::pg::externs::pfree(home.cast()) };
     }
     Ok(relid)
 }
@@ -435,7 +433,7 @@ pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<*mut c_char, SiftError
         format!("{qfk} -> {qpt}({qpk})")
     };
     let cs = cstr_of(&text);
-    unsafe { pstrdup(cs.as_ptr()) }
+    unsafe { pstrdup(&cs) }
 }
 pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: table.as_ptr()).try_run()? };

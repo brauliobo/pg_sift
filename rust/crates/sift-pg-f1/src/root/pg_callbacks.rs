@@ -5,10 +5,12 @@ use crate::abi::pg_req::{RootCommand, RootFormat, RootLimit, RootOptions, RootPa
 use crate::bm25::SiftSegEntry;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::Node;
 use std::ffi::CString;
 pub fn cstr_of(s: &str) -> CString {
     CString::new(s).unwrap_or_else(|_| CString::new(s.replace('\0', "")).unwrap_or_default())
@@ -159,13 +161,13 @@ pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
     unsafe { crate::pg::mcxt_current() }
 }
 pub(crate) unsafe fn mcxt_create(
-    parent: *mut HostMemCtx,
+    parent: Option<&HostMemCtx>,
     name: &'static CStr,
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         crate::pg::pg_try_call(|| {
-            let p = if parent.is_null() { crate::pg::mcxt_current() } else { parent };
+            let p = parent.map_or_else(|| crate::pg::mcxt_current(), HostMemCtx::as_ptr);
             let (init, max) = if small { (1024, 8192) } else { (8192, 8 * 1024 * 1024) };
             sift_pg_sys::pg::AllocSetContextCreateInternal(p.cast(), name.as_ptr(), 0, init, max).cast()
         })
@@ -181,19 +183,6 @@ pub(crate) unsafe fn mcxt_create_cache(name: &'static CStr) -> Result<*mut HostM
         })
     }
 }
-pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let _ = unsafe { crate::pg::pg_try_call(|| sift_pg_base::abi::externs::MemoryContextDelete(cx)) };
-    }
-}
-pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let _ = unsafe { crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextReset(cx)) };
-    }
-}
-pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
-    unsafe { crate::pg::externs::MemoryContextMemAllocated(cx, recurse) as i64 }
-}
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
     let r = unsafe { pg_leaf!(RootCommand; i32s_0: which).try_run()? };
     Ok(r.u32s_0)
@@ -205,31 +194,8 @@ pub(crate) fn xid_is_current(xid: u32) -> bool {
     };
     r.b0
 }
-pub unsafe fn list_len(lst: *const PgList) -> i32 {
-    unsafe { sift_pg_base::pg::ast::list_len(lst.cast()) as i32 }
-}
-#[inline]
-pub(crate) unsafe fn list_at(lst: *const PgList, idx: i32) -> *mut sift_abi::PgNode {
-    if idx < 0 {
-        return ptr::null_mut();
-    }
-    unsafe { sift_pg_base::pg::ast::list_nth(lst.cast(), idx as usize) }.unwrap_or(ptr::null_mut())
-}
-#[inline]
-pub(crate) unsafe fn list_pair(lst: *const PgList) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
-    let mut it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(lst.cast()) };
-    (it.next().unwrap_or(ptr::null_mut()), it.next().unwrap_or(ptr::null_mut()))
-}
-pub(crate) unsafe fn list_member_oid(lst: *mut PgList, oid: u32) -> bool {
-    unsafe { crate::pg::externs::list_member_oid(lst.cast(), oid) }
-}
-pub(crate) unsafe fn list_free(lst: *mut PgList) {
-    if !lst.is_null() {
-        let mut r = pg_leaf!(RootFormat; i32s_0: 18, p0: lst);
-        unsafe {
-            let _ = r.try_call();
-        };
-    }
+pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
+    (lst.get(0).as_ptr().cast(), lst.get(1).as_ptr().cast())
 }
 pub(crate) fn test_flag(which: i32) -> bool {
     let mut r = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which);
@@ -259,22 +225,9 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
     }
     Ok(p.cast())
 }
-pub(crate) unsafe fn repalloc(p: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let out = unsafe { sift_pg_base::c::sift_host_realloc(p.cast(), ptr::null_mut(), bytes.max(1), &mut eb) };
-    if out.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(out)
-}
-pub unsafe fn pfree<T>(p: *mut T) {
-    if !p.is_null() {
-        unsafe { crate::pg::externs::pfree(p.cast()) };
-    }
-}
-pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
+pub(crate) unsafe fn pstrdup(s: &CStr) -> Result<*mut c_char, SiftError> {
     unsafe {
-        crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s))
+        crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s.as_ptr()))
     }
 }
 pub unsafe extern "C" fn sift_rs_f1a3_cb(

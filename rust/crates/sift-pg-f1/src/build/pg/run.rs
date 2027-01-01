@@ -30,9 +30,7 @@ use crate::core::order_bound::sift_colk_unit_rows;
 use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
-use crate::root::pg_callbacks::{
-    cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, palloc_cur, rel_meta_info, repalloc,
-};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_create, palloc_cur, rel_meta_info};
 use crate::root::rowkey::sift_col_track_on;
 use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::{
@@ -90,7 +88,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
         *b.lvl.add((b.nsegs - 1) as usize) = 0;
         b.held_rows = 0;
         b.trimmed = 0;
-        mcxt_reset(b.heldcxt);
+        let _ = crate::pg::mcxt::host_mcxt_reset(b.heldcxt);
     }
     if !last {
         colb_make_room(b)?;
@@ -161,9 +159,9 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         return Ok(());
     }
     if b.r.key_cut {
-        let bef = unsafe { mcxt_allocated(b.heldcxt, true) } as usize;
+        let bef = unsafe { crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64 } as usize;
         unsafe { sift_cbatch_trim(b.batch.as_mut()) };
-        let held = unsafe { mcxt_allocated(b.heldcxt, true) } as usize;
+        let held = unsafe { crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64 } as usize;
         b.trimmed += bef.saturating_sub(held);
         b.held.push(b.batch);
         b.held_rows += u64::from(unsafe { (*b.batch).nrows });
@@ -183,7 +181,7 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         return Ok(());
     }
     if b.w.is_null() {
-        b.wcxt = unsafe { mcxt_create(b.cxt, c"sift_col build segment", false)? };
+        b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
         let gen_id = unsafe { next_gen(b)? };
         let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         unsafe {
@@ -259,7 +257,7 @@ pub(super) unsafe fn build_cb_impl(
             .checked_mul(2)
             .ok_or_else(|| SiftError::oom("column build row buffer capacity overflow", "Reduce rows per page."))?;
         let bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftColRowC>(new_max.max(1) as usize)?;
-        b.rows = unsafe { repalloc(b.rows.cast(), bytes)? }.cast();
+        b.rows = unsafe { crate::pg::repalloc_checked(b.rows.cast(), bytes)? }.cast();
         b.maxrows = new_max;
     }
     let mut row = SiftColRowC::default();
@@ -267,7 +265,7 @@ pub(super) unsafe fn build_cb_impl(
         pg_make_row(b.r.cr, tid, values, isnull, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
         sift_rs_colb_copy_row(b.r.schema, &row, b.rows.add(b.nrows as usize), sift_pg_base::pg::context(b.pagecxt));
         b.nrows += 1;
-        mcxt_reset(b.tmpcxt);
+        let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
     }
     b.indexed += 1.0;
     if b.indexed - b.reported >= 1024.0 {
@@ -298,7 +296,7 @@ unsafe fn colb_alloc(
     nscope: c_int,
 ) -> Result<Box<ColBuild>, SiftError> {
     unsafe {
-        let cxt = mcxt_create(cur_mcxt(), c"sift_col build", false)?;
+        let cxt = mcxt_create(cur_mcxt().as_ref(), c"sift_col build", false)?;
         let parts = nslots * (1 + nscope);
         let mut r = col_rel_info(
             index,
@@ -321,8 +319,8 @@ unsafe fn colb_alloc(
             );
             scope_leaf = *r.scope_leaf.add(scope as usize);
         }
-        let pagecxt = mcxt_create(cxt, c"sift_col build page", false)?;
-        let tmpcxt = mcxt_create(cxt, c"sift_col build tuple", false)?;
+        let pagecxt = mcxt_create(cxt.as_ref(), c"sift_col build page", false)?;
+        let tmpcxt = mcxt_create(cxt.as_ref(), c"sift_col build tuple", false)?;
         let env = build_env_info();
         let budget = if r.key_cut { budget_in } else { sift_rs_colb_budget(parts) };
         let run_cap = budget_in.max((env.maintenance_work_mem as usize) * 1024 * 11 / 16 / parts as usize);
@@ -348,7 +346,7 @@ unsafe fn colb_alloc(
                         maxruns = (br / (1 + nscope)).max(3);
                     }
                 }
-                heldcxt = mcxt_create(cxt, c"sift_col build rows", false)?;
+                heldcxt = mcxt_create(cxt.as_ref(), c"sift_col build rows", false)?;
                 lvl = palloc_cur(maxruns as usize, true)?;
             }
             let rows = (palloc_cur(512 * size_of::<SiftColRowC>(), false)?).cast();
@@ -363,7 +361,7 @@ unsafe fn colb_alloc(
         let (rows, segs, segcap) = match alloc_res {
             Ok(v) => v,
             Err(e) => {
-                mcxt_delete(cxt);
+                let _ = crate::pg::mcxt::host_mcxt_delete(cxt);
                 return Err(e);
             }
         };
@@ -385,7 +383,7 @@ unsafe fn colb_alloc(
         let (pages, tuples) = match est {
             Ok(v) => v,
             Err(e) => {
-                mcxt_delete(cxt);
+                let _ = crate::pg::mcxt::host_mcxt_delete(cxt);
                 return Err(e);
             }
         };
@@ -599,9 +597,9 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
 }
 pub(crate) fn colb_free(mut b: Box<ColBuild>) {
     for sb in b.scopes.drain(..) {
-        unsafe { mcxt_delete(sb.cxt) };
+        let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(sb.cxt) };
     }
-    unsafe { mcxt_delete(b.cxt) };
+    let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(b.cxt) };
 }
 pub(crate) unsafe fn serial_build(
     heap: &HostRel,

@@ -10,7 +10,7 @@ use crate::common::check_host_st;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{list_at, list_free, list_len, list_pair, opt_str, palloc_cur};
+use crate::root::pg_callbacks::{list_pair, opt_str, palloc_cur};
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
 use crate::table::col_am::rel::sift_rs_col_plan_memo;
@@ -195,7 +195,7 @@ unsafe fn clause_range(
     }
     let opno = ni.1;
     let args = ni.args().as_ptr();
-    let (left, right0) = unsafe { list_pair(args.cast()) };
+    let (left, right0) = unsafe { list_pair(sift_pg_base::pg::borrow::PgListRef::from_raw(args.cast())) };
     let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
     let re = unsafe { pg::estimate_expression_value(root, right0.cast()) }?;
     let right = re;
@@ -246,10 +246,10 @@ unsafe fn prefix_clause(args: *mut sift_abi::PgList, strategy: i32) -> Result<bo
         if strategy != i32::from(COL_STRAT_LIKE) && strategy != COL_STRAT_STARTS_WITH {
             return Ok(false);
         }
-        if list_len(args) != 2 {
+        if crate::pg::list_len(args) != 2 {
             return Ok(false);
         }
-        let snd = list_at(args.cast(), 1);
+        let snd = crate::pg::list_nth::<sift_abi::PgNode>(args.cast(), 1).unwrap_or(core::ptr::null_mut());
         let ci = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(snd.cast()));
         if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
             return Ok(false);
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
             rs = value;
         })
     };
-    unsafe { list_free(lst.cast()) };
+    unsafe { crate::pg::ast::list_free(lst.cast()) };
     sel_res?;
     *out_sel = rs;
     Ok(())
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             let mut pair = false;
             let mut te0_expr = ptr::null_mut();
             if !rii.1.is_null() {
-                let te0 = list_at(rii.1.cast(), 0);
+                let te0 = crate::pg::list_nth::<sift_abi::PgNode>(rii.1.cast(), 0).unwrap_or(core::ptr::null_mut());
                 let rte = pg::resname(&*te0.cast());
                 te0_expr = rte.0.map_or(core::ptr::null_mut(), |n| n.as_ptr());
                 if let Some(nm) = rte.1 {
@@ -428,7 +428,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let mut total_q = 0usize;
         for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
             let ric = pg::indexquals(ic);
-            total_q += list_len(ric.1.cast()).max(0) as usize;
+            total_q += (crate::pg::list_len(ric.1.cast()) as i32).max(0) as usize;
         }
         let qs = if total_q > 0 {
             palloc_cur(total_q * size_of::<CostQualC>(), true)?.cast::<CostQualC>()
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
                 q.sel = rcs;
                 q.arr_len = if q.is_sao {
-                    let snd = list_at(ci.args().as_ptr().cast(), 1);
+                    let snd = crate::pg::list_nth::<sift_abi::PgNode>(ci.args().as_ptr().cast(), 1).unwrap_or(core::ptr::null_mut());
                     pg::array_length(root, snd.cast())?
                 } else {
                     1.0
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                             clause_range(root, opf, cl.cast(), &mut q.lo, &mut q.hi, &mut set_p, &mut q.nset)?;
                         q.set = set_p;
                         if !q.has_range && q.is_op && ci.args().len() == 2 && q.strategy == BT_EQUAL {
-                            let (p0, p1) = list_pair(ci.args().as_ptr().cast());
+                            let (p0, p1) = list_pair(ci.args());
                             let a0 = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(p0.cast()));
                             let a1 = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(p1.cast()));
                             if a0.0 != TAG_CONST && a1.0 != TAG_CONST {

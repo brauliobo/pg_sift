@@ -16,7 +16,7 @@ use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
 use crate::leaf::pg;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
-use crate::root::pg_callbacks::{list_at, list_len, list_pair, rel_meta_info};
+use crate::root::pg_callbacks::{list_pair, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{reader_for, sift_f1_att_leaf};
 use core::ffi::c_int;
@@ -164,11 +164,11 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
     unsafe {
         let clause_ptr: *mut sift_abi::PgNode = clause.as_ptr().cast();
         let rv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 5, p0: clause_ptr).try_run()?;
-        if !rv.b0 || { list_len(rv.p1.cast()) } != 1 {
+        if !rv.b0 || { crate::pg::list_len(rv.p1.cast()) as i32 } != 1 {
             return Ok(None);
         }
         let vars = rv.p1;
-        let v0 = list_at(vars.cast(), 0);
+        let v0 = crate::pg::list_nth::<sift_abi::PgNode>(vars.cast(), 0).unwrap_or(core::ptr::null_mut());
         let vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(v0.cast())).unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(None);
@@ -268,7 +268,7 @@ pub(super) unsafe fn count_only_reader(
             || !sift_agg_spec_cubeable(a.spec.cast(), false, false, false)
             || spec.keys.count() != 0
             || spec.constant_groups
-            || spec.vqual_prune_n != list_len(spec.vqual.cast())
+            || spec.vqual_prune_n != (crate::pg::list_len(spec.vqual.cast()) as i32)
             || spec.calls.count() != 1
         {
             return None;
@@ -292,7 +292,7 @@ pub(super) unsafe fn count_clauses(a: &SiftSrcFoldArgsC) -> impl Iterator<Item =
     }
 }
 pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {
-    let (a0, a1) = unsafe { list_pair(args.as_ptr().cast()) };
+    let (a0, a1) = unsafe { list_pair(sift_pg_base::pg::borrow::PgListRef::from_raw(args.as_ptr().cast())) };
     let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
     let ki = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     (vi, ki)

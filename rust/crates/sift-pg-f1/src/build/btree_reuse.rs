@@ -17,9 +17,7 @@ use crate::build::spill_orch::rebuild_buffers;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, pg_notice, rel_meta_info, xid_op};
 use crate::seg_write::types::sift_colw_entry_leaves;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -129,7 +127,7 @@ pub(super) unsafe fn open_old_index(
             o.why = Some("the replaced index is not Format 1");
         } else {
             let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(&*view.cast(), 1, false, false)? };
-            let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
+            let cx = unsafe { mcxt_create(cur_mcxt().as_ref(), c"sift_col from-index check", true)? };
             let chk_res = (|| -> Result<(), SiftError> {
                 let seg_cx = unsafe {
                     crate::root::pg_callbacks::mcxt_create_mem(
@@ -155,7 +153,7 @@ pub(super) unsafe fn open_old_index(
                 Ok(())
             })();
             unsafe {
-                mcxt_delete(cx);
+                let _ = crate::pg::mcxt::host_mcxt_delete(cx);
                 if !snap.is_null() {
                     crate::execution_kernels::sift_dir_free(snap.cast());
                 }
@@ -175,7 +173,7 @@ impl Drop for ColOld {
 }
 pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut ColOld) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let cx = mcxt_create(cur_mcxt(), c"sift_col from-index", false)?;
+        let cx = mcxt_create(cur_mcxt().as_ref(), c"sift_col from-index", false)?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut mt = SiftMemTrackerC::default();
@@ -229,7 +227,7 @@ pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut Col
             crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
             Ok(rres.cast())
         })();
-        mcxt_delete(cx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
         res
     }
 }
@@ -251,7 +249,7 @@ pub(crate) unsafe fn begin_rebuild(
     force_heap: bool,
 ) -> Result<RebuildInit, SiftError> {
     let caller = unsafe { cur_mcxt() };
-    let pcx = unsafe { mcxt_create(caller, c"sift_col build choose", true)? };
+    let pcx = unsafe { mcxt_create(caller.as_ref(), c"sift_col build choose", true)? };
     let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
     let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
     let par = rii.2 > 0 && rsp.is_null();
@@ -398,6 +396,6 @@ pub(super) fn finish_choose_mem(init: &mut RebuildInit) -> Result<(), SiftError>
 impl Drop for RebuildInit {
     fn drop(&mut self) {
         drop(self.guard.take());
-        unsafe { mcxt_delete(self.pcx) };
+        let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(self.pcx) };
     }
 }

@@ -9,7 +9,7 @@ use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, palloc_cur};
+use crate::root::pg_callbacks::palloc_cur;
 use crate::root::scan_sample_exports::{sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag};
 use crate::store_run::member::{
     sift_f1_datum_int, sift_f1_member_poison, sift_f1_num_match, sift_f1_num_match_payload, sift_f1_put_f8_int,
@@ -294,7 +294,7 @@ fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<Option<&[u
             Document::Null => return Ok(None),
             Document::Value(doc) => doc,
         };
-        let member = if list_len(l.path.cast()) == 1 {
+        let member = if crate::pg::list_len(l.path.cast()) == 1 {
             pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path).try_run()?.p1
         } else {
             let rp =

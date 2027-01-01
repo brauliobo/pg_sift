@@ -234,7 +234,7 @@ unsafe fn rc_bind(
             return Ok(false);
         }
         let opno = rni.1;
-        let (a0, a1) = list_pair(rni.args().as_ptr().cast());
+        let (a0, a1) = list_pair(rni.args());
         let rki = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())).unwrap_or_default();
         if rki.0 != TAG_CONST || rki.4 {
             return Ok(false);

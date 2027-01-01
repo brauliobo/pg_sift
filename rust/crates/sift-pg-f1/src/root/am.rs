@@ -2,7 +2,7 @@ use crate::abi::consts::{
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 use crate::abi::pg_req::{RootCallbacks, RootFormat, RootQuery, RootWriteBuffer};
-use crate::root::pg_callbacks::{list_free, list_member_oid, xid_op};
+use crate::root::pg_callbacks::xid_op;
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
@@ -220,12 +220,12 @@ pub(crate) fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
                 let r_an = pg_leaf!(RootFormat; i32s_0: 9, u32s_0: heapoid).try_run()?;
                 let (above, mut hit) = (r_an.p1, false);
                 for &root in &st.roots {
-                    if list_member_oid(above.cast(), root) {
+                    if crate::pg::externs::list_member_oid(above.cast(), root) {
                         hit = true;
                         break;
                     }
                 }
-                list_free(above.cast());
+                crate::pg::ast::list_free(above.cast());
                 if hit {
                     return Ok(true);
                 }

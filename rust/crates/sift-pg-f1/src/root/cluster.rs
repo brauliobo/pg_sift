@@ -3,7 +3,7 @@ use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOptions}
 use crate::common::invalid_err;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info};
+use crate::root::pg_callbacks::{cur_mcxt, dir_read_snap, mcxt_create, rel_meta_info};
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
@@ -155,7 +155,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
     if !r_opt.b1 || r_rel0.b5 {
         return Ok(ptr::null_mut());
     }
-    let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col key_cut report", false)? };
+    let cx = unsafe { mcxt_create(None, c"sift_col key_cut report", false)? };
     let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut snap = ptr::null_mut();
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
@@ -236,14 +236,14 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
         if !snap.is_null() {
             unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
         }
-        unsafe { mcxt_delete(cx) };
+        let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(cx) };
         ar?;
         r_at.p1.cast()
     } else {
         if !snap.is_null() {
             unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
         }
-        unsafe { mcxt_delete(cx) };
+        let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(cx) };
         ptr::null_mut()
     };
     body_res?;

@@ -14,7 +14,7 @@ use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, 
 use crate::core::ctest::SiftColPredC;
 use crate::host::{sift_errctx_pop, sift_errctx_push, sift_index_known_out};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{mcxt_reset, palloc_cur, pfree, rel_meta_info, repalloc};
+use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
 use crate::root::tomblog::sift_rs_col_log;
 use crate::scan::point_scope::{
     sift_col_point_lazy, sift_col_point_tids, sift_col_wbuf_lookup_ok, sift_rs_col_wbuf_lookup,
@@ -66,7 +66,7 @@ unsafe fn am_scan_source(
                 let st2 = sift_rs_col_close(so.src.cast(), &mut eb);
                 crate::common::check_host_st(st2, &eb)?;
                 so.src = ptr::null_mut();
-                mcxt_reset(so.scx);
+                let _ = crate::pg::mcxt::host_mcxt_reset(so.scx);
             }
         }
         if so.src.is_null() {
@@ -197,7 +197,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                         })?;
                         let tot = sift_pg_base::pg::mem::checked_array_bytes::<CItemPointerData>(new_n as usize)?;
                         let dst =
-                            if so.dtids.is_null() { palloc_cur(tot, false)? } else { repalloc(so.dtids.cast(), tot)? }
+                            if so.dtids.is_null() { palloc_cur(tot, false)? } else { crate::pg::repalloc_checked(so.dtids.cast(), tot)? }
                                 .cast::<CItemPointerData>();
                         sift_pg_base::guard::copy_opt(wt, dst.add(so.ndtids as usize), nw as usize);
                         so.dtids = dst;
@@ -471,7 +471,7 @@ unsafe fn am_fast_init(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<
             if psz == fsz && crate::guard::opt_slice(probe.cast::<u8>(), psz) == tmp.as_slice() {
                 so.fast = 1;
             }
-            pfree(probe);
+            crate::pg::externs::pfree(probe.cast());
         }
         Ok(())
     })();
@@ -581,7 +581,7 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                             }
                         }
                         if !so.itup.is_null() {
-                            pfree(so.itup);
+                            crate::pg::externs::pfree(so.itup.cast());
                             so.itup = ptr::null_mut();
                         }
                         let (t, _, _) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
@@ -601,7 +601,7 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                     }
                 } else {
                     if !so.itup.is_null() {
-                        pfree(so.itup);
+                        crate::pg::externs::pfree(so.itup.cast());
                         so.itup = ptr::null_mut();
                     }
                     let off = so.pos as usize * so.natts as usize;

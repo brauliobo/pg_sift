@@ -16,7 +16,7 @@ use crate::engine::{
 };
 use crate::host::sift_agg_bq_text;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_at, list_len, palloc_cur, pfree};
+use crate::root::pg_callbacks::palloc_cur;
 use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
@@ -111,7 +111,7 @@ unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mu
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
         let res = (|| -> Result<bool, SiftError> {
             let given = bits[..nw].to_vec();
-            let k0 = list_at(l.path.cast(), 0);
+            let k0 = crate::pg::list_nth::<sift_abi::PgNode>(l.path.cast(), 0).unwrap_or(core::ptr::null_mut());
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast(), slen, false, 0)?;
@@ -258,7 +258,7 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC) -> bool {
                 let d = &*v.dict;
                 if s.texts[ti].dict != d.id {
                     if !s.texts[ti].pass.is_null() {
-                        pfree(s.texts[ti].pass);
+                        crate::pg::externs::pfree(s.texts[ti].pass.cast());
                         s.texts[ti].pass = ptr::null_mut();
                     }
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
@@ -405,13 +405,13 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                 let rlay =
                     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_t).try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-                let plen = list_len(path.cast());
+                let plen = crate::pg::list_len(path.cast()) as i32;
                 for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
                     if l.attno != att || l.parent >= 0 {
                         continue;
                     }
                     if l.kind == SCL_OBJECT {
-                        let llen = list_len(l.path.cast());
+                        let llen = crate::pg::list_len(l.path.cast()) as i32;
                         if plen == llen + 1 {
                             let mut ok_eq = true;
                             for (a, b) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(path.cast())

@@ -16,10 +16,7 @@ use crate::pagg::opt_parse::{
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
-use crate::root::pg_callbacks::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_str, pg_error, pg_option_err,
-    rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op};
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
 
@@ -304,7 +301,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 let msg = cstr_of(&format!(
                     "\"{ts}\" is not an integer, date, timestamp, numeric or float column of the index (at most {max_cut})"
                 ));
-                super::pg_callbacks::pfree(tok);
+                crate::pg::externs::pfree(tok.cast());
                 return pg_option_err(c"key_cut", opt_cstr_ptr(kc_opt), &msg);
             }
             {
@@ -312,7 +309,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 cut_sl[cur as usize] = id;
                 *ncut = cur + 1;
             }
-            super::pg_callbacks::pfree(tok);
+            crate::pg::externs::pfree(tok.cast());
             if *p == b',' as c_char {
                 p = p.add(1);
             }
@@ -490,8 +487,8 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     for (lo, hi) in lo_sl.iter_mut().zip(hi_sl.iter_mut()) {
         if !lo.is_null() {
             unsafe {
-                *lo = super::pg_callbacks::repalloc((*lo).cast(), keep_bytes)?.cast();
-                *hi = super::pg_callbacks::repalloc((*hi).cast(), keep_bytes)?.cast();
+                *lo = crate::pg::repalloc_checked((*lo).cast(), keep_bytes)?.cast();
+                *hi = crate::pg::repalloc_checked((*hi).cast(), keep_bytes)?.cast();
             }
         }
     }
@@ -631,7 +628,9 @@ pub(crate) unsafe fn stmt_note_pg_rs(
             rels_sl,
             &roots,
         );
-        super::pg_callbacks::pfree(rels_p);
+        if !rels_p.is_null() {
+            crate::pg::externs::pfree(rels_p.cast());
+        }
         res
     }
 }

@@ -419,8 +419,8 @@ pub(crate) unsafe fn amendscan_finish_pg_try(
         {
             let (scx, cxt) = (so.scx, so.cxt);
             so.close_heap();
-            crate::root::pg_callbacks::mcxt_delete(scx);
-            crate::root::pg_callbacks::mcxt_delete(cxt);
+            let _ = crate::pg::mcxt::host_mcxt_delete(scx);
+            let _ = crate::pg::mcxt::host_mcxt_delete(cxt);
             sift_col_maint_tick(rm.oid, dirty_rows);
         }
         Ok(())

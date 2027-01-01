@@ -20,7 +20,7 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::list_has_str;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_at, list_pair, opt_str, pstrdup};
+use crate::root::pg_callbacks::{list_pair, opt_str, pstrdup};
 use crate::root::rel_cache::leaf_cache_entry;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -69,7 +69,7 @@ unsafe fn group_equality(
         if ci.args().len() != 2 || ci.1 != eq_op {
             continue;
         }
-        let (a0, a1) = unsafe { list_pair(ci.args().as_ptr().cast()) };
+        let (a0, a1) = list_pair(ci.args());
         if !unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::equal(a0.cast(), gvar.cast())) }? {
             continue;
         }
@@ -108,7 +108,7 @@ unsafe fn add_pair_paths(
         if k1 <= 0 || !cr1 || k1 == k0 {
             return Ok(());
         }
-        let te1 = list_at(ii_r.1.cast(), 1);
+        let te1 = crate::pg::list_nth::<sift_abi::PgNode>(ii_r.1.cast(), 1).unwrap_or(core::ptr::null_mut());
         let rte1 = pg::resname(&*te1.cast());
         let kvar = rte1.0.map_or(core::ptr::null_mut(), |n| n.as_ptr());
         let kvi = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(kvar.cast()));
@@ -210,7 +210,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(root: *mut HostPlannerInfo, rel: &
             {
                 continue;
             }
-            let te0 = list_at(rii.1.cast(), 0);
+            let te0 = crate::pg::list_nth::<sift_abi::PgNode>(rii.1.cast(), 0).unwrap_or(core::ptr::null_mut());
             let rte0 = pg::resname(&*te0.cast());
             let var = rte0.0.map_or(core::ptr::null_mut(), |n| n.as_ptr());
             let vi = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(var.cast()));
@@ -392,7 +392,7 @@ unsafe fn point_lookup_qual(
     if rnm.is_null() || unsafe { CStr::from_ptr(rnm.cast()) }.to_bytes() != b"=" {
         return Ok(false);
     }
-    let (mut l, mut r) = unsafe { list_pair(args.cast()) };
+    let (mut l, mut r) = unsafe { list_pair(sift_pg_base::pg::borrow::PgListRef::from_raw(args.cast())) };
     if tag == TAG_OPER_EXPR
         && unsafe { node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(r.cast())).0 } == TAG_VAR
         && unsafe { node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(l.cast())).0 } == TAG_CONST
@@ -456,9 +456,9 @@ unsafe fn point_lookup_only(
             return Ok(false);
         }
         let idx = OpenRel::<IndexRel>::open(ii_r.7, LockMode::ACCESS_SHARE)?.locked_to_commit();
-        let tid_cols = pstrdup(opt_str(&idx, 1))?;
+        let tid_cols = pstrdup(core::ffi::CStr::from_ptr(opt_str(&idx, 1)))?;
         let ord_raw = opt_str(&idx, 11);
-        let ord_cols = pstrdup(if ord_raw.is_null() { c"".as_ptr() } else { ord_raw })?;
+        let ord_cols = pstrdup(if ord_raw.is_null() { c"" } else { core::ffi::CStr::from_ptr(ord_raw) })?;
         let _ = pg::invalidate(idx.as_ptr().cast());
         let qn = root_r.quals.map_or(core::ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
         let qni = node_inspect(root_r.quals);

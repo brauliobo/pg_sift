@@ -20,10 +20,7 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim};
 use crate::leaf::pg;
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
-use crate::root::pg_callbacks::{
-    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, opt_str, palloc_cur, pg_error,
-    repalloc,
-};
+use crate::root::pg_callbacks::{cur_mcxt, dir_read_snap, mcxt_create, opt_str, palloc_cur, pg_error};
 use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
@@ -102,7 +99,7 @@ pub(super) unsafe fn price_cb_impl(
     unsafe {
         let p = &mut *state.cast::<PriceState>();
         p.seen += 1;
-        if p.seen % p.stride != 0 || p.n == 16384 || mcxt_allocated(p.cx, false) > (8i64 << 20) {
+        if p.seen % p.stride != 0 || p.n == 16384 || (crate::pg::mcxt::mcxt_allocated(p.cx, false) as i64) > (8i64 << 20) {
             return Ok(());
         }
         let t = &*tid;
@@ -116,7 +113,7 @@ pub(super) unsafe fn price_cb_impl(
         pg_make_row(p.cr, tid, values, isnull, &mut row, sift_pg_base::pg::context(p.tmpcx))?;
         crate::core::batch_copy::batch_add_row(&mut *p.batch, &row, [0, 0])?;
         p.n += 1;
-        mcxt_reset(p.tmpcx);
+        let _ = crate::pg::mcxt::host_mcxt_reset(p.tmpcx);
         Ok(())
     }
 }
@@ -129,7 +126,7 @@ pub(crate) unsafe fn colb_spill_price(
     let nb = pg_rel_nblocks(heap)?;
     let nsb = nb.div_ceil(SIFT_SB_PAGES);
     let take = nsb.min(16);
-    let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col build price", false)? };
+    let cx = unsafe { mcxt_create(cur_mcxt().as_ref(), c"sift_col build price", false)? };
     let res = (|| -> Result<f64, SiftError> {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let cr = col_rel_info(
@@ -139,7 +136,7 @@ pub(crate) unsafe fn colb_spill_price(
                 sift_pg_base::pg::McxtRef::from_raw(cx)
             }),
         )?;
-        let tmpcx = unsafe { mcxt_create(cx, c"sift_col build price row", true)? };
+        let tmpcx = unsafe { mcxt_create(cx.as_ref(), c"sift_col build price row", true)? };
         let share = unsafe { sift_rs_colb_budget(1) };
         let mut p = PriceState {
             cr: cr.cr,
@@ -181,7 +178,7 @@ pub(crate) unsafe fn colb_spill_price(
             }
         }
         let n = refs.len() as u32;
-        let alloc_bytes = unsafe { mcxt_allocated(cx, true).max(1) } as f64;
+        let alloc_bytes = unsafe { (crate::pg::mcxt::mcxt_allocated(cx, true) as i64).max(1) } as f64;
         let rc = spill_run_cap(share) as f64;
         let nr = (((4.0 * total_rows as f64) / ((rc * f64::from(n) / alloc_bytes).max(1.0))).ceil()).clamp(3.0, 512.0)
             as i32;
@@ -209,7 +206,7 @@ pub(crate) unsafe fn colb_spill_price(
         Ok(pr)
     })();
     unsafe {
-        mcxt_delete(cx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
     }
     res
 }
@@ -345,7 +342,7 @@ pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBat
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let s = b.spill.take().ok_or_else(|| SiftError::invariant("colb_spill_finish without spill"))?;
     b.spill_final = true;
-    unsafe { mcxt_reset(b.heldcxt) };
+    let _ = unsafe { crate::pg::mcxt::host_mcxt_reset(b.heldcxt) };
     b.held.clear();
     b.held_rows = 0;
     b.trimmed = 0;
@@ -371,7 +368,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
             )
         })
     };
-    unsafe { mcxt_delete(s.cx) };
+    let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(s.cx) };
     check_host_st(st, &eb)
 }
 #[inline]
@@ -479,7 +476,7 @@ pub(super) unsafe fn sample_cb_impl(
                 }
             }
         }
-        mcxt_reset(sm.cx);
+        let _ = crate::pg::mcxt::host_mcxt_reset(sm.cx);
         Ok(())
     }
 }
@@ -550,7 +547,7 @@ pub(crate) unsafe fn colb_spill_sample(
         }
         let take = nsb.min(512);
         sm.stride = ((b.total_rows as f64 / f64::from(nsb.max(1)) * f64::from(take)) / 100_000.0).max(1.0) as u32;
-        sm.cx = mcxt_create(b.cxt, c"sift_col build sample", true)?;
+        sm.cx = mcxt_create(b.cxt.as_ref(), c"sift_col build sample", true)?;
         for i in 0..take {
             let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
                 * u64::from(SIFT_SB_PAGES)) as u32;
@@ -567,12 +564,12 @@ pub(crate) unsafe fn colb_spill_sample(
                 .map(|value| {
                     rs = value;
                 }) {
-                    mcxt_delete(sm.cx);
+                    let _ = crate::pg::mcxt::host_mcxt_delete(sm.cx);
                     return Err(e);
                 }
             }
         }
-        mcxt_delete(sm.cx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(sm.cx);
         for k in &mut sm.of {
             if k.n > 1 {
                 crate::guard::opt_slice_mut(k.keys, k.n as usize).sort_unstable();
@@ -648,7 +645,7 @@ pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError
         );
     }
     let ncap = (b.segcap * 2).max(b.nsegs + n).min(SIFT_DIR_WIDE_MAX_I32);
-    let np = unsafe { repalloc(b.segs.cast(), ncap as usize * size_of::<SiftSegEntry>())? };
+    let np = unsafe { crate::pg::repalloc_checked(b.segs.cast(), ncap as usize * size_of::<SiftSegEntry>())? };
     b.segs = np.cast();
     b.segcap = ncap;
     Ok(())
@@ -661,7 +658,7 @@ pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
     }
 }
 pub(crate) fn colb_writer_begin(b: &mut ColBuild, budget: usize) -> Result<*mut ColSegWriter, SiftError> {
-    b.wcxt = unsafe { mcxt_create(b.cxt, c"sift_col build segment", false)? };
+    b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
     let gen_id = unsafe { next_gen(b)? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     let mut w = ptr::null_mut();
@@ -694,7 +691,7 @@ pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
             sift_rs_colw_finish(b.w, dst)?;
             b.nsegs += 1;
             sift_colb_peak_note();
-            mcxt_delete(b.wcxt);
+            let _ = crate::pg::mcxt::host_mcxt_delete(b.wcxt);
             b.w = ptr::null_mut();
             b.wcxt = ptr::null_mut();
         }

@@ -11,7 +11,7 @@ use crate::engine::pg::gorder_op::{OrderScan, OrderSource, rows_shape};
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{mcxt_delete, rel_meta_info};
+use crate::root::pg_callbacks::rel_meta_info;
 use crate::store_run::indexed_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
             if !k.reader.is_null() {
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader).try_run()?;
             }
-            mcxt_delete(k.cx);
+            let _ = crate::pg::mcxt::host_mcxt_delete(k.cx);
             Ok(())
         });
     }
@@ -283,7 +283,7 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
             let TopNSrc { cx, heap, reader, slot, .. } = *s;
             drop((reader, slot));
             drop(heap);
-            mcxt_delete(cx);
+            let _ = crate::pg::mcxt::host_mcxt_delete(cx);
             Ok(())
         });
     }
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let Ok((true, winners)) = gw_res else {
                 drop(heap);
                 drop(index);
-                mcxt_delete(cx);
+                let _ = crate::pg::mcxt::host_mcxt_delete(cx);
                 gw_res?;
                 ok = false;
                 return Ok(());

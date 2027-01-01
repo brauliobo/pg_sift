@@ -3,10 +3,7 @@ use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE
 use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
 use crate::abi::pg_req::{RootCache, RootCallbacks, RootStats};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
-use crate::root::pg_callbacks::{
-    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, pg_error, rel_exists, rel_meta_info,
-    snap_version,
-};
+use crate::root::pg_callbacks::{ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, pg_error, rel_exists, rel_meta_info, snap_version};
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 pub(crate) use crate::track::SiftTombChanC;
@@ -505,7 +502,7 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
         let cxts: Vec<*mut HostMemCtx> = with_log_state(|st| st.entries.values().map(|e| e.cxt).collect());
         let (n, mut bytes) = (cxts.len() as i64, 0i64);
         for cxt in cxts {
-            bytes += mcxt_allocated(cxt, true);
+            bytes += crate::pg::mcxt::mcxt_allocated(cxt, true) as i64;
         }
         *entries_out = n;
         *bytes_out = bytes;

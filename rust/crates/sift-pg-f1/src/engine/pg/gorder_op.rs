@@ -15,7 +15,7 @@ use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
 use crate::execution_kernels::topn_rows::sift_agg_rows_bound;
-use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::{cur_mcxt, palloc_cur, rel_meta_info};
 use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::indexed_leaf;
 use crate::store_run::zone::f1_key_scan_impl;
@@ -49,7 +49,7 @@ unsafe fn keep_reader(
         if !k.reader.is_null() {
             let _rcl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader).try_run()?;
         }
-        mcxt_reset(k.cx);
+        let _ = crate::pg::mcxt::host_mcxt_reset(k.cx);
         k.index = im.oid;
         k.snapshot = snap;
         let rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap, p4: k.cx)

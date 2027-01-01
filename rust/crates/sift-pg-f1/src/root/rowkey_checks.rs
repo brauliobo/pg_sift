@@ -2,10 +2,7 @@ use crate::abi::pg_req::{RootArgument, RootCache, RootDescriptor, RootFormat, Ro
 use crate::abi::ws::SK_SEARCHARRAY;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
-use crate::root::pg_callbacks::{
-    ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, cstr_of, list_free, mcxt_create, mcxt_delete, mcxt_reset, opt_str,
-    pg_error, pg_notice, rel_meta_info, xid_is_current,
-};
+use crate::root::pg_callbacks::{ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, cstr_of, mcxt_create, opt_str, pg_error, pg_notice, rel_meta_info, xid_is_current};
 use crate::root::rowkey::{
     dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl, dead_share_reset_impl,
     row_key_attno_impl, row_key_notnull_impl, row_key_unique_impl,
@@ -134,7 +131,7 @@ unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, 
             }
             let mut r_po = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid);
             if let Err(e) = r_po.try_call() {
-                list_free(oids.cast());
+                crate::pg::ast::list_free(oids.cast());
                 return Err(e);
             }
             let other = r_po.p1;
@@ -163,7 +160,7 @@ unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, 
                 break;
             }
         }
-        list_free(oids.cast());
+        crate::pg::ast::list_free(oids.cast());
         Ok(found)
     }
 }
@@ -286,7 +283,7 @@ pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq) -> Result<(), SiftErro
         let old_slot = r_so.p1;
         let r_ss = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap, b1: true).try_run()?;
         let seen_slot = r_ss.p1;
-        let chunk_cxt = mcxt_create(ptr::null_mut(), c"sift dead keys", false)?;
+        let chunk_cxt = mcxt_create(None, c"sift dead keys", false)?;
         let loop_res = (|| -> Result<(), SiftError> {
             let _r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()?;
             let mut more = true;
@@ -372,7 +369,7 @@ pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq) -> Result<(), SiftErro
                         }
                     }
                 }
-                mcxt_reset(chunk_cxt);
+                let _ = crate::pg::mcxt::host_mcxt_reset(chunk_cxt);
             }
             if keep {
                 dead_share_finish_impl(
@@ -391,7 +388,7 @@ pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq) -> Result<(), SiftErro
             }
             Ok(())
         })();
-        mcxt_delete(chunk_cxt);
+        let _ = crate::pg::mcxt::host_mcxt_delete(chunk_cxt);
         let release = |mut page: RootPage| {
             let _ = page.try_call();
         };

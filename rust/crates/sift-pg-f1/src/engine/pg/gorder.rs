@@ -248,7 +248,7 @@ pub(crate) unsafe fn cmp_clause(
     if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
         return Ok(0);
     }
-    let (a0, a1) = unsafe { list_pair(ni.args().as_ptr().cast()) };
+    let (a0, a1) = list_pair(ni.args());
     let i0 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
     let i1 = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     let swap = i0.0 == TAG_CONST;
@@ -279,7 +279,7 @@ pub(crate) unsafe fn pin_values(
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let (a0, a1) = unsafe { list_pair(ni.args().as_ptr().cast()) };
+    let (a0, a1) = list_pair(ni.args());
     let vi = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())) }.unwrap_or_default();
     let ci = unsafe { pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a1.cast())) }.unwrap_or_default();
     if !ni.4 || vi.0 != TAG_VAR || ci.0 != TAG_CONST || vi.7 != relid as i32 || vi.9 != 0 || ci.4 || !int_key_type(vi.1)

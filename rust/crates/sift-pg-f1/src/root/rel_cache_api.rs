@@ -1,7 +1,7 @@
 use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::ws::SiftColLeafMemoC;
-use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
+use crate::root::pg_callbacks::dir_read_snap;
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
@@ -45,7 +45,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
             loop_res?;
             Ok(total)
         })();
-        mcxt_delete(cx);
+        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
         res
     }
 }

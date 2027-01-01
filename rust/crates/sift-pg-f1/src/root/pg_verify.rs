@@ -4,7 +4,7 @@ use crate::abi::pg_req::{RootArgument, RootOptions, RootOwner, RootStats, RootVe
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::root::pg_callbacks::{dir_read_snap, mcxt_create, mcxt_reset, pg_corrupt};
+use crate::root::pg_callbacks::{dir_read_snap, mcxt_create, pg_corrupt};
 use crate::root::verify::{RowHashC, vfy_row_hash_impl};
 use crate::root::verify_orch::{
     SiftDirPartC, VfyHost, vfy_collect_all_keys_impl, vfy_step_part_bounds_impl, vfy_step_scope_impl,
@@ -485,7 +485,7 @@ pub(super) unsafe fn vfy_heap_cb(
             return pg_corrupt(cv.index, &msg);
         }
         hc.checked += 1;
-        mcxt_reset(hc.tmp);
+        let _ = crate::pg::mcxt::host_mcxt_reset(hc.tmp);
         Ok(())
     }
 }
@@ -499,7 +499,7 @@ pub(super) unsafe fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), Sif
             sift_pg_base::pg::LockMode::ACCESS_SHARE,
         )?;
         let res = (|| -> Result<(), SiftError> {
-            let tmp = mcxt_create(info.cxt, c"sift_col verify tuple", false)?;
+            let tmp = mcxt_create(info.cxt.as_ref(), c"sift_col verify tuple", false)?;
             sort_rows(cv)?;
             if cv.nscope_rows > 0 {
                 let _r_rs = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b0: true).try_run()?;

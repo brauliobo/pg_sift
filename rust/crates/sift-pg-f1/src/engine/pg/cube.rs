@@ -292,7 +292,7 @@ unsafe fn text_test_of(
         if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
             return Ok(None);
         }
-        let (a0, a1) = list_pair(ni.args().as_ptr().cast());
+        let (a0, a1) = list_pair(ni.args());
         let mut vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(a0.cast())).unwrap_or_default();
         if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
             vi = pg::inspect_node(vi.3).unwrap_or_default();

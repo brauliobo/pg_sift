@@ -19,7 +19,6 @@ use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec}
 use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::{sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::leaf::predicate_hooks::rd_layout_try;
-use crate::root::pg_callbacks::{list_at, list_len};
 use crate::store_run::reader_for;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
@@ -132,8 +131,8 @@ unsafe fn counted_element<'a>(
         if !plain || !one_test {
             return Ok(None);
         }
-        let parts = list_at(list_at(ext.test_quals.cast(), 0).cast(), 0);
-        if list_len(parts.cast()) != 1 || list_len(list_at(parts.cast(), 0).cast()) != 1 {
+        let parts = crate::pg::list_nth::<sift_abi::PgNode>(crate::pg::list_nth::<sift_abi::PgNode>(ext.test_quals.cast(), 0).unwrap_or(core::ptr::null_mut()).cast(), 0).unwrap_or(core::ptr::null_mut());
+        if crate::pg::list_len(parts.cast()) != 1 || crate::pg::list_len(crate::pg::list_nth::<sift_abi::PgNode>(parts.cast(), 0).unwrap_or(core::ptr::null_mut()).cast()) != 1 {
             return Ok(None);
         }
         let (preds, _) = required_elements(cx, ext)?;
@@ -145,7 +144,7 @@ unsafe fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&
     unsafe {
         let mut calls = false;
         let clauses = sift_agg_ext_required_elems(ext, 0, &mut calls);
-        let most = list_len(clauses.cast()) as usize;
+        let most = (crate::pg::list_len(clauses.cast()) as i32) as usize;
         let (preds, values) =
             (cx.alloc_zeroed_slice::<SiftColPredC>(most)?, cx.alloc_zeroed_slice::<SiftColValueC>(most)?);
         let mut n = 0;

@@ -249,7 +249,7 @@ pub(crate) fn array_lengths_names(index: &HostRel) -> Result<*const c_char, Sift
         return Ok(ptr::null());
     }
     let cnm = cstr_of(&nm);
-    Ok(unsafe { pstrdup(cnm.as_ptr())? }.cast_const())
+    Ok(unsafe { pstrdup(&cnm)? }.cast_const())
 }
 pub(crate) fn auto_paths_opt(index: &HostRel) -> Result<Option<*const c_char>, SiftError> {
     let index_p = index.as_ptr();
@@ -277,14 +277,14 @@ pub(crate) fn order_array_options(
     let grp = unsafe { sift_cpagg_auto_list(opt_str(index, 13), &mut ga) };
     let ol = unsafe { opt_str(index, 12) };
     let explicit_layout = !ol.is_null() && unsafe { *ol != 0 };
-    Ok((opt, unsafe { pstrdup(grp)? }.cast_const(), al, ga, explicit_layout))
+    Ok((opt, unsafe { pstrdup(core::ffi::CStr::from_ptr(grp))? }.cast_const(), al, ga, explicit_layout))
 }
 pub(crate) fn row_key_choice(
     heap: Option<&HostRel>,
     index: &HostRel,
 ) -> Result<(*const c_char, bool, bool, bool, *const c_char), SiftError> {
     let index_p = index.as_ptr();
-    let rk = unsafe { pstrdup(opt_str(index, 0))? };
+    let rk = unsafe { pstrdup(core::ffi::CStr::from_ptr(opt_str(index, 0)))? };
     let on = unsafe { sift_col_track_on(index_p) };
     let ctid = on && unsafe { sift_col_track_ctid(index_p) };
     let inc = if on { sift_rs_col_track_incomplete(index)? } else { false };
@@ -325,7 +325,7 @@ pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<*con
         return Ok(ptr::null());
     }
     let cnm = cstr_of(&nm);
-    Ok(unsafe { pstrdup(cnm.as_ptr())? }.cast_const())
+    Ok(unsafe { pstrdup(&cnm)? }.cast_const())
 }
 pub(crate) fn indexed_att_names(heap: &HostRel, index: &HostRel) -> Result<Vec<*const c_char>, SiftError> {
     let hm = unsafe { rel_meta_info(heap)? };

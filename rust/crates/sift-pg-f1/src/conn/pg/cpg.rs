@@ -119,7 +119,7 @@ pub(crate) fn check_index(index: &HostRel, fk_name: &CStr) -> Result<(i16, *cons
     let path = if col != 0 {
         let fk = fk_name.to_str().unwrap_or("");
         let cf = cstr_of(&format!("{fk}#found"));
-        unsafe { pstrdup(cf.as_ptr())? }.cast_const()
+        unsafe { pstrdup(&cf)? }.cast_const()
     } else {
         ptr::null()
     };
@@ -268,7 +268,7 @@ pub(crate) unsafe fn inspect_foreign_key(
             let text = unsafe {
                 (*s).fk = fk.cast();
                 (*s).parent_schema = pschema;
-                (*s).parent_table = pstrdup(pm.name)?;
+                (*s).parent_table = pstrdup(core::ffi::CStr::from_ptr(pm.name))?;
                 (*s).parent_key = parent_key.cast();
                 conn_text_impl(&*s)?
             };
@@ -308,7 +308,7 @@ pub(crate) fn explain_connection(index: &HostRel, cnm: &str, s: &SiftConnSpecC) 
     )
 }
 pub(crate) fn set_connect_option(index: &HostRel, val: &CStr) -> Result<(), SiftError> {
-    let dup = unsafe { pstrdup(val.as_ptr())? };
+    let dup = unsafe { pstrdup(&val)? };
     let _r = unsafe {
         pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"connect".as_ptr().cast_mut(), p3: dup).try_run()?
     };
