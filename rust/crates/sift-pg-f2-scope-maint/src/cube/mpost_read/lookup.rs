@@ -284,7 +284,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 let total_len = expected_off - first_off;
                 let dst_base_off = (*w.data.as_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if total_len > 0 {
-                    crate::f2::cube::abi::sift_f2a_scpool_append_section(
+                    crate::f2::cube::pool::sift_rs_f2a_scpool_append_section(
                         &mut (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()),
                         src,
                         sh.data_off + first_off,

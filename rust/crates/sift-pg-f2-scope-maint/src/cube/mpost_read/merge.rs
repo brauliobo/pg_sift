@@ -152,7 +152,7 @@ struct WorkerMpostSrc {
 
 pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -250,13 +250,12 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             if workers.is_empty() {
                 return Ok(());
             }
-            let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
-            sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
+            let (out_limit, out_shared) = (out_pool.limit, out_pool.shared);
             let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
             let mcxt = sift_host_current_mcxt();
             sift_rs_f2a_mpost_mw_init(&mut w, sift_pg_base::pg::context(mcxt), out_limit, out_shared)?;
             let w = &mut w;
-            let mut tmp_pool = [0u64; 184];
+            let mut tmp_pool = SiftScopePoolC::default();
             let mut tmp_pool_open = false;
             let inner_res = (|| -> Result<(), SiftError> {
                 let src_slices: Vec<&[MpostSourcePart]> = workers.iter().map(|wk| wk.src_parts.as_slice()).collect();
@@ -301,11 +300,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                             }
                         }
                         if ok {
-                            sift_f2a_scpool_init(
-                                tmp_pool.as_mut_ptr().cast(),
-                                sift_pg_base::pg::context(mcxt),
-                                SIFT_SCOPE_POOL_INLINE,
-                            )?;
+                            sift_scpool_init(&mut tmp_pool, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
                             tmp_pool_open = true;
                             let (f_parts, f_pids) = filter_entries_for_pids(
                                 &out_layout,
@@ -320,7 +315,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                                 f_pids.as_ptr(),
                                 f_parts.len() as u32,
                                 w.use_v2,
-                                tmp_pool.as_mut_ptr().cast(),
+                                &mut tmp_pool,
                             )?;
                             if tmp_sec.len() > 0 && mpost_read_hdr(tmp_sec, &mut tmp_hdr, None)? {
                                 for tp in read_part_table(tmp_sec, &tmp_hdr)? {
@@ -365,7 +360,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 Ok(())
             })();
             if tmp_pool_open {
-                sift_scpool_close(tmp_pool.as_mut_ptr().cast());
+                sift_scpool_close(&mut tmp_pool);
             }
             let _ = sift_rs_f2a_mpost_mw_close(w);
             inner_res
@@ -385,7 +380,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
     job: &crate::cube::abi::RustRefreshJob,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -446,8 +441,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                 return Ok(());
             }
         }
-        let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
-        sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
+        let (out_limit, out_shared) = (out_pool.limit, out_pool.shared);
         let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
         sift_rs_f2a_mpost_mw_init(&mut w, sift_pg_base::pg::context(mcxt), out_limit, out_shared)?;
@@ -516,12 +510,8 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                             ok = decode_meta_part_cached(meta, cache, pid, hdr, part, &mut span_buf, acc)?;
                         }
                         if ok {
-                            let mut tmp_pool = [0u64; 184];
-                            sift_f2a_scpool_init(
-                                tmp_pool.as_mut_ptr().cast(),
-                                sift_pg_base::pg::context(mcxt),
-                                SIFT_SCOPE_POOL_INLINE,
-                            )?;
+                            let mut tmp_pool = SiftScopePoolC::default();
+                            sift_scpool_init(&mut tmp_pool, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
                             let pool_res = (|| -> Result<(), SiftError> {
                                 let (f_parts, f_pids) =
                                     filter_entries_for_pids(&out_layout, parts, part_ids, nparts, &[pid]);
@@ -530,7 +520,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                     f_parts.as_ptr(),
                                     f_pids.as_ptr(),
                                     f_parts.len() as u32,
-                                    tmp_pool.as_mut_ptr().cast(),
+                                    &mut tmp_pool,
                                 )?;
                                 if tmp_sec.len() > 0 {
                                     let mut th = SiftMemberPostHdrC::default();
@@ -543,7 +533,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                 }
                                 Ok(())
                             })();
-                            sift_scpool_close(tmp_pool.as_mut_ptr().cast());
+                            sift_scpool_close(&mut tmp_pool);
                             pool_res?;
                         }
                         Ok(())

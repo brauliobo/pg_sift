@@ -1,7 +1,7 @@
 use super::{
     SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC,
     SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_pcw_pools_fields, sift_f2a_rjob_get,
+    SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_rjob_get,
 };
 use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
@@ -162,19 +162,6 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut blob_pool = core::ptr::null_mut();
-    let mut dir_pool = core::ptr::null_mut();
-    let mut entry_sort = core::ptr::null_mut();
-    let mut sort_budget = core::ptr::null_mut();
-    unsafe {
-        sift_f2a_pcw_pools_fields(&mut *p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
-        crate::f2::cube::pool::sort::sift_scpool_close(blob_pool.cast());
-        crate::f2::cube::pool::sort::sift_scsort_close(&mut *entry_sort.cast());
-    }
-    Ok(())
-}
-#[inline]
 pub(crate) fn get_bld_view(b: &mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
     let mut v = SiftBuildViewC::default();
     super::pg::fill_bld_view(b, &mut v);
@@ -215,7 +202,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     month_id: i32,
     cube: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(b.em, member, month_id, 0, cube) }
+    unsafe { crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(b.em.as_mut(), member, month_id, 0, cube) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
@@ -273,7 +260,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     slice_base: u32,
     pool_inline: u64,
     stats: *mut HostScopeBuildStats,
-    scratch_pool: *mut SiftScopePoolC,
+    scratch_pool: &mut SiftScopePoolC,
     rebuilt_out: &mut Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -282,18 +269,13 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             sift_f2a_rjob_get(&*job, &mut snap);
             snap
         };
-        let mut out = (*job).spec.scratch;
-        if out.is_null() {
-            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-                scratch_pool,
-                sift_pg_base::pg::context(ptr::null_mut()),
-                pool_inline,
-                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-            )?;
-            out = scratch_pool;
-        }
-        let bs = sift_f2a_rjob_subbuild_spec_init(job, slice_base, &mut *out);
+        let out = if let Some(scratch) = (*job).spec.scratch.as_mut() {
+            scratch
+        } else {
+            crate::cube::pool::sift_scpool_init(scratch_pool, sift_pg_base::pg::context(ptr::null_mut()), pool_inline)?;
+            scratch_pool
+        };
+        let bs = sift_f2a_rjob_subbuild_spec_init(job, slice_base, out);
         let mut b = ptr::null_mut();
         crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, j.sub, &mut b)?;
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, &*j.old)?;

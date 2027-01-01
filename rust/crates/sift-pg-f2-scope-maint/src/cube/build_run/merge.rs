@@ -157,7 +157,7 @@ unsafe fn cursors_open(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pool = raw_pool_at(v, *v.raw_at);
-        let sec = sift_scpool_section(pool);
+        let sec = sift_scpool_section(&*pool);
         let nu = n as usize;
         out.sec = sec;
         out.off.clear();
@@ -423,13 +423,13 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         let Some((ord, _first_i)) = itr.c.heap.peek_min() else {
             return Ok(());
         };
-        let pool = v.end_nodes;
+        let pool = &mut *v.end_nodes;
         let cur_cx = crate::host::sift_host_current_mcxt();
         sift_rs_f2a_scpool_init_entries(pool, sift_pg_base::pg::context(cur_cx))?;
         if sift_f2a_temp_file_limit() == 0 {
-            (&mut *pool).limit = *v.budget as u64;
+            pool.limit = *v.budget as u64;
         }
-        sift_scpool_attach_budget(&mut *pool, *v.pool_budget_ptr);
+        sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
         let k = new_key(&v, &sp, ord)?;
         while let Some((top_ord, i)) = itr.c.heap.peek_min() {
             if top_ord != ord {
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             itr.c.heap.replace_root(itr.c.head[i].ord, i);
         }
         *nodes = sift_scpool_section(pool);
-        *nnodes = ((&*pool).len / (size_of::<NodeRecC>() as u64)) as u32;
+        *nnodes = (pool.len / (size_of::<NodeRecC>() as u64)) as u32;
         *out = k;
         Ok(())
     }

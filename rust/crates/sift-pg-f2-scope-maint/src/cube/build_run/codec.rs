@@ -363,7 +363,7 @@ pub(super) unsafe fn fold_key(
     k: *mut KeyAccC,
     r: &mut RawRd,
     l1_sec: Section<'_>,
-    nodes: *mut SiftScopePoolC,
+    nodes: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_bld_phase_visit(1);
@@ -387,7 +387,7 @@ pub(super) unsafe fn fold_key(
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(run_nodes, j, &mut node)?;
             node.first_arrival += narr;
-            (*nodes).append(record_bytes(core::slice::from_ref(&node)))?;
+            nodes.append(record_bytes(core::slice::from_ref(&node)))?;
         }
         k_ref.narrivals += rk.narrivals;
         Ok(())

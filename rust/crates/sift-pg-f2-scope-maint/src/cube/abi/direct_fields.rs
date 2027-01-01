@@ -1,20 +1,8 @@
-use super::{SIFT_L2_REL_OFF, SiftScopeL2RootC, SiftScopePoolC, SiftScopeSortC};
+use super::{SIFT_L2_REL_OFF, SiftScopeL2RootC};
 use core::ffi::c_void;
 #[inline]
 pub(crate) unsafe fn sift_f2a_rjob_free(job: *mut crate::cube::abi::RustRefreshJob) {
     unsafe { crate::f2::cube::pfree(job) };
-}
-#[inline]
-pub(crate) fn sift_f2a_scpool_set_limit(p: &mut SiftScopePoolC, limit: u64) {
-    p.limit = limit;
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scsort_len(s: &SiftScopeSortC) -> u64 {
-    (&*s).n as u64
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scsort_cap(s: &SiftScopeSortC) -> u64 {
-    (&*s).cap as u64
 }
 #[inline]
 pub(crate) fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {

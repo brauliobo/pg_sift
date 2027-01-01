@@ -78,7 +78,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
             pool.spill.close_files();
         }
         sift_f2a_mpost_close_files(&mut b.mpost);
-        crate::cube::ent_month::run_writer::em_drop_impl(b.em, true);
+        crate::cube::ent_month::run_writer::em_drop_impl(b.em.as_mut(), true);
         b.em = ptr::null_mut();
     }
 }
@@ -191,7 +191,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         crate::call_host_ptr(|err| crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err))?;
         let p_ref = &mut *p;
         crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            &raw mut p_ref.blob_pool,
+            &mut p_ref.blob_pool,
             sift_pg_base::pg::context(own_cx),
             pool_inline,
             crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
@@ -199,7 +199,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         )?;
         crate::f2::cube::pool::sift_scpool_attach_budget(&mut p_ref.blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(
-            &raw mut p_ref.entry_sort,
+            &mut p_ref.entry_sort,
             sift_pg_base::pg::context(own_cx),
             budget,
             core::mem::size_of::<SiftScopePartContribEntryC>() as u32,
@@ -220,21 +220,6 @@ pub unsafe fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
         close_sort_files(&mut p.entry_sort);
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_pcw_pools_fields(
-    p_v: &mut RustPcwPools,
-    blob_pool: &mut *mut c_void,
-    dir_pool: &mut *mut c_void,
-    entry_sort: &mut *mut c_void,
-    sort_budget: &mut *mut c_void,
-) {
-    let p = &mut *p_v;
-    *blob_pool = (&raw mut p.blob_pool).cast();
-    *dir_pool = (&raw mut p.dir_pool).cast();
-    *entry_sort = (&raw mut p.entry_sort).cast();
-    *sort_budget = p.entry_sort.budget.cast();
-}
-
 #[inline]
 pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: bool, set_ready: bool, ready: bool) {
     let b = &mut *b_v;

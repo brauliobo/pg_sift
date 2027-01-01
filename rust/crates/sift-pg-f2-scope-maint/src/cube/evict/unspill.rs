@@ -93,7 +93,7 @@ unsafe fn spill_l2_months(
             let lim = unsafe { (&*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
                 sift_rs_f2a_scpool_init_blk(
-                    v.spills,
+                    &mut *v.spills,
                     sift_pg_base::pg::context(v.run_cx),
                     lim,
                     SIFT_SCOPE_SPILL_BLK,

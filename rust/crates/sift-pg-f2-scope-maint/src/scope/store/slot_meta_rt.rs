@@ -187,13 +187,13 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
     p: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut c_void,
     days: *mut c_void,
 ) -> bool {
     unsafe {
         let all_ref = &mut *all;
-        let sc = &*p.sc;
+        let sc = p.cfg();
         if p.excl_leaf >= 0
             || !p.predicate.is_null()
             || sc.shape.ndims != 0
@@ -276,8 +276,8 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         all_ref.time_min = tmin;
         all_ref.time_max = tmax;
         if sc.time_leaf >= 0 {
-            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, &*all);
-            sift_sday_merge_cube(&mut *days.cast(), sc.shape, day_id, &*all);
+            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all);
+            sift_sday_merge_cube(&mut *days.cast(), sc.shape, day_id, all);
         }
         true
     }
@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(p_ptr: &CScopeParts, s: &CScopeSlot, g:
     }
     if g < s.first.get() || g >= s.first.get() + s.count.get() {
         let part = unsafe { slot_part_open(p_ptr, s) };
-        let sec = unsafe { sift_pg_w5a_part_section(part, SEC_GRANULE_DIR) };
+        let sec = unsafe { sift_pg_w5a_part_section(&*part, SEC_GRANULE_DIR) };
         let part_ng = unsafe { (*part).hdr().ngranules };
         let gsz = size_of::<CSiftGranuleDesc>() as u64;
         unsafe {
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_f2s_slot_phys(p_ptr: &CScopeParts, s: &CScopeSlot, lea
         if !s.map_read.get() {
             let part = slot_part_open(p_ptr, s);
             let mut mp = ptr::null_mut();
-            let (rel, store, mcxt) = (p_ptr.rel, p_ptr.store, p_ptr.cx);
+            let (rel, store, mcxt) = (p_ptr.rel, p_ptr.store_ptr(), p_ptr.cx);
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                 sift_pg_w5a_build_col_map(store.cast(), sift_pg_base::pg::held(rel), part, &mut mp)
@@ -400,7 +400,7 @@ unsafe fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut
                 s.zones.set(z);
             }
             if (*s.zones.get().add(phys as usize)).is_null() {
-                let sec = sift_pg_w5a_part_section(part, SEC_ZONES);
+                let sec = sift_pg_w5a_part_section(&*part, SEC_ZONES);
                 let bytes = (part_ng as usize) * zsz;
                 if sec.is_null() || (*sec).len != (ncols as u64) * (bytes as u64) {
                     return sift_pg_w5a_corrupt(
@@ -447,7 +447,7 @@ unsafe fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32, g: u32) -
 }
 pub(crate) unsafe fn sift_f2s_slot_zone(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32, g: u32) -> CSiftZone {
     unsafe {
-        let sc = &*p_ptr.sc;
+        let sc = p_ptr.cfg();
         if !sc.mem.is_null() && leaf == sc.member_leaf {
             return CSiftZone { lo_bits: 0, hi_bits: 0, nnull: 0, flags: SIFT_ZONE_NONE };
         }
@@ -576,11 +576,11 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot,
                         let part = slot_part_open(p, s);
                         *cd_p = part_deltas(
                             &*p.rel,
-                            p.mr.entries.add(k as usize),
-                            p.tails.add(k as usize),
+                            &*p.mr.entries.add(k as usize),
+                            p.tails.add(k as usize).as_ref(),
                             p.mr.version,
-                            part,
-                            p.xc.as_ptr().cast(),
+                            &*part,
+                            &mut *p.xc.as_ptr().cast(),
                             |_| Ok(()),
                         )?;
                     }
@@ -591,7 +591,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot,
                 res
             });
         }
-        PartDeltas::from_ptr(*cd_p)?.granule(g)
+        PartDeltas::new((*cd_p).as_ref()?).granule(g)
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32) -> *const CScopeDvGran {

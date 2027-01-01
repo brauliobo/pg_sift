@@ -2,9 +2,8 @@ use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER, SIFT_PCK2_BLK_HAS_MULT,
     SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT, SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC,
-    SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC,
-    sift_f2a_cow_init_probe, sift_f2a_scope_stream_range, sift_f2a_scpool_append_section, sift_f2a_scpool_init,
-    sift_f2a_scpool_section,
+    SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePoolC, SiftScopeSectionC,
+    sift_f2a_cow_init_probe, sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{
@@ -15,7 +14,9 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_range_hits, sift_spm_has_repeat, spm_key_of_res, spm_member_at_res,
     spm_member_lower_bound_res, spm_ordinal_at_res,
 };
-use crate::f2::cube::pool::sift_scpool_close;
+use crate::f2::cube::pool::{
+    sift_rs_f2a_scpool_append_section, sift_scpool_close, sift_scpool_init, sift_scpool_section,
+};
 use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
@@ -88,7 +89,7 @@ impl Drop for CowOverlayState {
         unsafe {
             if self.has_mat {
                 self.has_mat = false;
-                sift_scpool_close(self.mat_pool.as_mut_ptr().cast());
+                sift_scpool_close(&mut *self.mat_pool.as_mut_ptr().cast());
             }
             if !self.edits.is_null() {
                 let edits = self.edits;
@@ -325,7 +326,7 @@ unsafe fn cow_stage_emit_member(
     member: i64,
     keys: &[i64],
     mults: &[u64],
-    pool: *mut crate::cube::abi::SiftScopePoolC,
+    pool: &mut SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -339,7 +340,7 @@ unsafe fn cow_stage_emit_member(
             return Ok(());
         }
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS) {
-            sift_rs_f2a_pck2_stage_flush(st, &mut *pool, blocks, nblocks, bcap, any_mult)?;
+            sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult)?;
         }
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
@@ -367,7 +368,7 @@ unsafe fn cow_stage_emit_member(
         }
         *new_members += 1;
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-            return sift_rs_f2a_pck2_stage_flush(st, &mut *pool, blocks, nblocks, bcap, any_mult);
+            return sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult);
         }
         Ok(())
     }

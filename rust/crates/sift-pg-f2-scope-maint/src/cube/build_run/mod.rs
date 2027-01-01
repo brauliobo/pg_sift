@@ -125,8 +125,8 @@ unsafe fn raw_pool_init(
     }
 }
 #[inline]
-fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
-    if idx == 0 { v.raw0 } else { v.raw1 }
+unsafe fn raw_pool_at<'a>(v: &SiftBuildViewC, idx: u32) -> &'a mut SiftScopePoolC {
+    unsafe { if idx == 0 { &mut *v.raw0 } else { &mut *v.raw1 } }
 }
 pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -152,18 +152,18 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
         }
         let pool_limit = sbld_pool_limit(&v, &sp);
         sift_rs_f2a_scpool_init_blk(
-            v.l0pool,
+            &mut *v.l0pool,
             sift_pg_base::pg::context(v.run_cx),
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
             1,
         )?;
-        sift_rs_f2a_scpool_init_entries(v.entries_pool, sift_pg_base::pg::context(v.run_cx))?;
+        sift_rs_f2a_scpool_init_entries(&mut *v.entries_pool, sift_pg_base::pg::context(v.run_cx))?;
         if sift_f2a_temp_file_limit() == 0 {
             (&mut *v.entries_pool).limit = (*v.budget as u64).max((&*v.entries_pool).limit);
         }
         sift_rs_f2a_scpool_init_blk(
-            v.l1pool,
+            &mut *v.l1pool,
             sift_pg_base::pg::context(v.run_cx),
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
@@ -186,28 +186,27 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
             sift_rs_f2a_mpost_init(v.mpost, sift_pg_base::pg::context(v.run_cx), *v.pool_budget_ptr)?;
         }
         if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
-            let mut em = ptr::null_mut();
-            sift_rs_f2a_em_begin(
-                sift_pg_base::pg::context(v.run_cx),
-                sp.shape,
-                sp.bin_cut_ptr,
-                (*v.room) / 8,
-                sp.nrows,
-                &mut em,
-            )?;
-            *v.em_ptr = em;
+            let bin_cut = if sp.bin_cut_ptr.is_null() {
+                None
+            } else {
+                Some(sift_pg_base::guard::opt_slice(sp.bin_cut_ptr, crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP as usize))
+            };
+            let mut em =
+                sift_rs_f2a_em_begin(sift_pg_base::pg::context(v.run_cx), sp.shape, bin_cut, (*v.room) / 8, sp.nrows)?;
+            let em_ref = em.as_mut();
+            *v.em_ptr = em.as_ptr();
             if !sp.map_meas.is_null() && core::ptr::read_unaligned(sp.map_meas.cast::<u16>()) > 0 {
-                (&mut *em).map_sparse = true;
+                em_ref.map_sparse = true;
                 if sp.nrows > 0 {
-                    let min_rows = em_min_rows(true, (&*em).shape.ndims);
-                    (&mut *em).max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
+                    let min_rows = em_min_rows(true, em_ref.shape.ndims);
+                    em_ref.max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
                 }
             }
             if !sp.em_dropped.is_null() {
-                sift_em_share(&mut *em, sp.em_dropped, sp.em_hll);
+                sift_em_share(em_ref, sp.em_dropped, sp.em_hll);
             }
             if sp.key_shard_n > 1 {
-                sift_em_set_shard(em, sp.key_shard_id, sp.key_shard_n);
+                sift_em_set_shard(em_ref, sp.key_shard_id, sp.key_shard_n);
             }
         }
         raw_pool_init(&v, &sp, &mut b.raw[0])?;

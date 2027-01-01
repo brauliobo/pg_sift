@@ -1,7 +1,6 @@
 use super::*;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
-use crate::f2::cube::pool::sift_scpool_close;
 use sift_pg_f2_storage::host::record_bytes;
 fn encode_member_grans(
     dst: &mut Vec<u8>,
@@ -64,7 +63,7 @@ unsafe fn append_postings(
         if blocks > 0 {
             out_pool.append(sift_pg_base::guard::opt_slice(wr.blocks.cast(), (blocks) as usize))?;
         }
-        sift_f2a_scpool_append_section(out_pool, data, 0, data.len())?;
+        sift_rs_f2a_scpool_append_section(out_pool, data, 0, data.len())?;
         let tail = out_pool.len() & 7;
         if tail != 0 {
             out_pool.append(&[0; 8][..(8 - tail) as usize])?;
@@ -77,11 +76,11 @@ unsafe fn append_postings(
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     w: *mut SiftMpostWriterC,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
-        let dsec = sift_f2a_scpool_section(wr.data.as_ptr().cast());
+        let dsec = sift_scpool_section(&*wr.data.as_ptr().cast::<SiftScopePoolC>());
         let (mut rdep_buf, mut rdep_len) = (ptr::null_mut(), 0u64);
         if sift_f2_cube::pcontrib_order::mpost_should_build_rdep(wr.nparts, wr.nblocks) {
             sift_f2a_mpost_build_rdep(w, dsec, &mut rdep_buf, &mut rdep_len)?;
@@ -99,7 +98,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         hdr.blocks_off = hdr.parts_off + u64::from(wr.nparts) * (size_of::<SiftMemberPostPartC>() as u64);
         hdr.data_off = hdr.blocks_off + u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64);
         let written = append_postings(
-            &mut *out_pool,
+            out_pool,
             &hdr,
             wr,
             dsec,
@@ -107,13 +106,13 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         );
         pfree(rdep_buf);
         written?;
-        Ok(sift_f2a_scpool_section(out_pool))
+        Ok(sift_scpool_section(out_pool))
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_close(w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
-        sift_scpool_close(wr.data.as_mut_ptr().cast());
+        sift_scpool_close(&mut *wr.data.as_mut_ptr().cast());
         pfree(wr.parts);
         pfree(wr.blocks);
         Ok(())
@@ -248,7 +247,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     part_ids: *const u64,
     nparts: u32,
     use_v2: bool,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let ar = {
@@ -262,12 +261,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         if live_pids.is_empty() {
             return Ok(Section::EMPTY);
         }
-        let sorted = sift_f2a_scsort_finish(ar.recs.as_mut_ptr().cast())?;
+        let sorted = sift_rs_f2a_scsort_finish(&mut *ar.recs.as_mut_ptr().cast())?;
         let rsz = size_of::<SiftMpostRecC>() as u64;
         let nrecs = sorted.len() / rsz;
-        let mut out_limit = 0u64;
-        let mut out_shared = ptr::null_mut();
-        sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
+        let (out_limit, out_shared) = (out_pool.limit, out_pool.shared);
         let budget = if !ar.budget.is_null() { ar.budget } else { out_shared };
         let mut w: SiftMpostWriterC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
@@ -379,7 +376,7 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let v2 = sift_f2a_mpost_write_v2();
@@ -392,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let (mut sparts, mut sowners, mut snparts) = (ptr::null_mut(), ptr::null_mut(), 0u32);

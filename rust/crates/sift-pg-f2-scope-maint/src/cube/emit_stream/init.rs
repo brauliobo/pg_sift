@@ -63,7 +63,7 @@ unsafe fn emit_stream_alloc_init(
         ]
         .into_iter()
         .filter(|(used, ..)| *used)
-        .try_for_each(|(_, pool, flag)| init_pool(pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
+        .try_for_each(|(_, pool, flag)| init_pool(&mut *pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
         if let Err(e) = status {
             stream_close(raw.as_mut());
             return Err(e);

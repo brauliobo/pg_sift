@@ -202,14 +202,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 sift_rs_f2a_opt_writers_seed(Some(&mut opt_wr), old)?;
             }
         }
-        let mut pat_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            &raw mut pat_pool,
-            sift_pg_base::pg::context(cur_cx),
-            pool_inline,
-            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-        )?;
+        let mut pat_pool = SiftScopePoolC::default();
+        crate::cube::pool::sift_scpool_init(&mut pat_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
         let zero_sec = Section::EMPTY;
         let mut pat_em = emr.alias();
         pat_em.l0.set(zero_sec);
@@ -349,7 +343,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             return status;
         }
         sift_rs_f2a_emit_stream_finish(pst, &mut pat_em)?;
-        let pat_sec = sift_scpool_section(&raw const pat_pool);
+        let pat_sec = sift_scpool_section(&pat_pool);
         let mut patched: SiftScopeMetaC = FromZeros::new_zeroed();
         let open_ok = sift_rs_f2a_scope_meta_open_range(&mut patched, pat_sec, 0)?;
         let patched = &mut patched;
@@ -422,7 +416,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     sift_rs_f2a_opt_writers_close(&mut opt_wr);
                 }
                 let _ = sift_rs_f2a_scope_meta_close(patched);
-                sift_scpool_close(&raw mut pat_pool);
+                sift_scpool_close(&mut pat_pool);
             }
             return Ok(());
         }
@@ -551,25 +545,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if nkeydir > 0 {
             oldr.keydir.get().read_slice(0, &mut keydir[..nkeydir as usize])?;
         }
-        let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            &raw mut mp_pool,
-            sift_pg_base::pg::context(cur_cx),
-            pool_inline,
-            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-        )?;
-        let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut mp_pool = SiftScopePoolC::default();
+        crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        let mut pc_pool = SiftScopePoolC::default();
         let mut pc_pool_inited = false;
-        let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut em_pool = SiftScopePoolC::default();
         let mut have_em_pool = false;
-        let mut status = crate::f2::cube::assemble::merge_mpost_checked(
-            old,
-            fresh,
-            &*job,
-            &raw mut mp_pool,
-            &mut emr.member_postings,
-        );
+        let mut status =
+            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, &*job, &mut mp_pool, &mut emr.member_postings);
         if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let added_grans = u64::from(snap.all_hi - snap.all_lo);
             let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
@@ -580,19 +563,17 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             } else if fresh_has_em {
                 if freshr.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                     let em_secs = [oldr.entity_month.get(), freshr.entity_month.get()];
-                    status = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-                        &raw mut em_pool,
+                    status = crate::cube::pool::sift_scpool_init(
+                        &mut em_pool,
                         sift_pg_base::pg::context(cur_cx),
                         pool_inline,
-                        crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-                        crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
                     );
                     if status.is_ok() {
                         em_pool.borrow_source = out.borrow_source();
                         have_em_pool = true;
                         status = em_merge_sections(&em_secs, &EmMerge::default(), &mut em_pool);
                         if status.is_ok() {
-                            emr.entity_month.set(sift_scpool_section(&raw const em_pool));
+                            emr.entity_month.set(sift_scpool_section(&em_pool));
                             if !(old_dm && fresh_dm) {
                                 hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
                             }
@@ -623,13 +604,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             )
             .map(|sec| pat_pcontrib = sec);
             if status.is_ok() {
-                status = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-                    &raw mut pc_pool,
-                    sift_pg_base::pg::context(cur_cx),
-                    pool_inline,
-                    crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-                    crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-                );
+                status =
+                    crate::cube::pool::sift_scpool_init(&mut pc_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = out.borrow_source();
@@ -657,17 +633,17 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         emr.entity_month.set(zero_sec);
         {
             if have_em_pool {
-                sift_scpool_close(&raw mut em_pool);
+                sift_scpool_close(&mut em_pool);
             }
             if pc_pool_inited {
-                sift_scpool_close(&raw mut pc_pool);
+                sift_scpool_close(&mut pc_pool);
             }
             if track_pcontrib {
-                let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw);
+                let _ = sift_rs_f2a_pcw_close(&mut pat_pcw);
             }
-            sift_scpool_close(&raw mut mp_pool);
+            sift_scpool_close(&mut mp_pool);
             let _ = sift_rs_f2a_scope_meta_close(patched);
-            sift_scpool_close(&raw mut pat_pool);
+            sift_scpool_close(&mut pat_pool);
         }
         if status.is_ok() {
             *patched_out = true;

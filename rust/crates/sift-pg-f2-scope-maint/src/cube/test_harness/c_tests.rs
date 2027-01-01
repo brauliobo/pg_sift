@@ -14,6 +14,12 @@ use sift_pg_base::zero::FromZeros;
 
 const MAX_WALK: u32 = 64;
 
+unsafe extern "C" fn sift_test_scpool_close(p: *mut SiftScopePoolC) {
+    if !p.is_null() {
+        crate::cube::pool::sort::sift_scpool_close(unsafe { &mut *p });
+    }
+}
+
 /// What `test/common/cube.h` calls, by position.
 #[unsafe(no_mangle)]
 pub static sift_vtbl_cube_c_tests: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
@@ -25,7 +31,7 @@ pub static sift_vtbl_cube_c_tests: sift_pg_base::FnTable<14> = sift_pg_base::FnT
     sift_test_months as *const (),
     sift_test_cube as *const (),
     sift_test_pool_init as *const (),
-    crate::cube::pool::sort::sift_scpool_close as *const (),
+    sift_test_scpool_close as *const (),
     sift_test_mpost_build as *const (),
     sift_test_mpost_check as *const (),
     sift_mpost_lookup_parts as *const (),
@@ -203,17 +209,16 @@ unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftEr
 
 unsafe fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     use crate::cube::ent_month::{finish::*, run_writer::sift_rs_f2a_em_begin};
-    let (mut months, mut wrote) = (ptr::null_mut(), false);
     let cube = seed_cube(3, 0, 3600);
-    unsafe {
+    let wrote = unsafe {
         let cx = xact::current_context();
-        sift_rs_f2a_em_begin(sift_pg_base::pg::context(cx), cube.shape, ptr::null(), 1 << 20, 0, &mut months)?;
+        let mut months = sift_rs_f2a_em_begin(sift_pg_base::pg::context(cx), cube.shape, None, 1 << 20, 0)?;
         for entity in 0..40i32 {
             let (month, excluded) = (590 + entity % 5, (entity % 2) as u8);
-            sift_rs_f2a_em_add_cube(months, i64::from(entity) * 7 - 20, month, excluded, &cube)?;
+            sift_rs_f2a_em_add_cube(Some(months.as_mut()), i64::from(entity) * 7 - 20, month, excluded, &cube)?;
         }
-        sift_rs_f2a_em_finish(months, out, &mut wrote)?;
-    }
+        sift_rs_f2a_em_finish(months.as_mut(), out)?
+    };
     if wrote { Ok(()) } else { Err(SiftError::invariant("no entity months were written")) }
 }
 
@@ -264,13 +269,7 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
 unsafe extern "C" fn sift_test_pool_init(pool: *mut SiftScopePoolC, limit: u64) {
     unsafe {
         rs_void(|| {
-            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-                pool,
-                sift_pg_base::pg::context(xact::current_context()),
-                limit,
-                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-            )
+            crate::cube::pool::sift_scpool_init(&mut *pool, sift_pg_base::pg::context(xact::current_context()), limit)
         })
     };
 }
@@ -303,7 +302,7 @@ unsafe extern "C" fn sift_test_mpost_build(
             for note in sift_pg_base::guard::opt_slice(notes, nnotes as usize) {
                 sift_rs_f2a_mpost_note(&mut acc, note.part_id, note.member, note.granule)?;
             }
-            (*section).set(sift_rs_f2a_mpost_finish_ver(&mut acc, parts, part_ids, nparts, use_v2, pool)?);
+            (*section).set(sift_rs_f2a_mpost_finish_ver(&mut acc, parts, part_ids, nparts, use_v2, &mut *pool)?);
             sift_rs_f2a_mpost_close(&mut acc)
         });
     }
@@ -353,7 +352,12 @@ unsafe extern "C" fn sift_mpost_merge_sources(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(job.cast(), out_pool, out_sec, &mut *o)
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
+                job.cast(),
+                &mut *out_pool,
+                out_sec,
+                &mut *o,
+            )
         })
     }
 }
@@ -367,7 +371,12 @@ unsafe extern "C" fn sift_mpost_refresh_merge(
     unsafe {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
-                &*old, &*fresh, &*job, out_pool, out_sec, &mut *o,
+                &*old,
+                &*fresh,
+                &*job,
+                &mut *out_pool,
+                out_sec,
+                &mut *o,
             )
         })
     }

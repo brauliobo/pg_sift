@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         unsafe { stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool) }?;
     } else if s.has_l1_hi_pool {
         s.has_l1_hi_pool = false;
-        unsafe { sift_scpool_close(&mut s.l1_hi_pool) };
+        sift_scpool_close(&mut s.l1_hi_pool);
     }
     write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
     unsafe {

@@ -5,12 +5,12 @@ use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
-    sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_spec_pool_info,
+    sift_f2a_scope_inline_pool_cap, sift_f2a_spec_pool_info,
 };
 use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
 use crate::f2::cube::pfree;
-use crate::f2::cube::pool::sift_scpool_close;
+use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -40,11 +40,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         let mut pool_budget = ptr::null_mut();
         sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
         let job = &mut *job;
-        let kept_pool = ptr::from_mut(&mut job.kept).cast();
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init(kept_pool, sift_pg_base::pg::context(mcxt), limit)?;
-        sift_f2a_scpool_attach_budget(&mut *kept_pool.cast(), pool_budget);
+        sift_scpool_init(&mut job.kept, sift_pg_base::pg::context(mcxt), limit)?;
+        sift_scpool_attach_budget(&mut job.kept, pool_budget.cast());
         Ok(())
     }
 }
@@ -200,7 +199,6 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &mut *job;
-        let kept_pool = (&raw mut job.kept).cast::<u8>();
         let (plans, nplans) = (job.plans, job.nplans);
         if !plans.is_null() {
             for i in 0..(nplans as usize) {
@@ -248,7 +246,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
             }
             pfree(plans);
         }
-        sift_scpool_close(kept_pool.cast());
+        sift_scpool_close(&mut job.kept);
         Ok(())
     }
 }

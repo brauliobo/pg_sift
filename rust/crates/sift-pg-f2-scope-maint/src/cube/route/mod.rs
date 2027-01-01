@@ -5,9 +5,10 @@ use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK,
     SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
     SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
-    SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_route_init_probe, sift_f2a_scsort_put,
+    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSortC, sift_f2a_route_init_probe,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
+use crate::f2::cube::pool::sort::sift_rs_f2a_scsort_put;
 use crate::f2::cube::{align8_u64, palloc_in};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -32,7 +33,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
         let sr = &mut *s;
         sr.runs = runs;
         crate::f2::cube::pool::sort::sift_scsort_init(
-            sr.parts.as_mut_ptr().cast(),
+            &mut *sr.parts.as_mut_ptr().cast(),
             mcxt,
             budget.cast(),
             core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
@@ -78,7 +79,7 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -
         };
         for &r in sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) {
             let rec = SiftEntRoutePartRecC { entity_id: r.entity_id, home: r.home, part_gen };
-            sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())?;
+            sift_rs_f2a_scsort_put(&mut *sr.parts.as_mut_ptr().cast::<SiftScopeSortC>(), ptr::from_ref(&rec).cast())?;
         }
         Ok(())
     }

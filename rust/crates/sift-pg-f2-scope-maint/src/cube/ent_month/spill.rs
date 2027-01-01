@@ -43,7 +43,7 @@ unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) ->
     }
 }
 struct EmCursor {
-    acc: *mut SiftEntityMonthAccC,
+    acc: Option<core::ptr::NonNull<SiftEntityMonthAccC>>,
     /// The run to read, or `None` for the slots in memory. It goes with its last record.
     run: Option<SpillFile>,
     owns_cube: bool,
@@ -57,9 +57,9 @@ struct EmCursor {
     valid: bool,
 }
 impl EmCursor {
-    fn new(acc: *mut SiftEntityMonthAccC) -> Self {
+    fn new(acc: &mut SiftEntityMonthAccC) -> Self {
         Self {
-            acc,
+            acc: Some(core::ptr::NonNull::from(acc)),
             run: None,
             owns_cube: false,
             mem_pos: 0,
@@ -92,7 +92,7 @@ impl EmCursor {
             }
             self.rem -= 1;
             let Some(run) = &self.run else {
-                let ar = &mut *self.acc;
+                let ar = self.acc.expect("in-memory EmCursor requires acc").as_mut();
                 let idx = self.mem_pos;
                 self.mem_pos += 1;
                 let slot = em_slot_at(ar, idx);
@@ -122,7 +122,7 @@ impl EmCursor {
             }
             self.in_f.skip(self.in_f.rest().len() - c.avail());
             let clen = (meta >> 4) as u32;
-            if !self.acc.is_null() && (&*self.acc).drop_part_id {
+            if self.acc.is_some_and(|acc| acc.as_ref().drop_part_id) {
                 self.k.part_id = 0;
             }
             if self.in_f.rest().len() < clen as usize + usize::from(dmlen) {
@@ -172,17 +172,15 @@ pub(super) enum EmSink<'a, 'o> {
     Finish(&'a mut EmOut<'o>, u32, *mut u32),
 }
 pub(super) unsafe fn em_merge(
-    a: *mut SiftEntityMonthAccC,
+    ar: &mut SiftEntityMonthAccC,
     first: u32,
     sink: &mut EmSink<'_, '_>,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ar = &mut *a;
         let nruns = (ar.nruns - first) as usize;
         let has_mem = ar.n > 0;
         let nc = nruns + usize::from(has_mem);
-        let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new(a)).collect();
+        let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new(ar)).collect();
         let mut heap: Vec<usize> = Vec::with_capacity(nc);
         let mut mem_leaf =
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
@@ -281,21 +279,16 @@ pub(super) unsafe fn em_merge(
             }
             c.close_run();
         }
-        *ok_out = ok;
-        status
+        status.map(|()| ok)
     }
 }
-pub(super) unsafe fn em_write_run(a: *mut SiftEntityMonthAccC, first: u32) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn em_write_run(ar: &mut SiftEntityMonthAccC, first: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ar = &mut *a;
         let mut w = EmRunWriter::begin(ar.frame_blk)?;
         let status = if first == ar.nruns {
             em_fill_slots(ar, &mut w)
         } else {
-            sift_f2a_em_gate().and_then(|()| {
-                let mut ok = true;
-                em_merge(a, first, &mut EmSink::Run(&mut w), &mut ok)
-            })
+            sift_f2a_em_gate().and_then(|()| em_merge(ar, first, &mut EmSink::Run(&mut w)).map(|_| ()))
         };
         status?;
         sift_rs_f2a_em_flush_frame(&w.file, &mut w.frame)?;
@@ -309,31 +302,27 @@ pub(super) unsafe fn em_write_run(a: *mut SiftEntityMonthAccC, first: u32) -> Re
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_spill(a: *mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_spill(ar: &mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ar = {
-            sift_f2a_phase_visit_em(1);
-            &mut *a
-        };
+        sift_f2a_phase_visit_em(1);
         if ar.n == 0 {
             return Ok(());
         }
         em_hll_union(ar);
         let tfl = sift_f2a_temp_file_limit();
-        let mut aborted = false;
-        sift_rs_f2a_em_aborted(a, &mut aborted)?;
-        let sparse_hit = tfl == 0 || aborted || em_too_sparse(ar) || sift_em_part_local_sparse(&*a);
+        let aborted = sift_rs_f2a_em_aborted(ar)?;
+        let sparse_hit = tfl == 0 || aborted || em_too_sparse(ar) || sift_em_part_local_sparse(ar);
         if sparse_hit {
             let mut collapsed = false;
             if tfl != 0 && !aborted {
-                collapsed = sift_rs_f2a_em_collapse_parts(a)?;
+                collapsed = sift_rs_f2a_em_collapse_parts(ar)?;
             }
             if collapsed {
                 if em_mem_used(ar) <= ar.budget {
                     return Ok(());
                 }
             } else {
-                sift_em_drop(a);
+                sift_em_drop(Some(ar));
                 return Ok(());
             }
         }
@@ -341,13 +330,13 @@ pub unsafe fn sift_rs_f2a_em_spill(a: *mut SiftEntityMonthAccC) -> Result<(), si
         ar.spills += 1;
         let (mut count, fan) = (ar.spills, u64::from(ar.fan_in));
         let first = if (count % fan) == 0 { ar.nruns - (ar.fan_in - 1) } else { ar.nruns };
-        let mut status = em_write_run(a, first);
+        let mut status = em_write_run(ar, first);
         if status.is_ok() {
             em_release_dims(ar, false);
             ar.n = 0;
             ar.last_valid = false;
             while (count % (fan * fan)) == 0 {
-                status = em_write_run(a, ar.nruns - ar.fan_in);
+                status = em_write_run(ar, ar.nruns - ar.fan_in);
                 if !status.is_ok() {
                     break;
                 }

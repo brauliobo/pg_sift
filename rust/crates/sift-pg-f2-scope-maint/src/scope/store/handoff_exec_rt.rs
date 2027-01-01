@@ -127,15 +127,9 @@ unsafe fn handoff_pool_open(
 ) -> Result<(), SiftError> {
     unsafe {
         let mcxt = sift_host_current_mcxt();
-        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            pool,
-            sift_pg_base::pg::context(mcxt),
-            limit,
-            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-        )?;
+        crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?;
         if !pb.is_null() {
-            sift_scpool_attach_budget(&mut *pool, pb.cast());
+            sift_scpool_attach_budget(pool, pb.cast());
         }
         *has_pool = true;
         Ok(())
@@ -144,13 +138,13 @@ unsafe fn handoff_pool_open(
 pub(crate) unsafe fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
     unsafe {
         if p.has_mpost_pool {
-            sift_scpool_close(&raw mut p.mpost_pool);
+            sift_scpool_close(&mut p.mpost_pool);
         }
         if p.has_ent_route_pool {
-            sift_scpool_close(&raw mut p.ent_route_pool);
+            sift_scpool_close(&mut p.ent_route_pool);
         }
         if p.has_remap_pool {
-            sift_scpool_close(&raw mut p.remap_pool);
+            sift_scpool_close(&mut p.remap_pool);
         }
         let ptrs: [*mut c_void; 8] = [
             p.layout.gen_swaps.cast(),
@@ -286,7 +280,7 @@ unsafe fn apply_meta(
         }
         if !old.member_postings.is_empty() {
             out.member_postings.set(rewrite_handoff_section(
-                &mut *&raw mut state.mpost_pool,
+                &mut state.mpost_pool,
                 &mut state.has_mpost_pool,
                 &mut *state.pool_budget,
                 |sw| rewrite_mpost(sw, old, plan),
@@ -294,7 +288,7 @@ unsafe fn apply_meta(
         }
         if !old.ent_route.is_empty() {
             out.ent_route.set(rewrite_handoff_section(
-                &mut *&raw mut state.ent_route_pool,
+                &mut state.ent_route_pool,
                 &mut state.has_ent_route_pool,
                 &mut *state.pool_budget,
                 |sw| rewrite_ent_route(sw, old.ent_route.get(), plan),
@@ -304,14 +298,14 @@ unsafe fn apply_meta(
     }
 }
 unsafe fn rewrite_handoff_section(
-    pool: *mut SiftScopePoolC,
+    pool: &mut SiftScopePoolC,
     has_pool: &mut bool,
     pb: *mut SiftScopePoolBudgetC,
     f: impl FnOnce(&mut dyn ScopeOut) -> Result<(), SiftError>,
 ) -> Result<Section<'static>, SiftError> {
     unsafe {
-        handoff_pool_open(&mut *pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb)?;
-        f(&mut *pool)?;
+        handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb)?;
+        f(pool)?;
         Ok(sift_scpool_section(pool))
     }
 }
