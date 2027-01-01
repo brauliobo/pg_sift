@@ -262,7 +262,8 @@ pub fn sift_agg_rel_paths(
     rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     rte: PgRef<'_, sift_pg_sys::pg::RangeTblEntry>,
 ) {
-    planner_entry(|| card_prune::rel_paths_rs(root, rel, rte))
+    let mut paths = crate::plan::host::pg::RelationPaths::new(rel);
+    planner_entry(|| card_prune::rel_paths_rs(root, &mut paths, rte))
 }
 pub unsafe extern "C" fn sift_agg_group_spill_cost(
     s: *mut sift_abi::handles::SiftAggSpec,
@@ -318,16 +319,6 @@ pub unsafe fn sift_hybrid_par_can_parallel(
         super::node_list(ql),
         super::node_list(cl),
     )
-}
-pub unsafe fn sift_hybrid_par_add_partial(
-    r: NodeOpt<'_>,
-    l: PlanRelOpt<'_>,
-    t: NodeOpt<'_>,
-    s: NodeOpt<'_>,
-    c: f64,
-    w: f64,
-) -> Result<(), SiftError> {
-    crate::plan::pb::misc::hybrid_par_add_partial_rs(crate::plan::pb::planner_root(r), l, t, s, c, w)
 }
 pub unsafe fn sift_agg_arm_plan_note(ar: NodeOpt<'_>, p: NodeOpt<'_>, sc: f64, jr: f64) -> Result<(), SiftError> {
     // SAFETY: the caller passes the name of the arm or nothing.

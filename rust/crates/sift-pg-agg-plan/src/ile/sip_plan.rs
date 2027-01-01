@@ -85,7 +85,13 @@ fn sip_to_fact(n: PgRef<'_, Node>, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftE
         Ok(MutAction::Recurse)
     })
 }
-fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &SipJoin<'_>) -> Result<bool, SiftError> {
+fn sip_path(
+    planner: Root<'_>,
+    lists: &mut RelationPaths<'_>,
+    source: &CSiftAggRelSource,
+    j: &SipJoin<'_>,
+) -> Result<bool, SiftError> {
+    let fact = lists.relation();
     let (root, rel) = (raw::<_, HostPlannerInfo>(planner), raw::<_, PgNode>(fact));
     let CSiftAggRelSource { reloid, heapoid, is_table, ix, .. } = *source;
     // SAFETY: the source names a live index of the fact relation, or none.
@@ -259,10 +265,9 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
             partial = Some(sip_path(par_tot, rows / div)?.parallelism(true, true, nw));
         }
     }
-    let mut lists = RelationPaths::new(fact);
-    serial.publish(&mut lists)?;
+    serial.publish(lists)?;
     if let Some(path) = partial {
-        path.publish(&mut lists)?;
+        path.publish(lists)?;
     }
     Ok(true)
 }
@@ -284,12 +289,13 @@ fn joins_allow(root: Root<'_>, fact: u32, dim: u32, pushed: bool) -> bool {
 }
 fn sip_try_join(
     planner: Root<'_>,
-    fact: Rel<'_>,
+    lists: &mut RelationPaths<'_>,
     l: PgRef<'_, Node>,
     r: PgRef<'_, Node>,
     collid: u32,
     pushed: bool,
 ) -> Result<bool, SiftError> {
+    let fact = lists.relation();
     let (Some(lv), Some(rv)) = (plain_var(l), plain_var(r)) else {
         return Ok(false);
     };
@@ -363,7 +369,7 @@ fn sip_try_join(
         return Ok(false);
     }
     for source in &keys_src::rel_sources_vec(planner, fact)? {
-        if keys_src::source_usable(source)? && sip_path(planner, fact, source, &j)? {
+        if keys_src::source_usable(source)? && sip_path(planner, lists, source, &j)? {
             return Ok(true);
         }
     }
@@ -383,9 +389,10 @@ fn sip_std_merge<'a>(
 }
 pub(crate) fn sip_rel_paths_impl<'p>(
     planner: Root<'p>,
-    fact: Rel<'p>,
+    lists: &mut RelationPaths<'p>,
     rte: PgRef<'p, sys::RangeTblEntry>,
 ) -> Result<(), SiftError> {
+    let fact = lists.relation();
     if !sift_enable_agg.load(Ordering::Relaxed) || rte.rtekind() != sys::RTEKind::RTE_RELATION {
         return Ok(());
     }
@@ -399,24 +406,10 @@ pub(crate) fn sip_rel_paths_impl<'p>(
     {
         return Ok(());
     }
-    sip_rel_paths_body(planner, fact)
+    sip_rel_paths_body(planner, lists)
 }
 
-pub unsafe extern "C" fn sift_agg_sip_rel_paths(
-    root: *mut HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    _rti: u32,
-    rte: *mut PgNode,
-) {
-    ile_pg_entry!((), {
-        // SAFETY: PostgreSQL owns these inputs throughout the relation hook.
-        unsafe {
-            sift_pg_base::pg::planning::planning(root.cast(), |query| {
-                sip_rel_paths_impl(query.root(), query.required(rel.cast())?, query.required(rte.cast())?)
-            })
-        }
-    })
-}
+pub use crate::plan::host::pg::sift_agg_sip_rel_paths;
 
 /// Whether the outer join that `item` belongs to keeps the rows of the relation `fact`.
 fn is_lookup_clause(root: Root<'_>, item: PgRef<'_, sys::RestrictInfo>, fact: u32) -> bool {
@@ -426,7 +419,8 @@ fn is_lookup_clause(root: Root<'_>, item: PgRef<'_, sys::RestrictInfo>, fact: u3
             && item.clause_relids().overlaps(join.syn_righthand())
     })
 }
-fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
+fn sip_rel_paths_body(root: Root<'_>, lists: &mut RelationPaths<'_>) -> Result<(), SiftError> {
+    let fact = lists.relation();
     let relid = fact.relid();
     for item in fact.joininfo().of::<sys::RestrictInfo>() {
         let Some(clause) = item.clause().filter(|_| item.can_join()) else { continue };
@@ -460,7 +454,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
             && is_single(item.right_relids())
         {
             let (l, r) = if item.left_relids().contains(relid) { (left, right) } else { (right, left) };
-            if sip_try_join(root, fact, l, r, call.inputcollid(), item.is_pushed_down())? {
+            if sip_try_join(root, lists, l, r, call.inputcollid(), item.is_pushed_down())? {
                 return Ok(());
             }
         }
@@ -475,7 +469,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
         };
         for l in members() {
             for r in members() {
-                if sip_try_join(root, fact, l, r, class.ec_collation(), true)? {
+                if sip_try_join(root, lists, l, r, class.ec_collation(), true)? {
                     return Ok(());
                 }
             }

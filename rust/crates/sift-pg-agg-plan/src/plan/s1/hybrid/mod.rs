@@ -21,7 +21,7 @@ use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::par::coord::sift_agg_par_count_distinct;
 use crate::plan::pb::exports::card::sift_agg_index_prune;
-use crate::plan::pb::exports::{sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel};
+use crate::plan::pb::exports::sift_hybrid_par_can_parallel;
 use crate::plan::rewrites::path_build::sift_agg_add_path;
 use core::ffi::c_void;
 use core::ptr;
@@ -199,7 +199,6 @@ pub fn hybrid_par_can_parallel(
     .map(u64::from)
 }
 pub fn add_scan_path(
-    a0: *mut PgNode,
     a1: *mut PgNode,
     a2: *mut PgNode,
     a3: *mut PgNode,
@@ -230,20 +229,16 @@ pub fn add_scan_path(
     }?;
     let cp = candidate.path().as_ptr().cast::<PgNode>();
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
-    if (sub & 4) != 0 {
-        let rw = read::path_rows(planner_node(&cp));
-        unsafe {
-            sift_hybrid_par_add_partial(
-                PgRef::from_raw((a0).cast()),
-                PgRef::from_raw((a1).cast()),
-                PgRef::from_raw((a3).cast()),
-                PgRef::from_raw((cp).cast()),
-                f[1],
-                f64::from_bits(rw),
-            )
-        }?;
-    }
     let mut lists = RelationPaths::new(candidate.owner());
+    if (sub & 4) != 0 {
+        crate::plan::pb::misc::hybrid_par_add_partial_rs(
+            &mut lists,
+            unsafe { PgRef::from_raw(a3.cast()) },
+            candidate.path(),
+            f[1],
+            candidate.path().rows(),
+        )?;
+    }
     candidate.publish(&mut lists)
 }
 pub fn compile_grouped_aggregate(

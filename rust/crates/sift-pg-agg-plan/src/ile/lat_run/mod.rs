@@ -479,32 +479,38 @@ impl LatPlanHost for IleLatHost<'_> {
                 let cheap_rows =
                     f64::from_bits(native::path_facts_raw(cheap.map_or(ptr::null_mut(), |p| p.as_ptr()))?[5]);
                 let f_ut = native::make_raw(11, planned.as_ptr(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
-                let lists = planned.rel(1).map(RelationPaths::new);
-                for path in lists.iter().flat_map(|rel| rel.paths().of::<sys::Path>()) {
-                    let p = path.as_ptr().cast::<PgNode>();
-                    let Some(scan) = scan_of(path) else {
-                        continue;
-                    };
-                    let sp = scan.as_ptr().cast::<PgNode>();
-                    if node_tag(crate::pg::planner_node(&sp)) != TAG_INDEX_PATH {
-                        continue;
-                    }
-                    let spw = native::path_info_raw(sp as *mut _)?;
-                    let sp_oid = native::index_info_raw((spw[2]) as *mut _)?[1] as u32;
-                    let p_has_param = (native::path_facts_raw(p)?[0] & 1) != 0;
-                    let pks = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[3]);
-                    if sp_oid == ix_oid
-                        && !p_has_param
-                        && spw[7] == FORWARD_SCAN
-                        && list_len(crate::pg::planner_node(&pks.cast())) as usize >= nk
-                    {
-                        // SAFETY: the planner state of the subquery keeps its paths and its target.
-                        plan.subpath = unsafe {
-                            let target = planner::live(crate::pg::node_ptr(f_ut))?;
-                            PgRef::from_raw(planner::distinct_projection(planned, path, nk, cheap_rows, target)?)
-                        };
-                        break;
-                    }
+                if let Some(rel) = planned.rel(1) {
+                    RelationPaths::inspect(rel, |lists| -> Result<(), SiftError> {
+                        for path in lists.paths().of::<sys::Path>() {
+                            let p = path.as_ptr().cast::<PgNode>();
+                            let Some(scan) = scan_of(path) else {
+                                continue;
+                            };
+                            let sp = scan.as_ptr().cast::<PgNode>();
+                            if node_tag(crate::pg::planner_node(&sp)) != TAG_INDEX_PATH {
+                                continue;
+                            }
+                            let spw = native::path_info_raw(sp as *mut _)?;
+                            let sp_oid = native::index_info_raw((spw[2]) as *mut _)?[1] as u32;
+                            let p_has_param = (native::path_facts_raw(p)?[0] & 1) != 0;
+                            let pks = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[3]);
+                            if sp_oid == ix_oid
+                                && !p_has_param
+                                && spw[7] == FORWARD_SCAN
+                                && list_len(crate::pg::planner_node(&pks.cast())) as usize >= nk
+                            {
+                                // SAFETY: the planner state of the subquery keeps its paths and its target.
+                                plan.subpath = unsafe {
+                                    let target = planner::live(crate::pg::node_ptr(f_ut))?;
+                                    PgRef::from_raw(planner::distinct_projection(
+                                        planned, path, nk, cheap_rows, target,
+                                    )?)
+                                };
+                                break;
+                            }
+                        }
+                        Ok(())
+                    })?;
                 }
             }
             lateral_memo_put_dim_impl(self.root, dqk, ix_oid, self.attrs, unread, strat == 1, &plan)?;

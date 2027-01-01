@@ -5,8 +5,21 @@ import sys
 from pathlib import Path
 
 src = Path(__file__).resolve().parents[2] / "rust/crates/sift-pg-agg-plan/src"
+entries = {
+    "plan/pb/exports/card.rs": "sift_agg_semi_paths",
+    "plan/pb/exports/mod.rs": "sift_agg_rel_paths",
+    "plan/host/pg/publish.rs": "sift_agg_sip_rel_paths",
+}
 for path in src.rglob("*.rs"):
-    if path != src / "plan/host/pg/publish.rs" and re.search(r"\.(partial_)?pathlist\s*\(", path.read_text()):
+    text = path.read_text()
+    relative = path.relative_to(src).as_posix()
+    if relative.startswith(("plan/node/", "plan/pb/", "plan/host/", "plan/bridge/", "ile/")):
+        body = text
+        if entry := entries.get(relative):
+            body = re.sub(rf'(?ms)^pub (?:unsafe extern "C" )?fn {entry}\(.*?^}}', "", text)
+        if re.search(r"\bRelationPaths\s*::\s*new\b", body):
+            sys.exit(f"{path}: pass the path handle from the PostgreSQL hook or borrow it with inspect")
+    if path != src / "plan/host/pg/publish.rs" and re.search(r"\.(partial_)?pathlist\s*\(", text):
         sys.exit(f"{path}: borrow paths through RelationPaths so publication requires exclusive access")
 
 args = [
@@ -33,6 +46,8 @@ signature = """fn CASE<'p>(candidate: PathCandidate<'p>, lists: &mut RelationPat
 """
 cases = [
     ("accepted", None, "let _ = candidate.path().rows(); candidate.publish(lists)?;"),
+    ("rebuild", "E0624", "let _ = RelationPaths::new(lists.relation());"),
+    ("shared", "E0308", "RelationPaths::inspect(lists.relation(), |read| candidate.publish(read))?;"),
     ("borrowed", "E0505", "let path = candidate.path(); candidate.publish(lists)?; let _ = path.rows();"),
     ("consumed", "E0382", "candidate.publish(lists)?; let _ = candidate.path();"),
     ("regular", "E0502", "let p = lists.paths().get(0); candidate.publish(lists)?; std::hint::black_box(p);"),

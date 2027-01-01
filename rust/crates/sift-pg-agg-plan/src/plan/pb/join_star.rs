@@ -216,16 +216,13 @@ pub(super) fn series_rte_rs<'a>(
     Ok(Some(f))
 }
 pub(super) fn semi_paths_rs(
-    root: Option<PgRef<'_, sys::PlannerInfo>>,
-    joinrel: Option<PgRef<'_, sys::RelOptInfo>>,
-    outerrel: Option<PgRef<'_, sys::RelOptInfo>>,
-    innerrel: Option<PgRef<'_, sys::RelOptInfo>>,
+    root: PgRef<'_, sys::PlannerInfo>,
+    joinrel: &mut RelationPaths<'_>,
+    outerrel: PgRef<'_, sys::RelOptInfo>,
+    innerrel: PgRef<'_, sys::RelOptInfo>,
     jointype: u64,
     extra: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let (Some(root), Some(joinrel), Some(outerrel), Some(innerrel)) = (root, joinrel, outerrel, innerrel) else {
-        return Ok(());
-    };
     let (jui, juo) =
         (sift_pg_sys::pg_layout().join_unique_inner as u64, sift_pg_sys::pg_layout().join_unique_outer as u64);
     if jointype != jui && jointype != juo {
@@ -308,17 +305,18 @@ pub(crate) fn join_dim_always_read_rs(
     }
     let output = crate::plan::pb::typed::<sys::RelOptInfo>(out_rel)
         .ok_or_else(|| SiftError::invariant("expected output relation"))?;
-    let lists = RelationPaths::new(output);
-    let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root, &lists)?;
-    if paths.is_empty() {
-        return Ok(false);
-    }
-    for item in paths.of::<sys::Path>() {
-        if !join_path_always_read_first_rs(root, Some(item), dim_rels, need_block)? {
+    RelationPaths::inspect(output, |lists| {
+        let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root, lists)?;
+        if paths.is_empty() {
             return Ok(false);
         }
-    }
-    Ok(true)
+        for item in paths.of::<sys::Path>() {
+            if !join_path_always_read_first_rs(root, Some(item), dim_rels, need_block)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
 }
 fn truth_under<'a>(n: NodeOpt<'a>, v: &mut [u8; 3]) -> Result<NodeOpt<'a>, SiftError> {
     let (inner, present, type_id) = backend::jstar_fuse::join_inputs::coercion(n);

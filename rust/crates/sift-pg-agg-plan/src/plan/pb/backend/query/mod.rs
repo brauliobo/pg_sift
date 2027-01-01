@@ -311,7 +311,6 @@ pub struct RelInfo {
     pub relids: *mut sift_abi::PgBitmapset,
     pub target: *mut sift_abi::PgNode,
     pub lateral_relids: *mut sift_abi::PgBitmapset,
-    pub paths: *mut PgList,
     pub indexes: *mut sift_abi::PgNode,
     pub cheapest: *mut sift_abi::PgNode,
     pub partitions: *mut sift_abi::PgNode,
@@ -329,13 +328,11 @@ pub struct RelInfo {
 }
 #[inline]
 pub fn rel_info(relation: Option<PgRef<'_, sys::RelOptInfo>>) -> RelInfo {
-    let lists = relation.map(crate::plan::host::pg::RelationPaths::new);
     let rt = read::relopt_reltarget(relation);
     RelInfo {
         relids: read::relopt_relids(relation).cast(),
         target: rt.cast(),
         lateral_relids: read::relopt_lateral_relids(relation).cast(),
-        paths: lists.as_ref().map_or(core::ptr::null_mut(), |lists| lists.paths().as_ptr().cast()),
         indexes: read::relopt_indexlist(relation).cast(),
         cheapest: read::relopt_cheapest_total_path(relation).cast(),
         partitions: read::relopt_scheme(relation).cast(),

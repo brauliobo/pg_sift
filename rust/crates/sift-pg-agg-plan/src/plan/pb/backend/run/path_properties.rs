@@ -290,19 +290,19 @@ pub(crate) fn parallel_workers(
     }? as i32)
 }
 pub(crate) fn partial_path(
-    serial: NodeOpt<'_>,
+    lists: &mut RelationPaths<'_>,
+    serial: PgRef<'_, sift_pg_sys::pg::Path>,
     workers: i32,
     rows: f64,
     startup: f64,
     total: f64,
 ) -> Result<(), SiftError> {
-    let par = pg::make_or_copy(21, serial.as_ptr())?;
+    let par = pg::make_or_copy(21, serial.as_ptr().cast())?;
     // SAFETY: the copy is private until publication.
     let candidate = unsafe { pg::PathCandidate::new(par)? };
     sift_pg_base::pg::planner::set_path_rows(candidate.path(), rows);
     sift_pg_base::pg::planner::set_costs(candidate.path(), startup, total);
-    let mut lists = RelationPaths::new(candidate.owner());
-    candidate.parallelism(true, true, workers).publish(&mut lists)
+    candidate.parallelism(true, true, workers).publish(lists)
 }
 pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;

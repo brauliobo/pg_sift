@@ -159,22 +159,23 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
 pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     jstar_fuse::join_inputs::element_column(sh)
 }
-pub unsafe fn sift_agg_semi_paths(
-    r: *mut HostPlannerInfo,
-    j: *mut HostRelOptInfo,
-    o: *mut HostRelOptInfo,
-    i: *mut HostRelOptInfo,
-    jt: u32,
-    ex: *mut sys::JoinPathExtraData,
+pub fn sift_agg_semi_paths(
+    root: PgRef<'_, sys::PlannerInfo>,
+    join: PgRef<'_, sys::RelOptInfo>,
+    outer: PgRef<'_, sys::RelOptInfo>,
+    inner: PgRef<'_, sys::RelOptInfo>,
+    kind: c_int,
+    extra: Option<PgRef<'_, sys::JoinPathExtraData>>,
 ) {
-    planner_entry(|| unsafe {
+    let mut paths = crate::plan::host::pg::RelationPaths::new(join);
+    planner_entry(|| {
         crate::plan::pb::join_star::semi_paths_rs(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(j.cast()),
-            PgRef::from_raw(o.cast()),
-            PgRef::from_raw(i.cast()),
-            u64::from(jt),
-            PgRef::from_raw(ex.cast()),
+            root,
+            &mut paths,
+            outer,
+            inner,
+            kind as u64,
+            crate::pg::opt_abi(extra),
         )
     })
 }

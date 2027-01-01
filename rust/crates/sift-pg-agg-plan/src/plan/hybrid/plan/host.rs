@@ -492,7 +492,6 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let fl = i64::from(ranked) | (i64::from(par_safe) << 1) | (i64::from(ch.add_partial) << 2);
         let mut io_f: [f64; 4] = [ch.startup_cost, ch.total_cost, ch.path_rows, 0.0];
         hybrid::add_scan_path(
-            raw(self.root),
             raw(self.rel),
             self.scratch.as_ptr(),
             crate::pg::node_ptr(text_ix.0),

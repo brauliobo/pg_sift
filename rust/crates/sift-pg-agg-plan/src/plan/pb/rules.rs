@@ -73,18 +73,20 @@ pub fn path_is_agg_rs(mut path: PathOpt<'_>) -> bool {
     false
 }
 fn pathlist_normal_cost(rel: PlanRelOpt<'_>, k: f64) -> f64 {
-    let Some(lists) = sys_ref(rel).map(RelationPaths::new) else { return -1.0 };
-    let mut c = -1.0;
-    for path in lists.paths().of::<sys::Path>() {
-        if path_is_agg_rs(Some(path)) {
-            continue;
+    let Some(rel) = sys_ref(rel) else { return -1.0 };
+    RelationPaths::inspect(rel, |lists| {
+        let mut c = -1.0;
+        for path in lists.paths().of::<sys::Path>() {
+            if path_is_agg_rs(Some(path)) {
+                continue;
+            }
+            let at_k = path_cost_at_k(path.startup_cost(), path.total_cost(), path.rows(), k);
+            if c < 0.0 || at_k < c {
+                c = at_k;
+            }
         }
-        let at_k = path_cost_at_k(path.startup_cost(), path.total_cost(), path.rows(), k);
-        if c < 0.0 || at_k < c {
-            c = at_k;
-        }
-    }
-    c
+        c
+    })
 }
 pub fn note_normal_rs(rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     if !arms_noted() {

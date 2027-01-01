@@ -200,23 +200,23 @@ pub fn hybrid_par_can_parallel_rs(
         && (pg::parallel_safe(root.as_ptr().cast(), clauses.as_ptr().cast())? != 0)
         && (pg::parallel_safe(root.as_ptr().cast(), reltarget_exprs.cast())? != 0))
 }
-pub fn hybrid_par_add_partial_rs(
-    _root: PlanRootOpt<'_>,
-    rel: PlanRelOpt<'_>,
+pub(crate) fn hybrid_par_add_partial_rs(
+    lists: &mut crate::plan::host::pg::RelationPaths<'_>,
     text_ix: NodeOpt<'_>,
-    serial: NodeOpt<'_>,
+    serial: PgRef<'_, sift_pg_sys::pg::Path>,
     cost: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
     let leader_part = (gf.flags & (1 << 7)) != 0;
-    let ri = query::rel_info(planner_node(&rel.as_ptr().cast()));
+    let rel_ref = lists.relation();
+    let ri = query::rel_info(Some(rel_ref));
     let consider_par = (ri.parallel & 1) != 0;
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let (Some(rel_ref), Some(ix_ref)) = (super::sys_ref(rel), super::typed(text_ix)) else {
+    let Some(ix_ref) = super::typed(text_ix) else {
         return Ok(());
     };
     let nworkers = backend::run::path_properties::parallel_workers(rel_ref, ix_ref, max_par)?;
@@ -224,7 +224,7 @@ pub fn hybrid_par_add_partial_rs(
         return Ok(());
     }
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
-    backend::run::path_properties::partial_path(serial, nworkers, srows, sstart, stotal)
+    backend::run::path_properties::partial_path(lists, serial, nworkers, srows, sstart, stotal)
 }
 pub fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool {
     let len = bytes.len() as u32;

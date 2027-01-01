@@ -321,17 +321,18 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
 }
 pub(super) fn rel_paths_rs<'p>(
     root: PgRef<'p, sys::PlannerInfo>,
-    rel: PgRef<'p, sys::RelOptInfo>,
+    paths: &mut crate::plan::host::pg::RelationPaths<'p>,
     rte: PgRef<'p, sys::RangeTblEntry>,
 ) -> Result<(), SiftError> {
     if rte.inh() {
         return Ok(());
     }
+    let rel = paths.relation();
     let planner = super::host_ref(Some(root));
     let relation = super::host_ref(Some(rel));
     card_apply_rel(planner, relation)?;
     range_join_rows_rs(planner, relation)?;
-    crate::ile::sip_plan::sip_rel_paths_impl(root, rel, rte)?;
+    crate::ile::sip_plan::sip_rel_paths_impl(root, paths, rte)?;
     if let Some(planner) = planner {
         crate::hooks::sift_agg_col_scan_rel_paths(planner, rel, rte)?;
     }

@@ -149,7 +149,7 @@ pub(crate) fn join_inputs<'a>(
 }
 pub(crate) fn semi_join(
     rt: PgRef<'_, sys::PlannerInfo>,
-    jr: PgRef<'_, sys::RelOptInfo>,
+    lists: &mut RelationPaths<'_>,
     ot: PgRef<'_, sys::RelOptInfo>,
     rl: PgRef<'_, sys::RelOptInfo>,
     ex: Option<PgRef<'_, PgNode>>,
@@ -159,7 +159,7 @@ pub(crate) fn semi_join(
     let ids = rl.relids();
     let (rt, jr, ot, rl, ex) = (
         rt.as_ptr().cast::<PgNode>(),
-        jr.as_ptr().cast::<PgNode>(),
+        lists.relation().as_ptr().cast::<PgNode>(),
         ot.as_ptr().cast::<PgNode>(),
         rl.as_ptr().cast::<PgNode>(),
         ex.map_or(ptr::null_mut(), PgRef::as_ptr),
@@ -248,8 +248,7 @@ pub(crate) fn semi_join(
         let hj = pg::hashjoin_path(rt, jr, 0, ou, inn, ex, cl, 0, 0, rlist, ptr::null_mut())?;
         // SAFETY: hashjoin_path just allocated this path.
         let join = unsafe { pg::PathCandidate::new(hj)? };
-        let mut lists = RelationPaths::new(join.owner());
-        join.publish(&mut lists)?;
+        join.publish(lists)?;
     }
     Ok(())
 }

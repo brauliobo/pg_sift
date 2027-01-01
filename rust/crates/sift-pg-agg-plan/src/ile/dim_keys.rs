@@ -84,7 +84,6 @@ fn cheapest_index_path(
     best: PgRef<'_, sys::Path>,
     extra: f64,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut found = best;
     let bw = native::path_facts_raw(best.as_ptr())?;
     let mut cost = f64::from_bits(bw[4]);
     let g = pg_globals()?;
@@ -93,29 +92,31 @@ fn cheapest_index_path(
     if used_pg17_dis {
         cost = f64::from_bits(bw[2]);
     }
-    let lists = RelationPaths::new(rel);
-    for p in lists.paths().of::<sys::Path>() {
-        let pw = native::path_facts_raw(p.as_ptr())?;
-        let p_cost = f64::from_bits(pw[4]);
-        if (pw[0] & 3) == 0 && (!serial_plan(found)? || p_cost + extra < cost) {
-            found = p;
-            cost = p_cost + extra;
+    RelationPaths::inspect(rel, |lists| {
+        let mut found = best;
+        for p in lists.paths().of::<sys::Path>() {
+            let pw = native::path_facts_raw(p.as_ptr())?;
+            let p_cost = f64::from_bits(pw[4]);
+            if (pw[0] & 3) == 0 && (!serial_plan(found)? || p_cost + extra < cost) {
+                found = p;
+                cost = p_cost + extra;
+            }
         }
-    }
-    if found.as_ptr() != best.as_ptr() {
-        let fw = native::path_facts_raw(found.as_ptr())?;
-        let mut sc = f64::from_bits(fw[1]);
-        let mut tc = f64::from_bits(fw[4]);
-        if used_pg17_dis {
-            let dc = f64::from_bits(fw[3]);
-            sc += dc;
-            tc += dc;
+        if found.as_ptr() != best.as_ptr() {
+            let fw = native::path_facts_raw(found.as_ptr())?;
+            let mut sc = f64::from_bits(fw[1]);
+            let mut tc = f64::from_bits(fw[4]);
+            if used_pg17_dis {
+                let dc = f64::from_bits(fw[3]);
+                sc += dc;
+                tc += dc;
+            }
+            sc += extra;
+            tc += extra;
+            planner::set_costs(found, sc, tc);
         }
-        sc += extra;
-        tc += extra;
-        planner::set_costs(found, sc, tc);
-    }
-    Ok(found.as_ptr().cast())
+        Ok(found.as_ptr().cast())
+    })
 }
 fn indexed_tbl(root: Root<'_>, rel: Rel<'_>) -> bool {
     rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL
@@ -133,31 +134,34 @@ pub fn sift_agg_dim_path(
     let dim: *mut sift_abi::HostRelOptInfo = dim_ref.as_ptr().cast();
     unsafe {
         let d2 = native::rel_facts_raw(dim)?;
-        let mut cheapest =
-            dim_ref.cheapest_total_path().ok_or_else(|| SiftError::invariant("dimension has no path"))?;
-        let lists = RelationPaths::new(dim_ref);
-        for p in lists.paths().of::<sys::Path>() {
-            if serial_plan(p)? && (!serial_plan(cheapest)? || p.total_cost() < cheapest.total_cost()) {
-                cheapest = p;
-            }
-        }
-        let mut best = cheapest.as_ptr().cast::<c_void>();
+        let cheapest = dim_ref.cheapest_total_path().ok_or_else(|| SiftError::invariant("dimension has no path"))?;
         let dw = native::rel_info_raw(dim as *mut _)?;
         let rte = native::rte_ptr(root as *mut _, dw[0])?;
         let rfl = native_ast::rte_flags(rte.cast())?;
-        if node_tag(crate::pg::planner_node(&best.cast())) == TAG_INDEX_PATH
-            && (dw[3] & 1) != 0
-            && (rfl & 0xff) as u32 == RTE_RELATION
-            && ((rfl >> 16) & 1) == 0
-            && ((rfl >> 18) & 1) == 0
-            && d2[5] == 0
-            && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
-        {
-            let seq = planner::seqscan_path(root_ref, dim_ref)?;
-            if planner::costs_less(planner::live(seq)?, cheapest)? {
-                best = seq.cast();
+        let mut best = RelationPaths::inspect(dim_ref, |lists| -> Result<_, SiftError> {
+            let mut cheapest = cheapest;
+            for p in lists.paths().of::<sys::Path>() {
+                if serial_plan(p)? && (!serial_plan(cheapest)? || p.total_cost() < cheapest.total_cost()) {
+                    cheapest = p;
+                }
             }
-        }
+            let mut best = cheapest.as_ptr().cast::<c_void>();
+
+            if node_tag(crate::pg::planner_node(&best.cast())) == TAG_INDEX_PATH
+                && (dw[3] & 1) != 0
+                && (rfl & 0xff) as u32 == RTE_RELATION
+                && ((rfl >> 16) & 1) == 0
+                && ((rfl >> 18) & 1) == 0
+                && d2[5] == 0
+                && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
+            {
+                let seq = planner::seqscan_path(root_ref, dim_ref)?;
+                if planner::costs_less(planner::live(seq)?, cheapest)? {
+                    best = seq.cast();
+                }
+            }
+            Ok(best)
+        })?;
         if bm25_scans_only(best.cast())?
             || !indexed_tbl(root_ref, dim_ref)
             || !matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI)

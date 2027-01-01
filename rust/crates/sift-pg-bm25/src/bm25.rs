@@ -92,13 +92,13 @@ rs_safe fn sift_agg_path_has_sift_op(root: sift_pg_base::pg::borrow::PgRef<'_, s
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_semi_paths(
-    r: *mut sift_abi::HostPlannerInfo,
-    j: *mut sift_abi::HostRelOptInfo,
-    o: *mut sift_abi::HostRelOptInfo,
-    i: *mut sift_abi::HostRelOptInfo,
-    jt: u32,
-    ex: *mut sift_pg_base::sys::pg::JoinPathExtraData,
+rs_safe fn sift_agg_semi_paths(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    jointype: c_int,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_refuse(arm:&str,w:u32,detail:Option<&str>,sc:f64,nm:f64);

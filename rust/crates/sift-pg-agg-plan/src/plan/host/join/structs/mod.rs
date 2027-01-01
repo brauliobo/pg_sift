@@ -400,13 +400,15 @@ pub fn relation_paths(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4],
 }
 #[inline]
 pub(crate) fn relation_paths_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mut PgNode; 4] {
-    let Some(lists) = a.map(pg::RelationPaths::new) else { return [ptr::null_mut(); 4] };
-    [
-        lists.paths().as_ptr().cast(),
-        lists.partial().as_ptr().cast(),
-        read::relopt_cheapest_total_path(a).cast(),
-        read::relopt_joininfo(a).cast(),
-    ]
+    let Some(rel) = a else { return [ptr::null_mut(); 4] };
+    pg::RelationPaths::inspect(rel, |lists| {
+        [
+            lists.paths().as_ptr().cast(),
+            lists.partial().as_ptr().cast(),
+            read::relopt_cheapest_total_path(a).cast(),
+            read::relopt_joininfo(a).cast(),
+        ]
+    })
 }
 pub fn relation_subquery(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftError> {
     Ok(relation_subquery_ptrs(a).map(crate::plan::join::pg::u64_pm))

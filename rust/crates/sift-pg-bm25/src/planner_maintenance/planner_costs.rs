@@ -319,7 +319,7 @@ pub(super) fn join_agg_paths(
                 }
             }
             if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
-                sift_agg_semi_paths(rt.cast(), jr, ore, ire, jt as u32, ex);
+                sift_agg_semi_paths(root, join, outer, inner, jt, extra);
             }
         } else if bms_overlap(jr_relids, op_rels)
             && b0

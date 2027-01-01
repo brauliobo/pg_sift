@@ -10,7 +10,10 @@ pub(crate) struct RelationPaths<'p> {
 }
 
 impl<'p> RelationPaths<'p> {
-    pub(crate) fn new(rel: PgRef<'p, RelOptInfo>) -> Self {
+    pub(crate) fn inspect<R>(rel: PgRef<'p, RelOptInfo>, read: impl FnOnce(&Self) -> R) -> R {
+        read(&Self::new(rel))
+    }
+    pub(in crate::plan) fn new(rel: PgRef<'p, RelOptInfo>) -> Self {
         Self { rel }
     }
     pub(crate) fn relation(&self) -> PgRef<'p, RelOptInfo> {
@@ -114,4 +117,21 @@ impl<'a> PathCandidate<'a> {
         let add = if self.partial { add_partial_path } else { add_path };
         add(lists.rel.as_ptr().cast(), self.into_raw().cast())
     }
+}
+
+pub unsafe extern "C" fn sift_agg_sip_rel_paths(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    _rti: u32,
+    rte: *mut sift_abi::PgNode,
+) {
+    crate::ile_pg_entry!((), {
+        // SAFETY: PostgreSQL owns these inputs throughout the relation hook.
+        unsafe {
+            sift_pg_base::pg::planning::planning(root.cast(), |query| {
+                let mut lists = RelationPaths::new(query.required(rel.cast())?);
+                crate::ile::sip_plan::sip_rel_paths_impl(query.root(), &mut lists, query.required(rte.cast())?)
+            })
+        }
+    })
 }
