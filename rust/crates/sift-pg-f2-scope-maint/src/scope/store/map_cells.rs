@@ -26,30 +26,17 @@ const _: () = assert!(size_of::<CSiftScopeMapMeasure>() == 88);
 
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
-pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
+
+use super::pg::{
+    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_open_cols, sift_pg_granule_strs, sift_pg_over_slot_part,
+    sift_pg_w4_granule_tags,
+};
 use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
 use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
-use super::query_rt::{
-    sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col, sift_f2b_hook_granule_open_for_cells,
-    sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code, sift_f2b_hook_scope_cells_run_group,
-};
-/* ---- 1. map_dispatch.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_map_part_code(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &crate::scope::store::structs::CScopeSlot,
-    m: &CSiftScopeMapMeasure,
-    key_leaf: i32,
-) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        let slot = (*m).slot;
-        let (mut known, mut code) = (false, -1i32);
-        sift_f2b_hook_map_part_code_get(s, slot, &mut known, &mut code);
-        if !known {
-            code = sift_f2b_hook_map_part_dict_code(p, s, m, key_leaf)?;
-        }
-        Ok(code)
-    }
-}
+pub(crate) use super::query_rt::sift_rs_f2b_map_part_code;
+use super::structs::{CScopeParts, CScopeSlot};
+use sift_host::SiftError;
+use sift_pg_base::pg::PgMcxtGuard;
 pub(super) unsafe fn sift_f2s_map_local_codes(
     md: &mut CMapDispatch,
     gd: &CSiftGranuleDict,
@@ -93,81 +80,89 @@ pub(crate) unsafe fn sift_rs_f2b_map_accum_cells(
         Ok(covered)
     }
 }
-/* ---- 2. cells.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_granule_cells(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &crate::scope::store::structs::CScopeSlot,
-    g: u32,
-    rows: &[*const CSiftScopeNewest],
-    nrows: i32,
-    base: &[CSiftScopeNewest],
+pub(crate) struct CellBatch<'a> {
+    pub rows: &'a [(usize, u32)],
+    pub leaves: &'a [i32],
+    pub cells: &'a mut [CSiftF2ScopeCell],
+    pub out: &'a HostMemCtx,
+}
+pub(crate) unsafe fn read_cells<K: Ord + Copy>(
+    name: &core::ffi::CStr,
+    rows: impl Iterator<Item = (K, u32)>,
     leaves: &[i32],
     cells: &mut [CSiftF2ScopeCell],
-    out_cx: &HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    let nleaves = leaves.len() as i32;
+    mut read: impl FnMut(K, CellBatch<'_>) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let mut order: Vec<_> = rows.enumerate().map(|(idx, (key, row))| (key, (idx, row))).collect();
+    assert_eq!(cells.len(), order.len() * leaves.len());
+    sift_host::sort::sort_by_key(&mut order, |r| r.0);
+    let (cx, out) = super::create_temp_allocset(name)?;
+    let mut selected = Vec::new();
     unsafe {
-        let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
-        let gnrows = {
-            let mut __ho_val = 0i32;
-            let gnrows = &mut __ho_val;
-            (sift_f2b_hook_granule_open_for_cells(p, s, g, leaves, gnrows, &mut *v_buf.as_mut_ptr().cast()))
-                .map(|()| __ho_val)
-        }?;
-        let n = gnrows.max(0) as usize;
-        let schema = &*p.f2_store().schema;
-        let mut iv: Vec<i64> = Vec::new();
-        let mut fv: Vec<f64> = Vec::new();
-        let mut sv: Vec<CSiftStrCell> = Vec::new();
-        let mut nl: Vec<bool> = vec![false; n.max(1)];
-        let mut tag: Vec<u8> = vec![0u8; n.max(1)];
-        for (j, &leaf) in leaves.iter().enumerate() {
-            let kind = i32::from((*schema.cols.add(leaf as usize)).store);
-            let is_int = kind == i32::from(SIFT_COLS_INT);
-            let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
-            let is_str = kind == i32::from(SIFT_COLS_STR);
-            if is_int {
-                iv.resize(n.max(1), 0);
-            } else if is_flt {
-                fv.resize(n.max(1), 0.0);
-            } else {
-                sv.resize(n.max(1), CSiftStrCell::default());
-            }
-            sift_f2b_hook_granule_decode_col(
-                v_buf.as_ptr() as *const c_void,
-                leaf,
-                kind,
-                if is_int { iv.as_mut_ptr() } else { ptr::null_mut() },
-                if is_flt { fv.as_mut_ptr() } else { ptr::null_mut() },
-                if is_str { sv.as_mut_ptr() } else { ptr::null_mut() },
-                &mut nl,
-                &mut tag,
-            )?;
-            for &row_ptr in &rows[..nrows.max(0) as usize] {
-                let r = (*row_ptr).row_ord as usize;
-                let row_idx = row_ptr.offset_from(base.as_ptr()) as usize;
-                let c = &mut cells[row_idx * (nleaves as usize) + j];
-                let isnull = if is_str { sv[r].isnull } else { nl[r] };
-                *c = CSiftF2ScopeCell { i: 0, f: 0.0, s: ptr::null(), len: 0, isnull, tag: tag[r], pad: [0; 2] };
-                if isnull {
-                    continue;
-                }
+        let result = order.chunk_by(|a, b| a.0 == b.0).try_for_each(|group| {
+            selected.clear();
+            selected.extend(group.iter().map(|r| r.1));
+            let _guard = PgMcxtGuard::switch(cx);
+            read(group[0].0, CellBatch { rows: &selected, leaves, cells, out: sift_pg_base::pg::context(out) })?;
+            drop(_guard);
+            sift_pg_base::pg::mcxt::host_mcxt_reset(cx)
+        });
+        sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
+        result
+    }
+}
+impl CellBatch<'_> {
+    pub(crate) unsafe fn granule(self, p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<(), SiftError> {
+        let Self { rows, leaves, cells, out } = self;
+        unsafe {
+            let mut part = ptr::null_mut();
+            sift_pg_over_slot_part(p, s, &mut part)?;
+            let (view, n) = sift_pg_granule_open_cols(sift_pg_base::pg::held(p.rel), part, g, leaves)?;
+            let schema = &*p.f2_store().schema;
+            let mut iv: Vec<i64> = Vec::new();
+            let mut fv: Vec<f64> = Vec::new();
+            let mut sv: Vec<CSiftStrCell> = Vec::new();
+            let mut nl: Vec<bool> = vec![false; n.max(1)];
+            let mut tag: Vec<u8> = vec![0u8; n.max(1)];
+            for (j, &leaf) in leaves.iter().enumerate() {
+                let kind = i32::from((*schema.cols.add(leaf as usize)).store);
+                let is_int = kind == i32::from(SIFT_COLS_INT);
+                let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
+                let is_str = kind == i32::from(SIFT_COLS_STR);
                 if is_int {
-                    c.i = iv[r];
+                    iv.resize(n.max(1), 0);
+                    sift_pg_granule_ints(&view, leaf, iv.as_mut_ptr(), nl.as_mut_ptr())?;
                 } else if is_flt {
-                    c.f = fv[r];
+                    fv.resize(n.max(1), 0.0);
+                    sift_pg_granule_f8(&view, leaf, fv.as_mut_ptr(), nl.as_mut_ptr())?;
                 } else {
-                    let copy = {
-                        let mut __ho_val = ptr::null();
-                        let output = &mut __ho_val;
-                        (sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output)).map(|()| __ho_val)
-                    }?;
-                    c.s = copy;
-                    c.len = sv[r].len;
+                    sv.resize(n.max(1), CSiftStrCell::default());
+                    sift_pg_granule_strs(&view, leaf, sv.as_mut_ptr())?;
+                }
+                sift_pg_w4_granule_tags(&view, leaf, tag.as_mut_ptr())?;
+                for &(row_idx, row) in rows {
+                    let r = row as usize;
+                    let c = &mut cells[row_idx * leaves.len() + j];
+                    let isnull = if is_str { sv[r].isnull } else { nl[r] };
+                    *c = CSiftF2ScopeCell { i: 0, f: 0.0, s: ptr::null(), len: 0, isnull, tag: tag[r], pad: [0; 2] };
+                    if isnull {
+                        continue;
+                    }
+                    if is_int {
+                        c.i = iv[r];
+                    } else if is_flt {
+                        c.f = fv[r];
+                    } else {
+                        let _guard = PgMcxtGuard::switch(out.as_ptr());
+                        let copy = super::host_palloc(sv[r].len as usize + 1, true)?;
+                        sift_pg_base::guard::copy_opt(sv[r].p.cast(), copy, sv[r].len as usize);
+                        c.s = copy.cast();
+                        c.len = sv[r].len;
+                    }
                 }
             }
+            Ok(())
         }
-        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2b_scope_cells(
@@ -176,28 +171,11 @@ pub unsafe fn sift_rs_f2b_scope_cells(
     leaves: &[i32],
     cells: &mut [CSiftF2ScopeCell],
 ) -> Result<(), sift_host::SiftError> {
-    assert_eq!(cells.len(), rows.len() * leaves.len());
     unsafe {
-        let mut order: Vec<_> = rows.iter().map(ptr::from_ref).collect();
-        sift_host::sort::sort_by_key(&mut order[..], |&ptr| (*ptr).gidx);
-        let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
-        let mut res = Ok(());
-        for group in order.chunk_by(|a, b| (**a).gidx == (**b).gidx) {
-            let r2 = sift_f2b_hook_scope_cells_run_group(
-                sc,
-                sift_pg_base::pg::context(cx),
-                sift_pg_base::pg::context(out_cx),
-                &group,
-                rows,
-                leaves,
-                cells,
-            );
-            if r2.is_err() {
-                res = r2;
-                break;
-            }
-        }
-        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-        res
+        let p = &*sc.parts;
+        read_cells(c"sift scope row cells", rows.iter().map(|r| (r.gidx, r.row_ord)), leaves, cells, |gidx, batch| {
+            let (slot, g) = p.granule(gidx)?;
+            batch.granule(p, slot, g)
+        })
     }
 }

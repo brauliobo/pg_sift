@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_pg_dims_hold_leaf(
 /* ---- Overlay (`sift_pg_over_*`) Bridges ---- */
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_over_pairs_array(n: u64, width: usize, ptr_out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *ptr_out = crate::scope::store::twohop_rt::sift_f2s_pairs_array(n, width) });
-    pub(crate) sift_pg_over_pairs_get(p: &crate::scope::store::structs::CScopeParts, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::ent_rt::sift_f2s_pairs(p) });
+    pub(crate) sift_pg_over_pairs_get(p: &crate::scope::store::structs::CScopeParts, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::ent_rt::parts_pairs(p) });
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_over_read_mask(
@@ -243,13 +243,6 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
         *out = sl.part.get();
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_pg_over_slot_of<'a>(
-    p: &'a CScopeParts,
-    gidx: u32,
-    g: &mut u32,
-) -> Result<&'a CScopeSlot, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::scope::store::slot_rt::sift_f2s_slot_of(p, gidx, g)) }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_over_slot_excl(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_excl(p, s) });
@@ -309,9 +302,6 @@ pub(crate) unsafe fn sift_pg_over_dv_meta_excludes(
         *out = !meets;
         Ok(())
     }
-}
-sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_over_granule_gone(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, g: u32, rows: &mut *const u16, n: *mut u32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *n = crate::scope::store::slot_meta_rt::sift_f2s_granule_gone(p, s, g, rows) });
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_over_prime_slots(

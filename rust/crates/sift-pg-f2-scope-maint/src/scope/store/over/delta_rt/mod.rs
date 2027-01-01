@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_f2s_cache_added_part(
     unsafe {
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let dv_xid = s.dv_stamp.get().max_xid;
-        let settled = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin)
+        let settled = sift_pg_vis_part_inserts_settled(&s.d, xmin)
             && (s.d.dv_blk == INVALID_BLOCK_NUMBER
                 || (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0
                 || (dv_xid != 0 && dv_xid < xmin));

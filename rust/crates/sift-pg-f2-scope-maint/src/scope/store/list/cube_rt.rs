@@ -324,7 +324,7 @@ unsafe fn slc_scan_grp(
                     (&elem_strs, &elem_vals)
                 };
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(&*p.pm.get().cast(), mem[r], &mut it)?;
+            sift_rs_f2a_spm_owners(&*p.pm.get(), mem[r], &mut it)?;
             let mut ord = 0u32;
             let mut owned = false;
             loop {
@@ -338,7 +338,7 @@ unsafe fn slc_scan_grp(
                     continue;
                 }
                 let mut sk = 0i64;
-                sift_rs_f2a_spm_key_of(&*p.pm.get().cast(), ord, &mut sk)?;
+                sift_rs_f2a_spm_key_of(&*p.pm.get(), ord, &mut sk)?;
                 if let Some(gd) = gdims {
                     gd.add_fact_with_dims(&mut cubes.keys, gi, sk, mem[r], time_b, r, feed_strs, feed_vals);
                 } else {
@@ -375,15 +375,11 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             return Ok(());
         }
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let mut ng = sift_f2b_hook_list_cube_detect(
-            &*scan.store.cast::<CF2Store>(),
-            &*scan.cfg.cast::<CScopeCfgFull>(),
-            &mut groups,
-        );
+        let mut ng = sift_f2b_hook_list_cube_detect(&*scan.store.cast::<CF2Store>(), &*scan.cfg, &mut groups);
         if ng == 0 {
             return Ok(());
         }
-        let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();
+        let cfg_init = &*scan.cfg;
         let parent_cx = sift_host_current_mcxt();
         let lookup = SlcLookupState::try_open(
             cfg_init.owner.cast(),
@@ -433,7 +429,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 i = scan.find(first)?;
             }
             let mut g = first;
-            let cfg = &*scan.cfg.cast::<CScopeCfgFull>();
+            let cfg = &*scan.cfg;
             loop {
                 if g >= end {
                     break;

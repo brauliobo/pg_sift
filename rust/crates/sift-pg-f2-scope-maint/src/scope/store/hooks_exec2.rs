@@ -3,7 +3,7 @@ pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, build_obj_from_meta_flat, cow_select_unretained_extents, diff_absorbed_cells,
-    is_plain_measure_leaf, pair_share_scan_stats, verify_absorbed_subset,
+    is_plain_measure_leaf, verify_absorbed_subset,
 };
 fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
     AbsorbedCellRec { granule: c.granule, row: c.row, attnum: c.attnum, flags: c.flags, val: c.val as i64 }
@@ -84,17 +84,4 @@ pub(crate) fn sift_rs_f2b_obj_from_meta_flat(
         .into_iter()
         .map(|(member, key)| SiftScopeMemberKeyC { member, key })
         .collect()
-}
-pub(crate) fn sift_rs_f2b_pair_share_stats(
-    offsets: &[u64],
-
-    ords: &[u32],
-
-    nsingle_out: &mut u32,
-    repeat_out: &mut bool,
-) {
-    let (off, ord) = (offsets, ords);
-    let (ns, rep) = pair_share_scan_stats(off, ord);
-    *nsingle_out = ns;
-    *repeat_out = rep;
 }

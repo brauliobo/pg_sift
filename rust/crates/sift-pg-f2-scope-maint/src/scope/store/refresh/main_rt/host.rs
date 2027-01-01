@@ -265,7 +265,7 @@ impl RefreshHost for Refresh<'_> {
         let done = unsafe {
             pg_try_copy(|| {
                 let read_bloom =
-                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), input.store, &self.cfg, ptr::null());
+                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), input.store, &self.cfg, None);
                 sift_f2s_lineage_try_handoff(
                     input.storage,
                     &*rel,
@@ -288,8 +288,7 @@ impl RefreshHost for Refresh<'_> {
         // SAFETY: the relation is open, and `self` stays in place until the plan is freed.
         self.composed = unsafe {
             pg_try_copy(|| {
-                let read_bloom =
-                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), store, &self.cfg, ptr::null());
+                let read_bloom = sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), store, &self.cfg, None);
                 sift_f2s_lineage_compose_handoff(
                     &*rel,
                     &*self.old,

@@ -180,7 +180,7 @@ pub struct CFuseScope {
     pub dict_n: u32,
     pub dict_lens_off: usize,
     pub dict_data_off: usize,
-    pub pairs: [u8; 80],
+    pub pairs: crate::scope::store::pair_pages_rt::CPairRef,
     pub pairs_off: usize,
     pub merge_active: bool,
     pub _pad2: [u8; 7],

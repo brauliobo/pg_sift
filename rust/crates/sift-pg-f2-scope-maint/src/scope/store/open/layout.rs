@@ -420,8 +420,7 @@ impl LayoutReader<'_> {
                 return Ok(false);
             };
             let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
-            let out = (&raw mut meta).cast();
-            sift_f2_scope_open_ref(self.owner, sref, out, SIFT_SMETA_OPEN_LAZY_TOPK);
+            sift_f2_scope_open_ref(self.owner, sref, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
             let read = self.read_meta(&meta, sref.meta_gen).and_then(|()| {
                 let (s, hash) = (&self.stored, meta.hdr.schema_hash as u32);
                 let maps = (&raw const meta.map_meas).cast();

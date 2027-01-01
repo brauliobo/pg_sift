@@ -16,7 +16,7 @@ use crate::scope::store::cow::root::{
 };
 use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
 use crate::scope::store::io_api::sift_f2s_unnamed_written;
-use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
+use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg_leaf::{
     ctree_packed_read, sift_host_current_mcxt, sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_open,
     sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_seg_corrupt,
@@ -306,9 +306,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 if status.is_err() {
                     break;
                 }
-                status = (|| {
-                    sift_rs_f2b_scope_open_part(rel, &*pt_ptr, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK, &mut op)
-                })();
+                status = super::super::ctree_open_rt::open_summary_part(
+                    Some(rel),
+                    crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(&*pt_ptr),
+                    &mut m,
+                    SIFT_SMETA_OPEN_LAZY_TOPK,
+                )
+                .map(|opened| op = opened);
                 if status.is_err() || !op {
                     break;
                 }

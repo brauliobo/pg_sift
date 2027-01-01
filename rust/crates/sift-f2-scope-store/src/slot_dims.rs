@@ -47,10 +47,10 @@ pub fn gen_map_find(gens: &[u64], vals: &[u32], mask: u32, gen_val: u64) -> Opti
 
 /// Builds the 64-bit exact-column bitmask from variant-exception column indices
 /// and reports whether `phys` has any exception.
-pub fn compute_exact_mask(exc_cols: &[u32], phys: u32) -> (u64, bool) {
+pub fn compute_exact_mask(exc_cols: impl IntoIterator<Item = u32>, phys: u32) -> (u64, bool) {
     let mut mask = u64::MAX;
     let mut exact = true;
-    for &col in exc_cols {
+    for col in exc_cols {
         if col < 64 {
             mask &= !(1u64 << col);
         }

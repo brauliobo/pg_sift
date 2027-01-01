@@ -21,7 +21,7 @@ pub(super) unsafe fn build_summary_parts(
     unsafe {
         let rel = storage.summaries;
         let store = scan.store.cast::<CF2Store>();
-        let pm = scan.pm.cast::<SiftScopePairMapC>();
+        let pm = scan.pm;
         let mut maps: CScopeMapMeasures = FromZeros::new_zeroed();
         let mut lists: CSiftScopeListMeasures = FromZeros::new_zeroed();
         let mut spec: CScopeBuildSpec = FromZeros::new_zeroed();
@@ -212,7 +212,7 @@ impl ScopeBuild<'_> {
             });
             sift_pg_w6b_mem_init_sub(
                 &mut envelope,
-                c"scope_summary".as_ptr(),
+                c"scope_summary",
                 sift_pg_base::pg::context(cur),
                 sift_f2s_build_mem(cfg),
             );
@@ -291,9 +291,9 @@ impl ScopeBuild<'_> {
                 part
             });
             let prog = !crate::host::sift_progress_in_build();
-            sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build".as_ptr(), sift_pg_base::pg::context(cx.cast()));
+            sift_pg_w6b_mem_init_maint(&mut mem, c"scope_build", sift_pg_base::pg::context(cx.cast()));
             if prog {
-                sift_pg_w6b_progress_build(&*storage.summaries.cast::<sift_abi::HostRel>(), c"scan".as_ptr());
+                sift_pg_w6b_progress_build(&*storage.summaries.cast::<sift_abi::HostRel>(), c"scan");
             }
             let built_ref = self.build_storage_summary(storage, &mut cfg, pairs, false, 0, summary);
             if prog {
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         if load_live_ref(&*rel, ord, &mut cur) && cur.meta_gen == gen_val && cur.header_blk == header {
             let mut part = ptr::null_mut();
             crate::pg_result(rel, || sift_pg_w5b_part_open(&*rel, cur.header_blk, cur.meta_gen, &mut part));
-            if !sift_pg_w6b_part_is_packed_or_remote(&*part) {
+            if !(*part).is_packed && (*part).remote.is_null() {
                 sift_f2s_unnamed_written(&*rel);
                 crate::pg_result(rel, || sift_pg_w6b_part_move_tail(&*rel, part, cut, to, nto, &mut mv));
                 moved = true;

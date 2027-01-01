@@ -13,9 +13,8 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers,
     sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
     sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_read_mask,
-    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
-    sift_pg_w5a_xs_add,
+    sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
+    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build, sift_pg_w5a_xs_add,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{count_nonmember_decode, count_sparse_cube_read};
@@ -47,7 +46,7 @@ pub(crate) struct CGranViewWrap {
 /// Exact C ABI mirror of `SiftTimeStride` (16 bytes).
 pub(crate) use crate::abi::sift_types::CTimeStride;
 pub use sift_f2_scope_store::store_slot_records::CCachedSlabRef;
-pub(crate) use sift_f2_scope_store::store_slot_records::CScopeAdded;
+
 const _: () = {
     assert!(size_of::<CSiftZone>() == 24);
     assert!(size_of::<CChainStamp>() == 32);

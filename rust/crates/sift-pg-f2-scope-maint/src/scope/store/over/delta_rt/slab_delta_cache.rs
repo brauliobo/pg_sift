@@ -15,14 +15,14 @@ use crate::scope::store::over::core::sift_rs_f2b_sink_add;
 use crate::scope::store::over::core::{CSiftMeasMask, span_has};
 use crate::scope::store::over::dv::sift_rs_f2b_decode_dv_granules;
 use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
-use crate::scope::store::over::rowset::{sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids};
+use crate::scope::store::over::rowset::sift_rs_f2b_dv_entry_alloc;
 use crate::scope::store::pg::phase_stats::note_bypass;
 use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CCachedSlabRef, CScopeAdded, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask,
-    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, slot_part_open,
+    sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_free,
+    sift_pg_w5a_rowbuf_new, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
@@ -31,91 +31,43 @@ use crate::shared::SiftMeasMaskC;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
-unsafe fn cached_slab_cells_inner(
+pub(crate) unsafe fn cached_slab_cells(
     p: &CScopeParts,
-    sref_ptr: &CCachedSlabRef,
-    order: *const *const CScopeAdded,
-    count: i32,
-    base: *const CScopeAdded,
-    leaves: *const i32,
-    nleaves: i32,
-    cells: *mut u8,
-    out: &sift_abi::HostMemCtx,
+    slab: usize,
+    mut batch: crate::scope::store::map_cells::CellBatch<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (a, sref, spec) = (&*p.added.get(), sref_ptr, &p.store().spec);
+        let a = &*p.added.get();
+        let sref = &*a.cslabs.add(slab);
+        let spec = &p.store().spec;
         let mut rb = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
-        let cnt = count.max(0) as usize;
-        let cell_stride = (nleaves as usize) * 32;
         if sref.is_href {
-            let want_tids: Vec<u64> = (0..cnt).map(|q| *a.tid.add((*(*order.add(q))).row as usize)).collect();
-            let mut at_arr = vec![0u32; cnt.max(1)];
-            let mut missing_tid = 0u64;
-            show_heap_rows(&*p.rel, spec, p.snap, &want_tids, rb.cast())?;
-            let rb_tid = (&*rb).tid.cast_const();
-            if !sift_rs_f2b_match_slab_tids(
-                opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
-                opt_slice(rb_tid, ((&*rb).n as u32) as usize),
-                opt_slice_mut(at_arr.as_mut_ptr(), (cnt as u32) as usize),
-                &mut missing_tid,
-            ) {
+            let tids: Vec<_> = batch.rows.iter().map(|&(_, r)| *a.tid.add(r as usize)).collect();
+            show_heap_rows(&*p.rel, spec, p.snap, &tids, rb.cast())?;
+            let Ok(indices) =
+                sift_f2_scope_store::over_exec::match_cached_slab_tids(&tids, opt_slice((&*rb).tid, (&*rb).n as usize))
+            else {
                 return sift_pg_invariant_fail(c"scope cached slab: winning Top-K row tid not found in heap".as_ptr());
-            }
-            let order_s = sift_pg_base::guard::opt_slice(order, cnt);
-            for q in 0..cnt {
-                let off = order_s[q].offset_from(base) as usize;
-                sift_pg_w5a_rowbuf_copy_cells(
-                    rb,
-                    at_arr[q] as i32,
-                    leaves,
-                    nleaves,
-                    cells.add(off * cell_stride).cast(),
-                    out,
-                )?;
+            };
+            for (&(idx, _), row) in batch.rows.iter().zip(indices) {
+                batch.copy_row(&*rb, row, idx)?;
             }
         } else {
             show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())?;
-            let order_s = sift_pg_base::guard::opt_slice(order, cnt);
-            for q in 0..cnt {
-                let raw_r = *a.row.add((*(order_s[q])).row as usize);
-                if raw_r >= (&*rb).n as u32 {
+            for &(idx, r) in batch.rows {
+                let raw = *a.row.add(r as usize);
+                if raw >= (&*rb).n as u32 {
                     return sift_pg_invariant_fail(c"scope cached slab: row out of range".as_ptr());
                 }
-                let off = order_s[q].offset_from(base) as usize;
-                sift_pg_w5a_rowbuf_copy_cells(
-                    rb,
-                    raw_r as i32,
-                    leaves,
-                    nleaves,
-                    cells.add(off * cell_stride).cast(),
-                    out,
-                )?;
+                batch.copy_row(&*rb, raw, idx)?;
             }
         }
         sift_pg_w5a_rowbuf_free(rb);
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2s_cached_slab_cells(
-    p_ptr: &CScopeParts,
-    sref_ptr: &CCachedSlabRef,
-    order: *const *const CScopeAdded,
-    count: i32,
-    base: *const CScopeAdded,
-    leaves: *const i32,
-    nleaves: i32,
-    cells: *mut u8,
-    out: &sift_abi::HostMemCtx,
-) {
-    unsafe {
-        let rel = p_ptr.rel;
-        crate::pg_result(rel, || {
-            cached_slab_cells_inner(p_ptr, sref_ptr, order, count, base, leaves, nleaves, cells, out)
-        });
     }
 }
 pub(crate) unsafe fn fold_dv_entry(
@@ -242,7 +194,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     fold_dv_entry(p_ptr, entry, scope_key, span, k);
                     continue;
                 }
-                let ins_ok = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
+                let ins_ok = sift_pg_vis_part_inserts_settled(&s.d, snap_xmin);
                 let dv_ok = snap_xmin != 0 && (st.max_xid == 0 || st.max_xid < snap_xmin);
                 let settled = ins_ok && dv_ok;
                 let settled_after = if settled { max_fxid(s.d.max_xid, st.max_xid) } else { 0 };
@@ -268,8 +220,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     let dv = &*s.dv.get();
                     let mut total = 0u32;
                     for d in 0..dv.ndirty.max(0) as usize {
-                        let mut rows_p = ptr::null();
-                        total += sift_f2s_granule_gone(p_ptr, s, (*dv.gran.add(d)).granule_id, &mut rows_p);
+                        total += sift_f2s_granule_gone(p_ptr, s, (*dv.gran.add(d)).granule_id).len() as u32;
                         if total > SIFT_DV_PART_CACHE_MAX_ROWS {
                             built_ok = false;
                             break;
@@ -351,7 +302,7 @@ pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
                 let only_repl_unseen = has_repl
                     && s.px.get().is_null()
                     && !s.px_lazy.get()
-                    && sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
+                    && sift_pg_vis_part_inserts_settled(&s.d, snap_xmin);
                 if (s.unseen.get() && !only_repl_unseen) || (!has_dv && !has_repl) {
                     note_bypass(if s.unseen.get() && !only_repl_unseen { c"unsettled_xid" } else { c"no_dv" });
                     *ready = true;
@@ -368,7 +319,7 @@ pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
                         pages: st.pages,
                         pad: 0,
                     });
-                    all_settled &= sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin)
+                    all_settled &= sift_pg_vis_part_inserts_settled(&s.d, snap_xmin)
                         && (st.max_xid == 0 || st.max_xid < snap_xmin);
                     if all_settled {
                         settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));

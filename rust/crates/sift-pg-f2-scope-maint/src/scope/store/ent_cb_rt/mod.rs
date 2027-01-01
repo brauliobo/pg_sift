@@ -9,7 +9,6 @@ pub(super) use super::scratch::MemberRows;
 pub(super) use super::sibling_preagg_rt::sift_f2s_part_preagg;
 pub(super) use super::slot_abi::{CSiftZone, scale_time_i64};
 pub(super) use super::slot_meta_rt::{sift_f2s_preagg_single_day, sift_f2s_slot_gdesc, sift_f2s_slot_zone};
-pub(super) use super::slot_rt::sift_f2s_slot_of;
 pub(super) use super::structs::CScopeParts;
 use crate::cube::abi::{
     SiftEntHomeC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeGranSourceC, SiftScopeRowsFullC, SiftScopeTailC,
@@ -23,7 +22,6 @@ pub(super) use crate::f2::cube::dayblock::{sift_sday_clear, sift_sday_init};
 pub(super) use crate::f2::cube::pairmap::sift_rs_f2a_spm_primary_key;
 use crate::f2::scope::common::{SIFT_F2S_VIEW_OLD, SIFT_F2S_VIEW_TAKEN};
 pub(super) use crate::scope::store::dims::ent_slot::sift_rs_f2b_tail_ring_topk;
-pub(super) use core::ffi::c_void;
 pub(super) use core::ptr;
 pub(super) use sift_abi::format::SIFT_ZONE_NONE;
 use sift_host::SiftError;
@@ -47,10 +45,9 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> SiftScopeZoneC {
 unsafe fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
     unsafe {
         let sc = p.cfg();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let mut h = SiftScopeGranHeadC {
-            nrows: u32::from((*sift_f2s_slot_gdesc(p, s, g)).nrows),
+            nrows: u32::from(sift_f2s_slot_gdesc(p, s, g).nrows),
             member: zone_of(&sift_f2s_slot_zone(p, s, sc.member_leaf, g), 1),
             nabsorbed: sift_f2s_absorbed_count(p, s, g),
             ..Default::default()
@@ -71,8 +68,7 @@ unsafe fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, Sif
 unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
     unsafe {
         let sc = p.cfg();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let p_cx = p.cx;
         let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         #[cfg(feature = "testing")]
@@ -86,22 +82,21 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
                 super::slot_abi::count_sparse_cube_read();
             }
         }
-        let (all_p, months_p, days_p) =
-            (p.all.as_ptr(), p.months.as_ptr().cast::<c_void>(), p.days.as_ptr().cast::<c_void>());
+        let (all_p, months_p, days_p) = (p.all.as_ptr(), p.months.as_ptr(), p.days.as_ptr());
         let live = p.cube_live.as_ptr();
         if *live {
             sift_scube_clear(&mut *all_p);
-            sift_smonth_clear(&mut *months_p.cast());
-            sift_sday_clear(&mut *days_p.cast());
+            sift_smonth_clear(&mut *months_p);
+            sift_sday_clear(&mut *days_p);
         } else {
             sift_scube_init(&mut *all_p, sc.shape);
-            sift_smonth_init(months_p.cast());
-            sift_sday_init(days_p.cast());
+            sift_smonth_init(months_p);
+            sift_sday_init(days_p);
             *live = true;
         }
         let used_preagg = sift_f2s_absorbed_count(p, s, g) == 0
             && !sift_f2s_view_counts_cells(p, s)
-            && sift_f2s_preagg_single_day(p, s, g, &mut *all_p, months_p, days_p);
+            && sift_f2s_preagg_single_day(p, s, g, &mut *all_p, &mut *months_p, &mut *days_p);
         if !used_preagg {
             let last = p.last_rows.get(p, c"sift scope last granule", (gidx, p.view.get()), || {
                 super::scratch::CubeRows::decode(p, s, g)
@@ -111,31 +106,23 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             sift_scube_add_rows(&mut *all_p, &*ptr::from_ref(last_r).cast(), ptr::null(), n, &sc.bin_cut);
             if sc.time_leaf >= 0 {
                 sift_smonth_add_rows(
-                    months_p.cast(),
+                    months_p,
                     sc.shape,
                     &*ptr::from_ref(last_r).cast(),
                     ptr::null(),
                     n,
                     &sc.bin_cut,
                 );
-                sift_sday_add_rows(
-                    &mut *days_p.cast(),
-                    sc.shape,
-                    &*ptr::from_ref(last_r).cast(),
-                    ptr::null(),
-                    n,
-                    &sc.bin_cut,
-                );
+                sift_sday_add_rows(days_p, sc.shape, ptr::from_ref(last_r).cast(), ptr::null(), n, sc.bin_cut.as_ptr());
             }
         }
         drop(_mcxt_old_cx);
-        Ok(SiftScopeGranCubeC { all: all_p, months: months_p.cast(), days: days_p.cast() })
+        Ok(SiftScopeGranCubeC { all: all_p, months: months_p, days: days_p })
     }
 }
 unsafe fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
     unsafe {
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let flags = DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST;
         with_reset_gcx(p, || {
             decode_sel(p, s, g, None, SIFT_F2S_NEED_ALL, flags, r);
@@ -145,8 +132,7 @@ unsafe fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Re
 }
 unsafe fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTailC]) -> Result<u32, SiftError> {
     unsafe {
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         Ok(with_reset_gcx(p, || {
             let mut r: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
             r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
@@ -172,8 +158,7 @@ unsafe fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftSc
 unsafe fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32, SiftError> {
     unsafe {
         let sc = p.cfg();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let pm = parts_pairs(p);
         let home = |entity_id: i64| -> Result<SiftEntHomeC, SiftError> {
             let (mut home, mut multi) = (0i64, false);

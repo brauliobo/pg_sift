@@ -1,6 +1,6 @@
 use super::SIFT_SMETA_DICT64;
 use super::impact_members::CScopeKeyRangeChunk;
-use super::pack_open::{sift_rs_f2b_ctree_open, sift_rs_f2b_scope_open_ref};
+
 use super::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since, sift_pg_manifest_new_gen,
     sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_section,
@@ -63,9 +63,8 @@ pub(crate) unsafe fn attach_journal(
     flags: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut ctree_ok = false;
-        super::ctree_open_rt::open_part_then(rel, hdr.base_header_blk, hdr.base_part_gen, |part| {
-            sift_rs_f2b_ctree_open(rel, &*part, ptr::from_mut(m).cast(), flags, &mut ctree_ok)
+        let ctree_ok = super::ctree_open_rt::open_part_then(rel, hdr.base_header_blk, hdr.base_part_gen, |part| {
+            super::ctree_open_rt::open_tree(rel, part, m, flags)
         })?;
         if !ctree_ok {
             return Ok(false);
@@ -262,7 +261,7 @@ pub(crate) unsafe fn open_active_ref_lazy(
     meta: &mut SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
     let sref = CSiftManifestScopeRef { scope_ord: 0, flags: 1, pad: 0, header_blk, meta_gen };
-    unsafe { sift_rs_f2b_scope_open_ref(index, &sref, core::ptr::from_mut(meta).cast(), 1) }
+    unsafe { super::ctree_open_rt::open_summary_ref(index, &sref, meta, 1) }
 }
 pub(crate) unsafe fn open_desc_lazy(
     index: Option<&HostRel>,

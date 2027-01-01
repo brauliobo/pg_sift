@@ -173,7 +173,7 @@ unsafe fn fuse_run_scopes(
             let mut pk = 0u64;
             let mut spec = fs.spec;
             let mut pm = SiftScopePairMapC::default();
-            status = unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs as *const CFuseScope, &mut pm) };
+            status = unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs) }.map(|view| pm = view);
             if status.is_ok() {
                 status = unsafe {
                     open_sources(
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     let mut spec = fs.spec;
                     let mut pm = SiftScopePairMapC::default();
                     let one_res: Result<(), sift_host::SiftError> = (|| {
-                        unsafe { sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm) }?;
+                        pm = unsafe { sift_pg_fuse_pm_view(fz.h.cast(), fs) }?;
                         pm.from_btree &= !conc;
                         unsafe {
                             open_sources(

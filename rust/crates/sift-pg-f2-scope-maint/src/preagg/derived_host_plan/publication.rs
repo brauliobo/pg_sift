@@ -203,9 +203,11 @@ pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
     build: *const SiftDerivedBuild<'_>,
 ) -> bool {
     unsafe {
-        (*build).ledger.records.first().is_some_and(|root| {
-            crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, (&raw const root.part).cast())
-        })
+        (*build)
+            .ledger
+            .records
+            .first()
+            .is_some_and(|root| crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, &root.part))
     }
 }
 #[inline]

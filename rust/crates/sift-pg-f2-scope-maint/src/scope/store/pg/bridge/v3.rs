@@ -24,17 +24,10 @@ pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_fuse_pm_view(
-    h: *mut c_void,
-    fs: *const CFuseScope,
-    out: &mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let fsp = &*fs;
-            let base = h.byte_add(fsp.pairs_off);
-            *out = crate::scope::store::pair_pages_rt::sift_f2s_pair_attach((&raw const fsp.pairs).cast(), base);
-        })
-    }
+    h: *const c_void,
+    fs: &CFuseScope,
+) -> Result<SiftScopePairMapC, sift_host::SiftError> {
+    unsafe { crate::scope::store::pair_pages_rt::sift_f2s_pair_attach(&fs.pairs, h.byte_add(fs.pairs_off).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_pck2_overlay_pm(

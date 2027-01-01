@@ -13,8 +13,7 @@ use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_find_slot, sift_rs_f2b_list_plan_decode_enums,
 };
 use crate::scope::store::list::meas_rt::{
-    CVariantExcSummary, for_each_matching_list, mm_from_c, phys_direct, sift_pg_w4_granule_tags,
-    sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
+    for_each_matching_list, mm_from_c, phys_direct, sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact,
 };
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use crate::scope::store::map_rows::sift_scope_dict_code;
@@ -239,10 +238,9 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlo
                 res = true;
                 return Ok(());
             }
-            let (mut exc, mut nexc) = (ptr::null::<CVariantExcSummary>(), 0u32);
-            sift_pg_w4_slot_exc(p_ptr, s, &mut exc, &mut nexc)?;
+            let exc = crate::scope::store::slot_rt::exceptions(p_ptr, s);
             let (mut part, mut gdir) = (ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(), ptr::null::<c_void>());
-            for ex_e in opt_slice(exc, nexc as usize) {
+            for ex_e in exc {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
                         sift_pg_over_slot_part(p_ptr, s, &mut part)?;

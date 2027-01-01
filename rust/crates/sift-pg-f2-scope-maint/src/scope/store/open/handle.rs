@@ -4,7 +4,7 @@ use super::super::pg::{pg_try_copy, sift_pg_w4_table_close_nolock};
 use super::super::types::sift_pg_horizon_vac_end;
 use super::layout::sift_f2_scope_keymap;
 use super::{ScopeHandle, ScopeRead};
-use crate::f2::cube::abi::SiftScopePairMapC;
+
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
 use core::marker::PhantomData;
@@ -76,7 +76,7 @@ impl ScopeHandle {
         // SAFETY: the opener stored the pairs and the summary; the caller promises the rest.
         unsafe {
             let pairs = self.parts.as_ref().map_or(ptr::null_mut(), |p| p.pm.get());
-            let pairs = pairs.cast::<SiftScopePairMapC>();
+
             let freed = match pairs.as_ref() {
                 Some(map) if !map.probe.is_null() => sift_rs_f2a_spm_free(pairs),
                 _ => Ok(()),

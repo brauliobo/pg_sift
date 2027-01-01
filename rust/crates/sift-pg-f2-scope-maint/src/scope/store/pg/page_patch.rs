@@ -56,8 +56,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         )?;
         let res: Result<(), sift_host::SiftError> = (|| {
             let mut cfg = CScopeCfgFull::default();
-            let mut pm = SiftScopePairMapC::default();
-            crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm)?;
+            let mut pm = crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), &*fs)?;
             crate::scope::store::pg::pg_try_copy(|| {
                 crate::scope::store::build_fused_rt::sift_f2s_fuse_cfg(
                     sift_pg_base::pg::held(fz.index),
@@ -76,16 +75,14 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     nest += if ro.nparts > 0 { ro.nparts } else { 1 };
                 }
             }
-            let mut p_ptr = ptr::null_mut();
-            crate::scope::store::pg::bridge::sift_pg_scan_parts_new(
+            let p_ptr = crate::scope::store::structs::CScopeParts::allocate(
                 sift_pg_base::pg::held(fz.index),
-                store,
+                &mut *store,
                 sift_pg_base::pg::held(fz.heap),
-                (&raw const cfg).cast(),
+                &cfg,
                 sift_pg_base::pg::held(fz.snap),
                 (&raw mut pm).cast(),
                 nest,
-                &mut p_ptr,
             )?;
             let mut bs = 0u32;
             for (r, ro) in sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize).iter().enumerate() {

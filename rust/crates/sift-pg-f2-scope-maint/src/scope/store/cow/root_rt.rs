@@ -2,8 +2,7 @@ use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::pool::sift_scpool_section;
-use crate::scope::store::abi::SiftDerivedBuild;
-use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode};
+use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, encode_directory};
 use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write};
 use crate::scope::store::chunk::pack_main::sift_rs_f2b_ctree_pack_impl;
 #[cfg(feature = "testing")]
@@ -166,11 +165,12 @@ impl CScopeStorageFull {
                                     );
                                 }
                                 if op_res.is_ok() {
-                                    mark_cow_clean(&mut *bld);
-                                    let mut enc_ptr = ptr::null_mut();
-                                    op_res = sift_rs_f2b_cow_encode(dir, &mut secs[1].len, &mut enc_ptr);
+                                    (*bld.cast::<CDerivedBuildCow>()).cow_clean = true;
+                                    op_res = encode_directory(dir).map(|(ptr, len)| {
+                                        secs[1].len = len;
+                                        secs[1].data = ptr.cast();
+                                    });
                                     if op_res.is_ok() {
-                                        secs[1].data = enc_ptr.cast();
                                         let mut rd: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                                         op_res = sift_rs_f2b_write_sections(
                                             &*rel.cast::<sift_abi::HostRel>(),

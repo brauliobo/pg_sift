@@ -1,5 +1,5 @@
 use super::INVALID_BLOCK_NUMBER;
-use super::cur_rt::sift_f2s_meta_map;
+
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::c::sift_host_free;
 use crate::scope::store::Phase;
@@ -536,8 +536,7 @@ pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
     unsafe { crate::pg_result(rel, || sift_pg_horizon_vac_begin(rel)) };
     let all_read = sift_f2s_foreach_summary(unsafe { &*rel }, |summary| unsafe {
         let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
-        let mut gens = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
-        sift_f2s_meta_map(summary, &mut gens);
+        let gens = crate::pg_result_val(rel.as_ref(), || CGenMap::from_summary(summary));
         for inp in inputs.iter_mut() {
             for j in 0..inp.n as usize {
                 if inp.named {

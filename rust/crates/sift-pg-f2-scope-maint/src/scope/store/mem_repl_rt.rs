@@ -309,7 +309,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                         if !crate::f2::cube::mask::sift_rmask_want_span(&mask, s.base + (g - s.phys_first), 1) {
                             continue;
                         }
-                        let gd = &*super::slot_meta_rt::sift_f2s_slot_gdesc(p, s, g);
+                        let gd = super::slot_meta_rt::sift_f2s_slot_gdesc(p, s, g);
                         let gcx = p.granule_cx()?;
                         let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {

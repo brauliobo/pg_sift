@@ -12,7 +12,7 @@ use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::f2::preagg::derived_maint_api::tail::take_tail_room;
 use crate::host::UncommittedGuard;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_any_moved;
-use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open};
+use crate::scope::store::chunk::cow::{CScopeCowDir, cow_spans_mut, encode_directory, open_directory};
 use crate::scope::store::types::{
     CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
@@ -24,13 +24,11 @@ use crate::scope::store::types::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::dir_codec::TailRoom;
 use sift_f2_scope_store::hooks_exec2::cow_dir_patch_headers;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
 
 struct CMove {
@@ -90,18 +88,6 @@ unsafe fn open_part_desc<T>(
 }
 
 #[inline]
-unsafe fn open_cow_dir(
-    ix: &sift_abi::HostRel,
-    rt_ptr: &mut sift_pg_col::host::types::CSiftPart,
-) -> Result<*const CScopeCowDir, SiftError> {
-    unsafe {
-        let hdr_sec = sift_pg_part_section(rt_ptr, SEC_SCOPE_HDR);
-        let mut dir_ptr = ptr::null();
-        sift_rs_f2b_cow_open(Some(ix), rt_ptr, hdr_sec.cast(), &mut dir_ptr)?;
-        Ok(dir_ptr)
-    }
-}
-
 fn collect_chunk(
     p_ptr: &sift_pg_col::host::types::CSiftPart,
     sg: u64,
@@ -198,12 +184,8 @@ unsafe fn relocate_tail_in_cx(
             } else if rt.is_packed || !rt.remote.is_null() {
                 ok_cut = raise_cut(&*rt_ptr, hw, &mut cut);
             } else {
-                let dir_ptr = open_cow_dir(ix, &mut *rt_ptr)?;
-                let dir_n = (*dir_ptr).n as usize;
-                let spans = {
-                    let ptr: *const CScopeCowSpan = dir_ptr.add(1).cast();
-                    opt_slice(ptr, dir_n)
-                };
+                let Some(dir) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+                let spans = dir.spans;
                 for sp in spans {
                     if !ok_cut {
                         break;
@@ -291,12 +273,8 @@ unsafe fn relocate_tail_exec(
                     continue;
                 }
                 any = true;
-                let dir_ptr = open_cow_dir(ix, &mut *rt_ptr)?;
-                let dir_n = (*dir_ptr).n as usize;
-                let spans = {
-                    let ptr: *const CScopeCowSpan = dir_ptr.add(1).cast();
-                    opt_slice(ptr, dir_n)
-                };
+                let Some(dir) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+                let spans = dir.spans;
                 let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
                 let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
                 let rt = &*rt_ptr;
@@ -385,23 +363,11 @@ unsafe fn relocate_tail_exec(
                 &mvb,
             );
             let rt_ptr = open_part_desc(ix, &raw const r.part)?;
-            if sift_pg_part_section(&*rt_ptr, SEC_SCOPE_COW_DIR).is_null() {
-                continue;
-            }
-            let od_ptr = open_cow_dir(ix, &mut *rt_ptr)?;
-            let nd_n = (*od_ptr).n as usize;
-            let ds = size_of::<CScopeCowDir>() + nd_n * size_of::<CScopeCowSpan>();
-            let mut nd_raw = ptr::null_mut();
-            crate::call_host_ptr(|err| {
-                nd_raw = crate::f2::scope::store::common::host_alloc_cur(ds, false, err);
-                if nd_raw.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-            })?;
-            sift_pg_base::guard::copy_opt(od_ptr.cast::<u8>(), nd_raw.cast::<u8>(), ds);
-            let nd = nd_raw.cast::<CScopeCowDir>();
-            let nd_spans = {
-                let ptr: *mut CScopeCowSpan = nd.add(1).cast();
-                sift_pg_base::guard::opt_slice_mut(ptr, nd_n)
-            };
+            let Some(old) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+            let ds = size_of::<CScopeCowDir>() + core::mem::size_of_val(old.spans);
+            let nd = crate::scope::store::common::host_palloc(ds, false)?.cast::<CScopeCowDir>();
+            sift_pg_base::guard::copy_opt(old.raw.cast::<u8>(), nd.cast::<u8>(), ds);
+            let nd_spans = cow_spans_mut(nd);
             let sgens: Vec<u64> = nd_spans.iter().map(|s| s.part_gen).collect();
             let mut sblks: Vec<u32> = nd_spans.iter().map(|s| s.header_blk).collect();
             let chg = cow_dir_patch_headers(&sgens, &mut sblks, &mvg, &mvb);
@@ -414,9 +380,7 @@ unsafe fn relocate_tail_exec(
                 let mut hl = 0u64;
                 let mut hdata = ptr::null_mut();
                 sift_pg_part_read_sec(Some(ix), rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata)?;
-                let mut enc_len = 0u64;
-                let mut enc_data = ptr::null_mut();
-                sift_rs_f2b_cow_encode(nd, &mut enc_len, &mut enc_data)?;
+                let (enc_data, enc_len) = encode_directory(nd)?;
                 let secs = [
                     CSecInput::from_bytes(SEC_SCOPE_HDR, sift_pg_base::guard::opt_slice(hdata.cast(), hl as usize)),
                     CSecInput::from_bytes(

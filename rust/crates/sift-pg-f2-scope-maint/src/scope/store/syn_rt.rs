@@ -1,5 +1,5 @@
 use super::open::StoredLayout;
-use super::pack_open::sift_rs_f2b_scope_open_part;
+
 use super::pg_leaf::{
     sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
     sift_pg_part_section, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
@@ -80,8 +80,12 @@ pub(crate) unsafe fn ctree_verify_part(
         }
         let part_gen = (*part).hdr().part_gen;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut opened = false;
-        ((|| sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened))())?;
+        let opened = super::ctree_open_rt::open_summary_part(
+            Some(rel),
+            crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(part),
+            &mut m,
+            0,
+        )?;
         if !opened {
             return sift_pg_seg_corrupt(rel.as_ptr(), part_gen, c"The scope summary does not open.".as_ptr());
         }

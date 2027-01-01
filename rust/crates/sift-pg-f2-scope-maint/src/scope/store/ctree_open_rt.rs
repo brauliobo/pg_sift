@@ -1,6 +1,6 @@
 use super::SEC_SCOPE_HDR;
 use super::ctree_flip::populate_reader;
-use super::pack_open::sift_rs_f2b_ctree_open;
+
 use super::pg_leaf::{
     ctree_packed_read, sift_host_current_mcxt, sift_pg_corrupt, sift_pg_part_open, sift_pg_part_section,
     sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
@@ -8,7 +8,7 @@ use super::pg_leaf::{
 use crate::c::sift_host_free;
 use crate::cube::abi::Section;
 use crate::cube::ent_month_read::em_read_header;
-use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
+use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
 use crate::f2::cube::abi::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SiftScopeMetaC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};
@@ -16,7 +16,7 @@ use crate::host::maxalign64 as maxalign;
 use crate::preagg::pdl::derived_run::sift_host_derived_rel_oid;
 use crate::preagg::pdl::preagg::sift_host_preagg_is_parallel_worker;
 use crate::preagg::pdl::{PDL_ELEVEL_WARNING, PDL_ERR_OBJ_NOT_IN_STATE, ereport_pg, rel_name};
-use crate::scope::store::chunk::cow::{CScopeCowSpan, sift_rs_f2b_cow_open};
+use crate::scope::store::chunk::cow::{cow_spans, open_directory};
 use crate::scope::store::chunk::tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid};
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
@@ -63,58 +63,62 @@ unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut HostRel) {
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
+use sift_pg_col::host::types::CSiftPart;
+pub(crate) enum SummaryPart<'a> {
+    Borrowed(&'a CSiftPart),
+    Opened(&'a mut CSiftPart),
+}
+impl core::ops::Deref for SummaryPart<'_> {
+    type Target = CSiftPart;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Borrowed(p) => p,
+            Self::Opened(p) => p,
+        }
+    }
+}
+pub(crate) unsafe fn open_summary_part(
     rel: Option<&HostRel>,
-    part: &sift_pg_col::host::types::CSiftPart,
+    part: SummaryPart<'_>,
     m: &mut SiftScopeMetaC,
     flags: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
         let cx = crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mut ok = false;
-        let res = if !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
-            open_journal(rel, part, &mut *core::ptr::from_mut(m).cast(), flags).map(|opened| ok = opened)
+        let res = if !sift_pg_part_section(&part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
+            open_journal(rel, &part, m, flags)
         } else {
-            sift_rs_f2b_ctree_open(rel, part, core::ptr::from_mut(m).cast(), flags, &mut ok)
+            open_tree(rel, part, m, flags)
         };
         drop(_mcxt);
-        if let Err(e) = res {
-            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-            return Err(e);
-        }
+        let ok = res.inspect_err(|_| sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()))?;
         if ok {
-            (*core::ptr::from_mut(m).cast::<SiftScopeMetaC>()).owner = cx;
+            m.owner = cx;
         } else {
             host_mcxt_delete(cx)?;
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
-pub(crate) unsafe fn open_part_then(
+pub(crate) unsafe fn open_part_then<T>(
     rel: Option<&HostRel>,
     blk: u32,
     gen_id: u64,
-    opener: impl FnOnce(*const sift_pg_col::host::types::CSiftPart) -> Result<(), sift_host::SiftError>,
-) -> Result<(), sift_host::SiftError> {
+    opener: impl FnOnce(SummaryPart<'_>) -> Result<T, sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
     let mut part = ptr::null_mut();
     unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part) }?;
-    opener(part)
+    opener(SummaryPart::Opened(unsafe { &mut *part }))
 }
-pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
+pub(crate) unsafe fn open_summary_ref(
     rel: Option<&HostRel>,
-    sref_ptr: &CSiftManifestScopeRef,
-    m: *mut c_void,
+    sref: &CSiftManifestScopeRef,
+    m: &mut SiftScopeMetaC,
     flags: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sref, mut ok) = (sref_ptr, false);
-        open_part_then(rel, sref.header_blk, sref.meta_gen, |part| {
-            sift_f2b_hook_scope_open_part_run(rel, &*part, &mut *m.cast(), flags, &mut ok)
-        })?;
+        let ok = open_part_then(rel, sref.header_blk, sref.meta_gen, |part| open_summary_part(rel, part, m, flags))?;
         if !ok {
             let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);
             let cmsg = CString::new(msg).unwrap_or_default();
@@ -123,27 +127,22 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
+pub(crate) unsafe fn open_tree(
     rel: Option<&HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: SummaryPart<'_>,
     m_ptr: &mut SiftScopeMetaC,
     flags: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
-        let mut sec = sift_pg_part_section(&*part, SEC_SCOPE_HDR);
-        let mut cow = ptr::null();
-        if !sift_pg_part_section(&*part, SEC_SCOPE_COW_DIR).is_null() {
-            sift_rs_f2b_cow_open(rel, &*part, sec.cast(), &mut cow)?;
-        }
+        let mut sec = sift_pg_part_section(&part, SEC_SCOPE_HDR);
+        let cow = open_directory(rel, &part)?.map_or(ptr::null(), |d| d.raw);
         let mut root_prefix = 0u32;
         let mut nextents = 0u32;
         let mut extents = ptr::null_mut();
-        let root = sift_pg_part_section(&*part, SEC_SCOPE_ROOT);
+        let root = sift_pg_part_section(&part, SEC_SCOPE_ROOT);
         if let Some(root) = root.as_ref() {
             sec = root;
-            sift_rs_f2b_scope_root_read(rel, &*part, root, &raw mut extents, &mut nextents, &mut root_prefix)?;
+            sift_rs_f2b_scope_root_read(rel, &part, root, &raw mut extents, &mut nextents, &mut root_prefix)?;
         }
         let packed_len = if !cow.is_null() {
             (*cow).len
@@ -153,7 +152,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             0
         };
         if packed_len < (size_of::<CScopeChunkTreeHdr>() as u64) {
-            return Ok(());
+            return Ok(false);
         }
         let want_cache = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
         let r_aligned = maxalign(size_of::<CScopeChunkReader>() as u64) as usize;
@@ -165,7 +164,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         }
         let r = &mut *r_raw.cast::<CScopeChunkReader>();
         r.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
-        r.part = part;
+
         r.sec = sec.cast();
         r.cow = cow;
         r.root_prefix = root_prefix;
@@ -176,8 +175,16 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
         if want_cache {
             r.cow_read_page = r_raw.byte_add(r_aligned).cast();
-            sift_pg_part_set_read_page_if_unset(part.cast_mut(), r.cow_read_page, 15);
         }
+        r.part = match part {
+            SummaryPart::Opened(p) => {
+                if want_cache {
+                    sift_pg_part_set_read_page_if_unset(p, r.cow_read_page, 15);
+                }
+                p
+            }
+            SummaryPart::Borrowed(p) => p,
+        };
         if !cow.is_null() {
             let cn = (*cow).n as usize;
             let cp = crate::f2::scope::store::common::host_palloc(cn.max(1) * size_of::<*mut c_void>(), true)?;
@@ -189,16 +196,16 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             r.cow_ends = ce.cast();
             let mut end = 0u64;
             let cow_ends_s = sift_pg_base::guard::opt_slice_mut(r.cow_ends, cn);
-            for i in 0..cn {
-                end += (*cow.add(1).cast::<CScopeCowSpan>().add(i)).len;
-                cow_ends_s[i] = end;
+            for (out, span) in cow_ends_s.iter_mut().zip(cow_spans(cow)) {
+                end += span.len;
+                *out = end;
             }
         }
         let mut first = [0u8; 4096];
         let head_n = packed_len.min(4096);
         ctree_packed_read(r, 0, &mut first[..head_n as usize])?;
         let Some((hdr, nspans)) = validate_ctree_hdr_prefix(&first[..64], packed_len, !cow.is_null(), nextents) else {
-            return Ok(());
+            return Ok(false);
         };
         let mut halloc: Vec<u8> = Vec::new();
         let hbuf = if u64::from(hdr.hot_hdr_off) > head_n {
@@ -212,7 +219,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         sift_pg_rel_locator_hash(rel, &mut r.locator, &mut r.relhash);
         r.hdr = hdr;
         if !populate_reader(r, hbuf, nspans, packed_len, !cow.is_null())? {
-            return Ok(());
+            return Ok(false);
         }
         let spans_ok = spans_valid(&r.spans[..r.nspans as usize], r.rawlen)
             && sift_scope_ctree_opt_blob_valid(r, &r.monthmap, r.cold_end, packed_len)
@@ -220,19 +227,15 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             && sift_scope_ctree_opt_blob_valid(r, &r.lazy_groups, r.tail_start, packed_len)
             && sift_scope_ctree_opt_blob_valid(r, &r.opt_dir, r.tail_start, packed_len);
         if !spans_ok {
-            return Ok(());
+            return Ok(false);
         }
         if !cow.is_null() && r.em_start < r.route_start && !sift_rs_f2b_ctree_read_em_dir(r, packed_len)? {
-            return Ok(());
+            return Ok(false);
         }
         let spans = opt_slice(r.em_spans, r.nem_spans as usize);
         let obj = Section::shared(ptr::from_mut(r), r.rawlen);
-        if sift_rs_f2a_scope_meta_open_range(
-            core::ptr::from_mut(m_ptr).cast::<SiftScopeMetaC>(),
-            obj,
-            flags & !OPEN_CHECK_EM,
-        )? {
-            let m = &mut *core::ptr::from_mut(m_ptr).cast::<SiftScopeMetaC>();
+        if sift_rs_f2a_scope_meta_open_range(m_ptr, obj, flags & !OPEN_CHECK_EM)? {
+            let m = m_ptr;
             let sec = m.entity_month.get();
             if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0
                 && missing_mask_bytes(spans, || em_read_header(sec), |at| sec.read(at))?
@@ -243,7 +246,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
                     return sift_pg_corrupt(
                         rel.map_or(ptr::null_mut(), |r| r.as_ptr()),
                         c"Entity-month section damaged by an older version. REINDEX the index.".as_ptr(),
-                    );
+                    )
+                    .map(|()| false);
                 }
                 if !sift_host_preagg_is_parallel_worker()
                     && super::open::first_em_warning(sift_host_derived_rel_oid(rel))
@@ -264,8 +268,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             m.chunk_close = (ctree_close_cb as *const u8).cast();
             m.chunk_rebind = (ctree_set_rel_cb as *const u8).cast();
             m.chunk_trim = (ctree_trim_cb as *const u8).cast();
-            *ok_out = true;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }

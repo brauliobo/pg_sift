@@ -90,7 +90,7 @@ pub(super) unsafe fn fuse_lens(h: *const CFuseHdr) -> *mut u64 {
 pub(super) unsafe fn fuse_pm_view(h: *mut CFuseHdr, fs: &CFuseScope) -> SiftScopePairMapC {
     unsafe {
         let p = h.byte_add(fs.pairs_off).cast();
-        sift_f2s_pair_attach((&raw const fs.pairs).cast(), p)
+        crate::pg_result_val(None, || sift_f2s_pair_attach(&fs.pairs, p))
     }
 }
 impl crate::scope::store::build_rt::ShapeSource for CodecShapes<'_> {
@@ -227,7 +227,7 @@ unsafe fn fuse_begin_inner(
             fs.spec = specs[i];
             fs.pairs_off = poffs[i];
             let pair_ref = sift_f2s_pair_share(&*pms[i], h.byte_add(poffs[i]).cast());
-            sift_pg_base::guard::copy_opt((&raw const pair_ref).cast::<u8>(), fs.pairs.as_mut_ptr(), 80);
+            fs.pairs = pair_ref;
             fs.spec.map_meas = ptr::null();
             fs.spec.list_meas = ptr::null();
             fs.spec.output = OutRef::default();
@@ -556,7 +556,7 @@ pub(super) unsafe fn worker_builders_init(
         });
         sift_pg_w6b_mem_init_sub(
             &mut fz.mem,
-            c"scope_inline".as_ptr(),
+            c"scope_inline",
             sift_pg_base::pg::context(fz.bcx),
             budget * nscopes as u64,
         );

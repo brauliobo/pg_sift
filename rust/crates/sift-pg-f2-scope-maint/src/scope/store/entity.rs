@@ -18,7 +18,7 @@ use super::slot_abi::{
     slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_slot_gdesc, sift_f2s_slot_zone};
-use super::slot_rt::{sift_f2s_slot_of, sift_f2s_slot_of_gen};
+
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeNewestC, SiftScopeRowsFullC, SiftScopeSpanC};
 use crate::f2::consts::SIFT_GRANULE_STRIDES;
@@ -96,30 +96,6 @@ impl GranuleSearch<'_> {
         Ok(found.len() as u32)
     }
 }
-unsafe fn slot_at(p: &CScopeParts, gidx: u32) -> (&CScopeSlot, u32) {
-    let mut g = 0;
-    // SAFETY: the parts are those of an open scope.
-    let slot = unsafe { sift_f2s_slot_of(p, gidx, &mut g) };
-    (slot, g)
-}
-/// The rows of a granule that the scope no longer counts; the next read of another granule frees them.
-unsafe fn gone_rows<'a>(p: &CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
-    let mut rows = ptr::null();
-    // SAFETY: `s` holds granule `g`, and the array has as many rows as the read says.
-    unsafe {
-        let n = sift_f2s_granule_gone(p, s, g, &mut rows);
-        opt_slice(rows, n as usize)
-    }
-}
-/// The rows of a granule that the summary does not count or the scope no longer does.
-unsafe fn excluded_rows<'a>(p: &CScopeParts, s: &CScopeSlot, g: u32) -> &'a [u16] {
-    let mut rows = ptr::null();
-    // SAFETY: as in `gone_rows`.
-    unsafe {
-        let n = sift_f2s_granule_excl(p, s, g, &mut rows);
-        opt_slice(rows, n as usize)
-    }
-}
 unsafe fn stride_rows(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<SiftScopeRowsFullC, SiftError> {
     // SAFETY: `s` is a slot of `p` and holds granule `g`.
     unsafe {
@@ -136,7 +112,7 @@ unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, 
     // SAFETY: the parts are those of an open scope.
     unsafe {
         let sc = p.cfg();
-        let (s, g) = slot_at(p, gidx);
+        let (s, g) = p.require_granule(gidx);
         let (mut tc0, mut tc1, mut time_col) = (0, 0, 0);
         sift_pg_w5a_store_time_cols(p.store_ptr().cast(), &mut tc0, &mut tc1, &mut time_col);
         let _mcxt = PgMcxtGuard::switch(p.scx.reset(p, c"sift scope strides")?);
@@ -157,7 +133,7 @@ unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, 
 unsafe fn read_dead_rows(p: &CScopeParts, gidx: u32) -> Result<SiftScopeRowsFullC, SiftError> {
     // SAFETY: the parts are those of an open scope, and `dead_rows` has an entry per granule.
     unsafe {
-        let (s, g) = slot_at(p, gidx);
+        let (s, g) = p.require_granule(gidx);
         let cx = p.dcx.get(p, c"sift scope dead rows")?;
         if p.dead_rows.get().is_null() {
             let granules = p.base_slots().last().map_or(1, |last| last.base + last.ng) as usize;
@@ -166,9 +142,9 @@ unsafe fn read_dead_rows(p: &CScopeParts, gidx: u32) -> Result<SiftScopeRowsFull
         }
         let entry = p.dead_rows.get().add(gidx as usize);
         if (*entry).is_null() {
-            let gone = gone_rows(p, s, g);
+            let gone = sift_f2s_granule_gone(p, s, g);
             let n = gone.len() as u32;
-            let few = n * 8 < u32::from((*sift_f2s_slot_gdesc(p, s, g)).nrows);
+            let few = n * 8 < u32::from(sift_f2s_slot_gdesc(p, s, g).nrows);
             let mut all: SiftScopeRowsFullC = FromZeros::new_zeroed();
             all.want_filter = p.meta_excl_covered;
             with_reset_gcx(p, || decode_sel(p, s, g, few.then_some(gone), SIFT_F2S_NEED_ALL, 0, &mut all));
@@ -200,8 +176,8 @@ unsafe fn read_granule(
     let (r, span) = (&mut rows, asked.span.map(store_span));
     // SAFETY: the parts are those of an open scope, and the rows keep no pointer to the span.
     let dead = unsafe {
-        let (s, g) = slot_at(p, gidx);
-        let gone = gone_rows(p, s, g);
+        let (s, g) = p.require_granule(gidx);
+        let gone = sift_f2s_granule_gone(p, s, g);
         with_reset_gcx(p, || -> Result<*const u8, SiftError> {
             if let Some(span) = span.as_ref().filter(|_| p.cfg().time_leaf >= 0) {
                 let mut dead = ptr::null();
@@ -225,7 +201,7 @@ unsafe fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Op
     // SAFETY: the parts are those of an open scope, and the decode fills columns of `n` rows.
     unsafe {
         let sc = p.cfg();
-        let (s, g) = slot_at(p, gidx);
+        let (s, g) = p.require_granule(gidx);
         let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
         with_reset_gcx(p, || decode_sel(p, s, g, None, SIFT_F2S_NEED_ALL, 0, &mut r));
         let n = r.n as usize;
@@ -270,7 +246,7 @@ impl<'a> ScopeEntity<'a> {
     pub fn part_dirty(self, part_gen: u64) -> Result<bool, SiftError> {
         // SAFETY: `new` ties the parts to an open scope, here and below.
         self.read(|p| unsafe {
-            match sift_f2s_slot_of_gen(p, part_gen) {
+            match p.slot_of_gen(part_gen)? {
                 Some(slot) => slot_dirty(p, slot),
                 None => Ok(false),
             }
@@ -279,8 +255,8 @@ impl<'a> ScopeEntity<'a> {
     /// Whether row `row` of the granule still counts.
     pub fn live(self, gidx: u32, row: u32) -> Result<bool, SiftError> {
         self.call(|p| unsafe {
-            let (s, g) = slot_at(p, gidx);
-            !sift_rs_f2b_has_u16_row(gone_rows(p, s, g), row)
+            let (s, g) = p.require_granule(gidx);
+            !sift_rs_f2b_has_u16_row(sift_f2s_granule_gone(p, s, g), row)
         })
     }
     /// Whether `member` belongs to `key` now.
@@ -304,10 +280,10 @@ impl<'a> ScopeEntity<'a> {
     /// The rows the summary counts in a granule, and how many of them no longer count.
     pub fn dead_count(self, gidx: u32) -> Result<(u32, u32), SiftError> {
         self.call(|p| unsafe {
-            let (s, g) = slot_at(p, gidx);
-            let stored = u32::from((*sift_f2s_slot_gdesc(p, s, g)).nrows);
+            let (s, g) = p.require_granule(gidx);
+            let stored = u32::from(sift_f2s_slot_gdesc(p, s, g).nrows);
             let nrows = stored - super::absorb::sift_f2s_absorbed_count(p, s, g);
-            (nrows, gone_rows(p, s, g).len() as u32)
+            (nrows, sift_f2s_granule_gone(p, s, g).len() as u32)
         })
     }
     /// The rows of a granule deleted since the summary; they live as long as the scope.
@@ -392,8 +368,8 @@ impl<'a> ScopeEntity<'a> {
         out: &mut [SiftScopeNewestC],
     ) -> Result<u32, SiftError> {
         self.read(|parts| unsafe {
-            let (s, g) = slot_at(parts, gidx);
-            let searched = GranuleSearch { key, parts, gone: excluded_rows(parts, s, g) };
+            let (s, g) = parts.require_granule(gidx);
+            let searched = GranuleSearch { key, parts, gone: sift_f2s_granule_excl(parts, s, g) };
             let r = stride_rows(parts, s, g)?;
             let scan = |cols: &EntColumns<'_>, owns: &mut dyn FnMut(i64) -> Result<bool, SiftError>| {
                 scan_stride_entries(gidx, stride, impure, cols, owns)
@@ -405,7 +381,7 @@ impl<'a> ScopeEntity<'a> {
     pub fn ring_zone(self, gidx: u32, ring: u32) -> Result<Option<(i64, i64)>, SiftError> {
         self.call(|p| unsafe {
             let (sc, at) = (p.cfg(), (ring - 1) as usize);
-            let (s, g) = slot_at(p, gidx);
+            let (s, g) = p.require_granule(gidx);
             let (zone, unit) = (sift_f2s_slot_zone(p, s, sc.ring_leaf[at], g), sc.ring_unit[at]);
             let bounds = (scale_time_i64(zone.lo_bits as i64, unit), scale_time_i64(zone.hi_bits as i64, unit));
             (zone.flags & SIFT_ZONE_NONE == 0).then_some(bounds)
@@ -423,8 +399,8 @@ impl<'a> ScopeEntity<'a> {
     ) -> Result<u32, SiftError> {
         self.read(|parts| unsafe {
             let at = (ring - 1) as usize;
-            let (s, g) = slot_at(parts, gidx);
-            let searched = GranuleSearch { key, parts, gone: excluded_rows(parts, s, g) };
+            let (s, g) = parts.require_granule(gidx);
+            let searched = GranuleSearch { key, parts, gone: sift_f2s_granule_excl(parts, s, g) };
             with_reset_gcx(parts, || {
                 let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
                 r.want_extra = 1u8 << at;

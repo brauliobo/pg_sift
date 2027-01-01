@@ -96,7 +96,7 @@ pub(super) struct ScopeBuildShared {
     lists: CSiftScopeListMeasures,
     spec: CScopeBuildSpec,
     input: CScopeInput,
-    pairs: [u8; 80],
+    pairs: crate::scope::store::pair_pages_rt::CPairRef,
     dict_n: u32,
     _pad1: u32,
     dict_bytes: usize,
@@ -379,12 +379,7 @@ pub(super) unsafe fn participate(
     let out = host_palloc(size_of::<CSiftHandoffWriter>(), true)?.cast::<CSiftHandoffWriter>();
     let mem = host_palloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
     unsafe {
-        sift_pg_w6b_mem_init_sub(
-            &mut *mem,
-            c"scope_par_build".as_ptr(),
-            sift_pg_base::pg::context(cx),
-            (*sh).spec.mem_budget,
-        );
+        sift_pg_w6b_mem_init_sub(&mut *mem, c"scope_par_build", sift_pg_base::pg::context(cx), (*sh).spec.mem_budget);
     };
     let pcb = host_palloc(size_of::<ParCleanupCb>(), true)?.cast::<ParCleanupCb>();
     unsafe {
@@ -408,7 +403,7 @@ pub(super) unsafe fn participate(
             sift_pg_f2_store_open(storage.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
         })
     };
-    let mut pm = unsafe { sift_f2s_pair_attach((*sh).pairs.as_ptr().cast(), sh.byte_add((*sh).pairs_off).cast()) };
+    let mut pm = unsafe { sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast()) }?;
     let mut cfg = CScopeCfgFull::default();
     let mut dim_plan = CScopeDimPlan::default();
     unsafe { sift_f2s_storage_cfg(core::ptr::from_ref(storage).cast(), store.cast(), (*sh).ord, &mut cfg) };
@@ -531,14 +526,13 @@ pub(super) unsafe fn participate(
         spec.em_hll = unsafe { (*sh).em_hll.as_mut_ptr() };
         spec.partial = true;
         spec.no_opt_streams = true;
-        let (mut qfirst, mut qend) = (0u32, unsafe { (*sh).input.sums.granules });
-        if unsafe { (*sh).spec.key_shard_n } > 1 {
+        let total = unsafe { (*sh).input.sums.granules };
+        let (qfirst, qend) = if unsafe { (*sh).spec.key_shard_n } > 1 {
             spec.key_shard_id = who as u32;
+            (0, total)
         } else {
-            unsafe {
-                sift_pg_w6b_build_span((*sh).input.sums.granules, who, (*sh).nparticipants, &mut qfirst, &mut qend)
-            };
-        }
+            sift_pg_w6b_build_span(total, who, unsafe { (*sh).nparticipants })
+        };
         #[cfg(feature = "testing")]
         super::pg_leaf::reset_directory_loads();
         let b = unsafe { sift_scope_build_begin(&*((&raw const spec).cast()), &mut pm) };

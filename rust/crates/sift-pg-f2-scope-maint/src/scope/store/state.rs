@@ -7,7 +7,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::lineage_handoff::HandoffMapPlanOutput;
 
-use sift_f2_scope_store::slot_dims::compute_exact_mask;
 use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
@@ -64,10 +63,4 @@ pub(super) fn alloc_handoff_map_arrays(plan: &HandoffMapPlanOutput) -> Result<Ha
         gen_swaps: alloc_copy_host(&c_swaps)?,
         ngen_swaps: c_swaps.len() as u32,
     })
-}
-/* ---- 3. slot.c & dims.c FFI ---- */
-pub(crate) fn sift_rs_f2b_exact_mask(exc_cols: &[u32], phys: u32, mask_out: &mut u64) -> bool {
-    let (mask, exact) = compute_exact_mask(exc_cols, phys);
-    *mask_out = mask;
-    exact
 }

@@ -2,6 +2,7 @@ pub use crate::f2::consts::{SIFT_GONE_NONE, SIFT_GONE_ROWS};
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::dv_rt::gone_begin;
 
+use super::super::slot_meta_rt::sift_f2s_granule_gone;
 use super::super::structs::{CScopeDv, CScopeDvDeltaEntry};
 use crate::cube::abi::SiftScopeCubeAccC;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
@@ -9,7 +10,6 @@ use crate::scope::store::over::core::{CSiftF2sSink, sift_rs_f2b_rowset_sink, spa
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot, ScopeHandle};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
-use core::ptr;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
 pub const SIFT_GONE_MANY: i32 = 2;
@@ -20,11 +20,10 @@ pub(crate) struct GoneGran {
     pub(crate) g: u32,
     pub(crate) rows: Vec<u16>,
 }
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_row_count;
+
 use crate::scope::store::query_rt::{
-    gone_keys, gone_months, materialize_gone, sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_gran_id,
-    sift_f2b_hook_gone_cacheable, sift_f2b_hook_gone_slot_granules,
-    sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink, sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
+    gone_keys, gone_months, materialize_gone, sift_f2b_hook_dv_apply_granule, sift_f2b_hook_gone_cacheable,
+    sift_f2b_hook_gone_slot_granules, sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
     sift_pg_over_overlay_cap, sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
 /* ---- 1. over_dv_delta.c ---- */
@@ -44,19 +43,9 @@ pub(crate) unsafe fn sift_rs_f2b_decode_dv_granules(
         let mut missing: Vec<u16> = Vec::with_capacity(cap);
         let mut matches: Vec<i32> = Vec::with_capacity(cap);
         let (mut p_sel, mut p_dec) = (0usize, 0u32);
-        for d in 0..dv.ndirty {
-            let g = sift_f2b_hook_dv_gran_id(dv, d);
-            let mut rows_ptr = ptr::null();
-            let ng = {
-                let mut __ho_val = 0u32;
-                let output = &mut __ho_val;
-                (sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output)).map(|()| __ho_val)
-            }?;
-            let row_slice = if rows_ptr.is_null() || ng == 0 {
-                &[][..]
-            } else {
-                sift_pg_base::guard::opt_slice(rows_ptr, ng as usize)
-            };
+        for dirty in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) {
+            let g = dirty.granule_id;
+            let row_slice = pg_try_copy(|| sift_f2s_granule_gone(p, s, g))?;
             dv_match_prefix_granule(g, row_slice, prefix_slice, &mut p_sel, &mut p_dec, &mut matches, &mut missing);
             if !missing.is_empty() && xs_on() {
                 (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
@@ -90,9 +79,8 @@ fn gone_open(p: &crate::scope::store::structs::CScopeParts) -> Result<(), sift_h
             }
             let slot_ptr = &p.slots()[i as usize];
             for g in sift_f2b_hook_gone_slot_granules(p, i, &mask)? {
-                let mut rows_ptr = ptr::null();
-                let mut n = 0;
-                sift_f2b_hook_granule_gone(p, slot_ptr, g, &mut rows_ptr, &mut n)?;
+                let rows = pg_try_copy(|| sift_f2s_granule_gone(p, slot_ptr, g))?;
+                let n = rows.len() as u32;
                 if n == 0 {
                     continue;
                 }
@@ -100,7 +88,7 @@ fn gone_open(p: &crate::scope::store::structs::CScopeParts) -> Result<(), sift_h
                     ok = false;
                     break;
                 }
-                let rows = sift_pg_base::guard::opt_slice(rows_ptr, n as usize).to_vec();
+                let rows = rows.to_vec();
                 total += n;
                 grans.push(GoneGran { slot_idx: i, g, rows });
             }
@@ -245,7 +233,7 @@ fn gone_one(
             crate::cube::cube::sift_scube_free(out);
             return Ok(many);
         }
-        let what = if sift_f2b_hook_scube_row_count(out) > 0 {
+        let what = if out.row_count > 0 {
             SIFT_GONE_ROWS
         } else {
             crate::cube::cube::sift_scube_free(out);

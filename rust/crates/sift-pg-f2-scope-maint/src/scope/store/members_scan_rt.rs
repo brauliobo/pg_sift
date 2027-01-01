@@ -295,8 +295,7 @@ unsafe fn members_cubes_scan_inner(
                                             continue;
                                         }
                                     }
-                                    let mut gn = ptr::null();
-                                    let ngn = sift_f2s_granule_excl(p, s, g, &mut gn);
+                                    let gn = sift_f2s_granule_excl(p, s, g);
                                     let gcx = p.granule_cx()?;
                                     let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut r: SiftScopeRowsFullC = FromZeros::new_zeroed();
@@ -307,7 +306,7 @@ unsafe fn members_cubes_scan_inner(
                                         opt_slice(r.member, rows),
                                         opt_slice(r.member_null, rows),
                                         opt_some_slice(sift_pg_base::guard::some_slice(r.excluded, rows)),
-                                        opt_slice(gn, ngn as usize),
+                                        gn,
                                     );
                                     let nr = sm.len() as u32;
                                     let mut zeros = Vec::new();

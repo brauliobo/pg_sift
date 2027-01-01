@@ -41,12 +41,9 @@ const _: () = assert!(size_of::<CSiftF2sSink>() == 104);
 const _: () = assert!(size_of::<CSiftScopeNewest>() == 16);
 const _: () = assert!(size_of::<CSiftF2ScopeCell>() == 32);
 const _: () = assert!(size_of::<CSiftPendDelIndex>() == 64);
+use crate::scope::store::query_rt::sift_f2b_hook_sink_day_invariant;
 use crate::scope::store::query_rt::sift_pg_over_pairs_array as sift_f2b_hook_pairs_array;
 use crate::scope::store::query_rt::sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule;
-use crate::scope::store::query_rt::{
-    sift_f2b_hook_mcxt_alloc_of, sift_f2b_hook_px_build_granules, sift_f2b_hook_px_slot_state,
-    sift_f2b_hook_sink_day_invariant,
-};
 #[inline]
 pub(crate) const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
     SpanBounds { lo: s.lo, hi: s.hi, all: s.all, hi_open: s.hi_open }
@@ -263,13 +260,9 @@ pub(crate) unsafe fn sift_rs_f2b_slot_pending(
         if pending.is_null() {
             return Ok(bridge);
         }
-        let raw = {
-            let mut __ho_val = ptr::null_mut();
-            let output = &mut __ho_val;
-            (sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output)).map(|()| __ho_val)
-        }?;
+        let raw = sift_pg_base::pg::alloc_typed_in::<CSiftPendDelIndex>(p.cx, 1, false)?;
         let (b, pend) = (&*bridge, &*pending);
-        let dst = &mut *(raw as *mut CSiftPendDelIndex);
+        let dst = &mut *raw;
         *dst = *b;
         dst.parent = pending;
         dst.tid_min = b.tid_min.min(pend.tid_min);
@@ -285,22 +278,13 @@ pub(crate) unsafe fn sift_rs_f2b_px_may_hit(
     tix: *const c_void,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        struct PxSlotState {
-            px: *const CSiftPendDelIndex,
-            built: bool,
-            is_slab: bool,
-            px_gran: *const u32,
-            px_ngran: u32,
-        }
-        let mut st = PxSlotState { px: ptr::null(), built: false, is_slab: false, px_gran: ptr::null(), px_ngran: 0 };
-        sift_f2b_hook_px_slot_state(s, &mut st.px, &mut st.built, &mut st.is_slab, &mut st.px_gran, &mut st.px_ngran);
-        let PxSlotState { mut px, mut built, mut is_slab, mut px_gran, mut px_ngran } = st;
+        let px = s.px.get().cast::<CSiftPendDelIndex>();
         if !sift_f2b_hook_pdel_may_hit_granule(px, tix) {
             return Ok(false);
         }
-        if !built {
+        if !s.px_gran_built.get() {
             let mut tids: Vec<u64> = Vec::new();
-            if !is_slab {
+            if s.d.ext_flags & sift_abi::format::SIFT_PART_EXT_SLAB == 0 {
                 let mut cur = px;
                 while !cur.is_null() {
                     let (htab, parent) = {
@@ -310,16 +294,12 @@ pub(crate) unsafe fn sift_rs_f2b_px_may_hit(
                     collect_htab_tids(htab, &mut tids);
                     cur = parent;
                 }
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+                s.px_gran.set(super::super::caches::tid_granules(p, s, tids)?);
             }
-            sift_f2b_hook_px_build_granules(p, s, crate::nullable_mut(&mut tids), tids.len() as u32)?;
-            sift_f2b_hook_px_slot_state(s, &mut px, &mut built, &mut is_slab, &mut px_gran, &mut px_ngran);
+            s.px_gran_built.set(true);
         }
-        let hit = if px_gran.is_null() {
-            true
-        } else {
-            let sl = sift_pg_base::guard::opt_slice(px_gran, px_ngran as usize);
-            sorted_granules_hit(sl, g)
-        };
+        let hit = s.px_gran.get().is_none_or(|ids| sorted_granules_hit(ids.as_ref(), g));
         Ok(hit)
     }
 }

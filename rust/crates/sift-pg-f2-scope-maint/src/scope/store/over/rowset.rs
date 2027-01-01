@@ -12,9 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::SpanBounds;
-use sift_f2_scope_store::over_exec::{
-    compute_run_first, match_cached_slab_tids, permute_column_in_place, rowset_next_cap, rowset_sort_perm,
-};
+use sift_f2_scope_store::over_exec::{compute_run_first, permute_column_in_place, rowset_next_cap, rowset_sort_perm};
 use sift_host::SiftError;
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
 #[repr(C)]
@@ -538,25 +536,5 @@ pub(crate) fn sift_rs_f2b_dv_entry_alloc(
         }
     }
     Ok(())
-}
-pub(crate) fn sift_rs_f2b_match_slab_tids(
-    want_tids: &[u64],
-
-    rb_tids: &[u64],
-
-    at_out: &mut [u32],
-    missing_tid_out: &mut u64,
-) -> bool {
-    let (want, rb, out) = (want_tids, rb_tids, at_out);
-    match match_cached_slab_tids(want, rb) {
-        Ok(indices) => {
-            out.copy_from_slice(&indices);
-            true
-        }
-        Err(missing) => {
-            *missing_tid_out = missing;
-            false
-        }
-    }
 }
 sift_pg_base::from_zeros!(CSiftSlabCacheEntry);

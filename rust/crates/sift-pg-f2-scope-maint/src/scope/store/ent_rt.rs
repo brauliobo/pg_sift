@@ -59,50 +59,52 @@ pub(crate) const DEC_BATCH: u32 = 1;
 pub(crate) const DEC_MEMBER_FIRST: u32 = 2;
 pub(crate) const DEC_REUSE_MEMBER: u32 = 4;
 use crate::f2::scope::common::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CMAP_DIRECT};
-pub(crate) unsafe fn sift_f2s_parts_new(
+impl CScopeParts {
+    pub(crate) unsafe fn allocate(
+        rel: &HostRel,
+        store: &mut sift_pg_table::types::CSiftF2Store,
+        heap: &HostRel,
+        sc: &CScopeCfgFull,
+        snap: &sift_abi::HostSnap,
+        pm: *mut SiftScopePairMapC,
+        nparts: i32,
+    ) -> Result<*mut Self, sift_host::SiftError> {
+        use sift_pg_base::pg::alloc_typed;
+        let raw = alloc_typed::<Self>(1, true)?;
+        let p = unsafe { &mut *raw };
+        p.s = alloc_typed::<CScopeSlot>(nparts.max(1) as usize, false)?;
+        p.excl_leaf = -1;
+        let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
+        p.gone_span.set(all);
+        p.added_span = all;
+        p.need = crate::f2::cube::delta::need_all_mask();
+        p.cap = nparts;
+        p.cx = unsafe { sift_pg_mcxt_of(raw) };
+        p.rel = rel.as_ptr();
+        p.heap = heap.as_ptr();
+        unsafe { p.bind(store, sc) };
+        p.snap = snap.as_ptr();
+        p.pm.set(pm);
+        for held in &p.xcache {
+            held.set(CScopeExcl { slot: -1, ..held.get() });
+        }
+        unsafe {
+            sift_pg_rel_locator_hash(Some(rel), &mut p.locator, &mut p.rel_hash);
+            p.predicate = ScopePredicate::of(p)?;
+        }
+        Ok(raw)
+    }
+}
+pub(crate) unsafe fn parts_new(
     rel: &HostRel,
     store: &mut sift_pg_table::types::CSiftF2Store,
     heap: &HostRel,
     sc: &CScopeCfgFull,
     snap: &sift_abi::HostSnap,
-    pm: *mut c_void,
+    pm: *mut SiftScopePairMapC,
     nparts: i32,
 ) -> *mut CScopeParts {
-    let mut p_ptr: *mut CScopeParts = ptr::null_mut();
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| {
-            let p_raw = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeParts>(), true, eb);
-            let s_raw = crate::f2::scope::store::common::host_alloc_cur(
-                (nparts.max(1) as usize) * size_of::<CScopeSlot>(),
-                false,
-                eb,
-            );
-            if p_raw.is_null() || s_raw.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            p_ptr = p_raw.cast();
-            let p = &mut *p_ptr;
-            p.excl_leaf = -1;
-            p.gone_span.set(CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] });
-            p.added_span = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
-            p.need = crate::f2::cube::delta::need_all_mask();
-            p.s = s_raw.cast();
-            p.cap = nparts;
-            p.cx = sift_pg_mcxt_of(p_ptr);
-            p.rel = rel.as_ptr();
-            p.heap = heap.as_ptr();
-            p.bind(store, sc);
-            p.snap = snap.as_ptr();
-            p.pm.set(pm);
-            for held in &p.xcache {
-                held.set(CScopeExcl { slot: -1, ..held.get() });
-            }
-            SiftStatus::Ok
-        });
-        sift_pg_rel_locator_hash(Some(rel), &raw mut (*p_ptr).locator, &mut (*p_ptr).rel_hash);
-        (*p_ptr).predicate = crate::pg_result_val(Some(rel), || ScopePredicate::of(&*p_ptr));
-    }
-    p_ptr
+    unsafe { crate::pg_result_val(Some(rel), || CScopeParts::allocate(rel, store, heap, sc, snap, pm, nparts)) }
 }
 pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
     unsafe {
@@ -126,12 +128,12 @@ pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
                 });
                 drop(_mcxt);
             }
-            p.pm.set(out_pm.cast());
+            p.pm.set(out_pm);
         }
-        p.pm.get().cast()
+        p.pm.get()
     }
 }
-pub(crate) use self::parts_pairs as sift_f2s_pairs;
+
 #[derive(Copy, Clone)]
 struct RowSel {
     at: *const u16,
@@ -243,11 +245,8 @@ pub(crate) unsafe fn sift_f2s_project_want(
 #[cfg(feature = "testing")]
 pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
-        let pr = if !p.pm.get().is_null() {
-            (*p.pm.get().cast::<SiftScopePairMapC>()).probe.cast::<SiftScopePairProbeC>()
-        } else {
-            ptr::null_mut()
-        };
+        let pr =
+            if !p.pm.get().is_null() { (*p.pm.get()).probe.cast::<SiftScopePairProbeC>() } else { ptr::null_mut() };
         let saved = if !pr.is_null() {
             let pr_ref = &mut *pr;
             let q = pr_ref.quiet;

@@ -1,7 +1,7 @@
 use super::host_pfree;
 use super::pack_open::CSiftManifestScopeRef;
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
-use core::ffi::c_void;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -34,7 +34,7 @@ sift_pg_base::pg_backend_local! {
 }
 use super::storage_rt::{
     release_made_quiet, sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
-    sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_storage_open_ref, storage_ref,
+    sift_f2b_hook_readiness_eval_uncached, storage_ref,
 };
 /* ---- 1. build_scan.c ---- */
 pub(crate) use super::storage_rt::sift_f2b_hook_snapshot_run as sift_rs_f2b_snapshot;
@@ -42,7 +42,7 @@ pub(crate) use super::storage_rt::sift_f2b_hook_snapshot_run as sift_rs_f2b_snap
 pub(crate) unsafe fn storage_open(
     storage: &CSiftScopeStorage,
     ord: i32,
-    meta: *mut c_void,
+    meta: &mut crate::cube::abi::SiftScopeMetaC,
     flags: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -50,7 +50,12 @@ pub(crate) unsafe fn storage_open(
         if sref.is_null() {
             return Ok(false);
         }
-        sift_f2b_hook_storage_open_ref(storage.summaries.cast::<sift_abi::HostRel>().as_ref(), &*sref, meta, flags)?;
+        super::ctree_open_rt::open_summary_ref(
+            storage.summaries.cast::<sift_abi::HostRel>().as_ref(),
+            &*sref,
+            meta,
+            flags,
+        )?;
         Ok(true)
     }
 }

@@ -1,13 +1,13 @@
 use super::absorb_rt::sift_pg_manifest_read_parts;
-use super::query_rt::sift_pg_over_slot_of;
+
 use super::structs::CScopeSlot;
-use crate::c::sift_host_free;
+
 use crate::cube::abi::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use crate::f2::cube::abi::SiftScopeMetaC;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live, sift_pg_reconcile_should_rebuild,
 };
-use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_gen_map_init};
+use crate::scope::store::types::{CGenMap, CManifestRead};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{V3ManifestItem, V3ScanPlan, plan_v3_partition_scan};
@@ -107,11 +107,10 @@ pub(super) fn read_v3_run_at(
 ) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
     m.part_dir.get().read_nth(runs_off, idx)
 }
-pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run<'a>(
-    p: &'a crate::scope::store::structs::CScopeParts,
+pub(crate) unsafe fn load_partition(
+    p: &crate::scope::store::structs::CScopeParts,
     gidx: u32,
-    g: &mut u32,
-) -> Result<&'a CScopeSlot, sift_host::SiftError> {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(m) = p.lazy_old.as_ref() else {
             return Err(sift_host::SiftError::invariant("scope granule outside the parts"));
@@ -144,8 +143,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run<'a>(
         let (mut pts, mut np) = (ptr::null_mut(), 0i32);
         let entry = p.mr.entries.add(mri as usize);
         sift_pg_manifest_read_parts(p.rel.cast::<sift_abi::HostRel>().as_ref(), entry, &mut pts, &mut np)?;
-        let mut pdm = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
-        sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)?;
+        let mut pdm = CGenMap::new(np.max(1) as u32)?;
         let pts_s = sift_pg_base::guard::opt_slice(pts, np.max(0) as usize);
         for j in 0..np.max(0) as usize {
             let pg = pts_s[j].part_gen;
@@ -172,14 +170,8 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run<'a>(
                 *p.slot_order.add(pos) = idx;
             }
         }
-        if !pdm.gen_arr.is_null() {
-            sift_host_free(pdm.gen_arr);
-        }
-        if !pdm.val_arr.is_null() {
-            sift_host_free(pdm.val_arr);
-        }
+        pdm.release();
         sift_pg_base::guard::free_opt(pts);
-        rs?;
-        sift_pg_over_slot_of(p, gidx, g)
+        rs
     }
 }

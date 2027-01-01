@@ -1,14 +1,13 @@
 mod range_edits;
 pub(crate) use self::range_edits::*;
 use super::INVALID_BLOCK_NUMBER;
-use super::added_rows::CSiftF2ScopeAdded;
+
 use super::caches::CSiftScopeSpan;
-use super::map_cells::sift_rs_f2b_granule_cells;
+
 use super::structs::{CScopeParts, ScopeHandle};
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDeltaStatsC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopePairMapC,
-    SiftScopeQueryNeedsC, SiftScopeSpanC,
+    SiftScopeDeltaStatsC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeQueryNeedsC, SiftScopeSpanC,
 };
 use crate::f2::cube::cube::{sift_rs_f2a_scube_init, sift_rs_f2a_scube_merge, sift_scube_dset_ids, sift_scube_free};
 use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
@@ -32,17 +31,16 @@ use crate::f2::cube::overlay::{
     sift_scope_edit_free,
 };
 use crate::scope::store::delta::rt::{
-    SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-    sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup,
-    sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_rowbuf_copy_cells,
+    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in,
+    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
 };
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest};
+use crate::scope::store::over::core::CSiftMeasMask;
 
 use core::ptr;
-use sift_abi::HostMemCtx;
+
 use sift_abi::ffi::CRelFileLocator;
-use sift_pg_base::pg::mcxt::host_mcxt_reset;
+
 use sift_pg_base::zero::FromZeros;
 fn merge_added_cube(
     sc: &ScopeHandle,
@@ -512,7 +510,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
             sift_pg_over_pairs_get(p_ptr, &mut pm_out)?;
             pm_out.cast_const()
         } else {
-            p.pm.get().cast::<SiftScopePairMapC>().cast_const()
+            p.pm.get().cast_const()
         };
         if !pm.is_null() {
             let pmr = &*pm;
@@ -567,61 +565,5 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
                 any,
             )
         }
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
-    p: &crate::scope::store::structs::CScopeParts,
-    cx: &HostMemCtx,
-    out_cx: &HostMemCtx,
-    grp: &[*const CSiftF2ScopeAdded],
-    rows: &[CSiftF2ScopeAdded],
-    as_rows: &[CSiftScopeNewest],
-    leaves: &[i32],
-    cells: &mut [CSiftF2ScopeCell],
-) -> Result<(), sift_host::SiftError> {
-    let nl = leaves.len() as i32;
-    let cnt = grp.len() as i32;
-    unsafe {
-        let g0 = &*grp[0];
-        if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-            let r1 = sift_pg_over_cached_slab_cells(
-                p,
-                g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
-                grp.as_ptr(),
-                cnt,
-                rows.as_ptr(),
-                leaves.as_ptr(),
-                nl,
-                cells.as_mut_ptr(),
-                out_cx,
-            );
-            drop(_mcxt);
-            let r2 = host_mcxt_reset(cx.as_ptr());
-            return r1.and(r2);
-        }
-        if (g0.src & SIFT_F2S_SRC_PART) == 0 {
-            let a = &*p.added.get();
-            for &gq in grp {
-                let rb = *a.bufs.add((*gq).src as usize);
-                let off = (gq.offset_from(rows.as_ptr()) as usize) * (nl as usize);
-                let dst = cells.as_mut_ptr().add(off);
-                sift_pg_rowbuf_copy_cells(rb.cast(), (*gq).row as i32, leaves.as_ptr(), nl, dst)?;
-            }
-            return Ok(());
-        }
-        let mut pk: Vec<*const CSiftScopeNewest> = Vec::with_capacity(cnt as usize);
-        let grp_s = grp;
-        for q in 0..(cnt as usize) {
-            let idx = grp_s[q].offset_from(rows.as_ptr()) as usize;
-            pk.push(as_rows.as_ptr().add(idx));
-        }
-        let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
-        let slot_ptr = &p.slots()[slot_idx];
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        let r1 = sift_rs_f2b_granule_cells(p, slot_ptr, g0.g, &pk, cnt, as_rows, leaves, cells, out_cx);
-        drop(_mcxt);
-        let r2 = host_mcxt_reset(cx.as_ptr());
-        r1.and(r2)
     }
 }

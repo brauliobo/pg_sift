@@ -3,7 +3,7 @@ use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::{CSiftScopeSpan, LocalPool, LocalPoolKind, sift_cache_cx_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_cb_rt::zone_of;
-use super::ent_rt::sift_f2s_parts_new;
+use super::ent_rt::parts_new;
 use super::hot_cache::{SlotKey, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, slot_matches};
 use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
@@ -14,7 +14,6 @@ use super::route_reader::{
 use super::scan_storage::CSiftScopeStorage;
 use super::slot_abi::{CPlanSnapshot, sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section};
 use super::slot_meta_rt::sift_f2s_slot_zone;
-use super::slot_rt::sift_f2s_slot_of;
 use super::storage_rt::storage_ref;
 use super::structs::CScopeParts;
 use crate::cube::abi::Section;
@@ -326,8 +325,7 @@ pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut Sift
 }
 unsafe fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     unsafe {
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let z = sift_f2s_slot_zone(p, s, p.cfg().member_leaf, g);
         Ok(SiftScopeGranHeadC { member: SiftScopeZoneC { nnull: 0, ..zone_of(&z, 1) }, ..Default::default() })
     }
@@ -335,8 +333,7 @@ unsafe fn member_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, 
 unsafe fn timed_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     unsafe {
         let sc = p.cfg();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p, gidx, &mut g);
+        let (s, g) = p.require_granule(gidx);
         let z = sift_f2s_slot_zone(p, s, sc.time_leaf, g);
         let time = SiftScopeZoneC { nnull: 0, ..zone_of(&z, sc.time_unit) };
         Ok(SiftScopeGranHeadC { time, ..member_head(p, gidx)? })
@@ -379,7 +376,7 @@ pub(super) unsafe fn named_parts_open<'r>(
             rel.as_ptr(),
         );
         let nparts = (*m).hdr.nparts as i32;
-        let p = sift_f2s_parts_new(
+        let p = parts_new(
             &*base,
             &mut *core::ptr::from_mut(store).cast(),
             &*fact.as_ptr(),

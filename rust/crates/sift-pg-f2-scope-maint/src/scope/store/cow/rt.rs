@@ -6,19 +6,19 @@ use crate::host::maxalign64 as maxalign;
 use crate::preagg::derived::abi::SiftDerivedBuild;
 use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::{
-    CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open, sift_scope_cow_size,
+    CScopeCowDir, CScopeCowSpan, encode_directory, open_directory, sift_scope_cow_size,
 };
 use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_cow_write_from};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::journal_header;
 use crate::scope::store::pg_leaf::{
-    count_cow_bytes, sift_host_current_mcxt, sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects,
-    sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
-    sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_set_read_page_if_unset,
-    sift_pg_part_write_cost, sift_pg_part_write_one, sift_pg_seg_corrupt,
+    count_cow_bytes, sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects,
+    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec_bytes,
+    sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one,
+    sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
-use crate::scope::store::{INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD};
+use crate::scope::store::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD};
 use crate::shared::CSecInput;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -26,25 +26,26 @@ use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 
-pub(crate) unsafe fn enter_mcxt(
-    name: *const c_char,
-    small: bool,
-) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftError> {
+use crate::scope::store::common::mcxt_create_child;
+unsafe fn with_directory_context<T>(
+    name: &core::ffi::CStr,
+    f: impl FnOnce() -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     unsafe {
-        let mut cx = ptr::null_mut();
-        let cur = sift_host_current_mcxt();
-        crate::call_host_ptr(|err| sift_pg_mcxt_create(sift_pg_base::pg::context(cur), name, small, &mut cx, err))?;
+        let cx = mcxt_create_child(name, false)?;
         let prev = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        Ok((cx, prev))
+        let result = f();
+        drop(prev);
+        let deleted = host_mcxt_delete(cx);
+        result.and_then(|v| deleted.map(|()| v))
     }
 }
-
 #[inline]
 const fn payload_pages(len: u64) -> u64 {
     let p = SIFT_PAGE_PAYLOAD as u64;
@@ -91,41 +92,6 @@ unsafe fn cow_span_part(
             *slot = opened;
         }
         Ok(*slot)
-    }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
-    rel: Option<&HostRel>,
-    root: &sift_pg_col::host::types::CSiftPart,
-    data_sec: *const CSiftSecDirEntry,
-    root_gen_out: &mut u64,
-    root_blk_out: &mut u32,
-    data_len_out: &mut u64,
-    sec_len_out: &mut u64,
-    raw_out: &mut *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        *raw_out = ptr::null_mut();
-        let sec = sift_pg_part_section(root, SEC_SCOPE_COW_DIR);
-        if sec.is_null() {
-            return Ok(());
-        }
-        let (sec_len, root_gen) = ((*sec).len, (*root).hdr().part_gen);
-        if sec_len < sift_scope_cow_size(0) || sec_len > (MAX_ALLOC_SIZE as u64) || data_sec.is_null() {
-            return sift_pg_seg_corrupt(
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                root_gen,
-                c"Invalid scope chunk directory size.".as_ptr(),
-            );
-        }
-        let (mut bytes, mut ptr_c) = (0u64, ptr::null_mut());
-        sift_pg_part_read_sec(rel, root, SEC_SCOPE_COW_DIR, &mut bytes, &mut ptr_c)?;
-        *root_gen_out = root_gen;
-        *root_blk_out = sift_pg_part_header_blk(root);
-        *data_len_out = (*data_sec).len;
-        *sec_len_out = sec_len;
-        *raw_out = ptr_c.cast::<u8>();
-        Ok(())
     }
 }
 
@@ -392,33 +358,27 @@ unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: 
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
+pub(crate) unsafe fn repack(
     rel: &HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    root: &mut sift_abi::HostPlannerInfo,
+    root: &mut crate::shared::SiftPartDesc,
     publication_cost: u64,
     started: u64,
-    done_out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
-        *done_out = true;
-        let (cx, prev) = enter_mcxt(c"sift scope cow repack".as_ptr(), false)?;
-        let res = (|| -> Result<(), SiftError> {
+        with_directory_context(c"sift scope cow repack", || {
             let mut old_part = ptr::null_mut();
             sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_mut(root).cast(), 0, &mut old_part)?;
             let hdr_sec = sift_pg_part_section(&*old_part, SEC_SCOPE_HDR);
-            let mut old_dir = ptr::null();
-            sift_rs_f2b_cow_open(Some(rel), &*old_part, hdr_sec.cast(), &mut old_dir)?;
-            if old_dir.is_null() || hdr_sec.is_null() {
-                return Ok(());
-            }
-            let n = (*old_dir).n;
+            let Some(dir) = open_directory(Some(rel), &*old_part)? else { return Ok(true) };
+            let old_dir = dir.raw;
+            let n = dir.spans.len() as u32;
             if n == 0 {
-                return Ok(());
+                return Ok(true);
             }
             let (need, batch_cost) = cow_dir_write_cost_rs(rel, &*old_dir)?;
             if !need {
-                return Ok(());
+                return Ok(true);
             }
             let dir_size = sift_scope_cow_size(n);
             let hdr_len = (*hdr_sec).len;
@@ -428,8 +388,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 + batch_cost
                 + sift_pg_part_write_cost(rel.as_ptr(), payload_pages(hdr_len + maxalign(dir_size)), ninline);
             if !sift_pg_maint_can_write_since(cost, true, started) {
-                *done_out = false;
-                return Ok(());
+                return Ok(false);
             }
             let mut dir = ptr::null_mut::<CScopeCowDir>();
             crate::call_host_ptr(|err| {
@@ -439,8 +398,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
             })?;
             sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize);
             sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, old_dir, dir)?;
-            let (mut enc_ptr, mut enc_len) = (ptr::null_mut(), 0u64);
-            sift_rs_f2b_cow_encode(dir, &mut enc_len, &mut enc_ptr)?;
+            let (enc_ptr, enc_len) = encode_directory(dir)?;
             let mut new_gen = 0u64;
             sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen)?;
             let mut hdr_src = OldHdrSrc { rel: rel.as_ptr(), part: old_part, sec: hdr_sec };
@@ -480,18 +438,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 core::ptr::from_mut(root).cast(),
                 &mut sref,
             )
-        })();
-        drop(prev);
-        let del_res = host_mcxt_delete(cx);
-        res.and(del_res)
+            .map(|()| true)
+        })
     }
 }
-
-pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
+pub(crate) unsafe fn link(
     rel: &HostRel,
-    root: &sift_abi::HostPlannerInfo,
-    staging: *const c_void,
-    build: *mut SiftDerivedBuild<'_>,
+    root: &crate::shared::SiftPartDesc,
+    staging: Option<&crate::shared::SiftPartDesc>,
+    build: &mut SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
     let mut p1 = ptr::null_mut();
     unsafe { sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(root).cast(), 0, &mut p1) }?;
@@ -508,32 +463,20 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
         base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
         base_rec.part.min_xid = frozen;
         base_rec.part.max_xid = frozen;
-        unsafe { (*build).append(&base_rec, false) }?;
+        build.append(&base_rec, false)?;
         unsafe { sift_pg_part_open(Some(rel), dj.base_header_blk, dj.base_part_gen, 0, &mut p1) }?;
     }
-    let mut d1 = ptr::null();
-    unsafe { sift_rs_f2b_cow_open(Some(rel), &*p1, sift_pg_part_section(&*p1, SEC_SCOPE_HDR).cast(), &mut d1) }?;
-    let mut d2 = ptr::null();
-    if !staging.is_null() {
-        let mut p2 = ptr::null_mut();
-        unsafe { sift_pg_part_open_desc(rel.as_ptr(), staging, 0, &mut p2) }?;
-        unsafe { sift_rs_f2b_cow_open(Some(rel), &*p2, sift_pg_part_section(&*p2, SEC_SCOPE_HDR).cast(), &mut d2) }?;
-    }
-    let mut all_spans: Vec<CScopeCowSpan> = Vec::new();
+    let mut all_spans = Vec::new();
     unsafe {
-        if !d1.is_null() {
-            let n1 = (*d1).n as usize;
-            all_spans.extend_from_slice({
-                let ptr: *const CScopeCowSpan = d1.add(1).cast();
-                sift_pg_base::guard::opt_slice(ptr, n1)
-            });
+        if let Some(dir) = open_directory(Some(rel), &*p1)? {
+            all_spans.extend_from_slice(dir.spans);
         }
-        if !d2.is_null() {
-            let n2 = (*d2).n as usize;
-            all_spans.extend_from_slice({
-                let ptr: *const CScopeCowSpan = d2.add(1).cast();
-                sift_pg_base::guard::opt_slice(ptr, n2)
-            });
+        if let Some(stage) = staging {
+            let mut p2 = ptr::null_mut();
+            sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(stage).cast(), 0, &mut p2)?;
+            if let Some(dir) = open_directory(Some(rel), &*p2)? {
+                all_spans.extend_from_slice(dir.spans);
+            }
         }
         sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
         let mut last_gen = 0u64;
@@ -552,60 +495,26 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
             rec.part.min_xid = frozen;
             rec.part.max_xid = frozen;
-            (*build).append(&rec, false)?;
+            build.append(&rec, false)?;
         }
     }
     Ok(())
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
+pub(crate) unsafe fn inspect_directory<T>(
     rel: &HostRel,
-    root: &sift_abi::HostPlannerInfo,
-    dir_out: &mut *const CScopeCowDir,
-    cx_out: &mut *mut HostMemCtx,
-    prev_out: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
-) -> Result<(), SiftError> {
+    root: &crate::shared::SiftPartDesc,
+    inspect: impl FnOnce(&[CScopeCowSpan]) -> T,
+) -> Result<T, SiftError> {
     unsafe {
-        *dir_out = ptr::null();
-        *cx_out = ptr::null_mut();
-        *prev_out = None;
-        let (cx, prev) = enter_mcxt(c"sift scope cow inspect".as_ptr(), false)?;
-        let res = (|| -> Result<*const CScopeCowDir, SiftError> {
+        with_directory_context(c"sift scope cow inspect", || {
             let mut part = ptr::null_mut();
             sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(root).cast(), 0, &mut part)?;
-            let mut dir = ptr::null();
-            sift_rs_f2b_cow_open(Some(rel), &*part, sift_pg_part_section(&*part, SEC_SCOPE_HDR).cast(), &mut dir)?;
-            Ok(dir)
-        })();
-        match res {
-            Ok(dir) => {
-                *dir_out = dir;
-                *cx_out = cx;
-                *prev_out = Some(prev);
-                Ok(())
-            }
-            Err(e) => {
-                drop(prev);
-                sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-                Err(e)
-            }
-        }
+            let dir = open_directory(Some(rel), &*part)?;
+            Ok(inspect(dir.map_or(&[], |d| d.spans)))
+        })
     }
 }
-
-pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: Option<sift_pg_base::pg::PgMcxtGuard>) {
-    drop(prev);
-    unsafe {
-        if !cx.is_null() {
-            sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-        }
-    }
-}
-
 pub(crate) fn sift_f2b_phase_visit_cow_span_index() {
     Phase::SpanIndex.visit();
 }
-
-pub(crate) use crate::scope::store::ctree_open_rt::{
-    sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run, sift_f2b_hook_scope_open_ref_run,
-};

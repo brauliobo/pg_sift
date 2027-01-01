@@ -1,5 +1,4 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::query_rt::sift_pg_over_slot_of;
 use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
@@ -236,8 +235,7 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
         if sp.ncands == 0 {
             return Ok(false);
         }
-        let mut g0 = 0;
-        let s = sift_pg_over_slot_of(p, base_gidx, &mut g0)?;
+        let (s, g0) = p.granule(base_gidx)?;
         if g0 + ngranules > s.ng {
             return Ok(false);
         }

@@ -1,5 +1,6 @@
 use super::*;
 pub(crate) use crate::f2::scope::common::sift_scope_pairs_multiset;
+use core::ffi::c_void;
 #[inline]
 pub(crate) unsafe fn sift_scope_am_owner(storage: &CScopeStorageFull) -> *mut sift_abi::HostRel {
     unsafe { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(storage).cast()) }.cast()

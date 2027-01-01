@@ -1,5 +1,5 @@
+use super::CRelFileLocator;
 use super::hot_cache::{CSiftScopeNeedMask, CacheKind, SlotKey, register_pin_cache_kind, slot_matches};
-use super::{CRelFileLocator, host_palloc};
 use crate::c::sift_host_alloc;
 use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill,
@@ -95,12 +95,12 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
 }
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 pub use crate::host::sift_cache_cx_bytes;
+use crate::scope::store::delta::rt::sift_f2b_hook_tid_resolve;
 pub(crate) use crate::scope::store::delta::rt::{
     sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current, sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
 };
-use crate::scope::store::delta::rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 /* ---- 1. tid_memo.c ---- */
 struct MemoState {
     registered: bool,
@@ -210,31 +210,17 @@ fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
         Some(memo_invalidate_cb),
     )
 }
-pub(crate) unsafe fn sift_rs_f2b_tid_granules(
+pub(crate) unsafe fn tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
-    tids_ptr: *mut u64,
-    n_in: u32,
-    gran_out: &mut *mut u32,
-    ngran_out: &mut u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    mut tids: Vec<u64>,
+) -> Result<Option<core::ptr::NonNull<[u32]>>, sift_host::SiftError> {
     unsafe {
         let mut locator = CRelFileLocator::default();
-        let mut part_gen = 0u64;
-        let mut ng = 0u32;
-        sift_f2b_hook_tid_slot_info(p, s, &mut locator, &mut part_gen, &mut ng);
-        let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
-            Vec::new()
-        } else {
-            let sl = sift_pg_base::guard::opt_slice_mut(tids_ptr, n_in as usize);
-            sl.sort_unstable();
-            let mut v = sl.to_vec();
-            v.dedup();
-            sl[..v.len()].copy_from_slice(&v);
-            v
-        };
-        let _ = &mut tids;
+        crate::scope::store::types::sift_pg_rel_locator_copy(p.rel, &mut locator);
+        let part_gen = s.part_gen;
+        tids.sort_unstable();
+        tids.dedup();
         let (had_ptr, pin, had_pairs): (*const MemoSlot, *mut crate::shared::SiftCachePin, Vec<MemoPair>) =
             with_memo(|st| {
                 let mut found: *mut MemoSlot = ptr::null_mut();
@@ -401,22 +387,12 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             sift_pin_cache_unpin(pin);
         }
         if !named {
-            *gran_out = ptr::null_mut();
-            *ngran_out = 0;
-            *ok_out = false;
-            return Ok(());
+            return Ok(None);
         }
         grans.sort_unstable();
         grans.dedup();
-        let n = grans.len();
-        let gbuf = host_palloc(n.max(1) * size_of::<u32>(), false)?.cast::<u32>();
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(grans.as_ptr(), gbuf, n);
-        }
-        *gran_out = gbuf;
-        *ngran_out = n as u32;
-        *ok_out = true;
-        Ok(())
+        let buf = sift_pg_base::pg::mem::alloc_slice_current(&grans)?;
+        Ok(Some(core::ptr::NonNull::from(sift_pg_base::guard::opt_slice_mut(buf, grans.len()))))
     }
 }
 

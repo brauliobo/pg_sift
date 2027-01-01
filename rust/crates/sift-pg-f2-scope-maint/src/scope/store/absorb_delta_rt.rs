@@ -11,7 +11,7 @@ use super::pg_leaf::{create_temp_mcxt, sift_pg_part_open_desc, sift_pg_seg_corru
 use super::scan_storage::CSiftScopeStorage;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::abi::consts::{SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL};
-use crate::c::{sift_host_free, sift_host_realloc};
+use crate::c::sift_host_realloc;
 use crate::f2::consts::{SIFT_CDCOL_KEY_ABSENT, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};
 use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeMetaC, SiftScopeRowsFullC};
 use crate::f2::cube::absorbed::{
@@ -24,7 +24,7 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::types::{CGenMap, sift_pg_meta_map};
+use crate::scope::store::types::CGenMap;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -412,8 +412,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
         }
     }
     if !unread && min_absorb > 0 && plan.total_dead > 0 && plan.npartitions() > 0 {
-        let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
-        let mut hn = false;
+        let mut named = None;
         let mut ab = 0u64;
         for i in 0..plan.npartitions() {
             if ab >= min_absorb {
@@ -433,25 +432,17 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                 if r == 0 {
                     return Ok(core::ops::ControlFlow::Continue(()));
                 }
-                if !hn {
-                    unsafe { sift_pg_meta_map(meta_ptr, &mut named) }?;
-                    hn = true;
+                if named.is_none() {
+                    named = Some(CGenMap::from_summary(meta)?);
                 }
-                if unsafe { named.find(d.part_gen).is_some() } {
+                if named.as_ref().is_some_and(|map| map.find(d.part_gen).is_some()) {
                     ab += r;
                 }
                 Ok(core::ops::ControlFlow::Continue(()))
             })?;
         }
-        if hn {
-            unsafe {
-                if !named.gen_arr.is_null() {
-                    sift_host_free(named.gen_arr);
-                }
-                if !named.val_arr.is_null() {
-                    sift_host_free(named.val_arr);
-                }
-            }
+        if let Some(named) = named {
+            unsafe { named.release() }
         }
         unread = ab >= min_absorb;
     }

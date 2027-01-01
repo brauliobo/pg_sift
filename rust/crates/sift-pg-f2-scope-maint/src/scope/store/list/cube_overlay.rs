@@ -16,7 +16,6 @@ use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::slot_abi::{sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new};
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
-use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::shared::CRowBuf;
 use core::ptr;
@@ -236,8 +235,7 @@ pub unsafe fn list_cube_overlay(
         // Source 1: Base-part gone rows (pending deletes / replaced) for surviving base members
         if ok && p.any_dirty {
             for &gidx in &base_refs {
-                let mut g = 0u32;
-                let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+                let (s, g) = (&*p_ptr).require_granule(gidx);
                 let Ok(dirty) = slot_dirty(&*p_ptr, s) else {
                     ok = false;
                     break;
@@ -245,12 +243,10 @@ pub unsafe fn list_cube_overlay(
                 if !dirty {
                     continue;
                 }
-                let mut ords_ptr = ptr::null();
-                let nd = sift_f2s_granule_gone(&*p_ptr, s, g, &mut ords_ptr);
-                if nd == 0 {
+                let ords = sift_f2s_granule_gone(&*p_ptr, s, g);
+                if ords.is_empty() {
                     continue;
                 }
-                let ords = opt_slice(ords_ptr, nd as usize);
                 match ctx.scan_granule(s, g, Some(ords), false, None, |m, tb, es, ev| {
                     for &sk in keys {
                         let is_added = added_by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok());
@@ -431,8 +427,7 @@ pub unsafe fn list_cube_overlay(
         // Source 3a: Pair edits — removed members (all base rows, live or dead)
         if ok && !all_removed_members.is_empty() {
             for &gidx in &base_refs {
-                let mut g = 0u32;
-                let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+                let (s, g) = (&*p_ptr).require_granule(gidx);
                 match ctx.scan_granule(s, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
                     add_fact_from_key_map(&mut removed, keys, &removed_by_key, m, tb, es, ev);
                 })? {

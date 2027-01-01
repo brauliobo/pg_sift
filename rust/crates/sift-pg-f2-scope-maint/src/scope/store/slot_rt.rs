@@ -7,7 +7,6 @@ use super::slot_abi::{
     sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 use super::slot_meta_rt::sift_f2s_slot_gdesc;
-use super::state::sift_rs_f2b_exact_mask;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::cube::abi::SiftScopePairProbeC;
 use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
@@ -17,21 +16,21 @@ use crate::guard::opt_slice_mut;
 use crate::host::{granule_head_ok, granule_section};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView};
-use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
 use crate::scope::store::dv_rt::slot_dirty;
-use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
+use sift_f2_scope_store::ent_slot_alg::bisect_slot_range;
+
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::pg::sift_pg_w4_granule_open_part;
-use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
+use crate::scope::store::types::sift_pg_rel_locator_copy;
 use core::ffi::c_char;
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
 use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::PartViewRef;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
@@ -41,44 +40,73 @@ use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::SEC_VARIANT_EXC;
 #[cfg(feature = "testing")]
 pub(crate) static SIFT_F2S_META_PROBE_STEPS: super::PgBackendRaw<i64> = super::PgBackendRaw::new(0);
-pub(crate) unsafe fn sift_f2s_slot_of<'a>(p: &'a CScopeParts, gidx: u32, g: &mut u32) -> &'a CScopeSlot {
-    unsafe {
-        let mut idx = 0u32;
-        let found = sift_rs_f2b_slot_bisect(
-            p.s.cast(),
-            size_of::<CScopeSlot>(),
-            offset_of!(CScopeSlot, base),
-            offset_of!(CScopeSlot, ng),
-            offset_of!(CScopeSlot, phys_first),
-            if p.lazy_v3 { p.slot_order } else { ptr::null() },
-            p.n.get().max(0) as u32,
-            gidx,
-            &mut idx,
-            g,
-        );
-        if found { &p.slots()[idx as usize] } else { sift_f2s_lazy_slot_load(p, gidx, g) }
+impl CScopeParts {
+    fn loaded_granule(&self, gidx: u32) -> Option<(&CScopeSlot, u32)> {
+        let slots = self.base_slots();
+        let order = self.lazy_v3.then(|| unsafe { opt_slice(self.slot_order, slots.len()) });
+        let (idx, g) = bisect_slot_range(slots.len(), gidx, |mid| {
+            let idx = order.map_or(mid, |o| o[mid] as usize);
+            let s = &slots[idx];
+            (idx, s.base, s.ng, s.phys_first)
+        })?;
+        Some((&slots[idx], g))
+    }
+    pub(crate) fn granule(&self, gidx: u32) -> Result<(&CScopeSlot, u32), sift_host::SiftError> {
+        if let Some(found) = self.loaded_granule(gidx) {
+            return Ok(found);
+        }
+        unsafe { super::v3_rt::load_partition(self, gidx)? };
+        self.loaded_granule(gidx)
+            .ok_or_else(|| sift_host::SiftError::invariant("lazy v3 scope partition already loaded"))
+    }
+    pub(crate) unsafe fn require_granule(&self, gidx: u32) -> (&CScopeSlot, u32) {
+        unsafe { crate::pg_result_val(self.rel.as_ref(), || self.granule(gidx)) }
     }
 }
+#[repr(C)]
+#[derive(Debug, Default)]
+pub(crate) struct CGenMap {
+    gen_arr: *mut u64,
+    val_arr: *mut u32,
+    mask: u32,
+    _pad: u32,
+}
+sift_pg_base::from_zeros!(CGenMap);
 impl CGenMap {
-    pub(crate) unsafe fn init(&mut self, expected: u32) {
+    pub(crate) fn new(expected: u32) -> Result<Self, SiftError> {
+        let cap = sift_f2_scope_store::slot_dims::gen_map_capacity(expected);
+        let gen_arr = super::common::host_palloc(cap as usize * size_of::<u64>(), true)?.cast();
+        let val_arr = super::common::host_palloc(cap as usize * size_of::<u32>(), true)?.cast();
+        Ok(Self { gen_arr, val_arr, mask: cap - 1, _pad: 0 })
+    }
+    pub(crate) fn from_summary(m: &crate::cube::abi::SiftScopeMetaC) -> Result<Self, SiftError> {
+        let mut map = Self::new(m.hdr.nparts)?;
+        for i in 0..m.hdr.nparts {
+            let g = crate::cube::object::part_at(m, i)?.part_gen;
+            if g != 0 && map.find(g).is_none() {
+                map.insert(g, i);
+            }
+        }
+        Ok(map)
+    }
+    pub(crate) unsafe fn from_manifest(mr: &super::types::CManifestRead) -> Result<Self, SiftError> {
+        let entries = unsafe { opt_slice(mr.entries, mr.n.max(0) as usize) };
+        let mut map = Self::new(entries.len() as u32)?;
+        for (k, entry) in entries.iter().enumerate() {
+            map.insert(entry.part_id + 1, k as u32);
+        }
+        Ok(map)
+    }
+    pub(crate) fn generations(&self) -> impl Iterator<Item = u64> + '_ {
+        unsafe { opt_slice(self.gen_arr, self.mask as usize + 1) }.iter().copied().filter(|g| *g != 0)
+    }
+    pub(crate) unsafe fn release(self) {
         unsafe {
-            let cap = sift_f2_scope_store::slot_dims::gen_map_capacity(expected);
-            let gm = self;
-            pg_global::call(|eb| {
-                let ga = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 8, true, eb).cast::<u64>();
-                let va = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 4, true, eb).cast::<u32>();
-                if ga.is_null() || va.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                gm.gen_arr = ga;
-                gm.val_arr = va;
-                gm.mask = cap - 1;
-                SiftStatus::Ok
-            });
+            super::common::host_pfree(self.gen_arr);
+            super::common::host_pfree(self.val_arr);
         }
     }
-
-    pub(crate) unsafe fn insert(&mut self, part_gen: u64, val: u32) {
+    pub(crate) fn insert(&mut self, part_gen: u64, val: u32) {
         let cap = self.mask as usize + 1;
         let steps = unsafe {
             sift_f2_scope_store::slot_dims::gen_map_put(
@@ -95,8 +123,8 @@ impl CGenMap {
         }
         let _ = steps;
     }
-    pub(crate) unsafe fn find(&self, part_gen: u64) -> Option<u32> {
-        if part_gen == 0 {
+    pub(crate) fn find(&self, part_gen: u64) -> Option<u32> {
+        if part_gen == 0 || self.gen_arr.is_null() {
             return None;
         }
         let cap = self.mask as usize + 1;
@@ -110,50 +138,42 @@ impl CGenMap {
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_of_gen(p_ptr: &CScopeParts, part_gen: u64) -> Option<&CScopeSlot> {
-    unsafe {
-        let (n, slots) = (p_ptr.n.get(), p_ptr.base_slots());
-        let gm_ptr = p_ptr.gen_map.as_ptr();
-        let gm_n_ptr = p_ptr.gen_map_n.as_ptr();
-        if *gm_n_ptr != n {
-            crate::pg_result(p_ptr.rel, || {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx);
-                if (*gm_ptr).gen_arr.is_null() || ((n as u32) * 2) > (*gm_ptr).mask + 1 {
-                    (*gm_ptr).init((n.max(1) as u32) * 2);
-                    *gm_n_ptr = 0;
+impl CScopeParts {
+    pub(crate) unsafe fn slot_of_gen(&self, part_gen: u64) -> Result<Option<&CScopeSlot>, SiftError> {
+        let slots = self.base_slots();
+        let mut map = self.gen_map.take();
+        let mut start = self.gen_map_n.replace(0) as usize;
+        if start != slots.len() {
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) };
+            if map.gen_arr.is_null() || slots.len() * 2 > map.mask as usize + 1 {
+                map = CGenMap::new(slots.len().max(1) as u32 * 2)?;
+                start = 0;
+            }
+            for (i, slot) in slots.iter().enumerate().skip(start) {
+                let g = slot.part_gen;
+                if g == 0 {
+                    continue;
                 }
-                let start = *gm_n_ptr;
-                for i in start..n {
-                    let si = &slots[i as usize];
-                    let sg = si.part_gen;
-                    if sg == 0 {
-                        continue;
-                    }
-                    if let Some(have) = (*gm_ptr).find(sg) {
-                        if slot_dirty(p_ptr, &slots[have as usize])? || !slot_dirty(p_ptr, si)? {
-                            continue;
-                        }
-                    }
-                    (*gm_ptr).insert(sg, i as u32);
+                if let Some(at) = map.find(g)
+                    && (unsafe { slot_dirty(self, &slots[at as usize])? || !slot_dirty(self, slot)? })
+                {
+                    continue;
                 }
-                *gm_n_ptr = n;
-                Ok(())
-            });
+                map.insert(g, i as u32);
+            }
         }
-        (*gm_ptr).find(part_gen).map(|at| &slots[at as usize])
+        self.gen_map_n.set(slots.len() as i32);
+        let slot = map.find(part_gen).map(|at| &slots[at as usize]);
+        self.gen_map.set(map);
+        Ok(slot)
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_exc(
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    n_out: &mut u32,
-) -> *const CVariantExcSummary {
+pub(crate) unsafe fn exceptions<'a>(p_ptr: &'a CScopeParts, s: &'a CScopeSlot) -> &'a [CVariantExcSummary] {
     unsafe {
         if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
             == SIFT_PART_DESC_KNOWN_SECTIONS
         {
-            *n_out = 0;
-            return ptr::null();
+            return &[];
         }
         if !s.exc_read.get() {
             let part = slot_part_open(p_ptr, s);
@@ -173,8 +193,7 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
             s.nexc.set(if raw.is_null() { 0 } else { (len / (size_of::<CVariantExcSummary>() as u64)) as u32 });
             s.exc_read.set(true);
         }
-        *n_out = s.nexc.get();
-        s.exc.get()
+        opt_slice(s.exc.get(), s.nexc.get() as usize)
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_leaf_exact(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> bool {
@@ -197,25 +216,24 @@ pub(crate) unsafe fn sift_f2s_slot_leaf_exact(p_ptr: &CScopeParts, s: &CScopeSlo
         {
             return ((mask >> phys) & 1) != 0;
         }
-        let mut mask = 0u64;
-        let mut n = 0u32;
-        let ex = sift_f2s_slot_exc(p_ptr, s, &mut n);
-        let cols: Vec<u32> = (0..n as usize).map(|i| (*ex.add(i)).col as u32).collect();
-        let exact = sift_rs_f2b_exact_mask(&cols[..n as usize], phys as u32, &mut mask);
+        let (mask, exact) = sift_f2_scope_store::slot_dims::compute_exact_mask(
+            exceptions(p_ptr, s).iter().map(|e| e.col as u32),
+            phys as u32,
+        );
         sift_scope_exact_cache_put(&loc, s.part_gen, mask);
         exact
     }
 }
 unsafe fn read_headers(p: &CScopeParts, s: &CScopeSlot, g: u32, hdrlen: u32) {
     unsafe {
-        let dir = sift_f2s_slot_gdesc(p, s, g);
+        let dir = super::slot_meta_rt::granule_window(p, s, g);
         let part = PartViewRef::from_ptr(s.part.get());
         let gs = sift_pg_w5a_part_section(&*s.part.get(), SEC_GRANULES);
         let end = (s.first.get() + s.count.get()).min(s.phys_first + s.ng);
         let room = sift_pg_w5a_batch_room(p.batch_mem, SLOT_BATCH_MAX_BYTES);
         let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
         Phase::ReadHeaders.visit();
-        let (off, entries) = ((*gs).off, opt_slice(dir, avail as usize));
+        let (off, entries) = ((*gs).off, &dir[..avail as usize]);
         let mut headers = [(0, 0, false); SLOT_BATCH_MAX_GRANS];
         for (dst, di) in headers.iter_mut().zip(entries) {
             let fits = part.is_some_and(|p| granule_section(p, &*ptr::from_ref(di).cast()).is_some());
@@ -324,8 +342,8 @@ pub(crate) unsafe fn sift_f2s_project(
             )
         };
         let nchunks = refs.len();
-        let base = (*sift_pg_w5a_part_section(&*s.part.get(), SEC_GRANULES)).off
-            + (*sift_f2s_slot_gdesc(p_ptr, s, g)).data_off;
+        let base =
+            (*sift_pg_w5a_part_section(&*s.part.get(), SEC_GRANULES)).off + sift_f2s_slot_gdesc(p_ptr, s, g).data_off;
         let old = crate::guard::opt_slice(view.chunks, nchunks);
         Phase::Project.visit();
         crate::pg_try_fn(p.rel, || {
@@ -384,7 +402,7 @@ pub(crate) unsafe fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool
         let mut has = false;
         crate::pg_try_fn(p.rel, || {
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(&*p.pm.get().cast(), member, &mut it)?;
+            sift_rs_f2a_spm_owners(&*p.pm.get(), member, &mut it)?;
             let mut ord = 0u32;
             sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)
         });
@@ -402,7 +420,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         if p.pm.get().is_null() {
             return true;
         }
-        let pm = &*p.pm.get().cast::<crate::f2::cube::abi::SiftScopePairMapC>();
+        let pm = &*p.pm.get();
         let mut found = false;
         crate::pg_try_fn(p.rel, || {
             let (mut have, mut prev) = (false, 0i64);
@@ -418,7 +436,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                 have = true;
                 prev = m;
                 let mut it = SiftScopeOwnersC::default();
-                sift_rs_f2a_spm_owners(&*p.pm.get().cast(), m, &mut it)?;
+                sift_rs_f2a_spm_owners(&*p.pm.get(), m, &mut it)?;
                 let orig = it;
                 let mut ok = it.pos < it.end;
                 if ok && !pm.probe.is_null() && !pm.scope_keys.is_null() {
@@ -431,7 +449,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                         .cast::<SiftScopePairProbeC>()
                         .as_ref()
                         .is_none_or(|probe| probe.lookup_member.is_none());
-                    if !r_ptr.is_null() && orig.pm == p.pm.get().cast() && lookup_null && pm.base.is_null() {
+                    if !r_ptr.is_null() && orig.pm == p.pm.get() && lookup_null && pm.base.is_null() {
                         let r = &mut *r_ptr;
                         r.first_owned_row = i as u32;
                         r.has_first_owners = true;

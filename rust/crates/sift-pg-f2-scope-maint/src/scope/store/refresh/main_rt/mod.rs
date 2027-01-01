@@ -569,7 +569,7 @@ impl RefreshInput<'_> {
             let storage = self.storage;
             let owner = sift_scope_am_owner(storage);
             let mut tr_raw = [0u8; size_of::<SiftScopeTrailerC>()];
-            let mut dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut dir = [0u8; SIFT_SCOPE_SECTIONS_CAP * size_of::<SiftScopeSecEntryC>()];
             let mut new_hdr = old.hdr;
             let nj = sift_pg_scope_njournals(sift_pg_scope_spec_at(&*owner.cast::<sift_abi::HostRel>(), ord).cast())
                 .clamp(0, 3) as usize;
@@ -579,13 +579,13 @@ impl RefreshInput<'_> {
             }
             let whole = old.l0.get().whole(old.len);
             let hsz = size_of::<crate::f2::cube::abi::SiftScopeMetaHeaderC>() as u64;
-            scope_bytes_read(whole, whole.len() - tr_raw.len() as u64, tr_raw.len(), tr_raw.as_mut_ptr().cast());
+            scope_bytes_read(whole, whole.len() - tr_raw.len() as u64, &mut tr_raw);
             let Some((nsec, dir_off)) = parse_restamp_trailer(&tr_raw) else {
                 return false;
             };
             let dir_len = nsec as usize * size_of::<SiftScopeSecEntryC>();
-            scope_bytes_read(whole, dir_off, dir_len, dir.as_mut_ptr().cast());
-            let dir_bytes = sift_pg_base::guard::opt_slice(dir.as_ptr().cast(), dir_len);
+            let dir_bytes = &mut dir[..dir_len];
+            scope_bytes_read(whole, dir_off, dir_bytes);
             let Some(hdr_off) = find_restamp_hdr_offset(dir_bytes, nsec, hsz) else {
                 return false;
             };

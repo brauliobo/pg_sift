@@ -1,8 +1,9 @@
 use super::*;
 use crate::abi::consts::SIFT_DTRIG_NONE;
-use crate::scope::store::common::host_palloc;
+use crate::scope::store::chunk::cow::open_directory;
+use crate::scope::store::cow::rt::{link, repack};
 use core::cell::Cell;
-use sift_pg_base::guard::opt_slice;
+use sift_f2_scope_store::cur_bridge_alg::diff_superseded_cow_spans;
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
@@ -141,14 +142,10 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             if result == SIFT_SCOPE_REFRESH_READY
                 && record.part.part_gen == (*old).part.part_gen
                 && !building
-                && sift_scope_cow_needs_repack(&*index, (&raw const record.part).cast())
-                && !sift_scope_cow_repack(
-                    &*index,
-                    build_ptr.cast(),
-                    (&raw mut record.part).cast(),
-                    storage.publication_cost,
-                    started,
-                )
+                && sift_scope_cow_needs_repack(&*index, &record.part)
+                && !crate::pg_result_val(Some(&*index), || {
+                    repack(&*index, build_ptr.cast(), &mut record.part, storage.publication_cost, started)
+                })
             {
                 result = SIFT_SCOPE_REFRESH_DEFERRED;
             }
@@ -246,18 +243,13 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         if has_staging {
             track_scope_record(&*index, build, &mut staging);
             crate::pg_result(index, || build.append(&record, false));
-            sift_scope_cow_link(
-                &*index,
-                (&raw const record.part).cast(),
-                (&raw const staging.part).cast(),
-                build_ptr.cast(),
-            );
+            crate::pg_result(index, || link(&*index, &record.part, Some(&staging.part), build));
             crate::pg_result(index, || build.append(&staging, false));
             link_covered_rows(&*index, &*base.rel.cast(), &record, build);
             return SIFT_MSTEP_MORE;
         }
         track_scope_record(&*index, build, &mut record);
-        append_and_link_record(&*index, &*base.rel, build_ptr, build, &record);
+        append_and_link_record(&*index, &*base.rel, build, &record);
         if result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER {
             SIFT_MSTEP_MORE
         } else {
@@ -348,20 +340,19 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         crate::pg_result(index.as_ptr(), || build.guard.track_part(&root.part, 0));
         sift_f2s_unnamed_named(index.as_ptr());
         build.ledger.reset_scope_records();
-        append_and_link_record(index, &*base.rel, build_ptr, build, &root);
+        append_and_link_record(index, &*base.rel, build, &root);
         true
     }
 }
 unsafe fn append_and_link_record(
     index: &sift_abi::HostRel,
     base_rel: &sift_abi::HostRel,
-    build_ptr: *mut SiftDerivedBuild<'_>,
     build: &mut SiftDerivedBuild<'_>,
     rec: &SiftDerivedRecord,
 ) {
     unsafe {
         crate::pg_result(index.as_ptr(), || build.append(rec, false));
-        sift_scope_cow_link(index, (&raw const rec.part).cast(), ptr::null(), build_ptr.cast());
+        crate::pg_result(index.as_ptr(), || link(index, &rec.part, None, build));
         link_covered_rows(index, base_rel, rec, build);
     }
 }
@@ -419,60 +410,17 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 sift_pg_w5b_part_open(index, new_dj.base_header_blk, new_dj.base_part_gen, &mut new_p)
             });
         }
-        let old_sec = sift_pg_w5a_part_section(&*old_p, SEC_SCOPE_COW_DIR);
-        let new_sec = sift_pg_w5a_part_section(&*new_p, SEC_SCOPE_COW_DIR);
-        if !old_sec.is_null() {
-            let old_dir =
-                &*sift_scope_cow_open(index, &*old_p, sift_pg_w5a_part_section(&*old_p, SEC_SCOPE_HDR).cast());
-            let new_dir = if !new_sec.is_null() {
-                Some(&*sift_scope_cow_open(index, &*new_p, sift_pg_w5a_part_section(&*new_p, SEC_SCOPE_HDR).cast()))
-            } else {
-                None
-            };
-            let old_n = old_dir.n;
-            let new_n = new_dir.map_or(0, |d| d.n);
-            let mut old_refs: *mut CCowBlockRef = ptr::null_mut();
-            let mut new_blks: *mut u32 = ptr::null_mut();
-            if old_n > 0 {
-                old_refs = crate::pg_result_val(Some(index), || {
-                    host_palloc(old_n as usize * size_of::<CCowBlockRef>(), false)
-                })
-                .cast();
-                let spans = (old_dir as *const CScopeCowDir).add(1).cast::<CScopeCowSpan>();
-                for (i, sp) in opt_slice(spans, old_n as usize).iter().enumerate() {
-                    *old_refs.add(i) = CCowBlockRef { header_blk: sp.header_blk, pad: 0, part_gen: sp.part_gen };
+        crate::pg_result(index.as_ptr(), || {
+            if let Some(old) = open_directory(Some(index), &*old_p)? {
+                let new = open_directory(Some(index), &*new_p)?;
+                let old_refs: Vec<_> = old.spans.iter().map(|s| (s.header_blk, s.part_gen)).collect();
+                let new_blks: Vec<_> = new.into_iter().flat_map(|d| d.spans).map(|s| s.header_blk).collect();
+                for (blk, gen_id) in diff_superseded_cow_spans(&old_refs, &new_blks, INVALID_BLOCK_NUMBER) {
+                    sift_pg_w6a_part_blocks_add(index, blk, gen_id, &mut vec)?;
                 }
             }
-            if let Some(nd) = new_dir
-                && new_n > 0
-            {
-                let mut eb = SiftErrBuf::default();
-                new_blks = sift_host_alloc(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    new_n as usize * size_of::<u32>(),
-                    4,
-                    false,
-                    &mut eb,
-                )
-                .cast();
-                let spans = (nd as *const CScopeCowDir).add(1).cast::<CScopeCowSpan>();
-                let new_blks_s = sift_pg_base::guard::opt_slice_mut(new_blks, new_n as usize);
-                let spans_s = sift_pg_base::guard::opt_slice(spans, new_n as usize);
-                for i in 0..new_n as usize {
-                    new_blks_s[i] = spans_s[i].header_blk;
-                }
-            }
-            for (blk, gen_id) in sift_rs_f2b_diff_cow_superseded(
-                opt_slice(old_refs, old_n as usize),
-                opt_slice(new_blks, new_n as usize),
-                INVALID_BLOCK_NUMBER,
-            ) {
-                crate::pg_result(index.as_ptr(), || sift_pg_w6a_part_blocks_add(index, blk, gen_id, &mut vec));
-            }
-            sift_pg_base::guard::free_opt(old_refs);
-            sift_pg_base::guard::free_opt(new_blks);
-        }
+            Ok(())
+        });
         release_old_blocks(index, &vec, old_cx, sift_pg_base::pg::context(cx.cast()));
     }
 }

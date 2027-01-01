@@ -269,7 +269,7 @@ impl ShapeSource for CScopeCursor {
 pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) -> Result<(), sift_host::SiftError> {
     unsafe {
         let store = &*scan.store.cast::<CF2Store>();
-        let cfg = &*scan.cfg.cast::<CScopeCfgFull>();
+        let cfg = &*scan.cfg;
         {
             Phase::InferShapes.visit();
             scan.begin_pass()?;
@@ -315,7 +315,7 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) -> R
             }
             let ng = s.ng;
             for g in 0..ng {
-                let rows = u32::from((*sift_f2s_slot_gdesc(&*p, s, g)).nrows);
+                let rows = u32::from(sift_f2s_slot_gdesc(&*p, s, g).nrows);
                 for (idx, st) in stats.iter_mut().enumerate() {
                     let l = idx as i32;
                     if !st.shape_needed {
@@ -458,7 +458,7 @@ impl ScopeBuild<'_> {
             crate::pg_result(rel, || scan.close());
             crate::pg_result(rel, || host_mcxt_delete(scan.cx));
             ok && if !cfg.owner.is_null() {
-                sift_f2s_cfg_deltas_clear(rel.cast::<sift_abi::HostRel>().as_ref(), store, cfg, ptr::null(), mr.version)
+                sift_f2s_cfg_deltas_clear(rel.cast::<sift_abi::HostRel>().as_ref(), store, cfg, None, mr.version)
             } else {
                 sift_f2s_deltas_clear(sift_pg_base::pg::held(rel), store, cfg.ord, mr.version)
             }
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
                 (count, rows)
             },
             |idx, g| {
-                let desc = &*sift_f2s_slot_gdesc(p, &raw[idx as usize], g);
+                let desc = sift_f2s_slot_gdesc(p, &raw[idx as usize], g);
                 u64::from(desc.nrows)
             },
         );
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
 }
 pub(crate) unsafe fn sift_f2s_granule_done(p: &CScopeParts, slot: &CScopeSlot, g: u32) {
     unsafe {
-        let rows = u32::from((*sift_f2s_slot_gdesc(p, slot, g)).nrows);
+        let rows = u32::from(sift_f2s_slot_gdesc(p, slot, g).nrows);
         let report = p.cfg().report_progress;
         let blocks = if report {
             let pages = u64::from(slot.d.nbytes).div_ceil(super::SIFT_PAGE_PAYLOAD as u64);
@@ -524,12 +524,7 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
     unsafe {
         let mut mem = CMemTracker::default();
         Phase::BuildSerial.visit();
-        sift_pg_w6b_mem_init_sub(
-            &mut mem,
-            c"scope_serial_scan".as_ptr(),
-            sift_pg_base::pg::context(scan.cx),
-            spec.mem_budget,
-        );
+        sift_pg_w6b_mem_init_sub(&mut mem, c"scope_serial_scan", sift_pg_base::pg::context(scan.cx), spec.mem_budget);
         let b = sift_scope_build_begin(&*core::ptr::from_ref(spec).cast(), scan.pm.cast());
         let granules = (*scan.input).sums.granules;
         crate::pg_result(scan.rel, || sift_f2s_dims_seed(&mut *b, dim_plan));
@@ -551,7 +546,7 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
                     0,
                 )
             });
-            if (*scan.cfg.cast::<CScopeCfgFull>()).report_progress {
+            if (*scan.cfg).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
             sift_scope_build_end(b, sift_pg_w6b_build_stats_ptr());

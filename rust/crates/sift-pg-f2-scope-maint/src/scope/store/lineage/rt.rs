@@ -5,7 +5,7 @@ use crate::scope::store::bridge_rt::sift_f2s_lineage_has_consumers;
 use crate::scope::store::hooks_exec::{
     sift_rs_f2b_lineage_eval_folded, sift_rs_f2b_lineage_eval_lossless, sift_rs_f2b_lineage_prune_encode,
 };
-use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_ref};
+use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg::{
     sift_pg_collect_derived_list, sift_pg_collect_derived_oids, sift_pg_lineage_lock_try, sift_pg_lineage_unlock,
     sift_pg_probe_preagg_floor, sift_pg_transform_abort, sift_pg_transform_attach_draft,
@@ -361,7 +361,8 @@ pub(crate) fn sift_f2b_hook_foreach_summary_run(
                 continue;
             }
             let mut sm: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-            status = sift_rs_f2b_scope_open_ref(Some(rel), &r, (&raw mut sm).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
+            status =
+                crate::scope::store::ctree_open_rt::open_summary_ref(Some(rel), &r, &mut sm, SIFT_SMETA_OPEN_LAZY_TOPK);
             if status.is_err() {
                 break;
             }

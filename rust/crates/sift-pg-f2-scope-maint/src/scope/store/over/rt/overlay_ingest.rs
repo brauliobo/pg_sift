@@ -29,7 +29,7 @@ use crate::scope::store::slot_meta_rt::{
 };
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
-use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
+use crate::scope::store::types::{CGenMap, CManifestRead};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -48,13 +48,10 @@ pub(crate) unsafe fn added_part_granule(
     g: u32,
     checked: &mut bool,
 ) -> bool {
-    let mut gone = ptr::null();
-    let ngone = unsafe { sift_f2s_granule_excl(p_ptr, s, g, &mut gone) };
-    let live = if ngone > 0 {
+    let gone = unsafe { sift_f2s_granule_excl(p_ptr, s, g) };
+    let live = if !gone.is_empty() {
         let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
-        let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), unsafe {
-            opt_slice(gone, ngone as usize)
-        });
+        let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), gone);
         if rows.is_empty() {
             return true;
         }
@@ -172,8 +169,7 @@ unsafe fn overlay_open_inner(
         let cap = sift_f2s_overlay_cap(&*p_ptr);
         (*p_ptr).live_overlay.set(true);
         sift_f2s_parts_visibility_begin(p_ptr, plan_ptr);
-        let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
-        sift_pg_meta_map(m_ptr, &mut named)?;
+        let named = CGenMap::from_summary(m_ptr)?;
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
         let bridge = crate::scope::store::open::BridgeRead::of(&*p_ptr);
@@ -206,7 +202,7 @@ unsafe fn overlay_open_inner(
             !p.keys.is_empty() && p.nchanged == 0 && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p, &mr));
         let mr_n = mr.n.max(0) as usize;
         let mut wanted = vec![!have_mask; mr_n.max(1)];
-        let mut part_at = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
+
         let rs_arr = {
             let mut ptr_r: *mut bool = ptr::null_mut();
             crate::call_host_ptr(|eb| {
@@ -216,11 +212,7 @@ unsafe fn overlay_open_inner(
             ptr_r
         };
         (*p_ptr).read_slab.set(rs_arr);
-        part_at.init(mr_n as u32);
-        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
-        for k in 0..mr_n {
-            part_at.insert(entries_s[k].part_id + 1, k as u32);
-        }
+        let part_at = &p.part_id_map;
         let mask = if have_mask {
             let mk = p.keys_mask(&p.added_span)?;
             let s_s = p.slots();
@@ -306,7 +298,7 @@ unsafe fn overlay_open_inner(
                 break;
             }
             let s = &p.slots()[i];
-            let settled = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin);
+            let settled = sift_pg_vis_part_inserts_settled(&s.d, xmin);
             let Some(k) = part_at.find(s.part_id + 1) else {
                 s.partition.set(-1);
                 continue;

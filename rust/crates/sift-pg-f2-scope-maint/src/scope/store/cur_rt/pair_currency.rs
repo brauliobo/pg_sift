@@ -415,7 +415,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                     let mut cfg = CScopeCfgFull::default();
                     let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
                     sift_f2s_cfg(&*rel, &*store_raw.cast(), ord, &mut cfg);
-                    sift_f2_scope_open_ref(&*rel, &*sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
+                    sift_f2_scope_open_ref(&*rel, &*sref, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK);
                     ok = sift_f2s_schema_matches(&*store, &m)
                         && cuts_as_declared(&cfg, &*store, &m)
                         && parts_match(&*rel, &*plan_raw.cast::<CPlanSnapshot>(), &m, &*snap, false)

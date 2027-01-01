@@ -1,7 +1,5 @@
 use crate::abi::consts::SEC_TID_HASH;
-pub(crate) use crate::f2::consts::{
-    SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-};
+pub(crate) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 use crate::f2::cube::cube::{sift_scube_bytes, sift_scube_copy};
 use crate::host::maxalign;
@@ -10,16 +8,15 @@ use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_cache_create_cx, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_mcxt_of,
-    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
-    sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
-    sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
+    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_over_slot_part,
+    sift_pg_probe_env, sift_pg_probe_register_syscache, sift_pg_tid_hash_find_batch,
 };
 use crate::scope::store::pg_leaf::sift_pg_part_section;
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
-use sift_abi::ffi::CRelFileLocator;
+
 use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) use sift_cache_room as sift_pg_cache_room;
 /* ---- 1. MVCC hot-cache delta layout & copy-in (replaces hot_cache_layout.h C copy) ---- */
@@ -269,20 +266,6 @@ pub(crate) fn sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result
     Ok(CacheCopy { cx, value: NonNull::new(copy) })
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
-pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
-    p_ptr: &CScopeParts,
-    s: &CScopeSlot,
-    loc_out: &mut CRelFileLocator,
-    part_gen_out: &mut u64,
-    ng_out: &mut u32,
-) {
-    let p = p_ptr;
-    unsafe {
-        crate::scope::store::types::sift_pg_rel_locator_copy(p.rel, loc_out);
-        *part_gen_out = s.part_gen;
-        *ng_out = s.ng;
-    }
-}
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,

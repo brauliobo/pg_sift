@@ -1,9 +1,8 @@
 use super::pg_leaf::sift_pg_plan_scopes as sift_f2b_hook_plan_scopes;
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-use crate::scope::store::cow::rt::{sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run};
-use core::ffi::c_void;
+
 use core::ptr;
-use sift_abi::HostRel;
+
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 pub(crate) unsafe fn sift_f2_scope_ref(plan: *const sift_pg_sys::pg::Plan, ord: i32) -> *const CSiftManifestScopeRef {
     unsafe {
@@ -23,41 +22,4 @@ pub(crate) unsafe fn sift_f2_scope_ref(plan: *const sift_pg_sys::pg::Plan, ord: 
         }
         ptr::null()
     }
-}
-pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    m: *mut c_void,
-    flags: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let ok = {
-        let mut __ho_val = false;
-        let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_scope_open_part_run(Some(rel), part, &mut *m.cast(), flags, output) })
-            .map(|()| __ho_val)
-    }?;
-    *ok_out = ok;
-    Ok(())
-}
-pub(crate) use crate::scope::store::cow::rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_scope_open_ref;
-pub(crate) unsafe fn sift_rs_f2b_ctree_open(
-    rel: Option<&HostRel>,
-    part: &sift_pg_col::host::types::CSiftPart,
-    m: *mut c_void,
-    flags: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let _f = || {
-            let ok = {
-                let mut __ho_val = false;
-                let output = &mut __ho_val;
-                (unsafe { sift_f2b_hook_ctree_open_run(rel, part, &mut *m.cast(), flags, output) }).map(|()| __ho_val)
-            }?;
-            *ok_out = ok;
-            Ok(())
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    })
 }

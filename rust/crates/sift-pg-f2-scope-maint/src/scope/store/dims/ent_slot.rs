@@ -4,8 +4,7 @@ use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::state::opt_slice;
 use sift_f2_scope_store::dims_decode::{match_flag_bits, slab_dict_tags_exact, zones_key_exists_selective};
 use sift_f2_scope_store::ent_slot_alg::{
-    LeafShapeAcc, TailRow, ZoneStep, bisect_slot_range, extract_replaced_granule_rows, mark_dead_flags,
-    match_single_day_measures, select_tail_ring_topk, u16_in_sorted,
+    LeafShapeAcc, TailRow, ZoneStep, mark_dead_flags, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
 pub(crate) unsafe fn decode_flags(
@@ -107,46 +106,4 @@ pub(crate) fn sift_rs_f2b_leaf_shape_step(
     a.started = cur.started;
     a.present = cur.present;
     a.absent = cur.absent;
-}
-pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
-    slots_base: *const u8,
-    slot_stride: usize,
-    base_off: usize,
-    ng_off: usize,
-    phys_first_off: usize,
-    slot_order: *const i32,
-    n: u32,
-    gidx: u32,
-    slot_idx_out: &mut u32,
-    phys_g_out: &mut u32,
-) -> bool {
-    unsafe {
-        if n == 0 || slots_base.is_null() {
-            return false;
-        }
-        let ord =
-            if slot_order.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(slot_order, n as usize)) };
-        let found = bisect_slot_range(n as usize, gidx, |mid| {
-            let idx = ord.map_or(mid, |o| o[mid] as usize);
-            let p = slots_base.add(idx * slot_stride);
-            let base = p.add(base_off).cast::<u32>().read_unaligned();
-            let ng = p.add(ng_off).cast::<u32>().read_unaligned();
-            let pf = p.add(phys_first_off).cast::<u32>().read_unaligned();
-            (idx, base, ng, pf)
-        });
-        match found {
-            Some((idx, pg)) => {
-                *slot_idx_out = idx as u32;
-                *phys_g_out = pg;
-                true
-            }
-            None => false,
-        }
-    }
-}
-pub(crate) fn sift_rs_f2b_extract_replaced_rows(replaced: &[u64], g: u32, out: &mut [u16]) -> u32 {
-    extract_replaced_granule_rows(replaced, g, out) as u32
-}
-pub(crate) fn sift_rs_f2b_match_single_day_meas(scope_phys: &[i32], cube_leaves: &[u16], out_idx: &mut [i32]) -> bool {
-    match_single_day_measures(scope_phys, cube_leaves, out_idx)
 }

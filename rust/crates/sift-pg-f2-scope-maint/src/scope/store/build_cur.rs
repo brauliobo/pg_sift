@@ -4,11 +4,11 @@ use sift_f2_scope_store::build_scope_alg::{
     DualExclCand, PartRunSlot, count_distinct_i64, select_dual_excl_leaf, sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
-    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans, extents_overlap_range,
-    find_duplicate_hop, select_pair_btree,
+    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, extents_overlap_range, find_duplicate_hop,
+    select_pair_btree,
 };
 pub use sift_f2_scope_store::store_build_cur_abi_types::{
-    CCowBlockRef, CDualExclCand, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
+    CDualExclCand, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
 };
 use sift_pg_base::backend_cell::StateCell;
 pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
@@ -58,16 +58,6 @@ pub(crate) fn drain_holds() -> Vec<i32> {
 }
 pub(crate) fn subxact_holds(is_abort: bool, my_subid: u32, parent_subid: u32) -> Vec<i32> {
     BRIDGE_HOLDS.with_data(|h| h.on_subxact(is_abort, my_subid, parent_subid))
-}
-pub(crate) fn sift_rs_f2b_diff_cow_superseded(
-    old_spans: &[CCowBlockRef],
-
-    new_blks: &[u32],
-
-    invalid_blk: u32,
-) -> Vec<(u32, u64)> {
-    let pairs: Vec<_> = old_spans.iter().map(|r| (r.header_blk, r.part_gen)).collect();
-    diff_superseded_cow_spans(&pairs, new_blks, invalid_blk)
 }
 pub fn sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32 {
     BTREE_MEMO.with(|m| {

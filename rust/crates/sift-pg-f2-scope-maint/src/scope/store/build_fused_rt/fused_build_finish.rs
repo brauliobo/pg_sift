@@ -1,7 +1,7 @@
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_rt::{sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec_init, use_l1_meas_only};
 use super::super::ent_cb_rt::sift_f2s_source;
-use super::super::ent_rt::{sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_new};
+use super::super::ent_rt::{parts_new, sift_f2s_leaf_direct, sift_f2s_leaf_shape};
 use super::super::fuse_rt::scope_file_name;
 use super::super::fuse_rt::{close_sources, open_sources};
 use super::super::pack_open::CSiftManifestScopeRef;
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             sift_pg_w6b_mcxt_set_parent(sift_pg_base::pg::context(cx.cast()), sift_pg_base::pg::context(fz.bcx));
             for s in 0..(*fz.h).nscopes {
                 let (fs, wb) = (&*fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize));
-                let p_raw = sift_f2s_parts_new(
+                let p_raw = parts_new(
                     &*fz.index,
                     &mut *store,
                     sift_pg_base::pg::held(fz.heap),
@@ -356,7 +356,7 @@ pub(super) unsafe fn manifest_parts(
         pm.from_btree &= (flags & SIFT_SCOPEREF_PREBUILT) == 0;
         sift_f2s_fuse_cfg(&*fz.index, store, &*fs, &fs.maps, cfg);
         let n = sift_f2s_parts_in_manifest(mr);
-        let p = sift_f2s_parts_new(
+        let p = parts_new(
             &*fz.index,
             &mut *core::ptr::from_mut(store).cast(),
             &*fz.heap,
@@ -373,8 +373,11 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
     unsafe {
         let fz = &mut *fz_ptr;
         sift_f2_scope_fuse_flush(fz);
-        let (cx, old) =
-            open_temp_mcxt(fz.index.cast::<sift_abi::HostRel>().as_ref(), c"sift scope fused summaries".as_ptr());
+        let (cx, old) = crate::scope::store::common::mcxt_create_switch(
+            fz.index.cast::<sift_abi::HostRel>().as_ref(),
+            c"sift scope fused summaries",
+            false,
+        );
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         sift_pg_f2_store_open(fz.index.cast::<sift_abi::HostRel>().as_ref(), &mut store)?;
@@ -382,8 +385,11 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
         let nscopes = (*fz.h).nscopes;
         let mut held = 0u32;
         for s in 0..nscopes {
-            let (scx, prev) =
-                open_temp_mcxt(fz.index.cast::<sift_abi::HostRel>().as_ref(), c"sift scope fused check".as_ptr());
+            let (scx, prev) = crate::scope::store::common::mcxt_create_switch(
+                fz.index.cast::<sift_abi::HostRel>().as_ref(),
+                c"sift scope fused check",
+                false,
+            );
             let mut cfg = CScopeCfgFull::default();
             let mut pm = SiftScopePairMapC::default();
             if mr.n > 0 {

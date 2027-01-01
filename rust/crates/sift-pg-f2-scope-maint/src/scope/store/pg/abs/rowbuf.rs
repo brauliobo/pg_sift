@@ -1,13 +1,11 @@
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeLeafAggC, SiftScopeShapeC};
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CRowBuf};
-use crate::scope::store::map_cells::CSiftStrCell;
+
 use crate::scope::store::members_scan_rt::CColVal;
-use crate::scope::store::over::core::CSiftF2ScopeCell;
 use crate::scope::store::pg::abs::*;
 use crate::scope::store::pg::part_manifest::{
-    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_w4_granule_open_part,
-    sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
+    sift_pg_w4_granule_open_part, sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
 };
 use crate::scope::store::pg::phase_stats::{sift_pg_f2_delta_attnum, sift_pg_rowbuf_is_group, sift_pg_store_is_table};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -146,44 +144,25 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         crate::scope::store::pg::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out)
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
-    rb: *const c_void,
-    row: i32,
-    leaves: *const i32,
-    nl: i32,
-    dst: *mut CSiftF2ScopeCell,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let leaves_s = sift_pg_base::guard::opt_slice(leaves, nl.max(0) as usize);
-        for j in 0..nl.max(0) as usize {
-            crate::call_host_ptr(|err| {
-                crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell(
-                    i64::from(leaves_s[j]),
-                    i64::from(row),
-                    rb.cast(),
-                    dst.add(j).cast(),
-                    err,
-                )
-            })?;
+impl crate::scope::store::map_cells::CellBatch<'_> {
+    pub(crate) unsafe fn copy_row(&mut self, rb: &CRowBuf, row: u32, index: usize) -> Result<(), sift_host::SiftError> {
+        let start = index * self.leaves.len();
+        let dst = &mut self.cells[start..start + self.leaves.len()];
+        unsafe {
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(self.out.as_ptr());
+            for (&leaf, cell) in self.leaves.iter().zip(dst) {
+                crate::call_host_ptr(|err| {
+                    crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell(
+                        i64::from(leaf),
+                        i64::from(row),
+                        core::ptr::from_ref(rb).cast(),
+                        core::ptr::from_mut(cell).cast(),
+                        err,
+                    )
+                })?;
+            }
         }
         Ok(())
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
-    rb: *const CRowBuf,
-    row: i32,
-    leaves: *const i32,
-    nleaves: i32,
-    cells: *mut CSiftF2ScopeCell,
-    out: &sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.as_ptr());
-        let st = sift_pg_rowbuf_copy_cells(rb.cast(), row, leaves, nleaves, cells.cast());
-        drop(_mcxt);
-        st
     }
 }
 pub(crate) unsafe fn sift_pg_preagg_gran_step(
@@ -310,46 +289,19 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
     rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
-    leaves: *const i32,
-    nleaves: i32,
-    nrows_out: *mut i32,
-    v_buf: *mut CGranuleView,
-) -> Result<(), sift_host::SiftError> {
-    let ncols = unsafe { (*(part)).hdr().ncols } as usize;
+    leaves: &[i32],
+) -> Result<(CGranuleView, usize), sift_host::SiftError> {
+    let ncols = unsafe { (*part).hdr().ncols } as usize;
     let mut want = vec![false; ncols.max(1)];
-    for j in 0..nleaves.max(0) as usize {
-        let lf = unsafe { *leaves.add(j) } as usize;
-        if lf < want.len() {
-            want[lf] = true;
+    for &leaf in leaves {
+        if let Some(flag) = want.get_mut(leaf as usize) {
+            *flag = true;
         }
     }
     let mut gd = CSiftGranuleDesc::default();
-    let st = unsafe { sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast()) };
-    if st.is_ok() {
-        unsafe { *nrows_out = i32::from(gd.nrows) };
-    }
-    st
-}
-pub(crate) unsafe fn sift_pg_granule_decode_col(
-    v_buf: *const c_void,
-    leaf: i32,
-    iv: *mut i64,
-    fv: *mut f64,
-    sv: *mut CSiftStrCell,
-    nl: *mut bool,
-    tag: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = if !iv.is_null() {
-            sift_pg_granule_ints(v_buf.cast(), leaf, iv, nl)
-        } else if !fv.is_null() {
-            sift_pg_granule_f8(v_buf.cast(), leaf, fv, nl)
-        } else {
-            sift_pg_granule_strs(v_buf.cast(), leaf, sv)
-        };
-        st?;
-        sift_pg_w4_granule_tags(v_buf.cast(), leaf, tag)
-    }
+    let mut view = CGranuleView::new_zeroed();
+    unsafe { sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, &mut view)? };
+    Ok((view, gd.nrows as usize))
 }
 pub(crate) unsafe fn sift_pg_granule_tags_exact(
     v: *const CGranuleView,

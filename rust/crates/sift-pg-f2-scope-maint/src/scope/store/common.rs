@@ -1,7 +1,5 @@
-use super::map_cells;
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use core::ffi::c_void;
 use core::ptr;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -79,9 +77,8 @@ pub(crate) unsafe fn host_grow_buf(
     }
 }
 pub(crate) fn create_temp_allocset(name: &core::ffi::CStr) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
-    let (mut cx, mut out_cx) = (ptr::null_mut(), ptr::null_mut());
-    unsafe { map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx) }?;
-    Ok((cx, out_cx))
+    let parent = super::pg_leaf::sift_host_current_mcxt();
+    Ok((unsafe { mcxt_create_child(name, false) }?, parent))
 }
 pub use crate::shared::CScopeChunkExtent;
 pub use crate::shared::CSiftByteRange;
@@ -112,22 +109,11 @@ pub(crate) unsafe fn mcxt_create_switch(
     rel: Option<&HostRel>,
     name: &core::ffi::CStr,
     exact: bool,
-) -> (*mut c_void, sift_pg_base::pg::PgMcxtGuard) {
-    let mut cx = ptr::null_mut();
-    let old = unsafe {
-        let cur = super::pg_leaf::sift_host_current_mcxt();
-        sift_pg_base::pg::frame::pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| {
-            crate::scope::store::pg::sift_pg_mcxt_create(
-                sift_pg_base::pg::context(cur),
-                name.as_ptr(),
-                exact,
-                &mut cx,
-                eb,
-            )
-        });
-        sift_pg_base::pg::PgMcxtGuard::switch(cx)
-    };
-    (cx.cast(), old)
+) -> (*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard) {
+    unsafe {
+        let cx = crate::pg_result_val(rel, || mcxt_create_child(name, exact));
+        (cx, sift_pg_base::pg::PgMcxtGuard::switch(cx))
+    }
 }
 #[inline]
 pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::core::CSiftMeasMask {
@@ -199,14 +185,6 @@ pub(crate) unsafe fn horizon_begin_pair(rel: &HostRel, summary: &sift_abi::HostR
                 }
                 Ok(())
             });
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn free_nonnull_ptrs(ptrs: &[*mut c_void]) {
-    for &p in ptrs {
-        if !p.is_null() {
-            unsafe { sift_host_free(p) };
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::scope::store::prebuilt_lineage::{
     sift_rs_f2b_lineage_abort, sift_rs_f2b_lineage_attach_run, sift_rs_f2b_lineage_fold_add,
     sift_rs_f2b_lineage_parse_bytes, sift_rs_f2b_lineage_prune, sift_rs_f2b_prebuildable, sift_rs_f2b_scope_dependents,
 };
-use crate::scope::store::v3_rt::sift_f2b_hook_lazy_slot_load_run;
+
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -133,15 +133,4 @@ pub unsafe fn sift_f2s_commit_lineage_cas(
 }
 pub(crate) unsafe fn sift_f2s_lineage_prune(rel: &sift_abi::HostRel) {
     unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_lineage_prune(rel)) };
-}
-pub(crate) unsafe fn sift_f2s_lazy_slot_load<'a>(
-    p: &'a crate::scope::store::structs::CScopeParts,
-    gidx: u32,
-    g: &mut u32,
-) -> &'a crate::scope::store::structs::CScopeSlot {
-    unsafe {
-        crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            sift_f2b_hook_lazy_slot_load_run(p, gidx, g)
-        })
-    }
 }

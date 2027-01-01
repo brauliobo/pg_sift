@@ -4,8 +4,7 @@ use sift_f2_scope_store::cfg_plan::{
     validate_measures_option,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, build_group_estart, cow_dir_any_moved, pair_pages_bsearch_span, scope_refs_cas_match,
-    scope_refs_superseded_pairs,
+    ScopeRefId, build_group_estart, cow_dir_any_moved, scope_refs_cas_match, scope_refs_superseded_pairs,
 };
 pub(crate) fn group_starts(counts: &[i64], isnull: &[bool], dst: &mut [u32]) -> u32 {
     let starts = build_group_estart(counts, isnull);
@@ -27,9 +26,6 @@ pub(crate) fn superseded_pairs(old: &[F2bScopeRefIdC], new: &[F2bScopeRefIdC], h
 pub(crate) fn sift_rs_f2b_cow_dir_any_moved(span_gens: &[u64], moved_gens: &[u64]) -> bool {
     let (sg, mg) = (span_gens, moved_gens);
     cow_dir_any_moved(sg, mg)
-}
-pub(crate) fn sift_rs_f2b_pair_pages_bsearch(span_ids: &[i64], target: i64) -> u32 {
-    pair_pages_bsearch_span(span_ids, target) as u32
 }
 pub(crate) fn to_cfg_meta(c: &F2bCfgColMetaC) -> CfgColMeta {
     CfgColMeta {

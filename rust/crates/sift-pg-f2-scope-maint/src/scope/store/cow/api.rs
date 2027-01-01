@@ -1,37 +1,24 @@
+use super::rt::inspect_directory;
 use crate::cube::abi::SectionRead;
-use crate::preagg::derived::abi::SiftDerivedBuild;
-use crate::scope::store::chunk::cow::{CScopeCowDir, sift_rs_f2b_cow_open};
-use crate::scope::store::chunk::cow_plan::{
-    sift_rs_f2b_cow_dead_bytes, sift_rs_f2b_cow_link, sift_rs_f2b_cow_needs_repack, sift_rs_f2b_cow_repack,
-};
+use crate::scope::store::chunk::cow_plan::{cow_dir_dead_bytes_slice, cow_dir_select_slice};
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref};
+use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::spill_handoff::{
     CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish,
     sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open,
 };
-use core::ffi::{c_char, c_void};
-use core::ptr;
+use crate::shared::SiftPartDesc;
+use core::ffi::c_char;
 use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeMeta;
 use sift_pg_base::pg::frame::global as pg_global;
-/* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
-pub(crate) unsafe fn sift_scope_cow_open(
-    rel: &HostRel,
-    root: &sift_pg_col::host::types::CSiftPart,
-    data: *const u8,
-) -> *const CScopeCowDir {
-    let mut d = ptr::null();
-    unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_cow_open(Some(rel), root, data.cast(), &mut d)) };
-    d
-}
-pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: &HostRel, root: *const sift_abi::HostPlannerInfo) -> bool {
-    let mut need = false;
+pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: &HostRel, root: &SiftPartDesc) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_rs_f2b_cow_needs_repack(rel, &*root.cast(), &mut need))
-    };
-    need
+        crate::pg_result_val(Some(rel), || {
+            inspect_directory(rel, root, |spans| !spans.is_empty() && cow_dir_select_slice(spans, None))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     rel: *mut HostRel,
@@ -40,31 +27,9 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     total_bytes: *mut u64,
 ) {
     unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_cow_dead_bytes(&*rel, &*root.cast(), &mut *dead_bytes, &mut *total_bytes));
+        (*dead_bytes, *total_bytes) =
+            crate::pg_result_val(Some(&*rel), || inspect_directory(&*rel, &*root.cast(), cow_dir_dead_bytes_slice));
     }
-}
-pub(crate) unsafe fn sift_scope_cow_repack(
-    rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
-    root: *mut sift_abi::HostPlannerInfo,
-    publication_cost: u64,
-    started: u64,
-) -> bool {
-    let mut done = true;
-    unsafe {
-        crate::pg_result(rel.as_ptr(), || {
-            sift_rs_f2b_cow_repack(rel, build, &mut *root, publication_cost, started, &mut done)
-        });
-    }
-    done
-}
-pub(crate) unsafe fn sift_scope_cow_link(
-    rel: &HostRel,
-    root: *const sift_abi::HostPlannerInfo,
-    staging: *const c_void,
-    build: *mut SiftDerivedBuild<'_>,
-) {
-    unsafe { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_cow_link(rel, &*root, staging, build)) };
 }
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
@@ -72,16 +37,26 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
     m: *mut SiftScopeMeta,
     flags: u32,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_f2b_scope_open_part(&*rel, &*part, m.cast(), flags, &mut ok)
-        });
+        crate::pg_result_val(Some(&*rel), || {
+            super::super::ctree_open_rt::open_summary_part(
+                Some(&*rel),
+                crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(&*part),
+                &mut *m.cast(),
+                flags,
+            )
+        })
     }
-    ok
 }
-pub(crate) unsafe fn sift_f2_scope_open_ref(rel: &HostRel, sref: &CSiftManifestScopeRef, m: *mut c_void, flags: u32) {
-    unsafe { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_scope_open_ref(Some(rel), sref, m, flags)) };
+pub(crate) unsafe fn sift_f2_scope_open_ref(
+    rel: &HostRel,
+    sref: &CSiftManifestScopeRef,
+    m: &mut crate::cube::abi::SiftScopeMetaC,
+    flags: u32,
+) {
+    unsafe {
+        crate::pg_try_fn(rel.as_ptr(), || super::super::ctree_open_rt::open_summary_ref(Some(rel), sref, m, flags))
+    };
 }
 impl SectionRead for CScopeChunkReader {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {

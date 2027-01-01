@@ -2,7 +2,7 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::ScopeBuild;
-use super::ent_rt::sift_f2s_parts_new;
+use super::ent_rt::parts_new;
 use super::entity::ScopeEntity;
 use super::open::sift_f2s_cfg_rings_of;
 use super::open::{BridgeRead, UnnamedPart, add_named_parts};
@@ -148,7 +148,11 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             } else {
                 let mut cell = SiftScopeMonthCellC::default();
                 let off = sift_f2a_l2_month_dir_off(r) + (i * size_of::<SiftScopeMonthCellC>()) as u64;
-                sift_scope_bytes_read(m.l2.get(), off, size_of::<SiftScopeMonthCellC>(), (&raw mut cell).cast());
+                sift_scope_bytes_read(
+                    m.l2.get(),
+                    off,
+                    sift_pg_base::guard::opt_slice_mut((&raw mut cell).cast(), size_of::<SiftScopeMonthCellC>()),
+                );
                 cell.month_id
             };
             put_cube(d, m, r, mid);
@@ -215,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
         for sec in [&m.ent_route, &m.member_keys, &m.pair_ckpt_v2, &m.entity_month] {
             if sec.len() > 0 {
                 let mut buf = vec![0u8; sec.len() as usize];
-                sift_scope_bytes_read((*sec).get(), 0, buf.len(), buf.as_mut_ptr().cast());
+                sift_scope_bytes_read((*sec).get(), 0, &mut buf);
                 si_append(&mut d, &buf);
             }
         }
@@ -396,7 +400,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             {
                 sift_f2s_cfg_rings_of(&mut cfg, &*store.cast(), &meta);
                 sift_f2s_dims_of(&mut cfg, &*store.cast(), &meta);
-                let p_raw = sift_f2s_parts_new(
+                let p_raw = parts_new(
                     &*storage.base.cast::<sift_abi::HostRel>(),
                     &mut *store,
                     fact,

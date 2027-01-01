@@ -22,8 +22,7 @@ use crate::scope::store::pg_leaf::sift_pg_debug1;
 use crate::scope::store::pg_leaf::{create_temp_mcxt, enter_temp_mcxt, sift_pg_part_open_desc};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{
-    CGenMap, CManifestRead, CScopeCursor, CScopeInput, sift_pg_bridge_coverage, sift_pg_gen_map_init,
-    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_meta_map,
+    CGenMap, CManifestRead, CScopeCursor, CScopeInput, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
 };
 use core::mem::size_of;
 use core::ptr;
@@ -215,10 +214,9 @@ pub(crate) unsafe fn diff_parts(
             (entries.iter().map(|e| e.nparts).sum(), old.hdr.nparts)
         };
         let mut seen = vec![false; (nold as usize).max(1)];
-        let [mut named, mut live, mut covered] =
-            [CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 }; 3];
+        let mut named;
         let mut added_rows = vec![0u64; (nman as usize).max(1)];
-        let mut bu_rows = 0u64;
+
         let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
         let mut av_rows = SiftScopeAbsorbedC::default();
         let mut av_hz = 0u64;
@@ -228,17 +226,16 @@ pub(crate) unsafe fn diff_parts(
             sift_pg_horizon_u64(rel.cast::<sift_abi::HostRel>().as_ref(), &mut av_hz)?;
         }
         if let Some(scan) = &scan {
-            sift_pg_gen_map_init(&mut named, nold.max(1))?;
+            named = CGenMap::new(nold)?;
             for (i, run) in scan.runs.iter().enumerate() {
                 if run.part_gen != 0 && named.find(run.part_gen).is_none() {
                     named.insert(run.part_gen, i as u32);
                 }
             }
         } else {
-            sift_pg_meta_map(old, &mut named)?;
+            named = CGenMap::from_summary(old)?;
         }
-        sift_pg_gen_map_init(&mut live, nman.max(1))?;
-        sift_pg_gen_map_init(&mut covered, nman.max(1))?;
+        let mut live = std::collections::HashSet::with_capacity(nman as usize);
         d.retired = crate::f2::scope::store::common::host_palloc((nold as usize).max(1) * 8, false)?.cast();
         d.added =
             crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * size_of::<CScopeNewPart>(), false)?
@@ -264,7 +261,9 @@ pub(crate) unsafe fn diff_parts(
             }
             for j in 0..np.max(0) as usize {
                 let pd = &*parts.add(j);
-                live.insert(pd.part_gen, 0);
+                if pd.part_gen != 0 {
+                    live.insert(pd.part_gen);
+                }
                 let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                 if !at_wm {
                     d.unmerged_rows += pd.nrows.saturating_sub(pd.ndead);
@@ -320,7 +319,7 @@ pub(crate) unsafe fn diff_parts(
         for e in 0..nold {
             let gen_id =
                 if let Some(scan) = &scan { scan.runs[e as usize].part_gen } else { part_at(old, e)?.part_gen };
-            if gen_id != 0 && !seen[e as usize] && live.find(gen_id).is_none() {
+            if gen_id != 0 && !seen[e as usize] && !live.contains(&gen_id) {
                 *d.retired.add(d.nretired as usize) = gen_id;
                 d.nretired += 1;
             }
@@ -328,22 +327,16 @@ pub(crate) unsafe fn diff_parts(
         d.nretired = sort_dedup(sift_pg_base::guard::opt_slice_mut(d.retired, d.nretired as usize)) as u32;
         d.nabsorbing = sort_dedup(sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize)) as u32;
         if d.nretired > 0 {
-            let mut cov_ok = false;
-            sift_pg_bridge_coverage(
+            if let Some((covered, bu_rows)) = crate::scope::store::bridge_rt::bridge_coverage(
                 rel.cast::<sift_abi::HostRel>().as_ref(),
-                d.retired,
-                d.nretired,
+                sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize),
                 &live,
-                &named,
-                &mut covered,
-                &mut bu_rows,
-                &mut cov_ok,
-            )?;
-            if cov_ok {
+                named.generations(),
+            )? {
                 d.nbridged = d.nretired;
                 for i in 0..(d.nadded as usize) {
                     let g = (*d.added.add(i)).part_gen;
-                    if covered.find(g).is_some() {
+                    if covered.contains(&g) {
                         d.bridged_rows += added_rows[i];
                     }
                 }
@@ -357,7 +350,7 @@ pub(crate) unsafe fn diff_parts(
             mr.n - dirty
         ));
         if scan.is_some() {
-            crate::scope::store::common::free_nonnull_ptrs(&[named.gen_arr.cast(), named.val_arr.cast()]);
+            named.release();
         }
         Ok(d)
     }

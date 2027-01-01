@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                 wspec.pool_budget = &mut pb;
                 sift_pg_w6b_mem_init_sub(
                     &mut mem,
-                    c"scope_par_merge".as_ptr(),
+                    c"scope_par_merge",
                     sift_pg_base::pg::context(mcx),
                     merge_budget as u64,
                 );
@@ -110,7 +110,9 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                 wcp.cx = mcx;
                 wcp.mr = &mut mr;
                 wcp.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
-                let mut pm = sift_f2s_pair_attach((*sh).pairs.as_ptr().cast(), sh.byte_add((*sh).pairs_off).cast());
+                let mut pm = crate::pg_result_val(w.index.as_ref(), || {
+                    sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast())
+                });
                 crate::pg_result(w.index, || {
                     open_merge_readers(
                         &mut *sh,
@@ -199,7 +201,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ScopeBuildShared) -> bo
                 size_of_val(&pair_ref),
                 pair_bytes(&*par.pm.cast())
             ));
-            sift_pg_base::guard::copy_opt((&raw const pair_ref).cast::<u8>(), (*sh).pairs.as_mut_ptr(), 80);
+            (*sh).pairs = pair_ref;
             sift_pg_base::guard::opt_slice_mut((*ldr).parts.cast::<u8>(), parts_sz).fill(0);
             sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
         }
@@ -443,12 +445,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 )
             });
             let mut mem = CMemTracker::default();
-            sift_pg_w6b_mem_init_sub(
-                &mut mem,
-                c"scope_par_merge".as_ptr(),
-                sift_pg_base::pg::context(mcx),
-                merge_budget as u64,
-            );
+            sift_pg_w6b_mem_init_sub(&mut mem, c"scope_par_merge", sift_pg_base::pg::context(mcx), merge_budget as u64);
             let mut pb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: merge_budget as u64, live_cx: mcx };
             let old = sift_pg_base::pg::mcxt_current();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);

@@ -13,7 +13,7 @@ use crate::scope::store::pg::{
     sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe, sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid,
     sift_pg_w6a_dv_stream_len, sift_pg_w6a_part_read_tids, sift_pg_w6a_proc_self,
 };
-use crate::scope::store::types::CGenMap;
+
 use crate::shared::SiftPartDesc;
 use core::mem::size_of;
 use core::ptr;
@@ -121,30 +121,16 @@ unsafe fn bridge_coverage_record(rel: Option<&HostRel>, generation: u64) -> Resu
     }))
 }
 
-pub(crate) unsafe fn sift_f2s_bridge_coverage(
+pub(crate) fn bridge_coverage(
     rel: Option<&HostRel>,
     retired: &[u64],
-    live: &[u64],
-    named: &[u64],
-    covered: &mut CGenMap,
-    unnamed_rows: &mut u64,
-) -> Result<bool, SiftError> {
-    let generations = |entries: &[u64]| entries.iter().copied().filter(|&g| g != 0).collect();
-    let result = walk_bridge_coverage(
-        retired,
-        &generations(live),
-        &generations(named),
-        SIFT_BRIDGE_MAX_HOPS,
-        |generation| unsafe { bridge_coverage_record(rel, generation) },
-    )?;
-    let Some((gens, added_unnamed)) = result else {
-        return Ok(false);
-    };
-    for generation in gens {
-        unsafe { covered.insert(generation, 0) };
-    }
-    *unnamed_rows += added_unnamed;
-    Ok(true)
+    live: &std::collections::HashSet<u64>,
+    named: impl Iterator<Item = u64>,
+) -> Result<Option<(std::collections::HashSet<u64>, u64)>, SiftError> {
+    let result = walk_bridge_coverage(retired, live, &named.collect(), SIFT_BRIDGE_MAX_HOPS, |generation| unsafe {
+        bridge_coverage_record(rel, generation)
+    })?;
+    Ok(result.map(|(gens, rows)| (gens.into_iter().collect(), rows)))
 }
 pub(crate) unsafe fn sift_f2s_bridge_deletes(
     rel: &HostRel,

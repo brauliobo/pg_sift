@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_scope_storage_open(
 ) -> bool {
     unsafe {
         crate::pg_result_val(((*storage).summaries).cast::<sift_abi::HostRel>().as_ref(), || {
-            storage_open(&*storage, ord, meta.cast(), flags)
+            storage_open(&*storage, ord, &mut *meta.cast(), flags)
         })
     }
 }

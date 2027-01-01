@@ -1,5 +1,6 @@
 pub mod summary_maintenance;
 pub use self::summary_maintenance::*;
+pub(super) use super::INVALID_BLOCK_NUMBER;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_rt::{ScopeBuild, sift_f2s_prepare_table_build};
 pub(super) use super::cur_rt::{PairJournal, sift_f2s_delta_only, sift_f2s_named_rows, sift_f2s_pairs_unchanged};
@@ -10,23 +11,17 @@ pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create};
-pub(super) use super::slot_abi::{CPlanSnapshot, sift_pg_w5a_part_section};
+pub(super) use super::slot_abi::CPlanSnapshot;
 pub(super) use super::slot_meta_rt::sift_f2s_parts_in_manifest;
 pub(super) use super::storage_api::sift_scope_storage_open;
-pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
-pub(super) use crate::c::sift_host_alloc;
-pub(super) use crate::f2::consts::SEC_SCOPE_COW_DIR;
 pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 pub(super) use crate::scope::store::abi::*;
-pub(super) use crate::scope::store::build_cur::{CCowBlockRef, sift_rs_f2b_diff_cow_superseded};
+
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg_options_rs, sift_f2s_predicate_col};
 pub(super) use crate::scope::store::cfg::structs::CScopeCfgFull;
-pub(super) use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan};
-pub(super) use crate::scope::store::cow::api::{
-    sift_scope_cow_link, sift_scope_cow_needs_repack, sift_scope_cow_open, sift_scope_cow_repack,
-};
+pub(super) use crate::scope::store::cow::api::sift_scope_cow_needs_repack;
 use crate::scope::store::pg::derived_relations::{start_scope_build, validate_journals};
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
@@ -36,9 +31,7 @@ pub(super) use crate::scope::store::unnamed::{sift_f2s_par_bg_workers, sift_f2s_
 pub(super) use crate::shared::SiftPartDesc;
 pub(super) use core::cell::RefCell;
 pub(super) use core::ffi::c_void;
-pub(super) use core::mem::size_of;
 pub(super) use core::ptr;
-pub(super) use sift_abi::SiftErrBuf;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg::RegisteredSnap;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
@@ -337,7 +330,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
             crate::scope::store::cow::api::sift_f2_scope_open_ref(
                 &*summary.cast::<sift_abi::HostRel>(),
                 &r,
-                (&raw mut meta).cast(),
+                &mut meta,
                 SIFT_SMETA_OPEN_LAZY_TOPK,
             );
             for j in 0..max_stamps.max(0) as usize {
@@ -356,29 +349,24 @@ pub(crate) unsafe fn sift_scope_am_delta_only(
     ledger_ptr: &SiftDerivedLedger,
     plan: &CPlanSnapshot,
 ) -> bool {
+    let Some(base) = base else {
+        return false;
+    };
     let ledger = ledger_ptr;
     let Some(root) = ledger.records.first() else {
         return false;
     };
     if ledger.header.derived_state != SIFT_DERIVED_READY
         || !unsafe { sift_pg_w6a_derived_record(ledger_ptr, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null()
-        || !unsafe {
-            sift_f2s_delta_only(base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), index.as_ptr(), ptr::null(), plan)
-        }
+        || !unsafe { sift_f2s_delta_only(base, index, None, plan) }
     {
         return false;
     }
     let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        crate::scope::store::cow::api::sift_f2_scope_open_ref(
-            index,
-            &r,
-            (&raw mut meta).cast(),
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
-        let cur =
-            sift_f2s_delta_only(base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), index.as_ptr(), &meta, plan);
+        crate::scope::store::cow::api::sift_f2_scope_open_ref(index, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+        let cur = sift_f2s_delta_only(base, index, Some(&meta), plan);
         sift_scope_meta_close(&mut meta);
         cur
     }
@@ -406,7 +394,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
             ledger.header.derived_state == SIFT_DERIVED_READY
                 && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
                 && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
-                    || sift_f2s_delta_only(base, summary.cast(), meta, plan))
+                    || sift_f2s_delta_only(&*base, &*summary, meta.as_ref(), &*plan))
                 && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap.as_ptr())
         })
     }
@@ -523,12 +511,7 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
     let r = summary_ref(root);
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        crate::scope::store::cow::api::sift_f2_scope_open_ref(
-            index,
-            &r,
-            (&raw mut meta).cast(),
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
+        crate::scope::store::cow::api::sift_f2_scope_open_ref(index, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
         let (current, journal_lagged) = PairJournal::new(&*index.as_ptr(), 0, &meta, &snap).current(for_refresh);
         let mut changed = !current || (restamp_journal && journal_lagged);
         if changed {
@@ -566,7 +549,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
         return true;
     }
     let root = prev.records.first();
-    root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(&*index, (&raw const root.part).cast()) })
+    root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(&*index, &root.part) })
 }
 pub(super) unsafe fn open_summary_plan(
     base: &sift_abi::HostRel,
@@ -577,12 +560,7 @@ pub(super) unsafe fn open_summary_plan(
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut plan: *const CPlanSnapshot = ptr::null();
     unsafe {
-        crate::scope::store::cow::api::sift_f2_scope_open_ref(
-            index,
-            &r,
-            (&raw mut meta).cast(),
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
+        crate::scope::store::cow::api::sift_f2_scope_open_ref(index, &r, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
         crate::pg_result(base.as_ptr(), || {
             sift_pg_w4_plan_cache_get(base.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &mut plan)
         });

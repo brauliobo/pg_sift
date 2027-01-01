@@ -279,12 +279,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     unsafe {
         *delta_only_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            let d_only = crate::scope::store::cur_rt::sift_f2s_delta_only(
-                base.as_ptr(),
-                index.as_ptr(),
-                meta.cast(),
-                plan.cast(),
-            );
+            let d_only = crate::scope::store::cur_rt::sift_f2s_delta_only(base, index, meta.as_ref(), &*plan.cast());
             *delta_only_out = d_only;
             if !d_only {
                 let stg = CScopeStorageFull {
@@ -298,8 +293,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                 let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull =
                     sift_pg_base::zero::FromZeros::new_zeroed();
                 crate::scope::store::open::sift_f2s_storage_cfg((&raw const stg).cast(), store.cast(), 0, &mut cfg);
-                bloom =
-                    crate::scope::store::cur_rt::sift_f2s_read_bloom(Some(base), &*store.cast(), &cfg, ptr::null_mut());
+                bloom = crate::scope::store::cur_rt::sift_f2s_read_bloom(Some(base), &*store.cast(), &cfg, None);
             }
         })
     }?;

@@ -3,7 +3,6 @@ use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::map_phys_of;
 use super::pg::pg_alloc_raw;
 use super::pg_leaf::sift_pg_invariant_fail;
-use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::abi::consts::{SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
 use crate::cube::object::node_at;
@@ -328,8 +327,7 @@ pub(crate) unsafe fn sift_f2s_member_mask(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let first = granules.start;
-        let mut local = 0;
-        let s = sift_pg_over_slot_of(p, first, &mut local)?;
+        let (s, local) = p.granule(first)?;
         let (member_leaf, mut leaf) = (p.cfg().member_leaf, -1i32);
         let rs = sift_pg_slot_phys_direct(p, s, member_leaf, false, &mut leaf);
         rs?;
@@ -412,7 +410,7 @@ unsafe fn route_want_slots(
                     let mut nr = 0u32;
                     sift_rs_f2a_scope_node_refs(&*p.meta, &nd_buf, refs.as_mut_ptr(), &mut nr)?;
                     for rf in refs.iter().take(nr as usize) {
-                        let slot = sift_pg_over_slot_of(p, rf.global_granule_idx, &mut 0)?;
+                        let (slot, _) = p.granule(rf.global_granule_idx)?;
                         want[p.slot_index(slot) as usize] = true;
                     }
                 }

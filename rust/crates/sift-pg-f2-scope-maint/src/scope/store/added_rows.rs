@@ -1,5 +1,5 @@
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftScopeNewest, span_empty};
+use crate::scope::store::over::core::{CSiftF2ScopeCell, span_empty};
 use crate::scope::store::structs::ScopeHandle;
 use core::cmp::Reverse;
 
@@ -21,9 +21,7 @@ const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
 
 use super::pg::{sift_pg_f2_key_set_bounds, sift_pg_f2_rel_key_info};
 use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
-use crate::scope::store::delta::rt::{
-    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm,
-};
+use crate::scope::store::delta::rt::{sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm};
 /* ---- 1. added_keys.c ---- */
 pub(crate) unsafe fn sift_rs_f2b_added_keyset(
     p: &crate::scope::store::structs::CScopeParts,
@@ -248,40 +246,27 @@ pub unsafe fn sift_rs_f2b_added_cells(
     leaves: &[i32],
     cells: &mut [CSiftF2ScopeCell],
 ) -> Result<(), sift_host::SiftError> {
-    assert_eq!(cells.len(), rows.len() * leaves.len());
+    use crate::f2::consts::SIFT_F2S_SRC_PART;
     unsafe {
-        let p = sc.parts;
-        let n = rows.len();
-        let mut order: Vec<*const CSiftF2ScopeAdded> = Vec::with_capacity(n);
-        let mut as_rows: Vec<CSiftScopeNewest> = Vec::with_capacity(n);
-        for k in 0..n {
-            let rp = rows.as_ptr().add(k);
-            order.push(rp);
-            let r = &*rp;
-            as_rows.push(CSiftScopeNewest { time: r.time, gidx: 0, row_ord: r.row });
-        }
-        sift_host::sort::sort_by_key(&mut order[..], |&ptr| {
-            let r = &*ptr;
-            (r.src, r.g)
-        });
-        let (cx, out_cx) = super::create_temp_allocset(c"sift scope added cells")?;
-        let mut res = Ok(());
-        for group in order.chunk_by(|a, b| (**a).src == (**b).src && (**a).g == (**b).g) {
-            if let Err(err) = sift_f2b_hook_added_cells_group(
-                &*p,
-                sift_pg_base::pg::context(cx),
-                sift_pg_base::pg::context(out_cx),
-                &group,
-                rows,
-                &as_rows,
-                leaves,
-                cells,
-            ) {
-                res = Err(err);
-                break;
-            }
-        }
-        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-        res
+        let p = &*sc.parts;
+        super::map_cells::read_cells(
+            c"sift scope added cells",
+            rows.iter().map(|r| ((r.src, r.g), r.row)),
+            leaves,
+            cells,
+            |(src, g), mut batch| {
+                if src & SIFT_F2S_SRC_CACHED_SLAB != 0 {
+                    super::over::delta_rt::cached_slab_cells(p, (src & !SIFT_F2S_SRC_CACHED_SLAB) as usize, batch)
+                } else if src & SIFT_F2S_SRC_PART != 0 {
+                    batch.granule(p, &p.slots()[(src & !SIFT_F2S_SRC_PART) as usize], g)
+                } else {
+                    let rb = *(*p.added.get()).bufs.add(src as usize);
+                    for &(idx, row) in batch.rows {
+                        batch.copy_row(&*rb.cast(), row, idx)?;
+                    }
+                    Ok(())
+                }
+            },
+        )
     }
 }

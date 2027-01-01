@@ -3,7 +3,6 @@ use crate::cube::out::ScopeOut;
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch,
-    sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
     sift_f2b_hook_cow_same_payload, sift_scope_cow_size,
 };
 use crate::scope::store::pg_leaf::{count_cow_spans_deduplicated, count_cow_spans_reused};
@@ -232,56 +231,3 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2b_cow_write_from(rel, build, packed, dir, dir) }
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
-    rel: &HostRel,
-    root: &sift_abi::HostPlannerInfo,
-    need_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
-        sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev)?;
-        let need = if dir.is_null() {
-            false
-        } else {
-            let spans = cow_spans(dir);
-            !spans.is_empty() && cow_dir_select_slice(spans, None)
-        };
-        sift_f2b_hook_cow_root_close_cx(cx, prev);
-        *need_out = need;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
-    rel: &HostRel,
-    root: &sift_abi::HostPlannerInfo,
-    dead_out: &mut u64,
-    total_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
-        sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev)?;
-        let (dead, total) = if dir.is_null() { (0, 0) } else { cow_dir_dead_bytes_slice(cow_spans(dir)) };
-        sift_f2b_hook_cow_root_close_cx(cx, prev);
-        *dead_out = dead;
-        *total_out = total;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cow_repack(
-    rel: &HostRel,
-    build: *mut sift_abi::HostBuildGuard,
-    root: &mut sift_abi::HostPlannerInfo,
-    publication_cost: u64,
-    started: u64,
-    done_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let done = {
-        let mut __ho_val = false;
-        let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output) })
-            .map(|()| __ho_val)
-    }?;
-    *done_out = done;
-    Ok(())
-}
-pub(crate) use crate::scope::store::chunk::cow::sift_f2b_hook_cow_link_run as sift_rs_f2b_cow_link;

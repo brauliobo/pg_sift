@@ -1,5 +1,5 @@
 use super::io_api::sift_f2s_unnamed_written;
-use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref, sift_rs_f2b_scope_open_ref};
+use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref};
 use super::pg_leaf::{sift_pg_maint_objects, sift_pg_part_open};
 pub(crate) use super::scan_rt::sift_f2b_hook_snapshot_run;
 use super::scan_storage::CSiftScopeStorage;
@@ -13,10 +13,9 @@ use crate::scope::store::cfg::hooks::{F2bScopeRefIdC, sift_rs_f2b_scope_refs_cas
 use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
 use crate::scope::store::pg::derived_relations::base_readiness;
 use crate::scope::store::types::{
-    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_bridge_coverage, sift_pg_bulk_run_eligible,
-    sift_pg_fsm_note_orphans, sift_pg_fsm_release, sift_pg_gen_map_init, sift_pg_hold_interrupts,
-    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes,
-    sift_pg_manifest_read_scopes, sift_pg_meta_map, sift_pg_part_write_scope, sift_pg_plan_cache_get,
+    CSecInput, CSiftExtent, gate_scope, sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
+    sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok,
+    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_part_write_scope, sift_pg_plan_cache_get,
     sift_pg_readiness_env, sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
@@ -53,7 +52,7 @@ pub(crate) unsafe fn storage_ref(
     };
     unsafe { Ok(sift_f2_scope_ref(pl.cast(), ord)) }
 }
-pub(crate) use super::pack_open::sift_rs_f2b_scope_open_ref as sift_f2b_hook_storage_open_ref;
+
 pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     rel: &HostRel,
     ord: i32,
@@ -324,73 +323,46 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                 Err(e) => return Err(e),
             };
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut ok = true;
-        let mut status = sift_rs_f2b_scope_open_ref(
+        let status = super::ctree_open_rt::open_summary_ref(
             sum.cast::<sift_abi::HostRel>().as_ref(),
             &sref,
-            (&raw mut m).cast(),
+            &mut m,
             SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
-        if status.is_ok() {
-            if m.hdr.nparts > 0 {
-                let nparts_base = pl.npartitions();
-                let mut lg = Vec::new();
-                for i in 0..nparts_base {
-                    if let Err(e) = pl.visit_parts(&*base, i, |d| {
-                        lg.push(d.part_gen);
+        )
+        .and_then(|()| {
+            let ready = (|| {
+                if m.hdr.nparts == 0 {
+                    return Ok(true);
+                }
+                let mut live = Vec::new();
+                for i in 0..pl.npartitions() {
+                    let _ = pl.visit_parts(&*base, i, |d| {
+                        live.push(d.part_gen);
                         core::ops::ControlFlow::Continue::<()>(())
-                    }) {
-                        status = Err(e);
-                        break;
-                    }
+                    })?;
                 }
-                let gens = status.and_then(|()| {
-                    (0..m.hdr.nparts).map(|i| Ok(part_at(&m, i)?.part_gen)).collect::<Result<Vec<_>, _>>()
-                });
-                status = gens.as_ref().map(drop).map_err(Clone::clone);
-                if let Ok(mg) = &gens {
-                    let (ret, has_ret) = classify_readiness_retired(&lg, mg, pl.npartitions() as i32);
-                    if has_ret {
-                        let cap = (lg.len() as u32).max(1);
-                        let (mut live, mut nm, mut cov) = (
-                            CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 },
-                            sift_pg_base::zero::FromZeros::new_zeroed(),
-                            sift_pg_base::zero::FromZeros::new_zeroed(),
-                        );
-                        let mut ur = 0u64;
-                        status = sift_pg_gen_map_init(&mut live, cap);
-                        if status.is_ok() {
-                            for &g in &lg {
-                                live.insert(g, 0);
-                            }
-                            status = sift_pg_meta_map(&m, &mut nm);
-                        }
-                        if status.is_ok() {
-                            status = sift_pg_gen_map_init(&mut cov, cap);
-                        }
-                        if status.is_ok() {
-                            status = sift_pg_bridge_coverage(
-                                base.cast::<sift_abi::HostRel>().as_ref(),
-                                ret.as_ptr(),
-                                ret.len() as u32,
-                                &live,
-                                &nm,
-                                &mut cov,
-                                &mut ur,
-                                &mut ok,
-                            );
-                        }
-                    }
+                let named =
+                    (0..m.hdr.nparts).map(|i| part_at(&m, i).map(|p| p.part_gen)).collect::<Result<Vec<_>, _>>()?;
+                let (retired, has_retired) = classify_readiness_retired(&live, &named, pl.npartitions() as i32);
+                if !has_retired {
+                    return Ok(true);
                 }
-            }
+                let live = live.into_iter().filter(|&g| g != 0).collect();
+                Ok(super::bridge_rt::bridge_coverage(
+                    Some(&*base),
+                    &retired,
+                    &live,
+                    named.into_iter().filter(|&g| g != 0),
+                )?
+                .is_some())
+            })();
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
-        }
+            ready
+        });
         sift_pg_horizon_vac_end(sum.cast());
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((sc).cast());
-        if status.is_ok() {
-            *st_out = if ok { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE };
-        }
-        status
+        *st_out = if status? { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE };
+        Ok(())
     }
 }

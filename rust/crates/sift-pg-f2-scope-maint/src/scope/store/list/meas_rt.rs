@@ -17,7 +17,7 @@ use crate::scope::store::list::meas_exec::{
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::pg::sift_pg_w4_granule_elems;
-pub(crate) use crate::scope::store::pg::{sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc};
+pub(crate) use crate::scope::store::pg::{sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 /// Exact C ABI mirror of `SiftVariantExcSummary` (16 bytes).
 pub(crate) use crate::shared::CVariantExcSummary;

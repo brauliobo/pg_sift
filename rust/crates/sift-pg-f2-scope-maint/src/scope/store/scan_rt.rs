@@ -11,8 +11,8 @@ use crate::scope::store::types::{
     CManifestRead, CScopeCursor, CScopeInputPart, CScopePartMapEntry, CScopePartSource, CSourcePage,
     sift_pg_limit_exceeded_err, sift_pg_maint_step_lock_waiter, sift_pg_mcxt_create_exact,
     sift_pg_scan_build_on_granule, sift_pg_scan_build_reports, sift_pg_scan_build_try_preagg,
-    sift_pg_scan_granule_done, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_close,
-    sift_pg_scan_sibling_preagg_open, sift_pg_source_begin, sift_pg_source_next, sift_pg_struct_walk_partitions,
+    sift_pg_scan_granule_done, sift_pg_scan_sibling_preagg_close, sift_pg_scan_sibling_preagg_open,
+    sift_pg_source_begin, sift_pg_source_next, sift_pg_struct_walk_partitions,
 };
 #[cfg(feature = "testing")]
 use crate::scope::store::types::{gate_scope_lookup, sift_pg_scan_pair_fold};
@@ -233,16 +233,14 @@ impl CScopeCursor {
             let pt = self.input_at(i)?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.cx);
             self.index = i;
-            let mut part = ptr::null_mut();
-            sift_pg_scan_parts_new(
+            let part = crate::scope::store::structs::CScopeParts::allocate(
                 sift_pg_base::pg::held(self.rel),
-                self.store,
+                &mut *self.store,
                 sift_pg_base::pg::held(self.heap),
-                self.cfg,
+                &*self.cfg,
                 sift_pg_base::pg::held(self.snap),
                 self.pm,
                 1,
-                &mut part,
             )?;
             self.part = part;
             self.source.active_gen = pt.d.part_gen;
@@ -307,7 +305,7 @@ impl CScopeCursor {
         #[cfg(feature = "testing")]
         {
             scan.granule_visits = 0;
-            unsafe { sift_pg_scan_pair_fold(scan.pm, true) };
+            unsafe { sift_pg_scan_pair_fold(scan.pm.cast(), true) };
         }
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut g = first;
@@ -417,11 +415,11 @@ impl CScopeCursor {
         }
         #[cfg(feature = "testing")]
         unsafe {
-            sift_pg_scan_pair_fold(scan.pm, false);
+            sift_pg_scan_pair_fold(scan.pm.cast(), false);
         }
         unsafe { scan.close() }?;
         #[cfg(feature = "testing")]
-        if unsafe { (*scan.cfg.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>()).report_progress } {
+        if unsafe { (*scan.cfg).report_progress } {
             let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };
             debug1_str(&format!(
                 "scope summary fold pid={pid} first={first} end={end} spans={} windows={} max={} peak={} dir={} zones={}",

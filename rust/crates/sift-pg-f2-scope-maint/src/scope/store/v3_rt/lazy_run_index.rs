@@ -3,16 +3,14 @@ use super::super::absorb_rt::sift_pg_manifest_read_parts;
 use super::super::pg_leaf::debug1_str;
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
-use crate::c::sift_host_free;
+
 use crate::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::cube::object::part_at;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
-use crate::scope::store::types::{
-    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_limit_exceeded_err, sift_pg_meta_map, sift_pg_scan_parts_new,
-};
+use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_limit_exceeded_err};
 use core::ptr;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 unsafe fn attach_lazy(
@@ -33,12 +31,7 @@ unsafe fn attach_lazy(
         for i in 0..p.n.get().max(0) {
             p.slot_order.add(i as usize).write(i);
         }
-        sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32)?;
-        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
-        for k in 0..mr.n.max(0) as usize {
-            let pid = entries_s[k].part_id;
-            p.part_id_map.insert(pid + 1, k as u32);
-        }
+        p.part_id_map = CGenMap::from_manifest(mr)?;
         Ok(())
     }
 }
@@ -62,19 +55,17 @@ pub(crate) unsafe fn refresh_parts<'a>(
         let mr_parts: u32 = (0..mr.n.max(0) as usize).map(|k| (*mr.entries.add(k)).nparts).sum();
         let nadded = df.nadded;
         let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
-        let mut p_ptr = ptr::null_mut();
-        sift_pg_scan_parts_new(
+        let p_ptr = crate::scope::store::structs::CScopeParts::allocate(
             sift_pg_base::pg::held(rel),
-            st,
+            &mut *st,
             sift_pg_base::pg::held(heap),
-            (&raw const *cfg).cast(),
+            cfg,
             sift_pg_base::pg::held(sn),
             ptr::from_mut(pm).cast(),
             scap,
-            &mut p_ptr,
         )?;
         let p = &mut *p_ptr;
-        let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
+        let mut named;
         let mut plan = None;
         let mut runs = Vec::new();
         let mut next = Vec::new();
@@ -100,7 +91,7 @@ pub(crate) unsafe fn refresh_parts<'a>(
             next.try_reserve_exact(runs.len())
                 .map_err(|_| SiftError::oom("out of memory indexing scope runs", String::new()))?;
             next.resize(runs.len(), u32::MAX);
-            sift_pg_gen_map_init(&mut named, runs.len().max(1) as u32)?;
+            named = CGenMap::new(runs.len() as u32)?;
             for (i, run) in runs.iter().enumerate().rev() {
                 if run.part_gen != 0 {
                     next[i] = named.find(run.part_gen).unwrap_or(u32::MAX);
@@ -108,17 +99,17 @@ pub(crate) unsafe fn refresh_parts<'a>(
                 }
             }
         } else {
-            sift_pg_meta_map(old, &mut named)?;
+            named = CGenMap::from_summary(old)?;
         }
         let has_add = nadded > 0;
         let mut abase: Vec<u64> = Vec::new();
         let mut anext: Vec<u32> = Vec::new();
-        let mut ahead = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
+        let mut ahead = CGenMap::default();
         if has_add {
             let mut nxt = old.hdr.total_granules;
             abase.resize(nadded as usize, 0);
             anext.resize(nadded as usize, u32::MAX);
-            sift_pg_gen_map_init(&mut ahead, nadded.max(1))?;
+            ahead = CGenMap::new(nadded)?;
             for i in 0..(nadded as usize) {
                 let np = *df.added.add(i);
                 if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
@@ -214,16 +205,9 @@ pub(crate) unsafe fn refresh_parts<'a>(
             "scope refresh parts: partitions={} loaded={lp} lazy={zp} descriptors={descriptors} v3_run_visits={visits}",
             mr.n
         ));
-        if has_add {
-            if !ahead.gen_arr.is_null() {
-                sift_host_free(ahead.gen_arr);
-            }
-            if !ahead.val_arr.is_null() {
-                sift_host_free(ahead.val_arr);
-            }
-        }
+        ahead.release();
         if iv3 {
-            crate::scope::store::common::free_nonnull_ptrs(&[named.gen_arr.cast(), named.val_arr.cast()]);
+            named.release();
         }
         Ok(p)
     }

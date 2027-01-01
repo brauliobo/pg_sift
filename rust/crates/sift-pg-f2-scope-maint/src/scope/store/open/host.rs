@@ -1,6 +1,6 @@
 use super::super::cur_rt::{SiftF2sPairEditsArgs, sift_f2s_pair_edits};
 use super::super::ent_cb_rt::sift_f2s_source;
-use super::super::ent_rt::sift_f2s_parts_new;
+
 use super::super::mem_replace::{translate_stored, translate_transient};
 use super::super::ops_api::sift_f2s_mem_open;
 use super::super::pg::{pg_try_copy, sift_pg_w5b_col_meta_manifest_ver, sift_pg_w5b_xs_add_added};
@@ -74,7 +74,6 @@ impl ScopeOpenHost for Opener<'_, '_> {
         // SAFETY: the reference is of the plan and the storage relation is open.
         unsafe {
             pg_try_copy(|| {
-                let meta = ptr::from_mut(meta).cast();
                 sift_f2_scope_open_ref(sift_pg_base::pg::held(owner), sref, meta, SIFT_SMETA_OPEN_LAZY_TOPK);
             })?;
             Ok(schema_matches_store(self.store, self.meta()))
@@ -187,7 +186,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
                     false,
                 )
                 .cast();
-                sift_f2s_parts_new(
+                super::super::structs::CScopeParts::allocate(
                     sift_pg_base::pg::held(rel),
                     &mut *ptr::from_mut(store).cast(),
                     &*heap,
@@ -196,7 +195,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
                     ptr::null_mut(),
                     meta.hdr.nparts as i32,
                 )
-            })?;
+            })??;
             let parts = &mut *parts;
             self.sc.parts = ptr::from_mut(parts);
             parts.path_meas = need.path_meas;
@@ -337,7 +336,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn dirty_keys(&mut self) -> Result<(), SiftError> {
         let (sc, parts) = (&*self.sc, self.p.as_deref_mut().ok_or_else(unopened)?);
-        let (pm, edits) = (parts.pm.get().cast(), &raw mut parts.key_edits);
+        let (pm, edits) = (parts.pm.get(), &raw mut parts.key_edits);
         // SAFETY: `load_edit_pairs` set the pairs of the edited members.
         parts.nkey_edits =
             unsafe { pg_try_copy(|| sift_scope_dirty_fast(&sc.meta, pm, sc.changed, sc.nchanged, edits))? };

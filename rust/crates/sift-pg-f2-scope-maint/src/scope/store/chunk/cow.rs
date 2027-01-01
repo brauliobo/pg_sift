@@ -1,10 +1,13 @@
+use crate::f2::consts::SEC_SCOPE_COW_DIR;
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
+use crate::scope::store::SEC_SCOPE_HDR;
+use crate::scope::store::pg_leaf::{sift_pg_part_header_blk, sift_pg_part_read_sec, sift_pg_part_section};
 use crate::scope::store::{
     CRelFileLocator, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc, host_pfree,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
+use sift_pg_col::host::types::CSiftPart;
+
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
@@ -20,12 +23,10 @@ pub struct CScopeHotSubKey {
     pub stream_id: u32,
     pub sub_idx: u32,
 }
+use crate::scope::store::cow::rt::sift_f2b_phase_visit_cow_span_index;
 pub(crate) use crate::scope::store::cow::rt::{
-    sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run,
-    sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
-    sift_f2b_hook_cow_same_payload,
+    sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_same_payload,
 };
-use crate::scope::store::cow::rt::{sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index};
 
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 #[inline]
@@ -63,131 +64,115 @@ fn span_index(spans: &[CScopeCowSpan], off: u64) -> usize {
 pub extern "C" fn sift_scope_cow_size(n: u32) -> u64 {
     (size_of::<CScopeCowDir>() as u64) + u64::from(n) * (size_of::<CScopeCowSpan>() as u64)
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_encode(
-    dir: *const CScopeCowDir,
-    len_out: &mut u64,
-    ptr_out: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let _f = || {
-            let hdr = size_of::<CScopeCowDir>();
-            let n = (*dir).n;
-            let raw = (sift_scope_cow_size(n) as usize) - hdr;
-            let bound = colz::bound(SIFT_CC_ALG_ZSTD, raw);
-            let cap = if bound <= MAX_ALLOC_SIZE - hdr { bound } else { 0 };
-            let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
-            sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
-            let src = sift_pg_base::guard::opt_slice(dir.add(1).cast::<u8>(), raw);
-            let dst = sift_pg_base::guard::opt_slice_mut(bytes.add(hdr), cap);
-            let packed = colz::shrink(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, src, dst);
-            let body_len = if let Some(len) = packed {
-                len
-            } else {
-                if raw > 0 {
-                    sift_pg_base::guard::copy_opt(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
-                }
-                raw
-            };
-            *len_out = (hdr + body_len) as u64;
-            *ptr_out = bytes.cast::<c_void>().cast();
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    })
-}
-struct CowOpenRaw {
-    root_gen: u64,
-    root_blk: u32,
-    data_len: u64,
-    sec_len: u64,
-    raw_ptr: *mut u8,
-}
-unsafe fn cow_open_raw(
-    rel: Option<&HostRel>,
-    root: &sift_pg_col::host::types::CSiftPart,
-    data_sec: *const u8,
-) -> Result<CowOpenRaw, SiftError> {
-    let (g, blk, dlen, slen, p) = {
-        let mut __ho_val = (0u64, 0u32, 0u64, 0u64, ptr::null_mut());
-        let (g, blk, dlen, slen, p) = &mut __ho_val;
-        (unsafe { sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p) }).map(|()| __ho_val)
-    }?;
-    Ok(CowOpenRaw { root_gen: g, root_blk: blk, data_len: dlen, sec_len: slen, raw_ptr: p })
-}
-fn cow_corrupt(rel: Option<&HostRel>, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
+pub(crate) unsafe fn encode_directory(dir: *const CScopeCowDir) -> Result<(*mut u8, u64), SiftError> {
     unsafe {
-        sift_f2b_hook_cow_seg_corrupt(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), root_gen, msg.as_ptr())
+        let hdr = size_of::<CScopeCowDir>();
+        let n = (*dir).n;
+        let raw = (sift_scope_cow_size(n) as usize) - hdr;
+        let bound = colz::bound(SIFT_CC_ALG_ZSTD, raw);
+        let cap = if bound <= MAX_ALLOC_SIZE - hdr { bound } else { 0 };
+        let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
+        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
+        let src = sift_pg_base::guard::opt_slice(dir.add(1).cast::<u8>(), raw);
+        let dst = sift_pg_base::guard::opt_slice_mut(bytes.add(hdr), cap);
+        let packed = colz::shrink(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, src, dst);
+        let body_len = if let Some(len) = packed {
+            len
+        } else {
+            if raw > 0 {
+                sift_pg_base::guard::copy_opt(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
+            }
+            raw
+        };
+        Ok((bytes, (hdr + body_len) as u64))
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_open(
+fn cow_corrupt<'a>(
     rel: Option<&HostRel>,
-    root: &sift_pg_col::host::types::CSiftPart,
-    data_sec: *const u8,
-    dir_out: &mut *const CScopeCowDir,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let _f = || {
-            *dir_out = ptr::null();
-            let CowOpenRaw { root_gen, root_blk, data_len, sec_len, raw_ptr } = cow_open_raw(rel, root, data_sec)?;
-            if raw_ptr.is_null() {
-                return Ok(());
+    root_gen: u64,
+    msg: &core::ffi::CStr,
+) -> Result<Option<Directory<'a>>, SiftError> {
+    unsafe {
+        sift_f2b_hook_cow_seg_corrupt(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), root_gen, msg.as_ptr())
+            .map(|()| None)
+    }
+}
+pub(crate) struct Directory<'a> {
+    pub raw: *const CScopeCowDir,
+    pub spans: &'a [CScopeCowSpan],
+}
+pub(crate) unsafe fn open_directory<'a>(
+    rel: Option<&HostRel>,
+    root: &'a CSiftPart,
+) -> Result<Option<Directory<'a>>, SiftError> {
+    unsafe {
+        let Some(sec) = sift_pg_part_section(root, SEC_SCOPE_COW_DIR).as_ref() else { return Ok(None) };
+        let root_gen = root.hdr().part_gen;
+        let sec_len = sec.len;
+        let data = sift_pg_part_section(root, SEC_SCOPE_HDR).as_ref();
+        if sec_len < sift_scope_cow_size(0) || sec_len > MAX_ALLOC_SIZE as u64 || data.is_none() {
+            return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory size.");
+        }
+        let root_blk = sift_pg_part_header_blk(root);
+        let (mut bytes, mut raw) = (0, core::ptr::null_mut());
+        sift_pg_part_read_sec(rel, root, SEC_SCOPE_COW_DIR, &mut bytes, &mut raw)?;
+        if bytes != sec_len || raw.is_null() {
+            return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory size.");
+        }
+        let raw_ptr = raw.cast::<u8>();
+        let mut dir = raw_ptr.cast::<CScopeCowDir>();
+        let (ver, n, total_len) = ((*dir).version, (*dir).n, (*dir).len);
+        let full_sz = sift_scope_cow_size(n);
+        if ver != SIFT_SCOPE_COW_VERSION || sec_len > full_sz || full_sz > MAX_ALLOC_SIZE as u64 {
+            return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
+        }
+        if sec_len < full_sz {
+            if !colz::available(SIFT_CC_ALG_ZSTD) {
+                return Err(SiftError::unsupported(
+                    "sift index has a scope chunk directory compressed with Zstandard".to_owned(),
+                    "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD.".to_owned(),
+                ));
             }
-            let mut dir = raw_ptr.cast::<CScopeCowDir>();
-            let (ver, n, total_len) = ((*dir).version, (*dir).n, (*dir).len);
-            let full_sz = sift_scope_cow_size(n);
-            if ver != SIFT_SCOPE_COW_VERSION || sec_len > full_sz || full_sz > MAX_ALLOC_SIZE as u64 {
-                return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
+            let hdr_sz = size_of::<CScopeCowDir>();
+            let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
+            sift_pg_base::guard::copy_opt(raw_ptr, unpacked, hdr_sz);
+            let packed = sift_pg_base::guard::opt_slice(raw_ptr.add(hdr_sz), sec_len as usize - hdr_sz);
+            let body = sift_pg_base::guard::opt_slice_mut(unpacked.add(hdr_sz), full_sz as usize - hdr_sz);
+            if colz::decompress(SIFT_CC_ALG_ZSTD, packed, body).is_err() {
+                return cow_corrupt(rel, root_gen, c"Invalid compressed scope chunk directory.");
             }
-            if sec_len < full_sz {
-                if !colz::available(SIFT_CC_ALG_ZSTD) {
-                    return Err(SiftError::unsupported(
-                        "sift index has a scope chunk directory compressed with Zstandard".to_owned(),
-                        "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD.".to_owned(),
-                    ));
-                }
-                let hdr_sz = size_of::<CScopeCowDir>();
-                let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
-                sift_pg_base::guard::copy_opt(raw_ptr, unpacked, hdr_sz);
-                let packed = sift_pg_base::guard::opt_slice(raw_ptr.add(hdr_sz), sec_len as usize - hdr_sz);
-                let body = sift_pg_base::guard::opt_slice_mut(unpacked.add(hdr_sz), full_sz as usize - hdr_sz);
-                if colz::decompress(SIFT_CC_ALG_ZSTD, packed, body).is_err() {
-                    return cow_corrupt(rel, root_gen, c"Invalid compressed scope chunk directory.");
-                }
-                host_pfree(raw_ptr);
-                dir = unpacked.cast::<CScopeCowDir>();
+            host_pfree(raw_ptr);
+            dir = unpacked.cast::<CScopeCowDir>();
+        }
+        let spans = cow_spans(dir);
+        let (mut end, mut nlocal) = (0u64, total_len);
+        for (i, s) in spans.iter().enumerate() {
+            let slot = s.part_slot as usize;
+            let bad = s.off < end
+                || s.len == 0
+                || !range_within(s.off, s.len, total_len)
+                || s.part_gen == 0
+                || s.part_gen == root_gen
+                || s.header_blk == root_blk
+                || slot > i
+                || spans[slot].part_gen != s.part_gen
+                || spans[slot].header_blk != s.header_blk
+                || spans[slot].tag != s.tag
+                || spans[slot].part_len != s.part_len
+                || s.header_blk == INVALID_BLOCK_NUMBER
+                || s.tag < SEC_SCOPE_COW_CHUNK
+                || s.tag > SEC_SCOPE_COW_MM;
+            if bad {
+                return cow_corrupt(rel, root_gen, c"Invalid scope chunk reference.");
             }
-            let spans = cow_spans(dir);
-            let (mut end, mut nlocal) = (0u64, total_len);
-            for (i, s) in spans.iter().enumerate() {
-                let slot = s.part_slot as usize;
-                let bad = s.off < end
-                    || s.len == 0
-                    || !range_within(s.off, s.len, total_len)
-                    || s.part_gen == 0
-                    || s.part_gen == root_gen
-                    || s.header_blk == root_blk
-                    || slot > i
-                    || spans[slot].part_gen != s.part_gen
-                    || spans[slot].header_blk != s.header_blk
-                    || spans[slot].tag != s.tag
-                    || spans[slot].part_len != s.part_len
-                    || s.header_blk == INVALID_BLOCK_NUMBER
-                    || s.tag < SEC_SCOPE_COW_CHUNK
-                    || s.tag > SEC_SCOPE_COW_MM;
-                if bad {
-                    return cow_corrupt(rel, root_gen, c"Invalid scope chunk reference.");
-                }
-                end = s.off + s.len;
-                nlocal -= s.len;
-            }
-            if nlocal != data_len {
-                return cow_corrupt(rel, root_gen, c"Scope chunk directory does not match the root stream.");
-            }
-            *dir_out = dir;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    })
+            end = s.off + s.len;
+            nlocal -= s.len;
+        }
+        if Some(nlocal) != data.map(|s| s.len) {
+            return cow_corrupt(rel, root_gen, c"Scope chunk directory does not match the root stream.");
+        }
+        Ok(Some(Directory { raw: dir, spans }))
+    }
 }
 pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {
     if dir.is_null() || len == 0 {

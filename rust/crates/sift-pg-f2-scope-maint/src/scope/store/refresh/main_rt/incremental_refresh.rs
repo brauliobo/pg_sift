@@ -49,11 +49,11 @@ impl ScopeBuild<'_> {
             } else {
                 Mode::Forced
             };
-            sift_pg_w6b_mem_init_maint(&mut mem, c"scope_refresh".as_ptr(), sift_pg_base::pg::context(cx.cast()));
+            sift_pg_w6b_mem_init_maint(&mut mem, c"scope_refresh", sift_pg_base::pg::context(cx.cast()));
             sift_f2_scope_open_ref(
                 &*storage.summaries.cast::<sift_abi::HostRel>(),
                 &out_ref,
-                (&raw mut old).cast(),
+                &mut old,
                 SIFT_SMETA_OPEN_NO_CACHE_PUT | SIFT_SMETA_OPEN_LAZY_TOPK,
             );
             cap_maint_reader_lru(&mut old);

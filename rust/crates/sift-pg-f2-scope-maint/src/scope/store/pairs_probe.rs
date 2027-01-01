@@ -3,7 +3,7 @@ use crate::cube::object::part_at;
 
 use core::mem::size_of;
 
-use super::types::{CGenMap, sift_pg_gen_map_init};
+use super::types::CGenMap;
 use crate::cube::abi::{SiftPartGidxMapC, SiftScopeMergeSrcC, SiftScopeMetaC, SiftScopePartMapEntryC};
 pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
@@ -21,23 +21,16 @@ pub extern "C" fn sift_f2s_int_type(oid: u32) -> bool {
 pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const sift_abi::handles::SiftScopePairMap, begin: bool) {
     unsafe { sift_f2b_hook_pair_fold_run(&*pm.cast::<crate::f2::cube::abi::SiftScopePairMapC>(), begin) };
 }
-pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_attach_run as sift_rs_f2b_pair_attach;
-pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_share_run as sift_rs_f2b_pair_share;
 pub(crate) struct FuseParts<'a> {
     parts: &'a [SiftScopePartMapEntryC],
     index: CGenMap,
 }
 impl<'a> FuseParts<'a> {
-    pub(crate) unsafe fn new(parts: &'a [SiftScopePartMapEntryC]) -> Result<Self, sift_host::SiftError> {
-        let mut index = CGenMap::default();
-        unsafe {
-            sift_pg_gen_map_init(&mut index, (parts.len() as u32).max(1))?;
-        }
+    pub(crate) fn new(parts: &'a [SiftScopePartMapEntryC]) -> Result<Self, sift_host::SiftError> {
+        let mut index = CGenMap::new(parts.len() as u32)?;
         for (i, p) in parts.iter().enumerate() {
             if p.part_gen != 0 {
-                unsafe {
-                    index.insert(p.part_gen, i as u32);
-                }
+                index.insert(p.part_gen, i as u32);
             }
         }
         Ok(Self { parts, index })

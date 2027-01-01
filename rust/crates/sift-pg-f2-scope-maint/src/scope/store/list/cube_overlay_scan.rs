@@ -9,13 +9,11 @@ use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
-use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CRowBuf;
 use core::ptr;
 use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
-use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
 
 #[cfg(feature = "testing")]
@@ -236,13 +234,8 @@ impl<'a> GranScanCtx<'a> {
                 if og.nr == 0 {
                     return Ok(true);
                 }
-                let mut dead_ords_ptr = ptr::null();
-                let dead_sl = if skip_dead {
-                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s, g, &mut dead_ords_ptr);
-                    opt_slice(dead_ords_ptr, nd as usize)
-                } else {
-                    &[]
-                };
+
+                let dead_sl = if skip_dead { sift_f2s_granule_gone(&*self.p_ptr, s, g) } else { &[] };
                 let t_unit = p.cfg().time_unit;
                 let mut matched_rows: Vec<usize> = Vec::new();
                 let check_row = |r: usize, matched: &mut Vec<usize>| {
@@ -343,8 +336,7 @@ impl<'a> GranScanCtx<'a> {
             let t_unit = p.cfg().time_unit;
             let mut live_md: HashSet<(i64, i32)> = HashSet::new();
             for &gidx in base_refs {
-                let mut g = 0u32;
-                let s = sift_f2s_slot_of(&*self.p_ptr, gidx, &mut g);
+                let (s, g) = (&*self.p_ptr).require_granule(gidx);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
                 let step_ok = (|| -> Result<bool, sift_host::SiftError> {
                     let Some(og) = open_granule_filtered(
@@ -363,9 +355,8 @@ impl<'a> GranScanCtx<'a> {
                     if og.nr == 0 {
                         return Ok(true);
                     }
-                    let mut dead_ords_ptr = ptr::null();
-                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s, g, &mut dead_ords_ptr);
-                    let dead_sl = opt_slice(dead_ords_ptr, nd as usize);
+
+                    let dead_sl = sift_f2s_granule_gone(&*self.p_ptr, s, g);
                     for r in 0..og.nr {
                         if og.mn[r]
                             || og.tn[r]
