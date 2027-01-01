@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                 if cur.len() < dsec_len {
                     return Err(invalid_err("sift: shared dictsec truncated"));
                 }
-                sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, cur.as_ptr().cast(), dsec_len as u64)?;
+                sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, &cur[..dsec_len])?;
                 sc.has_dictsec = true;
             }
             Ok(sc_ptr)
@@ -294,8 +294,8 @@ fn encode_str_dict_sec(
                 cdict: ptr::null(),
             })?;
             let ch: [u32; 2] = [blob.len() as u32, cnt];
-            sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
-            sift_pg_base::host_result!(sift_r3_part_buf_append(sec, blob.as_ptr().cast(), blob.len() as u64))?;
+            sift_pg_col::gran::host::part_buf_append(sec, &ch)?;
+            sift_pg_base::host_result!(sift_r3_part_buf_append(sec, &blob))?;
             host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
         }
     }
@@ -318,7 +318,7 @@ pub(super) fn build_dictsec(sc: &mut CBuildSharedCodecs, f: &CF2Rel, tier: c_int
         cc_policy_tier_impl(&mut pol, tier, f.spec.compress_alg);
         let mut ent = vec![CDictsEntry::default(); nd];
         let hdr: [u32; 2] = [nd as u32, 0];
-        sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8)?;
+        sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, &hdr)?;
         host_result!(sift_f2d_gran_part_buf_zero(&mut sc.dictsec, (nd * core::mem::size_of::<CDictsEntry>()) as u64))?;
         let mut k = 0usize;
         for (c, &dp) in opt_slice(sc.dicts, sc.ncols.max(0) as usize).iter().enumerate() {
@@ -338,7 +338,10 @@ pub(super) fn build_dictsec(sc: &mut CBuildSharedCodecs, f: &CF2Rel, tier: c_int
                     len: rl as u64,
                 };
                 k += 1;
-                sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, (*pc.raw.add(c)).cast(), rl as u64)?;
+                sift_pg_col::gran::host::part_buf_append(
+                    &mut sc.dictsec,
+                    opt_slice((*pc.raw.add(c)).cast::<u8>(), rl as usize),
+                )?;
                 host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec))?;
             }
         }

@@ -704,10 +704,9 @@ pub(super) unsafe fn append_live_row(
                 };
                 call_eb(|eb| {
                     let _ = sift_r3_part_buf_append(
-                        ptr::addr_of_mut!(gran.dist).cast(),
-                        ptr::addr_of!(code32).cast(),
-                        4,
-                        eb,
+                        &mut *ptr::addr_of_mut!(gran.dist).cast(),
+                        core::slice::from_ref(&code32),
+                        &mut *eb,
                     );
                 })?;
             } else {

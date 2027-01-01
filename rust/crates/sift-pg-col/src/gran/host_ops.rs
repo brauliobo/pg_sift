@@ -141,38 +141,27 @@ pub unsafe fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u6
         *(&raw const c_res).cast()
     }
 }
-#[inline]
-pub unsafe fn sift_r3_gpw_buf_append_try(
-    b: *mut CPartBuf,
-    data: *const u8,
-    len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { granules::sift_cm_part_buf_append(b.cast(), data as *mut _, len, err) }
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_pad8(b.cast(), err) }
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_buf_zero_try(b: *mut CPartBuf, len: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), len, err) }
-}
+pub use super::host::{
+    sift_f2d_gran_part_buf_pad8 as sift_r3_gpw_buf_pad8_try, sift_f2d_gran_part_buf_zero as sift_r3_gpw_buf_zero_try,
+    sift_r3_part_buf_append as sift_r3_gpw_buf_append_try,
+};
 #[inline]
 pub fn sift_r3_gpw_buf_reset(b: &mut CPartBuf) {
     b.len = 0;
 }
 pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
-    sec: *mut CPartBuf,
-    d: *const crate::host::types::CR3DictEnc,
+    sec: &mut CPartBuf,
+    de: &crate::host::types::CR3DictEnc,
     from: u32,
     cnt: u32,
-    pol: *const CCcPolicy,
+    pol: Option<&CCcPolicy>,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            let de = &*d;
+            if from > de.n || cnt > de.n - from {
+                return Err(sift_host::SiftError::invariant("dictionary chunk out of range"));
+            }
             let n = cnt as usize;
             let mut off = Vec::with_capacity(n + 1);
             let mut bytes = Vec::<u8>::new();
@@ -193,11 +182,14 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
                     off.as_mut_ptr().cast(),
                     bytes.as_mut_ptr().cast(),
                     u64::from(cnt),
-                    pol as *mut _,
+                    pol.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast()),
                 ))?;
                 let ch = [blob.len as u32, cnt];
-                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(sec, ch.as_ptr().cast(), 8))?;
-                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(sec, blob.data.cast(), blob.len as u64,))?;
+                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(sec, &ch))?;
+                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
+                    sec,
+                    crate::guard::opt_slice(blob.data, blob.len as usize)
+                ))?;
                 sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(sec))
             })();
             sift_cpg_pfree(blob.data.cast());

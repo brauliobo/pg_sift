@@ -119,7 +119,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
             scope_free((*b).data);
             *b = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         }
-        sift_f2d_gran_part_buf_reset(b);
+        sift_f2d_gran_part_buf_reset(b.as_mut());
         sift_r3_saux_part_buf_reserve(b, 1)
     }
 }
@@ -148,7 +148,7 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
         }
         let seen = *(*w.dict_seen()).add(c);
         let dcbuf = (*w.dcodes()).add(c);
-        sift_f2d_gran_part_buf_reset(dcbuf);
+        sift_f2d_gran_part_buf_reset(dcbuf.as_mut());
         sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4)?;
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
@@ -300,7 +300,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                             )
                         })?;
                     }
-                    sift_f2d_gran_part_buf_reset(w.granule_enc());
+                    sift_f2d_gran_part_buf_reset(w.granule_enc().as_mut());
                     crate::f2::storage::granule::put::sift_rs_granule_assemble_buf(
                         w.granule_enc(),
                         &gi,

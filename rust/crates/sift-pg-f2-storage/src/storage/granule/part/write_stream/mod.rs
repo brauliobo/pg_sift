@@ -285,7 +285,10 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
             let desc = &mut *w.dir.add(g as usize);
             desc.data_off = w.gdata.len;
             let data_off = desc.data_off;
-            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut w.gdata, w.granule.data.cast(), gran_len))?;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
+                &mut w.gdata,
+                opt_slice(w.granule.data, gran_len as usize)
+            ))?;
             if !w.pa.is_null() {
                 sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
                 let mut ok = false;

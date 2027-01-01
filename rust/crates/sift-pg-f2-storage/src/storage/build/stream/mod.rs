@@ -412,7 +412,7 @@ fn km_save_prev(w: &CStreamWriterPtr, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -> Re
             let cx = w.cx();
             let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let pbuf = w.prev_km_buf();
-            sift_f2d_gran_part_buf_reset(pbuf);
+            sift_f2d_gran_part_buf_reset(Some(pbuf));
             let res: Result<(), SiftError> = (|| {
                 sift_r3_saux_part_buf_reserve(pbuf, total)?;
                 for item in last.iter().take(ncols) {

@@ -73,7 +73,7 @@ fn stream_skip_finish_impl(
             let mut off = 0u64;
             for g in 0..=ng as usize {
                 let off32 = off as u32;
-                let st = sift_r3_part_buf_append(&mut body, (&raw const off32).cast(), 4, &mut eb);
+                let st = sift_r3_part_buf_append(&mut body, core::slice::from_ref(&off32), &mut eb);
                 if st != SiftStatus::Ok {
                     sift_r3_saux_part_buf_free(&mut body);
                     return Err(err_from_buf(st, &eb));
@@ -86,7 +86,11 @@ fn stream_skip_finish_impl(
                 sift_r3_saux_part_buf_free(&mut body);
                 return Err(invalid_err("sift: stream skip payload offset sum mismatch"));
             }
-            let st1 = sift_r3_part_buf_append(&mut body, s.flags.cast(), ng as u64, &mut eb);
+            let st1 = sift_r3_part_buf_append(
+                &mut body,
+                sift_pg_base::guard::opt_slice(s.flags.cast::<u8>(), ng as usize),
+                &mut eb,
+            );
             let st2 = if st1 == SiftStatus::Ok { sift_f2d_gran_part_buf_pad8(&mut body, &mut eb) } else { st1 };
             if st2 != SiftStatus::Ok || body.len != entry_start + meta {
                 sift_r3_saux_part_buf_free(&mut body);
@@ -96,7 +100,11 @@ fn stream_skip_finish_impl(
                     invalid_err("sift: stream skip metadata size mismatch")
                 });
             }
-            let st3 = sift_r3_part_buf_append(&mut body, s.data.data.cast(), s.data.len, &mut eb);
+            let st3 = sift_r3_part_buf_append(
+                &mut body,
+                sift_pg_base::guard::opt_slice(s.data.data, s.data.len as usize),
+                &mut eb,
+            );
             if st3 != SiftStatus::Ok {
                 sift_r3_saux_part_buf_free(&mut body);
                 return Err(err_from_buf(st3, &eb));

@@ -194,11 +194,17 @@ fn chunk_put_spliced_impl(
             for &entry in splices.iter().take(sp.n as usize) {
                 let chunk_len = (entry.at - at) as u64;
                 if chunk_len > 0 {
-                    sift_pg_col::gran::host::part_buf_append(body, s.data.add(at as usize).cast(), chunk_len)?;
+                    sift_pg_col::gran::host::part_buf_append(
+                        body,
+                        sift_pg_base::guard::opt_slice(s.data.add(at as usize), chunk_len as usize),
+                    )?;
                 }
                 if !entry.p.is_null() {
                     if entry.len > 0 {
-                        sift_pg_col::gran::host::part_buf_append(body, entry.p.cast(), entry.len as u64)?;
+                        sift_pg_col::gran::host::part_buf_append(
+                            body,
+                            sift_pg_base::guard::opt_slice(entry.p, entry.len as usize),
+                        )?;
                     }
                 } else if entry.len > 0 {
                     host_result!(sift_f2d_gran_part_buf_zero(body, entry.len as u64))?;
@@ -207,7 +213,10 @@ fn chunk_put_spliced_impl(
             }
             let rem = (s.len as u32 - at) as u64;
             if rem > 0 {
-                sift_pg_col::gran::host::part_buf_append(body, s.data.add(at as usize).cast(), rem)?;
+                sift_pg_col::gran::host::part_buf_append(
+                    body,
+                    sift_pg_base::guard::opt_slice(s.data.add(at as usize), rem as usize),
+                )?;
             }
             Ok(())
         })();

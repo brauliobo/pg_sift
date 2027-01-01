@@ -109,7 +109,10 @@ pub(super) fn skip_put(
         };
         *s.flags.add(g as usize) = SIFT_SKIP_GRAN_PRESENT;
         *s.plen.add(g as usize) = len;
-        sift_pg_base::host_result!(sift_r3_part_buf_append(&mut s.data, payload.cast(), len as u64))?;
+        sift_pg_base::host_result!(sift_r3_part_buf_append(
+            &mut s.data,
+            sift_pg_base::guard::opt_slice(payload.cast::<u8>(), len as usize)
+        ))?;
         if charge_auto {
             *w.skip_filter_bytes() += (len as u64) + meta;
         }

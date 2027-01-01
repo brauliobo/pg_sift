@@ -101,11 +101,7 @@ pub unsafe fn sift_r3_part_write_joined(
             }
             for mut es in opt_slice(pe, nexc as usize).iter().copied() {
                 es.granule += goff;
-                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
-                    &mut excs,
-                    (&raw const es).cast(),
-                    core::mem::size_of::<CVariantExcSummary>() as u64
-                ))?;
+                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut excs, core::slice::from_ref(&es)))?;
             }
             if has_tstride {
                 let h = &*pts.cast::<CTStrideHeader>();
@@ -124,8 +120,10 @@ pub unsafe fn sift_r3_part_write_joined(
                 }
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut tstrides,
-                    pts.add(first_off as usize).cast(),
-                    (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64
+                    opt_slice(
+                        pts.add(first_off as usize).cast::<u8>(),
+                        h.total_strides as usize * core::mem::size_of::<CTimeStride>()
+                    )
                 ))?;
                 tstride_total += h.total_strides;
             }

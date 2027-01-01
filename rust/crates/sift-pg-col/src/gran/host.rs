@@ -22,18 +22,18 @@ unsafe extern "C" {
     pub fn sift_f2d_scope_free(ptr: *mut c_void);
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_reset(b: *mut CPartBuf) {
-    if !b.is_null() {
-        unsafe { (*b).len = 0 };
+pub fn sift_f2d_gran_part_buf_reset(b: Option<&mut CPartBuf>) {
+    if let Some(b) = b {
+        b.len = 0;
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_zero(b: *mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), n, err) }
+pub unsafe fn sift_f2d_gran_part_buf_zero(b: &mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { granules::sift_cm_gran_part_buf_zero(ptr::from_mut(b).cast(), n, err) }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_pad8(b: *mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_part_buf_pad8(b.cast(), err) }
+pub unsafe fn sift_f2d_gran_part_buf_pad8(b: &mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { granules::sift_cm_gran_part_buf_pad8(ptr::from_mut(b).cast(), err) }
 }
 pub use sift_r3_cc_decode_strs_dict_try as sift_f2d_gran_cc_decode_strs_dict_try;
 #[inline]
@@ -89,11 +89,19 @@ pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: &mut i64, hi: 
     unsafe { crate::host::sys::sift_col_range_span(image as usize, lo, hi) }
 }
 #[inline]
-pub unsafe fn part_buf_append(buf: *mut CPartBuf, data: *const u8, len: u64) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data, len)) }
+pub unsafe fn part_buf_append<T>(buf: &mut CPartBuf, data: &[T]) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data)) }
 }
-pub unsafe fn sift_r3_part_buf_append(b: *mut CPartBuf, data: *const u8, len: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { granules::sift_cm_part_buf_append(b.cast(), data as *mut _, len, err) }
+/// The buffer owns its storage. The input is a disjoint sequence of wire records.
+pub unsafe fn sift_r3_part_buf_append<T>(b: &mut CPartBuf, data: &[T], err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        granules::sift_cm_part_buf_append(
+            ptr::from_mut(b).cast(),
+            data.as_ptr().cast_mut().cast(),
+            size_of_val(data) as u64,
+            err,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftErrBuf) -> *mut c_void {

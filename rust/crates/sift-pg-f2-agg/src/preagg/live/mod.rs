@@ -355,10 +355,9 @@ pub(crate) unsafe fn append_patched_i64_dist(
         CLiveDistRef { off: gran.dist.len as u32, len: 9, mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED, count: 1 };
     call_eb(|eb| unsafe {
         let _ = sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append(
-            ptr::addr_of_mut!(gran.dist).cast(),
-            buf.as_ptr().cast(),
-            9,
-            eb,
+            &mut *ptr::addr_of_mut!(gran.dist).cast(),
+            &buf,
+            &mut *eb,
         );
     })
 }

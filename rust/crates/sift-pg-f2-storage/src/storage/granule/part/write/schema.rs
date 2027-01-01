@@ -98,10 +98,10 @@ pub fn part_add_tstride_section_impl(
             ((&raw const th).cast::<u8>(), core::mem::size_of::<CTStrideHeader>() as u64),
             (tstride_off.cast(), (ng as u64 + 1) * 4),
         ] {
-            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, p.cast(), l))?;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, opt_slice(p, l as usize)))?;
         }
         sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(&mut ts))?;
-        sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, tstride.data.cast(), tstride.len))?;
+        sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, opt_slice(tstride.data, tstride.len as usize)))?;
         sift_part_add_section(secs, nsec, SEC_GRANULE_TSTRIDE, 0, ts.data.cast(), ts.len, false);
         Ok(())
     }

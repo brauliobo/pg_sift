@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
         sift_pg_base::guard::run_ffi(err, || {
             let ir = &*in_;
             granule_rows_check(ir)?;
-            sift_f2d_gran_part_buf_reset(body);
+            sift_f2d_gran_part_buf_reset(body.as_mut());
             if c != SIFT_COL_TID_IDX {
                 let col = &*ir.cols.add((c - 1) as usize);
                 let n = chunk_rows(ir, col)?;

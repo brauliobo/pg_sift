@@ -368,10 +368,9 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 if gr.dist.len > 0 {
                     call_eb(|eb| {
                         let _ = sift_r3_part_buf_append(
-                            ptr::addr_of_mut!(dist).cast(),
-                            gr.dist.data.cast(),
-                            gr.dist.len,
-                            eb,
+                            &mut *ptr::addr_of_mut!(dist).cast(),
+                            sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
+                            &mut *eb,
                         );
                     })?;
                 }
@@ -397,10 +396,9 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             if gr.dist.len > 0 {
                 call_eb(|eb| {
                     let _ = sift_r3_part_buf_append(
-                        ptr::addr_of_mut!(work.dist).cast(),
-                        gr.dist.data.cast(),
-                        gr.dist.len,
-                        eb,
+                        &mut *ptr::addr_of_mut!(work.dist).cast(),
+                        sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
+                        &mut *eb,
                     );
                 })?;
             }

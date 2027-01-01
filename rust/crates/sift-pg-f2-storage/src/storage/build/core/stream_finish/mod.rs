@@ -101,7 +101,10 @@ pub(crate) unsafe fn stream_write_bytes_impl(
     unsafe {
         let target =
             if *w.split_epochs() { SIFT_STREAM_STAGE_BYTES.min(*w.budget() / 4) } else { SIFT_STREAM_STAGE_BYTES };
-        sift_pg_col::gran::host::part_buf_append(w.stream_buf(), data.cast(), len)?;
+        sift_pg_col::gran::host::part_buf_append(
+            &mut *w.stream_buf(),
+            sift_pg_base::guard::opt_slice(data, len as usize),
+        )?;
         *w.stream_off() += len;
         let sb = &mut *w.stream_buf();
         if !*w.streaming_started() && (sb.len as usize) >= target {

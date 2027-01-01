@@ -111,11 +111,7 @@ fn part_put_strides(out: &mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
                     st.time_max = st.time_max.max(v);
                 }
             }
-            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
-                out,
-                (&raw const st).cast(),
-                core::mem::size_of::<CTimeStride>() as u64
-            ))?;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(out, core::slice::from_ref(&st)))?;
         }
         Ok(())
     }
@@ -304,7 +300,7 @@ pub(crate) unsafe fn part_put_str_dict_impl(
             CDictsEntry { col: c as u16, nchunks: dict_pack_nc(SIFT_DICT_KIND_STR, nchunks), n: dn, off, len: 0 };
         for from in (0..dn).step_by(SIFT_DICTS_CHUNK as usize) {
             let cnt = SIFT_DICTS_CHUNK.min(dn - from);
-            host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, d.cast(), from, cnt, pol))?;
+            host_result!(sift_r3_gpw_put_str_dict_chunk_try(sec, &*d.cast(), from, cnt, pol.as_ref()))?;
         }
         ent.len = sec.len - ent.off;
         Ok(ent)
@@ -325,7 +321,7 @@ fn put_dicts(
         sift_cc_policy_tier((&raw mut pol).cast(), tier, rows.compress_alg);
         let mut entries = Vec::with_capacity(nd);
         let hdr = [nd as u32, 0u32];
-        host_result!(sift_r3_gpw_buf_append_try(sec, hdr.as_ptr().cast(), 8))?;
+        host_result!(sift_r3_gpw_buf_append_try(sec, &hdr))?;
         let size = nd * core::mem::size_of::<CDictsEntry>();
         host_result!(sift_r3_gpw_buf_zero_try(sec, size as u64))?;
         let raw = opt_slice(pc.raw, nc);
@@ -347,7 +343,7 @@ fn put_dicts(
                     off: sec.len,
                     len: rawlen as u64,
                 });
-                host_result!(sift_r3_gpw_buf_append_try(sec, raw[c].cast(), rawlen as u64))?;
+                host_result!(sift_r3_gpw_buf_append_try(sec, opt_slice(raw[c].cast::<u8>(), rawlen as usize)))?;
                 host_result!(sift_r3_gpw_buf_pad8_try(sec))?;
             }
         }
@@ -465,7 +461,7 @@ pub(crate) fn granule_summarize_impl(
                 let cf = sift_exc_classify_col(&*col, nv, &mut n_entries);
                 if n_entries > 0 {
                     let es = CVariantExcSummary { granule: g, col: c as u16, class_flags: cf, n_entries, _pad: 0 };
-                    append_pod_buf(st_ref.excs, &es)?;
+                    append_pod_buf(&mut *st_ref.excs, &es)?;
                 }
             }
         }
@@ -479,15 +475,13 @@ pub(crate) fn granule_summarize_impl(
             } else {
                 for r in 0..cnt as usize {
                     let rv = CRowVer { xmin: xmin[r], cmin: cmin[r] };
-                    append_pod_buf(st_ref.vers, &rv)?;
+                    append_pod_buf(&mut *st_ref.vers, &rv)?;
                 }
             }
         }
         Ok(())
     }
 }
-fn append_pod_buf<T>(buf: *mut CPartBuf, val: &T) -> Result<(), SiftError> {
-    unsafe {
-        host_result!(sift_r3_gpw_buf_append_try(buf, core::ptr::from_ref(val).cast(), core::mem::size_of::<T>() as u64))
-    }
+fn append_pod_buf<T>(buf: &mut CPartBuf, val: &T) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_r3_gpw_buf_append_try(buf, core::slice::from_ref(val))) }
 }
