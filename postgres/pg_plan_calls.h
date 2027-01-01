@@ -1,5 +1,6 @@
 #ifndef SIFT_AGG_PLAN_PG_CALLS_H
 #define SIFT_AGG_PLAN_PG_CALLS_H
+#include "agg/vec.h"
 
 /* === agg_plan_requests.h === */
 #pragma once
@@ -164,7 +165,13 @@ typedef struct ApRecordValue
 } ApRecordValue;
 extern SiftStatus sift_ap_parse_input(PGFunction input, void *text, ApRecordValue *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_session_zone(void *name, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_window_run(void *context, void *spec, void *source, void *carry, void *emit, void *arg, void **out, SiftErrBuf *err);
+typedef struct ApWindowInput
+{
+	const void *spec;
+	void	   *source;
+	void	   *carry;
+} ApWindowInput;
+extern SiftStatus sift_ap_window_run(void *context, const ApWindowInput *input, SiftWinEmit emit, void *arg, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_datebin_check(uint64 status, SiftErrBuf *err);
 extern SiftStatus sift_ap_bigint_overflow(SiftErrBuf *err);
 extern SiftStatus sift_ap_pipe_sink(void *pipe, void *batch, void *keys, void *args, SiftErrBuf *err);

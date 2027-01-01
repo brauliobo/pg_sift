@@ -32,32 +32,16 @@ pub fn sift_rs_win_order_free(spec: &CSiftWindowSpec) -> bool {
         )
     }
 }
-pub unsafe fn sift_rs_win_validate_rolling_frame(
-    fr: *const CSiftWinFrame,
-    limit: i32,
-    start_out: *mut i32,
-    end_out: *mut i32,
-) -> bool {
-    unsafe {
-        if fr.is_null() {
-            return false;
-        }
-        let f = *fr;
-        let desc = FrameDesc {
-            mode: f.mode,
-            start_kind: f.start_kind,
-            end_kind: f.end_kind,
-            exclude: f.exclude,
-            start_off: f.start_off,
-            end_off: f.end_off,
-        };
-        let Some((s, e)) = validate_rolling_frame(desc, limit) else {
-            return false;
-        };
-        sift_pg_base::guard::write_opt(start_out, s);
-        sift_pg_base::guard::write_opt(end_out, e);
-        true
-    }
+pub fn sift_rs_win_validate_rolling_frame(f: CSiftWinFrame, limit: i32) -> Option<(i32, i32)> {
+    let desc = FrameDesc {
+        mode: f.mode,
+        start_kind: f.start_kind,
+        end_kind: f.end_kind,
+        exclude: f.exclude,
+        start_off: f.start_off,
+        end_off: f.end_off,
+    };
+    validate_rolling_frame(desc, limit)
 }
 pub unsafe fn sift_rs_win_spill_cmp_fixed(
     a: *const u8,

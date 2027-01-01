@@ -43,14 +43,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_win_compatible_order: crate::agg::plan::pb::range_win::win_compat_order_rs,
     #[cfg(feature = "host-pg")]
-    sift_agg_win_frame: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_win_frame(
-            PgRef::from_raw(a0),
-            PgRef::from_raw(a1.cast()),
-            PgRef::from_raw(a2.cast()),
-            PgRef::from_raw(a3.cast()),
-        )
-    },
+    sift_agg_win_frame: crate::agg::plan::pb::range_win::win_frame_rs,
     #[cfg(feature = "host-pg")]
     sift_agg_win_rolling_frame: |a0, a1| unsafe {
         crate::agg::plan::pb::exports::join::sift_agg_win_rolling_frame(PgRef::from_raw(a0), PgRef::from_raw(a1.cast()))
@@ -66,18 +59,6 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
             a1,
             PgRef::from_raw(a2.cast()),
         )
-    },
-    #[cfg(feature = "host-pg")]
-    sift_agg_window_open: |a0, a1, a2, a3, a4, a5| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_open(
-            a0,
-            PgRef::from_raw(a1.cast()),
-            a2,
-            PgRef::from_raw(a3.cast()),
-            PgRef::from_raw(a4.cast()),
-            PgRef::from_raw(a5.cast()),
-        )
-        .cast()
     },
     #[cfg(feature = "host-pg")]
     sift_agg_window_step: |a0| unsafe {

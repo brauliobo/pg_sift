@@ -11,8 +11,7 @@ use crate::host::sift_agg_input_bind;
 use crate::host::{
     sift_agg_explain_count, sift_agg_explain_index, sift_agg_numeric_nan, sift_agg_rel_open, sift_agg_source_close,
     sift_agg_source_enter, sift_agg_source_open, sift_agg_source_over_quals, sift_agg_split_quals,
-    sift_agg_split_quals_columns, sift_agg_window_datum, sift_agg_window_open, sift_agg_window_step,
-    sift_mem_allocset_create,
+    sift_agg_split_quals_columns, sift_agg_window_datum, sift_agg_window_step, sift_mem_allocset_create,
 };
 use crate::par::win_run::{
     CSiftAggParWinRun, sift_agg_par_win_close, sift_agg_par_win_open, sift_agg_par_win_stats, sift_agg_par_win_step,
@@ -40,6 +39,22 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+#[repr(C)]
+struct ApWindowInput {
+    spec: *const CSiftAggWindowSpec,
+    source: *mut CSiftAggSource,
+    carry: *mut CSiftWinCarry,
+}
+unsafe extern "C" {
+    fn sift_ap_window_run(
+        context: *mut HostMemCtx,
+        input: &ApWindowInput,
+        emit: unsafe extern "C" fn(*mut c_void, *const u8),
+        arg: *mut c_void,
+        out: &mut *mut c_void,
+        err: &mut SiftErrBuf,
+    ) -> SiftStatus;
+}
 struct WindowRun(ptr::NonNull<*mut CSiftWindowExec>);
 impl WindowRun {
     fn stats(&self) -> &CSiftWinStats {
@@ -290,17 +305,9 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
         if let Some(wx) = (*st.spec).winx.as_ref() {
             st.winx = Some(WinxRun::open(McxtRef::from_raw(cx), wx, inp.ncols as usize, filters)?);
         } else {
-            let (sp, ca) = (st.spec, st.carry);
-            let run = c_try(|| {
-                sift_agg_window_open(
-                    cx.cast(),
-                    sp.cast(),
-                    src.cast(),
-                    ca.cast(),
-                    (window_emit_cb as *mut u8).cast(),
-                    st_ptr.cast(),
-                )
-            })?;
+            let input = ApWindowInput { spec: st.spec, source: src, carry: st.carry };
+            let mut run = ptr::null_mut();
+            sift_pg_base::host_result!(sift_ap_window_run(cx, &input, window_emit_cb, st_ptr.cast(), &mut run))?;
             st.run = ptr::NonNull::new(run.cast()).map(WindowRun);
         }
         Ok(())

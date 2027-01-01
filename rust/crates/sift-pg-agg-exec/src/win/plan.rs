@@ -449,17 +449,9 @@ fn window_try<'a>(
     let pclause: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(wcf[1])) };
     let oclause: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(wcf[2])) };
     unsafe {
-        if wcs.len() == 1
-            && !c_try(|| {
-                sift_agg_win_frame(
-                    wc.as_ptr().cast::<sift_pg_base::sys::pg::WindowClause>(),
-                    (&raw mut p.range).cast(),
-                    (&raw mut p.has_frame).cast(),
-                    (&raw mut p.frame).cast(),
-                )
-            })?
-        {
-            return Ok(false);
+        if wcs.len() == 1 {
+            let Some(frame) = sift_agg_win_frame(live(wc.as_ptr())?) else { return Ok(false) };
+            (p.range, p.has_frame, p.frame) = frame;
         }
         if mode == WIN_EXACT {
             let (mut pv, mut ov) = (PgListRef::NIL, PgListRef::NIL);

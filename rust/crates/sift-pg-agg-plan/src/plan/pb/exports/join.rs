@@ -191,41 +191,14 @@ pub unsafe extern "C" fn sift_agg_marker_begin(
 pub unsafe fn sift_agg_utc_zone(e: NodeOpt<'_>) -> bool {
     planner_entry(|| qual_fuse::utc_zone_rs(crate::plan::pb::typed(e)))
 }
-pub unsafe fn sift_agg_win_frame(
-    wc: Option<PgRef<'_, sys::WindowClause>>,
-    rg: NodeOpt<'_>,
-    hf: NodeOpt<'_>,
-    fr: NodeOpt<'_>,
-) -> bool {
-    (planner_entry(|| {
-        Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
-            crate::pg::opt_abi(wc),
-            unsafe { &mut *rg.as_ptr().cast() },
-            unsafe { &mut *hf.as_ptr().cast() },
-            fr.as_ptr(),
-        )))
-    })) != 0
-}
 pub unsafe fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sys::WindowClause>>, o: NodeOpt<'_>) -> bool {
-    planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(crate::pg::opt_abi(wc), o))
+    planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc, o))
 }
 pub unsafe fn sift_agg_window_alloc(sp: NodeOpt<'_>, np: c_int, no: c_int, nf: c_int) {
     planner_entry(|| crate::plan::host::exec::bridge::allocate_window(sp, i64::from(np), i64::from(no), i64::from(nf)));
 }
 pub unsafe fn sift_agg_window_datum(s: NodeOpt<'_>, f: c_int, v: NodeOpt<'_>) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::win_datum_rs(s, f, v))
-}
-pub unsafe fn sift_agg_window_open(
-    cx: *mut sift_abi::HostMemCtx,
-    sp: NodeOpt<'_>,
-    sr: *mut sift_abi::handles::SiftAggSource,
-    cy: NodeOpt<'_>,
-    em: NodeOpt<'_>,
-    ea: NodeOpt<'_>,
-) -> *mut PgNode {
-    planner_entry(|| unsafe {
-        crate::plan::host::pg::window_run(PgRef::from_raw(cx.cast()), sp, PgRef::from_raw(sr.cast()), cy, em, ea)
-    })
 }
 pub unsafe fn sift_agg_window_step(r: NodeOpt<'_>) -> bool {
     planner_entry(|| crate::plan::host::exec::bridge::window_step(r)) != 0

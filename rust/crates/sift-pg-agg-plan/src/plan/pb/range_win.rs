@@ -1,6 +1,6 @@
 use super::backend::query;
 use super::range::{range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var};
-use super::{WalkCtrl, backend, list_len, node_tag, opt_abi, pg_equal, sys_ref, walk_query_tree};
+use super::{WalkCtrl, backend, list_len, opt_abi, pg_equal, sys_ref, walk_query_tree};
 use crate::hooks::{
     scope_spec_extra_ints, scope_spec_ints, sift_rs_scope_spec_unpack_extra_body,
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
@@ -11,7 +11,6 @@ use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
-    TAG_CONST,
 };
 use crate::plan::host::client::list_oids;
 use crate::plan::host::pg;
@@ -182,55 +181,37 @@ pub(super) fn range_join_periods_rs(
     }
     Ok((periods.window_days > 0.0 && periods.att > 0).then_some(periods))
 }
-fn win_frame_off_const(n: *const PgNode) -> Option<i64> {
-    if n.is_null() || node_tag(crate::pg::planner_node(&n.cast_mut())) != TAG_CONST {
-        return None;
-    }
-    let ci = query::const_info(planner_node(&n.cast_mut()));
-    if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) { None } else { Some(ci.integer) }
+fn win_frame_off_const(value: Option<PgRef<'_, sys::Const>>) -> Option<i64> {
+    let ci = query::const_info(Some(value?));
+    (ci.is_null == 0 && matches!(ci.typid as u32, INT8OID | INT4OID)).then_some(ci.integer)
 }
-pub(super) fn win_frame_rs(
-    wc: NodeOpt<'_>,
-    range_out: &mut c_int,
-    has_frame_out: &mut bool,
-    fr_out: *mut PgNode,
-) -> bool {
-    let wi = query::node_fields::window(planner_node(&wc.as_ptr().cast()));
-    let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
-    let s = win_frame_off_const(start_off);
-    let e = win_frame_off_const(end_off);
-    let Some((range, has_frame, fr)) = sift_rs_win_parse_frame(
-        opts,
-        !start_off.is_null(),
-        s.is_some(),
-        s.unwrap_or(0),
-        !end_off.is_null(),
-        e.is_some(),
-        e.unwrap_or(0),
-    ) else {
-        return false;
-    };
-    unsafe {
-        *range_out = range;
-        *has_frame_out = has_frame;
-        core::ptr::write(fr_out.cast(), fr);
-    }
-    true
+pub fn win_frame_rs(wc: PgRef<'_, sys::WindowClause>) -> Option<(c_int, bool, stream_abi::CSiftWinFrame)> {
+    let wi = query::node_fields::window(Some(wc));
+    let start = win_frame_off_const(planner_node(&wi.start));
+    let end = win_frame_off_const(planner_node(&wi.end));
+    sift_rs_win_parse_frame(
+        wi.options as c_int,
+        !wi.start.is_null(),
+        start.is_some(),
+        start.unwrap_or(0),
+        !wi.end.is_null(),
+        end.is_some(),
+        end.unwrap_or(0),
+    )
 }
-pub(super) fn win_rolling_frame_rs(wc: NodeOpt<'_>, out: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let limit = query::window_offset() as i32;
-    let mut range: c_int = 0;
-    let mut custom = false;
-    let mut fr = [0u64; 8];
-    if !win_frame_rs(wc, &mut range, &mut custom, fr.as_mut_ptr().cast()) {
-        return Ok(false);
-    }
-    let (mut fstart, mut fend) = (0i32, 0i32);
-    if custom {
-        if !unsafe { sift_rs_win_validate_rolling_frame(fr.as_ptr().cast(), limit, &raw mut fstart, &raw mut fend) } {
+pub(super) fn win_rolling_frame_rs(
+    wc: Option<PgRef<'_, sys::WindowClause>>,
+    out: NodeOpt<'_>,
+) -> Result<bool, SiftError> {
+    let Some((range, custom, frame)) = wc.and_then(win_frame_rs) else { return Ok(false) };
+    let (fstart, fend) = if custom {
+        let Some(offsets) = sift_rs_win_validate_rolling_frame(frame, query::window_offset() as i32) else {
             return Ok(false);
-        }
-    }
+        };
+        offsets
+    } else {
+        (0, 0)
+    };
     crate::plan::host::exec::bridge::set_frame(
         out,
         i64::from(range),

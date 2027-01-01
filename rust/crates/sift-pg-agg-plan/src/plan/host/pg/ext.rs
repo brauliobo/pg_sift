@@ -499,7 +499,6 @@ pg_call!(resolve_column, sift_ap_resolve_column, (ops: Ptr, expr: Ptr, numeric: 
 pg_direct!(pub(crate) direct_function(function: InputFunction, datum: u64) -> u64 => sift_pg_agg_abi::externs::DirectFunctionCall1Coll(function,0,datum));
 pg_call!(parse_input, sift_ap_parse_input, (input: InputFunction, text: Ptr), ApRecordValue);
 pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
-pg_call!(window_run, sift_ap_window_run, (context: Borrowed, spec: Borrowed, source: Borrowed, carry: Borrowed, emit: Borrowed, arg: Borrowed), Ptr);
 pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
 pg_action!(bigint_overflow, sift_ap_bigint_overflow, ());
 pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {

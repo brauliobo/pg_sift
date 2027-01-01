@@ -893,13 +893,13 @@ AP_PG_CALL(sift_ap_parse_input, (PGFunction input, void *text, ApRecordValue *ou
 AP_PG_CALL(sift_ap_session_zone, (void *name, void **out, SiftErrBuf *err),
 	*out = zone_open(name, session_timezone);
 )
-AP_PG_CALL(sift_ap_window_run, (void *context, void *spec, void *source, void *carry, void *emit, void *arg, void **out, SiftErrBuf *err),
+AP_PG_CALL(sift_ap_window_run, (void *context, const ApWindowInput *input, SiftWinEmit emit, void *arg, void **out, SiftErrBuf *err),
 	SiftAggWindowRun *r = MemoryContextAllocAligned(context, sizeof(*r), _Alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
 
-	r->fd = (ApWinRunFeed) {.src = source, .spec = spec, .carry = carry};
-	r->w = sift_window_create(context, &((const SiftAggWindowSpec *) spec)->win, (uint64) work_mem * 1024 / 4,
-							  ap_win_feed_next, ((SiftAggSource *) source)->skip ? ap_win_feed_skip : NULL,
-							  &r->fd, (SiftWinEmit) emit, arg);
+	r->fd = (ApWinRunFeed) {.src = input->source, .spec = input->spec, .carry = input->carry};
+	r->w = sift_window_create(context, &r->fd.spec->win, (uint64) work_mem * 1024 / 4,
+							  ap_win_feed_next, r->fd.src->skip ? ap_win_feed_skip : NULL,
+							  &r->fd, emit, arg);
 	*out = r;
 )
 AP_PG_CALL(sift_ap_datebin_check, (uint64 status, SiftErrBuf *err),
