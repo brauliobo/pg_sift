@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::meta::key_enc::SiftKeyValC;
-use crate::f2::storage::root::check::{CDynStats, CKllSec};
+use crate::f2::storage::root::check::CDynStats;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -193,14 +193,6 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
         }
         Ok((dir, dn))
     }
-}
-pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    sec: *mut CKllSec,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out) }
 }
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
     rel: &HostRel,

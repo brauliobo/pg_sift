@@ -46,19 +46,6 @@ use crate::f2::consts::{
 use crate::f2::storage::granule::part::write_abi::CPartColIdentity;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct CKllCols {
-    n: c_int,
-    col: [u16; 32],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CKllSec {
-    data: *mut u8,
-    len: u32,
-}
-sift_pg_base::from_zeros!(CKllSec);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub(crate) struct CDynStats {
     nrows: u32,
     ngranules: u32,
@@ -89,9 +76,9 @@ pub(crate) struct KeyCheckUnit {
 pub use self::prims::sift_f2s3_chk_mcxt_create_try;
 pub(crate) use self::prims::{
     sift_f2s3_chk_dyn_stats_try, sift_f2s3_chk_gran_ints_try, sift_f2s3_chk_heap_close, sift_f2s3_chk_heap_open_try,
-    sift_f2s3_chk_heap_range_scan_try, sift_f2s3_chk_index_scan_try, sift_f2s3_chk_kll_load_try, sift_f2s3_chk_par_env,
-    sift_f2s3_chk_par_run_try, sift_f2s3_chk_part_aux_try, sift_f2s3_chk_part_open_try, sift_f2s3_chk_read_gran_try,
-    sift_f2s3_chk_row_pack_try, sift_f2s3_chk_store_info_try, sift_f2s3_chk_test_bump,
+    sift_f2s3_chk_heap_range_scan_try, sift_f2s3_chk_index_scan_try, sift_f2s3_chk_par_env, sift_f2s3_chk_par_run_try,
+    sift_f2s3_chk_part_aux_try, sift_f2s3_chk_part_open_try, sift_f2s3_chk_read_gran_try, sift_f2s3_chk_row_pack_try,
+    sift_f2s3_chk_store_info_try, sift_f2s3_chk_test_bump,
 };
 pub(crate) struct McxtDeleteGuard(pub(crate) *mut c_void);
 impl Drop for McxtDeleteGuard {
@@ -224,17 +211,15 @@ unsafe fn check_sketches(
     d: &CSiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut sec: CKllSec = FromZeros::new_zeroed();
-        let mut ok = false;
-        sift_f2s3_chk_kll_load_try(rel, part.as_ptr(), &mut sec, &mut ok)?;
-        if !ok || spec.kll.is_null() {
+        let Some(section) = crate::host::sift_rs_f2_kll_load(rel, &*part.as_ptr().cast())? else {
             return Ok(());
-        }
-        let kll = &*spec.kll.cast::<CKllCols>();
+        };
+        let Some(kll) = spec.kll.cast::<crate::host::CSiftF2KllCols>().as_ref() else {
+            return Ok(());
+        };
         let nk = usize::try_from(kll.n).unwrap_or(0).min(kll.col.len());
-        let section = sift_pg_base::guard::opt_slice(sec.data, sec.len as usize);
         for &col in &kll.col[..nk] {
-            let found = sec_find(section, col, SIFT_KLL_WHOLE_PART).ok().flatten();
+            let found = sec_find(&section, col, SIFT_KLL_WHOLE_PART).ok().flatten();
             if let Some(n) = found.map(|found| found.n).filter(|&n| n > d.nrows) {
                 return Err(corrupt_err(format!(
                     "Part {}: the quantile sketch of leaf {col} holds {n} values and the part has {} rows.",

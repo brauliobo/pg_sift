@@ -22,8 +22,8 @@ use crate::f2::storage::root::stor::{
     stor_mcxt_delete, stor_rel_att,
 };
 use crate::host::{
-    CR3KllTarget, CSiftF2KllSec, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok, sift_mem_end,
-    sift_mem_used, sift_rs_approx_quantile, sift_rs_col_sketch_validate, sift_rs_r3_mem_init, sift_xid_cache_init,
+    CR3KllTarget, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok, sift_mem_end, sift_mem_used,
+    sift_rs_approx_quantile, sift_rs_col_sketch_validate, sift_rs_r3_mem_init, sift_xid_cache_init,
 };
 use crate::kll::{SiftKll, SiftKllSpecCol as CSiftKllSpecCol, sift_kll_dirty_ok};
 use crate::kll_wire::{sift_kll_spec_col_is, sift_kll_spec_parse};
@@ -534,12 +534,8 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: *mut
                             }
                         }
                     }
-                    let mut sec = <CSiftF2KllSec as sift_pg_base::zero::FromZeros>::new_zeroed();
-                    if !patched
-                        && unsafe { sift_f2_kll_load(idx, part_p.cast(), &mut sec) }
-                        && unsafe { sift_f2_kll_merge_col(&sec, leaf as u16, out) }
-                    {
-                        merged_ok = true;
+                    if !patched && let Some(section) = unsafe { sift_f2_kll_load(idx, &*part_p.cast()) } {
+                        merged_ok = unsafe { sift_f2_kll_merge_col(&section, leaf as u16, &mut *out) };
                     }
                 }
                 if !merged_ok {

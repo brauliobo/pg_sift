@@ -285,14 +285,10 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let cur_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
             crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)?;
             for i in 0..n_us {
-                let mut ok = false;
-                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i].cast(), at[i].cast(), &mut ok) {
+                let merged = crate::host::sift_rs_f2_kll_merge_part(&mut *kll, rel, &*src[i].cast(), &*at[i].cast());
+                if !matches!(merged, Ok(true)) {
                     crate::host::sift_f2_kll_free(kll);
-                    return Err(e);
-                }
-                if !ok {
-                    crate::host::sift_f2_kll_free(kll);
-                    return Ok(false);
+                    return merged;
                 }
             }
         }
