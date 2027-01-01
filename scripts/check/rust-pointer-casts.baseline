@@ -17,6 +17,7 @@ rust/crates/sift-pg-agg-exec/src/pipe/sql.rs	4
 rust/crates/sift-pg-agg-exec/src/pipe/stream_exec.rs	5
 rust/crates/sift-pg-agg-exec/src/pipe/stream_plan.rs	11
 rust/crates/sift-pg-agg-exec/src/scan/col.rs	10
+rust/crates/sift-pg-agg-exec/src/spill/rows_replay.rs	1
 rust/crates/sift-pg-agg-exec/src/test/radix.rs	1
 rust/crates/sift-pg-agg-exec/src/test/store.rs	1
 rust/crates/sift-pg-agg-exec/src/two/abi.rs	16
