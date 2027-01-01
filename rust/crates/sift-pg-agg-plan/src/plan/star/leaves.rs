@@ -4,6 +4,7 @@
 use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use crate::plan::cte::tree;
+use crate::plan::host::join::ext::{source_close, source_next, source_raise};
 use crate::plan::host::pg;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{executor, star_leaves};
@@ -323,7 +324,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.src = opened.1;
             }
             cur_row = 0;
-            self.l.done = star_leaves::join_exec(self.l.src, (&raw mut self.l.batch).cast())? == 0;
+            self.l.done = !source_next(self.l.src, (&raw mut self.l.batch).cast())?;
             if !self.l.done {
                 self.l.reads += 1;
             } else {
@@ -353,7 +354,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                         let w = opt_slice(rp, nwords as usize);
                         if leaves_bit_set(w, row) {
                             let tag = *self.l.batch.tag.add(usize::from(row));
-                            let _ = star_leaves::star_leaves_join_exec(PgRef::from_raw(self.l.src), c as u64, tag)?;
+                            source_raise(self.l.src, c as u64, tag)?;
                         }
                     }
                 }
@@ -561,7 +562,7 @@ pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<*mut PgNode, Sift
 
 pub(crate) fn dim_leaves_close(l: &mut RustDimLeaves) -> Result<(), SiftError> {
     if !l.src.is_null() {
-        star_leaves::close_scan(l.src)?;
+        source_close(l.src)?;
         star_leaves::close_source(l.rel, l.cur_in.is_table)?;
     }
     l.src = ptr::null_mut();

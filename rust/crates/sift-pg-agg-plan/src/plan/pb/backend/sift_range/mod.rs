@@ -7,7 +7,7 @@ use sift_pg_sys::pg as sys;
 pub mod index_paths;
 #[cfg(feature = "host-pg")]
 pub mod range;
-use super::{bridge, op_d, u2p};
+use super::{bridge, u2p};
 use crate::hooks::{
     sift_agg_ext_kind, sift_agg_par_participants, sift_agg_path_avg_needs_check, sift_agg_unforced,
     sift_dkey_datum_type, sift_mstats_hash_bytes, sift_store_ops_may_own, sift_tbl_is_f1_oid, sift_text_bytes_equal,

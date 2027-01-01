@@ -11,6 +11,8 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
+use crate::plan::host::pg;
+use crate::plan::unnest::host::jb_iter_next;
 use crate::plan::unnest::host::{
     alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned, mcxt_pfree,
     node_inspect, pg_globals, requests, text_datum_to_cstr,
@@ -160,18 +162,11 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     }
                     if e.r#fn == SAGG_E_MEMBERS {
                         let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
-                        let mut tr = requests::Datum::default();
-                        tr.i32s[0] = 3;
-                        tr.i32s[1] = slen;
-                        tr.arg0 = s as *mut PgNode;
-                        let txt = tr.execute()?.arg0;
+                        let txt = pg::text_with_len(s as *mut PgNode, slen.into())?;
                         crate::guard::opt_slice_mut(rv.member, e.ncols as usize)[c as usize] = txt;
-                        let mut dr = requests::Datum::default();
-                        dr.i32s[0] = 5;
-                        dr.u64s[0] = (txt) as usize as u64;
-                        let det = dr.execute()?;
-                        crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] = det.arg0.cast();
-                        crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] = det.u32s[0] as c_int;
+                        let det = pg::packed_bytes(txt as usize as u64)?;
+                        crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] = det.data.cast();
+                        crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] = det.len as u32 as c_int;
                     } else {
                         let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
                         let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
@@ -243,14 +238,11 @@ unsafe fn put_cell(
         crate::guard::opt_slice_mut(v.valid_mut_ptr(), (ku >> 6) + 1)[ku >> 6] |= 1u64 << (ku & 63);
         match typid {
             TEXTOID | VARCHAROID => {
-                let mut dr = requests::Datum::default();
-                dr.i32s[0] = 5;
-                dr.u64s[0] = d;
-                let det = dr.execute()?;
-                let len = det.u32s[0] as usize;
+                let det = pg::packed_bytes(d)?;
+                let len = det.len as u32 as usize;
                 let copy = mcxt_alloc(Some(cx), len.max(1), false)?.cast::<u8>();
                 if len > 0 {
-                    sift_pg_base::guard::copy_opt(det.arg0.cast::<u8>(), copy, len);
+                    sift_pg_base::guard::copy_opt(det.data.cast::<u8>(), copy, len);
                 }
                 crate::guard::opt_slice_mut::<CSiftStrView>(v.data_mut_ptr().cast(), ku + 1)[ku] =
                     make_strview(crate::guard::opt_slice(copy, len));
@@ -258,10 +250,7 @@ unsafe fn put_cell(
             NUMERICOID => ptr::write_unaligned(v.data_mut_ptr().cast::<u64>().add(ku), d),
             FLOAT8OID => ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(ku), f64::from_bits(d)),
             FLOAT4OID => {
-                let mut fr = requests::Datum::default();
-                fr.i32s[0] = 8;
-                fr.u64s[0] = d;
-                ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(ku), fr.execute()?.f64s[0]);
+                ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(ku), pg::widen(d)?);
             }
             BOOLOID => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), i64::from((d & 0xff) != 0)),
             INT2OID => ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(ku), i64::from(d as i16)),
@@ -272,10 +261,7 @@ unsafe fn put_cell(
     }
 }
 pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
-    let mut r = requests::JsonValue::default();
-    r.i32s[0] = 0;
-    r.u64s[0] = d;
-    Ok(r.execute()?.i32s[1])
+    Ok(pg::json_root(d, None)?.kind as i32)
 }
 unsafe fn recfn_open_inner(f: NodeOpt<'_>, doc: u64, cx: McxtRef<'_>, err: *mut *mut PgNode) -> Result<(), SiftError> {
     unsafe {
@@ -349,11 +335,7 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     ..e.parts()
                 })?;
             }
-            let jbv_sz = {
-                let mut r = requests::JsonValue::default();
-                r.i32s[0] = 7;
-                r.execute()?.u64s[0] as usize
-            };
+            let jbv_sz = { pg::json_sizes()?.value as usize };
             if fn_kind >= SAGG_E_MEMBERS {
                 let need_vals = !(fn_kind == SAGG_E_MEMBERS && !*rv.has_late && !*rv.need_val);
                 let n = room.max(1) as usize;
@@ -375,14 +357,9 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     } else {
                         ptr::null_mut()
                     };
-                    let mut nr = requests::JsonValue::default();
-                    nr.i32s[0] = 2;
-                    nr.i32s[1] = 1;
-                    nr.arg0 = *rv.jit;
-                    nr.arg1 = dst;
-                    let nout = nr.execute()?;
-                    *rv.jit = nout.arg0;
-                    if nout.i32s[0] != WJB_ELEM {
+                    let nout = jb_iter_next(*rv.jit, dst, true)?;
+                    *rv.jit = nout.iterator;
+                    if nout.token != WJB_ELEM {
                         return Err(SiftError::invariant(
                             "direct jsonb_array_elements iterator yields an element".to_owned(),
                         ));
@@ -391,17 +368,14 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     if ord_slot >= 0 {
                         put_cell(cx, &mut ev[ord_slot as usize], INT8OID, idx, *rv.ord, false)?;
                     }
-                    if nout.i32s[1] == JBV_BINARY && (nout.u32s[0] & 1) != 0 {
-                        let cont = nout.arg1;
+                    if nout.kind == JBV_BINARY && (nout.flags & 1) != 0 {
+                        let cont = nout.data;
                         for c in 0..ncols {
                             if c as c_int != ord_slot && types[c] == TEXTOID {
-                                let mut kr = requests::JsonValue::default();
-                                kr.i32s[0] = 3;
-                                kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ncols)[c];
-                                kr.arg0 = cont;
-                                kr.arg1 = (crate::guard::opt_slice(rv.mkey, ncols)[c]) as *mut PgNode;
-                                let kout = kr.execute()?;
-                                let ftype = kout.i32s[0];
+                                let len = crate::guard::opt_slice(rv.mkeylen, ncols)[c];
+                                let key = (crate::guard::opt_slice(rv.mkey, ncols)[c]) as *mut PgNode;
+                                let kout = pg::json_key(cont, key, len.into())?;
+                                let ftype = kout.kind as i32;
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];
                                     let ku = idx as usize;
@@ -410,8 +384,8 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                                     match ftype {
                                         JBV_STRING => {
                                             let sl = sift_pg_base::guard::opt_slice(
-                                                kout.arg0.cast::<u8>(),
-                                                kout.i32s[1].max(0) as usize,
+                                                kout.data.cast::<u8>(),
+                                                (kout.len as i32).max(0) as usize,
                                             );
                                             crate::guard::opt_slice_mut::<CSiftStrView>(
                                                 v.data_mut_ptr().cast(),
@@ -419,7 +393,7 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                                             )[ku] = make_strview(sl);
                                         }
                                         JBV_BOOL => {
-                                            let b = if kout.i32s[1] != 0 {
+                                            let b = if kout.len as i32 != 0 {
                                                 b"true".as_slice()
                                             } else {
                                                 b"false".as_slice()
@@ -430,14 +404,14 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                                             )[ku] = make_strview(b);
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
-                                            let sptr = kout.arg0.cast::<c_char>();
+                                            let sptr = kout.data.cast::<c_char>();
                                             let sl = sift_pg_base::cstr::cstr_bytes(sptr);
                                             crate::guard::opt_slice_mut::<CSiftStrView>(
                                                 v.data_mut_ptr().cast(),
                                                 ku + 1,
                                             )[ku] = make_strview(sl);
                                             if sl.len() <= 12 {
-                                                mcxt_pfree(kout.arg0.cast())?;
+                                                mcxt_pfree(kout.data.cast())?;
                                             }
                                         }
                                         _ => {
@@ -475,24 +449,11 @@ unsafe fn recfn_next_inner(f: NodeOpt<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     }
                     if fn_kind >= SAGG_E_EACH {
                         put_cell(cx, &mut ev[0], TEXTOID, idx, vals[0], nulls[0])?;
-                        let mut cr = requests::Datum::default();
-                        cr.i32s[0] = 0;
-                        cr.u64s[0] = vals[0];
-                        cr.i32s[1] = 0;
-                        cr.i32s[2] = -1;
-                        crate::guard::opt_slice_mut(*rv.key, room as usize)[idx as usize] = cr.execute()?.u64s[0];
+                        let key = pg::copy_datum(vals[0], 0, -1)?;
+                        crate::guard::opt_slice_mut(*rv.key, room as usize)[idx as usize] = key;
                         let vn = nulls[1];
                         crate::guard::opt_slice_mut(*rv.val_null, room as usize)[idx as usize] = vn;
-                        let val = if vn {
-                            0
-                        } else {
-                            let mut vr = requests::Datum::default();
-                            vr.i32s[0] = 0;
-                            vr.u64s[0] = vals[1];
-                            vr.i32s[1] = 0;
-                            vr.i32s[2] = -1;
-                            vr.execute()?.u64s[0]
-                        };
+                        let val = if vn { 0 } else { pg::copy_datum(vals[1], 0, -1)? };
                         crate::guard::opt_slice_mut(*rv.val, room as usize)[idx as usize] = val;
                         if kind_slot >= 0 {
                             let jt = json_type_inner(val)?;
@@ -626,27 +587,18 @@ unsafe fn member_casts(
             ptr::null_mut()
         };
         if !ev_jbv.is_null() {
-            let mut vr = requests::JsonValue::default();
-            vr.i32s[0] = 4;
-            vr.arg0 = ev_jbv.cast();
-            let jb_datum = vr.execute()?.u64s[0];
-            let mut ir = requests::JsonValue::default();
-            ir.i32s[0] = 0;
-            ir.u64s[0] = jb_datum;
-            let info = ir.execute()?;
-            if (info.u32s[0] & 2) != 0 {
-                let (cont, ncols, ord_slot) = (info.arg0, *rv.ncols as usize, *rv.ord_slot);
+            let jb_datum = pg::json_datum(ev_jbv.cast())?;
+            let info = pg::json_root(jb_datum, None)?;
+            if (info.flags & 2) != 0 {
+                let (cont, ncols, ord_slot) = (info.root, *rv.ncols as usize, *rv.ord_slot);
                 for c in 0..ncols {
                     if c as c_int == ord_slot || crate::guard::opt_slice(rv.r#type, ev.len())[c] == TEXTOID {
                         continue;
                     }
-                    let mut kr = requests::JsonValue::default();
-                    kr.i32s[0] = 3;
-                    kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ev.len())[c];
-                    kr.arg0 = cont;
-                    kr.arg1 = (crate::guard::opt_slice(rv.mkey, ev.len())[c]) as *mut PgNode;
-                    let kout = kr.execute()?;
-                    let ftype = kout.i32s[0];
+                    let len = crate::guard::opt_slice(rv.mkeylen, ev.len())[c];
+                    let key = (crate::guard::opt_slice(rv.mkey, ev.len())[c]) as *mut PgNode;
+                    let kout = pg::json_key(cont, key, len.into())?;
+                    let ftype = kout.kind as i32;
                     if ftype < 0 || ftype == JBV_NULL {
                         continue;
                     }
@@ -654,24 +606,20 @@ unsafe fn member_casts(
                     let mut stack = [0u8; 256];
                     let cstr: *const c_char = match ftype {
                         JBV_STRING => {
-                            let slen = kout.i32s[1] as usize;
+                            let slen = kout.len as i32 as usize;
                             if slen < stack.len() {
                                 if slen > 0 {
-                                    sift_pg_base::guard::copy_opt(kout.arg0.cast::<u8>(), stack.as_mut_ptr(), slen);
+                                    sift_pg_base::guard::copy_opt(kout.data.cast::<u8>(), stack.as_mut_ptr(), slen);
                                 }
                                 stack[slen] = 0;
                                 stack.as_ptr().cast()
                             } else {
                                 need_free = true;
-                                let mut pr = requests::Datum::default();
-                                pr.i32s[0] = 4;
-                                pr.i32s[1] = slen as i32;
-                                pr.arg0 = kout.arg0;
-                                pr.execute()?.arg0.cast()
+                                pg::duplicate_n(kout.data, slen as i32 as u64)?.cast()
                             }
                         }
                         JBV_BOOL => {
-                            if kout.i32s[1] != 0 {
+                            if kout.len as i32 != 0 {
                                 c"true".as_ptr()
                             } else {
                                 c"false".as_ptr()
@@ -679,7 +627,7 @@ unsafe fn member_casts(
                         }
                         JBV_NUMERIC | JBV_BINARY => {
                             need_free = true;
-                            kout.arg0.cast()
+                            kout.data.cast()
                         }
                         _ => ptr::null(),
                     };
@@ -721,12 +669,9 @@ unsafe fn each_value(
         if vread == SAGG_V_RAW {
             put_cell(cx, &mut ev[1], typ, k, d, false)?;
         } else if vread == SAGG_V_NUMERIC {
-            let mut ir = requests::JsonValue::default();
-            ir.i32s[0] = 0;
-            ir.u64s[0] = d;
-            let info = ir.execute()?;
-            let jt = info.i32s[1];
-            let is_scalar = (info.u32s[0] & 4) != 0;
+            let info = pg::json_root(d, None)?;
+            let jt = info.kind as i32;
+            let is_scalar = (info.flags & 4) != 0;
             if !is_scalar || (jt != JBV_NUMERIC && jt != JBV_NULL) {
                 *error = json_cast_error(f.as_ptr().cast(), d, cx)?.cast();
             } else if jt == JBV_NULL {
@@ -734,20 +679,13 @@ unsafe fn each_value(
                     *error = json_cast_error(f.as_ptr().cast(), d, cx)?.cast();
                 }
             } else {
-                let num_ptr = info.arg1;
+                let num_ptr = info.numeric;
                 let num_datum = (num_ptr) as usize as u64;
-                let mut fr = requests::Array::default();
-                fr.i32s[0] = 3;
-                fr.arg0 = num_ptr;
-                let mut fv = fr.execute()?.f64s[0];
+                let mut fv = pg::finite_double(num_ptr)?.value;
                 if sift_rs_un_numeric_f8_needs_tiebreak(fv)
                     && sift_col_numeric_key_exact(0, num_datum as usize).is_none()
                 {
-                    let mut cr = requests::Array::default();
-                    cr.i32s[0] = 4;
-                    cr.u64s[0] = num_datum;
-                    cr.i64s[0] = fv as i64;
-                    let cmp = cr.execute()?.i32s[0];
+                    let cmp = pg::numeric_compare(num_datum, 0, fv as i64)? as i32;
                     fv = sift_rs_un_numeric_f8_tiebreak(fv, cmp);
                 }
                 put_cell(cx, &mut ev[1], typ, k, fv.to_bits(), false)?;
@@ -799,13 +737,7 @@ pub unsafe fn recfn_values_inner(
             return Ok(());
         }
         let (_, _, _, _, null_cast_raises) = pg_globals()?;
-        let jbv_sz = if fn_kind == SAGG_E_MEMBERS {
-            let mut r = requests::JsonValue::default();
-            r.i32s[0] = 7;
-            r.execute()?.u64s[0] as usize
-        } else {
-            0
-        };
+        let jbv_sz = if fn_kind == SAGG_E_MEMBERS { pg::json_sizes()?.value as usize } else { 0 };
         cx.switch(|| -> Result<(), SiftError> {
             let ev = crate::guard::opt_slice_mut(ev, *rv.ncols as usize);
             let n = errors.len() as u32;

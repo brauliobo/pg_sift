@@ -1,9 +1,16 @@
 use super::*;
-use crate::plan::host::inlines::scalar_op;
 use crate::plan::host::{operations, pg, snapshot};
-use sift_abi::handles::{SiftAggSource, SiftStoreOps};
+use core::ffi::c_void;
+use sift_abi::handles::SiftStoreOps;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::call_host;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
+unsafe extern "C" {
+    safe fn sift_ap_small_side_visit(err: &mut SiftErrBuf) -> SiftStatus;
+    fn sift_ap_join_explain(es: *mut c_void, stats: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+}
 pub fn scope_route_explain_choice(ops: &SiftStoreOps, oid: u64, table: bool, col: i32) -> Result<bool, SiftError> {
     let args = [oid, u64::from(table), col as i64 as u64, 2];
     let mut ap = operations::ApScopeExec {
@@ -44,25 +51,15 @@ pub fn scope_route_probe<'a>(
     Ok((ap.action != 0)
         .then(|| (ap.mode as i32, unsafe { PgRef::from_raw(crate::pg::u64_ptr(ap.flags)) }, ap.count as u32)))
 }
-pub fn close_source(source: &SiftAggSource) -> Result<(), SiftError> {
-    let mut ap = operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [15], p = [source.as_ptr().cast::<PgNode>()])
-}
-pub fn check_interrupts() -> Result<u64, SiftError> {
-    scalar_op(operations::join_exec, &[16])?;
-    Ok(0)
+pub fn count_small_side_visit() -> Result<(), SiftError> {
+    call_host(|err| sift_ap_small_side_visit(err))
 }
 pub fn explain_filter(
     es: PgRef<'_, sys::Node>,
     stats: &sift_pg_agg_abi::agg::CSiftAggExplainStats,
 ) -> Result<(), SiftError> {
-    let mut ap = operations::ApJoinExec::default();
-    host_op!(
-        ap,
-        join_exec,
-        u = [17],
-        p = [es.as_ptr().cast::<PgNode>(), ptr::from_ref(stats).cast_mut().cast::<PgNode>()]
-    )
+    // SAFETY: `es` is the live state of the running EXPLAIN, and `stats` is read before the call returns.
+    unsafe { host_result!(sift_ap_join_explain(es.as_ptr().cast(), ptr::from_ref(stats).cast())) }
 }
 pub fn custom_path(node: PgRef<'_, sys::Node>) -> Result<(u64, PgRef<'_, sys::CustomPath>), SiftError> {
     let path = node.cast::<sys::CustomPath>().ok_or_else(|| SiftError::invariant("expected a custom path"))?;

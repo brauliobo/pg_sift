@@ -1,6 +1,7 @@
 use crate::hooks::{
     agg_class_of_oid, sift_agg_two_fact_probe, sift_rs_two_is_mapped_pres_rcol, sift_rs_two_mapping_entity_dim,
 };
+use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE, NOT_EXPR,
@@ -8,16 +9,19 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
+use crate::plan::fuse::exec_safety::lookup_skip_unsafe;
+use crate::plan::host::unnest::ops::{set_op_lhs, set_saop_lhs};
+use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 pub use crate::plan::unnest::cells::two_bind::{elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner};
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, ast_set_lhs,
-    contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nth, make_var, mcxt_alloc,
-    node_inspect, pg_copy, requests, strip_relabel_const,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, contain_volatile,
+    expr_collation, get_opcode, lappend, list_first, list_len, list_nth, make_var, mcxt_alloc, node_inspect, pg_copy,
+    strip_relabel_const,
 };
-use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
+use crate::plan::unnest::host_plan::agg_node_may_raise;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
@@ -211,7 +215,7 @@ pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, sta
             if xd.at_most_one
                 && xd.npay == 0
                 && x.on[d].is_null()
-                && !safety_flag(14, state, ptr::null(), i32::from(xd.probed))?
+                && !lookup_skip_unsafe(state, i32::from(xd.probed) != 0, ptr::null())?
             {
                 elig |= 1u32 << (d as u32);
             }
@@ -324,7 +328,7 @@ fn build_dead_lookup(
         let dim = &x.dim[d as usize];
         for k in 0..dim.nkeys as usize {
             if dim.kx[k] == 0 {
-                out.key[k] = xdim_key_col(dim, k as i32)?;
+                out.key[k] = xdim_key_col(dim, k as usize)?;
                 out.key_mask |= 1u32 << (k as u32);
                 continue;
             }
@@ -402,14 +406,12 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
             let is_op = qn.tag == TAG_OPEXPR;
             let copy = pg_copy(q.cast())?;
             let v = make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, expr_collation(arg.cast())?, 0)?;
-            ast_set_lhs(if is_op { 11 } else { 4 }, copy.cast(), v.cast())?;
+            let set_lhs = if is_op { set_op_lhs } else { set_saop_lhs };
+            set_lhs(copy.cast(), v.cast());
             ext.mapped_elem_quals = lappend(ext.mapped_elem_quals.cast(), copy)?.cast();
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);
             if !is_op && qn.i32s[0] != 0 {
-                let mut ar = requests::PlanOutput::default();
-                ar.i32s[0] = 4;
-                ar.arg0 = list_nth(qn.ptrs[0].cast(), 1)?;
-                if ar.execute()?.u64s[0] as i32 > 1 {
+                if const_array_len_rs(unsafe { PgRef::from_raw(list_nth(qn.ptrs[0].cast(), 1)?.cast()) })? as i32 > 1 {
                     ext.mapped_elem_multi_in_cols |= 1u64 << (slot as u32);
                 }
             }

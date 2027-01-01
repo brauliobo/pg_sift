@@ -776,10 +776,10 @@ pub fn join_cscan_exec(
             JoinScanStep::Explain => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &*cs[2].cast::<AggJoinState>();
-                join_host::explain(b, c"Join Type".as_ptr().cast(), 0, &[u64_p(join_type_cstr(st.jtype))])?[0];
+                join_host::explain_text(b_r, c"Join Type", join_type_cstr(st.jtype))?;
                 if st.drv.started || st.par_stats_saved || !st.par_dsm.is_null() {
                     let mut gs = CSiftGraceStats::default();
-                    if !st.par_dsm.is_null() && join_host::query_memory_context()? == 0 {
+                    if !st.par_dsm.is_null() && !crate::plan::host::inlines::is_parallel_worker()? {
                         join_host::ext::sift_jpar_read_stats(PgRef::from_raw(st.par_dsm), (&raw mut gs).cast());
                     } else if st.par_stats_saved {
                         gs = st.stats;
@@ -799,18 +799,8 @@ pub fn join_cscan_exec(
                             join_host::ext::sift_agg_explain_count(b.cast(), lbl.as_ptr().cast_mut(), val as i64)
                         })?;
                     }
-                    join_host::explain(
-                        b,
-                        c"Spill Bytes".as_ptr().cast(),
-                        3,
-                        &[u64_p(c"bytes".as_ptr()), gs.spilled_bytes],
-                    )?[0];
-                    join_host::explain(
-                        b,
-                        c"Peak Memory".as_ptr().cast(),
-                        3,
-                        &[u64_p(c"bytes".as_ptr()), gs.peak_bytes],
-                    )?[0];
+                    join_host::explain_unsigned(b_r, c"Spill Bytes", c"bytes", gs.spilled_bytes)?;
+                    join_host::explain_unsigned(b_r, c"Peak Memory", c"bytes", gs.peak_bytes)?;
                 }
                 Ok(ptr::null_mut())
             }
@@ -856,7 +846,7 @@ pub fn join_cscan_exec(
                         st.is_builder,
                     );
                 }
-                if join_host::query_memory_context()? == 0 {
+                if !crate::plan::host::inlines::is_parallel_worker()? {
                     join_host::ext::sift_jpar_finish_stats(PgRef::from_raw(st.par_dsm), (&raw mut st.stats).cast());
                     st.par_stats_saved = true;
                 }

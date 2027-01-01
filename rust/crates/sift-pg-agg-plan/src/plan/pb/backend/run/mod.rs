@@ -5,8 +5,11 @@ use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{exprs, pg_try_call};
 #[cfg(feature = "host-pg")]
+pub mod memos;
+#[cfg(feature = "host-pg")]
 pub mod path_properties;
 use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
+use crate::hooks::sift_api_check_desc;
 use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, rel_secured, score_exprs,
     sift_cache_register, sift_stats_refusal, sift_xact_touch,
@@ -16,13 +19,13 @@ use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
     sift_cte_prune_materialized_outputs,
 };
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_ptr, read, struct_size};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr};
+use crate::plan::host::client::{arr_rw, fd_get, fd_set, list_ptr, read};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
-use crate::plan::pb::backend::{op_d, pb_cb, u2p};
+use crate::plan::pb::backend::{pb_cb, u2p};
 use crate::plan::pb::{Expr, PlannerCallback};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
 use crate::plan::scope::route_plan::sift_plan_extra_children;
@@ -34,10 +37,11 @@ use crate::plan::tail::placeholder::{sift_agg_cte_lineage_rewrite, sift_agg_unio
 use crate::plan::tail::rows_out::sift_agg_having_filter_push;
 use crate::plan::tail::topk_hooks::{sift_agg_distinct_key_presence, sift_agg_invert_parents};
 use crate::plan::unnest::exists::inits::exists_lookup_rewrite_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::{compute_parallel_worker, sift_scope_am_pairs};
+use sift_pg_agg_abi::externs::{InitMaterializedSRF, compute_parallel_worker, sift_scope_am_pairs};
+use sift_pg_base::host_result;
 use sift_pg_col::scope_options::{ScopeDecl, ScopeRelDecl};
 use sift_pg_sys::pg::{self as sys, get_rel_name};
 unsafe extern "C" {
@@ -51,6 +55,30 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn pg_plan_queries(qts: *mut c_void, sql: *const c_void, copts: c_int, pms: *mut c_void) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
+    fn sift_ap_scope_option_error(option: *const c_char, problem: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ap_explain_parse(
+        fcinfo: *mut c_void,
+        raw: &mut *mut c_void,
+        sql: &mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_ap_explain_prepared(
+        execute: *const c_void,
+        sql: *const c_void,
+        out: &mut [*mut PgNode; 7],
+        nparams: &mut i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_ap_replan(
+        raw: *mut c_void,
+        sql: *mut c_void,
+        types: *mut c_void,
+        ntypes: c_int,
+        params: *mut c_void,
+        out: &mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_ap_release_plan(cached: *mut c_void, estate: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &ScopeRelDecl) -> Result<(), SiftError> {
     use crate::plan::pb::pg_pstrdup;
@@ -175,10 +203,10 @@ pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'
     // SAFETY: the new constant lives with the expression it replaces.
     Ok(unsafe { PgRef::from_raw(made.cast()) })
 }
-pub(crate) fn scope_error(text: *mut PgNode, err: *mut PgNode) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((text, err));
-    op_d(1, 9, ap)?;
-    Ok(())
+/// Raises that the scope option `option` is wrong.
+pub(crate) fn scope_error(option: &core::ffi::CStr, problem: &core::ffi::CStr) -> Result<(), SiftError> {
+    // SAFETY: both texts are strings.
+    unsafe { host_result!(sift_ap_scope_option_error(option.as_ptr(), problem.as_ptr())) }
 }
 /// The variables and window calls of the expressions, as a new list.
 pub(crate) fn window_vars<'a>(expr: PgListRef<'a, sys::Node>) -> Result<PgListRef<'a, sys::Node>, SiftError> {
@@ -297,50 +325,69 @@ pub(crate) fn constant_array(ac: PgRef<'_, sys::Const>, expression: Expr<'_>) ->
     Ok(Some(values))
 }
 pub(crate) fn plan_queries(raw: *mut PgNode, sql: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let qts = unsafe {
+    unsafe {
         pg_try_call(|| {
-            (pg_analyze_and_rewrite_fixedparams(
-                raw.cast(),
-                sql.cast(),
-                core::ptr::null_mut(),
-                (0) as i32,
-                core::ptr::null_mut(),
-            ))
-            .cast::<PgNode>()
+            let queries = pg_analyze_and_rewrite_fixedparams(raw.cast(), sql.cast(), ptr::null(), 0, ptr::null_mut());
+            pg_plan_queries(queries, sql.cast(), 2048, ptr::null_mut()).cast()
         })
-    }?;
-    unsafe { pg_try_call(|| pg_plan_queries(qts.cast(), sql.cast(), 2048, core::ptr::null_mut()).cast()) }
+    }
 }
+fn start_result(
+    fcinfo: &sift_abi::HostCallInfo,
+    columns: impl FnOnce(u64) -> (&'static [u32], i32),
+) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+    let call = ptr::from_ref(fcinfo).cast_mut().cast::<PgNode>();
+    let info = field_pointer(call.cast_const(), FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO);
+    // SAFETY: the live set-returning call owns the initialized store and descriptor.
+    unsafe {
+        pg_try_call(|| {
+            InitMaterializedSRF(call.cast(), 0);
+            let desc = fd_ptr(info, FD_RETURNSETINFO_SETDESC);
+            let (types, min) = columns(fd_get(desc, FD_TUPLEDESCDATA_NATTS));
+            sift_api_check_desc(desc.cast(), types.as_ptr().cast_mut(), min, types.len() as i32);
+            (fd_ptr(info, FD_RETURNSETINFO_SETRESULT), desc)
+        })
+    }
+}
+/// Parses the statement that `sift.explain_why` was given and starts its result: the raw statement, its text, its
+/// node, the tuplestore and its descriptor, and the current memory.
 pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<[*mut PgNode; 6], SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((ptr::from_ref(fcinfo).cast_mut(),));
-    let r = op_d(0, 1, ap)?;
-    Ok([r.query.cast(), r.sql.cast(), r.statement.cast(), r.store.cast(), r.descriptor.cast(), r.context.cast()])
+    let call = core::ptr::from_ref(fcinfo).cast_mut().cast::<PgNode>();
+    let (mut raw, mut sql) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
+    // SAFETY: `fcinfo` is the live call of the function.
+    unsafe { host_result!(sift_ap_explain_parse(call.cast(), &mut raw, &mut sql)) }?;
+    let stmt = field_pointer(raw.cast_const().cast::<PgNode>(), FD_RAWSTMT_STMT);
+    let (store, desc) = start_result(fcinfo, |n| {
+        let types: &[u32] = match n {
+            6 => &[25, 16, 25, 25, 701, 701],
+            7 => &[25, 16, 25, 25, 25, 701, 701],
+            _ => &[25, 16, 25, 25, 25, 701, 701, 25],
+        };
+        (types, types.len() as i32)
+    })?;
+    let context = crate::plan::host::snapshot::planner_settings().current_context;
+    Ok([raw.cast(), sql.cast(), stmt, store, desc, context.cast()])
 }
-pub(crate) fn prepared_plan(stmt: *mut PgNode, sql: *mut PgNode) -> Result<([*mut PgNode; 7], i32), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt, sql));
-    let plan = op_d(0, 2, ap)?;
-    let [raw, query, stmts, types, params, cached, estate] = [
-        plan.query.cast(),
-        plan.sql.cast(),
-        plan.statement.cast(),
-        plan.store.cast(),
-        plan.descriptor.cast(),
-        plan.context.cast(),
-        plan.parameters.cast(),
-    ];
-    Ok(([raw, query, stmts, types, params, cached, estate], plan.kind as i32))
+pub(crate) fn prepared_plan(execute: NodeOpt<'_>, sql: NodeOpt<'_>) -> Result<([*mut PgNode; 7], i32), SiftError> {
+    let (mut plan, mut nparams) = ([core::ptr::null_mut::<PgNode>(); 7], 0i64);
+    let (execute, sql) = (execute.as_ptr(), sql.as_ptr());
+    // SAFETY: the statement is an `EXECUTE`, and `sql` is its text.
+    unsafe { host_result!(sift_ap_explain_prepared(execute.cast(), sql.cast(), &mut plan, &mut nparams)) }?;
+    Ok((plan, nparams as i32))
 }
 pub(crate) fn replan(
-    raw: *mut PgNode,
+    raw: NodeOpt<'_>,
     sql: Option<&core::ffi::CStr>,
     types: NodeOpt<'_>,
-    params: *mut PgNode,
+    params: NodeOpt<'_>,
     count: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((raw, sql.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()), types.as_ptr(), params))
-        .with_i(&[i64::from(count)]);
-    Ok(op_d(0, 0, ap)?.query.cast())
+    let sql = sql.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let (raw, types, params) = (raw.as_ptr(), types.as_ptr(), params.as_ptr());
+    let mut plan = core::ptr::null_mut::<c_void>();
+    // SAFETY: the statement, its text and its parameters are live.
+    unsafe { host_result!(sift_ap_replan(raw.cast(), sql.cast(), types.cast(), count, params.cast(), &mut plan)) }?;
+    Ok(plan.cast())
 }
 pub(crate) fn array_count(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
     Ok(pg::array_info(value.constvalue() as u64)?.count.max(0) as u32)
@@ -350,7 +397,8 @@ pub(crate) fn constant_text<'a>(value: PgRef<'a, sys::Const>) -> Result<&'a str,
     // SAFETY: the new string ends in NUL and lives in the planner context, as the constant.
     Ok(unsafe { sift_pg_base::guard::cstr_or_empty(text.cast()) })
 }
-pub(crate) fn release_plan(cached: *mut PgNode, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
-    op_d(0, 3, crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)))?;
-    Ok(())
+pub(crate) fn release_plan(cached: NodeOpt<'_>, estate: NodeOpt<'_>) -> Result<(), SiftError> {
+    let (cached, estate) = (cached.as_ptr(), estate.as_ptr());
+    // SAFETY: `prepared_plan` returned both, and the caller forgets them.
+    unsafe { host_result!(sift_ap_release_plan(cached.cast(), estate.cast())) }
 }

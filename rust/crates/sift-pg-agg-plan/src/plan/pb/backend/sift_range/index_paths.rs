@@ -2,11 +2,12 @@ use super::*;
 use crate::ile::{host_spec, safety, util};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::consts;
-use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
-use crate::plan::host::inlines::pack;
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, field_pointer, list_node, struct_size};
 use crate::plan::host::{inspect, operations, pg, snapshot};
+use crate::plan::s1::exports::sift_agg_pgexpr_item;
 use core::ffi::c_void;
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{ColumnEstimateResult, JsonLeafResult};
@@ -268,16 +269,43 @@ pub struct ExpressionCostResult {
     pub columns: *mut sift_abi::PgBitmapset,
     pub cost: f64,
 }
+/// The head of a compiled expression; its input columns follow it.
+#[repr(C)]
+#[derive(Debug)]
+struct SiftAggPgItemHdr {
+    expr: *mut c_void,
+    restype: u32,
+    nin: core::ffi::c_int,
+}
+/// The columns that the derived expression at `position` reads, added to `read`, and its cost per row.
 pub fn expression_cost(
     root: NodeOpt<'_>,
-    spec: *mut PgNode,
+    spec: &CSiftAggSpec,
     read: *mut sift_abi::PgBitmapset,
     position: i64,
 ) -> Result<ExpressionCostResult, SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    pack!(ap, p = [root.as_ptr(), spec, read.cast()], i = [position]);
-    let r = op_d(4, 3, ap)?;
-    Ok(ExpressionCostResult { columns: r.query.cast(), cost: r.cost })
+    let size = ((snapshot::planner_constants().store_sizes >> 32) & 0xFFFF) as usize;
+    let spec = ptr::from_ref(spec).cast_mut().cast::<PgNode>();
+    let derive = fd_addr(spec, FD_SIFTAGGSPEC_DERIVE).cast::<u8>().wrapping_add(position as usize * size);
+    let mut item = [0u64; 1024];
+    // SAFETY: the spec has `position` derived expressions, and the item has room for one.
+    unsafe { pg_try_call(|| sift_agg_pgexpr_item(spec.cast(), derive.cast(), item.as_mut_ptr().cast())) }?;
+    // SAFETY: the item was just filled, and its columns follow the header.
+    let header = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
+    let cost = pg::qual_cost(header.expr.cast(), root.as_ptr(), 0)?;
+    let mut read = read;
+    let first = i64::from(consts::FIRST_LOW_INVALID_HEAP_ATT);
+    let columns = item.as_ptr().cast::<u8>().wrapping_add(size_of::<SiftAggPgItemHdr>());
+    for j in 0..header.nin as usize {
+        let column = columns.wrapping_add(j * struct_size(SZ_SIFTAGGCOL) as usize).cast::<PgNode>();
+        let source = fd_get(column, FD_SIFTAGGCOL_SRC);
+        let attribute = fd_get(column, FD_SIFTAGGCOL_ATTNO) as i64;
+        if source == 0 && attribute > 0 {
+            read = pg::bms_add_member(read.cast(), attribute - first)?.cast();
+        }
+    }
+    let operator_cost = snapshot::planner_settings().operator_cost;
+    Ok(ExpressionCostResult { columns: read, cost: cost.per_tuple + f64::from(header.nin) * operator_cost })
 }
 #[derive(Debug, Default)]
 pub struct ReadColumnsResult {

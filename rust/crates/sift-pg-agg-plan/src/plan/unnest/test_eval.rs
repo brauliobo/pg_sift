@@ -1,3 +1,4 @@
+use crate::hooks::sift_col_eq_pred;
 use crate::hooks::{eval_keep_cmps, sift_clause_eval, sift_gather_width};
 use crate::plan::abi::unnest::{
     BOOLEAN_EQUAL_OPERATOR, CSiftAggPgIn, OR_EXPR, SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_XFLAG_VATT, SPK_STR,
@@ -24,6 +25,7 @@ use sift_abi::{PgList, PgNode};
 use sift_agg_exec::unnest::test::{RowTestsScratch, find_first_pass_or_late_err, init_chunk_mask, rebase_offsets};
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::pg_try_call;
 
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
@@ -788,13 +790,8 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
         if el.image != 0 || el.col_kind[c] || el.col_leaf[c] < 0 {
             return Ok(false);
         }
-        let mut r = requests::PlanOutput::default();
-        r.i32s[0] = 5;
-        r.i32s[1] = el.col_leaf[c];
-        r.arg0 = eq as *mut PgNode;
-        r.arg1 = p.cast();
-        r.arg2 = v.cast();
-        Ok(r.execute()?.u64s[0] != 0)
+        // SAFETY: `eq` is the live operator, `p` and `v` are writable predicate and value slots.
+        pg_try_call(|| sift_col_eq_pred(el.col_leaf[c], &*eq.cast(), &mut *p.cast(), &mut *v.cast()))
     })
 }
 

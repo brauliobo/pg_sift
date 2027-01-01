@@ -1,16 +1,39 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::externs::hash_destroy;
 use crate::plan::cte::scan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::pg;
-use core::ffi::CStr;
+use crate::plan::host::scope::run::CteKey;
+use crate::plan::host::scope::run::hash_search;
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
+
+unsafe extern "C" {
+    fn sift_ap_adaptive_plan(
+        parse: *mut c_void,
+        sql: *const c_void,
+        cursor_options: c_int,
+        params: *mut c_void,
+        store: *mut c_void,
+        descriptor: *mut c_void,
+        context: *mut c_void,
+        parameters: *mut c_void,
+        environment: *mut c_void,
+        out: &mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
 
 pub(crate) struct WalkFlags {
     pub(crate) fences: i64,
@@ -167,24 +190,26 @@ pub(crate) fn copy_values<'a>(
     plain: NodeOpt<'a>,
     rewritten: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    ap.set_p_slice(
-        0,
-        &[
-            pp.parse.as_ptr(),
-            pp.query_string.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            pp.bound_params.as_ptr(),
-            alt_snap.as_ptr(),
+    let (parse, bound_params) = (pp.parse.as_ptr(), pp.bound_params.as_ptr());
+    let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
+    let mut plan = ptr::null_mut::<c_void>();
+    // SAFETY: the planner hook gave the query, and the caller the contexts and snapshots.
+    unsafe {
+        host_result!(sift_ap_adaptive_plan(
+            parse.cast(),
+            sql.cast(),
+            pp.cursor_options as c_int,
+            bound_params.cast(),
+            alt_snap.as_ptr().cast(),
             plan_cx.as_ptr().cast(),
             caller_cx.as_ptr().cast(),
-            plain.as_ptr(),
+            plain.as_ptr().cast(),
             rewritten.as_ptr().cast(),
-        ],
-    );
-    ap.kind = pp.cursor_options as i64;
-    let out = op_d(3, 3, ap)?.query.cast();
-    // SAFETY: `out` is null or a live `PlannedStmt` returned by the planner hook.
-    Ok(unsafe { PgRef::from_raw(out) })
+            &mut plan,
+        ))
+    }?;
+    // SAFETY: `plan` is null or a live `PlannedStmt`.
+    Ok(unsafe { PgRef::from_raw(plan.cast()) })
 }
 pub(crate) fn local_walk<'a>(
     query: NodeOpt<'a>,
@@ -221,13 +246,7 @@ pub(crate) fn prepare_proof(
     mark_dimensions: bool,
 ) -> Result<bool, sift_host::SiftError> {
     let (ow_p, cte_p, wk_p) = (ow.as_ptr(), cte.as_ptr(), wk.as_ptr());
-    let ap = crate::plan::host::operations::ApPlanHooks {
-        query: ow_p.cast(),
-        sql: cte_p.cast(),
-        statement: wk_p.cast(),
-        ..Default::default()
-    };
-    if op_d(3, 4, ap)?.action == 0
+    if !cte_was_read(wk_p, ow_p, cte_p)?
         || crate::plan::host::client::contains_ptr(field_pointer(wk_p, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte_p) != 0
     {
         return Ok(false);
@@ -294,8 +313,48 @@ pub(crate) fn end_proof(owner: NodeOpt<'_>, w: NodeOpt<'_>, scope_only: bool) ->
         let _ = pg::free_list(fr.as_ptr())?;
         fd_set_ptr(w, FD_CTEWALK_FENCE_RTES, ptr::null_mut::<PgNode>());
     }
-    let ap = crate::plan::host::operations::ApPlanHooks { query: w.cast(), ..Default::default() };
-    let _ = op_d(3, 5, ap)?;
+    drop_cte_memo(w)
+}
+/// Whether the walk noted a read of `cte` from `owner`.
+fn cte_was_read(walk: *mut PgNode, owner: *mut PgNode, cte: *mut PgNode) -> Result<bool, SiftError> {
+    let ctes = fd_ptr(field_pointer(walk, FD_CTEWALK_MEMO), FD_SCANMEMO_CTES);
+    let key = CteKey { owner: owner.cast_const().cast(), cte: cte.cast_const().cast() };
+    let find = 0;
+    // SAFETY: `ctes` is the live table of the reads of the walk.
+    let found = unsafe {
+        pg_try_call(|| hash_search(ctes.cast(), (&raw const key).cast(), find, ptr::null_mut()).cast::<PgNode>())
+    }?;
+    Ok(!found.is_null())
+}
+fn drop_cte_memo(walk: *mut PgNode) -> Result<(), SiftError> {
+    let memo = field_pointer(walk, FD_CTEWALK_MEMO);
+    let ctes = fd_ptr(memo, FD_SCANMEMO_CTES);
+    let names = fd_ptr(memo, FD_SCANMEMO_NAMES);
+    if ctes.is_null() {
+        return Ok(());
+    }
+    let mut scan = [0u64; 8];
+    // SAFETY: the table of the reads is live until it is destroyed below.
+    unsafe {
+        pg_try_call(|| {
+            hash_seq_init(scan.as_mut_ptr().cast(), ctes.cast());
+            loop {
+                let read = hash_seq_search(scan.as_mut_ptr().cast()).cast::<PgNode>();
+                if read.is_null() {
+                    break;
+                }
+                let index = fd_ptr(read, FD_CTEREAD_BODY_COPY_INDEX);
+                if !index.is_null() {
+                    sift_pg_base::pg::externs::list_free(fd_ptr(read, FD_CTEREAD_BODY_COPIES).cast());
+                    hash_destroy(index.cast());
+                }
+            }
+            hash_destroy(ctes.cast());
+            hash_destroy(names.cast());
+        })
+    }?;
+    fd_set_ptr(memo, FD_SCANMEMO_CTES, ptr::null_mut::<PgNode>());
+    fd_set_ptr(memo, FD_SCANMEMO_NAMES, ptr::null_mut::<PgNode>());
     Ok(())
 }
 pub(crate) fn new_walk<'a>(walk: NodeOpt<'a>) -> Result<NodeOpt<'a>, sift_host::SiftError> {

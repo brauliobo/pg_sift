@@ -3,6 +3,7 @@ use crate::hooks::{
     SiftRsUnPairsGatherArgs, sift_gather_width, sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot,
     sift_rs_un_pairs_gather, sift_rs_un_slot_holds, sift_rs_un_slot_raising, sift_un_derive_clear,
 };
+use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM,
@@ -11,12 +12,13 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
+use crate::plan::host::pg;
 use crate::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_agg_vec_col, sift_agg_vec_fclause};
 use crate::plan::unnest::host::{
     cstr_to_text_datum, list_concat, list_copy, list_make2, list_nth, mcxt_alloc, mcxt_alloc_aligned, mcxt_current,
     node_inspect, pull_var_clause, requests,
 };
-use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
+use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata};
 use crate::plan::views::UnnestPipeView;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -156,11 +158,7 @@ pub unsafe extern "C" fn sift_un_month_column(
                         m.cache_stride = v.stride;
                     }
                     if m.key[at] != day {
-                        let mut dr = requests::Datum::default();
-                        dr.i32s[0] = 9;
-                        dr.i32s[1] = day;
-                        dr.u64s[0] = v.unit;
-                        let d = dr.execute()?.i32s[0];
+                        let d = pg::truncate_date(v.unit, day.into())? as i32;
                         m.value[at] = d;
                         m.key[at] = day;
                     }
@@ -288,7 +286,7 @@ pub unsafe extern "C" fn sift_un_setup(
                 if !xdim_key_is_col(dim, k) {
                     continue;
                 }
-                let key = xdim_key_col(dim, k as i32)?;
+                let key = xdim_key_col(dim, k as usize)?;
                 pipe.fslot[d][k] = un_slot_of(em, layout, &key, false)?;
             }
         }

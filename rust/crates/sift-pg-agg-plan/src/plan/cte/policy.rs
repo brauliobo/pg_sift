@@ -7,7 +7,8 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::{client, cte, inspect, pg};
+use crate::plan::host::scope::shape;
+use crate::plan::host::{client, inspect, pg};
 use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
@@ -26,7 +27,7 @@ impl CtePolicyHost for PlannerTree<'_> {
             let p = plan.as_ptr();
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
-                let list = cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
+                let list = shape::custom_scan_indexes(Some(plan))?.cast::<c_void>();
                 if !list.is_null() {
                     for oid in client::list_oids(list.cast()) {
                         if seen.insert(oid) {

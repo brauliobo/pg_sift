@@ -4,6 +4,8 @@ use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod exec;
+#[cfg(feature = "host-pg")]
+mod fold;
 use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::ile::bounds::Facts;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};

@@ -5,9 +5,9 @@ use crate::ile::safety::{node_has_extern_param_impl, root_rte_has_rls_impl};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE};
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
-use crate::plan::host::inlines::pack;
+use crate::plan::host::client::{fd_addr, fd_set, fd_set_ptr, struct_size};
+use crate::plan::host::fields::*;
 use crate::plan::host::pg;
-use crate::plan::pb::backend::op_d;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::PgNode;
@@ -398,19 +398,44 @@ fn zero_pred() -> SiftCardPred {
     }
 }
 pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    pack!(
-        ap,
-        p = [
-            out_c.as_ptr(),
-            buf.preds.as_ptr() as *mut PgNode,
-            buf.vals.as_ptr() as *mut PgNode,
-            buf.rest.as_ptr().cast(),
-            buf.eq.as_ptr() as *mut PgNode,
-            buf.val_offsets.as_ptr() as *mut PgNode
-        ]
-    );
-    pack!(ap, u[2] = [buf.npreds as u64, buf.vals.len() as u64]);
-    op_d(4, 2, ap)?;
+    let (query, count, length) = (out_c.as_ptr(), buf.npreds, buf.vals.len());
+    // SAFETY: `out_c` is the query that C allocated.
+    unsafe { sift_pg_base::guard::opt_slice_mut(query.cast::<u8>(), struct_size(SZ_SIFTAGGCARDQUERY) as usize) }
+        .fill(0);
+    let preds = fd_addr(query, FD_SIFTAGGCARDQUERY_PREDS);
+    // SAFETY: `query` has room for `count` equality pointers.
+    let equalities = unsafe {
+        sift_pg_base::guard::opt_slice_mut(fd_addr(query, FD_SIFTAGGCARDQUERY_EQ).cast::<*mut PgNode>(), count)
+    };
+    let values = if length > 0 {
+        let copy = pg::alloc((length * 8) as u64)?;
+        // SAFETY: the copy has room for the values.
+        unsafe { sift_pg_base::guard::copy_opt(buf.vals.as_ptr().cast::<u8>(), copy.cast::<u8>(), length * 8) };
+        copy
+    } else {
+        ptr::null_mut()
+    };
+    let rest = buf.rest.as_ptr().cast::<PgNode>();
+    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_Q_PREDS, preds);
+    fd_set(query, FD_SIFTAGGCARDQUERY_Q_NPREDS, count as u64);
+    fd_set(query, FD_SIFTAGGCARDQUERY_Q_LEAD_COL, (-1i64) as u64);
+    fd_set(query, FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED, u64::from(!rest.is_null()));
+    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_REST, rest);
+    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_VALS, values);
+    fd_set(query, FD_SIFTAGGCARDQUERY_NVALS, length as u64);
+    fd_set(query, FD_SIFTAGGCARDQUERY_CAP, length as u64);
+    let size = struct_size(SZ_SIFTCARDPRED) as usize;
+    for (i, pred) in buf.preds.iter().enumerate().take(count) {
+        let to = preds.cast::<u8>().wrapping_add(i * size);
+        // SAFETY: the query has room for `count` predicates of the buffer.
+        unsafe { sift_pg_base::guard::copy_opt(ptr::from_ref(pred).cast::<u8>(), to, size) };
+        equalities[i] = buf.eq[i].as_ptr();
+        let [offset, found] = buf.val_offsets[i];
+        if found > 0 {
+            let to = to.cast::<PgNode>();
+            fd_set_ptr(to, FD_SIFTCARDPRED_VALS, values.cast::<u64>().wrapping_add(offset).cast::<PgNode>());
+            fd_set(to, FD_SIFTCARDPRED_NVALS, found as u64);
+        }
+    }
     Ok(())
 }

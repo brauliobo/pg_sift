@@ -5,6 +5,8 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
+#[cfg(feature = "host-pg")]
+mod sort;
 use crate::plan::consts::OID_INT8;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};

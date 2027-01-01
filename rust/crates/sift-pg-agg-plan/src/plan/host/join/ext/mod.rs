@@ -1,5 +1,8 @@
-use crate::plan::host::{operations, pg};
-use sift_abi::PgNode;
+use crate::plan::host::client::field_pointer;
+use crate::plan::host::fields::*;
+use crate::plan::host::{invoke, pg};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::call_host;
 mod exists;
 mod unnest;
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
@@ -8,8 +11,6 @@ pub use exists::*;
 pub use unnest::*;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::scalar_op;
 
 use sift_host::SiftError;
 
@@ -88,6 +89,9 @@ pub use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 pub use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
 
+unsafe extern "C" {
+    safe fn sift_ap_join_catalog(out: &mut [u64; 4], err: &mut SiftErrBuf) -> SiftStatus;
+}
 pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
     if c == 0 {
         return Ok([
@@ -105,9 +109,11 @@ pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
         ]);
     }
 }
+/// The access methods and functions of the extension, and whether the database has it.
 pub fn catalog() -> Result<[u64; 4], SiftError> {
-    let ap = scalar_op(operations::join_exec, &[18])?;
-    return Ok([ap.action, ap.tag, ap.timestamp, ap.flags]);
+    let mut out = [0u64; 4];
+    call_host(|err| sift_ap_join_catalog(&mut out, err))?;
+    Ok(out)
 }
 pub fn budgets(a: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
@@ -125,13 +131,17 @@ pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
         0,
     ]);
 }
-pub fn source_next(
-    source: &sift_abi::handles::SiftAggSource,
-    batch: &mut sift_pg_agg_abi::acc_win_carry::CSiftAggBatch,
-) -> Result<bool, SiftError> {
-    let mut ap = operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [14], p = [source.as_ptr().cast::<PgNode>(), ptr::from_mut(batch).cast::<PgNode>()])?;
-    Ok(ap.action != 0)
+/// Reads the next batch of a source, and is false at its end.
+pub fn source_next(source: *mut PgNode, batch: *mut PgNode) -> Result<bool, SiftError> {
+    let next = field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_NEXT);
+    Ok(invoke::bool_ptr_ptr(next, source, batch)? != 0)
+}
+pub fn source_raise(source: *mut PgNode, code: u64, detail: u64) -> Result<(), SiftError> {
+    invoke::void_ptr_int_u64(field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_RAISE), source, code, detail)
+        .map(drop)
+}
+pub fn source_close(source: *mut PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE), source).map(drop)
 }
 pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
 pub(crate) use pg::range_value as detoast_range_datum;

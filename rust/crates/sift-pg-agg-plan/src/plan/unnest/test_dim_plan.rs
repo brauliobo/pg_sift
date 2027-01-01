@@ -3,6 +3,7 @@ use crate::hooks::{
     sift_rs_un_test_dim_outer_hdr_ok, sift_rs_un_test_dim_outer_key_ok, sift_rs_un_test_dim_rcol_attr_ok,
 };
 use crate::pg::NodeOpt;
+use crate::pg::node_ptr;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -10,7 +11,13 @@ use crate::plan::abi::unnest::{
     vatt_is_held, vatt_is_json,
 };
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
+use crate::plan::cte::cols_api::{plan_doc_column_rs, plan_json_vars_or_test_rs, plan_read_column_rs};
+use crate::plan::host::pg as host_pg;
+use crate::plan::host::unnest::ops::{clear_var_nulling, set_null_test_arg};
+use crate::plan::join::search::exports::placeholder_is_expr;
 use crate::plan::pb::cost::cte_root_rs;
+use crate::plan::qual::filter::doc_present_var;
+use crate::plan::star::columns;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_PARAM as TAG_PARAM,
@@ -184,7 +191,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
             };
             nk += 1;
         }
-        Ok(nk > 0 && agg_key_unique_on(brel.as_ptr().cast(), &keys[..nk])?)
+        Ok(nk > 0 && agg_key_unique_on(brel, &keys[..nk])?)
     }
 }
 unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> Result<c_int, SiftError> {
@@ -218,25 +225,8 @@ unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> Result<c_int, SiftE
         }
         let fact_id = crate::plan::unnest::host::rel_paths((*c.p.cast::<CAggPlan>()).rel.cast())?.i32s[0] as u32;
         if varno == fact_id {
-            let mut r1 = requests::PlanAction {
-                arg0: c.p,
-                arg1: n.as_ptr().cast(),
-                arg2: (&raw mut col).cast(),
-                ..Default::default()
-            };
-            r1.i32s[0] = 1;
-            let ok1 = r1.execute(26)?.u64s[0] != 0;
-            let ok2 = if !ok1 {
-                let r2 = requests::PlanAction {
-                    arg0: c.p,
-                    arg1: n.as_ptr().cast(),
-                    arg2: (&raw mut col).cast(),
-                    ..Default::default()
-                };
-                r2.execute(27)?.u64s[0] != 0
-            } else {
-                true
-            };
+            let ok1 = plan_read_column_rs(c.p, n.as_ptr().cast(), true, &mut col)?;
+            let ok2 = ok1 || plan_doc_column_rs(c.p, n.as_ptr() as u64, &mut col)?;
             if !ok2
                 || col.src != SAGG_SRC_ATTR
                 || col.derive != 0
@@ -246,15 +236,9 @@ unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> Result<c_int, SiftE
                 return Ok(-1);
             }
         } else {
-            let star_ok = requests::PlanAction {
-                arg0: c.p,
-                arg1: n.as_ptr().cast(),
-                arg2: (&raw mut col).cast(),
-                ..Default::default()
-            }
-            .execute(28)?
-            .u64s[0]
-                != 0;
+            let found = columns::column(&mut *c.p.cast::<CAggPlan>(), n.as_ptr().cast())?;
+            let star_ok = found.is_some();
+            col = found.unwrap_or(col);
             let (p, td) = (&*c.p.cast::<CAggPlan>(), c.td);
             let dim_ok = col.src != SAGG_SRC_DIM
                 || (col.dim >= td.dim && col.dim < td.dim + td.ndims)
@@ -284,12 +268,7 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
         }
         let ni = node_inspect(n.cast())?;
         if ni.tag == TAG_PHV {
-            let pr = requests::PlanAction {
-                arg0: (*c.p.cast::<CAggPlan>()).root.cast(),
-                arg1: n.cast(),
-                ..Default::default()
-            };
-            if pr.execute(37)?.u64s[0] != 0 {
+            if placeholder_is_expr((*c.p.cast::<CAggPlan>()).root.cast(), n.cast())? {
                 return run_res_mutator(ni.ptrs[0].cast(), c);
             }
         }
@@ -300,27 +279,18 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
             return Ok(n.cast());
         }
         if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
-            let pres =
-                requests::PlanTarget { arg0: c.p, arg1: ni.ptrs[0].cast(), ..Default::default() }.execute(40)?.arg0;
+            let plan = &*c.p.cast::<CAggPlan>();
+            let present = doc_present_var(plan, ni.ptrs[0].cast_const().cast())?;
+            let pres: *mut PgNode = present.map_or(ptr::null_mut(), |(var, _)| var);
             if !pres.is_null() {
                 let nt = pg_copy(n.cast())?;
-                let mut sr = requests::EditNode::default();
-                sr.i32s[0] = 6;
-                sr.arg0 = nt;
-                sr.arg1 = pres;
-                sr.execute(36)?;
+                set_null_test_arg(nt, pres);
                 return run_res_mutator(nt, c);
             }
         }
         if ni.tag == TAG_VAR {
             let v = pg_copy(n.cast())?;
-            let mut sr = requests::EditNode::default();
-            sr.i32s[0] = 1;
-            sr.i32s[1] = -1;
-            sr.i32s[2] = -1;
-            sr.i32s[4] = 1;
-            sr.arg0 = v;
-            sr.execute(36)?;
+            clear_var_nulling(v);
             n = v.cast();
         }
         let i = res_col(c, PgRef::from_raw(n))?;
@@ -432,10 +402,8 @@ unsafe fn compile_test_clauses(
         let mut clauses = ptr::null_mut();
         for item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
             let ri = node_inspect(item)?;
-            let jc =
-                requests::PlanAction { arg0: ptr::from_mut(p).cast(), arg1: ri.ptrs[0].cast(), ..Default::default() }
-                    .execute(29)?
-                    .arg0;
+            let test = ri.ptrs[0] as u64;
+            let jc = node_ptr(plan_json_vars_or_test_rs(ptr::from_mut(p).cast(), test, false, true)?);
             // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
             let e = unsafe { run_res_mutator(jc, &mut ctx)? };
             if !ctx.ok {
@@ -452,11 +420,9 @@ unsafe fn compile_test_clauses(
         if !ctx.ok || okr.execute()?.u64s[0] == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut br = requests::Datum::default();
-        br.i32s[0] = 6;
-        br.arg0 = ctx.cols.as_ptr() as *mut PgNode;
-        br.u64s[0] = (ctx.ncols * size_of::<CSiftAggCol>()) as u64;
-        let ccols = br.execute()?.arg0;
+        let len = (ctx.ncols * size_of::<CSiftAggCol>()) as u64;
+        // SAFETY: `ctx.cols` holds `len` bytes of live column records.
+        let ccols = host_pg::bytea_const(len, unsafe { PgRef::from_raw(ctx.cols.as_ptr() as *mut PgNode) })?;
         list_make2(expr.cast(), ccols).map(|p| p.cast())
     }
 }
@@ -496,14 +462,8 @@ pub(crate) unsafe fn unnest_seed_test_dims_impl(
                     break;
                 }
                 let on_clauses = if let Some(shape) = sh {
-                    (0..td.ndims)
-                        .map(|li| {
-                            let mut sr = requests::PlanAction::default();
-                            sr.arg0 = shape.as_ptr().cast();
-                            sr.i32s[0] = td.dim + li;
-                            Ok(sr.execute(12)?.arg0)
-                        })
-                        .collect::<Result<Vec<_>, SiftError>>()?
+                    let dims = &(&*shape.as_ptr()).dim;
+                    (0..td.ndims).map(|li| dims[(td.dim + li) as usize].on.cast::<PgNode>()).collect::<Vec<_>>()
                 } else {
                     Vec::new()
                 };

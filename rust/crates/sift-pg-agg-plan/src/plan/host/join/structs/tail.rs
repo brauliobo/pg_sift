@@ -2,6 +2,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr};
+use crate::plan::host::client::{field_pointer, list_node, read};
 use crate::plan::host::{inspect, pg, snapshot};
 use core::ptr;
 use sift_abi::PgNode;
@@ -211,14 +212,13 @@ pub fn append_state(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     Ok(fd_batch(p, APPEND_STATE_FIELDS))
 }
 pub fn executor(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
     let p = a;
     let qc = fd_ptr(p, FD_ESTATE_ES_QUERY_CXT);
     let sn = fd_ptr(p, FD_ESTATE_ES_SNAPSHOT);
     let pl = fd_ptr(p, FD_ESTATE_ES_PARAM_LIST_INFO);
     let rid = if b != 0 {
-        host_op!(ap, join_exec, u = [9, b], p = [p])?;
-        ap.action
+        let table = field_pointer(p, FD_ESTATE_ES_RANGE_TABLE);
+        read::rte_relid(list_node(table.cast(), b as i64 - 1))
     } else {
         0
     };

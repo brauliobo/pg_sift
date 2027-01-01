@@ -11,6 +11,7 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
+use crate::plan::host::pg;
 use crate::plan::unnest::host::{get_typlenbyvalalign, node_inspect, pull_var_clause, requests, rs_own};
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
@@ -471,15 +472,9 @@ unsafe fn emit_buffered(
 ) -> Result<u32, SiftError> {
     unsafe {
         if buffer.rs.is_null() {
-            let mut mr = requests::Allocate::default();
-            mr.i32s[0] = 5;
-            mr.arg1 = em.pipe.cast();
-            let parent = mr.execute()?.arg0;
-            let mut cr = requests::Allocate::default();
-            cr.i32s[0] = 6;
-            cr.arg0 = parent;
-            cr.arg1 = c"sift unnest pair buf strings".as_ptr() as *mut PgNode;
-            buffer.str_cx = cr.execute()?.arg0.cast();
+            let parent = pg::chunk_context(em.pipe.cast());
+            let label = c"sift unnest pair buf strings".as_ptr() as *mut PgNode;
+            buffer.str_cx = pg::create_context(parent, label)?.cast();
             let mut types = [0u32; SIFT_AGG_XELEM_COLS];
             let mut widths = [0usize; SIFT_AGG_XELEM_COLS];
             let mut typids = [0u32; SIFT_AGG_XELEM_COLS];
@@ -522,14 +517,7 @@ unsafe fn emit_buffered(
             emit_pairs_inner(em, fact, vecs.as_ptr(), parents.len() as u32)?;
             crate::plan::join::pg::mcxt_reset(PgRef::from_raw(cx.cast()))
         };
-        let copy = |typlen: i16, orig: u64| {
-            McxtRef::from_raw(cx).switch(|| {
-                let mut dr = requests::Datum::default();
-                dr.u64s[0] = orig;
-                dr.i32s[2] = i32::from(typlen);
-                Ok(dr.execute()?.u64s[0])
-            })
-        };
+        let copy = |typlen: i16, orig: u64| McxtRef::from_raw(cx).switch(|| pg::copy_datum(orig, 0, typlen.into()));
         match action {
             PairAction::Flush => sift_rs_un_pair_buf_flush(pairs, flush)?,
             PairAction::Push(k) => {

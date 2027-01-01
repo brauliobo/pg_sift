@@ -204,6 +204,11 @@ pub unsafe extern "C" fn sift_agg_unique_key(
         )
     })
 }
+pub(crate) fn unique_key(relid: u32, varno: u32, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
+    // SAFETY: `keys` holds initialized `CSiftAggKey` records whose expressions stay live during planning.
+    let ks = unsafe { UniqueIndexKey::read(keys) };
+    unique_index_on(relid, varno, ks.len(), 0, &ks, PgListRef::NIL, INDEX_MAX_KEYS as i32)
+}
 pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
         let v = native::var_ptr(1, i64::from(attno) as u64, 0, -1i32 as i64 as u64, 0, 0)?;

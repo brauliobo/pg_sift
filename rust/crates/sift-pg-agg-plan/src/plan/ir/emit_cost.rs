@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
         plan_read_share(plan, join_rows)
     }
 }
-fn plan_read_share(plan: &CAggPlan, join_rows: f64) -> f64 {
+pub(crate) fn plan_read_share(plan: &CAggPlan, join_rows: f64) -> f64 {
     unsafe {
         let pi = agg_plan_fields(plan);
         let mut read = 1.0f64;

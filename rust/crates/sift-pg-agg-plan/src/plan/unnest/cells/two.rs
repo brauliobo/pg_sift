@@ -2,6 +2,7 @@ use crate::hooks::{
     agg_class_of_oid, sift_agg_cells_filter_dims, sift_agg_cells_range_dim, sift_rs_two_bin_op_of,
     sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok,
 };
+use crate::ile::safety::node_alone_impl;
 use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
@@ -10,6 +11,8 @@ use crate::plan::abi::unnest::{
     SPK_INT, SPK_STR, STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR, key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
+use crate::plan::expr::compile;
+use crate::plan::qual::scan_bounds::sift_agg_cells_month_key_ok;
 use crate::plan::qual::scan_bounds::two_const_double;
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
 use crate::plan::unnest::cells::two_dead::{classify_mapping_dim_inner, dead_jexpr_elem_inner, filter_dims_ok_inner};
@@ -21,9 +24,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile,
     expr_type, get_tle_by_resno, list_first, list_len, list_nth, node_children, node_inspect, pull_var_clause,
-    requests, strip_relabel_const, text_bytes_equal,
+    strip_relabel_const, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag};
+use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
 use core::ffi::c_int;
 use core::ptr;
@@ -35,6 +38,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
 fn unwrap_num_cast(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
@@ -378,11 +382,8 @@ fn set_ext_month(
     }
 }
 pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
-    let mut r = requests::PlanOutput::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = key_idx;
-    r.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
-    Ok(r.execute()?.u64s[0] != 0)
+    // SAFETY: `spec` is a live specification.
+    unsafe { pg_try_call(|| sift_agg_cells_month_key_ok(spec, key_idx)) }
 }
 pub unsafe fn two_inner_ok(
     inner: &CSiftAggSpec,
@@ -577,7 +578,7 @@ pub unsafe fn two_inner_ok(
                 && !covered_jexprs.contains(&c.slot)
             {
                 let e = list_nth(x.jexpr.cast(), c.slot)?;
-                if safety_flag(2, e, ptr::null(), 0)? && !agg_node_may_raise(e.cast())? {
+                if node_alone_impl(e)? && !agg_node_may_raise(e.cast())? {
                     covered_jexprs.insert(c.slot);
                 }
             }
@@ -659,10 +660,6 @@ pub fn inner_id_col(
     Ok(Some(inner.keys[idx as usize]))
 }
 pub fn case_count_pred(expr: NodeOpt<'_>, is_sum: bool) -> Result<Option<(*const PgNode, *const PgNode)>, SiftError> {
-    let mut r = requests::PlanOutput::default();
-    r.i32s[0] = 0;
-    r.i32s[1] = i32::from(is_sum);
-    r.arg0 = expr.as_ptr();
-    let out = r.execute()?;
-    if out.arg0.is_null() { Ok(None) } else { Ok(Some((out.arg0, out.arg1))) }
+    let (pred, res) = compile::case_count_pred(expr.as_ptr().cast(), is_sum)?;
+    Ok((!pred.is_null()).then_some((pred, res)))
 }

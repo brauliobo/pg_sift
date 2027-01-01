@@ -175,38 +175,39 @@ pub fn compile_quals_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(!run_ql(41, &[ptr::from_mut(ap).cast::<c_void>() as usize as u64])?.is_null())
 }
-pub unsafe extern "C" fn sift_agg_doc_present_var(
-    p: *const CAggPlan,
-    doc: *const c_void,
-    att: *mut c_int,
-) -> *mut c_void {
+pub(crate) fn doc_present_var(ap: &CAggPlan, doc: *const c_void) -> Result<Option<(*mut PgNode, c_int)>, SiftError> {
+    if (!ap.is_table && ap.colrel.is_null()) || ap.ops.is_null() {
+        return Ok(None);
+    }
+    let jbits = nodes::features(ap.ops.cast())[2];
+    let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
+    let exact_v = (jbits & 1) != 0;
+    let doc_pres = ((jbits >> 1) & 1) != 0;
+    let is_u = super::index_quals::has_unnest_seed(ap);
+    if !has_j || !doc_pres || (!exact_v && is_u) {
+        return Ok(None);
+    }
+    let rel = plan_rel_impl(ap)?;
+    let Some(a_out) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), doc.cast())? else {
+        return Ok(None);
+    };
+    let leaf = present_leaf_rs(ap, a_out)?;
+    if leaf < 0 {
+        return Ok(None);
+    }
+    let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
+    let var = make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?;
+    Ok(Some((crate::pg::node_ptr(var), a_out)))
+}
+pub unsafe fn sift_agg_doc_present_var(p: *const CAggPlan, doc: *const c_void, att: *mut c_int) -> *mut c_void {
     unsafe {
-        crate::pg::node_ptr(run_pg(0u64, || {
-            let ap = &*p;
-            if (!ap.is_table && ap.colrel.is_null()) || ap.ops.is_null() {
-                return Ok(0);
-            }
-            let jbits = nodes::features(ap.ops.cast())[2];
-            let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
-            let exact_v = (jbits & 1) != 0;
-            let doc_pres = ((jbits >> 1) & 1) != 0;
-            let is_u = super::index_quals::has_unnest_seed(ap);
-            if !has_j || !doc_pres || (!exact_v && is_u) {
-                return Ok(0);
-            }
-            let rel = plan_rel_impl(ap)?;
-            let Some(a_out) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), doc.cast())? else {
-                return Ok(0);
+        run_pg(ptr::null_mut(), || {
+            let Some((var, a_out)) = doc_present_var(&*p, doc)? else {
+                return Ok(ptr::null_mut());
             };
-            let leaf = present_leaf_rs(ap, a_out)?;
-            if leaf < 0 {
-                return Ok(0);
-            }
             guard::write_opt(att, a_out);
-            let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
-            make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)
-        }))
-        .cast()
+            Ok(var.cast())
+        })
     }
 }
 pub fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {

@@ -21,7 +21,7 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostCallInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::plan_arm_from_name;
 type PlanTest<'t> = &'t dyn Fn(PgRef<'_, sys::Plan>) -> Result<bool, SiftError>;
@@ -217,7 +217,7 @@ fn why_index_arm(
     if has_aggs {
         return report_arm("single", AGG_REFUSE_OTHER, None, false, 0.0, -1.0, None, None);
     }
-    let again = backend::run::replan(raw.as_ptr(), sql, ptypes, params.as_ptr().cast(), nparams)?;
+    let again = backend::run::replan(raw, sql, ptypes, crate::pg::opt_abi(params), nparams)?;
     // SAFETY: the replan gives NULL or a statement in the planner context.
     if let Some(again) = unsafe { PgRef::from_raw(again.cast::<sys::PlannedStmt>()) }
         && plan_has_rs(again.plan_tree(), again.subplans(), &|n| reads_index(n, amoid))?
@@ -280,15 +280,17 @@ pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt.cast()) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
-                backend::run::prepared_plan(stmt, sql.cast())?;
-            let qstr = (!qstr.is_null()).then(|| unsafe { CStr::from_ptr(qstr.cast()) });
+                unsafe { backend::run::prepared_plan(PgRef::from_raw(stmt), PgRef::from_raw(sql.cast()))? };
             // SAFETY: the prepared plan holds its statement, types and parameters until it is released.
-            let (eraw, stmts, ptypes, params) = unsafe {
+            let (eraw, stmts, ptypes, params, qstr, cplan, estate) = unsafe {
                 (
                     PgRef::from_raw(eraw),
                     PgListRef::<sys::Node>::from_raw(stmt_list.cast()),
                     PgRef::from_raw(ptypes),
                     PgRef::from_raw(params.cast::<sys::ParamListInfoData>()),
+                    (!qstr.is_null()).then(|| CStr::from_ptr(qstr.cast())),
+                    PgRef::from_raw(cplan),
+                    PgRef::from_raw(estate.cast()),
                 )
             };
             let mut inner_res = Ok(());
@@ -298,8 +300,8 @@ pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
                     break;
                 }
             }
-            let _ = backend::run::release_plan(cplan, estate.cast());
-            inner_res
+            let released = backend::run::release_plan(cplan, estate);
+            inner_res.and(released)
         } else {
             let again_raw = pg_copy_object(raw.cast())?;
             let stmts = backend::run::plan_queries(raw.cast(), sql.cast())?;
@@ -321,10 +323,10 @@ pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     run_res
 }
 pub fn refusal_slugs_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
-    let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
+    let rows = backend::run::path_properties::begin_explain(fcinfo)?;
     let mut i: c_int = 1;
     while let Some(row) = sift_agg_refusal_row(i) {
-        backend::run::path_properties::explain_row(store.cast(), desc.cast(), row)?;
+        rows.add_refusal(row)?;
         i += 1;
     }
     Ok(())
@@ -449,21 +451,20 @@ fn emit_arm(
                 && let Some(a) = arm
                 && a.candidate_oid != 0
             {
-                pg::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
+                let p = pg::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>();
+                (!p.is_null()).then(|| CStr::from_ptr(p))
             } else {
-                ptr::null_mut()
+                None
             };
             backend::run::path_properties::WhyRow {
                 store: why_store,
                 desc: why_desc.cast(),
-                name: name.as_ptr().cast(),
-                slug: slug_p,
-                reason: reason.as_ref().map_or(ptr::null(), |s| s.as_ptr().cast()),
-                action: action_p,
-                candidate: cname.cast(),
-                used: u64::from(used),
-                name_len: name.len() as u64,
-                reason_len: reason.as_ref().map_or(0, |s| s.len() as u64),
+                name,
+                slug: row.map(|r| r.slug),
+                reason: reason.as_deref(),
+                action: row.map(|r| r.action),
+                candidate: cname,
+                used,
                 cost_col,
                 index_col,
                 scan,

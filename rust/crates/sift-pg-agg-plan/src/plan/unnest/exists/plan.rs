@@ -709,7 +709,7 @@ pub(crate) unsafe fn unnest_exists_paths_impl(
         None,
         crate::pg::opt_abi(out),
         |s_i| {
-            let is_table = s_i.i32s[0] != 0;
+            let is_table = s_i.is_table;
             // SAFETY: `root`, `rel`, `out`, `extra` are live planner handles.
             Ok(!unsafe {
                 collect_cands(root, rel.cast(), out, extra, true, is_table, ptr::null(), ptr::null(), ptr::null())?

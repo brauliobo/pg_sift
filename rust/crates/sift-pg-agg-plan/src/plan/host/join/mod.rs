@@ -5,16 +5,24 @@ pub mod ext;
 #[cfg(feature = "host-pg")]
 pub mod structs;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
+use crate::hooks::runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create;
 use crate::pg::NodeOpt;
 pub use crate::pg::p2u;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr, field_pointer, list_ptr, node_tags};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{pointer_op, scalar_op};
-use crate::plan::host::{inspect, operations, pg};
+use crate::plan::host::{inspect, pg};
+use crate::plan::join::pg::CSiftLookupReads;
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_agg_abi::externs::{ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyUInteger};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as sys;
+unsafe extern "C" {
+    fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
+}
 pub fn jpg_node_tag(n: *const PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -158,12 +166,11 @@ pub fn compare_paths(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Res
     } as u64;
     Ok(out)
 }
-pub fn exec_state_callback(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    let mut out = [0u64; 4];
-    host_op!(ap, join_exec, u = [6], p = [a, join_cb(16)?, b])?;
-    out[0] = ap.action;
-    Ok(out)
+/// Adds the lookup reads of the children of `ps` to `reads`.
+pub fn walk_lookup_reads(ps: PgRef<'_, sys::Node>, reads: &mut CSiftLookupReads) -> Result<bool, SiftError> {
+    let (walker, reads) = (join_cb(16)?, ptr::from_mut(reads));
+    // SAFETY: `ps` is a live plan state, and the walker writes only the borrowed counters.
+    unsafe { pg_try_call(|| planstate_tree_walker_impl(ps.as_ptr().cast(), walker.cast(), reads.cast())) }
 }
 pub fn resize(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(if !a.is_null() { pg::resize(a, b)? } else { pg::context_alloc(value0.as_ptr(), b)? })
@@ -193,12 +200,6 @@ pub fn open_table_or_index(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
         pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
     };
     Ok(opened)
-}
-pub fn open_scan(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-
-    host_op!(ap, join_exec, u = [3], p = [a.as_ptr(), b.as_ptr()])?;
-    Ok(ap.action)
 }
 pub fn reset_expr_context(a: u64) -> Result<u64, SiftError> {
     crate::plan::host::inlines::reset_expr_context(u2p(a))?;
@@ -248,31 +249,33 @@ pub fn tupdesc_finalize(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     crate::plan::host::inlines::sift_tupdesc_finalize(a.as_ptr().cast())?;
     Ok(0)
 }
-pub fn flush_scan(a: *mut PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [4], p = [a])?;
-    Ok(0)
+fn explain_state<T>(state: Option<PgRef<'_, T>>) -> *mut sift_abi::PgExplainState {
+    state.as_ptr().cast()
 }
-pub fn attach_scan(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [1], p = [a.as_ptr(), b.as_ptr()])?;
-    Ok(0)
+pub fn explain_bool<T>(state: Option<PgRef<'_, T>>, label: &core::ffi::CStr, value: bool) -> Result<(), SiftError> {
+    let state = explain_state(state);
+    // SAFETY: a borrowed state belongs to the running EXPLAIN.
+    unsafe { pg_try_call(|| ExplainPropertyBool(label.as_ptr(), value, state)) }
 }
-pub fn end_scan(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [2], p = [a.as_ptr()])?;
-    Ok(0)
+pub fn explain_integer<T>(
+    state: Option<PgRef<'_, T>>,
+    label: &core::ffi::CStr,
+    unit: Option<&core::ffi::CStr>,
+    value: i64,
+) -> Result<(), SiftError> {
+    let (state, unit) = (explain_state(state), unit.map_or(ptr::null(), core::ffi::CStr::as_ptr));
+    // SAFETY: as in `explain_bool`.
+    unsafe { pg_try_call(|| ExplainPropertyInteger(label.as_ptr(), unit, value, state)) }
 }
-pub fn explain(a: *mut PgNode, b: *const PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| crate::pg::node_ptr(inp.get(i).copied().unwrap_or(0));
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    let out = [0u64; 4];
-    if c == 0 {
-        pg::explain_text(a, b.cast_mut(), g(0))?;
-    } else {
-        host_op!(ap, join_exec, u = [7], i = [c as i64], p = [a, b.cast_mut(), inp.as_ptr() as *mut PgNode])?;
-    };
-    Ok(out)
+pub fn explain_unsigned<T>(
+    state: Option<PgRef<'_, T>>,
+    label: &core::ffi::CStr,
+    unit: &core::ffi::CStr,
+    value: u64,
+) -> Result<(), SiftError> {
+    let state = explain_state(state);
+    // SAFETY: as in `explain_bool`.
+    unsafe { pg_try_call(|| ExplainPropertyUInteger(label.as_ptr(), unit.as_ptr(), value, state)) }
 }
 pub fn update_expression(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64; 4], SiftError> {
     let out = [0u64; 4];
@@ -296,9 +299,6 @@ pub fn make_target_entry(a: u64, b: u64) -> Result<u64, SiftError> {
 }
 pub fn exprcontext_ecxt_per_tuple_memory(a: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY))
-}
-pub fn query_memory_context() -> Result<u64, SiftError> {
-    Ok(scalar_op(operations::join_exec, &[13])?.action)
 }
 pub fn copy_datum(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
     pg::copy_datum(a, i64::from(b != 0), value0 as i64)
@@ -339,19 +339,22 @@ pub fn pathtarget_exprs(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn grouppathextradata_havingqual(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
-pub fn create_child_context(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(pointer_op(operations::join_exec, 8, &[a.as_ptr(), b.as_ptr()])?)
+pub fn create_child_context(parent: NodeOpt<'_>, name: &core::ffi::CStr) -> Result<*mut PgNode, SiftError> {
+    let parent = parent.as_ptr();
+    // SAFETY: `parent` is a live memory context, and the new context copies no pointer but the static name.
+    unsafe { pg_try_call(|| sift_mem_allocset_exact_create(parent.cast(), name.as_ptr()).cast()) }
 }
 pub fn explainstate_analyze(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_EXPLAINSTATE_ANALYZE))
 }
-pub fn explain_count(state: *mut PgNode, label: &core::ffi::CStr, value: u64) -> Result<(), SiftError> {
-    explain(state, label.as_ptr().cast(), 2, &[0, value]).map(|_| ())
+pub fn explain_count<T>(state: Option<PgRef<'_, T>>, label: &core::ffi::CStr, value: u64) -> Result<(), SiftError> {
+    explain_integer(state, label, None, value as i64)
 }
-pub fn explain_text(
-    state: *mut PgNode,
+pub fn explain_text<T>(
+    state: Option<PgRef<'_, T>>,
     label: &core::ffi::CStr,
     text: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
-    explain(state, label.as_ptr().cast(), 0, &[text as usize as u64]).map(|_| ())
+    let state = explain_state(state).cast();
+    pg::explain_text(state, label.as_ptr().cast_mut().cast(), text.cast_mut().cast())
 }

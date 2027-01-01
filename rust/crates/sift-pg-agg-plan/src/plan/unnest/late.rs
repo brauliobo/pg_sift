@@ -1,10 +1,16 @@
 use super::elem_is_late;
 use crate::hooks::{sift_agg_late_col, sift_agg_late_key};
 use crate::pg::NodeOpt;
+use crate::pg::node_ptr;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM};
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SAGG_E_EACH;
+use crate::plan::expr::compile::{vn_rewrite_aggs_opts_impl, vn_rewrite_target_opts_impl};
+use crate::plan::host::unnest::ops::{clear_var_nulling, set_var_no};
+use crate::plan::pb::core::group_exprs_of_rs;
+use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
+use crate::plan::tail::rows_out::{below_join_strip_mut, placeholder_values_impl};
 use crate::plan::unnest::host::{
     TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
@@ -42,15 +48,10 @@ fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
         let lv = ni.i32s[2];
         t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
         t.elem_read |= varno == t.elem;
-        let mut mr = requests::EditNode::default();
-        mr.i32s[0] = 1;
         if varno == t.elem {
-            mr.u32s[1] = 1;
-            mr.i32s[1] = INNER_VAR;
+            set_var_no(v, INNER_VAR);
         }
-        mr.i32s[4] = 1;
-        mr.arg0 = v;
-        mr.execute(36)?;
+        clear_var_nulling(v);
         return Ok(v);
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
@@ -119,10 +120,7 @@ unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNo
     // SAFETY: `p.root` and `ni.ptrs` are valid PG planner nodes.
     unsafe {
         if ni.tag == TAG_CASEEXPR {
-            let lateral = requests::PlanAction { arg0: p.root.cast(), arg1: n.as_ptr(), ..Default::default() }
-                .execute(33)?
-                .u64s[0]
-                != 0;
+            let lateral = sift_agg_is_lateral_arm_case(p.root.cast(), n.as_ptr().cast())?;
             let mut kids = ptr::null_mut();
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0].cast())?;
@@ -192,14 +190,11 @@ fn resolve_placeholders(p: &mut CAggPlan, n: NodeOpt<'_>) -> Result<*mut PgNode,
     if n.is_none() {
         return Ok(ptr::null_mut());
     }
-    let out =
-        requests::PlanAction { arg0: ptr::from_mut(p).cast(), arg1: n.as_ptr(), ..Default::default() }.execute(34)?;
-    if out.u64s[0] == 0 {
+    let (unwrapped, values) = placeholder_values_impl(Some(p), n.as_ptr() as u64)?;
+    if !unwrapped {
         return Ok(n.as_ptr());
     }
-    let mut sr = requests::PlanAction::default();
-    sr.arg0 = out.arg2;
-    Ok(sr.execute(35)?.arg0)
+    Ok(node_ptr(below_join_strip_mut(node_ptr(values))?))
 }
 
 unsafe fn item_of(
@@ -257,24 +252,18 @@ pub unsafe fn late_probe_plan_inner(p: &mut CAggPlan, ok: &mut bool) -> Result<*
         let fact_id = crate::plan::unnest::host::rel_paths(p.rel.cast())?.i32s[0] as u32;
         let elem_id = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0] as u32;
         let mut items = ptr::null_mut();
-        let mut gr = requests::PlanAction::default();
-        gr.arg0 = p.root.cast();
-        let gexprs = gr.execute(23)?.arg0;
-        for key in crate::plan::unnest::host::list_ptrs(gexprs) {
-            let it = item_of(p, fact_id, elem_id, None, PgRef::from_raw(list_make1(key)?), ok)?;
+        let gexprs = group_exprs_of_rs(PgRef::from_raw(p.root.cast()))?;
+        for key in gexprs.iter().flatten() {
+            let it = item_of(p, fact_id, elem_id, None, PgRef::from_raw(list_make1(key.as_ptr().cast())?), ok)?;
             if !it.is_null() {
                 items = lappend(items, it)?;
             }
         }
         let reltarget = crate::plan::unnest::host::rel_paths(p.out.cast())?.arg4;
-        let mut tr = requests::PlanAction::default();
-        tr.arg0 = reltarget;
-        let exprs = tr.execute(38)?.arg0;
+        let exprs = vn_rewrite_target_opts_impl(PgRef::from_raw(reltarget.cast()), true)?;
         let parse = root_info(PgRef::from_raw(p.root))?.arg0;
         let having_q = node_inspect(parse)?.ptrs[3];
-        let mut hr = requests::PlanAction::default();
-        hr.arg0 = having_q.cast();
-        let having = hr.execute(39)?.arg0;
+        let having = vn_rewrite_aggs_opts_impl(having_q.cast(), true)?;
         let all_nodes = pull_var_clause(list_make2(exprs, having)?, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
         for n in crate::plan::unnest::host::list_ptrs(all_nodes) {
             let an = node_inspect(n)?;

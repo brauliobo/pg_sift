@@ -4,14 +4,18 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
-use crate::plan::host::{operations, pg, snapshot};
-use core::ffi::c_void;
+use crate::plan::host::{invoke, operations, pg, snapshot};
+use core::ffi::{c_char, c_void};
 use sift_abi::PgNode;
+use sift_abi::ffi::CSiftConnStamp;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, PlannerInfo, RangeTblEntry};
 
+unsafe extern "C" {
+    fn InstrEndLoop(ins: *mut c_void);
+}
 pub(crate) type Entry<'a> = Option<PgRef<'a, RangeTblEntry>>;
 
 pub(crate) fn planner_entry(root: Option<PgRef<'_, PlannerInfo>>, index: u64) -> Entry<'_> {
@@ -266,32 +270,25 @@ pub(crate) fn materialize_paths(
     )?;
     Ok(())
 }
-pub fn exec_with_args(
-    a: NodeOpt<'_>,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-) -> Result<*mut PgNode, SiftError> {
-    let args = [value0, value1, value2, value3];
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-
-    {
-        ap.action = 0;
-        ap.join = a.as_ptr().cast();
-        ap.input = args.as_ptr() as *mut u8;
-        operations::join_exec(&mut ap)?;
-        Ok(ap.join.cast())
-    }
-}
 pub fn packed_bytes(a: u64) -> Result<(u64, u64), SiftError> {
     let ap = pg::packed_bytes(a)?;
     Ok(((ap.data) as usize as u64, ap.len))
 }
-pub fn planner_cost_units(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [5], p = [a])?;
-    Ok((ap.rows.to_bits(), ap.cost.to_bits(), ap.startup.to_bits(), ap.total.to_bits()))
+/// Ends the loop of the instrumentation of `ps` and reads its tuples, filtered rows and loops, if it has one.
+pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, SiftError> {
+    let instrument = crate::plan::host::join::structs::tail::state_exprs(ps.as_ptr().cast(), 0)?[3];
+    if instrument.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: `instrument` is the live instrumentation of `ps`.
+    unsafe { pg_try_call(|| InstrEndLoop(instrument.cast())) }?;
+    let fields = [
+        FD_INSTRUMENTATION_NTUPLES,
+        FD_INSTRUMENTATION_NFILTERED1,
+        FD_INSTRUMENTATION_NFILTERED2,
+        FD_INSTRUMENTATION_NLOOPS,
+    ];
+    Ok(Some(fields.map(|field| f64::from_bits(fd_get(instrument.cast_const(), field)))))
 }
 pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
@@ -299,70 +296,40 @@ pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Resu
         Ok((datum, u64::from(null)))
     }
 }
-pub fn store_attribute_info(a: *mut PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [11, value1], p = [a], i = [b as i64, value0 as i64])?;
-    Ok((ap.action, ap.tag))
-}
+/// The connection of the parent key and the OID of the parent's index.
 pub fn dimension_cache_open(
-    a: NodeOpt<'_>,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-) -> Result<(u64, u64), SiftError> {
-    let args = [(value0) as usize as u64, (value1) as usize as u64, value2, value3, value4];
-    let ap = dimcache_exec(a.as_ptr(), 0, args.as_ptr().cast())?;
-    Ok((ap.kind as u64, ap.action))
+    ops: NodeOpt<'_>,
+    heap: *mut PgNode,
+    index: *mut PgNode,
+    fact_att: u64,
+    parent_oid: u64,
+    key_col: u64,
+) -> Result<(i32, u64), SiftError> {
+    let mut parent_index = 0u32;
+    let connect = fd_ptr(field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_CONN);
+    let conn = invoke::int_ptr_ptr_i16_u32_i16_ptr(
+        connect,
+        heap,
+        index,
+        fact_att,
+        parent_oid,
+        key_col,
+        (&raw mut parent_index).cast(),
+    )?;
+    Ok((conn as i32, u64::from(parent_index)))
 }
-fn dimcache_exec(
-    a: *mut PgNode,
-    kind: i64,
-    args_ptr: *const PgNode,
-) -> Result<crate::plan::host::operations::ApJoinExec, SiftError> {
-    let mut ap =
-        crate::plan::host::operations::ApJoinExec { action: 12, join: a.cast(), kind: kind, ..Default::default() };
-    host_op!(ap, join_exec, p[2] = [args_ptr.cast_mut()])?;
-    Ok(ap)
-}
+/// Why the connection cannot prove the parent rows, and whether its stamp is clean.
 pub fn dimension_cache_find(
-    a: NodeOpt<'_>,
-    value0: NodeOpt<'_>,
-    value1: u64,
-    value2: NodeOpt<'_>,
-) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let args = [value0.as_ptr(), crate::pg::node_ptr(value1), value2.as_ptr()];
-    let ap = dimcache_exec(a.as_ptr(), 1, args.as_ptr().cast())?;
-    Ok((ap.join.cast(), crate::pg::node_ptr(ap.action)))
-}
-pub fn dimension_cache_insert(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
-    value5: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let args = [value0, value1, value2, value3, value4, value5];
-    let _ = dimcache_exec(a, 2, args.as_ptr().cast())?;
-    Ok(0)
-}
-pub fn dimension_cache_publish(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
-    value5: *mut PgNode,
-    value6: *mut PgNode,
-    value7: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let args = [value0, value1, value2, value3, value4, value5, value6, value7];
-    let _ = dimcache_exec(a, 3, args.as_ptr().cast())?;
-    Ok(0)
+    ops: NodeOpt<'_>,
+    index: NodeOpt<'_>,
+    conn: u64,
+    stamp: &mut CSiftConnStamp,
+) -> Result<(*const c_char, bool), SiftError> {
+    let mut clean = false;
+    let proof = fd_ptr(field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_PROOF);
+    let why =
+        invoke::ptr_ptr_int_ptr_ptr(proof, index.as_ptr(), conn, ptr::from_mut(stamp).cast(), (&raw mut clean).cast())?;
+    Ok((why.cast(), clean))
 }
 pub fn dimension_cache_scope(
     a: *mut PgNode,

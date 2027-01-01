@@ -5,7 +5,7 @@ use crate::plan::bridge::support;
 use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::fields::*;
-use crate::plan::host::{invoke, operations, pg, snapshot};
+use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::scope::route_cache;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -559,32 +559,6 @@ pub fn sift_vec_cell_size(t: u64) -> u64 {
         11 => 32,
         _ => 16,
     }
-}
-pub(crate) fn scalar_op(
-    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
-    values: &[u64],
-) -> Result<operations::ApJoinExec, SiftError> {
-    let mut args = operations::ApJoinExec::default().with_u(values);
-    op(&mut args)?;
-    Ok(args)
-}
-pub(crate) fn pointer_op<const N: usize>(
-    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
-    sub: u64,
-    pointers: &[*mut sift_abi::PgNode; N],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pointer_call(op, sub, pointers, &[])
-}
-pub(crate) fn pointer_call<const N: usize>(
-    op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
-    sub: u64,
-    pointers: &[*mut sift_abi::PgNode; N],
-    costs: &[f64],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut args = operations::ApJoinExec::default().with_u(&[sub]).with_d(costs);
-    args.set_p_slice(0, pointers);
-    op(&mut args)?;
-    Ok(args.join.cast())
 }
 pub(crate) fn set_pointers<const N: usize>(node: *mut sift_abi::PgNode, fields: [(u16, *mut sift_abi::PgNode); N]) {
     const {

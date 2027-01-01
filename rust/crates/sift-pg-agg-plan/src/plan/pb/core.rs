@@ -447,24 +447,24 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftErro
     if text_str.is_empty() || text_str == "off" {
         return Ok(ptr::null_mut());
     }
-    let cached =
-        backend::run::path_properties::cached_specs(relid, unsafe { PgRef::from_raw(text_ptr as *mut PgNode) })?;
+    let cached = backend::run::memos::cached_specs(relid, unsafe { PgRef::from_raw(text_ptr as *mut PgNode) })?;
     if !cached.is_null() {
         return Ok(cached);
     }
-    let cx = backend::run::path_properties::specs_context()?;
+    let cx = backend::run::memos::specs_context()?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let specs = match scope_parse_rs(text_cstr)? {
         Ok(s) => s,
         Err(parse_err) => {
             drop(_mcxt);
-            backend::run::scope_error(text_ptr as *mut PgNode, parse_err as *mut PgNode)?;
+            // SAFETY: a failed parse gives the problem as a string.
+            backend::run::scope_error(text_cstr, unsafe { CStr::from_ptr(parse_err) })?;
             return Ok(ptr::null_mut());
         }
     };
     let kept_text = pg_pstrdup(text_str)?;
     drop(_mcxt);
-    backend::run::path_properties::publish_specs(
+    backend::run::memos::publish_specs(
         relid,
         unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) },
         kept_text.cast(),
@@ -479,16 +479,17 @@ pub fn scope_legs_rs(index: &sift_abi::HostRel, scope: c_int, legs: *mut PgNode)
     query::node_fields::count_legs();
     let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
     let relid = rmeta.oid;
-    let (cached, memo_gen) =
-        backend::run::path_properties::cached_legs(relid, scope, unsafe { PgRef::from_raw(legs) })?;
+    // SAFETY: the caller gives room for two legs.
+    let legs = unsafe { &mut *legs.cast::<[crate::plan::abi::scope::CSiftScopeLeg; 2]>() };
+    let (cached, memo_gen) = backend::run::memos::cached_legs(relid, scope, legs)?;
     if let Some(n) = cached {
         return Ok(n);
     }
-    let (n, valid) = backend::run::path_properties::find_legs(index.as_ptr().cast(), scope, memo_gen, legs)?;
+    let (n, valid) = backend::run::memos::find_legs(index, scope, memo_gen, legs)?;
     if !valid {
         return Ok(n);
     }
-    backend::run::path_properties::publish_legs(relid, memo_gen, scope, n, legs)?;
+    backend::run::memos::publish_legs(relid, memo_gen, scope, n, legs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().legs_registered = true;
     });

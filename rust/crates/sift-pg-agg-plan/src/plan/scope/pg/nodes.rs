@@ -11,6 +11,7 @@ use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::{p_u64, u64_p};
+use crate::plan::node::datum;
 use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 pub use plan_fields::*;
@@ -41,21 +42,12 @@ fn scope_cat_u6(a: u64, sub: u64) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u = [6, a, sub], i = [6], p = [pa.cast(), core::ptr::null_mut::<PgNode>()])?;
     Ok(ap.action)
 }
-fn unnest_plan_u10(a: u64, sub: i64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-    let pa = p_u64::<c_void>(a);
-    host_op!(ap, unnest_plan, u = [10], i = [sub], p = [pa.cast::<PgNode>()])?;
-    Ok(ap.action)
-}
 pub fn varnos(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     let pb = p_u64::<c_void>(b);
     Ok(u64_p(pg::ast_varnos(pb.cast(), a)?))
 }
 pub fn query_reads_rls(a: *mut PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    host_op!(ap, unnest_plan, u = [10], i = [12], p = [a])?;
-    Ok(ap.action)
+    Ok(u64::from(safety::query_reads_rls_impl(a)?))
 }
 pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -64,10 +56,7 @@ pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(ap.action)
 }
 pub fn planned_rinfos_may_raise(a: NodeOpt<'_>, b: *mut PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-    let pb = b;
-    host_op!(ap, unnest_plan, u = [10], i = [7], p = [a.as_ptr(), pb])?;
-    Ok(ap.action)
+    Ok(u64::from(safety::planned_rinfos_may_raise_impl(a.as_ptr().cast(), b.cast())?))
 }
 pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -81,10 +70,7 @@ pub fn operator_info(a: u64) -> Result<u64, SiftError> {
     Ok(ap.function)
 }
 pub fn default_operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
-    Ok(ap.action)
+    Ok(i64::from(safety::op_strategy_impl(a as u32, b as u32)?) as u64)
 }
 pub fn implied(a: u64, b: u64) -> Result<u64, SiftError> {
     let pa = p_u64::<c_void>(a);
@@ -146,14 +132,10 @@ pub fn type_len(a: u64) -> Result<u64, SiftError> {
     Ok(ap as u64)
 }
 pub fn type_native(a: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    host_op!(ap, unnest_plan, u = [12, 59, a])?;
-    Ok(ap.action)
+    Ok(u64::from(datum::type_native(a as u32)?))
 }
 pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
     let pa = p_u64::<c_void>(a);
     let pb = p_u64::<c_void>(b);
     let value: Result<u64, SiftError> = match c {
@@ -190,10 +172,8 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
                 checks::may_raise(pg_ptr(b))
             }
         }
-        16 | 44 => {
-            host_op!(ap, unnest_plan, u = [10], i = [if c == 16 { 1 } else { 2 }], p = [pa.cast::<PgNode>()])?;
-            Ok(ap.action)
-        }
+        16 => node_quiet(a),
+        44 => node_alone(a),
         17 => checks::has_param(pg_ptr(a)),
         19 | 20 | 36 => {
             let ap = pg::operator_info(a)?;
@@ -215,10 +195,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         24 => pg::btree_family(a as u32),
         25 => pg::family_proc(a, b, b, 1),
         26 => checks::plain_var(crate::pg::node_ptr(a)),
-        27 => {
-            host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
-            Ok(ap.action)
-        }
+        27 => default_operator_strategy(a, b),
         28 => {
             let ap = pg::function_info(a)?;
             Ok(ap.volatility & 0xFF)
@@ -532,13 +509,13 @@ pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
     scope_cat_u6(a, 13)
 }
 pub fn node_quiet(a: u64) -> Result<u64, SiftError> {
-    unnest_plan_u10(a, 1)
+    Ok(u64::from(safety::node_quiet_impl(p_u64::<PgNode>(a))?))
 }
 pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
     pg::operator_strategy(a, b)
 }
 pub fn node_alone(a: u64) -> Result<u64, SiftError> {
-    unnest_plan_u10(a, 2)
+    Ok(u64::from(safety::node_alone_impl(p_u64::<PgNode>(a))?))
 }
 pub fn deterministic(a: u64) -> Result<u64, SiftError> {
     pg::deterministic(a as u32)

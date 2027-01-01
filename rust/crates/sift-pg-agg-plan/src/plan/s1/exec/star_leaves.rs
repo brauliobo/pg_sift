@@ -2,7 +2,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::exec::leaf::lazy;
-use crate::plan::host::inlines::{host_op, pack};
+use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use core::ffi::c_void;
 use core::ptr;
@@ -88,16 +88,6 @@ pub fn table_open(
     };
     Ok((out[0].cast(), out[1].cast()))
 }
-pub fn join_exec(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [14], p = [a0, a1])?;
-    Ok(ap.action)
-}
-pub fn star_leaves_join_exec(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [15, a1, a2], p = [a0.as_ptr()], i = [1])?;
-    Ok(())
-}
 pub fn heap_scan_parts(a0: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
     let mut out = [ptr::null_mut(); 4];
 
@@ -147,11 +137,6 @@ pub fn star_leaves_planstate_plan_fields(a0: NodeOpt<'_>, i1: i64) -> Result<(u6
 pub fn star_leaves_varattnos(a0: *mut PgNode, a1: u64, a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let atts = pg::ast_varattnos(a0, a1)?;
     Ok(if !a2.is_null() { pg::bms_add_members(a2, atts)? } else { atts })
-}
-pub fn close_scan(a0: *mut PgNode) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [15], p = [a0])?;
-    Ok(())
 }
 pub fn close_source(relation: *mut PgNode, is_table: bool) -> Result<(), SiftError> {
     if is_table {

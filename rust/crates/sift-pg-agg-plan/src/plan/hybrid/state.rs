@@ -570,13 +570,10 @@ pub fn hyb_explain_int(
     unit: Option<&core::ffi::CStr>,
     val: i64,
 ) -> Result<(), SiftError> {
-    let up = unit.map_or(core::ptr::null_mut::<PgNode>(), |u| u.as_ptr() as *mut PgNode);
-    let _ = crate::plan::s1::hybrid::exec::join_exec(Some(es), label.as_ptr() as *mut PgNode, val as u64, up.cast())?;
-    Ok(())
+    crate::plan::host::join::explain_integer(Some(es), label, unit, val)
 }
 pub fn hyb_explain_bool(es: PgRef<'_, PgNode>, label: &core::ffi::CStr, val: bool) -> Result<(), SiftError> {
-    let _ = crate::plan::s1::hybrid::exec::put_group_value(Some(es), label.as_ptr() as *mut PgNode, u64::from(val))?;
-    Ok(())
+    crate::plan::host::join::explain_bool(Some(es), label, val)
 }
 #[inline]
 pub fn hyb_plan_docs(plan: NodeOpt<'_>) -> Result<f64, SiftError> {

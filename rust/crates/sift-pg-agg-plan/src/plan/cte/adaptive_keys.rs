@@ -24,7 +24,8 @@ use crate::plan::cte::stats_slot::{StatsSlot, probe_once_relation_stats};
 use crate::plan::cte::tree::{borrowed_children, make_int_const, make_tle, make_var};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::{cte, pg};
+use crate::plan::host::pg as host_pg;
+use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
@@ -476,17 +477,16 @@ fn adaptive_ext(
         }
         4 => out[0] = expressions::runs_agg(ac.node(), a.node())?,
         5 => {
-            let ctxs = cte::plan(&[4, u64_p(ac.node()), 0, 0, 0, 0, 0, 0])?;
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ctxs[0].cast()) };
+            let context = host_pg::cte_plan_context(ac)?;
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
             let probe_alt_node = expressions::copy_node(a)?;
-            let probe_alt = probe_alt_node.node();
             let mut host = PgCteHost::default();
             run_move_readers(&mut host, probe_alt_node)?;
-            out[0] = u64_p(cte::plan(&[2, u64_p(ac.node()), u64_p(probe_alt), u64_p(b.node()), 0, 0, 0, 0])?[0]);
+            out[0] = u64_p(host_pg::cte_plan(ac, probe_alt_node, b)?);
         }
         6 => {
-            let ctxs = cte::plan(&[4, u64_p(ac.node()), 0, 0, 0, 0, 0, 0])?;
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ctxs[0].cast()) };
+            let context = host_pg::cte_plan_context(ac)?;
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
             let adaptive = build_adaptive_query(a, b, d, c as i64)?;
             if adaptive.is_some() {
                 let mut host = PgCteHost::default();
@@ -497,9 +497,9 @@ fn adaptive_ext(
         }
         7 => {
             let prev = ADAPTIVE_ROUTING_ACTIVE.swap(b.is_some(), Ordering::Relaxed);
-            let res = cte::plan(&[3, u64_p(ac.node()), u64_p(a.node()), 0, 0, 0, 0, 0]);
+            let res = host_pg::cte_plan(ac, a, None);
             ADAPTIVE_ROUTING_ACTIVE.store(prev, Ordering::Relaxed);
-            out[0] = u64_p(res?[0]);
+            out[0] = u64_p(res?);
         }
         _ => {}
     }
@@ -563,7 +563,7 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mcxt = expressions::current_context()?;
-    let prev = cte::plan(&[9, u64_p(probe_once_relation_stats as *const ()), 0, 0, 0, 0, 0, 0])?[0];
+    let prev = host_pg::swap_relation_stats_hook(probe_once_relation_stats as *const () as *mut PgNode)?;
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         st.active = true;
@@ -589,7 +589,7 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         Some(ph)
     });
     if let Some(ph) = prev {
-        cte::plan(&[9, ph.map_or(0, |hook| u64_p(hook.as_ptr())), 0, 0, 0, 0, 0, 0])?;
+        host_pg::swap_relation_stats_hook(ph.map_or(ptr::null_mut(), |hook| hook.as_ptr().cast()))?;
     }
     Ok(())
 }

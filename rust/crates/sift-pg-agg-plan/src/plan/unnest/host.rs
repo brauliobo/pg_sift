@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::PgRefOpt;
 /* Normalized node tags returned by `sift_pg_un_node_inspect`. */
@@ -46,6 +45,7 @@ impl Default for SiftUnPgNode {
     }
 }
 pub(crate) mod requests {
+    use sift_abi::PgNode;
 
     macro_rules! request {
     ($name:ident { $($field:ident: $ty:ty),* }) => {
@@ -53,36 +53,12 @@ pub(crate) mod requests {
         pub(crate) struct $name { $(pub(crate) $field:$ty,)* }
     };
 }
-    request!(Mutate { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::HostPlannerInfo, arg4: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(Walk { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(EditNode { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(CatalogCheck { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8] });
-    request!(AllocatePlan { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode });
-    request!(PlannerInfo { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, arg6: *mut sift_abi::PgNode, arg7: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(RelationPaths { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, arg6: *mut sift_abi::PgNode, arg7: *mut sift_abi::PgNode, f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(SetRows { arg0: *mut sift_abi::PgNode, f64s: [f64;4] });
-    request!(PathRows { arg0: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], i32s: [i32;8] });
-    request!(PathInfo { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(PathTarget { arg0: *mut sift_abi::PgNode });
-    request!(Sources { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(SourceInfo { arg0: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(CloseSource { arg0: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(JoinPath { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, f64s: [f64;4] });
-    request!(PlanTarget { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(PlanCosts { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(PricePlan { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(PlanInput { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(PlanOutput { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(PlanAction { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(Allocate { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(Datum { arg0: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(Array { arg0: *mut sift_abi::PgNode, u64s: [u64;4], i64s: [i64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(VectorExpr { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(PipeExec { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(TupleExec { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(RecordFunction { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(JsonValue { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(JsonPath { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
+    request!(PlannerInfo { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut PgNode, arg6: *mut PgNode, arg7: *mut PgNode, u64s: [u64;4], i32s: [i32;8] });
+    request!(RelationPaths { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut PgNode, arg6: *mut PgNode, arg7: *mut PgNode, f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
+    request!(VectorExpr { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
+    request!(PipeExec { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, i32s: [i32;8] });
+    request!(TupleExec { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut PgNode, u64s: [u64;4], i32s: [i32;8] });
+    request!(RecordFunction { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
 }
 /* ---- List & Bitmapset convenience wrappers ---- */
 pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
@@ -126,24 +102,8 @@ pub fn pg_globals() -> Result<(f64, f64, i64, bool, bool), SiftError> {
     let s = crate::plan::host::snapshot::planner_settings();
     Ok((s.operator_cost, s.tuple_cost, s.work_mem, (s.flags & 8) != 0, (s.flags & 128) != 0))
 }
-pub fn agg_type_native(oid: u32) -> Result<bool, SiftError> {
-    let mut r = requests::CatalogCheck::default();
-    r.u32s[0] = oid;
-    Ok(r.execute(35)?.u64s[0] != 0)
-}
-pub fn agg_key_generic(spec: &CSiftAggSpec, k: &CSiftAggCol) -> Result<bool, SiftError> {
-    let r = requests::CatalogCheck {
-        arg0: core::ptr::from_ref(spec).cast_mut().cast(),
-        arg1: core::ptr::from_ref(k).cast_mut().cast(),
-        ..Default::default()
-    };
-    Ok(r.execute(36)?.u64s[0] != 0)
-}
-pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
-    let mut r = requests::CatalogCheck::default();
-    r.u32s[0] = collid;
-    Ok(r.execute(34)?.u64s[0] != 0)
-}
+pub(crate) use crate::plan::node::datum::{key_is_generic as agg_key_generic, type_native as agg_type_native};
+pub use sift_pg_agg_exec::vexpr::host::equal_by_bytes as text_bytes_equal;
 /* ---- Shared callback, AST mutation, memory, array & JSONB helpers ---- */
 /// Runs the body of a callback that reports through `st` and `err`. An error or a panic of `body` gives `fallback`.
 pub unsafe fn cb_finish<T>(
@@ -168,46 +128,26 @@ pub unsafe fn cb_finish<T>(
         }
     }
 }
-#[inline]
+pub(crate) use crate::plan::host::pg::json_iter as jb_iter_init;
 pub fn mutator_recurse(n: *mut PgNode, cb: *mut PgNode, ctx: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let mr = requests::Mutate { arg0: n, arg1: cb, arg2: ctx, ..Default::default() };
-    Ok(mr.execute()?.arg0)
+    pg::mutate_expr(n, cb, ctx)
 }
-#[inline]
-pub fn ast_set_lhs(kind: i32, node: *mut PgNode, val: *mut PgNode) -> Result<(), SiftError> {
-    let mut sr = requests::EditNode::default();
-    sr.i32s[0] = kind;
-    sr.arg0 = node;
-    sr.arg1 = val;
-    sr.execute(36)?;
-    Ok(())
+pub(crate) struct JsonStep {
+    pub iterator: *mut PgNode,
+    pub data: *mut PgNode,
+    pub token: i32,
+    pub kind: i32,
+    pub len: i32,
+    pub flags: u32,
 }
-#[inline]
-pub fn jb_iter_init(container: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let mut ir = requests::JsonValue::default();
-    ir.i32s[0] = 1;
-    ir.arg0 = container;
-    Ok(ir.execute()?.arg0)
-}
-#[inline]
-pub(crate) fn jb_iter_next(
-    it: *mut PgNode,
-    out_jbv: *mut PgNode,
-    skip_nested: bool,
-) -> Result<requests::JsonValue, SiftError> {
-    let mut r = requests::JsonValue::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = i32::from(skip_nested);
-    r.arg0 = it;
-    r.arg1 = out_jbv;
-    r.execute()
+pub(crate) fn jb_iter_next(it: *mut PgNode, out_jbv: *mut PgNode, skip_nested: bool) -> Result<JsonStep, SiftError> {
+    let v = pg::json_next(it, out_jbv, skip_nested.into())?;
+    let (token, kind, len, flags) = (v.token as i32, v.kind as i32, v.len as i32, v.flags as u32);
+    Ok(JsonStep { iterator: v.iterator, data: v.data, token, kind, len, flags })
 }
 pub fn mcxt_alloc(cx: Option<sift_pg_base::pg::McxtRef<'_>>, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::Allocate::default();
-    r.i32s[0] = i32::from(zero);
-    r.arg0 = cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
-    r.u64s[0] = sz as u64;
-    Ok(r.execute()?.arg0)
+    let alloc = if zero { pg::context_zero } else { pg::context_alloc };
+    alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64)
 }
 pub fn alloc_if<T>(
     cx: sift_pg_base::pg::McxtRef<'_>,
@@ -226,13 +166,7 @@ pub fn mcxt_alloc_aligned(
     align: usize,
     flags: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::Allocate::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = flags;
-    r.arg0 = cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
-    r.u64s[0] = sz as u64;
-    r.u64s[1] = align as u64;
-    Ok(r.execute()?.arg0)
+    pg::aligned(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64, align as u64, flags.into())
 }
 pub unsafe fn mcxt_pfree(ptr: *mut PgNode) -> Result<(), SiftError> {
     if ptr.is_null() {
@@ -243,30 +177,18 @@ pub unsafe fn mcxt_pfree(ptr: *mut PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn mcxt_current() -> Result<*mut HostMemCtx, SiftError> {
-    let mut r = requests::Allocate::default();
-    r.i32s[0] = 9;
-    Ok(r.execute()?.arg0.cast())
+    Ok(crate::plan::host::snapshot::planner_settings().current_context.cast())
 }
 pub fn text_datum_to_cstr(d: u64) -> Result<*mut c_char, SiftError> {
-    let mut r = requests::Datum::default();
-    r.i32s[0] = 2;
-    r.u64s[0] = d;
-    Ok(r.execute()?.arg0.cast())
+    Ok(pg::text_to_cstring(d)?.cast())
 }
 pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
-    let mut r = requests::Datum::default();
-    r.i32s[0] = 1;
-    r.arg0 = s.as_ptr() as *mut PgNode;
-    Ok(r.execute()?.u64s[0])
+    pg::text_datum(s.as_ptr() as *mut PgNode)
 }
 pub fn jb_lit(jbv: *const PgNode) -> Result<Option<CLit>, SiftError> {
     let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
 
-    let mut r = requests::JsonValue::default();
-    r.i32s[0] = 6;
-    r.arg0 = jbv.cast_mut();
-    r.arg1 = (&raw mut lit).cast();
-    Ok((r.execute()?.u64s[0] != 0).then_some(lit))
+    Ok((pg::json_literal(jbv.cast_mut(), (&raw mut lit).cast())? != 0).then_some(lit))
 }
 pub fn rs_own(
     cx: sift_pg_base::pg::McxtRef<'_>,

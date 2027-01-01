@@ -2,6 +2,9 @@ use crate::hooks::{
     sift_rs_un_col_pred, sift_rs_un_computes_only_months, sift_rs_un_match_type, sift_rs_un_matches_native,
     sift_rs_un_rows_from_heap,
 };
+use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
+use crate::ile::jsonb::strip_safe_json_casts;
+use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_virtual_opt_impl};
 use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -10,15 +13,19 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, SAGG_E_EACH};
+use crate::plan::cte::cols_api::single_refused_rs;
 use crate::plan::expr::lower::sift_agg_vec_type;
+use crate::plan::host::pg as host_pg;
+use crate::plan::host::unnest::ops::{make_case, set_aggregate_filter};
 use crate::plan::node::pipe::exports::sift_agg_vec_col;
+use crate::plan::rewrites::plan::compile_on;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len,
     list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, requests,
 };
-use crate::plan::unnest::host_plan::{pgexpr_item, safety_flag, xdim_key_col};
+use crate::plan::unnest::host_plan::pgexpr_item;
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
 pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use core::mem::size_of;
@@ -122,7 +129,7 @@ unsafe fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> Re
                     if !xdim_key_is_col(&x.dim[d], k) {
                         continue;
                     }
-                    let key = xdim_key_col(&x.dim[d], k as i32)?;
+                    let key = xdim_key_col(&x.dim[d], k as usize)?;
                     if test(p, &key) {
                         return Ok(true);
                     }
@@ -157,12 +164,9 @@ unsafe fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> Re
                 }
                 let fourth = list_nth(tq.cast(), 3)?;
                 let ccols = node_inspect(list_nth(fourth.cast(), 1)?)?;
-                let mut dr = requests::Datum::default();
-                dr.i32s[0] = 5;
-                dr.u64s[0] = ccols.u64s[0];
-                let det = dr.execute()?;
-                let bptr = det.arg0.cast::<u8>();
-                let n = (det.u32s[0] as usize) / size_of::<CSiftAggCol>();
+                let det = host_pg::packed_bytes(ccols.u64s[0])?;
+                let bptr = det.data.cast::<u8>();
+                let n = (det.len as u32 as usize) / size_of::<CSiftAggCol>();
                 for i in 0..n {
                     let mut col = CSiftAggCol::default();
                     sift_pg_base::guard::copy_opt(
@@ -198,10 +202,7 @@ unsafe fn agg_refuse_where(p: &mut CAggPlan) -> Result<bool, SiftError> {
     if p.why == AGG_REFUSE_NONE {
         p.why = AGG_REFUSE_WHERE;
         p.why_at = ptr::null_mut();
-        let mut r = requests::PricePlan::default();
-        r.i32s[0] = 2;
-        r.arg0 = ptr::from_mut(p).cast();
-        r.execute()?;
+        single_refused_rs(ptr::from_mut(p).cast())?;
     }
     Ok(false)
 }
@@ -221,14 +222,8 @@ pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: NodeOpt<'_>) ->
                 if unnest_test_ri_inner(p, PgRef::from_raw(ri_ptr))? {
                     where_test = true;
                 } else {
-                    let stripped = requests::PlanAction {
-                        arg0: ptr::from_mut(p).cast(),
-                        arg1: ri.ptrs[0].cast(),
-                        ..Default::default()
-                    }
-                    .execute(45)?
-                    .arg0;
-                    if safety_flag(6, p.root.cast(), stripped, 0)? {
+                    let stripped = strip_safe_json_casts(ptr::from_mut(p).cast(), ri.ptrs[0].cast())?;
+                    if planned_expr_may_raise_after_impl(p.root.cast(), stripped, ptr::null_mut())? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }
@@ -263,7 +258,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
         }
         let test_dims_vqual_raises = !p.test_dims.is_null()
             && !p.spec.vqual.is_null()
-            && safety_flag(8, p.root.cast(), p.spec.vqual.cast_const().cast(), 0)?;
+            && planned_virtual_opt_impl(p.root.cast(), p.spec.vqual.cast(), false)?;
         if p.spec.indexqual.is_null() {
             return if test_dims_vqual_raises { agg_refuse_where(p) } else { Ok(true) };
         }
@@ -357,13 +352,7 @@ pub unsafe fn unnest_compile_inner(
     extra: NodeOpt<'_>,
     group_exprs: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let r = requests::PlanAction {
-        arg0: ptr::from_mut(p).cast(),
-        arg1: extra.as_ptr(),
-        arg2: group_exprs.as_ptr(),
-        ..Default::default()
-    };
-    Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p)? })
+    Ok(compile_on(p, extra, group_exprs)? && unsafe { unnest_computes(p)? })
 }
 pub unsafe fn unnest_ready_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
@@ -401,20 +390,10 @@ pub(crate) unsafe fn unnest_filter_as_case_impl(
         {
             return Ok(a.as_ptr().cast());
         }
-        let mut cr = requests::EditNode::default();
-        cr.i32s[0] = 3;
-        cr.u32s[0] = FLOAT8OID;
-        cr.arg0 = an.ptrs[1].cast();
-        cr.arg1 = expr.cast();
-        cr.arg2 = make_null_const(FLOAT8OID, -1, 0)?;
-        let case_expr = cr.execute(35)?.arg0;
+        let otherwise = make_null_const(FLOAT8OID, -1, 0)?;
+        let case_expr = make_case(an.ptrs[1].cast(), expr.cast(), otherwise, FLOAT8OID)?;
         let plain = pg_copy(a.as_ptr().cast())?;
-        let mut sr = requests::EditNode::default();
-        sr.i32s[0] = 7;
-        sr.arg0 = plain;
-        sr.arg1 = ptr::null_mut();
-        sr.arg2 = case_expr;
-        sr.execute(36)?;
+        set_aggregate_filter(plain, ptr::null_mut(), case_expr);
         Ok(plain.cast())
     }
 }

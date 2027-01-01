@@ -1,19 +1,21 @@
+use crate::ile::safety::node_quiet_impl;
 use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
     CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
     JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN, SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
 };
 use crate::plan::common::pg_call;
+use crate::plan::fuse::exec_safety::lookup_skip_unsafe;
 use crate::plan::host::unnest::node_inspect_hint;
+use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member,
-    list_nth, mutator_recurse, node_children, node_inspect, pg_copy, requests, strip_relabel_const, text_bytes_equal,
+    list_nth, mutator_recurse, node_children, node_inspect, pg_copy, strip_relabel_const, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggScanSrc;
@@ -112,7 +114,7 @@ fn foreign_qual(expr: *const PgNode, rel: u32) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: *mut PgList, rti: u32) -> Result<bool, SiftError> {
-    if foreign_qual(qual.cast(), rti)? || !safety_flag(1, qual.cast(), ptr::null(), 0)? {
+    if foreign_qual(qual.cast(), rti)? || !node_quiet_impl(qual.cast())? {
         return Ok(false);
     }
     let copy = pg_copy(qual.cast())?;
@@ -269,11 +271,10 @@ fn inspect_dead_dim_plan(
         }
     };
     out.parameterized = join.is_some();
-    if safety_flag(
-        14,
+    if lookup_skip_unsafe(
         dim_ps.as_ptr().cast(),
+        i32::from(out.parameterized) != 0,
         fact.map_or(ptr::null(), |f| f.as_ptr().cast()),
-        i32::from(out.parameterized),
     )? {
         return Ok(false);
     }
@@ -545,10 +546,7 @@ pub fn elem_single_eq_slot_inner(s: *const PgNode) -> Result<c_int, SiftError> {
             coll = sn.u32s[3];
         }
     } else if sn.tag == TAG_SAOP && sn.i32s[0] != 0 && list_len(sn.ptrs[0].cast())? == 2 {
-        let mut ar = requests::PlanOutput::default();
-        ar.i32s[0] = 4;
-        ar.arg0 = list_nth(sn.ptrs[0].cast(), 1)?;
-        if ar.execute()?.u64s[0] as i32 == 1 {
+        if const_array_len_rs(unsafe { PgRef::from_raw(list_nth(sn.ptrs[0].cast(), 1)?.cast()) })? as i32 == 1 {
             slot = elem_var_slot(list_first(sn.ptrs[0].cast())?, &mut vt)?;
             if slot >= 0 {
                 opno = sn.u32s[0];

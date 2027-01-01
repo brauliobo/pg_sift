@@ -1,16 +1,24 @@
 use crate::hooks::sift_rs_un_exists_types_compat;
+use crate::ile::safety::op_strategy_impl;
+use crate::ile::safety::{node_quiet_impl, outer_refs_node_impl, query_qual_may_raise_impl, rte_has_rls_impl};
 use crate::ile::{init_plan_of, planned_as};
 use crate::plan::abi::unnest::{
     F_JSONB_TO_RECORDSET, IS_NOT_NULL, JOIN_INNER, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
 };
+use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
+use crate::plan::host::pg as host_pg;
+use crate::plan::host::unnest::ops::{
+    drop_placeholder_nulling, drop_var_nulling, make_any_sublink, make_null_test, make_range_table_ref,
+    set_placeholder_expr, set_query_has_sublinks, set_query_jointree, set_query_targets, set_rte_in_from,
+    set_rte_join_type, set_rte_perminfo,
+};
 use crate::plan::unnest::host::{
     UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_VAR as TAG_VAR, cb_finish,
     check_stack_and_interrupts, contain_volatile, get_base_type, get_commutator, get_opcode, lappend, list_concat,
     list_copy, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_inspect,
-    pg_copy, pull_varnos_of_level, requests, text_bytes_equal,
+    pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
@@ -27,15 +35,9 @@ pub(super) fn query_has_tablesample(
     root: Option<PgRef<'_, pg::PlannerInfo>>,
 ) -> Result<bool, SiftError> {
     check_stack_and_interrupts()?;
-    let mut walk = requests::Walk {
-        arg0: query.as_ptr().cast(),
-        arg1: (tablesample_walk_cb as *mut u8).cast(),
-        arg2: root.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-        ..Default::default()
-    };
-    walk.i32s[0] = 1;
-    walk.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
-    Ok(walk.execute()?.u64s[0] != 0)
+    let callback = (tablesample_walk_cb as *mut u8).cast();
+    let context = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+    Ok(host_pg::walk_query(query.as_ptr().cast(), callback, context, QTW_EXAMINE_RTES_BEFORE)? != 0)
 }
 unsafe extern "C" fn tablesample_walk_cb(
     node: *mut PgNode,
@@ -102,11 +104,7 @@ pub fn join_op_ok(fn_type: u32, lk_expr: PgRef<'_, Node>, opno: u32) -> Result<b
     if (crate::plan::host::pg::join_support(u64::from(opno), u64::from(fn_type))?.flags & 2) == 0 {
         return Ok(false);
     }
-    let mut sr = requests::PlanInput::default();
-    sr.i32s[0] = 5;
-    sr.u32s[0] = opno;
-    sr.u32s[1] = fn_type;
-    Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
+    Ok(op_strategy_impl(opno, fn_type)? == BTEQUAL_STRATEGY_NUMBER)
 }
 pub fn entry(query: PgRef<'_, pg::Query>, index: u32) -> Option<PgRef<'_, pg::RangeTblEntry>> {
     query.rtable().get(index.checked_sub(1)? as usize)?.cast()
@@ -123,7 +121,7 @@ pub fn fn_rte_ok(rte: PgRef<'_, pg::RangeTblEntry>) -> Result<bool, SiftError> {
     };
     let Some(arg) = f.args().get(0) else { return Ok(false) };
     let arg = arg.as_ptr().cast();
-    if crate::plan::host::pg::ast_sublink(arg)? != 0 || safety_flag(4, arg, ptr::null(), 1)? {
+    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(arg, 1)? {
         return Ok(false);
     }
     Ok(pull_varnos_of_level(None, unsafe { PgRef::from_raw(arg.cast()) }, 0)?.is_null())
@@ -134,7 +132,7 @@ pub fn lk_rte_ok(sub: PgRef<'_, pg::Query>, rte: PgRef<'_, pg::RangeTblEntry>) -
         && rte.tablesample().is_none()
         && !rte.security_barrier()
         && rte.security_quals().is_empty()
-        && !safety_flag(13, sub.as_ptr().cast(), rte.as_ptr().cast(), 0)?)
+        && !rte_has_rls_impl(sub.as_ptr().cast(), rte.as_ptr().cast(), false)?)
 }
 #[repr(C)]
 struct StripNullingCtx {
@@ -149,34 +147,23 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
     if ni.tag == TAG_VAR {
         let v = pg_copy(n.cast())?;
         if c.join_rti > 0 && ni.i32s[2] == c.depth {
-            let mut mr = requests::EditNode::default();
-            mr.i32s[0] = 1;
-            mr.i32s[4] = 2;
-            mr.u32s[0] = c.join_rti;
-            mr.arg0 = v;
-            mr.execute(36)?;
+            drop_var_nulling(v, c.join_rti)?;
         }
         return Ok(v);
     }
     if ni.tag == TAG_PHV {
         let phv = pg_copy(n.cast())?;
         let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
-        let mut mr = requests::EditNode::default();
-        mr.i32s[0] = 2;
-        mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth { c.join_rti } else { 0 };
-        mr.arg0 = phv;
-        mr.arg1 = inner;
-        mr.execute(36)?;
+        if c.join_rti > 0 && ni.i32s[0] == c.depth {
+            drop_placeholder_nulling(phv, c.join_rti)?;
+        }
+        set_placeholder_expr(phv, inner);
         return Ok(phv);
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
-        let mut mr = requests::Mutate::default();
-        mr.i32s[0] = 1;
-        mr.arg0 = n.cast();
-        mr.arg1 = (strip_nulling_cb as *mut u8).cast();
-        mr.arg2 = (&raw mut nested).cast();
-        return Ok(mr.execute()?.arg0);
+        let callback = (strip_nulling_cb as *mut u8).cast();
+        return host_pg::mutate_query(n.cast(), callback, (&raw mut nested).cast(), 0);
     }
     mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ptr::from_mut(c).cast())
 }
@@ -278,14 +265,7 @@ pub fn make_array_saop(
     arr_q: *mut sift_pg_sys::pg::Query,
     location: i32,
 ) -> Result<*mut sift_pg_sys::pg::ScalarArrayOpExpr, SiftError> {
-    let mut r = requests::EditNode::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = location;
-    r.u32s[0] = eq_opno;
-    r.u32s[1] = inputcollid;
-    r.arg0 = e_var as *mut PgNode;
-    r.arg1 = arr_q.cast();
-    Ok(r.execute(35)?.arg0.cast())
+    Ok(make_any_sublink(e_var as *mut PgNode, arr_q.cast(), eq_opno, inputcollid, location)?.cast())
 }
 fn remap_lk_node(node: *mut PgNode, lk_rti: u32, sn: &mut StripNullingCtx) -> Result<*mut PgNode, SiftError> {
     crate::plan::host::pg::ast_change_vars(node.cast(), u64::from(lk_rti), 1, 0)?;
@@ -306,35 +286,19 @@ fn build_array_saop(
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let mut quals = remap_lk_node(pg_copy(lk_quals.cast())?.cast(), lk_rti, &mut sn)?;
     let target = remap_lk_node(pg_copy(lk_expr.cast())?.cast(), lk_rti, &mut sn)?;
-    let mut nr = requests::EditNode::default();
-    nr.i32s[0] = 2;
-    nr.i32s[1] = IS_NOT_NULL;
-    nr.arg0 = pg_copy(target)?;
-    let nonnull = nr.execute(35)?.arg0;
+    let nonnull = make_null_test(pg_copy(target)?, IS_NOT_NULL)?;
     quals = lappend(quals, nonnull)?;
     let perm_idx = lk_rte.perminfoindex();
-    let mut sr = requests::EditNode::default();
-    sr.i32s[0] = 9;
-    sr.i32s[1] = 1 | 2;
-    sr.i32s[2] = 1;
-    sr.i32s[3] = i32::from(perm_idx != 0);
-    sr.arg0 = lk_copy;
-    sr.execute(36)?;
+    set_rte_in_from(lk_copy, true);
+    set_rte_perminfo(lk_copy, u32::from(perm_idx != 0));
     let perms = if perm_idx == 0 {
         ptr::null_mut()
     } else {
         list_make1(pg_copy(crate::plan::host::pg::ast_permissions(sub_rteperminfos.cast(), lk_rte.as_ptr().cast())?)?)?
     };
     let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr() as *mut PgNode, 0, 0)?;
-    let arr_q = requests::PlanAction {
-        arg0: lk_copy,
-        arg1: perms,
-        arg2: make_ands_explicit(quals.cast())?.cast(),
-        arg3: list_make1(te)?,
-        ..Default::default()
-    }
-    .execute(54)?
-    .arg0;
+    let quals = make_ands_explicit(quals.cast())? as u64;
+    let arr_q = single_rel_query_impl(lk_copy, perms, quals, list_make1(te)?)?;
     make_array_saop(e_var, eq_opno, inputcollid, arr_q.cast(), -1)
 }
 struct JoinEq<'a> {
@@ -348,8 +312,8 @@ fn match_join_eq(c: PgRef<'_, Node>, fn_rti: u32, lk_rti: u32) -> Result<Option<
     let args = op.args();
     if args.len() != 2
         || crate::plan::host::pg::ast_sublink(c.as_ptr().cast())? != 0
-        || safety_flag(4, c.as_ptr().cast(), ptr::null(), 0)?
-        || !safety_flag(1, c.as_ptr().cast(), ptr::null(), 0)?
+        || outer_refs_node_impl(c.as_ptr().cast(), 0)?
+        || !node_quiet_impl(c.as_ptr().cast())?
     {
         return Ok(None);
     }
@@ -440,7 +404,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         }
         let mut used = RelUse::default();
         used.walk(clause, fn_rti, lk_rti, join_rti)?;
-        if used.join || safety_flag(4, c, ptr::null(), 1)? {
+        if used.join || outer_refs_node_impl(c, 1)? {
             return Ok(false);
         }
         if used.lookup {
@@ -453,9 +417,9 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
                     return Ok(false);
                 }
             } else {
-                if safety_flag(4, c, ptr::null(), 0)?
+                if outer_refs_node_impl(c, 0)?
                     || contain_volatile(c)?
-                    || safety_flag(10, sub.as_ptr().cast(), c, 0)?
+                    || query_qual_may_raise_impl(sub.as_ptr().cast(), c)?
                 {
                     return Ok(false);
                 }
@@ -477,10 +441,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
             return Ok(false);
         }
     }
-    let mut rtr_req = requests::EditNode::default();
-    rtr_req.i32s[0] = 4;
-    rtr_req.u32s[0] = fn_rti;
-    let fn_rtr = rtr_req.execute(35)?.arg0;
+    let fn_rtr = make_range_table_ref(fn_rti)?;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let saop = build_array_saop(
         eq.element.as_ptr(),
@@ -498,32 +459,19 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         list_make1(fn_rtr)?,
         make_ands_explicit(lappend(elem_quals, saop.cast())?.cast())?.cast(),
     )?;
-    let mut lkr = requests::EditNode::default();
-    lkr.i32s[0] = 9;
-    lkr.i32s[1] = 1;
-    lkr.i32s[2] = 0;
-    lkr.arg0 = lk_rte.as_ptr().cast();
-    lkr.execute(36)?;
+    set_rte_in_from(lk_rte.as_ptr().cast(), false);
     if join_rti > 0 {
         let jrte = list_nth(sub.rtable().as_ptr().cast(), (join_rti - 1) as i32)?;
-        let mut jrr = requests::EditNode::default();
-        jrr.i32s[0] = 9;
-        jrr.i32s[1] = 1 | 4;
-        jrr.i32s[2] = 0;
-        jrr.i32s[4] = JOIN_INNER;
-        jrr.arg0 = jrte;
-        jrr.execute(36)?;
+        set_rte_in_from(jrte, false);
+        set_rte_join_type(jrte, JOIN_INNER);
     }
     let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?;
     let te = crate::plan::host::pg::target_entry(c1, 1, ptr::null_mut(), 0, 0)?;
-    let mut qr = requests::EditNode::default();
-    qr.i32s[0] = 8;
-    qr.i32s[1] = 1 | 2 | 4;
-    qr.i32s[2] = 1;
-    qr.arg0 = sub.as_ptr().cast();
-    qr.arg1 = new_jt;
-    qr.arg2 = list_make1(te)?;
-    qr.execute(36)?;
+    let query = sub.as_ptr().cast();
+    let targets = list_make1(te)?;
+    set_query_jointree(query, new_jt);
+    set_query_has_sublinks(query, true);
+    set_query_targets(query, targets);
     Ok(true)
 }
 pub fn is_text_type(t: u32) -> bool {

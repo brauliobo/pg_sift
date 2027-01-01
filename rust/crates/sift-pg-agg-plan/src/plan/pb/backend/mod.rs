@@ -11,19 +11,9 @@ pub mod sift_range;
 #[cfg(feature = "host-pg")]
 pub mod win_scope;
 use crate::plan::host::exec::bridge;
-use crate::plan::host::operations;
-use crate::plan::host::operations::ApPlanHooks;
 use core::ffi::c_void;
-use sift_host::SiftError;
 unsafe extern "C" {
     pub fn sift_ap_pb_cb(idx: u32) -> *mut c_void;
-}
-#[inline]
-pub fn op_d(sub: u64, k: u64, mut a: ApPlanHooks) -> Result<ApPlanHooks, SiftError> {
-    a.action = sub;
-    a.hook = k;
-    operations::plan_hooks(&mut a)?;
-    Ok(a)
 }
 pub use crate::pg::node_ptr as u2p;
 pub fn pb_cb(idx: u32) -> *mut sift_abi::PgNode {

@@ -334,30 +334,6 @@ ap_e_scope_exec(ApScopeExec *a)
 	}
 }
 
-/* op 406: Irreducible Join exec leaves (rest in Rust ap_host_e) */
-static void
-ap_e_join_exec(ApJoinExec *a)
-{
-	uint64		sub = a->action;
-	const uint64 *in = (const uint64 *) a->input;
-	void	   *p0 = a->join, *p1 = a->context;
-
-	if (sub == 10)
-		a->join = sift_asof_open((MemoryContext) p0, (SiftAsofSpec) {.dir = (SiftAsofDir) a->tag, .strict = in[0] != 0}, (SiftAsofNext) p1, (SiftAsofRetain) a->output, AP_U2P(in[1]));
-	else if (sub == 11)
-	{
-		SiftAsofHit h = sift_asof_probe((SiftAsofStream *) p0, a->kind, (a->tag & 1) != 0, a->index, (a->tag & 2) != 0);
-
-		*a = (ApJoinExec) {.action = h.found, .tag = h.tag, .timestamp = (uint64) h.ts};
-	}
-	else if (sub == 16)
-		sift_phase_visit(sift_resource_id(agg_join_collect, small_side_visits, count));
-	else if (sub == 17)
-		sift_agg_explain((ExplainState *) p0, (const SiftAggExplainStats *) p1, sift_simd_level_name(sift_cpu.active), 0, 0);
-	else if (sub == 18)
-		*a = (ApJoinExec) {.action = sift_catalog()->am, .tag = sift_catalog()->preagg_am, .timestamp = sift_catalog()->json_build_object_func, .flags = sift_db_has_extension()};
-}
-
 /* ---- S1 Hybrid PG Hooks, CustomScan Vtables & Irreducible Exec Leaves (op 407) ---- */
 
 extern void sift_ap_hyb_pathlist(PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
@@ -946,19 +922,38 @@ AP_PG_CALL(sift_ap_bigint_overflow, (SiftErrBuf *err),
 )
 
 AP_PG_CALL(sift_ap_scope_exec, (ApScopeExec *a, SiftErrBuf *err), ap_e_scope_exec(a))
+AP_PG_CALL(sift_ap_asof_open, (void *context, int dir, bool strict, void *next, void *retain, void *arg, void **out, SiftErrBuf *err),
+		   *out = sift_asof_open(context, (SiftAsofSpec) {.dir = (SiftAsofDir) dir, .strict = strict},
+								 (SiftAsofNext) next, (SiftAsofRetain) retain, arg))
+AP_PG_CALL(sift_ap_asof_probe, (void *stream, int64 key, bool key_null, int64 ts, bool ts_null, SiftAsofHit *out, SiftErrBuf *err),
+		   *out = sift_asof_probe(stream, key, key_null, ts, ts_null))
+AP_PG_CALL(sift_ap_small_side_visit, (SiftErrBuf *err),
+		   sift_phase_visit(sift_resource_id(agg_join_collect, small_side_visits, count)))
+AP_PG_CALL(sift_ap_join_explain, (void *es, const void *stats, SiftErrBuf *err),
+		   sift_agg_explain(es, stats, sift_simd_level_name(sift_cpu.active), 0, 0))
+
+static void
+ap_read_join_catalog(uint64 *out)
+{
+	out[0] = sift_catalog()->am;
+	out[1] = sift_catalog()->preagg_am;
+	out[2] = sift_catalog()->json_build_object_func;
+	out[3] = sift_db_has_extension();
+}
+
 SiftStatus
-sift_ap_join_exec(ApJoinExec *a, SiftErrBuf *err)
+sift_ap_join_catalog(uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus	st;
 
-	if (a->action == 18 && sift_catalog_state != SIFT_CATALOG_UNKNOWN)
+	if (sift_catalog_state != SIFT_CATALOG_UNKNOWN)
 	{
-		ap_e_join_exec(a);
+		ap_read_join_catalog(out);
 		return SIFT_STATUS_OK;
 	}
 	SIFT_HOST_TRY(err, st)
 	{
-		ap_e_join_exec(a);
+		ap_read_join_catalog(out);
 	}
 	SIFT_HOST_CATCH();
 	return st;

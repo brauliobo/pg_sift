@@ -69,28 +69,6 @@ typedef struct ApStarExec
 	double reserved_costs[5];
 } ApStarExec;
 
-typedef struct ApJoinExec
-{
-	void * join;
-	void * context;
-	void * input;
-	void * output;
-	void * reserved_pointers[4];
-	uint64 action;
-	uint64 tag;
-	uint64 timestamp;
-	uint64 flags;
-	uint64 reserved_values[4];
-	int64 kind;
-	int64 index;
-	int64 reserved_indices[2];
-	double rows;
-	double cost;
-	double startup;
-	double total;
-	double reserved_costs[2];
-} ApJoinExec;
-
 typedef struct ApScopeCatalog
 {
 	void * object;
@@ -141,85 +119,6 @@ typedef struct ApCtePredicate
 	double reserved_costs[6];
 } ApCtePredicate;
 
-typedef struct ApUnnestPlan
-{
-	void * root;
-	void * relation;
-	void * input;
-	void * output;
-	void * reserved_pointers[4];
-	uint64 action;
-	uint64 expression;
-	uint64 type_id;
-	uint64 flags;
-	uint64 reserved_values[4];
-	int64 kind;
-	int64 attribute;
-	int64 reserved_indices[2];
-	double rows;
-	double startup;
-	double total;
-	double reserved_costs[3];
-} ApUnnestPlan;
-
-typedef struct ApCteColumns
-{
-	void * plan;
-	void * column;
-	void * expression;
-	void * path;
-	void * reserved_pointers[4];
-	uint64 kind;
-	uint64 numeric_paths;
-	uint64 type_id;
-	uint64 reserved_values[5];
-	int64 reserved_indices[4];
-	double reserved_costs[6];
-} ApCteColumns;
-
-typedef struct ApPlanHooks
-{
-	void * query;
-	void * sql;
-	void * statement;
-	void * store;
-	void * descriptor;
-	void * context;
-	void * parameters;
-	void * environment;
-	uint64 action;
-	uint64 hook;
-	uint64 flags;
-	uint64 count;
-	uint64 hash;
-	uint64 reserved_values[3];
-	int64 kind;
-	int64 index;
-	int64 reserved_indices[2];
-	double cost;
-	double rows;
-	double reserved_costs[4];
-} ApPlanHooks;
-
-typedef struct ApCteHost
-{
-	void * plan;
-	void * input;
-	void * context;
-	void * target;
-	void * expression;
-	void * reserved_pointers[3];
-	uint64 action;
-	uint64 mode;
-	uint64 flags;
-	uint64 reserved_values[5];
-	int64 kind;
-	int64 attribute;
-	int64 reserved_indices[2];
-	double reserved_costs[6];
-} ApCteHost;
-
-
 
 typedef struct ApEvalValue
 {
@@ -248,7 +147,12 @@ typedef struct ApMinimalTuple
 extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_exec(ApScopeExec *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_join_exec(ApJoinExec *a, SiftErrBuf *err);
+extern SiftStatus sift_ap_asof_open(void *context, int dir, bool strict, void *next, void *retain, void *arg, void **out, SiftErrBuf *err);
+struct SiftAsofHit;
+extern SiftStatus sift_ap_asof_probe(void *stream, int64 key, bool key_null, int64 ts, bool ts_null, struct SiftAsofHit *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_small_side_visit(SiftErrBuf *err);
+extern SiftStatus sift_ap_join_explain(void *es, const void *stats, SiftErrBuf *err);
+extern SiftStatus sift_ap_join_catalog(uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_star_build(ApStarBuild *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_star_exec(ApStarExec *a, SiftErrBuf *err);
 typedef struct ApJsonScalar

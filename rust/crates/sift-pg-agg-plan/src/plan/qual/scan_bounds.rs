@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
     });
     ref_var.cast()
 }
-pub unsafe extern "C" fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> bool {
+pub unsafe fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> bool {
     unsafe {
         let plan = &*spec;
         let Some(k) = plan.keys.get(key_idx as usize) else {

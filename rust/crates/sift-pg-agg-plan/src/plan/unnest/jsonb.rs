@@ -6,13 +6,17 @@ use crate::plan::abi::unnest::{
     F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
     F_JSONB_TO_RECORDSET, SAGG_E_MEMBERS, SAGG_E_PATH, SAGG_E_RECORDSET,
 };
+use crate::plan::bridge::shells_spill::sift_agg_elems_rte;
 use crate::plan::common::pg_call;
 use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
+use crate::plan::host::client::{fd_get, fd_ptr};
+use crate::plan::host::fields::*;
+use crate::plan::qual::jsonb::eval::json_member;
 use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, get_element_type, get_opcode, lappend, lappend_int,
-    lappend_oid, list_nth, make_string_cstr, node_inspect, pg_equal, requests, text_datum_to_cstr,
+    lappend_oid, list_nth, make_string_cstr, node_inspect, pg_equal, text_datum_to_cstr,
 };
 pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
@@ -21,6 +25,7 @@ pub use crate::plan::unnest::jsonb_seed::{
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
+use sift_pg_base::pg::pg_try_call;
 
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
@@ -39,10 +44,9 @@ fn unwrap_unnulled_phv(mut expr: Option<PgRef<'_, Node>>) -> Result<Option<PgRef
 }
 fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
     if expr.tag() == pg::NodeTag::T_SubscriptingRef {
-        let req = requests::PlanCosts { arg0: expr.as_ptr().cast(), ..Default::default() }.execute()?;
-        if req.u64s[0] != 0 {
-            out.base = req.arg0.cast();
-            out.key = req.arg1.cast()
+        if let Some((base, key)) = json_member(crate::pg::opt_abi(Some(expr)), false)? {
+            out.base = base.cast();
+            out.key = key.cast()
         }
         return Ok(());
     }
@@ -121,13 +125,8 @@ pub fn unnest_rte_function_inner(
     set_field(v, out)?;
     match call.funcid() {
         F_JSONB_ARRAY_ELEMENTS_TEXT => {
-            let r = requests::PlanAction {
-                arg0: rtf.as_ptr().cast(),
-                arg1: v.as_ptr().cast(),
-                arg2: ptr::from_mut(out).cast(),
-                ..Default::default()
-            };
-            Ok(r.execute(49)?.u64s[0] != 0)
+            // SAFETY: `rtf` and `v` are live nodes and `out` is writable for this call.
+            Ok(unsafe { pg_try_call(|| sift_agg_elems_rte(rtf.as_ptr().cast(), v.as_ptr().cast(), out)) }?)
         }
         F_JSONB_OBJECT_KEYS => {
             out.r#fn = SAGG_E_OBJECT_KEYS;
@@ -278,12 +277,9 @@ pub unsafe fn seed_recordset(
     }
 }
 fn array_column(p: &CAggPlan, array: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
-    let mut r = requests::PathInfo::default();
-    r.arg0 = p.index.cast();
-    let info = r.execute()?;
-    let ncols = info.i32s[0];
-    let keys = info.arg0.cast::<i32>();
-    let indexprs = info.arg1;
+    let ncols = fd_get(p.index.cast(), FD_INDEXOPTINFO_NCOLUMNS) as i32;
+    let keys = fd_ptr(p.index.cast(), FD_INDEXOPTINFO_INDEXKEYS).cast::<i32>();
+    let indexprs = fd_ptr(p.index.cast(), FD_INDEXOPTINFO_INDEXPRS);
     let an = node_inspect(array.cast())?;
     let mut k = 0;
     let keys = unsafe { crate::guard::opt_slice(keys, ncols as usize) };

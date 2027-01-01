@@ -4,9 +4,10 @@ use crate::pg::NodeOpt;
 use crate::plan::expr::coalesce::derive_vec_typed;
 use crate::plan::expr::compile::pgexpr_derive_of;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
-use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
+use crate::plan::host::{inspect, invoke, pg};
 use core::{mem, ptr};
 use sift_abi::PgNode;
+use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
@@ -22,7 +23,7 @@ fn hash_enter<T>(tab: *mut PgNode, key: *const PgNode) -> Result<(*mut T, bool),
 pub mod params_and_results;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_batch, fd_get, fd_set, read, struct_size};
 use crate::plan::host::fields::*;
-use crate::plan::host::scope::{p2u, u2p};
+use crate::plan::host::scope::u2p;
 use core::ffi::{CStr, c_int, c_void};
 use sift_host::SiftError;
 #[repr(C)]
@@ -34,8 +35,8 @@ pub struct RelRead {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteKey {
-    owner: *const c_void,
-    cte: *const c_void,
+    pub(crate) owner: *const c_void,
+    pub(crate) cte: *const c_void,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -55,40 +56,7 @@ pub struct CteCopies {
     read: *mut c_void,
     copies: c_int,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SpecsMemoSlot {
-    cx: *mut c_void,
-    used: u64,
-    index: u32,
-    text: *mut c_void,
-    specs: *mut c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeLeg {
-    rel: u32,
-    member: i16,
-    key: i16,
-    btree: u32,
-    pred: *mut c_void,
-    via_rel: u32,
-    via_join: i16,
-    via_member: i16,
-    via_btree: u32,
-    via_pred: *mut c_void,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct LegsMemoSlot {
-    cx: *mut c_void,
-    used: u64,
-    index: u32,
-    scope: c_int,
-    gen_id: u64,
-    n: c_int,
-    legs: [SiftScopeLeg; 2],
-}
+use crate::plan::abi::rewrite::CSiftAggResolver;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggLeaves {
@@ -97,31 +65,11 @@ pub struct SiftAggLeaves {
     nleaves: *const c_void,
     json: *const c_void,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftAggPgItemHdr {
-    expr: *mut c_void,
-    restype: u32,
-    nin: c_int,
-}
-use crate::hooks::{
-    cache_adopt, cache_prog_sift_cache_adopt_in as sift_cache_adopt_in,
-    cache_prog_sift_cache_commit as sift_cache_commit, cache_prog_sift_cache_room as sift_cache_room,
-    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
-    cachebudget_evict_sift_cache_tick as sift_cache_tick,
-    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc,
-    sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
-    store_table_col_exact,
-};
-use crate::plan::abi::rewrite::CSiftAggResolver;
+use crate::hooks::{sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require, store_table_col_exact};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
-use crate::plan::s1::exports::sift_agg_pgexpr_item;
-use sift_pg_agg_abi::externs::{
-    InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, get_attname, get_func_namespace,
-    sift_rs_own, tuplestore_putvalues,
-};
+use sift_pg_agg_abi::externs::{cstring_to_text_with_len, get_attname, get_func_namespace};
 unsafe extern "C" {
     pub fn sift_cte_scan_memo_table(name: *const core::ffi::c_char, ksz: usize, esz: usize) -> *mut c_void;
 }
@@ -163,41 +111,6 @@ pub fn cstr_to_text(p: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let len = unsafe { CStr::from_ptr(p.as_ptr().cast()) }.to_bytes().len() as u64;
     unsafe { pg_try_call(|| (cstring_to_text_with_len(p.as_ptr().cast(), (len) as i32)).cast::<PgNode>()) }
 }
-pub fn memo_publish(sl: NodeOpt<'_>, cx: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let top_tx = snapshot::planner_settings().transaction_context;
-    let context = cx.as_ptr().cast();
-    // SAFETY: the candidate and old slot contexts remain live until adoption and deletion, respectively.
-    let fits = unsafe {
-        pg_try_call(|| {
-            sift_cache_limit_bytes() != 0 && sift_cache_room(MemoryContextMemAllocated(context, true) as usize)
-        })
-    }?;
-    if fits {
-        unsafe { cache_adopt(context) }?;
-    } else {
-        unsafe { pg_try_call(|| sift_cache_adopt_in(context, top_tx.cast())) }?;
-    }
-    let prev = fd_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX);
-    // SAFETY: the cache owns the previous context and the slot is writable for this publication.
-    unsafe {
-        pg_try_call(|| {
-            if !prev.is_null() {
-                sift_cache_delete_context(prev.cast());
-            }
-            if fits {
-                let tick = sift_cache_tick();
-                fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, cx.as_ptr());
-                fd_set(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_USED, tick as u64);
-                if sift_cache_commit() {
-                    return true;
-                }
-                sift_cache_adopt_in(context, top_tx.cast());
-            }
-            fd_set_ptr(sl.as_ptr(), FD_SIFTSCOPEMEMOSLOT_CX, ptr::null_mut::<PgNode>());
-            false
-        })
-    }
-}
 pub fn copy_cte_name(owner: *const PgNode, s: *const PgNode) -> CteName {
     let mut k = CteName { owner: owner.cast(), name: [0; 64] };
     if !s.is_null() {
@@ -207,65 +120,6 @@ pub fn copy_cte_name(owner: *const PgNode, s: *const PgNode) -> CteName {
     }
     k
 }
-pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
-    if a.action != 0 {
-        return Ok(false);
-    }
-    {
-        let p = a.root;
-        let fds: [u16; 28] = [
-            FD_AGGPLAN_ROOT,
-            FD_AGGPLAN_REL,
-            FD_AGGPLAN_PG_INPUT,
-            FD_AGGPLAN_OUT,
-            FD_AGGPLAN_INDEX,
-            FD_AGGPLAN_WHY_AT,
-            FD_AGGPLAN_XSEED,
-            FD_AGGPLAN_DIM_RELS,
-            FD_AGGPLAN_ELEM_REL,
-            FD_AGGPLAN_SERIES_REL,
-            FD_AGGPLAN_SUB_QUAL,
-            FD_AGGPLAN_KEY_QUALS,
-            FD_AGGPLAN_TESTS,
-            FD_AGGPLAN_TEST_DIMS,
-            FD_AGGPLAN_ELEM_MAP,
-            FD_AGGPLAN_LEAVES,
-            FD_AGGPLAN_SPEC,
-            FD_AGGPLAN_RELID,
-            FD_AGGPLAN_WHY,
-            FD_AGGPLAN_SCH_NATTS,
-            FD_AGGPLAN_ELEM_ORD_ATTNO,
-            FD_AGGPLAN_ELEM_STREAM,
-            FD_AGGPLAN_PAIR_DOC,
-            FD_AGGPLAN_IS_TABLE,
-            FD_AGGPLAN_BATCH_OK,
-            FD_AGGPLAN_CHECK_PATH_AVG,
-            FD_AGGPLAN_HEAP_ROWS,
-            FD_AGGPLAN_IN_FILTER_CASE,
-        ];
-        let dst = a.relation.cast::<*mut PgNode>();
-        for (i, &id) in fds.iter().enumerate() {
-            unsafe { *dst.add(i) = fd_addr(p.cast(), id) };
-        }
-        let ops = field_pointer(p, FD_AGGPLAN_OPS);
-        let features = inspect::features(ops.cast_const().cast());
-        let jf = features.json;
-        let jb =
-            if !ops.is_null() { fd_ptr(ops.cast_const().cast(), FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
-        let zn = if !ops.is_null() { fd_get(ops.cast_const().cast(), FD_SIFTSTOREOPS_ZONE) } else { 0 };
-        a.action = u64::from(!ops.is_null())
-            | (u64::from(!jb.is_null()) << 1)
-            | (((jf >> 10) & 1) << 2)
-            | (((jf >> 5) & 1) << 3)
-            | ((jf & 1) << 4)
-            | (((jf >> 3) & 1) << 5)
-            | (((jf >> 11) & 1) << 6)
-            | (((jf >> 12) & 1) << 7)
-            | (u64::from(zn != 0 && ((jf >> 13) & 1) != 0) << 8);
-        Ok(true)
-    }
-}
-
 pub(crate) fn leaf_holds(node: *mut PgNode, other: u64, third: u64) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     let rid = fd_get(node, FD_AGGPLAN_RELID);
@@ -309,174 +163,154 @@ pub(crate) fn missing_column(rid: u32, attno: i16) -> Result<*mut PgNode, SiftEr
     let msg = format!("the index does not hold the column \"{s}\"\0");
     pg::duplicate(msg.as_ptr().cast())
 }
-pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool, SiftError> {
-    match a.action {
-        5 => {
-            let rid = a.mode as u32;
-            let rels = fd_ptr(a.plan.cast_const().cast(), FD_SCANMEMO_RELS);
-            let (rd, ex) = hash_enter::<RelRead>(rels, (&raw const rid).cast())?;
-            if ex {
-                a.action = u64::from(unsafe { (*rd).scannable });
-            } else {
-                let sc = keys_src::rel_scannable_impl(rid)?;
-                unsafe { (*rd).scannable = sc };
-                a.action = u64::from(sc);
-            }
-            Ok(true)
-        }
-        6 if a.mode == 1 || a.mode == 3 => {
-            let base = a.plan;
-            let ctes = fd_ptr(base.cast_const().cast(), FD_SCANMEMO_CTES);
-            let names = fd_ptr(base.cast_const().cast(), FD_SCANMEMO_NAMES);
-            let insert = a.mode == 1;
-            if !insert && names.is_null() {
-                return Ok(true);
-            }
-            let nm = copy_cte_name(a.input.cast_const().cast(), a.context.cast_const().cast());
-            let en = unsafe {
-                pg_try_call(|| {
-                    (hash_search(
-                        names.cast(),
-                        (&raw const nm).cast(),
-                        if insert { HASHACTION::HASH_ENTER } else { HASHACTION::HASH_FIND },
-                        core::ptr::null_mut(),
-                    ))
-                    .cast::<PgNode>()
-                })
-            }?
-            .cast::<NamedCte>();
-            if insert {
-                unsafe { (*en).cte = a.target.cast_const().cast() };
-            } else if let Some(entry) = unsafe { en.as_ref() } {
-                let cte = entry.cte;
-                let rec = fd_get(cte.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE);
-                let rd = if rec == 0 {
-                    let ck = CteKey { owner: nm.owner, cte };
-                    unsafe {
-                        pg_try_call(|| {
-                            (hash_search(
-                                ctes.cast(),
-                                (&raw const ck).cast(),
-                                HASHACTION::HASH_FIND,
-                                core::ptr::null_mut(),
-                            ))
-                            .cast::<PgNode>()
-                        })
-                    }?
-                } else {
-                    ptr::null_mut()
-                };
-                a.plan = cte as *mut u8;
-                a.action = rec;
-                a.input = rd.cast();
-            } else {
-                a.plan = ptr::null_mut();
-                a.input = ptr::null_mut();
-            }
-            Ok(true)
-        }
-        7 => {
-            let (bd, tg) = (a.plan, a.input);
-            let mut bci = fd_ptr(bd.cast_const().cast(), FD_CTEREAD_BODY_COPY_INDEX);
-            if bci.is_null() {
-                bci = unsafe {
-                    pg_try_call(|| {
-                        (sift_cte_scan_memo_table(
-                            c"sift CTE body copies".as_ptr().cast_mut(),
-                            (mem::size_of::<*mut PgNode>() as u64) as usize,
-                            (mem::size_of::<CteCopies>() as u64) as usize,
-                        ))
-                        .cast::<PgNode>()
-                    })
-                }?;
-                fd_set_ptr(bd.cast(), FD_CTEREAD_BODY_COPY_INDEX, bci);
-            }
-            let (en, ex) = hash_enter::<CteCopies>(bci, (&raw const tg).cast())?;
-            if !ex {
-                unsafe { (*en).copies = 0 };
-                let bc = pg::append(field_pointer(bd.cast_const().cast(), FD_CTEREAD_BODY_COPIES), en.cast())?;
-                fd_set_ptr(bd.cast(), FD_CTEREAD_BODY_COPIES, bc);
-            }
-            unsafe { (*en).copies = ((*en).copies + a.kind as c_int).min(9) };
-            Ok(true)
-        }
-        15 => {
-            let p = a.plan;
-            let xs = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_XSEED);
-            let er = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ELEM_REL);
-            let rt_p = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
-            let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
-            let col_fn = if a.mode != 0 && er.is_null() {
-                let mut ra = crate::plan::host::operations::ApCteHost { action: 15, ..Default::default() };
-                operations::pg_cte_host(&mut ra)?;
-                ra.plan
-            } else {
-                u2p(invoke::column_resolver()?).cast()
-            };
-            let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
-            let rs = CSiftAggResolver {
-                column: col_fn.cast(),
-                ctx: p.cast(),
-                arith_ok: a.mode == 0 && un,
-                elem_relid: if a.mode != 0 && !er.is_null() { read::relopt_relid(er) as u32 } else { 0 },
-            };
-            let mut rtype: u32 = 0;
-            let ok = if a.mode == 0 {
-                let (mut input, expr) = unsafe {
-                    (
-                        a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut(),
-                        PgRef::from_raw(a.context.cast()),
-                    )
-                };
-                let derived = sift_agg_derive_of(&rs, expr, a.flags != 0, input.as_deref_mut())?;
-                rtype = derived.unwrap_or(0);
-                derived.is_some() && (xs.is_null() || un || input.as_deref().is_some_and(derive_vec_typed))
-            } else {
-                let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
-                let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
-                // SAFETY: `a.input` and `pgx` point to live `CSiftAggDerive` and `spec.pgexpr` slot.
-                let (d_ref, items_ref, source) = unsafe {
-                    (&mut *a.input.cast(), &mut *pgx.cast::<*mut PgNode>(), PgRef::from_raw((&raw const rs).cast()))
-                };
-                pgexpr_derive_of(
-                    rt_p.cast(),
-                    source,
-                    read::relopt_relid(rl) as u32,
-                    a.context.cast(),
-                    a.flags != 0,
-                    d_ref,
-                    Some(&mut rtype),
-                    items_ref,
-                )?
-            };
-            a.action = u64::from(ok);
-            a.mode = u64::from(rtype);
-            Ok(true)
-        }
-        18 if a.mode == 1 => {
-            let lv = SiftAggLeaves {
-                schema: a.input.cast_const().cast(),
-                first: a.context.cast_const().cast(),
-                nleaves: a.target.cast_const().cast(),
-                json: a.expression.cast_const().cast(),
-            };
-            unsafe {
-                sift_pg_base::guard::copy_opt(&lv, fd_addr(a.plan.cast(), FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(), 1)
-            };
-            Ok(true)
-        }
-        18 if a.mode == 2 => {
-            let settings = snapshot::planner_constants();
-            let sz = (settings.store_sizes & 0xFFFF) as usize;
-            unsafe {
-                let src = a.context.cast::<u8>().add(a.attribute as usize * sz);
-                let dst = a.input.add(a.kind as usize * sz);
-                sift_pg_base::guard::copy_opt(src, dst, sz);
-            }
-            Ok(false)
-        }
-        _ => Ok(false),
+pub(crate) fn rel_scannable_memo(memo: NodeOpt<'_>, relid: u32) -> Result<bool, SiftError> {
+    let rels = fd_ptr(memo.as_ptr(), FD_SCANMEMO_RELS);
+    let (entry, found) = hash_enter::<RelRead>(rels, (&raw const relid).cast())?;
+    if found {
+        // SAFETY: a found entry of the memo was filled when it was entered.
+        return Ok(unsafe { (*entry).scannable });
     }
+    let scannable = keys_src::rel_scannable_impl(relid)?;
+    // SAFETY: `entry` is the writable slot entered for `relid`.
+    unsafe { (*entry).scannable = scannable };
+    Ok(scannable)
+}
+pub(crate) fn register_cte_name(
+    memo: NodeOpt<'_>,
+    owner: NodeOpt<'_>,
+    name: *const PgNode,
+    cte: *const c_void,
+) -> Result<(), SiftError> {
+    let entry = named_cte(memo, &copy_cte_name(owner.as_ptr(), name), true)?;
+    // SAFETY: entering returns a writable entry of the name table.
+    unsafe { (*entry).cte = cte };
+    Ok(())
+}
+pub(crate) struct CteRef {
+    pub cte: *mut PgNode,
+    pub recursive: bool,
+    pub read: *mut PgNode,
+}
+pub(crate) fn lookup_cte_name(
+    memo: NodeOpt<'_>,
+    owner: NodeOpt<'_>,
+    name: *const PgNode,
+) -> Result<Option<CteRef>, SiftError> {
+    if fd_ptr(memo.as_ptr(), FD_SCANMEMO_NAMES).is_null() {
+        return Ok(None);
+    }
+    let key = copy_cte_name(owner.as_ptr(), name);
+    // SAFETY: a found entry is a live entry of the name table.
+    let Some(entry) = (unsafe { named_cte(memo, &key, false)?.as_ref() }) else { return Ok(None) };
+    let cte = entry.cte;
+    let recursive = fd_get(cte.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE) != 0;
+    let mut read = ptr::null_mut();
+    if !recursive {
+        let ctes = fd_ptr(memo.as_ptr(), FD_SCANMEMO_CTES);
+        let ck = CteKey { owner: key.owner, cte };
+        read = unsafe {
+            pg_try_call(|| {
+                (hash_search(ctes.cast(), (&raw const ck).cast(), HASHACTION::HASH_FIND, ptr::null_mut()))
+                    .cast::<PgNode>()
+            })
+        }?;
+    }
+    Ok(Some(CteRef { cte: cte.cast_mut().cast(), recursive, read }))
+}
+fn named_cte(memo: NodeOpt<'_>, name: &CteName, insert: bool) -> Result<*mut NamedCte, SiftError> {
+    let names = fd_ptr(memo.as_ptr(), FD_SCANMEMO_NAMES);
+    let action = if insert { HASHACTION::HASH_ENTER } else { HASHACTION::HASH_FIND };
+    let entry = unsafe {
+        pg_try_call(|| hash_search(names.cast(), ptr::from_ref(name).cast(), action, ptr::null_mut()).cast::<NamedCte>())
+    }?;
+    Ok(entry)
+}
+pub(crate) fn add_cte_copies(body_read: NodeOpt<'_>, target: *mut PgNode, copies: i64) -> Result<(), SiftError> {
+    let body = body_read.as_ptr();
+    let mut index = fd_ptr(body, FD_CTEREAD_BODY_COPY_INDEX);
+    if index.is_null() {
+        index = unsafe {
+            pg_try_call(|| {
+                (sift_cte_scan_memo_table(
+                    c"sift CTE body copies".as_ptr().cast_mut(),
+                    mem::size_of::<*mut PgNode>(),
+                    mem::size_of::<CteCopies>(),
+                ))
+                .cast::<PgNode>()
+            })
+        }?;
+        fd_set_ptr(body, FD_CTEREAD_BODY_COPY_INDEX, index);
+    }
+    let (entry, found) = hash_enter::<CteCopies>(index, (&raw const target).cast())?;
+    if !found {
+        // SAFETY: `entry` is the writable slot entered for `target`.
+        unsafe { (*entry).copies = 0 };
+        let list = pg::append(field_pointer(body, FD_CTEREAD_BODY_COPIES), entry.cast())?;
+        fd_set_ptr(body, FD_CTEREAD_BODY_COPIES, list);
+    }
+    // SAFETY: `entry` is a live entry of the copy index.
+    unsafe { (*entry).copies = ((*entry).copies + copies as c_int).min(9) };
+    Ok(())
+}
+/// The value type of `expr` derived as a column of `plan`, or `None` when it has none.
+pub(crate) fn derive_column(
+    plan: NodeOpt<'_>,
+    expr: NodeOpt<'_>,
+    out: &mut CSiftAggDerive,
+    pg_expr: bool,
+    flag: bool,
+) -> Result<Option<u32>, SiftError> {
+    let p = plan.as_ptr();
+    let xs = fd_ptr(p, FD_AGGPLAN_XSEED);
+    let er = fd_ptr(p, FD_AGGPLAN_ELEM_REL);
+    let rt_p = fd_ptr(p, FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(p, FD_AGGPLAN_REL);
+    let column =
+        if pg_expr && er.is_null() { pg::cte_datum_resolver()? } else { u2p(invoke::column_resolver()?).cast() };
+    let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
+    let rs = CSiftAggResolver {
+        column: column.cast(),
+        ctx: p.cast(),
+        arith_ok: !pg_expr && un,
+        elem_relid: if pg_expr && !er.is_null() { read::relopt_relid(er) as u32 } else { 0 },
+    };
+    let mut rtype: u32 = 0;
+    let ok = if !pg_expr {
+        // SAFETY: `expr` is a live expression of the plan.
+        let expr = unsafe { PgRef::from_raw(expr.as_ptr().cast()) };
+        let derived = sift_agg_derive_of(&rs, expr, flag, Some(&mut *out))?;
+        rtype = derived.unwrap_or(0);
+        derived.is_some() && (xs.is_null() || un || derive_vec_typed(out))
+    } else {
+        let sp = fd_addr(p, FD_AGGPLAN_SPEC);
+        let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
+        // SAFETY: `pgx` is the live `spec.pgexpr` slot and `rs` outlives the derivation.
+        let (items, source) = unsafe { (&mut *pgx.cast::<*mut PgNode>(), PgRef::from_raw((&raw const rs).cast())) };
+        pgexpr_derive_of(
+            rt_p.cast(),
+            source,
+            read::relopt_relid(rl) as u32,
+            expr.as_ptr().cast(),
+            flag,
+            out,
+            Some(&mut rtype),
+            items,
+        )?
+    };
+    Ok(ok.then_some(rtype))
+}
+pub(crate) fn set_plan_leaves(
+    plan: *mut PgNode,
+    schema: *const PgNode,
+    first: *const PgNode,
+    nleaves: *const PgNode,
+    json: *const PgNode,
+) {
+    let leaves =
+        SiftAggLeaves { schema: schema.cast(), first: first.cast(), nleaves: nleaves.cast(), json: json.cast() };
+    let slot = fd_addr(plan, FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>();
+    // SAFETY: the leaves field of a live plan is writable and has the layout of `SiftAggLeaves`.
+    unsafe { sift_pg_base::guard::copy_opt(&leaves, slot, 1) };
 }
 pub fn is_polymorphic(ty: u32) -> bool {
     matches!(ty, 2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538)

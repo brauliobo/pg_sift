@@ -220,36 +220,33 @@ pub(super) fn place_date_shift_key_rs(
     if matches!(out.tag(), NodeTag::T_Var | NodeTag::T_Const) {
         return Ok(false);
     }
-    let context = [p.as_ptr(), has_var, add_var];
-    let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| {
-        let context = context.as_ptr() as *mut PgNode;
-        match op {
-            1 => backend::run::path_properties::shift_plan(context),
-            2 => Ok([
-                backend::run::path_properties::in_date_range(
-                    crate::pg::node_ptr(a),
-                    ints,
-                    crate::pg::node_ptr(b),
-                    crate::pg::node_ptr(c),
-                )?,
-                0,
-                0,
-                0,
-            ]),
-            3 => Ok([
-                u64_p(backend::run::path_properties::append_quals(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?),
-                0,
-                0,
-                0,
-            ]),
-            4 => Ok([
-                u64::from(backend::run::path_properties::place_keys(context, a as *mut PgNode, b as *mut PgNode)?),
-                0,
-                0,
-                0,
-            ]),
-            _ => Err(SiftError::invariant("invalid PtRestHost op")),
-        }
+    let context = backend::run::path_properties::ShiftContext { plan: p.as_ptr(), has_var, add_var };
+    let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| match op {
+        1 => backend::run::path_properties::shift_plan(&context),
+        2 => Ok([
+            backend::run::path_properties::in_date_range(
+                crate::pg::node_ptr(a),
+                ints,
+                crate::pg::node_ptr(b),
+                crate::pg::node_ptr(c),
+            )?,
+            0,
+            0,
+            0,
+        ]),
+        3 => Ok([
+            u64_p(backend::run::path_properties::append_quals(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?),
+            0,
+            0,
+            0,
+        ]),
+        4 => Ok([
+            u64::from(backend::run::path_properties::place_keys(&context, a as *mut PgNode, b as *mut PgNode)?),
+            0,
+            0,
+            0,
+        ]),
+        _ => Err(SiftError::invariant("invalid PtRestHost op")),
     });
     let host = PtRestHost::new(&_ext);
     date_shift::run_place_date_shift_key(&host, u64_p(out_e.as_ptr()), u64_p::<PgList>(group_exprs.as_ptr().cast()))

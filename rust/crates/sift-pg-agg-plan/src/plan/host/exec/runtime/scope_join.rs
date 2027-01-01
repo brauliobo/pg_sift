@@ -655,4 +655,3 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
     let _ = (sift_cache_tick as *const PgNode, sift_scope_changed as *const PgNode);
     Ok(true)
 }
-pub use super::join_exec::join_exec;

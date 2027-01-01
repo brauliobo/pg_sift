@@ -15,26 +15,11 @@ macro_rules! pg_operation {
         }
     };
 }
-pg_operation!(pg_unnest_plan, sift_ap_unnest_plan, ApUnnestPlan);
-#[inline]
-pub(crate) fn unnest_plan(a: &mut ApUnnestPlan) -> Result<(), SiftError> {
-    if scope::run::unnest_plan(a)? || scope::shape::unnest_plan(a)? { Ok(()) } else { pg_unnest_plan(a) }
-}
 pg_operation!(ext_piped, sift_ap_cte_ext_piped, ApCtePredicate);
 pg_operation!(index_relation, sift_ap_cte_index_relation, ApCtePredicate);
 pg_operation!(runs_agg, sift_ap_cte_runs_agg, ApCtePredicate);
 pg_operation!(relation_stats, sift_ap_cte_relation_stats, ApCtePredicate);
 pg_operation!(column_scale, sift_ap_cte_column_scale, ApCtePredicate);
-pg_operation!(pg_cte_columns, sift_ap_cte_columns, ApCteColumns);
-#[inline]
-pub(crate) fn cte_columns(a: &mut ApCteColumns) -> Result<(), SiftError> {
-    if scope::shape::cte_columns(a)? { Ok(()) } else { pg_cte_columns(a) }
-}
-pg_operation!(pg_cte_host, sift_ap_cte_host, ApCteHost);
-#[inline]
-pub(crate) fn cte_host(a: &mut ApCteHost) -> Result<(), SiftError> {
-    if scope::run::cte_host(a)? || scope::shape::cte_host(a)? { Ok(()) } else { pg_cte_host(a) }
-}
 pg_operation!(pg_scope_catalog, sift_ap_scope_catalog, ApScopeCatalog);
 #[inline]
 pub(crate) fn scope_catalog(a: &mut ApScopeCatalog) -> Result<(), SiftError> {
@@ -49,24 +34,10 @@ pub(crate) fn star_plan(a: &mut ApStarPlan) -> Result<(), SiftError> {
         pg_star_plan(a)
     }
 }
-pg_operation!(pg_plan_hooks, sift_ap_plan_hooks, ApPlanHooks);
-#[inline]
-pub(crate) fn plan_hooks(a: &mut ApPlanHooks) -> Result<(), SiftError> {
-    if scope::run::params_and_results::plan_hooks(a)? || scope::compose::plan_hooks(a)? {
-        Ok(())
-    } else {
-        pg_plan_hooks(a)
-    }
-}
 pg_operation!(pg_scope_exec, sift_ap_scope_exec, ApScopeExec);
 #[inline]
 pub(crate) fn scope_exec(a: &mut ApScopeExec) -> Result<(), SiftError> {
     if exec::runtime::scope_join::scope_exec(a)? { Ok(()) } else { pg_scope_exec(a) }
-}
-pg_operation!(pg_join_exec, sift_ap_join_exec, ApJoinExec);
-#[inline]
-pub(crate) fn join_exec(a: &mut ApJoinExec) -> Result<(), SiftError> {
-    if exec::runtime::scope_join::join_exec(a)? { Ok(()) } else { pg_join_exec(a) }
 }
 pg_operation!(pg_star_build, sift_ap_star_build, ApStarBuild);
 #[inline]

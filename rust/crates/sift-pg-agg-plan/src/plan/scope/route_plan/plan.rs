@@ -1,7 +1,9 @@
 use super::*;
 use crate::pg::NodeOpt;
+use crate::pg::node_ptr;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
+use crate::plan::host::invoke;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use sift_abi::PgNode;
@@ -59,7 +61,7 @@ pub fn route_exact_share_memo(
             return Ok(ex);
         }
     }
-    let rel = cat::source_open(u64::from(relid), u64::from(is_table))?;
+    let rel = node_ptr(invoke::source_open(u64::from(relid), u64::from(is_table))?);
     let summary = cat::index_open(u64::from(summary_oid))?;
     let cur_cx = exec::current_context()?;
     let rcx = exec::create_context(cur_cx, c"sift route share".as_ptr().cast())?;
@@ -90,7 +92,7 @@ pub fn route_exact_share_memo(
     }
     let _ = exec::delete_context(rcx)?;
     let _ = cat::index_close(summary, PG_LOCK_ACCESS_SHARE)?;
-    let _ = cat::source_close(rel, u64::from(is_table))?;
+    invoke::source_close(rel, u64::from(is_table))?;
     if use_cache {
         route_exact_cache_put_rs(cache_epoch, max_entries, inval, cid, relid, summary_oid, ord, k, exact);
     }

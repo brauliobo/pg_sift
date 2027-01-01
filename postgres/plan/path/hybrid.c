@@ -57,7 +57,6 @@ agg_node_colls_det(const Node *n)
 #define AP_C(T, x) ((const T *) (x))
 #define AP_M(T, x) ((T *) (x))
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
-extern SiftStatus sift_rs_cte_member_att(void *arg, const void *expr, int *att, Oid *typid, SiftErrBuf *err);
 extern SiftStatus sift_rs_cte_resolve_datum(void *cx, const void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err);
 #define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[362])
 static bool ap_union_inval_reg = false;
@@ -92,37 +91,10 @@ static Node * ap_unnest_elem_mut(Node *n, ApUnnestMutCx *c) {
 		return (Node *) makeVar(c->p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + col.slot), col.typid, -1, exprCollation(n), 0);
 	return sift_agg_short_mutator(n, (Node *(*) (Node *, void *)) ap_unnest_elem_mut, c, c->p->root, &c->in_short);
 }
-static int ap_member_vatt_cb(void *arg, const Expr *e, Oid *typid) {
-	int att;
-	SIFT_RS_CALL(NULL, sift_rs_cte_member_att(arg, e, &att, typid, &_sift_eb));
-	return att;
-}
 static bool ap_resolve_datum_col_c(void *c, const Expr *e, bool n, SiftAggCol *o) {
 	bool resolved;
 	SIFT_RS_CALL(NULL, sift_rs_cte_resolve_datum(c, e, n, o, &resolved, &_sift_eb));
 	return resolved;
-}
-
-/* op 300: Irreducible Unnest & AggPlan leaves (rest handled in Rust ap_host_d) */
-static void
-ap_d_unnest_plan(ApUnnestPlan *a)
-{
-	uint64		sub = a->action;
-
-	if (sub == 7) {
-		SiftAggRel	ar = sift_agg_plan_rel(AP_C(AggPlan, a->root));
-
-		a->kind = (int32) sift_agg_json_presence(&ar, AP_C(Expr, a->relation));
-	} else if (sub == 11) {
-		if (a->kind == 8) {
-			AggPlan    *ap = AP_M(AggPlan, a->root);
-			double		in_r = a->total;
-
-			a->rows = sift_agg_granule_rows(ap->root, ap->rel, &ap->spec, sift_agg_plan_bound_scan(ap));
-			a->startup = sift_agg_plan_read_share(ap, in_r);
-		} else
-			*AP_M(SiftAggCol, a->relation) = sift_agg_xdim_key_col(AP_C(SiftAggXDim, a->root), (int) a->attribute);
-	}
 }
 
 static uint32
@@ -133,122 +105,61 @@ ap_cte_column_scale(const AggPlan *plan, int att)
 	return (uint32) plan->sch.atts[att - 1].scale;
 }
 
-/* op 302: Irreducible pl_cte SiftAggRel column leaves */
-static uint64
-ap_d_pl_cte_cols(ApCteColumns *a)
+/* Replans a CTE query; with `plain`, Sift's arms are forced and priced against it. */
+static PlannedStmt *
+ap_cte_plan(ApAdaptiveCx *ac, Query *query, const PlannedStmt *plain)
 {
-	AggPlan    *p = AP_M(AggPlan, a->plan);
-	SiftAggCol *co = AP_M(SiftAggCol, a->column);
-	const Expr *e = AP_C(Expr, a->expression);
-	SiftAggRel	r = sift_agg_plan_rel(p);
-	List	   *path = NIL;
-	int			at = 0;
-	bool		ok;
-	const SiftColSchema *ls;
+	bool		force = sift_agg_force;
+	void	   *saved = plain ? sift_agg_arms_save() : NULL;
+	PlannedStmt *volatile res = NULL;
 
-	r.numeric_paths = (a->kind == 2 || a->kind == 4) && a->numeric_paths != 0;
-	if (a->kind == 0 || a->kind == 2)
-		return a->kind == 0 ? sift_agg_json_type_col(&r, (const Var *) e, co) : sift_agg_json_read(&r, e, co);
-	if (a->kind == 4) {
-		ok = sift_agg_json_map_member(&r, e, co, &path);
-		a->numeric_paths = SIFT_U64_PTR(path);
-		return ok;
+	MemoryContextSwitchTo(ac->cx);
+	if (plain)
+		sift_agg_force = true;
+	PG_TRY();
+	{
+		res = sift_hybrid_plan_base(SIFT_PLANNER_REPLAY(ac, query));
 	}
-	if (a->kind == 5) {
-		if ((ok = sift_agg_json_doc_att(&r, e, &at))) {
-			a->numeric_paths = (uint64) (int64) at;
-			a->type_id = (uint64) (int64) sift_agg_unnest_group_of(&p->leaves, at, a->path != NULL ? strVal((Node *) a->path) : NULL);
-		}
-		return ok;
+	PG_FINALLY();
+	{
+		if (plain)
+			sift_agg_force = force;
+		MemoryContextSwitchTo(ac->caller);
 	}
-	if (a->kind == 6) {
-		ls = sift_agg_rel_leaves(&r);
-		a->numeric_paths = ls != NULL && co->jleaf > 0 ? (uint64) ls->cols[co->jleaf - 1].store : 0;
-		return ls != NULL && co->jleaf > 0 ? (uint64) (uint32) ls->cols[co->jleaf - 1].parent : (uint64) (uint32) -1;
-	}
-	if (a->kind == 7)
-		return SIFT_U64_PTR(sift_agg_json_vars(&r, e, a->numeric_paths != 0, a->type_id != 0, ap_member_vatt_cb, p));
-	a->numeric_paths = co->typid;
-	return (uint64) (int64) sift_agg_col_input_attno(co);
+	PG_END_TRY();
+	if (plain)
+		sift_agg_arms_restore(saved, NULL, 0, res->planTree->total_cost, plain->planTree->total_cost);
+	return res;
 }
 
-/* op 303: pl_cte host/CTE ScanMemo leaves */
 static void
-ap_d_pl_cte_host(ApCteHost *a)
+ap_cte_memo_tables(ScanMemo *m)
 {
-	uint64		sub = a->action;
+	m->ctes = sift_cte_scan_memo_table("sift CTE dependencies", sizeof(CteKey), sizeof(CteRead));
+	m->names = sift_cte_scan_memo_table("sift CTE names", sizeof(CteName), sizeof(ApNamedCte));
+}
 
-	if (sub == 2 || sub == 3) {
-			ApAdaptiveCx *ac = AP_M(ApAdaptiveCx, a->plan);
-			bool		frc = sub == 2, sf = sift_agg_force;
-			void	   *sv = frc ? sift_agg_arms_save() : NULL;
-			PlannedStmt *volatile res = NULL;
+static ApCteRead
+ap_cte_read_enter(ScanMemo *m, const Query *owner, const CommonTableExpr *cte)
+{
+	CteKey		k = {owner, cte};
+	bool		found;
+	CteRead    *read = hash_search(m->ctes, &k, HASH_ENTER, &found);
 
-			MemoryContextSwitchTo(ac->cx);
-			if (frc)
-				sift_agg_force = true;
-			PG_TRY();
-			{
-				res = sift_hybrid_plan_base(SIFT_PLANNER_REPLAY(ac, (Query *) a->input));
-			}
-			PG_FINALLY();
-			{
-				if (frc)
-					sift_agg_force = sf;
-				MemoryContextSwitchTo(ac->caller);
-			}
-			PG_END_TRY();
-			if (frc)
-				sift_agg_arms_restore(sv, NULL, 0, res->planTree->total_cost, ((const PlannedStmt *) a->context)->planTree->total_cost);
-			a->plan = res;
-		} else if (sub == 4) {
-			ApAdaptiveCx *ac = AP_M(ApAdaptiveCx, a->plan);
+	if (!found)
+		*read = (CteRead) {.key = k, .copies = 1};
+	return (ApCteRead) {.read = read, .found = found};
+}
 
-			a->plan = ac->cx;
-			a->input = ac->caller;
-		} else if (sub == 6) {
-			ScanMemo   *m = AP_M(ScanMemo, a->plan);
-
-			if (a->mode == 0 && m->ctes == NULL) {
-				m->ctes = sift_cte_scan_memo_table("sift CTE dependencies", sizeof(CteKey), sizeof(CteRead));
-				m->names = sift_cte_scan_memo_table("sift CTE names", sizeof(CteName), sizeof(ApNamedCte));
-			} else if (a->mode == 2) {
-				CteKey		k = {AP_C(Query, a->input), AP_C(CommonTableExpr, a->context)};
-				bool		ex;
-				CteRead    *rd = hash_search(m->ctes, &k, HASH_ENTER, &ex);
-
-				if (!ex)
-					*rd = (CteRead) {.key = k, .copies = 1};
-				a->action = ex;
-				a->plan = rd;
-			}
-		} else if (sub == 8)
-			((ScanWalk *) a->plan)->mark_cte((Query *) a->input, (CommonTableExpr *) a->context, (CteRead *) a->target, ((ScanWalk *) a->plan)->rewrite);
-		else if (sub == 9) {
-			a->plan = (void *) get_relation_stats_hook;
-			get_relation_stats_hook = (get_relation_stats_hook_type) a->input;
-		} else if (sub == 13)
-			*AP_M(SiftAggCol, a->input) = sift_agg_member_col(&AP_M(AggPlan, a->plan)->spec, (AttrNumber) a->kind);
-		else if (sub == 15)
-			a->plan = (void *) ap_resolve_datum_col_c;
-		else if (sub == 16) {
-			ApUnnestMutCx uc = {AP_M(AggPlan, a->plan), 0};
-
-			a->plan = ap_unnest_elem_mut(AP_M(Node, a->input), &uc);
-		} else if (sub == 18) {
-			if (a->mode == 2) {
-				SiftStoreAtt *dst = AP_M(SiftStoreAtt, a->input);
-
-				dst[a->kind] = AP_C(SiftStoreAtt, a->context)[a->attribute];
-				dst[a->kind].attno = (AttrNumber) (a->kind + 1);
-			}
+static void
+ap_cte_test_inval(Oid relid, Relation index)
+{
 #ifdef SIFT_TESTING
-			else if (a->mode == 4 && sift_test_col_rel_inval)
-				RelationCacheInvalidateEntry((Oid) a->flags);
-			else if (a->mode == 5)
-				sift_col_test_inval((Relation) a->input);
+	if (index)
+		sift_col_test_inval(index);
+	else if (sift_test_col_rel_inval)
+		RelationCacheInvalidateEntry(relid);
 #endif
-		}
 }
 
 /* op 304: Scope-specific PG/Sift catalog leaves */
@@ -586,175 +497,196 @@ static SiftScopeMemoRing ap_legs_ring = SIFT_SCOPE_MEMO_RING(ap_legs_memo);
 static const SiftCacheKind ap_legs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_legs", &ap_legs_ring);
 static bool ap_legs_reg;
 
-static void
-ap_d_pb_plan_refuse(ApPlanHooks *a)
+static PlannedStmt *
+ap_replan(RawStmt *raw, const char *sql, Oid *types, int ntypes, ParamListInfo params)
 {
-	uint64		sub = a->action;
-	uint64		k = a->hook;
+	int			nest = NewGUCNestLevel();
+	PlannedStmt *ag = NULL;
 
-	if (sub == 0) {
-		if (k == 0) {
-			int			nest = NewGUCNestLevel();
-			PlannedStmt *ag = NULL;
-
-			PG_TRY();
-			{
-				(void) set_config_option("enable_seqscan", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-				foreach_ptr(PlannedStmt, p2, pg_plan_queries(pg_analyze_and_rewrite_fixedparams(copyObject(a->query), a->sql, a->statement, (int) a->kind, NULL), a->sql, CURSOR_OPT_PARALLEL_OK, a->store))
-					if (p2->commandType == CMD_SELECT)
-						ag = p2;
-			}
-			PG_FINALLY();
-			{
-				AtEOXact_GUC(false, nest);
-			}
-			PG_END_TRY();
-			a->query = ag;
-		} else if (k == 1) {
-			FunctionCallInfo fcinfo = a->query;
-			char	   *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
-			List	   *ts = pg_parse_query(sql);
-			RawStmt    *raw = list_length(ts) == 1 ? linitial_node(RawStmt, ts) : NULL;
-
-			if (!raw || !(IsA(raw->stmt, SelectStmt) || IsA(raw->stmt, ExecuteStmt)))
-				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift.explain_why takes one SELECT statement or the EXECUTE of a prepared one"), errhint("Pass the text of a single SELECT, without a second statement; the SELECT of an INSERT, CREATE TABLE AS or a DELETE is explained by itself.")));
-			a->query = raw;
-			a->sql = sql;
-		} else if (k == 2) {
-			const ExecuteStmt *es = a->query;
-			PreparedStatement *en = FetchPreparedStatement(es->name, true);
-			CachedPlanSource *ps = en->plansource;
-			ParseState *pst = make_parsestate(NULL);
-			EState	   *est = CreateExecutorState();
-			ParamListInfo pm = makeParamList(ps->num_params);
-			int			nest, i = 0;
-			CachedPlan *cp;
-
-			if (ps->commandTag != CMDTAG_SELECT)
-				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift.explain_why takes the EXECUTE of a prepared SELECT"), errhint("The prepared statement \"%s\" is not a SELECT.", es->name)));
-			pst->p_sourcetext = a->sql;
-			if (ps->num_params > 0 || es->params != NIL) {
-				List	   *ex = copyObject(es->params);
-
-				if (list_length(ex) != ps->num_params)
-					ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("wrong number of parameters for prepared statement \"%s\"", en->stmt_name), errdetail("Expected %d parameters but got %d.", ps->num_params, list_length(ex))));
-				foreach_ptr(Node, nd, ex) {
-					Node	   *e = transformExpr(pst, nd, EXPR_KIND_EXECUTE_PARAMETER);
-					Oid			gt = exprType(e);
-					bool		nl = false;
-
-					e = coerce_to_target_type(pst, e, gt, ps->param_types[i], -1, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, -1);
-					if (!e)
-						ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("parameter $%d of type %s cannot be coerced to the expected type %s", i + 1, format_type_be(gt), format_type_be(ps->param_types[i])), parser_errposition(pst, exprLocation(nd))));
-					assign_expr_collations(pst, e);
-					pm->params[i] = (ParamExternData) {.value = ExecEvalExprSwitchContext(ExecPrepareExpr((Expr *) e, est), GetPerTupleExprContext(est), &nl), .isnull = nl, .pflags = PARAM_FLAG_CONST, .ptype = ps->param_types[i]};
-					i++;
-				}
-			}
-			nest = NewGUCNestLevel();
-			PG_TRY();
-			{
-				(void) set_config_option("plan_cache_mode", "force_custom_plan", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-				sift_explain_refusals = true;
-				cp = GetCachedPlan(ps, pm, CurrentResourceOwner, NULL);
-			}
-			PG_FINALLY();
-			{
-				AtEOXact_GUC(false, nest);
-			}
-			PG_END_TRY();
-			*a = (ApPlanHooks) {.query = ps->raw_parse_tree, .sql = (void *) ps->query_string, .statement = cp->stmt_list, .store = ps->param_types, .descriptor = pm, .context = cp, .parameters = est, .kind = ps->num_params};
-		} else if (k == 3) {
-			ReleaseCachedPlan(a->query, CurrentResourceOwner);
-			FreeExecutorState(a->sql);
-		}
-		return;
+	PG_TRY();
+	{
+		(void) set_config_option("enable_seqscan", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+		foreach_ptr(PlannedStmt, p2, pg_plan_queries(pg_analyze_and_rewrite_fixedparams(copyObject(raw), sql, types, ntypes, NULL), sql, CURSOR_OPT_PARALLEL_OK, params))
+			if (p2->commandType == CMD_SELECT)
+				ag = p2;
 	}
-	if (sub == 1) {
-		if (k == 2)
-			ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %.*s", (const char *) a->query, (int) a->flags, (const char *) a->sql), errdetail("arm: %.*s", (int) a->count, (const char *) a->statement), errhint("%s", (const char *) a->store)));
-		else if (k == 5) {
-			sift_xact_callback((XactCallback) sift_ap_pb_cb(1), NULL);
-			sift_subxact_callback((SubXactCallback) sift_ap_pb_cb(2), NULL);
-			DefineCustomBoolVariable("sift.explain_refusals", "Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.", NULL, &sift_refuse_notice, false, PGC_USERSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(3), NULL);
-			DefineCustomBoolVariable("sift.count_refusals", "Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.", NULL, &sift_refuse_count, false, PGC_SUSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(4), NULL);
-		} else
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope option \"%s\": %s", (const char *) a->query, (const char *) a->sql)));
-		return;
+	PG_FINALLY();
+	{
+		AtEOXact_GUC(false, nest);
 	}
-	if (sub == 2) {
-		if (k == 99)
-			a->query = ap_specs_memo;
-		else if (k == 98)
-			sift_scope_memo_register(&ap_specs_reg, &ap_specs_kind);
-		else if (k == 97)
-			*a = (ApPlanHooks) {.query = ap_specs_memo, .action = SIFT_RING_SLOT(specs_memo_ring, lengthof(ap_specs_memo))};
-		else if (k == 96)
-			*a = (ApPlanHooks) {.query = ap_legs_memo, .action = sift_catmemo_begin(&legs_memo_ring)};
-		else if (k == 95)
-			a->action = sift_catmemo_valid(&legs_memo_ring, a->flags);
-		else if (k == 94) {
-			sift_scope_memo_register(&ap_legs_reg, &ap_legs_kind);
-			*a = (ApPlanHooks) {.query = ap_legs_memo, .action = SIFT_CATMEMO_SLOT(legs_memo_ring, lengthof(ap_legs_memo))};
-		}
-		return;
-	}
-	if (sub == 3) {
-		if (k == 0) {
-#if PG_VERSION_NUM >= 190000
-			a->query = cte_prev_planner_hook ? cte_prev_planner_hook(a->query, a->sql, (int) a->kind, a->statement, a->store) : standard_planner(a->query, a->sql, (int) a->kind, a->statement, a->store);
-#else
-			a->query = cte_prev_planner_hook ? cte_prev_planner_hook(a->query, a->sql, (int) a->kind, a->statement) : standard_planner(a->query, a->sql, (int) a->kind, a->statement);
-#endif
-		} else if (k == 1) {
-			CteWalk    *w = a->sql;
-			ScanWalk	sc = {.memo = w->memo, .rewrite = w, .mark_cte = (void (*) (Query *, CommonTableExpr *, CteRead *, CteWalk *)) sift_ap_pb_cb(6)};
-
-			sift_cte_reads_scannable_walker(a->query, &sc);
-			a->query = w->memo->with_queries;
-		} else if (k == 3) {
-#if PG_VERSION_NUM >= 190000
-			a->query = sift_agg_try_adaptive_key_plan(a->query, a->sql, (int) a->kind, a->statement, (ExplainState *) (uintptr_t) a->flags, a->store, a->descriptor, a->context, a->parameters, a->environment, cte_runs_agg_scan);
-#else
-			a->query = sift_agg_try_adaptive_key_plan(a->query, a->sql, (int) a->kind, a->statement, a->store, a->descriptor, a->context, a->parameters, a->environment, cte_runs_agg_scan);
-#endif
-		}
-		return;
-	}
-	if (k == 1) {
-		const PlannedStmt *ps = a->query;
-		Oid			rid = (Oid) a->count;
-		Index		sri = (Index) a->flags;
-		PlannerGlobal glob = {.type = T_PlannerGlobal};
-		Query		parse = {.type = T_Query, .rtable = ps->rtable};
-		PlannerInfo pr = {.type = T_PlannerInfo, .glob = &glob, .parse = &parse, .simple_rel_array_size = (int) sri + 1};
-		HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(rid));
-		Form_pg_class rd = HeapTupleIsValid(tp) ? (Form_pg_class) GETSTRUCT(tp) : NULL;
-		double		rt = rd ? Max((double) rd->reltuples, 0.0) : 0.0;
-		RelOptInfo	ro = {.type = T_RelOptInfo, .reloptkind = RELOPT_BASEREL, .relid = sri, .relids = bms_make_singleton((int) sri), .rtekind = RTE_RELATION, .tuples = rt, .rows = rt, .pages = (BlockNumber) Max(rd ? rd->relpages : 1, 1)};
-		RangeTblEntry **rtes = palloc0_array(RangeTblEntry *, pr.simple_rel_array_size);
-		RelOptInfo **rels = palloc0_array(RelOptInfo *, pr.simple_rel_array_size);
-
-		if (HeapTupleIsValid(tp))
-			ReleaseSysCache(tp);
-		rtes[sri] = rt_fetch(sri, ps->rtable);
-		rels[sri] = &ro;
-		pr.simple_rte_array = rtes;
-		pr.simple_rel_array = rels;
-		a->cost = rd ? clauselist_selectivity(&pr, a->sql, (int) sri, JOIN_INNER, NULL) : 1.0;
-		a->rows = rt;
-		bms_free(ro.relids);
-		pfree(rels);
-		pfree(rtes);
-	} else if (k == 4) {
-		SiftCardZone z = sift_card_zone(a->query, (uint32) a->flags, (uint32) a->count);
-
-		*a = (ApPlanHooks) {.action = z.nnull, .hook = z.flags, .kind = z.min, .index = z.max};
-	} else
-		((const SiftCardStatsView *) a->query)->ensure_col(a->query, (uint32) a->flags);
+	PG_END_TRY();
+	return ag;
 }
 
-AP_PG_CALL(sift_ap_unnest_plan, (ApUnnestPlan *a, SiftErrBuf *err), ap_d_unnest_plan(a))
+static void
+ap_explain_parse(FunctionCallInfo fcinfo, void **raw_out, void **sql_out)
+{
+	char	   *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	List	   *ts = pg_parse_query(sql);
+	RawStmt    *raw = list_length(ts) == 1 ? linitial_node(RawStmt, ts) : NULL;
+
+	if (!raw || !(IsA(raw->stmt, SelectStmt) || IsA(raw->stmt, ExecuteStmt)))
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift.explain_why takes one SELECT statement or the EXECUTE of a prepared one"), errhint("Pass the text of a single SELECT, without a second statement; the SELECT of an INSERT, CREATE TABLE AS or a DELETE is explained by itself.")));
+	*raw_out = raw;
+	*sql_out = sql;
+}
+
+static void
+ap_explain_prepared(const ExecuteStmt *es, const char *sql, void **out, int64 *nparams)
+{
+	PreparedStatement *en = FetchPreparedStatement(es->name, true);
+	CachedPlanSource *ps = en->plansource;
+	ParseState *pst = make_parsestate(NULL);
+	EState	   *est = CreateExecutorState();
+	ParamListInfo pm = makeParamList(ps->num_params);
+	int			nest, i = 0;
+	CachedPlan *cp;
+
+	if (ps->commandTag != CMDTAG_SELECT)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift.explain_why takes the EXECUTE of a prepared SELECT"), errhint("The prepared statement \"%s\" is not a SELECT.", es->name)));
+	pst->p_sourcetext = sql;
+	if (ps->num_params > 0 || es->params != NIL) {
+		List	   *ex = copyObject(es->params);
+
+		if (list_length(ex) != ps->num_params)
+			ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("wrong number of parameters for prepared statement \"%s\"", en->stmt_name), errdetail("Expected %d parameters but got %d.", ps->num_params, list_length(ex))));
+		foreach_ptr(Node, nd, ex) {
+			Node	   *e = transformExpr(pst, nd, EXPR_KIND_EXECUTE_PARAMETER);
+			Oid			gt = exprType(e);
+			bool		nl = false;
+
+			e = coerce_to_target_type(pst, e, gt, ps->param_types[i], -1, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, -1);
+			if (!e)
+				ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("parameter $%d of type %s cannot be coerced to the expected type %s", i + 1, format_type_be(gt), format_type_be(ps->param_types[i])), parser_errposition(pst, exprLocation(nd))));
+			assign_expr_collations(pst, e);
+			pm->params[i] = (ParamExternData) {.value = ExecEvalExprSwitchContext(ExecPrepareExpr((Expr *) e, est), GetPerTupleExprContext(est), &nl), .isnull = nl, .pflags = PARAM_FLAG_CONST, .ptype = ps->param_types[i]};
+			i++;
+		}
+	}
+	nest = NewGUCNestLevel();
+	PG_TRY();
+	{
+		(void) set_config_option("plan_cache_mode", "force_custom_plan", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+		sift_explain_refusals = true;
+		cp = GetCachedPlan(ps, pm, CurrentResourceOwner, NULL);
+	}
+	PG_FINALLY();
+	{
+		AtEOXact_GUC(false, nest);
+	}
+	PG_END_TRY();
+	out[0] = ps->raw_parse_tree;
+	out[1] = (void *) ps->query_string;
+	out[2] = cp->stmt_list;
+	out[3] = ps->param_types;
+	out[4] = pm;
+	out[5] = cp;
+	out[6] = est;
+	*nparams = ps->num_params;
+}
+
+static void
+ap_define_refusal_gucs(void)
+{
+	sift_xact_callback((XactCallback) sift_ap_pb_cb(1), NULL);
+	sift_subxact_callback((SubXactCallback) sift_ap_pb_cb(2), NULL);
+	DefineCustomBoolVariable("sift.explain_refusals", "Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.", NULL, &sift_refuse_notice, false, PGC_USERSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(3), NULL);
+	DefineCustomBoolVariable("sift.count_refusals", "Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.", NULL, &sift_refuse_count, false, PGC_SUSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(4), NULL);
+}
+
+static PlannedStmt *
+ap_planner_hook(Query *parse, const char *sql, int cursor_options, ParamListInfo params)
+{
+#if PG_VERSION_NUM >= 190000
+	return cte_prev_planner_hook ? cte_prev_planner_hook(parse, sql, cursor_options, params, NULL) : standard_planner(parse, sql, cursor_options, params, NULL);
+#else
+	return cte_prev_planner_hook ? cte_prev_planner_hook(parse, sql, cursor_options, params) : standard_planner(parse, sql, cursor_options, params);
+#endif
+}
+
+static List *
+ap_cte_mark_scannable(Query *query, CteWalk *w)
+{
+	ScanWalk	sc = {.memo = w->memo, .rewrite = w, .mark_cte = (void (*) (Query *, CommonTableExpr *, CteRead *, CteWalk *)) sift_ap_pb_cb(6)};
+
+	sift_cte_reads_scannable_walker((Node *) query, &sc);
+	return w->memo->with_queries;
+}
+
+static PlannedStmt *
+ap_adaptive_plan(Query *parse, const char *sql, int cursor_options, void *params, void *store, void *descriptor, void *context, void *parameters, void *environment)
+{
+#if PG_VERSION_NUM >= 190000
+	return sift_agg_try_adaptive_key_plan(parse, sql, cursor_options, params, NULL, store, descriptor, context, parameters, environment, cte_runs_agg_scan);
+#else
+	return sift_agg_try_adaptive_key_plan(parse, sql, cursor_options, params, store, descriptor, context, parameters, environment, cte_runs_agg_scan);
+#endif
+}
+
+static void
+ap_qual_sel(const PlannedStmt *ps, List *qual, Oid rid, Index sri, double *selectivity, double *tuples)
+{
+	PlannerGlobal glob = {.type = T_PlannerGlobal};
+	Query		parse = {.type = T_Query, .rtable = ps->rtable};
+	PlannerInfo pr = {.type = T_PlannerInfo, .glob = &glob, .parse = &parse, .simple_rel_array_size = (int) sri + 1};
+	HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(rid));
+	Form_pg_class rd = HeapTupleIsValid(tp) ? (Form_pg_class) GETSTRUCT(tp) : NULL;
+	double		rt = rd ? Max((double) rd->reltuples, 0.0) : 0.0;
+	RelOptInfo	ro = {.type = T_RelOptInfo, .reloptkind = RELOPT_BASEREL, .relid = sri, .relids = bms_make_singleton((int) sri), .rtekind = RTE_RELATION, .tuples = rt, .rows = rt, .pages = (BlockNumber) Max(rd ? rd->relpages : 1, 1)};
+	RangeTblEntry **rtes = palloc0_array(RangeTblEntry *, pr.simple_rel_array_size);
+	RelOptInfo **rels = palloc0_array(RelOptInfo *, pr.simple_rel_array_size);
+
+	if (HeapTupleIsValid(tp))
+		ReleaseSysCache(tp);
+	rtes[sri] = rt_fetch(sri, ps->rtable);
+	rels[sri] = &ro;
+	pr.simple_rte_array = rtes;
+	pr.simple_rel_array = rels;
+	*selectivity = rd ? clauselist_selectivity(&pr, qual, (int) sri, JOIN_INNER, NULL) : 1.0;
+	*tuples = rt;
+	bms_free(ro.relids);
+	pfree(rels);
+	pfree(rtes);
+}
+
+void *
+sift_ap_specs_memo(void)
+{
+	return ap_specs_memo;
+}
+
+void
+sift_ap_specs_memo_register(void)
+{
+	sift_scope_memo_register(&ap_specs_reg, &ap_specs_kind);
+}
+
+void *
+sift_ap_legs_memo(void)
+{
+	return ap_legs_memo;
+}
+
+void
+sift_ap_card_zone(const void *stats, uint32 leaf, uint32 column, uint64 *out)
+{
+	SiftCardZone z = sift_card_zone(stats, leaf, column);
+
+	out[0] = z.nnull;
+	out[1] = z.flags;
+	out[2] = (uint64) z.min;
+	out[3] = (uint64) z.max;
+}
+
+AP_PG_CALL(sift_ap_specs_memo_next, (int *slot, SiftErrBuf *err),
+		   *slot = SIFT_RING_SLOT(specs_memo_ring, lengthof(ap_specs_memo)))
+AP_PG_CALL(sift_ap_legs_memo_begin, (uint64 *generation, SiftErrBuf *err),
+		   *generation = sift_catmemo_begin(&legs_memo_ring))
+AP_PG_CALL(sift_ap_legs_memo_valid, (uint64 generation, bool *valid, SiftErrBuf *err),
+		   *valid = sift_catmemo_valid(&legs_memo_ring, generation))
+AP_PG_CALL(sift_ap_legs_memo_next, (int *slot, SiftErrBuf *err),
+		   sift_scope_memo_register(&ap_legs_reg, &ap_legs_kind); *slot = SIFT_CATMEMO_SLOT(legs_memo_ring, lengthof(ap_legs_memo)))
+
 AP_PG_CALL(sift_ap_cte_ext_piped, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = sift_agg_ext_piped((const SiftAggExt *) a->node))
 AP_PG_CALL(sift_ap_cte_index_relation, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = SIFT_U64_PTR(sift_col_is_index((Relation) a->node) ? sift_col_plan_rel((Relation) a->node) : NULL))
 AP_PG_CALL(sift_ap_cte_runs_agg, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = ((ApAdaptiveCx *) a->node)->runs_agg((const PlannedStmt *) a->context))
@@ -763,8 +695,17 @@ AP_PG_CALL(sift_ap_cte_relation_stats, (ApCtePredicate *a, SiftErrBuf *err),
 		(PlannerInfo *) a->context, (RangeTblEntry *) a->argument,
 		(AttrNumber) a->attribute, (VariableStatData *) a->result))
 AP_PG_CALL(sift_ap_cte_column_scale, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = ap_cte_column_scale(AP_C(AggPlan, a->node), a->attribute))
-AP_PG_CALL(sift_ap_cte_columns, (ApCteColumns *a, SiftErrBuf *err), a->kind = ap_d_pl_cte_cols(a))
-AP_PG_CALL(sift_ap_cte_host, (ApCteHost *a, SiftErrBuf *err), ap_d_pl_cte_host(a))
+AP_PG_CALL(sift_ap_cte_plan, (void *ac, void *query, void *plain, void **out, SiftErrBuf *err), *out = ap_cte_plan(ac, query, plain))
+AP_PG_CALL(sift_ap_cte_plan_context, (void *ac, void **out, SiftErrBuf *err), *out = ((ApAdaptiveCx *) ac)->cx)
+AP_PG_CALL(sift_ap_cte_memo_tables, (void *memo, SiftErrBuf *err), ap_cte_memo_tables(memo))
+AP_PG_CALL(sift_ap_cte_read_enter, (void *memo, void *owner, void *cte, ApCteRead *out, SiftErrBuf *err), *out = ap_cte_read_enter(memo, owner, cte))
+AP_PG_CALL(sift_ap_cte_mark, (void *walk, void *owner, void *cte, void *read, SiftErrBuf *err), ((ScanWalk *) walk)->mark_cte(owner, cte, read, ((ScanWalk *) walk)->rewrite))
+AP_PG_CALL(sift_ap_cte_swap_relation_stats_hook, (void *hook, void **out, SiftErrBuf *err), (*out = (void *) get_relation_stats_hook, get_relation_stats_hook = (get_relation_stats_hook_type) hook))
+AP_PG_CALL(sift_ap_cte_member_col, (void *plan, int32 attno, void *column, SiftErrBuf *err), *AP_M(SiftAggCol, column) = sift_agg_member_col(&AP_M(AggPlan, plan)->spec, (AttrNumber) attno))
+AP_PG_CALL(sift_ap_cte_datum_resolver, (void **out, SiftErrBuf *err), *out = (void *) ap_resolve_datum_col_c)
+AP_PG_CALL(sift_ap_cte_unnest_elems, (void *plan, void *node, void **out, SiftErrBuf *err), *out = ap_unnest_elem_mut(node, &(ApUnnestMutCx) {plan, 0}))
+AP_PG_CALL(sift_ap_cte_copy_att, (void *dst, int64 index, void *src, int64 attribute, SiftErrBuf *err), (AP_M(SiftStoreAtt, dst)[index] = AP_C(SiftStoreAtt, src)[attribute], AP_M(SiftStoreAtt, dst)[index].attno = (AttrNumber) (index + 1)))
+AP_PG_CALL(sift_ap_cte_test_inval, (uint32 relid, void *index, SiftErrBuf *err), ap_cte_test_inval(relid, index))
 AP_PG_CALL(sift_ap_scope_catalog, (ApScopeCatalog *a, SiftErrBuf *err), ap_d_scope_cat(a))
 SiftStatus
 sift_ap_star_plan(ApStarPlan *a, SiftErrBuf *err)
@@ -786,19 +727,24 @@ sift_ap_star_plan(ApStarPlan *a, SiftErrBuf *err)
 	SIFT_HOST_CATCH();
 	return st;
 }
-
-SiftStatus
-sift_ap_plan_hooks(ApPlanHooks *a, SiftErrBuf *err)
-{
-	SiftStatus	st;
-
-	if (a->action == 2 || (a->action > 3 && a->hook == 4)) {
-		ap_d_pb_plan_refuse(a);
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st) {
-		ap_d_pb_plan_refuse(a);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+AP_PG_CALL(sift_ap_replan, (void *raw, void *sql, void *types, int ntypes, void *params, void **out, SiftErrBuf *err),
+		   *out = ap_replan(raw, sql, types, ntypes, params))
+AP_PG_CALL(sift_ap_explain_parse, (void *fcinfo, void **raw, void **sql, SiftErrBuf *err), ap_explain_parse(fcinfo, raw, sql))
+AP_PG_CALL(sift_ap_explain_prepared, (const void *execute, const void *sql, void **out, int64 *nparams, SiftErrBuf *err),
+		   ap_explain_prepared(execute, sql, out, nparams))
+AP_PG_CALL(sift_ap_release_plan, (void *cached, void *estate, SiftErrBuf *err),
+		   ReleaseCachedPlan(cached, CurrentResourceOwner); FreeExecutorState(estate))
+AP_PG_CALL(sift_ap_refusal_notice, (const char *slug, const char *reason, int reason_len, const char *arm, int arm_len, const char *action, SiftErrBuf *err),
+		   ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %.*s", slug, reason_len, reason), errdetail("arm: %.*s", arm_len, arm), errhint("%s", action))))
+AP_PG_CALL(sift_ap_define_refusal_gucs, (SiftErrBuf *err), ap_define_refusal_gucs())
+AP_PG_CALL(sift_ap_scope_option_error, (const char *option, const char *problem, SiftErrBuf *err),
+		   ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope option \"%s\": %s", option, problem))))
+AP_PG_CALL(sift_ap_planner_hook, (void *parse, const void *sql, int cursor_options, void *params, void **out, SiftErrBuf *err),
+		   *out = ap_planner_hook(parse, sql, cursor_options, params))
+AP_PG_CALL(sift_ap_cte_mark_scannable, (void *query, void *walk, void **out, SiftErrBuf *err), *out = ap_cte_mark_scannable(query, walk))
+AP_PG_CALL(sift_ap_adaptive_plan, (void *parse, const void *sql, int cursor_options, void *params, void *store, void *descriptor, void *context, void *parameters, void *environment, void **out, SiftErrBuf *err),
+		   *out = ap_adaptive_plan(parse, sql, cursor_options, params, store, descriptor, context, parameters, environment))
+AP_PG_CALL(sift_ap_qual_sel, (const void *stmt, void *qual, uint32 relid, uint32 rti, double *selectivity, double *tuples, SiftErrBuf *err),
+		   ap_qual_sel(stmt, qual, relid, rti, selectivity, tuples))
+AP_PG_CALL(sift_ap_card_ensure_col, (void *stats, uint32 column, SiftErrBuf *err),
+		   ((const SiftCardStatsView *) stats)->ensure_col(stats, column))

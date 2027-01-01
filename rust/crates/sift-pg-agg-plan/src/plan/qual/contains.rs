@@ -544,7 +544,7 @@ pub fn null_test_folded(rel: *const PgNode, n: *mut PgNode) -> Result<u64, SiftE
     }
 }
 pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
-    if vs.member_fn == 0 || e.is_null() {
+    if !vs.has_member() || e.is_null() {
         return Ok(0);
     }
     let Some((fid, args)) = op_or_func_info(e.cast())? else {
@@ -584,9 +584,9 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
         let kbytes = unsafe { opt_slice(crate::pg::u64_const::<u8>(step.1), step.2 as usize) };
         let kconst = make_varlena_const(TEXTOID, cstring_text_datum(kbytes)?, DEFAULT_COLLATION_OID)?;
         let arrow = crate::plan::s1::qual::jsonb::lookup_operator(doc.cast(), kconst)?;
-        let mv = crate::plan::s1::qual::jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, arrow)?;
-        let att = mv.0 as i64 as i32;
-        if att == 0 || (mv.1 as u32) != JSONBOID {
+        // SAFETY: `arrow` was just built in the active planner context.
+        let (att, ty) = vs.resolve_member(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arrow) })?;
+        if att == 0 || ty != JSONBOID {
             return Ok(0);
         }
         let v = ast::make_var(relid, u64::from(JSONBOID), 0, i64::from(att), -1)?;

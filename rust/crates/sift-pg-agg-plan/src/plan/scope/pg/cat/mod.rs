@@ -6,7 +6,7 @@ use super::{cat_ops, u2p};
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{host_op, new_node};
+use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::scope::summary;
@@ -71,22 +71,6 @@ pub fn append_oid(a: *mut PgNode, value0: u64) -> Result<(), SiftError> {
     let cur = field_pointer(glob, FD_PLANNERGLOBAL_RELATIONOIDS);
     let nw = pg::append_oid(cur, value0)?;
     fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, nw);
-    Ok(())
-}
-pub fn source_open(a: u64, value0: u64) -> Result<*mut PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    {
-        host_op!(ap, unnest_plan, u = [12, 15, a], i = [i64::from(value0 != 0)])?;
-        Ok(ap.root.cast())
-    }
-}
-pub fn source_close(a: *mut PgNode, value0: u64) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-
-    {
-        host_op!(ap, unnest_plan, u = [4], p = [a], i = [i64::from(value0 != 0)])?;
-    }
     Ok(())
 }
 pub fn rel_misc_try_index_open(a: u64) -> Result<*mut PgNode, SiftError> {

@@ -504,12 +504,12 @@ pub fn bagg_cscan_exec(
             } else {
                 c"Adapter".as_ptr()
             };
-            join_host::explain_text(b, c"Batch Input", kind_ptr)?;
+            join_host::explain_text(b_r, c"Batch Input", kind_ptr)?;
             if join_host::explainstate_analyze(b)? != 0 && st.ran {
-                join_host::explain_count(b, c"Input Rows", st.rows_in)?;
-                join_host::explain_count(b, c"Direct Batches", st.puller.batches_direct)?;
+                join_host::explain_count(b_r, c"Input Rows", st.rows_in)?;
+                join_host::explain_count(b_r, c"Direct Batches", st.puller.batches_direct)?;
                 if st.nfilters > 0 {
-                    join_host::explain_count(b, c"Shared Filters", st.nfilters as u64)?;
+                    join_host::explain_count(b_r, c"Shared Filters", st.nfilters as u64)?;
                 }
             }
             Ok(ptr::null_mut())

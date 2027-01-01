@@ -3,6 +3,7 @@ use crate::hooks::{
     sift_agg_unnest_member_leaf, sift_rs_un_each_kind_slot, sift_rs_un_leaf_type, sift_rs_un_number_cast_read,
     sift_rs_un_present_leaf, sift_rs_un_seed_each, sift_rs_un_seed_object_keys, sift_rs_un_seed_unnest_array,
 };
+use crate::ile::host_spec::ext_new_impl;
 use crate::pg::NodeOpt;
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
@@ -12,11 +13,14 @@ use crate::plan::abi::unnest::{
     SIFT_AGG_ELEM_VATT, SIFT_AGG_ORD_LEAF, SIFT_AGG_SCALE_DATUM, SIFT_COLD_ASTEXT, elem_ord_slot, ext_stream,
     ext_stream_mut,
 };
+use crate::plan::bridge::shells_spill::sift_agg_elems_seed;
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{
     F_FLOAT8_JSONB, F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_TYPEOF, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS,
     SAGG_E_UNNEST,
 };
+use crate::plan::host::pg;
+use crate::plan::qual::scan_bounds::table_elems_seed;
 use crate::plan::unnest::elements::{members_column_inner, members_seed_inner};
 use crate::plan::unnest::host::{
     TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
@@ -35,6 +39,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
 pub unsafe fn unnest_member_type_inner(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
@@ -92,15 +97,12 @@ unsafe fn fn_seed(
             SAGG_E_RECORDSET | SAGG_E_PATH => seed_recordset(p, e, rte, key, att, names),
             SAGG_E_UNNEST => Ok(sift_rs_un_seed_unnest_array(&p.leaves, e, rte.elem, att, p.is_table)),
             SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
-                let mut r = requests::PlanAction {
-                    arg0: ptr::from_ref(&p.leaves).cast_mut().cast(),
-                    arg1: core::ptr::from_mut(e).cast(),
-                    arg2: key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut().cast()),
-                    arg3: core::ptr::from_mut(names).cast(),
-                    ..Default::default()
-                };
-                r.i32s[0] = att;
-                Ok(r.execute(50)?.u64s[0] != 0)
+                // SAFETY: `p.leaves`, `e` and `key` are live for the seeding.
+                let seeded = pg_try_call(|| sift_agg_elems_seed(&p.leaves, e, key, att))??;
+                if let Some(list) = seeded {
+                    *names = list.as_ptr().cast();
+                }
+                Ok(seeded.is_some())
             }
             SAGG_E_OBJECT_KEYS => {
                 if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
@@ -139,14 +141,7 @@ pub unsafe fn unnest_elem_seed_inner(
         if !p.is_table {
             return Ok(false);
         }
-        let r = requests::PlanAction {
-            arg0: ptr::from_mut(p).cast(),
-            arg1: core::ptr::from_mut(e).cast(),
-            arg2: core::ptr::from_ref(rte) as *mut PgNode,
-            arg3: core::ptr::from_mut(names).cast(),
-            ..Default::default()
-        };
-        Ok(r.execute(51)?.u64s[0] != 0)
+        table_elems_seed(ptr::from_mut(p).cast(), e, rte, core::ptr::from_mut(names).cast())
     }
 }
 pub unsafe fn unnest_seed_inner(
@@ -156,7 +151,7 @@ pub unsafe fn unnest_seed_inner(
     left: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let x = requests::PlanAction::default().execute(24)?.arg0.cast::<sift_pg_agg_abi::agg::CSiftAggExt>();
+        let x = ext_new_impl()?;
         let seed = &mut *x;
         if !unnest_elem_seed_inner(
             p,
@@ -208,10 +203,7 @@ fn is_value_text(p: &CAggPlan, n: *const PgNode) -> Result<bool, SiftError> {
     if path.tag != TAG_CONST || path.i32s[2] != 0 {
         return Ok(false);
     }
-    let mut ar = requests::Array::default();
-    ar.i32s[0] = 0;
-    ar.u64s[0] = path.u64s[0];
-    Ok(ar.execute()?.i32s[0] == 0)
+    Ok(pg::array_info(path.u64s[0])?.dimensions == 0)
 }
 fn is_typeof_number(
     p: &CAggPlan,

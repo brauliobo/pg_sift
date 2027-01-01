@@ -23,11 +23,11 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::pg as host_pg;
 use crate::plan::host::scope::run;
+use crate::plan::host::scope::shape;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{cte, inspect, pg, snapshot};
-use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
+use crate::plan::host::{inspect, pg, snapshot};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgListRef;
@@ -134,9 +134,8 @@ pub fn col_mut_rs<'pg>(p: NodeOpt<'pg>, node: NodeOpt<'pg>, mode: i32) -> Result
         return Ok(node);
     }
     if mode == 3 {
-        return Ok(unsafe {
-            borrow_node(crate::pg::node_ptr(cte::columns(&[6, u64_p(p.node()), u64_p(node.node()), 0, 0, 0, 0, 0])?[0]))
-        });
+        let rewritten = host_pg::cte_unnest_elems(p, node)?;
+        return Ok(unsafe { borrow_node(rewritten) });
     }
     mutate(node, None, |current| {
         let n = current.node();
@@ -167,8 +166,7 @@ pub fn col_mut_rs<'pg>(p: NodeOpt<'pg>, node: NodeOpt<'pg>, mode: i32) -> Result
                 }
             }
         } else if mode == 2 && k == NK_NULLTEST && fd_get(n, FD_NTEST_ISROW) == 0 {
-            let pr =
-                crate::pg::node_ptr(cte::columns(&[4, u64_p(p.node()), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0]);
+            let pr = shape::doc_present_var(p, child(current, FD_NTEST_ARG))?;
             if !pr.is_null() {
                 let nt = expressions::copy_node(current)?;
                 fd_set_ptr(nt.node(), FD_NTEST_ARG, pr);
@@ -185,9 +183,8 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
     let jflags = expressions::json_features(p.node())?;
     walk_expr(node.node(), false, &mut |n| {
         if mode == 0 {
-            let dc = cte::columns(&[4, u64_p(p.node()), 0, u64_p(n), 8, 0, 0, 0])?;
-            let doc = crate::pg::node_ptr(dc[0]);
-            let path = crate::pg::node_ptr(dc[1]);
+            let (doc, path) = shape::doc_chain(unsafe { borrow_node(n) })?;
+            let doc = doc.cast_mut();
             if doc.is_null() || read::var_no(doc) as u32 != relid || read::var_levelsup(doc) != 0 {
                 return Ok(WalkCtrl::Recurse);
             }
@@ -207,7 +204,7 @@ fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, Si
             let args = read::func_args(n).cast::<PgNode>();
             if p_list_len(args) == 1
                 && checks::number_cast(read::func_id(n))? != 0
-                && cte::columns(&[4, u64_p(p.node()), 0, u64_p(p_list_nth(args, 0)), 8, 0, 0, 0])?[0] != 0
+                && !shape::doc_chain(unsafe { borrow_node(p_list_nth(args, 0)) })?.0.is_null()
             {
                 return Ok(WalkCtrl::Stop);
             }
@@ -377,7 +374,7 @@ pub(super) fn column(
                     }
                     att = vatt - PL_IXPR_VATT;
                 } else if vatt >= PL_JMEMBER_VATT {
-                    cte::columns(&[3, u64_p(p), u64_p(ptr::from_mut(dst)), vatt as u64, 0, 0, 0, 0])?;
+                    host_pg::cte_member_col(plan, vatt, ptr::from_mut(dst).cast())?;
                     return Ok(true);
                 } else if vatt >= PL_JVIRT_VATT {
                     return special_column(plan, expr, dst, 0);
@@ -401,7 +398,13 @@ pub(super) fn special_column(
     mode: u64,
 ) -> Result<bool, SiftError> {
     let e = if mode == 2 && child(plan, FD_AP_COLREL).is_some() { col_mut_rs(plan, expr, 0)? } else { expr };
-    Ok(cte::columns(&[4, u64_p(plan.node()), u64_p(ptr::from_mut(dst)), u64_p(e.node()), mode, 0, 0, 0])?[0] != 0)
+    match mode {
+        0 => shape::json_type_column(plan, e, dst),
+        1 => shape::star_or_unnest_column(plan, e, dst),
+        2 => shape::json_read_column(plan, e, false, dst),
+        10 => shape::unnest_column(plan, e, dst),
+        _ => Ok(false),
+    }
 }
 pub(super) fn expression_column(
     plan: NodeOpt<'_>,
@@ -449,8 +452,6 @@ pub(super) fn read_column(
 }
 pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let p = plan.node();
-    let b = u64_p(expr.node());
-    let co_u = u64_p(ptr::from_mut(dst));
     let is_len_call = expr.is_some()
         && node_tags(expr.node()).1 == super::leaf::NK_FUNC
         && read::func_id(expr.node()) as u32 == consts::F_JSONB_ARRAY_LENGTH;
@@ -458,35 +459,31 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
     let mut path = ptr::null_mut::<PgNode>();
     let mut len = false;
     if is_len_call && (jfl & 4) != 0 {
-        let a0 = p_list_nth(read::func_args(expr.node()).cast(), 0).cast::<c_void>();
-        let dc = cte::columns(&[4, u64_p(p), 0, u64_p(a0), 8, 0, 0, 0])?;
-        let doc = dc[0];
-        path = crate::pg::node_ptr(dc[1]).cast();
-        if doc != 0 && p_list_len(path.cast()) <= 1 {
-            let s0 = if !path.is_null() { p_list_nth(path.cast(), 0).cast::<c_void>() } else { ptr::null_mut() };
-            let dg = cte::columns(&[4, u64_p(p), 0, doc, 5, u64_p(s0), 0, 0])?;
-            let grp = dg[2] as i64 as i32;
-            if dg[0] != 0 && grp >= 0 {
-                *dst = CSiftAggCol { attno: dg[1] as i32, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
+        let a0 = p_list_nth(read::func_args(expr.node()).cast(), 0);
+        let (doc, doc_path) = shape::doc_chain(unsafe { borrow_node(a0) })?;
+        path = doc_path;
+        if !doc.is_null() && p_list_len(path.cast()) <= 1 {
+            let s0 = if !path.is_null() { p_list_nth(path.cast(), 0) } else { ptr::null_mut() };
+            if let Some((att, grp)) = shape::doc_unnest_group(plan, doc, s0)?
+                && grp >= 0
+            {
+                *dst = CSiftAggCol { attno: att, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
                 len = true;
             }
         }
     }
     let matched = len
-        || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0) && {
-            let mm = cte::columns(&[4, u64_p(p), co_u, b, 4, 0, 0, 0])?;
-            path = crate::pg::node_ptr(mm[1]).cast();
-            mm[0] != 0
-        });
+        || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0)
+            && if let Some(mm_path) = shape::json_map_member(plan, expr, false, dst)? {
+                path = mm_path;
+                true
+            } else {
+                false
+            });
     if !matched {
         return Ok(false);
     }
-    let (lp, sk) = if !len {
-        let li = cte::columns(&[4, u64_p(p), co_u, 0, 6, 0, 0, 0])?;
-        (li[0] as u32, li[1])
-    } else {
-        ((-1i32) as u32, 0u64)
-    };
+    let (lp, sk) = if !len { shape::json_rel_leaf(plan, dst)? } else { (-1, 0) };
     let plen = p_list_len(path.cast());
     let last_const = plen > 0 && node_tags(p_list_nth(path.cast(), plen - 1).cast()).1 == NK_CONST;
     let x = child(plan, FD_AP_XSEED);
@@ -498,7 +495,7 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
         last_const,
         dst.jsonb_cast,
         dst.typid,
-        lp as i32,
+        lp,
         sk,
     ) {
         return Ok(false);
@@ -616,17 +613,15 @@ pub(super) fn derive(
     let p = ptr::from_mut(ap).cast::<PgNode>();
     let plan = unsafe { borrow_node(p) };
     let mut d = zero_derive();
-    let dp = ptr::from_mut(&mut d);
     if !postgres {
         if fd_get(p, FD_AP_PG_DERIVE) != 0 || !join_derive_ok(plan, e)? {
             return Ok(false);
         }
-        let r = cte::columns(&[5, u64_p(p), u64_p(dp), u64_p(e.node()), 0, u64::from(key), 0, 0])?;
-        if r[0] == 0 {
+        let Some(rtype) = run::derive_column(plan, e, &mut d, false, key)? else {
             return Ok(false);
-        }
+        };
         let scale = if d.kind as u64 == PL_SVD_NUM_EXPR { d.aux as i32 } else { 0 };
-        return commit_derive_col(ap, e, &d, r[1] as u32, scale, 0, dst);
+        return commit_derive_col(ap, e, &d, rtype, scale, 0, dst);
     }
     let idx = fd_ptr(p, FD_AP_INDEX);
     if !idx.is_null() && !fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
@@ -638,7 +633,7 @@ pub(super) fn derive(
     }
     if expressions::planner_enabled()? == 0 || !doc_check_rs(plan, e, 1)? {
         let sp = checks::tests_split(plan, e)?;
-        let jv = crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, u64_p(sp.node()), 7, 1, 0, 0])?[0]);
+        let jv = shape::json_vars(plan, sp, true, false)?;
         let ev = checks::elem_reads(plan, unsafe { borrow_node(jv) })?;
         e = col_mut_rs(plan, ev, 2)?;
         if doc_check_rs(plan, e, 0)? {
@@ -650,24 +645,22 @@ pub(super) fn derive(
     if !join_derive_ok(plan, e)? {
         return Ok(fd_get(p, FD_AP_UNMATCHED_NULL) == 0
             && checks::placeholder_below(e)? == 0
-            && cte::columns(&[4, u64_p(p), u64_p(ptr::from_mut(dst)), u64_p(e.node()), 3, u64::from(key), 0, 0])?[0]
-                != 0);
+            && shape::joined_column(plan, e, key, dst)?);
     }
     let below = !pg_equal(e, crate::plan::tail::rows_out::placeholder_above_join(e)?)?;
     let ex = expressions::strip_below_join(e.node())?.cast::<PgNode>();
+    // SAFETY: `ex` is the expression just stripped, live in the planner context.
+    let ex = unsafe { borrow_node(ex) };
     let allow = !below && (key || !fd_ptr(p, FD_AP_XSEED).is_null());
-    let r = cte::columns(&[5, u64_p(p), u64_p(dp), u64_p(ex), 1, u64::from(allow), 0, 0])?;
-    if r[0] == 0 {
+    let Some(rt) = run::derive_column(plan, ex, &mut d, true, allow)? else {
         return Ok(false);
-    }
-    let rt = r[1] as u32;
+    };
     let tf = checks::type_support(rt.into())?;
     let native = tf & 1 != 0;
     let dm = !key && !native && tf & 4 != 0;
     if !(native || dm || (key && tf & 10 == 10)) {
         return Ok(false);
     }
-    let ex = unsafe { borrow_node(ex) };
     let coll = expressions::expression_info(ex)?[2] as u32;
     commit_derive_col(ap, ex, &d, rt, if dm { PL_SCALE_DATUM } else { 0 }, coll, dst)
 }
@@ -677,7 +670,7 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
     }
     let p = plan.node();
     let wa = child(plan, FD_AP_WHY_AT);
-    let mut dt = 0;
+    let mut dt = ptr::null_mut::<PgNode>();
     if fd_get(p, FD_AP_WHY) == u64::from(AGG_REFUSE_WHERE) && wa.is_some() {
         // SAFETY: the refusal belongs to the current aggregate plan.
         let Some(ap) = (unsafe { p.cast::<CAggPlan>().as_ref() }) else { return Ok(()) };
@@ -699,23 +692,24 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
             Ok(WalkCtrl::Skip)
         })?;
         if unheld > 0 {
-            dt = u64_p(run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?)
+            dt = run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?
         } else if expressions::volatile(wa)? != 0 {
-            dt = u64_p(with_cstr(
-                "the condition calls a volatile function, which PostgreSQL evaluates for every row",
-                |s| expressions::copy_string(s.as_ptr().cast_mut().cast()),
-            )?);
+            dt = with_cstr("the condition calls a volatile function, which PostgreSQL evaluates for every row", |s| {
+                expressions::copy_string(s.as_ptr().cast_mut().cast())
+            })?
+            .cast();
         }
     }
-    if dt == 0 && wa.is_some() && checks::pgexpr_exec(wa)? == 0 {
+    if dt.is_null() && wa.is_some() && checks::pgexpr_exec(wa)? == 0 {
         let vn_node = expressions::varnos(wa)?;
 
         let relids = child(child(plan, FD_AP_REL), FD_REL_RELIDS);
         if expressions::bitmap_subset(vn_node, relids)? != 0 {
-            dt = cte::columns(&[7, u64_p(p), 1, 0, 0, 0, 0, 0])?[0];
+            dt = shape::why_text(plan)?;
         }
     }
-    cte::columns(&[7, u64_p(p), 2, dt, 0, 0, 0, 0])?;
+    // SAFETY: `dt` is null or one of the NUL-terminated texts made above.
+    shape::refuse_single(plan, unsafe { borrow_node(dt) })?;
     Ok(())
 }
 pub(super) fn json_vars<'pg>(
@@ -723,13 +717,13 @@ pub(super) fn json_vars<'pg>(
     mut e: NodeOpt<'pg>,
     values: bool,
     truth: bool,
-) -> Result<u64, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     let p = plan.node();
     let x = fd_ptr(p, FD_AP_XSEED);
     let unnest = !x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0;
     let skip = unnest && !plan_unnest_keys_rs(p)?;
     if skip && (truth || !values) {
-        return Ok(u64_p(e.node()));
+        return Ok(e.node());
     }
     if !truth
         && values
@@ -741,11 +735,11 @@ pub(super) fn json_vars<'pg>(
         e = col_mut_rs(plan, e, 3)?;
     }
     if skip {
-        return Ok(u64_p(e.node()));
+        return Ok(e.node());
     }
     if !unnest && !fd_ptr(p, FD_AP_COLREL).is_null() {
         e = col_mut_rs(plan, e, 0)?
     }
-    Ok(cte::columns(&[4, u64_p(p), 0, u64_p(e.node()), 7, values.into(), truth.into(), 0])?[0])
+    shape::json_vars(plan, e, values, truth)
 }
 pub use crate::plan::cte::cols_api::*;

@@ -192,7 +192,7 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
                 crate::pg::opt_abi(root),
-                spec.as_ptr() as *mut PgNode,
+                sp,
                 read.as_ptr().cast(),
                 i as i64,
             )?;

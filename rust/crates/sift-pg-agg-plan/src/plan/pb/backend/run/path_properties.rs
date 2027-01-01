@@ -1,51 +1,117 @@
 use crate::ile::bounds::Facts;
 use crate::ile::pg::list_append;
 use crate::pg::{NodeOpt, PlanRelOpt};
+use crate::plan::cte::cols_api;
+use crate::plan::host::client::{fd_addr, struct_size};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
+use crate::plan::host::fields::*;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
-use sift_abi::PgNode;
+use core::ffi::CStr;
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_abi::externs::{cstring_to_text_with_len, sift_rs_own, tuplestore_putvalues};
+use sift_pg_base::guard::call_host;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, guard, pg_try_call};
 use sift_pg_sys::pg::{PlannedStmt, get_am_name, pnstrdup};
-pub(crate) struct WhyRow {
+unsafe extern "C" {
+    fn sift_ap_refusal_notice(
+        slug: *const core::ffi::c_char,
+        reason: *const core::ffi::c_char,
+        reason_len: i32,
+        arm: *const core::ffi::c_char,
+        arm_len: i32,
+        action: *const core::ffi::c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    safe fn sift_ap_define_refusal_gucs(err: &mut SiftErrBuf) -> SiftStatus;
+    fn sift_ap_card_ensure_col(stats: *mut core::ffi::c_void, column: u32, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ap_qual_sel(
+        stmt: *const core::ffi::c_void,
+        qual: *mut core::ffi::c_void,
+        relid: u32,
+        rti: u32,
+        selectivity: &mut f64,
+        tuples: &mut f64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+pub(crate) struct WhyRow<'a> {
     pub(crate) store: *mut PgNode,
     pub(crate) desc: *mut PgNode,
-    pub(crate) name: *const core::ffi::c_char,
-    pub(crate) slug: *const core::ffi::c_char,
-    pub(crate) reason: *const core::ffi::c_char,
-    pub(crate) action: *const core::ffi::c_char,
-    pub(crate) candidate: *mut PgNode,
-    pub(crate) used: u64,
-    pub(crate) name_len: u64,
-    pub(crate) reason_len: u64,
+    pub(crate) name: &'a str,
+    pub(crate) slug: Option<&'a CStr>,
+    pub(crate) reason: Option<&'a str>,
+    pub(crate) action: Option<&'a CStr>,
+    pub(crate) candidate: Option<&'a CStr>,
+    pub(crate) used: bool,
     pub(crate) cost_col: i64,
     pub(crate) index_col: i64,
     pub(crate) scan: f64,
     pub(crate) normal: f64,
 }
-impl WhyRow {
+/// The tuplestore that a set-returning function fills, and the descriptor of its rows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResultRows {
+    store: *mut PgNode,
+    desc: *mut PgNode,
+}
+impl ResultRows {
+    fn put(self, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+        let (values, nulls) = (values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
+        // SAFETY: the arrays have a cell for every column of the descriptor.
+        unsafe { pg_try_call(|| tuplestore_putvalues(self.store.cast(), self.desc.cast(), values.cast(), nulls)) }
+    }
+
+    pub(crate) fn add_refusal(self, row: crate::plan::ir::shape_refuse::RefusalCRow) -> Result<(), SiftError> {
+        let category = if row.limit { c"limit" } else { c"semantic" };
+        let values = [static_text(row.slug)?, static_text(category)?, static_text(row.text)?, static_text(row.action)?];
+        self.put(&values, &[false; 4])
+    }
+}
+fn static_text(text: &CStr) -> Result<usize, SiftError> {
+    sized_text(text.to_bytes())
+}
+fn sized_text(text: impl AsRef<[u8]>) -> Result<usize, SiftError> {
+    let text = text.as_ref();
+    // SAFETY: `text` holds `text.len()` bytes.
+    let text = unsafe { pg_try_call(|| cstring_to_text_with_len(text.as_ptr().cast(), text.len() as i32)) }?;
+    Ok(text as usize)
+}
+impl WhyRow<'_> {
     pub(crate) fn execute(self) -> Result<(), SiftError> {
-        let ap = crate::plan::host::operations::ApPlanHooks::default()
-            .ptrs((
-                self.store,
-                self.desc,
-                self.name.cast_mut(),
-                self.slug.cast_mut(),
-                self.reason.cast_mut(),
-                self.action.cast_mut(),
-                self.candidate,
-            ))
-            .with_u(&[0, 0, self.used, self.name_len, self.reason_len])
-            .with_i(&[self.cost_col, self.index_col])
-            .with_d(&[self.scan, self.normal]);
-        op_d(1, 0, ap)?;
-        Ok(())
+        let (cost, index) = (self.cost_col as usize, self.index_col);
+        let planned = cost > 4 && self.action.is_some();
+        let mut values = [0usize; 8];
+        let mut nulls = [false, false, self.slug.is_none(), self.reason.is_none(), !planned, true, true, true];
+        values[0] = sized_text(self.name)?;
+        values[1] = usize::from(self.used);
+        if let Some(slug) = self.slug {
+            values[2] = static_text(slug)?;
+        }
+        if let Some(reason) = self.reason {
+            values[3] = sized_text(reason)?;
+        }
+        if let Some(action) = self.action.filter(|_| planned) {
+            values[4] = static_text(action)?;
+        }
+        if self.scan > 0.0 && self.scan.is_finite() {
+            (values[cost], nulls[cost]) = (self.scan.to_bits() as usize, false);
+        }
+        if self.normal >= 0.0 {
+            (values[cost + 1], nulls[cost + 1]) = (self.normal.to_bits() as usize, false);
+        }
+        if let (Some(candidate), Ok(idx)) = (self.candidate, usize::try_from(index)) {
+            values[idx] = static_text(candidate)?;
+            nulls[idx] = false;
+        }
+        ResultRows { store: self.store, desc: self.desc }.put(&values, &nulls)
     }
 }
 pub(crate) struct RefusalNote {
@@ -69,8 +135,14 @@ impl RefusalNote {
     pub(crate) fn execute(self) -> Result<*mut PgNode, SiftError> {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.context.cast()) };
         let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
-        let arm = unsafe { pg_try_call(|| pnstrdup(self.name, self.name_len as usize).cast::<PgNode>()) }?;
-        let rsn = unsafe { pg_try_call(|| pnstrdup(self.reason, self.reason_len as usize).cast::<PgNode>()) }?;
+        let (arm, rsn) = unsafe {
+            pg_try_call(|| {
+                (
+                    pnstrdup(self.name, self.name_len as usize).cast::<PgNode>(),
+                    pnstrdup(self.reason, self.reason_len as usize).cast::<PgNode>(),
+                )
+            })
+        }?;
         let cand = crate::plan::pb::pg_pstrdup_c(self.candidate)?;
         let (coid, cam) = (self.oid, self.am);
         let copy_name = |oid, lookup| -> Result<*mut PgNode, SiftError> {
@@ -108,11 +180,11 @@ pub(crate) struct RefusalNotice {
 }
 impl RefusalNotice {
     pub(crate) fn execute(self) -> Result<(), SiftError> {
-        let ap = crate::plan::host::operations::ApPlanHooks::default()
-            .ptrs((self.slug.cast_mut(), self.reason.cast_mut(), self.name.cast_mut(), self.action.cast_mut()))
-            .with_u(&[0, 0, self.reason_len, self.name_len]);
-        op_d(1, 2, ap)?;
-        Ok(())
+        let (reason_len, name_len) = (self.reason_len as i32, self.name_len as i32);
+        // SAFETY: the texts live for the call, and the sized ones hold their lengths.
+        unsafe {
+            host_result!(sift_ap_refusal_notice(self.slug, self.reason, reason_len, self.name, name_len, self.action))
+        }
     }
 }
 pub(crate) fn scope_context(previous: *mut PgNode) -> Result<*mut PgNode, SiftError> {
@@ -137,31 +209,15 @@ pub(crate) fn check_permissions(statement: PgRef<'_, PlannedStmt>) -> Result<(),
     })?;
     Ok(())
 }
-pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((core::ptr::from_ref(fcinfo).cast_mut(),));
-    let r = op_d(1, 3, ap)?;
-    Ok((r.query.cast(), r.sql.cast()))
+/// Starts the result of a function that returns the refusals.
+pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<ResultRows, SiftError> {
+    let (store, desc) = start_result(fcinfo, |_| (&[25; 4], 3))?;
+    Ok(ResultRows { store, desc })
 }
 pub(crate) fn note_candidate(note: *mut PgNode) -> Result<(*mut PgNode, u32), SiftError> {
     let sl = fd_ptr(note, FD_SIFTREFUSALNOTE_SLUG);
     let co = fd_get(note, FD_SIFTREFUSALNOTE_CANDIDATE_OID);
     Ok((sl, co as u32))
-}
-pub(crate) fn explain_row(
-    store: *mut PgNode,
-    desc: *mut PgNode,
-    row: crate::plan::ir::shape_refuse::RefusalCRow,
-) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((
-        store,
-        desc,
-        row.slug.as_ptr().cast_mut(),
-        row.text.as_ptr().cast_mut(),
-        row.action.as_ptr().cast_mut(),
-    ));
-    ap.flags = u64::from(row.limit);
-    op_d(1, 4, ap)?;
-    Ok(())
 }
 /// Deletes the cache context that the slot owns and empties the slot.
 pub(crate) fn clear_memo(slot: &mut [u8]) -> Result<(), SiftError> {
@@ -172,66 +228,6 @@ pub(crate) fn clear_memo(slot: &mut [u8]) -> Result<(), SiftError> {
         })
     }?;
     slot.fill(0);
-    Ok(())
-}
-pub(crate) fn cached_specs(rel: u32, text: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let ap =
-        crate::plan::host::operations::ApPlanHooks::default().ptrs((text.as_ptr(),)).with_u(&[0, 0, u64::from(rel)]);
-    let result = op_d(2, 2, ap)?;
-    Ok(result.query.cast())
-}
-pub(crate) fn specs_context() -> Result<*mut PgNode, SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default();
-    let result = op_d(2, 3, ap)?;
-    Ok(result.query.cast())
-}
-pub(crate) fn publish_specs(
-    rel: u32,
-    context: sift_pg_base::pg::McxtRef<'_>,
-    text: *mut PgNode,
-    specs: *mut PgNode,
-) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context.as_ptr(), text, specs)).with_u(&[
-        0,
-        0,
-        u64::from(rel),
-    ]);
-    op_d(2, 4, ap)?;
-    Ok(())
-}
-pub(crate) fn cached_legs(rel: u32, scope: i32, legs: NodeOpt<'_>) -> Result<(Option<i32>, u64), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((legs.as_ptr(),))
-        .with_i(&[scope as i64])
-        .with_u(&[0, 0, u64::from(rel)]);
-    let result = op_d(2, 5, ap)?;
-    Ok(((result.action != 0).then_some(result.kind as i32), result.hook))
-}
-pub(crate) fn find_legs(
-    index: *mut PgNode,
-    scope: i32,
-    generation: u64,
-    legs: *mut PgNode,
-) -> Result<(i32, bool), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((index, legs))
-        .with_i(&[scope as i64])
-        .with_u(&[0, 0, generation]);
-    let result = op_d(2, 6, ap)?;
-    Ok((result.kind as i32, result.action != 0))
-}
-pub(crate) fn publish_legs(
-    rel: u32,
-    generation: u64,
-    scope: i32,
-    count: i32,
-    legs: *mut PgNode,
-) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((legs,))
-        .with_i(&[scope as i64, count as i64])
-        .with_u(&[0, 0, u64::from(rel), generation]);
-    op_d(2, 7, ap)?;
     Ok(())
 }
 pub(crate) fn materialize_scope(
@@ -271,10 +267,6 @@ pub(crate) fn materialize_scope(
     fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
     Ok(())
 }
-pub(crate) fn memo_matches(slot: *mut PgNode, context: *mut PgNode) -> Result<bool, SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((slot, context));
-    Ok(op_d(2, 8, ap)?.action != 0)
-}
 pub(crate) fn parallel_workers(
     rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     index: PgRef<'_, sift_pg_sys::pg::IndexOptInfo>,
@@ -311,8 +303,7 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
     let q = query;
-    let borrowed = unsafe { PgRef::from_raw(q) };
-    let query = unsafe { PgRef::from_raw(q.cast::<sift_pg_sys::pg::Query>()) };
+    let (borrowed, query) = unsafe { (PgRef::from_raw(q), PgRef::from_raw(q.cast::<sys::Query>())) };
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
@@ -364,12 +355,18 @@ pub(crate) fn window_target<'p>(
         expr: unsafe { PgRef::from_raw(fd_ptr(te, FD_TARGETENTRY_EXPR)) }?,
     })
 }
-pub(crate) fn shift_plan(context: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context,)).with_u(&[0, 0, 3]);
-    let p = op_d(4, 0, ap)?.query;
-    let rt = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
-    let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
-    let out = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_OUT);
+/// The aggregate plan that date keys are shifted in, and how to find and add its columns.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShiftContext {
+    pub plan: *mut PgNode,
+    pub has_var: *mut PgNode,
+    pub add_var: *mut PgNode,
+}
+pub(crate) fn shift_plan(context: &ShiftContext) -> Result<[u64; 4], SiftError> {
+    let p = context.plan.cast_const();
+    let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(p, FD_AGGPLAN_REL);
+    let out = fd_ptr(p, FD_AGGPLAN_OUT);
     let parse = fd_get(rt, FD_PLANNERINFO_PARSE);
     let pr = fd_ptr(rt, FD_PLANNERINFO_PARENT_ROOT);
     let bri = fd_get(rl, FD_RELOPTINFO_BASERESTRICTINFO);
@@ -381,25 +378,51 @@ pub(crate) fn shift_plan(context: *mut PgNode) -> Result<[u64; 4], SiftError> {
     };
     Ok([parse, bri, oex, u64::from(!pr.is_null())])
 }
-pub(crate) fn place_keys(context: *mut PgNode, base: *mut PgNode, shift: *mut PgNode) -> Result<bool, SiftError> {
-    let args = || crate::plan::host::operations::ApPlanHooks::default().ptrs((context, base, shift));
-    let r = op_d(4, 0, args())?;
-    if r.action == 0 {
-        return Ok(false);
+/// The column of the date `base`, that of the `shift` added to it, and which of both the plan already has.
+fn shift_columns(
+    context: &ShiftContext,
+    base: *mut PgNode,
+    shift: *mut PgNode,
+) -> Result<Option<(*mut PgNode, *mut PgNode, u64)>, SiftError> {
+    let base_col = pg::alloc_zero(struct_size(SZ_SIFTAGGCOL))?;
+    let shift_col = if shift.is_null() { core::ptr::null_mut() } else { pg::alloc_zero(struct_size(SZ_SIFTAGGCOL))? };
+    let read = |expression, column: *mut PgNode| {
+        // SAFETY: the column was just allocated and zeroed.
+        cols_api::read_of_rs(context.plan, expression, false, unsafe { &mut *column.cast() })
+    };
+    let readable = read(base, base_col)?
+        && fd_get(base_col, FD_SIFTAGGCOL_DERIVE) == 0
+        && fd_get(base_col, FD_SIFTAGGCOL_TYPID) == 1082
+        && (shift_col.is_null() || read(shift, shift_col)?);
+    if !readable {
+        return Ok(None);
     }
-    // SAFETY: the plan hook answers with the spec and the columns of the plan it was asked about, or null.
+    let has_base = invoke::bool_ptr_ptr(context.has_var, context.plan, base)?;
+    let has_shift = if shift.is_null() { 0 } else { invoke::bool_ptr_ptr(context.has_var, context.plan, shift)? };
+    Ok(Some((base_col, shift_col, has_base | (has_shift << 1))))
+}
+pub(crate) fn place_keys(context: &ShiftContext, base: *mut PgNode, shift: *mut PgNode) -> Result<bool, SiftError> {
+    let Some((base_col, shift_col, held)) = shift_columns(context, base, shift)? else {
+        return Ok(false);
+    };
+    let spec = fd_addr(context.plan, FD_AGGPLAN_SPEC);
+    // SAFETY: the spec is that of the plan, and the columns were just read.
     let placed = unsafe {
         let (Some(spec), Some(base_col)) =
-            (r.query.cast::<CSiftAggSpec>().as_mut(), r.sql.cast::<CSiftAggCol>().as_ref())
+            (spec.cast::<CSiftAggSpec>().as_mut(), base_col.cast::<CSiftAggCol>().as_ref())
         else {
             return Ok(false);
         };
-        let shift_col = r.statement.cast::<CSiftAggCol>().as_ref();
-        place_date_shift_keys(spec, base_col, r.hook & 1 != 0, shift_col, r.hook & 2 != 0)?
+        let shift_col = shift_col.cast::<CSiftAggCol>().as_ref();
+        place_date_shift_keys(spec, base_col, held & 1 != 0, shift_col, held & 2 != 0)?
     };
     if let Some((add_base, add_shift)) = placed {
-        let mask = u64::from(add_base) | (u64::from(add_shift) << 1);
-        op_d(4, 0, args().with_u(&[0, 0, 1, mask]))?;
+        if add_base {
+            invoke::void_ptr_ptr(context.add_var, context.plan, base)?;
+        }
+        if add_shift {
+            invoke::void_ptr_ptr(context.add_var, context.plan, shift)?;
+        }
     }
     Ok(placed.is_some())
 }
@@ -412,24 +435,35 @@ pub(crate) fn freg_own(
     registry: *mut PgNode,
     drop_fn: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context, registry, drop_fn));
-    Ok(op_d(1, 8, ap)?.query.cast())
+    let owner = pg::context_zero(context, 16)?;
+    let owned = invoke::ptr_ptr_ptr_ptr(sift_rs_own as *mut PgNode, context, registry, drop_fn)?;
+    // SAFETY: the new memory holds the two pointers.
+    unsafe {
+        let cells = owner.cast::<*mut PgNode>();
+        (*cells, *cells.add(1)) = (owned, registry);
+    }
+    Ok(owner)
 }
 pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stats.as_ptr(),)).with_u(&[0, 0, col]);
-    op_d(4, 6, ap)?;
-    Ok(())
+    let stats = stats.as_ptr();
+    // SAFETY: `stats` is the live view of the statistics.
+    unsafe { host_result!(sift_ap_card_ensure_col(stats.cast(), col as u32)) }
 }
 pub(crate) fn plan_qual_sel(
-    stmt: NodeOpt<'_>,
-    qual: *mut PgNode,
+    stmt: Option<PgRef<'_, PlannedStmt>>,
+    qual: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     scan: u64,
     rel: u64,
 ) -> Result<(f64, f64), SiftError> {
-    let ap =
-        crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt.as_ptr(), qual)).with_u(&[0, 0, scan, rel]);
-    let r = op_d(4, 1, ap)?;
-    Ok((r.cost, r.rows))
+    let (stmt, qual) = (stmt.as_ptr(), qual.as_ptr());
+    let (mut selectivity, mut tuples) = (0.0f64, 0.0f64);
+    // SAFETY: the statement and its quals are live.
+    unsafe {
+        host_result!(
+            sift_ap_qual_sel(stmt.cast(), qual.cast(), rel as u32, scan as u32, &mut selectivity, &mut tuples,)
+        )
+    }?;
+    Ok((selectivity, tuples))
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| sift_stats_refusal(why as i32, -1)) }?;
@@ -506,6 +540,5 @@ pub(crate) fn append_quals(left: *mut PgNode, right: *mut PgNode) -> Result<*mut
     items.into_iter().try_fold(left, |list, item| Ok(list_append(list.cast(), item.as_ptr().cast())?.cast()))
 }
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
-    op_d(1, 5, crate::plan::host::operations::ApPlanHooks::default())?;
-    Ok(())
+    call_host(|err| sift_ap_define_refusal_gucs(err))
 }

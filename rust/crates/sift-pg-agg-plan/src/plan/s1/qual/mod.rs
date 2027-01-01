@@ -8,7 +8,7 @@ use crate::plan::host::client::{arr_rw, fd_get, fd_set, list_ptr, node_tags, rea
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{host_op, pack};
+use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -242,11 +242,6 @@ pub fn wrap_filtered_source(
         r.plan.cast()
     };
     Ok((out[0].cast(), out[1].cast()))
-}
-pub fn join_exec(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(ap, join_exec, u = [14], p = [a0.as_ptr(), a1.as_ptr()])?;
-    Ok(ap.action)
 }
 pub fn qual_context_zero(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];

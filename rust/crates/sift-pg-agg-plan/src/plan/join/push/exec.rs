@@ -92,13 +92,13 @@ pub(crate) struct PushState {
     resno: i32,
     elemtype: u32,
     scope_key: *mut PgNode,
-    ops: *mut PgNode,
-    heap: *mut PgNode,
-    index: *mut PgNode,
+    pub(super) ops: *mut PgNode,
+    pub(super) heap: *mut PgNode,
+    pub(super) index: *mut PgNode,
     gcx: *mut PgNode,
-    group: *mut PgNode,
+    pub(super) group: *mut PgNode,
     order: *mut PgNode,
-    stats: CSiftAggScanStats,
+    pub(super) stats: CSiftAggScanStats,
     nvalues: i32,
     ran: bool,
     semi: bool,
@@ -198,7 +198,7 @@ fn small_side(
     let cps = join_host::structs::tail::update_state(node.as_ptr().cast(), ptr::null_mut(), 0)?[1];
     let child = list_first((cps).cast())?.cast::<PgNode>();
     let mut coll = PushKeyCollector::new(budget);
-    join_host::ext::tail::check_interrupts()?;
+    join_host::ext::tail::count_small_side_visit()?;
     loop {
         let s = crate::plan::host::pg::proc_node(child.cast())?;
         join_host::ext::tail::count(0)?[0];
@@ -236,8 +236,6 @@ fn push_scan(
     vals: &[i64],
     array: bool,
 ) -> Result<(), SiftError> {
-    let node: *mut PgNode = node_r.as_ptr().cast();
-    let estate: *mut PgNode = estate_r.as_ptr().cast();
     let fvar = join_host::boolean_argument(unsafe { PgRef::from_raw(st.key) });
     let fv = pg_var_info(fvar.as_ptr())?;
     let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
@@ -275,32 +273,7 @@ fn push_scan(
     }
     #[cfg(not(feature = "testing"))]
     let _ = mt;
-    let ecxt = join_host::structs::tail::plan_state(node)?.3;
-    let snap = join_host::structs::tail::executor(estate, 0)?.1;
-    if spec.is_table {
-        join_host::complex::tail::dimension_cache_insert(
-            st.ops,
-            (&raw mut spec).cast(),
-            st.heap,
-            ecxt,
-            st.group,
-            snap,
-            (&raw mut st.stats).cast(),
-        )?;
-    } else {
-        join_host::complex::tail::dimension_cache_publish(
-            st.ops,
-            (&raw mut spec).cast(),
-            node,
-            ecxt,
-            st.index,
-            st.group,
-            st.heap,
-            snap,
-            (&raw mut st.stats).cast(),
-        )?;
-    }
-    Ok(())
+    super::fold::add_rows(st, &mut spec, node_r, estate_r)
 }
 fn push_run(
     node_r: PgRef<'_, sift_pg_sys::pg::Node>,
@@ -319,10 +292,7 @@ fn push_run(
         let budgets = join_host::ext::budgets(0)?;
         let budget = budgets[0] / 2;
         let work_budget = budgets[1];
-        st.gcx = join_host::create_child_context(
-            PgRef::from_raw(qcx),
-            PgRef::from_raw(c"sift agg push groups".as_ptr().cast()),
-        )?;
+        st.gcx = join_host::create_child_context(PgRef::from_raw(qcx), c"sift agg push groups")?;
         st.ran = true;
         let (route_ptr, is_unnest) = {
             let sp = &*st.spec.cast::<CSiftAggSpec>();
@@ -359,11 +329,8 @@ fn push_run(
                 }
             }
         }
-        let keys_cx = join_host::create_child_context(
-            PgRef::from_raw(qcx),
-            PgRef::from_raw(c"sift agg push keys".as_ptr().cast()),
-        )?
-        .cast::<sift_abi::HostMemCtx>();
+        let keys_cx = join_host::create_child_context(PgRef::from_raw(qcx), c"sift agg push keys")?
+            .cast::<sift_abi::HostMemCtx>();
         let mut mt = CMemTracker::default();
         sift_mem_init_sub(&raw mut mt, c"agg_lookup".as_ptr(), keys_cx, true, budget as usize);
         let res = (|| -> Result<(), SiftError> {
@@ -380,10 +347,7 @@ fn push_run(
                 false,
             )?
             .cast();
-            let chunk_cx = join_host::create_child_context(
-                PgRef::from_raw(mt.root_cx.cast()),
-                PgRef::from_raw(c"sift agg push chunk".as_ptr().cast()),
-            )?;
+            let chunk_cx = join_host::create_child_context(PgRef::from_raw(mt.root_cx.cast()), c"sift agg push chunk")?;
             if !use_array {
                 let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
                 push_scan(node_r, st, estate_r, &mut mt, &all_vals, false)?;
@@ -585,10 +549,8 @@ pub fn push_cscan_exec(
     }
 }
 fn explain_text(es: PgRef<'_, sys::Node>, k: &CStr, v: &CStr) -> Result<(), SiftError> {
-    join_host::explain(es.as_ptr().cast(), k.as_ptr().cast(), 0, &[u64_p(v.as_ptr())])?[0];
-    Ok(())
+    join_host::explain_text(Some(es), k, v.as_ptr())
 }
 fn explain_int(es: PgRef<'_, sys::Node>, k: &CStr, val: i64) -> Result<(), SiftError> {
-    join_host::explain(es.as_ptr().cast(), k.as_ptr().cast(), 2, &[0, val as u64])?[0];
-    Ok(())
+    join_host::explain_integer(Some(es), k, None, val)
 }

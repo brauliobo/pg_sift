@@ -7,7 +7,7 @@ use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, try_adaptive_key_plan_rs,
 };
 use crate::plan::cte::cols_api::{
-    member_vatt_rs, plan_index_rs, plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, resolve_column_rs,
+    plan_index_rs, plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, resolve_column_rs,
 };
 use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
 use crate::plan::cte::gsets_prune::window_isolates_key_rs;
@@ -357,25 +357,6 @@ pub unsafe extern "C" fn sift_rs_cte_test_unmapped(
                 PgRef::from_raw(plan),
                 PgRef::from_raw(stmt),
             )?;
-            Ok(())
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cte_member_att(
-    arg: *mut PgNode,
-    expr: *const PgNode,
-    att: *mut i32,
-    typid: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guard::run_ffi(err, || {
-            let (number, ty) = member_vatt_rs(PgRef::from_raw(arg), PgRef::from_raw(expr))?;
-            *att = number;
-            if number != 0 {
-                *typid = ty;
-            };
             Ok(())
         })
     }

@@ -335,13 +335,6 @@ fn oldest_memo_slot(ring_ptr: NodeOpt<'_>) -> Result<(*mut PgNode, usize), SiftE
         }
     }
 }
-pub fn scope_memo_publish_rs(
-    slot: *mut sift_abi::HostSlot,
-    cx: sift_pg_base::pg::McxtRef<'_>,
-) -> Result<bool, SiftError> {
-    let matches = backend::run::path_properties::memo_matches(slot.cast(), cx.as_ptr().cast())?;
-    Ok(matches)
-}
 pub fn scope_memo_oldest_rs(ctx: NodeOpt<'_>) -> Result<u64, SiftError> {
     let (slot, _) = oldest_memo_slot(ctx)?;
     if slot.is_null() {

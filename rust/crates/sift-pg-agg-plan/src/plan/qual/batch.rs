@@ -12,6 +12,7 @@ use crate::plan::expr::analyze::{expr_collect_vars, expr_plan_ok};
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
 use crate::plan::expr::eval::evaluate;
 use crate::plan::expr::lower::CSiftAggInput;
+use crate::plan::host::join::ext::source_next;
 use crate::plan::join::pg::{u64_p, u64_pm};
 use crate::plan::qual::batch_keys::{
     apply_pgqual_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, finish_batch_sel, qual_eval_null_test,
@@ -664,11 +665,7 @@ pub fn source_over_quals(
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` pointers are live filtered-source handles passed from the C scan driver.
     unsafe {
-        if crate::plan::s1::qual::join_exec(
-            PgRef::from_raw(crate::pg::node_ptr(r.subject)),
-            PgRef::from_raw(crate::pg::node_ptr(r.context)),
-        )? == 0
-        {
+        if !source_next(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.context))? {
             r.out[0] = 0;
             return Ok(());
         }

@@ -1,18 +1,20 @@
 use crate::abi::consts::SSC_STR;
 use crate::hooks::{agg_class_of_oid, gather_rows, sift_gather_width, sift_rs_un_dim_pay_vec_type};
+use crate::ile::host_spec::xdim_key_col_impl as xdim_key_col;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, SAGG_J_INNER_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, SIFT_VEC_ALIGN,
     SIFT_VEC_PAD, batch_sel_zero, sift_vec_zero, xdim_key_is_col,
 };
+use crate::plan::host::pg;
 use crate::plan::star::probe::{sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::plan::unnest::host::{
     agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_first, list_nth, mcxt_alloc_aligned,
-    node_inspect, requests,
+    node_inspect,
 };
 use crate::plan::unnest::host_plan::{
-    pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim, star_probe, xdim_key_col,
+    pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim, star_probe,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -160,12 +162,9 @@ unsafe fn open_pred(
 ) -> Result<Box<DimTestPred>, SiftError> {
     let mut pr = DimTestPred::new();
     let ccols = node_inspect(list_nth(spec.as_ptr().cast(), 1)?)?;
-    let mut dr = requests::Datum::default();
-    dr.i32s[0] = 5;
-    dr.u64s[0] = ccols.u64s[0];
-    let detoast = dr.execute()?;
-    let bptr = detoast.arg0.cast::<u8>();
-    let nin = ((detoast.u32s[0] as usize) / size_of::<CSiftAggCol>()) as i32;
+    let detoast = pg::packed_bytes(ccols.u64s[0])?;
+    let bptr = detoast.data.cast::<u8>();
+    let nin = ((detoast.len as u32 as usize) / size_of::<CSiftAggCol>()) as i32;
     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
     for i in 0..nin as usize {
         // SAFETY: `bptr` holds `nin` packed `CSiftAggCol` structs from detoasted bytea.
@@ -326,7 +325,7 @@ fn dim_key_slot(
     slot: &impl Fn(&CSiftAggCol) -> Option<c_int>,
 ) -> Result<c_int, SiftError> {
     if xdim_key_is_col(dim, key) && dim.fsrc[key] == SAGG_SRC_ATTR {
-        let col = xdim_key_col(dim, key as i32)?;
+        let col = xdim_key_col(dim, key as usize)?;
         return Ok(slot(&col).unwrap_or(-1));
     }
     Ok(-1)

@@ -1,6 +1,5 @@
 use crate::hooks::{
-    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate,
-    runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create, sift_agg_group_takes_cells,
+    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate, sift_agg_group_takes_cells,
     sift_agg_group_update_cells, sift_agg_par_run, sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run,
     sift_agg_pipe_semi, sift_agg_scope_member_key, sift_scope_changed, sift_scope_members, sift_scope_take,
 };
@@ -11,8 +10,6 @@ use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::get_func_rettype;
-#[cfg(feature = "host-pg")]
-mod join_exec;
 pub mod scope_join;
 use super::u2p;
 use crate::plan::host::fields::*;
@@ -43,20 +40,15 @@ use crate::plan::s1::exports::{
     sift_agg_clause_bind, sift_agg_clause_make_params, sift_agg_pgexpr_derive, sift_agg_pgexpr_eval,
     sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars,
 };
-use crate::plan::scope::route_plan::sift_agg_scope_router;
 use sift_pg_agg_abi::externs::{
-    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecIndexEvalRuntimeKeys, ExplainPropertyBool,
-    ExplainPropertyInteger, ExplainPropertyUInteger, FreeExprContext, TupleDescInitEntry, TupleDescInitEntryCollation,
-    fmgr_info, index_endscan, table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
-    tuplesort_performsort, tuplesort_puttupleslot, tuplestore_end,
+    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExprContext, TupleDescInitEntry,
+    TupleDescInitEntryCollation, fmgr_info, index_endscan, table_slot_create, tuplestore_end,
 };
 use sift_pg_base::pg::{McxtOps, McxtRef};
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
     pub(crate) fn ExecStoreVirtualTuple(sl: *mut sift_abi::HostSlot) -> *mut c_void;
-    fn InstrEndLoop(ins: *mut c_void);
-    fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
     fn BlessTupleDesc(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
     fn construct_empty_array(ty: u32) -> *mut c_void;
     fn pg_detoast_datum(d: *mut c_void) -> *mut c_void;

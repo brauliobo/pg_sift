@@ -11,18 +11,17 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
+use crate::plan::host::pg;
 pub use crate::plan::unnest::elements_quals::{
     elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
 };
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP,
-    UNNEST_TAG_VAR as TAG_VAR, requests,
-};
-use crate::plan::unnest::host::{
-    cb_finish, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode,
-    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, make_const, make_string_cstr, make_var,
-    mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
+    UNNEST_TAG_VAR as TAG_VAR, cb_finish, expr_collation, expr_input_collation, expr_type, expr_typmod,
+    get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth,
+    make_const, make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals,
+    strip_relabel, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::agg_node_may_raise;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -95,14 +94,11 @@ fn const_values(c_ptr: NodeOpt<'_>, scalar: bool, elem: u32) -> Result<*mut sift
             Ok(ptr::null_mut())
         };
     }
-    let mut ar = requests::Array::default();
-    ar.i32s[0] = 0;
-    ar.u64s[0] = c.u64s[0];
-    let ainfo = ar.execute()?;
-    if ainfo.i32s[0] != 1 || ainfo.u32s[0] != elem {
+    let ainfo = pg::array_info(c.u64s[0])?;
+    if ainfo.dimensions != 1 || ainfo.element as u32 != elem {
         return Ok(ptr::null_mut());
     }
-    let dec = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(ainfo.arg0)? })?;
+    let dec = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(ainfo.array)? })?;
     let n = dec.count;
     if n == 0 || n as usize > SIFT_AGG_XPARTS {
         return Ok(ptr::null_mut());
@@ -422,14 +418,13 @@ unsafe fn elem_reads_mut_node(n: NodeOpt<'_>, c: &mut ElemReadsCtx<'_>) -> Resul
     }
     let root = c.p.root;
     let in_short = &raw mut c.in_short;
-    let mut mr = requests::Mutate::default();
-    mr.i32s[0] = 2;
-    mr.arg0 = n.as_ptr().cast();
-    mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
-    mr.arg2 = ptr::from_mut(c).cast();
-    mr.arg3 = root;
-    mr.arg4 = in_short.cast();
-    Ok(mr.execute()?.arg0)
+    pg::short_mutate(
+        n.as_ptr().cast(),
+        (elem_reads_mut_cb as *mut u8).cast(),
+        ptr::from_mut(c).cast(),
+        root.cast(),
+        in_short.cast(),
+    )
 }
 unsafe extern "C" fn elem_reads_mut_cb(
     n: *mut PgNode,

@@ -2,6 +2,7 @@
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::CAggPlan;
+use crate::plan::host::pg as host_pg;
 
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, zero_col};
@@ -15,12 +16,12 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::pg;
 use crate::plan::host::scope::run;
+use crate::plan::host::scope::shape;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{cte, pg};
 use crate::plan::join::pg::u64_p;
 use crate::plan::rewrites::planner::remap_parent_schema_rs;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{
@@ -95,8 +96,7 @@ pub fn read_of_rs(p: *mut PgNode, e: *mut PgNode, num_ok: bool, co: &mut CSiftAg
     run_col_or_var(p, e, co, |p, e, co| cols::read_column(p, e, num_ok, true, co))
 }
 pub fn member_vatt_rs(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<(i32, u32), SiftError> {
-    let (p, e) = (u64_p(plan.node()), u64_p(expr.node()));
-    let flag = cte::columns(&[4, p, 0, e, 12, 0, 0, 0])?[0] as i64 as i32;
+    let flag = shape::unnest_test_vatt(plan, expr)?;
     if flag != 0 {
         return Ok((flag, BOOLOID));
     }
@@ -104,16 +104,14 @@ pub fn member_vatt_rs(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<(i32, u32)
     if !cols::member(plan, expr, &mut col)? {
         return Ok((0, 0));
     }
-    let cp = ptr::from_mut(&mut col).cast::<c_void>();
-    let res = cte::columns(&[4, p, u64_p(cp), 0, 11, 0, 0, 0])?;
-    Ok((res[0] as i64 as i32, res[1] as u32))
+    Ok((crate::plan::host::inlines::sift_agg_col_input_attno(ptr::from_ref(&col).cast()) as i32, col.typid))
 }
 pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: bool) -> Result<u64, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };
     if expr.is_none() || checks::has_jsonb(e)? == 0 {
         return Ok(u64_p(expressions::copy_node(expr)?.node()));
     }
-    cols::json_vars(plan, expr, values, is_test)
+    Ok(u64_p(cols::json_vars(plan, expr, values, is_test)?))
 }
 pub fn doc_nulls_as_presence_rs(p: *mut PgNode, e: u64) -> Result<u64, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };
@@ -171,13 +169,17 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
     let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
     if is_tab && !tab_att.is_null() {
         let own_natts = fd_get(sch, FD_SCH_NATTS) as i32;
-        let own_atts = fd_get(sch, FD_SCH_ATTS);
+        let own_atts = fd_ptr(sch, FD_SCH_ATTS);
         let own_first = fd_ptr(sch, FD_SCH_ATT_FIRST);
         let own_nleaves = fd_ptr(sch, FD_SCH_ATT_NLEAVES);
         let own_opfam = fd_ptr(sch, FD_SCH_ATT_OPFAM);
         let na = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_MAXATT) as i32;
         let att_sz = expressions::store_sizes()? & 0xffff;
-        let as_ptr = if own_atts != 0 { u64_p(expressions::alloc_zero((na.max(1) as u64) * att_sz)?) } else { 0 };
+        let as_ptr = if own_atts.is_null() {
+            ptr::null_mut()
+        } else {
+            expressions::alloc_zero((na.max(1) as u64) * att_sz)?.cast::<PgNode>()
+        };
         let n = na.max(0) as usize;
         let slots = own_natts.max(0) as usize + 1;
         // The table map has one entry per parent column. Schema arrays also include slot zero.
@@ -193,15 +195,15 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
         fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf);
         fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl);
         fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof);
-        if as_ptr != 0 {
+        if !as_ptr.is_null() {
             for (i, &ta) in map.iter().enumerate() {
                 if ta > 0 {
-                    cte::columns(&[8, u64_p(p), 2, as_ptr, own_atts, i as u64, (ta - 1) as u64, 0])?;
+                    host_pg::cte_copy_att(as_ptr, i as i64, own_atts.cast(), i64::from(ta - 1))?;
                 }
             }
         }
         fd_set(sch, FD_SCH_NATTS, na as i64 as u64);
-        fd_set(sch, FD_SCH_ATTS, as_ptr);
+        fd_set_ptr(sch, FD_SCH_ATTS, as_ptr);
     } else if is_tab && fd_get(sch, FD_SCH_LEAVES) != 0 && (expressions::json_features(p)? & 32) != 0 {
         let natts = fd_get(sch, FD_SCH_NATTS) as usize;
         let js = expressions::alloc_zero((natts + 1) as u64)?;
@@ -209,34 +211,28 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
             let ty = pg::attribute_type(u64::from(relid), a as i64)? as u32;
             arr_set(js, 1, a as u64, u64::from(ty == JSONBOID))?;
         }
-        cte::columns(&[
-            8,
-            u64_p(p),
-            1,
-            fd_get(sch, FD_SCH_LEAVES),
-            fd_get(sch, FD_SCH_ATT_FIRST),
-            fd_get(sch, FD_SCH_ATT_NLEAVES),
-            u64_p(js),
-            0,
-        ])?;
+        run::set_plan_leaves(
+            p,
+            fd_ptr(sch, FD_SCH_LEAVES),
+            fd_ptr(sch, FD_SCH_ATT_FIRST),
+            fd_ptr(sch, FD_SCH_ATT_NLEAVES),
+            js,
+        );
     }
-    cte::columns(&[8, u64_p(p), 4, u64::from(relid), 0, 0, 0, 0])?;
+    host_pg::cte_test_inval(relid, ptr::null_mut())?;
     Ok(is_tab)
 }
 pub fn plan_index_rs(p: *mut PgNode, irel: *mut PgNode) -> Result<(), SiftError> {
     let colrel = expressions::index_relation(irel)?;
     fd_set_ptr(p, FD_AP_COLREL, colrel);
     if !colrel.is_null() {
-        cte::columns(&[
-            8,
-            u64_p(p),
-            1,
-            fd_get(colrel, FD_COLREL_SCHEMA),
-            fd_get(colrel, FD_COLREL_FIRST),
-            fd_get(colrel, FD_COLREL_NLEAVES),
-            fd_get(colrel, FD_COLREL_JSON),
-            0,
-        ])?;
+        run::set_plan_leaves(
+            p,
+            fd_ptr(colrel, FD_COLREL_SCHEMA),
+            fd_ptr(colrel, FD_COLREL_FIRST),
+            fd_ptr(colrel, FD_COLREL_NLEAVES),
+            fd_ptr(colrel, FD_COLREL_JSON),
+        );
     }
     let irid = expressions::relation_oid(irel)?;
     let ops = if !colrel.is_null() && fd_get(colrel, FD_COLREL_STALE) != 0 {
@@ -248,7 +244,7 @@ pub fn plan_index_rs(p: *mut PgNode, irel: *mut PgNode) -> Result<(), SiftError>
     if !ops.is_null() && run::load_schema(p, irid, 0)? == 0 {
         fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<PgNode>());
     }
-    cte::columns(&[8, u64_p(p), 5, u64_p(irel), 0, 0, 0, 0])?;
+    host_pg::cte_test_inval(0, irel)?;
     Ok(())
 }
 pub(crate) fn read_numeric_path_rs(
@@ -264,11 +260,9 @@ pub(crate) fn read_numeric_path_rs(
     if expressions::expression_info(node)?[0] as u32 != NUMERICOID {
         return Ok(false);
     }
-    let p = ptr::from_mut(ap);
-    let ex = if ap.colrel.is_null() { node } else { col_mut_rs(unsafe { borrow_node(p) }, node, 0)? };
-    let out = u64_p(ptr::from_mut(co));
-    Ok(cte::columns(&[4, u64_p(p), out, u64_p(ex.node()), 2, 1, 0, 0])?[0] != 0
-        || cte::columns(&[4, u64_p(p), out, u64_p(expr.as_ptr()), 4, 1, 0, 0])?[0] != 0)
+    let plan = unsafe { borrow_node(ptr::from_mut(ap).cast::<PgNode>()) };
+    let ex = if ap.colrel.is_null() { node } else { col_mut_rs(plan, node, 0)? };
+    Ok(shape::json_read_column(plan, ex, true, co)? || shape::json_map_member(plan, node, true, co)?.is_some())
 }
 pub fn plan_doc_column_rs(p: *mut PgNode, e: u64, co: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };

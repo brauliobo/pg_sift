@@ -52,9 +52,9 @@ impl JqVarsHost for S1JqHost<'_> {
     }
     fn member_vatt(&mut self, n: JqNodeId) -> Result<Option<(i32, u32)>, SiftError> {
         let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
-        let mv = jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, crate::pg::node_ptr(n.0))?;
-        let va = mv.0 as i64 as i32;
-        Ok((va != 0).then_some((va, mv.1 as u32)))
+        // SAFETY: `n` is a live PG expression node for this rewrite pass.
+        let (va, ty) = vs.resolve_member(unsafe { PgRef::from_raw(crate::pg::node_ptr(n.0)) })?;
+        Ok((va != 0).then_some((va, ty)))
     }
     fn has_unguarded_member(&mut self, id: i32) -> Result<bool, SiftError> {
         let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
@@ -285,7 +285,7 @@ pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
         truth: vs.truth,
         presence: vs.presence,
         guarded: vs.guarded,
-        has_member: vs.member_fn != 0,
+        has_member: vs.has_member(),
     };
     let rel = vs.rel;
     let mut host = S1JqHost { rel, vs: Some(vs) };
@@ -380,6 +380,38 @@ pub fn json_map_member(rel: *const PgNode, e: *const PgNode) -> Result<Option<(C
     }
     Ok(None)
 }
+fn json_vars_with(
+    rel: *const PgNode,
+    e: NodeOpt<'_>,
+    values: bool,
+    truth: bool,
+    member_fn: u64,
+    member_rs: Option<fn(NodeOpt<'_>, NodeOpt<'_>) -> Result<(i32, u32), SiftError>>,
+    member_arg: u64,
+    member_plan: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    let e_u = u64_p(e.as_ptr());
+    if e.is_none() || !expr_has_jsonb(e_u)? {
+        return Ok(crate::pg::node_ptr(native_ast::copy(e.as_ptr())?));
+    }
+    let mut vs = VarsState {
+        rel,
+        values,
+        truth,
+        presence: false,
+        guarded: false,
+        member_fn,
+        member_rs,
+        member_arg,
+        member_plan,
+        unguarded_members: 0,
+    };
+    let out = vars_step(e_u, &mut vs)?;
+    if vs.unguarded_members != 0 {
+        let _ = ast::bms_free(crate::pg::node_ptr(vs.unguarded_members))?;
+    }
+    Ok(crate::pg::node_ptr(out))
+}
 pub fn json_vars(
     rel: NodeOpt<'_>,
     e: NodeOpt<'_>,
@@ -388,25 +420,17 @@ pub fn json_vars(
     member: NodeOpt<'_>,
     arg: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
-    let e_u = u64_p(e.as_ptr());
-    if e.is_none() || !expr_has_jsonb(e_u)? {
-        return Ok(crate::pg::node_ptr(native_ast::copy(e.as_ptr())?));
-    }
-    let mut vs = VarsState {
-        rel: rel.as_ptr(),
-        values,
-        truth,
-        presence: false,
-        guarded: false,
-        member_fn: u64_p(member.as_ptr()),
-        member_arg: u64_p(arg.as_ptr()),
-        unguarded_members: 0,
-    };
-    let out = vars_step(e_u, &mut vs)?;
-    if vs.unguarded_members != 0 {
-        let _ = ast::bms_free(crate::pg::node_ptr(vs.unguarded_members))?;
-    }
-    Ok(crate::pg::node_ptr(out))
+    json_vars_with(rel.as_ptr(), e, values, truth, u64_p(member.as_ptr()), None, u64_p(arg.as_ptr()), ptr::null_mut())
+}
+pub fn json_vars_rs(
+    rel: *const PgNode,
+    e: NodeOpt<'_>,
+    values: bool,
+    truth: bool,
+    member: fn(NodeOpt<'_>, NodeOpt<'_>) -> Result<(i32, u32), SiftError>,
+    plan: NodeOpt<'_>,
+) -> Result<*mut PgNode, SiftError> {
+    json_vars_with(rel, e, values, truth, 0, Some(member), 0, plan.as_ptr())
 }
 pub fn json_type_col(rel: NodeOpt<'_>, v: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     let vatt = ((pg_fields::var_info(v.as_ptr()) >> 16) & 0xffff) as i16 as i32;

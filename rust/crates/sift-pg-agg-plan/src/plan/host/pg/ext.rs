@@ -476,3 +476,20 @@ pub(crate) fn float4(value: f64) -> Result<u64, SiftError> {
 pub fn float8(value: f64) -> Result<u64, SiftError> {
     Ok(value.to_bits())
 }
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct ApCteRead {
+    pub(crate) read: Ptr,
+    pub(crate) found: bool,
+}
+pg_call!(cte_plan, sift_ap_cte_plan, (adaptive: Borrowed, query: Borrowed, plain: Borrowed), Ptr);
+pg_call!(cte_plan_context, sift_ap_cte_plan_context, (adaptive: Borrowed), Ptr);
+pg_action!(cte_memo_tables, sift_ap_cte_memo_tables, (memo: Borrowed));
+pg_call!(cte_read_enter, sift_ap_cte_read_enter, (memo: Borrowed, owner: Borrowed, cte: Borrowed), ApCteRead);
+pg_action!(cte_mark, sift_ap_cte_mark, (walk: Borrowed, owner: Borrowed, cte: Borrowed, read: Borrowed));
+pg_call!(swap_relation_stats_hook, sift_ap_cte_swap_relation_stats_hook, (hook: Ptr), Ptr);
+pg_action!(cte_member_col, sift_ap_cte_member_col, (plan: Borrowed, attno: i32, column: Ptr));
+pg_call!(cte_datum_resolver, sift_ap_cte_datum_resolver, (), Ptr);
+pg_call!(cte_unnest_elems, sift_ap_cte_unnest_elems, (plan: Borrowed, node: Borrowed), Ptr);
+pg_action!(cte_copy_att, sift_ap_cte_copy_att, (dst: Ptr, index: i64, src: Ptr, attribute: i64));
+pg_action!(cte_test_inval, sift_ap_cte_test_inval, (relid: u32, index: Ptr));

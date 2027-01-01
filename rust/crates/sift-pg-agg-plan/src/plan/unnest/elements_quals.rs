@@ -8,14 +8,17 @@ use crate::plan::abi::unnest::{
     SIFT_ELEM_KIND_JNULL, ext_stream_mut,
 };
 use crate::plan::consts::{AGG_REFUSE_WHERE, F_JSONB_EQ, F_NUMERIC_JSONB, SAGG_E_EACH};
+use crate::plan::host::unnest::ops::{set_bool_args, set_null_test_arg, set_operator, set_saop_lhs};
+use crate::plan::pb::refuse;
+use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
-    UNNEST_TAG_VAR as TAG_VAR, agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator, get_opcode, lappend,
-    lappend_int, list_first, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current, mutator_recurse,
-    node_inspect, pg_copy, requests, text_bytes_equal,
+    UNNEST_TAG_VAR as TAG_VAR, agg_type_native, cb_finish, expr_type, get_commutator, get_opcode, lappend, lappend_int,
+    list_first, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current, mutator_recurse, node_inspect,
+    pg_copy, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::{each_kind_slot_inner, each_value_inner};
@@ -23,7 +26,7 @@ use crate::plan::unnest::late::late_where_plan_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::plan::quals_in_order_inner;
 use crate::plan::unnest::recordset::json_type_inner;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SCMP_EQ, SCMP_NE};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID};
@@ -123,9 +126,7 @@ pub unsafe fn elem_qual_inner(
             }
         }
         if cn.tag == TAG_DISTINCTEXPR {
-            let mut dr = requests::PlanAction::default();
-            dr.arg0 = clause.as_ptr().cast();
-            let tests = dr.execute(52)?.arg0;
+            let tests = sift_agg_distinct_tests(clause.as_ptr().cast())?;
             if !tests.is_null() {
                 return elem_qual_inner(p, PgRef::from_raw(tests.cast()), allow_param);
             }
@@ -140,11 +141,7 @@ pub unsafe fn elem_qual_inner(
                 }
                 args = lappend(args, t)?;
             }
-            let mut sr = requests::EditNode::default();
-            sr.i32s[0] = 5;
-            sr.arg0 = q;
-            sr.arg1 = args;
-            sr.execute(36)?;
+            set_bool_args(q, args);
             return Ok(q);
         }
         if cn.tag == TAG_OPEXPR && list_len(cn.ptrs[0].cast())? == 2 {
@@ -169,13 +166,7 @@ pub unsafe fn elem_qual_inner(
             {
                 return Ok(ptr::null_mut());
             }
-            let mut sr = requests::EditNode::default();
-            sr.i32s[0] = 3;
-            sr.arg0 = q;
-            sr.u32s[0] = opno;
-            sr.u32s[1] = opfuncid;
-            sr.arg1 = list_make2(var.cast(), r)?;
-            sr.execute(36)?;
+            set_operator(q, opno, opfuncid, list_make2(var.cast(), r)?);
             return Ok(q);
         }
         if cn.tag == TAG_SAOP && list_len(cn.ptrs[0].cast())? == 2 {
@@ -191,7 +182,7 @@ pub unsafe fn elem_qual_inner(
             if rn.tag != TAG_CONST && !(allow_param && qn.i32s[0] != 0 && rn.tag == TAG_PARAM) {
                 return Ok(ptr::null_mut());
             }
-            ast_set_lhs(4, q.cast(), var.cast())?;
+            set_saop_lhs(q.cast(), var.cast());
             return Ok(q);
         }
         if cn.tag == TAG_NULLTEST && cn.i32s[1] == 0 {
@@ -209,7 +200,7 @@ pub unsafe fn elem_qual_inner(
             if var.is_null() {
                 return Ok(ptr::null_mut());
             }
-            ast_set_lhs(6, q.cast(), var.cast())?;
+            set_null_test_arg(q.cast(), var.cast());
             return Ok(q);
         }
         Ok(ptr::null_mut())
@@ -336,22 +327,10 @@ unsafe fn elem_native_step(p: &mut CAggPlan, clause: NodeOpt<'_>, late: &mut boo
         Ok(q.cast())
     }
 }
-fn agg_refused_elem(p: &CAggPlan, detail: &CStr) -> Result<bool, SiftError> {
-    let mut r0 = requests::PricePlan::default();
-    r0.i32s[0] = 0;
-    if r0.execute()?.u64s[0] != 0 {
-        let tuples = {
-            let mut rr = requests::RelationPaths::default();
-            rr.arg0 = p.rel.cast();
-            rr.execute()?.f64s[1]
-        };
-        let mut r1 = requests::PricePlan::default();
-        r1.i32s[0] = 1;
-        r1.u32s[1] = AGG_REFUSE_WHERE;
-        r1.arg0 = detail.as_ptr() as *mut PgNode;
-        r1.arg1 = c"single".as_ptr() as *mut PgNode;
-        r1.f64s[0] = tuples;
-        r1.execute()?;
+fn agg_refused_elem(p: &CAggPlan, detail: &str) -> Result<bool, SiftError> {
+    if refuse::arms_noted() {
+        let tuples = p.inputs().base.map_or(0.0, |rel| rel.tuples());
+        refuse::arm_refused_rs("single", AGG_REFUSE_WHERE, Some(detail), false, tuples)?;
     }
     Ok(false)
 }
@@ -388,7 +367,7 @@ pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> Result<bool, SiftErro
                 if q.is_null() {
                     return agg_refused_elem(
                         p,
-                        c"a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, or of the value of jsonb_each with 'null'::jsonb",
+                        "a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, or of the value of jsonb_each with 'null'::jsonb",
                     );
                 }
             }
@@ -398,7 +377,7 @@ pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> Result<bool, SiftErro
         if late && (pg || !p.xseed.as_ref().map_or(true, sift_rs_un_input_of_joins)) {
             return agg_refused_elem(
                 p,
-                c"a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first",
+                "a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first",
             );
         }
         (*p.xseed).elem_where = steps.cast();

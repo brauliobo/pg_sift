@@ -13,7 +13,8 @@ use crate::plan::consts::{
     F_DATE_PLI, F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_INTEGER_PL_DATE,
     F_INTERVAL_PL_DATE, SIFT_AGG_PGX_RELID,
 };
-use crate::plan::unnest::host::{contain_volatile, mcxt_pfree, requests, text_datum_to_cstr};
+use crate::plan::host::pg as host_pg;
+use crate::plan::unnest::host::{contain_volatile, mcxt_pfree, text_datum_to_cstr};
 use crate::plan::unnest::host_plan::load_derive_pgexpr;
 use core::ffi::c_int;
 use sift_abi::pg::{DATEOID, INT4OID, INTERVALOID, TEXTOID};
@@ -148,11 +149,7 @@ fn match_month_expr(
         interval.day = days as i32;
     } else {
         let Some(value) = constant(iv, INTERVALOID) else { return Ok(None) };
-        let mut ir = requests::Datum::default();
-        ir.i32s[0] = 7;
-        ir.u64s[0] = value;
-        ir.arg0 = core::ptr::from_mut(&mut interval).cast();
-        ir.execute()?;
+        host_pg::copy_interval(value, core::ptr::from_mut(&mut interval).cast())?;
         let finite = !matches!(
             (interval.month, interval.day, interval.time),
             (i32::MIN, i32::MIN, i64::MIN) | (i32::MAX, i32::MAX, i64::MAX)

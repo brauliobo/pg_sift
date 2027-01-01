@@ -4,7 +4,7 @@ use super::read::{clamp_row_est, dim_price, pg_cost_params};
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_HASH as TAG_HASH, PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
     PB_TAG_SORT as TAG_SORT, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, PathOpt, PlanOpt,
-    RelOpt, RootOpt, StmtOpt, TAG_CTE_SCAN, TAG_MEMOIZE, TAG_RESULT, backend, opt_abi, pg_mcxt_delete, tag_of,
+    RelOpt, RootOpt, StmtOpt, TAG_CTE_SCAN, TAG_MEMOIZE, TAG_RESULT, backend, pg_mcxt_delete, tag_of,
 };
 use crate::plan::consts::{
     BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT,
@@ -126,12 +126,8 @@ fn cached_probe_run_cost(stmt: StmtOpt<'_>, inner: Plan<'_>) -> Result<f64, Sift
             && count == index.keys
             && index.flags & 16 != 0;
         if !unique {
-            let (sel, rt) = backend::run::path_properties::plan_qual_sel(
-                opt_abi(stmt),
-                scan_qual.as_ptr().cast(),
-                scanrelid.into(),
-                relid.into(),
-            )?;
+            let (sel, rt) =
+                backend::run::path_properties::plan_qual_sel(stmt, scan_qual, scanrelid as u64, relid as u64)?;
             let mut est = if sel > 0.0 { scan_rows / sel } else { rt };
             if rt > 0.0 {
                 est = est.min(rt);

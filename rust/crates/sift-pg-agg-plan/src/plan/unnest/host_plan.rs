@@ -1,16 +1,24 @@
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::ile::keys_src::{rel_sources, sift_agg_plan_bind};
+use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
+use crate::ile::util::rel_card_view_impl;
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, node_ptr};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 use crate::plan::cost::model::SiftCardStatsView;
+use crate::plan::host::client::{fd_get, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::fields::*;
+use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::pb::core::plan_fact_ok_rs;
+use crate::plan::rewrites::plan_paths::add_join_path_impl;
 use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
 use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
-use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
+use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec};
+use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -53,13 +61,14 @@ pub(crate) fn root_info(root: PlanRootOpt<'_>) -> Result<requests::PlannerInfo, 
     super::host::planner_info(crate::pg::opt_abi(root))
 }
 pub fn extra_having(extra: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::PathTarget::default();
-    r.arg0 = extra.as_ptr();
-    Ok(r.execute()?.arg0)
+    let extra = extra.as_ptr();
+    if extra.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    Ok(field_pointer(extra, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
 pub fn fact_ok(root: PlanRootOpt<'_>, fact: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let r = requests::PlanAction { arg0: root.as_ptr().cast(), arg1: fact.as_ptr(), ..Default::default() };
-    Ok(r.execute(20)?.u64s[0] != 0)
+    plan_fact_ok_rs(root, crate::plan::pb::host_ref(crate::plan::pb::typed::<sift_pg_sys::pg::RelOptInfo>(fact)))
 }
 pub fn plan_add_path(
     p: &mut CAggPlan,
@@ -69,83 +78,80 @@ pub fn plan_add_path(
     total: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
-    let mut r = requests::JoinPath {
-        arg0: ptr::from_mut(p).cast(),
-        arg1: group_exprs.as_ptr(),
-        arg2: having.as_ptr(),
-        ..Default::default()
-    };
-    r.f64s[0] = startup;
-    r.f64s[1] = total;
-    r.f64s[2] = rows;
-    r.execute()?;
-    Ok(())
+    // SAFETY: `group_exprs` is null or a live expression list and `having` is null or a live expression.
+    let (groups, having) =
+        unsafe { (PgListRef::from_raw(group_exprs.as_ptr().cast()), PgRef::from_raw(having.as_ptr().cast())) };
+    add_join_path_impl(p, groups, having, PgListRef::NIL, startup, total, rows)
+}
+pub(crate) struct ScanSource {
+    ptr: *mut PgNode,
+    relid: u32,
+    pub is_table: bool,
+}
+fn source_at(sources: *mut PgNode, index: c_int) -> ScanSource {
+    let ptr = inspect::source(sources, index.into());
+    let relid = fd_get(ptr, FD_SIFTAGGRELSOURCE_RELOID) as u32;
+    ScanSource { ptr, relid, is_table: fd_get(ptr, FD_SIFTAGGRELSOURCE_IS_TABLE) != 0 }
+}
+fn new_plan(
+    root: PlanRootOpt<'_>,
+    fact: *mut PgNode,
+    input_rel: PlanRelOpt<'_>,
+    out_rel: NodeOpt<'_>,
+) -> Result<*mut CAggPlan, SiftError> {
+    let p = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
+    fd_set_ptr(p, FD_AGGPLAN_ROOT, root.as_ptr());
+    fd_set_ptr(p, FD_AGGPLAN_REL, fact);
+    fd_set_ptr(p, FD_AGGPLAN_PG_INPUT, input_rel.as_ptr());
+    fd_set_ptr(p, FD_AGGPLAN_OUT, out_rel.as_ptr());
+    Ok(p.cast())
 }
 pub(crate) fn for_each_source_plan<F>(
     root: PlanRootOpt<'_>,
     fact: *mut PgNode,
     input_rel: PlanRelOpt<'_>,
     out_rel: NodeOpt<'_>,
-    mut precheck: impl FnMut(&requests::SourceInfo) -> Result<bool, SiftError>,
+    mut precheck: impl FnMut(&ScanSource) -> Result<bool, SiftError>,
     mut f: F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(&mut CAggPlan, &requests::SourceInfo, *mut PgNode) -> Result<bool, SiftError>,
+    F: FnMut(&mut CAggPlan, &ScanSource, *mut PgNode) -> Result<bool, SiftError>,
 {
-    let so = requests::Sources { arg0: root.as_ptr().cast(), arg1: fact, ..Default::default() }.execute()?;
-    let srcs = so.arg0;
-    let nsrc = so.i32s[0];
-    for i in 0..nsrc {
-        let mut s_r = requests::SourceInfo::default();
-        s_r.arg0 = srcs;
-        s_r.i32s[0] = i;
-        let s_i = s_r.execute()?;
-        if !precheck(&s_i)? {
+    // SAFETY: `root` and `fact` are live planner inputs for this hook.
+    let (sources, nsources) = unsafe {
+        rel_sources(sift_pg_base::pg::planner::live(root.as_ptr())?, sift_pg_base::pg::planner::live(fact)?)
+    }?;
+    for i in 0..nsources as c_int {
+        let info = source_at(sources.cast(), i);
+        if !precheck(&info)? {
             continue;
         }
-        let p = requests::AllocatePlan {
-            arg0: root.as_ptr().cast(),
-            arg1: fact,
-            arg2: input_rel.as_ptr().cast(),
-            arg3: out_rel.as_ptr(),
-            ..Default::default()
-        }
-        .execute()?
-        .arg0;
-        let mut or = requests::PlanAction::default();
-        or.u32s[0] = s_i.u32s[0];
-        or.i32s[0] = s_i.i32s[0];
-        let source = or.execute(15)?.arg0;
+        let p = new_plan(root, fact, input_rel, out_rel)?;
+        let source: *mut PgNode = node_ptr(invoke::source_open(info.relid.into(), info.is_table.into())?);
         let step = (|| -> Result<bool, SiftError> {
-            let br = requests::PlanAction { arg0: p, arg1: s_i.arg0, arg2: source, ..Default::default() };
-            if br.execute(17)?.u64s[0] != 0 {
-                return f(unsafe { &mut *p.cast() }, &s_i, source);
+            // SAFETY: `p`, the entry of `sources` and the opened `source` are live for this step.
+            let bound = unsafe {
+                sift_agg_plan_bind(PgRef::from_raw(p.cast()), info.ptr.cast(), PgRef::from_raw(source.cast()))
+            }?;
+            if bound {
+                // SAFETY: `p` is the plan allocated above, used by nothing else here.
+                return f(unsafe { &mut *p }, &info, source);
             }
             Ok(true)
         })();
-        let mut clr = requests::CloseSource::default();
-        clr.arg0 = source;
-        clr.i32s[0] = s_i.i32s[0];
-        let _ = clr.execute();
-        // SAFETY: `p` was allocated by `AllocatePlan` above and is not used after `step` ends.
-        let _ = unsafe { mcxt_pfree(p.cast()) };
-        if !step? {
+        let closed = invoke::source_close(source.cast(), info.is_table.into());
+        // SAFETY: `p` was allocated by `new_plan` above and is not used after `step` ends.
+        let freed = unsafe { mcxt_pfree(p.cast()) };
+        let more = step?;
+        closed?;
+        freed?;
+        if !more {
             return Ok(());
         }
     }
     Ok(())
 }
-pub fn safety_flag(k: i32, p0: *const PgNode, p1: *const PgNode, i1: i32) -> Result<bool, SiftError> {
-    let mut r = requests::PlanInput::default();
-    r.i32s[0] = k;
-    r.i32s[1] = i1;
-    r.arg0 = p0.cast_mut();
-    r.arg1 = p1.cast_mut();
-    Ok(r.execute()?.u64s[0] != 0)
-}
-pub fn agg_node_may_raise(n: *const PgNode) -> Result<bool, SiftError> {
-    safety_flag(0, n.cast(), ptr::null(), 0)
-}
+pub(crate) use crate::ile::safety::node_may_raise_impl as agg_node_may_raise;
 pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<bool, SiftError> {
     for q in crate::plan::unnest::host::list_ptrs(ew.as_ptr().cast()) {
         let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q.cast())? } else { q };
@@ -261,22 +267,8 @@ pub fn clause_bind(quals: *const sift_abi::PgList, spec: &CSiftAggSpec) -> Resul
     r.arg3 = (&raw mut clause).cast();
     Ok((r.execute()?.u64s[0] != 0).then_some(clause))
 }
-pub fn xdim_key_col(d: &CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
-    let mut col = CSiftAggCol::default();
-    let mut r = requests::PlanOutput::default();
-    r.i32s[0] = 12;
-    r.i32s[1] = k;
-    r.arg0 = core::ptr::from_ref(d).cast_mut().cast();
-    r.arg1 = (&raw mut col).cast();
-    r.execute()?;
-    Ok(col)
-}
 pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
-    let mut r = requests::PlanOutput::default();
-    r.i32s[0] = 9;
-    r.u32s[0] = relid;
-    r.i32s[1] = i32::from(is_table);
-    Ok(r.execute()?.arg0.cast())
+    Ok(rel_card_view_impl(relid, is_table)?.cast())
 }
 pub fn star_dim(star: NodeOpt<'_>, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
     let mut r = requests::PipeExec::default();
@@ -318,10 +310,7 @@ pub fn pipe_gated(
     r.execute()?;
     Ok(())
 }
-pub fn agg_key_unique_on(rel: *mut sift_abi::HostRel, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
-    let mut r = requests::PlanAction::default();
-    r.arg0 = rel.cast();
-    r.i32s[0] = keys.len() as i32;
-    r.arg1 = keys.as_ptr() as *mut PgNode;
-    Ok(r.execute(30)?.u64s[0] != 0)
+pub fn agg_key_unique_on<T>(rel: PgRef<'_, T>, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
+    // SAFETY: `rel` is a live planner relation and `keys` holds the given number of keys.
+    unsafe { rel_unique_on_impl(sift_pg_base::pg::planner::live(rel.as_ptr())?, &UniqueIndexKey::read(keys)) }
 }

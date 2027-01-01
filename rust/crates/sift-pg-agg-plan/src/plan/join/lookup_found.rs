@@ -366,25 +366,23 @@ pub fn cb_lookup_reads_walk(
 ) -> Result<u64, SiftError> {
     let ps: *mut PgNode = ps_r.as_ptr().cast();
     let ps0 = join_host::structs::tail::plan_state(ps)?;
-    let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
-    if !ps1[3].is_null() {
+    if let Some([ntuples, nfiltered1, nfiltered2, nloops]) = join_host::complex::tail::instrumentation_totals(ps_r)? {
         let ptag = (join_host::structs::tail::plan(ps0.1)?.0 & 0xffff) as u32;
         let is_scan = matches!(ptag, 1..=4);
         let is_ix = matches!(ptag, 2 | 3 | 5);
-        let ins = join_host::complex::tail::planner_cost_units(ps1[3])?;
         accum_lookup_reads(sift_col_api::agg_join::host_ops::AccumLookupReadsArgs {
             is_table_or_index_scan: is_scan,
             is_index_scan: is_ix,
-            ntuples: f64::from_bits(ins.0),
-            nfiltered1: f64::from_bits(ins.1),
-            nfiltered2: f64::from_bits(ins.2),
-            nloops: f64::from_bits(ins.3),
+            ntuples,
+            nfiltered1,
+            nfiltered2,
+            nloops,
             read: &mut r.read,
             loaded: &mut r.loaded,
             index_scans: &mut r.index_scans,
         });
     }
-    join_host::exec_state_callback(ps, ptr::from_mut(r).cast()).map(|v| v[0])
+    join_host::walk_lookup_reads(ps_r, r).map(u64::from)
 }
 pub unsafe extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
     let (Some(ps_r), Some(r)) = (unsafe { (PgRef::from_raw(ps.cast()), r.as_mut()) }) else {
@@ -479,7 +477,7 @@ pub fn sift_agg_found_planned(
         parent_oid,
         i64::from(xd.kcol[0]) as u64,
     )?
-    .0 as i64 as i32;
+    .0;
     crate::plan::host::pg::table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK)?;
     crate::plan::host::pg::index_close(index, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(conn >= 0)
@@ -519,7 +517,7 @@ pub fn sift_agg_found_open(
             parent_oid,
             i64::from(key) as u64,
         )?;
-        let conn = cr.0 as i64 as i32;
+        let conn = cr.0;
         if conn < 0 {
             return Ok(ptr::null_mut());
         }
@@ -534,10 +532,9 @@ pub fn sift_agg_found_open(
             PgRef::from_raw(f_in.ops as *mut PgNode),
             PgRef::from_raw(f_in.index.cast()),
             conn as u64,
-            PgRef::from_raw((&raw mut stamp).cast()),
+            &mut stamp,
         )?;
-        let mut why: *const c_char = pr.0.cast();
-        let clean = !pr.1.is_null();
+        let (mut why, clean) = pr;
         let journal = (&*parent.cast(), &*pidx.cast());
         let snap = f_in.snap.cast::<sift_abi::HostSnap>().as_ref();
         if why.is_null() {
@@ -609,17 +606,16 @@ pub unsafe extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAgg
 }
 pub unsafe extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut sift_abi::PgExplainState) {
     pg_call(|| {
-        let Some(st) = (unsafe { s.as_ref() }) else {
+        let (Some(st), es) = (unsafe { (s.as_ref(), PgRef::from_raw(es)) }) else {
             return Ok(());
         };
-        let e = es.cast::<c_void>();
         if st.proofs > 0 {
-            join_host::explain_count(e.cast(), c"Lookup Existence Proofs", i64::from(st.proofs) as u64)?;
-            join_host::explain(e.cast(), c"Lookup Keys Requiring Verification".as_ptr().cast(), 2, &[0, st.keys])?[0];
-            join_host::explain_count(e.cast(), c"Parent Heap Fetches", st.probes)?;
+            join_host::explain_count(es, c"Lookup Existence Proofs", i64::from(st.proofs) as u64)?;
+            join_host::explain_count(es, c"Lookup Keys Requiring Verification", st.keys)?;
+            join_host::explain_count(es, c"Parent Heap Fetches", st.probes)?;
         }
         if !st.why.is_null() {
-            join_host::explain(e.cast(), c"Lookup Proof Fallback".as_ptr().cast(), 0, &[u64_p(st.why)])?[0];
+            join_host::explain_text(es, c"Lookup Proof Fallback", st.why)?;
         }
         Ok(())
     });

@@ -156,13 +156,11 @@ pub fn implied_equalities<'a>(
     outer: &[u32],
     inner: PgRef<'_, sys::RelOptInfo>,
 ) -> Result<Clauses<'a>, SiftError> {
-    let set = |rels: &[u32]| {
-        // SAFETY: each step adds to the set of the step before.
-        rels.iter().fold(ptr::null_mut(), |set, &rel| unsafe { sys::bms_add_member(set, rel as c_int) })
-    };
     // SAFETY: the planner state and the relation are live, and the new list lives with them.
     unsafe {
         let clauses = guard(|| {
+            let set =
+                |rels: &[u32]| rels.iter().fold(ptr::null_mut(), |set, &rel| sys::bms_add_member(set, rel as c_int));
             sys::generate_join_implied_equalities(raw(root), set(join), set(outer), raw(inner), ptr::null_mut())
         })?;
         Ok(PgListRef::from_raw(clauses.cast()))

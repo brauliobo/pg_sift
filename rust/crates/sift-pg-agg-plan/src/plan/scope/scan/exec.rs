@@ -1,6 +1,8 @@
 //! "Sift Scope Scan": aggregates the rows of the members that the scope keys of a query have.
 use super::*;
+use crate::pg::node_ptr;
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
+use crate::plan::host::invoke;
 use crate::plan::node::misc::exec_reset_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, exec};
@@ -127,7 +129,7 @@ struct ScopeScanSource {
 impl ScopeScanSource {
     fn open(node: &PgCustomScanState, plan: SourcePlan) -> Result<Self, SiftError> {
         let (spec, none) = (plan.spec(), ptr::null_mut::<PgNode>());
-        let rel = cat::source_open(spec.relid.into(), spec.is_table.into())?;
+        let rel = node_ptr(invoke::source_open(spec.relid.into(), spec.is_table.into())?);
         let mut source = Self {
             plan,
             rel,
@@ -185,7 +187,7 @@ impl ScopeScanSource {
         if !is_table {
             cat::table_close(self.heap, PG_LOCK_NO_LOCK)?;
         }
-        cat::source_close(self.rel, is_table.into())
+        invoke::source_close(self.rel, is_table.into()).map(drop)
     }
 
     fn member_type(&self) -> Result<MemberType, SiftError> {

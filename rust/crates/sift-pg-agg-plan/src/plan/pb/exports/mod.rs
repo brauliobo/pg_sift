@@ -159,9 +159,11 @@ pub unsafe extern "C" fn sift_text_qual_of(
 }
 pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut PgNode, cx: *mut PgNode) -> bool {
     planner_entry(|| {
-        misc::scope_memo_publish_rs(s.cast(), unsafe {
-            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast())
-        })
+        // SAFETY: the caller gives a memo slot and the context it filled for it.
+        let (slot, context) = unsafe {
+            (PgRef::from_raw(s), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()))
+        };
+        crate::plan::pb::backend::run::memos::memo_publish(slot, context)
     })
 }
 #[unsafe(no_mangle)]
@@ -234,12 +236,15 @@ pub unsafe extern "C" fn sift_agg_card_rel(
     v: *mut PgNode,
 ) -> bool {
     planner_entry(|| {
-        card_prune::card_rel_rs(
-            unsafe { PgRef::from_raw(r.cast()) },
-            unsafe { PgRef::from_raw(l) },
-            unsafe { PgRef::from_raw(ix) },
-            unsafe { crate::plan::pb::core::CardStatsView::from_raw(v.cast()) },
-        )
+        let (root, rel, index, stats) = unsafe {
+            (
+                PgRef::from_raw(r.cast()),
+                PgRef::from_raw(l),
+                PgRef::from_raw(ix),
+                crate::plan::pb::core::CardStatsView::from_raw(v.cast()),
+            )
+        };
+        card_prune::card_rel_rs(root, rel, index, stats)
     })
 }
 pub unsafe extern "C" fn sift_agg_card_groups(

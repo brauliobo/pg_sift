@@ -1,8 +1,8 @@
 use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node};
-use crate::plan::host::inlines::pack;
 use crate::plan::host::pg;
+use crate::plan::pb::core::CardStatsView;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -318,15 +318,15 @@ pub(crate) fn range_clause_selec(
     fd_set(ri, FD_RESTRICTINFO_OUTER_SELEC, ns_val);
     Ok(())
 }
-pub(crate) fn range_stats(
-    relation: *mut PgNode,
-    leaf: u64,
-    column: u64,
-) -> Result<(u64, u64, i64, i64), sift_host::SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    pack!(ap, p = [relation], u[2] = [leaf, column]);
-    let r = op_d(4, 4, ap)?;
-    Ok((r.action, r.hook, r.kind, r.index))
+unsafe extern "C" {
+    fn sift_ap_card_zone(stats: *const c_void, leaf: u32, column: u32, out: &mut [u64; 4]);
+}
+/// The rows that are null, the flags, and the lowest and highest value of `column` in the sample of `leaf`.
+pub(crate) fn range_stats(stats: CardStatsView<'_>, leaf: u32, column: u32) -> (u64, u64, i64, i64) {
+    let mut out = [0u64; 4];
+    // SAFETY: `stats` is the live view of the statistics.
+    unsafe { sift_ap_card_zone(stats.as_ptr().cast(), leaf, column, &mut out) };
+    (out[0], out[1], out[2] as i64, out[3] as i64)
 }
 pub(crate) fn range_bound(r: *mut PgNode, ft: u64) -> Result<Option<Option<(i64, i64)>>, sift_host::SiftError> {
     let rty = fd_get(r, FD_CONST_CONSTTYPE);

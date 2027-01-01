@@ -14,14 +14,14 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{
     DEFAULT_COLLATION_OID, F_JSONB_EXISTS, F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS, INTEGER_BTREE_FAM_OID,
 };
+use crate::plan::host::pg;
+use crate::plan::qual::exports::sift_agg_json_text_unambiguous;
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
 use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
-};
-use crate::plan::unnest::host::{
     check_stack_and_interrupts, func_args, get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit,
     lappend, list_first, list_len, list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause,
-    make_var, mcxt_alloc, node_children, node_inspect, requests, strip_relabel,
+    make_var, mcxt_alloc, node_children, node_inspect, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -47,11 +47,7 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
     match typid {
         TEXTOID => {
             let l = lit.ok_or_else(|| SiftError::invariant("missing text literal"))?;
-            let mut tr = requests::Datum::default();
-            tr.i32s[0] = 3;
-            tr.i32s[1] = l.len;
-            tr.arg0 = l.s as *mut PgNode;
-            Ok((tr.execute()?.arg0) as usize as u64)
+            Ok(pg::text_with_len(l.s as *mut PgNode, l.len.into())? as usize as u64)
         }
         BOOLOID => Ok(u64::from(lit.is_some_and(|l| l.b))),
         FLOAT8OID => Ok(fv.to_bits()),
@@ -133,22 +129,14 @@ unsafe fn fill_atom_spec(
         return Ok(false);
     }
     if lit.kind as u8 == b's' && astext {
-        let mut dr = requests::Datum::default();
-        dr.i32s[0] = 4;
-        dr.i32s[1] = lit.len;
-        dr.arg0 = lit.s as *mut PgNode;
-        let dup = dr.execute()?.arg0;
-        let mut ur = requests::PlanAction::default();
-        ur.arg0 = dup;
-        out.text_unambiguous = ur.execute(48)?.u64s[0] != 0;
+        let dup = pg::duplicate_n(lit.s as *mut PgNode, lit.len as u64)?;
+        // SAFETY: `dup` is the NUL-terminated copy of the literal made above.
+        out.text_unambiguous = unsafe { sift_agg_json_text_unambiguous(dup.cast()) };
     } else if lit.kind as u8 == b'n' {
         if typ == FLOAT8OID {
-            let mut fr = requests::Array::default();
-            fr.i32s[0] = 3;
-            fr.arg0 = lit.num.cast();
-            let fo = fr.execute()?;
-            out.num_f8_val = fo.f64s[0];
-            out.num_f8_ok = fo.u64s[0] != 0;
+            let fo = pg::finite_double(lit.num.cast())?;
+            out.num_f8_val = fo.value;
+            out.num_f8_ok = fo.finite != 0;
         } else if matches!(typ, INT2OID | INT4OID | INT8OID)
             && let Some(iv) = numeric_int(lit.num.cast())?
         {
@@ -214,21 +202,14 @@ fn parse_filter_ast(
 ) -> Result<i32, SiftError> {
     unsafe {
         check_stack_and_interrupts()?;
-        let mut hr = requests::JsonPath::default();
-        hr.i32s[0] = 3;
-        hr.arg0 = v_buf.as_mut_ptr().cast();
-        if hr.execute()?.u64s[0] != 0 || nodes.len() >= PATH_AST_MAX_NODES {
+        if pg::path_has_next(v_buf.as_mut_ptr().cast())? != 0 || nodes.len() >= PATH_AST_MAX_NODES {
             c.ok = false;
             return Ok(-1);
         }
         let sz = v_buf.len();
         if v_type == UN_JPI_NOT {
             let mut l_buf = vec![0u8; sz];
-            let mut ar = requests::JsonPath::default();
-            ar.i32s[0] = 4;
-            ar.arg0 = v_buf.as_mut_ptr().cast();
-            ar.arg1 = l_buf.as_mut_ptr().cast();
-            let lt = ar.execute()?.i32s[0];
+            let lt = pg::path_arg(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast())? as i32;
             let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)?;
             if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
                 c.ok = false;
@@ -238,25 +219,17 @@ fn parse_filter_ast(
             nodes.push(PathExprNode { lhs: li as u16, rhs: 0, kind: 1, _pad: 0 });
             return Ok(idx);
         }
-        let mut cr = requests::JsonPath::default();
-        cr.i32s[0] = 7;
-        cr.arg0 = v_buf.as_mut_ptr().cast();
-        let mut op = cr.execute()?.u64s[0] as i32;
+        let mut op = pg::path_compare(v_buf.as_mut_ptr().cast())? as i32;
         if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
             c.ok = false;
             return Ok(-1);
         }
         let mut l_buf = vec![0u8; sz];
         let mut r_buf = vec![0u8; sz];
-        let mut lr = requests::JsonPath::default();
-        lr.i32s[0] = 5;
-        lr.arg0 = v_buf.as_mut_ptr().cast();
-        lr.arg1 = l_buf.as_mut_ptr().cast();
-        lr.arg2 = r_buf.as_mut_ptr().cast();
-        let lo = lr.execute()?;
+        let lo = pg::path_args(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast(), r_buf.as_mut_ptr().cast())?;
         if op < 0 {
-            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.i32s[0])?;
-            let ri = if c.ok { parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.i32s[1])? } else { -1 };
+            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.lhs as i32)?;
+            let ri = if c.ok { parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.rhs as i32)? } else { -1 };
             if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
                 c.ok = false;
                 return Ok(-1);
@@ -271,19 +244,10 @@ fn parse_filter_ast(
             return Ok(idx);
         }
         let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
-        let get_key = |buf: &mut [u8]| -> Result<*mut c_char, SiftError> {
-            let mut kr = requests::JsonPath::default();
-            kr.i32s[0] = 8;
-            kr.arg0 = buf.as_mut_ptr().cast();
-            Ok(kr.execute()?.arg0.cast())
-        };
+        let get_key =
+            |buf: &mut [u8]| -> Result<*mut c_char, SiftError> { Ok(pg::path_key(buf.as_mut_ptr().cast())?.cast()) };
         let get_lit = |buf: &mut [u8], vars: *const PgNode, out: &mut CLit| -> Result<bool, SiftError> {
-            let mut lreq = requests::JsonPath::default();
-            lreq.i32s[0] = 9;
-            lreq.arg0 = buf.as_mut_ptr().cast();
-            lreq.arg1 = vars.cast_mut();
-            lreq.arg2 = ptr::from_mut(out).cast();
-            Ok(lreq.execute()?.u64s[0] != 0)
+            Ok(pg::path_literal(buf.as_mut_ptr().cast(), vars.cast_mut(), ptr::from_mut(out).cast())? != 0)
         };
         let lk = get_key(&mut l_buf)?;
         let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
@@ -327,12 +291,9 @@ fn path_clauses(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgList, Sift
             return Ok(ptr::null_mut());
         }
         silent = arg.u64s[0] != 0;
-        let mut vr = requests::JsonPath::default();
-        vr.i32s[0] = 10;
-        vr.arg0 = args.get(2).as_ptr().cast::<PgNode>();
-        let vo = vr.execute()?;
-        c.vars = vo.arg0;
-        c.ok = vo.u64s[0] != 0;
+        let vo = pg::path_vars(args.get(2).as_ptr().cast())?;
+        c.vars = vo.vars;
+        c.ok = vo.ok != 0;
     }
     let Some((jp, hdr)) = call_path(e)? else {
         return Ok(ptr::null_mut());
@@ -349,26 +310,15 @@ fn path_clauses(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgList, Sift
     if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
         return Ok(ptr::null_mut());
     }
-    let mut nr = requests::JsonPath::default();
-    nr.i32s[0] = 2;
-    nr.arg0 = any_buf.as_mut_ptr().cast();
-    nr.arg1 = filt_buf.as_mut_ptr().cast();
-    let no = nr.execute()?;
-    if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
+    let no = pg::path_next(any_buf.as_mut_ptr().cast(), filt_buf.as_mut_ptr().cast())?;
+    if no.found == 0 || no.kind as i32 != UN_JPI_FILTER {
         return Ok(ptr::null_mut());
     }
-    let mut hr = requests::JsonPath::default();
-    hr.i32s[0] = 3;
-    hr.arg0 = filt_buf.as_mut_ptr().cast();
-    if hr.execute()?.u64s[0] != 0 {
+    if pg::path_has_next(filt_buf.as_mut_ptr().cast())? != 0 {
         return Ok(ptr::null_mut());
     }
     c.keyed = !key.is_null();
-    let mut ar = requests::JsonPath::default();
-    ar.i32s[0] = 4;
-    ar.arg0 = filt_buf.as_mut_ptr().cast();
-    ar.arg1 = expr_buf.as_mut_ptr().cast();
-    let et = ar.execute()?.i32s[0];
+    let et = pg::path_arg(filt_buf.as_mut_ptr().cast(), expr_buf.as_mut_ptr().cast())? as i32;
     let mut nodes = Vec::new();
     let mut atoms = Vec::new();
     let mut lits = Vec::new();
@@ -411,30 +361,26 @@ unsafe fn object_clauses(c: &mut PathCtx<'_>, obj: NodeOpt<'_>, jbv_sz: usize) -
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
     let o0 = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
-    it = o0.arg0;
-    if o0.i32s[0] != WJB_BEGIN_OBJECT {
+    it = o0.iterator;
+    if o0.token != WJB_BEGIN_OBJECT {
         return Ok(ptr::null_mut());
     }
     let mut out = ptr::null_mut();
     loop {
         let ok = jb_iter_next(it, k_buf.as_mut_ptr().cast(), true)?;
-        it = ok.arg0;
-        if ok.i32s[0] != WJB_KEY {
+        it = ok.iterator;
+        if ok.token != WJB_KEY {
             break;
         }
         let ov = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
-        it = ov.arg0;
-        if ov.i32s[0] != WJB_VALUE {
+        it = ov.iterator;
+        if ov.token != WJB_VALUE {
             return Ok(ptr::null_mut());
         }
         let Some(lit) = jb_lit(v_buf.as_ptr().cast())? else {
             return Ok(ptr::null_mut());
         };
-        let mut dr = requests::Datum::default();
-        dr.i32s[0] = 4;
-        dr.i32s[1] = ok.i32s[2];
-        dr.arg0 = ok.arg1;
-        let key_cstr: *mut c_char = dr.execute()?.arg0.cast();
+        let key_cstr: *mut c_char = pg::duplicate_n(ok.data, ok.len as u64)?.cast();
         if key_cstr.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -453,22 +399,18 @@ unsafe fn contains_parts(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgL
     if sz as usize > SIFT_AGG_XPARTS {
         return Ok(ptr::null_mut());
     }
-    let jbv_sz = {
-        let mut r = requests::JsonValue::default();
-        r.i32s[0] = 7;
-        r.execute()?.u64s[0] as usize
-    };
+    let jbv_sz = { pg::json_sizes()?.value as usize };
     let mut it = jb_iter_init(arr)?;
-    it = jb_iter_next(it, ptr::null_mut(), true)?.arg0;
+    it = jb_iter_next(it, ptr::null_mut(), true)?.iterator;
     let mut parts = ptr::null_mut();
     loop {
         let o = jb_iter_next(it, ptr::null_mut(), true)?;
-        it = o.arg0;
-        if o.i32s[0] != WJB_ELEM {
+        it = o.iterator;
+        if o.token != WJB_ELEM {
             break;
         }
-        let part = if o.i32s[1] == JBV_BINARY {
-            unsafe { object_clauses(c, PgRef::from_raw(o.arg1), jbv_sz)? }
+        let part = if o.kind == JBV_BINARY {
+            unsafe { object_clauses(c, PgRef::from_raw(o.data), jbv_sz)? }
         } else {
             ptr::null_mut()
         };

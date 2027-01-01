@@ -9,6 +9,9 @@ use crate::plan::abi::unnest::{
     SIFT_DATEBIN_MONTH_DAY_MAX, SIFT_DATEBIN_MONTH_DAY_MIN, SVD_PG_EXPR, key_bin_idx, vatt_is_presence,
 };
 use crate::plan::common::pg_call_ret;
+use crate::plan::host::pg;
+use crate::plan::qual::scan_bounds::sift_agg_cells_vqual_dict_var;
+use crate::plan::unnest::cells::two::month_key_ok;
 use crate::plan::unnest::cells::{
     attr_col_ok, cells_pgexpr_ok_inner, col_dims, derive_dims, derive_f2_ok, filter_cols, filter_dims_f2,
     rcol_expr_f2_ok,
@@ -18,7 +21,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, agg_key_generic,
     agg_type_native, contain_subplans, contain_volatile, expr_type, get_base_type, get_commutator, get_element_type,
-    get_negator, list_first, list_len, list_nth, node_inspect, requests, strip_relabel_const,
+    get_negator, list_first, list_len, list_nth, node_inspect, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner, month_invariant_derive_inner};
@@ -35,6 +38,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
 fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> Result<bool, SiftError> {
     let an = node_inspect(atom.as_ptr().cast())?;
     if an.tag != TAG_OPEXPR || list_len(an.ptrs[0].cast())? != 2 {
@@ -154,12 +158,9 @@ fn vqual_excl_ok(clause: NodeOpt<'_>) -> Result<bool, SiftError> {
     if !vqual_array_var_ok(&lhs, c.u32s[0], get_negator(cn.u32s[0])?)? {
         return Ok(false);
     }
-    let mut ar = requests::Array::default();
-    ar.i32s[0] = 0;
-    ar.u64s[0] = c.u64s[0];
-    let ainfo = ar.execute()?;
+    let ainfo = pg::array_info(c.u64s[0])?;
     let lim = crate::plan::host::snapshot::plan_limits().in_elems as i64;
-    Ok(i64::from(ainfo.i32s[1]) <= lim && ainfo.i32s[2] == 0)
+    Ok(i64::from(ainfo.count as i32) <= lim && ainfo.has_nulls == 0)
 }
 pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<bool, SiftError> {
     unsafe {
@@ -185,10 +186,7 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             {
                 continue;
             }
-            let mut dvr = requests::PlanOutput::default();
-            dvr.i32s[0] = 2;
-            dvr.arg0 = clause;
-            if !dvr.execute()?.arg0.is_null() {
+            if !pg_try_call(|| sift_agg_cells_vqual_dict_var(clause.cast()))?.is_null() {
                 continue;
             }
             let cn = node_inspect(clause)?;
@@ -409,11 +407,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 }
             }
             if allow_month {
-                let mut mr = requests::PlanOutput::default();
-                mr.i32s[0] = 1;
-                mr.i32s[1] = i;
-                mr.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
-                if mr.execute()?.u64s[0] != 0 {
+                if month_key_ok(spec, i)? {
                     ok = !has_month;
                     has_month = true;
                     continue;

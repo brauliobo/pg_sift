@@ -138,8 +138,7 @@ fn sample_intervals_share(
     let mut zs = Vec::with_capacity(ns);
     let mut nrows = Vec::with_capacity(ns);
     for (g, samp) in samples.iter().enumerate() {
-        let (nulls, flags, min, max) =
-            backend::sift_range::range::range_stats(sv.as_ptr() as *mut PgNode, leaf as u64, g as u64)?;
+        let (nulls, flags, min, max) = backend::sift_range::range::range_stats(sv, leaf as u32, g as u32);
         zs.push(SiftCardZone { min, max, nnull: nulls as u32, flags: flags as u32 });
         nrows.push(samp.nrows);
     }

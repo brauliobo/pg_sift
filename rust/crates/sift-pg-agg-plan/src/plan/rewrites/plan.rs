@@ -5,6 +5,7 @@ use crate::ile::dim_keys::{dim_keys_filter_impl, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::{safety, util};
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class,
@@ -39,6 +40,7 @@ use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_pg_sys::pg as sys;
@@ -216,6 +218,12 @@ pub fn compile_head_impl(
         }
         Ok(true)
     }
+}
+pub(crate) fn compile_on(p: &mut CAggPlan, extra: NodeOpt<'_>, groups: NodeOpt<'_>) -> Result<bool, SiftError> {
+    // SAFETY: `extra` is null or a live path data node and `groups` is null or a live expression list.
+    let (extra, groups) =
+        unsafe { (PgRef::from_raw(extra.as_ptr().cast()), PgListRef::from_raw(groups.as_ptr().cast())) };
+    compile_on_impl(p, extra, groups)
 }
 pub fn compile_on_impl(
     ap: &mut CAggPlan,
