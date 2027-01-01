@@ -45,27 +45,32 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
     isnull: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        decode_column(vr, col, out, isnull, |cr, values| {
-            if cr.enc == SIFT_CENC_ALL_NULL {
-                return Ok(());
-            }
-            if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
-                return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
-            }
-            if !values.is_empty() {
-                let mut codes = vec![0; cc_cap32(values.len())];
-                sift_rs_cc_blob_u32(
-                    opt_slice(cr.body.cast::<u8>(), cr.body_len as usize),
-                    cr.nnonnull as u32,
-                    map.len() as u32,
-                    &mut codes,
-                )?;
-                for (value, code) in values.iter_mut().zip(codes) {
-                    *value = i64::from(map[code as usize]);
+        decode_column(
+            vr,
+            col,
+            |n| (&mut out[..n], &mut isnull[..n]),
+            |cr, values| {
+                if cr.enc == SIFT_CENC_ALL_NULL {
+                    return Ok(());
                 }
-            }
-            Ok(())
-        })
+                if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
+                    return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
+                }
+                if !values.is_empty() {
+                    let mut codes = vec![0; cc_cap32(values.len())];
+                    sift_rs_cc_blob_u32(
+                        opt_slice(cr.body.cast::<u8>(), cr.body_len as usize),
+                        cr.nnonnull as u32,
+                        map.len() as u32,
+                        &mut codes,
+                    )?;
+                    for (value, code) in values.iter_mut().zip(codes) {
+                        *value = i64::from(map[code as usize]);
+                    }
+                }
+                Ok(())
+            },
+        )
     }
 }
 pub unsafe fn sift_rs_granule_chunk_len(

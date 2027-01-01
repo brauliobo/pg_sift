@@ -241,11 +241,11 @@ pub unsafe fn sift_rs_granule_tids_head(
         Ok(())
     }
 }
-unsafe fn decode_column<T: FromZeros + Copy + Default>(
+/// `outputs` gets the rows of the chunk: those of the granule, or the elements of an array column.
+unsafe fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
     v: &CGranuleView,
     col: c_int,
-    out: &mut [T],
-    isnull: &mut [bool],
+    outputs: impl FnOnce(usize) -> (&'a mut [T], &'a mut [bool]),
     decode: impl FnOnce(&CChunk, &mut [T]) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller supplies one output and null flag per chunk row.
@@ -254,8 +254,7 @@ unsafe fn decode_column<T: FromZeros + Copy + Default>(
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let n = c.nrows as usize;
         let count = c.nnonnull as usize;
-        let out = &mut out[..n];
-        let isnull = &mut isnull[..n];
+        let (out, isnull) = outputs(n);
         out.fill(T::new_zeroed());
         isnull.fill(false);
         let result = decode(&c, &mut out[..count]);
@@ -273,9 +272,8 @@ pub unsafe fn sift_rs_granule_ints(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let vr = &*v;
-        let n = usize::from((*vr.hdr).nrows);
-        decode_column(vr, col, opt_slice_mut(out, n), opt_slice_mut(isnull, n), |c, values| {
+        let outputs = |n| (opt_slice_mut(out, n), opt_slice_mut(isnull, n));
+        decode_column(&*v, col, outputs, |c, values| {
             sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values.as_mut_ptr())
         })
     }
@@ -287,11 +285,8 @@ pub unsafe fn sift_rs_granule_f8(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let vr = &*v;
-        let n = usize::from((*vr.hdr).nrows);
-        decode_column(vr, col, opt_slice_mut(out, n), opt_slice_mut(isnull, n), |c, values| {
-            sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values.as_mut_ptr())
-        })
+        let outputs = |n| (opt_slice_mut(out, n), opt_slice_mut(isnull, n));
+        decode_column(&*v, col, outputs, |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values.as_mut_ptr()))
     }
 }
 unsafe fn point_decode_scalar<T: FromZeros + Copy + Default>(
