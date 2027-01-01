@@ -1,7 +1,7 @@
 use crate::pg::NodeOpt;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::executor::Explain;
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{

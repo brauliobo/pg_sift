@@ -444,7 +444,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let k = CteKey { owner: a.query.cast_const().cast(), cte: a.sql.cast_const().cast() };
                 a.action = u64::from(
                     !pg_try_call(|| {
-                        (hash_search(ctes.cast(), (&raw const k).cast(), (0) as i32, core::ptr::null_mut()))
+                        (hash_search(ctes.cast(), (&raw const k).cast(), HASHACTION::HASH_FIND, core::ptr::null_mut()))
                             .cast::<PgNode>()
                     })?
                     .is_null(),

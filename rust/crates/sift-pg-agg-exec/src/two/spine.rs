@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::guarded;
 pub unsafe fn vars_side(t: &CTwoPlan, e: *mut c_void, split_dim: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
@@ -126,7 +127,7 @@ unsafe fn dim_pair(
         if !left_has_vars || !right_has_vars {
             return Ok(false);
         }
-        let eff_op = if ls == 0 { opno } else { crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))? };
+        let eff_op = if ls == 0 { opno } else { guarded::get_commutator(opno)? };
         let d = &mut *t.dim.add(dim_idx as usize);
         d.cell_keys = (pg_lappend(d.cell_keys.cast(), if ls == 0 { l.cast() } else { r.cast() })?).cast();
         d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() })?;

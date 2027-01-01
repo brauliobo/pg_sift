@@ -3,10 +3,7 @@
 use crate::abi::pg_leaves::fast_phase;
 use crate::abi::win_topn::CSiftAggTopNSpec;
 use crate::gpu::query_api::sift_agg_gpu_explain;
-use crate::host::{
-    sift_agg_explain_count, sift_agg_explain_index, sift_explain_end, sift_explain_int, sift_explain_resource,
-    sift_progress_explain,
-};
+use crate::host::{sift_agg_explain_count, sift_agg_explain_index, sift_explain_resource, sift_progress_explain};
 use crate::topn::node::TopNRun;
 use crate::topn::plan::{sift_agg_topn_explain, topn_bound};
 use crate::topn::won::WonRows;
@@ -14,10 +11,8 @@ use core::ffi::CStr;
 use core::ptr;
 use sift_abi::PgExplainState;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::SIFT_XI_KEEP;
-use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::executor::Explain;
+use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{PgError, guard};
 
 pub(super) fn explain_node(
@@ -96,9 +91,7 @@ fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: b
 }
 
 pub fn sift_agg_topn_explain_fetches(es: &PgExplainState, n: u64) -> Result<(), SiftError> {
-    Ok(guard(|| {
-        let mut ln = ExplainLine::new(c"Ordered Read");
-        sift_explain_int(es, &mut ln, c"Heap Fetches", None, Some(c"heap fetches"), n as i64, SIFT_XI_KEEP);
-        sift_explain_end(es, ln);
-    })?)
+    let mut line = ExplainLine::new(es, c"Ordered Read");
+    line.integer(c"Heap Fetches", "heap fetches", n as i64, Show::Always)?;
+    Ok(line.show()?)
 }

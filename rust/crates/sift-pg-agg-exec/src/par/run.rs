@@ -166,9 +166,9 @@ pub unsafe fn par_load(
     l: &mut CParLoad,
 ) -> bool {
     unsafe {
-        let sl = sl.as_ptr().cast_const().cast();
+        let sl = sl.as_ptr().cast_const();
         let memo = sift_pin_memo_new(ptr::from_mut(sc).cast());
-        l.n = sift_pin_slot_nrows(sl);
+        l.n = sift_pin_slot_nrows(&*sl.cast());
         l.table = shape.table;
         l.active = arena_alloc(sc, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         if memo.is_null() || l.active.is_null() {
@@ -187,16 +187,15 @@ pub unsafe fn par_load(
         if l.nact == 0 {
             return true;
         }
-        let mut rows: *mut u16 = ptr::null_mut();
-        let mut nrows: c_int = 0;
+        let mut rows = None;
+
         if l.nact.saturating_mul(4) < l.n && l.nact <= SIFT_PIN_POINT_ROWS_MAX {
-            rows = par_rows_array(sc, l.nact, size_of::<u16>(), err).cast::<u16>();
-            if rows.is_null() {
-                return false;
-            }
+            let Some(rows_s) = sc.slice::<u16>(l.nact as usize) else {
+                return par_arena_full(sc, err);
+            };
             let act_s = crate::guard::opt_slice(l.active, (l.n as usize).div_ceil(64));
-            let rows_s = crate::guard::opt_slice_mut(rows, l.nact as usize);
-            nrows = extract_active_u16(l.n, act_s, rows_s) as i32;
+            let nrows = extract_active_u16(l.n, act_s, rows_s);
+            rows = Some(&rows_s[..nrows as usize]);
         }
         l.cv = arena_alloc(sc, (shape.nleaves.max(0) as usize) * size_of::<CColView>(), colview_align())
             .cast::<CColView>();
@@ -205,15 +204,14 @@ pub unsafe fn par_load(
         }
         for i in 0..(shape.nleaves.max(0) as usize) {
             if !sift_pin_slot_view_a(
-                sl,
-                ptr::from_mut(sc).cast(),
-                ptr::from_mut(err).cast(),
-                memo,
+                &*sl.cast(),
+                &*ptr::from_mut(sc).cast(),
+                &*ptr::from_mut(err).cast(),
+                &*memo.cast(),
                 *shape.leaf.add(i),
                 *shape.codes.add(i),
                 rows,
-                nrows,
-                l.cv.add(i).cast(),
+                &mut *l.cv.add(i).cast(),
             ) {
                 return false;
             }

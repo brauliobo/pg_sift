@@ -8,7 +8,6 @@ use crate::scan::stats::CSiftAggParWorkerStats;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_star::CSiftStarDim;
-use crate::shared::plan::consts::SSC_INT;
 use crate::unnest::leaf::CPgInterval;
 use crate::unnest::plan::{CSiftUnDeriveIns, CSiftUnEmit, sift_agg_elem_late};
 use core::ffi::{c_int, c_void};
@@ -85,22 +84,8 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
         return false;
     }
     unsafe {
-        let d = &*dim;
-        let (p, r) = (pay as usize, row as usize);
-        if d.rows().pay_null(p, r) {
-            return false;
-        }
-        let bits = d.rows().pay_bits(p, r);
-        if d.shape.pcls[p] == SSC_INT {
-            *out = CPgInterval { time: 0, day: bits as i32, month: 0 };
-        } else {
-            sift_pg_base::guard::copy_opt(
-                d.arena.add(bits as usize).cast::<u8>(),
-                out.cast::<u8>(),
-                core::mem::size_of::<CPgInterval>(),
-            );
-        }
-        true
+        let interval = (*dim).rows().pay_interval(pay as usize, row as usize);
+        interval.map(|interval| *out = interval).is_some()
     }
 }
 pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIns {

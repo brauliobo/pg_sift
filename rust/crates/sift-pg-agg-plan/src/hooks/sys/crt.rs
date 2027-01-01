@@ -12,8 +12,6 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn core_limits() -> [i64; 4];
     [unsafe extern "C" ] unsafe fn sift_catalog() -> *const sift_pg_base::abi::sift_types::CSiftCatalog;
     [unsafe ] unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool;
-    [] safe fn sift_explain_end(es: &sift_abi::PgExplainState, ln: sift_pg_base::abi::engine::ExplainLine);
-    [] safe fn sift_explain_int(es: &sift_abi::PgExplainState, ln: &mut sift_pg_base::abi::engine::ExplainLine, prop: &core::ffi::CStr, unit: Option<&core::ffi::CStr>, words: Option<&core::ffi::CStr>, v: i64, flags: i32);
     [unsafe extern "C" ] unsafe fn sift_mem_end(t: *mut sift_pg_base::abi::engine::CMemTracker);
     [unsafe extern "C" ] unsafe fn sift_mem_init_sub(t: *mut sift_pg_base::abi::engine::CMemTracker, name: *const core::ffi::c_char, cx: *mut sift_abi::HostMemCtx, owns_cx: bool, slice_bytes: usize);
     [extern "C" ] safe fn sift_mem_raw_bytes(cls: i32) -> usize;

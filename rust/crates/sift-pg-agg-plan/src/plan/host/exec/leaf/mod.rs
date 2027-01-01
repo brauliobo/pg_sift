@@ -4,6 +4,7 @@ use crate::plan::pb::misc::cut_of_rs;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg::ActiveSnapshotSet;
 use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
 use super::p2u;
@@ -33,7 +34,7 @@ use crate::plan::node::direct;
 use crate::plan::order::bsort::bsort_begin_tuple_impl;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
-    ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
+    BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
     ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
     RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation, cstring_to_text_with_len,
     fmgr_info_cxt, index_close, index_endscan, try_index_open,

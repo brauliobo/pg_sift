@@ -1,6 +1,7 @@
 use super::vec::*;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::views::VecView;
+use core::ops::Range;
 use core::mem::MaybeUninit;
 use sift_host::SiftError;
 
@@ -75,6 +76,32 @@ macro_rules! vector_types {
         }
 
         impl<'a> SvecMut<'a> {
+            /// Copies lane `src` into every lane in `dst`, dispatching on the vector type once.
+            #[inline]
+            pub fn fill_from(&mut self, src: usize, dst: Range<usize>) -> Result<(), SiftError> {
+                let err_at = src.max(dst.end.saturating_sub(1));
+                match self {
+                    $(Self::$variant(xs) => {
+                        let v = *xs.get(src).ok_or_else(|| invalid_lane(err_at))?;
+                        xs.get_mut(dst).ok_or_else(|| invalid_lane(err_at))?.fill(v);
+                    },)+
+                }
+                Ok(())
+            }
+
+            /// Copies each active lane `r` from `dup_src[r]`, dispatching on the vector type once.
+            pub fn scatter_copies(
+                &mut self,
+                dup_src: &[u16],
+                mask: Option<&[u64]>,
+                valid: Option<&mut [u64]>,
+                nan: Option<&mut [u64]>,
+            ) -> Result<(), SiftError> {
+                match self {
+                    $(Self::$variant(xs) => scatter_slice(xs, dup_src, mask, valid, nan),)+
+                }
+            }
+
             #[inline]
             fn try_copy(&mut self, src: usize, dst: usize) -> Option<()> {
                 match self {
@@ -169,7 +196,89 @@ fn invalid_lane(row: usize) -> SiftError {
     SiftError::invariant(format!("vector lane {row} does not take this value"))
 }
 
+fn scatter_slice<T: Copy>(
+    xs: &mut [MaybeUninit<T>],
+    dup_src: &[u16],
+    mask: Option<&[u64]>,
+    mut valid: Option<&mut [u64]>,
+    mut nan: Option<&mut [u64]>,
+) -> Result<(), SiftError> {
+    let (n, nw) = (dup_src.len(), dup_src.len().div_ceil(64));
+    let Some(xs) = xs.get_mut(..n) else {
+        return Err(invalid_lane(n.saturating_sub(1)));
+    };
+    if mask.is_none() && valid.is_none() && nan.is_none() {
+        for (r, &ds) in dup_src.iter().enumerate() {
+            let src = usize::from(ds);
+            if src < r {
+                xs[r] = xs[src];
+            } else if src != r {
+                xs[r] = *xs.get(src).ok_or_else(|| invalid_lane(src))?;
+            }
+        }
+        return Ok(());
+    }
+    if valid.as_deref().is_some_and(|v| v.len() < nw) || nan.as_deref().is_some_and(|v| v.len() < nw) {
+        return Err(invalid_lane(n.saturating_sub(1)));
+    }
+    let mut copy_one = |r: usize| -> Result<(), SiftError> {
+        let src = usize::from(dup_src[r]);
+        if src == r {
+            return Ok(());
+        }
+        let val = if src < r { xs[src] } else { *xs.get(src).ok_or_else(|| invalid_lane(src))? };
+        if let Some(v) = valid.as_deref_mut() {
+            if ((v[src >> 6] >> (src & 63)) & 1) != 0 {
+                (v[r >> 6] |= 1u64 << (r & 63), xs[r] = val);
+            }
+        } else {
+            xs[r] = val;
+        }
+        if let Some(nb) = nan.as_deref_mut()
+            && ((nb[src >> 6] >> (src & 63)) & 1) != 0
+        {
+            nb[r >> 6] |= 1u64 << (r & 63);
+        }
+        Ok(())
+    };
+    if let Some(m) = mask {
+        for (wi, &word) in m.iter().take(nw).enumerate() {
+            let (mut bits, base) = (word, wi << 6);
+            while bits != 0 {
+                let r = base + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if r < n {
+                    copy_one(r)?;
+                }
+            }
+        }
+        return Ok(());
+    }
+    (0..n).try_for_each(copy_one)
+}
+
 impl SvecMut<'_> {
+    #[inline]
+    pub fn fill_scalars(&mut self, rows: Range<usize>, mut next: impl FnMut() -> u64) -> Result<(), SiftError> {
+        let err_at = rows.end.saturating_sub(1);
+        macro_rules! put {
+            ($xs:expr, $conv:expr) => {
+                for slot in $xs.get_mut(rows).ok_or_else(|| invalid_lane(err_at))? {
+                    slot.write($conv(next()));
+                }
+            };
+        }
+        match self {
+            Self::Bool(xs) => put!(xs, |b| u8::from(b != 0)),
+            Self::I32(xs) => put!(xs, |b| b as i32),
+            Self::Dict32(xs) => put!(xs, |b| b as u32),
+            Self::I64(xs) | Self::Num64(xs) => put!(xs, |b| b as i64),
+            Self::F64(xs) | Self::Datum(xs) => put!(xs, |b| b),
+            _ => return Err(invalid_lane(err_at)),
+        }
+        Ok(())
+    }
+
     #[inline]
     pub fn write_scalar(&mut self, row: usize, bits: u64) -> Result<(), SiftError> {
         self.try_scalar(row, bits).ok_or_else(|| invalid_lane(row))

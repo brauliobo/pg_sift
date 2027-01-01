@@ -5,7 +5,7 @@ use crate::common::{pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts, sift_agg_group_spill_stats,
 };
-use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
+use crate::host::{explain_int, explain_text, mcxt_delete};
 use crate::shared::externs as pg;
 use crate::two::abi::{pg_hash_probe_each, state_tail, two_pg_ptr_call};
 use crate::two::fold::{TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches};
@@ -19,6 +19,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::{PgCustomScanState, PgExecutorState};
 use sift_host::SiftError;
+use sift_pg_base::pg::explain::Explain;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
@@ -295,13 +296,13 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
                 let cov = if st.scope_dirty { c"Corrected with changes" } else { c"Current" };
                 crate::guard::call_host(|eb| explain_text(es, c"Summary Coverage".as_ptr(), cov.as_ptr(), eb))?;
             }
-            crate::guard::call_host(|eb| explain_uint(es, c"Intermediate Groups".as_ptr(), ptr::null(), st.cells, eb))?;
+            (*es).unsigned(c"Intermediate Groups", st.cells)?;
             let count = |label: &CStr, n: i32| match n {
                 1.. => crate::guard::call_host(|eb| explain_int(es, label.as_ptr(), ptr::null(), i64::from(n), eb)),
                 _ => Ok(()),
             };
             let total = |label: &CStr, n: u64| match n {
-                1.. => crate::guard::call_host(|eb| explain_uint(es, label.as_ptr(), ptr::null(), n, eb)),
+                1.. => (*es).unsigned(label, n),
                 _ => Ok(()),
             };
             count(c"Streamed Arms", st.streamed)?;

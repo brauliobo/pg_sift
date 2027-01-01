@@ -14,7 +14,7 @@ use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT2OID, INT4OID, INT8OID};
 use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::executor::Explain;
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg as pg_sys;
 use sift_pg_sys::pg::Const;

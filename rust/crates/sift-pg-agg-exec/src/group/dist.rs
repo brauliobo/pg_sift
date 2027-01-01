@@ -15,7 +15,6 @@ use crate::spill::group::SetIndex;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtOps;
@@ -368,78 +367,72 @@ pub unsafe fn sift_rs_group_dist_plain(
     n_raw: u16,
     take: *const u64,
     argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         let a = &(&*g.spec).calls[j as usize];
         let slot = *g.dslot.add(j as usize) as u32;
         let row_key = dist_by_row(a);
         let has_put = g.dist_put.is_some();
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let spec = &*g.spec;
-                let at = j as usize;
-                let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
-                let input = crate::leaf::dist::DistinctInput::from_batch(
-                    spec,
-                    at,
-                    crate::guard::opt_slice(argvec.cast(), width),
-                    slot,
-                )?;
-                let v = input.first;
-                let take_s = opt_slice(take, usize::from(n_raw).div_ceil(64));
-                if !has_put && (*set).nk == 0 && !row_key {
-                    let mut vals = [0u64; VEC_LEN];
-                    let mut n = 0usize;
-                    let _ = crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
-                        if vec_is_valid(v, r) {
-                            vals[n] = vec_int_at(v, r) as u64;
-                            n += 1;
-                        }
-                        Ok(())
-                    });
-                    if n > 0 {
-                        return flat_add(g, set_index, slot, vals.as_ptr(), n as u32);
-                    }
+        let spec = &*g.spec;
+        let at = j as usize;
+        let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
+        let input = crate::leaf::dist::DistinctInput::from_batch(
+            spec,
+            at,
+            crate::guard::opt_slice(argvec.cast(), width),
+            slot,
+        )?;
+        let v = input.first;
+        let take_s = opt_slice(take, usize::from(n_raw).div_ceil(64));
+        if !has_put && (*set).nk == 0 && !row_key {
+            let mut vals = [0u64; VEC_LEN];
+            let mut n = 0usize;
+            let _ = crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
+                if vec_is_valid(v, r) {
+                    vals[n] = vec_int_at(v, r) as u64;
+                    n += 1;
+                }
+                Ok(())
+            });
+            if n > 0 {
+                return flat_add(g, set_index, slot, vals.as_ptr(), n as u32);
+            }
+            return Ok(());
+        }
+        let nxcols = a.nxcols;
+        if let Some(SvecPtr::Dict32(codes)) = SvecPtr::from_vec(v)
+            && nxcols == 0
+        {
+            let index = DictIndex { set: set_index, slot };
+            index.prepare(g)?;
+            let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
+            let src = CSiftDictSrc { r#gen: kd.gen_id, n: kd.d.n, off: kd.d.off, bytes: kd.d.bytes.cast() };
+            if let Some(src) = src.view() {
+                let codes = opt_slice(codes, usize::from(n_raw));
+                let valid = (!v.all_valid && !v.valid_mut_ptr().is_null() && n_raw != 0)
+                    .then(|| opt_slice(v.valid_mut_ptr(), usize::from(n_raw).div_ceil(64)));
+                if index.update(g, |d| d.batch(&src, codes, take_s, valid))? {
                     return Ok(());
                 }
-                let nxcols = a.nxcols;
-                if let Some(SvecPtr::Dict32(codes)) = SvecPtr::from_vec(v)
-                    && nxcols == 0
-                {
-                    let index = DictIndex { set: set_index, slot };
-                    index.prepare(g)?;
-                    let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
-                    let src = CSiftDictSrc { r#gen: kd.gen_id, n: kd.d.n, off: kd.d.off, bytes: kd.d.bytes.cast() };
-                    if let Some(src) = src.view() {
-                        let codes = opt_slice(codes, usize::from(n_raw));
-                        let valid = (!v.all_valid && !v.valid_mut_ptr().is_null() && n_raw != 0)
-                            .then(|| opt_slice(v.valid_mut_ptr(), usize::from(n_raw).div_ceil(64)));
-                        if index.update(g, |d| d.batch(&src, codes, take_s, valid))? {
-                            return Ok(());
-                        }
-                    }
+            }
+        }
+        DictIndex { set: set_index, slot }.entry(g)?.mixed = true;
+        let valid = |r| nxcols != 0 || vec_is_valid(v, r);
+        if !has_put && !row_key {
+            let d = group_dist_dist_of(g, set_index)?;
+            return crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
+                if valid(r) {
+                    d.add_key(slot, &vec_int_at(v, r).to_ne_bytes())?;
                 }
-                DictIndex { set: set_index, slot }.entry(g)?.mixed = true;
-                let valid = |r| nxcols != 0 || vec_is_valid(v, r);
-                if !has_put && !row_key {
-                    let d = group_dist_dist_of(g, set_index)?;
-                    return crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
-                        if valid(r) {
-                            d.add_key(slot, &vec_int_at(v, r).to_ne_bytes())?;
-                        }
-                        Ok(())
-                    });
-                }
-                crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
-                    if !valid(r) {
-                        return Ok(());
-                    }
-                    sift_r3_dist_plain_row(g, set_index, input, row_key, r as u16)
-                })
-            })(),
-            err,
-        )
+                Ok(())
+            });
+        }
+        crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
+            if !valid(r) {
+                return Ok(());
+            }
+            sift_r3_dist_plain_row(g, set_index, input, row_key, r as u16)
+        })
     }
 }

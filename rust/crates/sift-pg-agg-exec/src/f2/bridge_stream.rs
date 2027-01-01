@@ -1,15 +1,12 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
 use crate::pg::externs::work_mem;
-use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::handles::F2Scan;
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec};
-use sift_vec::VEC_WORDS;
 pub type SiftBridgeDeadFn = unsafe extern "C" fn(arg: *mut c_void, tid: u64) -> bool;
 pub type SiftStreamPutFn = unsafe extern "C" fn(s: *mut c_void, key: u64);
 #[repr(C)]
@@ -22,7 +19,7 @@ struct CSiftF2Stream {
 }
 /// C-ABI mirror of `SiftTidBridge` (`src/core/span.h`, size 240).
 use sift_pg_base::abi::shared_types::CSiftTidBridge;
-/// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5544).
+/// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5448).
 #[repr(C)]
 #[allow(missing_debug_implementations)]
 pub struct CF2Scan {
@@ -30,16 +27,7 @@ pub struct CF2Scan {
     cx: *mut HostMemCtx,
     _pad1: [u8; 2208],
     stream: *mut CSiftF2Stream,
-    _pad2: [u8; 3192],
-}
-#[repr(C)]
-#[allow(missing_debug_implementations)]
-pub struct CSiftF2Pull {
-    _pad0: [u8; 5880],
-    vec: *mut CSiftVec,
-    valid: *mut *mut u64,
-    nan: *mut *mut u64,
-    _pad1: [u8; 144],
+    _pad2: [u8; 3096],
 }
 /* -------------------------------------------------------------------------
  * 1. col/f2/scan/bridge_core.h
@@ -220,54 +208,11 @@ pub unsafe fn sift_f2_stream_rewind(s_raw: *mut CF2Scan) {
         }
     }
 }
-/* -------------------------------------------------------------------------
- * 3. col/f2/sink/ext_int.h NaN bitmap helpers (`ext_nan.c`)
- * ------------------------------------------------------------------------- */
-pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
-    let idx = i as usize;
-    unsafe {
-        let p = &*p_raw.cast::<CSiftF2Pull>();
-        (*p.vec.add(idx)).clear_nan();
-        let nan_p = *p.nan.add(idx);
-        if !nan_p.is_null() {
-            sift_pg_base::guard::opt_slice_mut(nan_p, VEC_WORDS).fill(0);
-        }
-    }
-}
-pub unsafe fn sift_f2_pull_put_nan(
-    p_raw: *mut CSiftF2Pull,
-    i: c_int,
-    j: u32,
-    isnull: bool,
-    tag: u8,
-) -> Result<(), sift_host::SiftError> {
-    let idx = i as usize;
-    let word = (j >> 6) as usize;
-    let bit = 1u64 << (j & 63);
-    unsafe {
-        let p = &*p_raw.cast::<CSiftF2Pull>();
-        let nan_p = *p.nan.add(idx);
-        if nan_p.is_null() {
-            return Ok(());
-        }
-        if isnull && tag == SIFT_COLTAG_UNSURE {
-            let v = &mut *p.vec.add(idx);
-            *v = CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() })?;
-            *nan_p.add(word) |= bit;
-        } else {
-            *nan_p.add(word) &= !bit;
-        }
-    }
-    Ok(())
-}
 const _: () = {
     assert!(size_of::<CSiftTidBridge>() == 240);
     assert!(offset_of!(CSiftTidBridge, min_tid) == 120);
     assert!(offset_of!(CSiftTidBridge, max_tid) == 128);
-    assert!(size_of::<CF2Scan>() == 5544);
+    assert!(size_of::<CF2Scan>() == 5448);
     assert!(offset_of!(CF2Scan, cx) == 128);
     assert!(offset_of!(CF2Scan, stream) == 2344);
-    assert!(size_of::<CSiftF2Pull>() == 6048);
-    assert!(offset_of!(CSiftF2Pull, vec) == 5880);
-    assert!(offset_of!(CSiftF2Pull, nan) == 5896);
 };

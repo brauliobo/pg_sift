@@ -11,11 +11,10 @@ use crate::plan::quarantine::orch::{
     sift_rs_quar_orch_skip,
 };
 use crate::plan::quarantine::pg_entry::{
-    CFlagForget, CFlagMemo, ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, IsTransactionState,
-    LocalExecuteInvalidationMessage, QUAR_XACT_HOOKED, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED,
-    current_timestamp, entry_pg_meta_format, entry_pg_quarantine_mark, entry_pg_quarantine_worker, flags_lru_ptr,
-    in_recovery, my_database_id, pg_try, quar_host_on_corruption, rel_fields, sift_quar_is_sift_index,
-    unpack_sql_state,
+    CFlagForget, CFlagMemo, ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, LocalExecuteInvalidationMessage,
+    QUAR_XACT_HOOKED, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, current_timestamp,
+    entry_pg_meta_format, entry_pg_quarantine_mark, entry_pg_quarantine_worker, flags_lru_ptr, in_recovery,
+    my_database_id, pg_try, quar_host_on_corruption, rel_fields, sift_quar_is_sift_index, unpack_sql_state,
 };
 use crate::plan::quarantine::sql::quar_collect_and_reap;
 use core::ffi::{CStr, c_char, c_int};
@@ -51,7 +50,7 @@ pub fn quar_host_meta_flagged_try(index: &HostRel, live_now: bool) -> Result<boo
     let flagged = (flags & SIFT_META_QUARANTINED) != 0;
     // SAFETY: the new entry and the callback record live in the cache and in the memory context of the index.
     unsafe {
-        let entry = sift_cache_lru_enter(lru, (&raw const relid).cast());
+        let entry = sift_cache_lru_enter(lru, (&raw const relid).cast())?;
         if let Some(memo) = sift_pg_base::opt_mut(entry.cast::<CFlagMemo>()) {
             memo.flagged = flagged;
         }
@@ -304,7 +303,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
         let rel = if let Some(r) = index.as_ref() {
             r
         } else {
-            if !scoped || !IsTransactionState() {
+            if !scoped || !sift_pg_sys::pg::IsTransactionState() {
                 return 0;
             }
             let Some(opened) = NonNull::new(RelationIdGetRelation(scope)) else {
@@ -393,18 +392,9 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
         }
         pg_result(index, || sift_rs_quar_orch_skip(rel, 2, false));
         let rf = rel_fields(rel);
-        #[repr(C)]
-        struct SharedInvalRelcacheMsg {
-            id: i8,
-            _pad: [u8; 3],
-            db_id: u32,
-            rel_id: u32,
-            _pad2: u32,
-        }
-        let mut msg =
-            SharedInvalRelcacheMsg { id: -2, _pad: [0; 3], db_id: my_database_id(), rel_id: rf.oid, _pad2: 0 };
+        let mut msg = sift_pg_sys::pg::SharedInvalRelcacheMsg { id: -2, dbId: my_database_id(), relId: rf.oid };
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
-        msg.rel_id = rf.heap_oid;
+        msg.relId = rf.heap_oid;
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         pg_global::result(|| {
             let nm = rel.name();

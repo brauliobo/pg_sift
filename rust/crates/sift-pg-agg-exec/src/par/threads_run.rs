@@ -313,7 +313,7 @@ unsafe fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), Sif
     unsafe {
         let items = sift_pin_win_items(p.win.cast());
         for j in first..items {
-            c_try(|| sift_pin_win_replay(p.win, j))?;
+            c_try(|| sift_pin_win_replay(&*p.win.cast(), j))?;
         }
     }
     Ok(())
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     return Ok(());
                 }
                 let kind = sift_pg_base::guard::require_cb((*p).sh.kind, "parallel kind")?;
-                let fit = fit_threads(&(*p).sh, (*(*p).spec).groups_est, sift_pin_win_rows((*p).win), mt);
+                let fit = fit_threads(&(*p).sh, (*(*p).spec).groups_est, sift_pin_win_rows(&*(*p).win.cast()), mt);
                 let Some((nt, sz, st)) = fit else {
                     elog_str(
                         PG_DEBUG1,
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
                     let create_fn = sift_pg_base::guard::require_cb(kind.create, "create")?;
                     let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*p).op = c_try(|| create_fn(&mut *p, ar, sift_pin_win_rows((*p).win), &mut err))?.cast();
+                    (*p).op = c_try(|| create_fn(&mut *p, ar, sift_pin_win_rows(&*(*p).win.cast()), &mut err))?.cast();
                     if (*p).op.is_null() {
                         return Ok(false);
                     }
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     run_replay_from(&mut *p, 0)?;
                 } else if !done || npending > 0 {
                     for &job in opt_slice((*p).pending, npending as usize) {
-                        c_try(|| sift_pin_win_replay((*p).win, job))?;
+                        c_try(|| sift_pin_win_replay(&*(*p).win.cast(), job))?;
                     }
                     run_replay_from(&mut *p, next_job)?;
                 } else if let Some(done_fn) = kind.done {

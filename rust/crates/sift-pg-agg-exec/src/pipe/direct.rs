@@ -1,6 +1,6 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::pg_leaves::{c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, node_fields};
-use crate::abi::pg_sys::{exprType, get_typlenbyval, getBaseType, pull_var_clause};
+use crate::abi::pg_sys::{exprType, getBaseType, pull_var_clause};
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeBatch, SIFT_AGG_RESID_COLS};
 use crate::abi::vec::CSiftBatchSel;
 use crate::pipe::callbacks::sift_cb_raise_ed;
@@ -19,6 +19,7 @@ use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::get_typlenbyval;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggKeyExpr {

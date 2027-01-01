@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::sys::pg::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
+use sift_pg_base::sys::pg::{CreateTrigStmt, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 sift_pg_base::pg_leaf!(EntryReloptions, sift_entry_pg_reloptions, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in u64s_0: u64, in b0: bool, out p1: *mut sift_abi::PgList, out i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryOptionName, sift_entry_pg_option_name, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut sift_abi::PgList, in i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryBuildInfo, sift_entry_pg_build_info, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
@@ -10,7 +10,7 @@ sift_pg_base::pg_leaf!(EntryCatalog, sift_entry_pg_catalog, call(err: *mut SiftE
 sift_pg_base::pg_leaf!(EntryResultSet, sift_entry_pg_result_set, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out p1: *mut c_void, in p2: *mut bool, out u64s_0: u64, out i32s_2: i32);
 sift_pg_base::pg_leaf!(EntryStats, sift_entry_pg_stats, call(err: *mut SiftErrBuf) -> SiftStatus, in u64s_0: u64, in i32s_0: i32, in u64s_1: u64, in u32s_0: u32, in u32s_1: u32, out u64s_2: u64);
 sift_pg_base::pg_leaf!(EntrySnapshot, sift_entry_pg_snapshot, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostSnap, out b0: bool, out b1: bool, out b2: bool, out u32s_0: u32, out u32s_1: u32, out u32s_2: u32, out i32s_0: i32, out p1: *mut u32, out p2: *mut u32);
-sift_pg_base::pg_leaf!(EntryHash, sift_entry_pg_hash, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p2: *mut HTAB, in p0: *mut c_void, in u64s_0: u64, in u64s_1: u64, in u64s_2: u64, out p1: *mut c_void, out i32s_1: i32, in p3: *mut bool, in b0: bool, out i64s_0: i64, out i64s_1: i64, out i64s_2: i64, out i64s_3: i64);
+sift_pg_base::pg_leaf!(EntryHash, sift_entry_pg_hash, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out p1: *mut c_void, out i64s_0: i64, out i64s_1: i64, out i64s_2: i64, out i64s_3: i64);
 sift_pg_base::pg_leaf!(EntryCatalogUpdate, sift_entry_pg_catalog_update, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut HeapTupleData);
 sift_pg_base::pg_leaf!(EntryCatalogInsert, sift_entry_pg_catalog_insert, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut HeapTupleData);
 sift_pg_base::pg_leaf!(EntryCatalogDelete, sift_entry_pg_catalog_delete, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut sift_abi::ffi::CItemPointerData);

@@ -1,7 +1,5 @@
 //! Section builders for `sift_agg_explain` (`sift-agg-vexpr::explain`).
 
-use core::fmt::Write as _;
-
 use super::{
     AMEM_COUNT, CACHE_CLS_COUNT, ExplainFlags, ExplainOp, ExplainStats, emit_vet_structured, format_size_text,
     format_vet_text, pct_of,
@@ -320,38 +318,23 @@ pub(crate) fn build_work_and_exec(
             "compressed filter hit rate",
             pct_of(st.cfilt_grans_hit, st.cfilt_grans_total),
         );
-        if flags.verbose && flags.is_text {
-            let enc: [(&str, u64); 6] = [
-                ("dict", st.cfilt_dict),
-                ("rle", st.cfilt_rle),
-                ("forbit", st.cfilt_forbit),
-                ("delta", st.cfilt_delta),
-                ("fsst", st.cfilt_fsst),
-                ("alp", st.cfilt_alp),
+        if flags.verbose {
+            let codecs = [
+                ("dict", "Compressed Filter Dictionary Granules", st.cfilt_dict),
+                ("rle", "Compressed Filter RLE Granules", st.cfilt_rle),
+                ("forbit", "Compressed Filter FORBIT Granules", st.cfilt_forbit),
+                ("delta", "Compressed Filter Delta Granules", st.cfilt_delta),
+                ("fsst", "Compressed Filter FSST Granules", st.cfilt_fsst),
+                ("alp", "Compressed Filter ALP Granules", st.cfilt_alp),
             ];
-            let mut sub = String::new();
-            for (k, n) in enc {
-                if n > 0 {
-                    if !sub.is_empty() {
-                        sub.push_str(", ");
-                    }
-                    let _ = write!(sub, "{k}={n}");
+            if flags.is_text {
+                let used = codecs.iter().filter(|codec| codec.2 > 0).map(|(name, _, count)| format!("{name}={count}"));
+                let used = used.collect::<Vec<_>>().join(", ");
+                if !used.is_empty() {
+                    l.push_item(&format!("({used})"));
                 }
-            }
-            if !sub.is_empty() {
-                l.push_item(&format!("({sub})"));
-            }
-        } else if flags.verbose {
-            let props: [(&str, u64); 6] = [
-                ("Compressed Filter Dictionary Granules", st.cfilt_dict),
-                ("Compressed Filter RLE Granules", st.cfilt_rle),
-                ("Compressed Filter FORBIT Granules", st.cfilt_forbit),
-                ("Compressed Filter Delta Granules", st.cfilt_delta),
-                ("Compressed Filter FSST Granules", st.cfilt_fsst),
-                ("Compressed Filter ALP Granules", st.cfilt_alp),
-            ];
-            for (prop, val) in props {
-                l.uint_prop(prop, None, val);
+            } else {
+                codecs.iter().for_each(|&(_, name, count)| l.uint_prop(name, None, count));
             }
         }
     }

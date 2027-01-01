@@ -1,8 +1,7 @@
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use crate::abi::pg_leaves::{
-    c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur, pwt_pg_entry,
+    c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur, pwt_pg_entry,
 };
-use crate::abi::pg_sys::ExplainPropertyBool;
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreParOps};
@@ -12,7 +11,7 @@ use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
 use crate::host::{
     group_merge_acc, sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_new_within,
-    sift_agg_group_update, sift_agg_key_generic, sift_explain_end, sift_explain_int, sift_mem_allocset_create,
+    sift_agg_group_update, sift_agg_key_generic, sift_mem_allocset_create,
 };
 use crate::leaf::dist::GroupOwned;
 use crate::pg::externs::{MemoryContextMemAllocated, pfree};
@@ -30,10 +29,9 @@ use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::SIFT_XI_KEEP;
-use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::get_hash_memory_limit;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -477,28 +475,18 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let st = &*stats;
-            if st.dist_stream_units == 0 || (fast_flags(&*es.cast()) & 2) == 0 {
+            let (st, es) = (&*stats, &*es);
+            if st.dist_stream_units == 0 || !es.analyze() {
                 return Ok(());
             }
-            c_try(|| {
-                let state = &*es;
-                let mut ln = ExplainLine::new(c"Ordered Distinct");
-                let (prop, words) = (c"Superblocks Read In Key Order", c"distinct stream superblocks");
-                sift_explain_int(
-                    state,
-                    &mut ln,
-                    prop,
-                    None,
-                    Some(words),
-                    i64::from(st.dist_stream_units),
-                    SIFT_XI_KEEP,
-                );
-                sift_explain_end(state, ln);
-                if st.dist_stream_given_up {
-                    ExplainPropertyBool(c"Ordered Distinct Abandoned".as_ptr(), true, es);
-                }
-            })
+            let mut line = ExplainLine::new(es, c"Ordered Distinct");
+            let units = i64::from(st.dist_stream_units);
+            line.integer(c"Superblocks Read In Key Order", "distinct stream superblocks", units, Show::Always)?;
+            line.show()?;
+            if st.dist_stream_given_up {
+                es.boolean(c"Ordered Distinct Abandoned", true)?;
+            }
+            Ok(())
         });
     }
 }

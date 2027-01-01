@@ -11,7 +11,7 @@ use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, rel_secured, score_exprs,
     sift_cache_register, sift_stats_refusal, sift_xact_touch,
 };
-use crate::pg::externs::{appendBinaryStringInfo, get_rel_name};
+use crate::pg::externs::appendBinaryStringInfo;
 use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
     sift_cte_prune_materialized_outputs,
@@ -39,6 +39,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{compute_parallel_worker, sift_scope_am_pairs};
 use sift_pg_col::scope_options::{ScopeDecl, ScopeRelDecl};
+use sift_pg_sys::pg::get_rel_name;
 unsafe extern "C" {
     pub fn sift_col_options_scope(rel: *mut c_void) -> *const core::ffi::c_char;
     pub fn pg_analyze_and_rewrite_fixedparams(

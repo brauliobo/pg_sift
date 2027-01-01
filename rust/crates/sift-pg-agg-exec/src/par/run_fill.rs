@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         pack_rows_tids(
             ld.n,
             act_s,
-            sift_pin_slot_job(sl.as_ptr().cast()),
+            sift_pin_slot_job(&*sl.as_ptr().cast()),
             crate::guard::opt_slice_mut(tid, nact as usize),
         );
         for j in 0..nk {

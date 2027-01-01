@@ -5,8 +5,7 @@ use crate::hooks::{
     sift_cache_lru_find, sift_cache_lru_oldest, sift_cache_lru_remove, sift_catalog,
 };
 pub use crate::hooks::{sift_may_inspect_rel, sift_worker_subject};
-use crate::pg::externs::GetTopTransactionIdIfAny;
-pub use crate::pg::externs::{GetCurrentTimestamp, IsTransactionState, RecoveryInProgress, RelationClose};
+pub use crate::pg::externs::{RecoveryInProgress, RelationClose};
 pub use crate::plan::quarantine::pg::*;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -20,6 +19,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, QuarKey, QuarShm, QuarState};
+use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
 #[inline]
 pub(crate) fn my_database_id() -> u32 {
     // SAFETY: `MyDatabaseId` is a plain `Oid` backend global initialized at connection startup.
@@ -66,12 +66,7 @@ sift_pg_base::pg_backend_local! {
             kind: ptr::null(),
             cx: ptr::null_mut(),
             htab: ptr::null_mut(),
-            lru: sift_pg_agg_abi::sys::root_cache_lru::DListHead {
-                head: sift_pg_agg_abi::sys::root_cache_lru::DListNode {
-                    prev: ptr::null_mut(),
-                    next: ptr::null_mut(),
-                },
-            },
+            lru: sift_pg_base::pg::dlist::EMPTY,
         })
     };
     static FLAG_KIND: core::cell::UnsafeCell<CCacheKindLru> = const {
@@ -349,8 +344,7 @@ pub fn quar_host_on_corruption() -> c_int {
     unsafe { sift_on_corruption }
 }
 pub fn quar_host_has_top_xid() -> bool {
-    // SAFETY: `GetTopTransactionIdIfAny` is a read-only PostgreSQL backend query.
-    unsafe { GetTopTransactionIdIfAny() != 0 }
+    GetTopTransactionIdIfAny() != 0
 }
 pub fn is_parallel_worker() -> bool {
     // SAFETY: `ParallelWorkerNumber` is a plain `c_int` backend global.

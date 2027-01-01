@@ -233,6 +233,7 @@ pub struct CSiftTwoExtPlan {
     pub pair_check_grans: *mut c_void,
     pub jexpr_cache: *mut *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftTwoExtPlan);
 pub use crate::abi::sift_types::CSiftAggKey;
 pub use sift_pg_agg_abi::input::CSiftAggInCol;
 /// C-ABI mirror of `Lit` (`src/agg/ffi.h`).

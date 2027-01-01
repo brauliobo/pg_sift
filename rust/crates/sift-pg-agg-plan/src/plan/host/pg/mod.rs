@@ -211,7 +211,7 @@ pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryC
 pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(context).cast(), label.cast(), 0, 1024, 8 * 1024).cast());
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
-    unsafe { sys::pg::GetMemoryChunkContext(p.cast()).cast() }
+    unsafe { sift_pg_sys::pg::GetMemoryChunkContext(p.cast()).cast() }
 }
 pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
 pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
@@ -314,7 +314,7 @@ pub fn ast_check_stack() -> Result<(), SiftError> {
     }
     sift_pg_base::pg::check_interrupts()?;
     // SAFETY: `check_stack_depth` checks the PG stack limit and may `ereport`.
-    try_pg(|| unsafe { externs::check_stack_depth() })
+    try_pg(|| unsafe { sift_pg_sys::pg::check_stack_depth() })
 }
 pg_call!(ast_varattnos, sift_ap_ast_varattnos, (n: Ptr, first: u64), Ptr);
 pg_action!(ast_combine_tables, sift_ap_ast_combine_tables, (query: Ptr, source: Ptr));

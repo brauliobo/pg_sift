@@ -4,7 +4,7 @@ use crate::abi::spec::{CSiftAggExplainStats, CSiftAggSpec};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts, sift_agg_group_spill_stats,
 };
-use crate::host::{explain_group, explain_int, explain_text};
+use crate::host::{explain_int, explain_text};
 use crate::shared::externs as pg;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI, TWO_DIM_SPINE_LEFT,
@@ -27,6 +27,7 @@ use sift_abi::PgList;
 use sift_abi::{PgBitmapset, PgExecutorState, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::explain::Explain;
 pub unsafe fn two_fold_pair(
     st_ptr: super::abi::TwoState<'_>,
     fold: &mut TwoFold,
@@ -356,15 +357,14 @@ pub unsafe fn two_explain_routes(
             };
             emit_one(first)?;
             if sel.len() > 1 {
-                let grp = c"Scope Routes".as_ptr();
-                crate::guard::call_host(|eb| explain_group(true, es, grp, grp, false, eb))?;
+                let es = &*es;
+                es.open_group(c"Scope Routes", Some(c"Scope Routes"), false)?;
                 for sidx in sel {
-                    let rlbl = c"Route".as_ptr();
-                    crate::guard::call_host(|eb| explain_group(true, es, rlbl, ptr::null(), true, eb))?;
+                    es.open_group(c"Route", None, true)?;
                     emit_one(sidx)?;
-                    crate::guard::call_host(|eb| explain_group(false, es, rlbl, ptr::null(), true, eb))?;
+                    es.close_group(c"Route", None, true)?;
                 }
-                crate::guard::call_host(|eb| explain_group(false, es, grp, grp, false, eb))?;
+                es.close_group(c"Scope Routes", Some(c"Scope Routes"), false)?;
             }
         }
         Ok(())

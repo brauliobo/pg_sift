@@ -161,7 +161,7 @@ where
     Ok(push)
 }
 pub unsafe fn sift_star_dim_range(dim_ptr: *const CSiftStarDim, r: u32, lo_out: &mut i64, hi_out: &mut i64) -> bool {
-    unsafe { StarDimView::new(&*dim_ptr).period(r as usize).map(|days| (*lo_out, *hi_out) = days).is_some() }
+    unsafe { StarDimView::new(&*dim_ptr).period(r as usize).map(|p| (*lo_out, *hi_out) = (p.lo, p.hi)).is_some() }
 }
 fn period_push(ranges: &[(i64, i64)]) -> Result<CSiftStarPush, SiftError> {
     let Some(&(lo, _)) = ranges.first() else {
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) ->
     }
 }
 
-pub(crate) unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError> {
+pub unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError> {
     unsafe {
         let (sh, mut push) = (&d.shape, CSiftStarPush::default());
         if star_keeps_fact(sh.mode) || star_anti(sh.mode) || sh.nkeys <= k || (star_period(sh.mode) && k > 0) {

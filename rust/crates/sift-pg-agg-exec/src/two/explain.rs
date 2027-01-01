@@ -3,15 +3,17 @@ use super::ops_exec::find_arm_agg_st;
 use crate::abi::pg_leaves::{c_try, fast_string, list_nth_ptr, u64_p};
 use crate::abi::pg_sys::{ExplainPropertyList, ExplainPropertyText, lappend};
 use crate::abi::state::agg_state_tail;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 pub(super) unsafe fn arm_state<'a>(
     arm: *mut c_void,
 ) -> Result<Option<&'a crate::abi::state::CSiftAggStateTail>, SiftError> {
-    let state = unsafe { find_arm_agg_st(arm.cast())? };
-    Ok((!state.is_null()).then(|| unsafe { &*agg_state_tail(state.cast()) }))
+    unsafe {
+        let state = find_arm_agg_st(arm.cast())?;
+        Ok((!state.is_null()).then(|| &*agg_state_tail(state.cast())))
+    }
 }
 pub(super) unsafe fn explain_aggregate(
     explain: *mut sift_abi::PgExplainState,
@@ -41,14 +43,16 @@ pub(super) unsafe fn explain_labels(
     unsafe {
         let st_p = state_tail(state);
         let es = explain;
-        let (mut keys, mut aggs) = (ptr::null_mut(), ptr::null_mut());
+        let mut aggs = ptr::null_mut();
         let klist = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), key_index as i32);
-        for item in crate::abi::pg_leaves::list_iter_ptr::<u8>(klist.cast()) {
-            let sv = u64_p::<c_void>(fast_string(&*item.cast()));
-            keys = c_try(|| lappend(keys, sv))?;
-        }
+        let keys: Vec<&CStr> = crate::abi::pg_leaves::list_iter_ptr::<u8>(klist.cast())
+            .map(|item| {
+                let p = u64_p::<c_char>(fast_string(&*item.cast()));
+                if p.is_null() { c"" } else { CStr::from_ptr(p) }
+            })
+            .collect();
         c_try(|| {
-            crate::host::sift_agg_explain_grouping(st_p.spec, keys, es);
+            crate::host::sift_agg_explain_grouping(st_p.spec, &keys, es);
         })?;
         let cells_node = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), cell_index as i32);
         let cells = u64_p::<c_char>(fast_string(&*cells_node.cast()));

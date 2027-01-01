@@ -17,7 +17,7 @@ use sift_vec::par_compute::{
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
-    let lim = unsafe { get_hash_memory_limit() } as u64;
+    let lim = get_hash_memory_limit() as u64;
     (lim / 4) * 3 / (nthreads as u64)
 }
 pub use sift_pg_agg_exec::par::tseries::CSiftParCol;

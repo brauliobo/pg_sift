@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_agg_fuse_explain(arm: *const CSiftAggFuseArm, es: 
             return;
         }
         crate::plan::bridge::support::pg_call(|| {
-            use sift_pg_base::pg::executor::Explain;
+            use sift_pg_base::pg::explain::Explain;
             let es = &*es;
             let cohort = &*c;
             let (narms, is_lead, same_keys, vetted) = (

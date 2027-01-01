@@ -1,4 +1,3 @@
-pub mod adaptive;
 #[cfg(feature = "host-pg")]
 pub mod batch;
 #[cfg(feature = "host-pg")]

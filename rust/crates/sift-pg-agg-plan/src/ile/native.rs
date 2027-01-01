@@ -473,5 +473,5 @@ pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { sys::pg_str_value(arg0.cast()).cast() })
 }
 pub(super) fn clamp_rows(rows: f64) -> f64 {
-    unsafe { externs::clamp_row_est(rows) }
+    sift_pg_sys::pg::clamp_row_est(rows)
 }

@@ -4,9 +4,10 @@ use core::ffi::c_int;
 pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
+pub use sift_planner::unnest_exec::unnest_int_cells;
 use sift_planner::unnest_exec::{
     UnnestCountCodesArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand,
-    unnest_int_cells, unnest_semi, unnest_weights,
+    unnest_semi, unnest_weights,
 };
 #[derive(Copy, Clone)]
 struct UnnestSlices<'a> {

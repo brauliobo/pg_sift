@@ -56,7 +56,7 @@ pub(super) unsafe fn cells_dist_grouped(
                 }
             } else {
                 dist_nan(g, index, agg, argvecs[agg_u], ptr::null(), 0, chunk)?;
-                crate::guard::call_host(|__eb| sift_r3_cells_dist_group_rows(g, index, agg, argvec, chunk, __eb))?;
+                sift_r3_cells_dist_group_rows(g, index, agg, argvec, chunk)?;
             }
         }
     }
@@ -104,7 +104,7 @@ pub(super) unsafe fn cells_dist_plain(
                     sift_r3_cells_dist_fused_plain_arms(g, index, f, &*argvecs[agg_u], arms, bs, frows)?;
                 }
             } else if taken != 0 {
-                crate::guard::call_host(|eb| sift_r3_cells_dist_plain(g, index, agg, bs.n_raw, take, argvec, eb))?;
+                sift_r3_cells_dist_plain(g, index, agg, bs.n_raw, take, argvec)?;
             }
         }
     }

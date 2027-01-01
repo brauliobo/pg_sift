@@ -357,7 +357,7 @@ pub unsafe fn sift_r3_get_typlenbyval(typid: u32) -> Result<(i16, bool), sift_ho
     unsafe {
         super::direct::try_pg(|| {
             let (mut tl, mut bv) = (0i16, false);
-            crate::abi::pg_sys::get_typlenbyval(typid, &raw mut tl, &raw mut bv);
+            sift_pg_sys::pg::get_typlenbyval(typid, &raw mut tl, &raw mut bv);
             (tl, bv)
         })
     }

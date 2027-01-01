@@ -54,7 +54,7 @@ unsafe fn spine_key_in_common_inputs(
                     continue;
                 }
                 if ck.collid != 0
-                    && !{ crate::abi::pg_leaves::c_try(|| super::ops::get_collation_isdeterministic(ck.collid)) }?
+                    && !{ crate::abi::pg_leaves::c_try(|| sift_pg_sys::pg::get_collation_isdeterministic(ck.collid)) }?
                 {
                     continue;
                 }
@@ -93,7 +93,8 @@ unsafe fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32)
             if !compatible {
                 return Ok(false);
             }
-            if sk_coll != 0 && !{ crate::abi::pg_leaves::c_try(|| super::ops::get_collation_isdeterministic(sk_coll)) }?
+            if sk_coll != 0
+                && !{ crate::abi::pg_leaves::c_try(|| sift_pg_sys::pg::get_collation_isdeterministic(sk_coll)) }?
             {
                 return Ok(false);
             }

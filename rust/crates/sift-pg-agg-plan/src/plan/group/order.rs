@@ -1,7 +1,5 @@
 use crate::c::sift_host_limit_get;
-use crate::hooks::{
-    explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes, sift_agg_sweep_lead_col,
-};
+use crate::hooks::{mcxt_delete, mcxt_reset, ord_work_mem_bytes, sift_agg_sweep_lead_col};
 use crate::pg::NodeOpt;
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
@@ -9,7 +7,7 @@ use crate::plan::order::bsort::{
     sift_bsort_stats,
 };
 use crate::plan::order::bsort_cursor::bsort_get_slot_impl;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, PgNode, SiftStatus};
 use sift_col_am::osa::{
@@ -21,8 +19,8 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
 use sift_pg_agg_abi::externs::sift_apc_rank_cxt_new;
 use sift_pg_agg_exec::shared::externs::vector as vx;
 pub use sift_pg_agg_exec::shared::plan::group_order::SWEEP_GROUP_BYTES;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
@@ -335,26 +333,20 @@ unsafe fn explain_groups_inner(
     spec: *const CSiftAggSpec,
     o: *const SiftAggOrder,
     mut spills: u64,
-    es: *mut PgExplainState,
+    es: &PgExplainState,
 ) -> Result<(), SiftError> {
     unsafe {
         if o.is_null() {
             return Ok(());
         }
-        let mut explain_analyze: bool = Default::default();
-        let mut explain_text_format: bool = Default::default();
-        let mut explain_verbose: bool = Default::default();
-        crate::guard::call_host(|_| {
-            vx::sift_vx_explain(es, &raw mut explain_analyze, &raw mut explain_text_format, &raw mut explain_verbose)
-        })?;
-        if !explain_analyze {
+        if !es.analyze() {
             return Ok(());
         }
         let (ord, sp) = { (&*o, &*spec) };
         if !ord.sweep.is_null() {
             spills = ord.spills;
         }
-        if !explain_text_format {
+        if !es.is_text() {
             if ord.sweep.is_null() && !ord.sort.is_null() && { sift_bsort_spilled(ord.sort) } {
                 let st = &*sift_bsort_stats(ord.sort);
                 let pairs: [(&core::ffi::CStr, u64); 12] = [
@@ -372,28 +364,16 @@ unsafe fn explain_groups_inner(
                     (c"Sort Bytes Read", st.read),
                 ];
                 for (lbl, val) in pairs {
-                    host_result!(explain_uint(es, lbl.as_ptr(), ptr::null(), val))?;
+                    es.unsigned(lbl, val)?;
                 }
             }
-            {
-                for (lbl, val, is_int) in [
-                    (c"Groups Sorted".as_ptr(), ord.groups, false),
-                    (c"Group Sort Key Count".as_ptr(), sp.nord as u64, true),
-                    (c"Group Output Batches".as_ptr(), u64::from(ord.batches), false),
-                    (c"Group Hash Table Spills".as_ptr(), spills, false),
-                ] {
-                    if is_int {
-                        host_result!(explain_int(es, lbl, ptr::null(), val as i64))?
-                    } else {
-                        host_result!(explain_uint(es, lbl, ptr::null(), val))?
-                    };
-                }
-                return Ok(());
-            }
+            es.unsigned(c"Groups Sorted", ord.groups)?;
+            es.integer(c"Group Sort Key Count", i64::from(sp.nord))?;
+            es.unsigned(c"Group Output Batches", u64::from(ord.batches))?;
+            es.unsigned(c"Group Hash Table Spills", spills)?;
+            return Ok(());
         }
-        let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
-        line.push('\0');
-        host_result!(explain_text(es, c"Group Order".as_ptr(), line.as_ptr().cast::<c_char>(),))
+        Ok(es.words(c"Group Order", &group_order_explain_text(ord.groups, sp.nord, ord.batches, spills))?)
     }
 }
 pub unsafe extern "C" fn sift_agg_explain_groups(
@@ -403,6 +383,6 @@ pub unsafe extern "C" fn sift_agg_explain_groups(
     es: *mut PgExplainState,
 ) {
     unsafe {
-        crate::plan::node::rs_void(|| explain_groups_inner(spec, o, spills, es));
+        crate::plan::node::rs_void(|| explain_groups_inner(spec, o, spills, &*es));
     }
 }

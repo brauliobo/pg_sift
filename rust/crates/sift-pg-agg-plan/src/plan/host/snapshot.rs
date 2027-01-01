@@ -46,7 +46,6 @@ pub(crate) struct ApPlannerSettings {
 unsafe extern "C" {
     fn sift_ap_planner_settings(out: *mut ApPlannerSettings);
     static sift_ap_plan_gen: u64;
-    static CurrentMemoryContext: *mut c_void;
 }
 sift_pg_base::pg_backend_local! {
     static PLAN_SETTINGS_CACHE: Cell<Option<(u64, ApPlannerSettings)>> = const { Cell::new(None) };
@@ -102,7 +101,7 @@ pub(crate) fn planner_settings() -> ApPlannerSettings {
         sift_ap_planner_settings,
     );
     // SAFETY: `CurrentMemoryContext` is a single-threaded PG backend global.
-    settings.current_context = unsafe { CurrentMemoryContext };
+    settings.current_context = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext }.cast();
     settings
 }
 unsafe extern "C" {

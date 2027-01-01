@@ -210,7 +210,7 @@ fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> 
     unsafe {
         let items = sift_pin_win_items(r.win.cast());
         for i in first..items {
-            c_try(|| sift_pin_win_replay(r.win, i))?;
+            c_try(|| sift_pin_win_replay(&*r.win.cast(), i))?;
         }
     }
     Ok(())
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     || !sift_rs_pin_arenas_fit(
                         (*r).d.gs.strs != 0,
                         u32::from((*r).d.gs.nk) + u32::from((*r).d.gs.nsum),
-                        sift_pin_win_rows((*r).win),
+                        sift_pin_win_rows(&*(*r).win.cast()),
                         sift_agg_gsink_record_bytes(&(*r).d.gs),
                         scratch_bytes,
                         nt,
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             ar,
                             &raw const (*r).d.gs,
                             false,
-                            sift_pin_win_rows((*r).win),
+                            sift_pin_win_rows(&*(*r).win.cast()),
                             &raw const hk,
                             &raw mut err,
                         )
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                     stats.rows += r_ref.w[t].rows.load(Relaxed);
                                 }
                                 for &job in opt_slice(r_ref.pending, r_ref.npending as usize) {
-                                    c_try(|| sift_pin_win_replay(r_ref.win, job))?;
+                                    c_try(|| sift_pin_win_replay(&*r_ref.win.cast(), job))?;
                                 }
                                 if !done {
                                     pin_replay_from(r_ref, r_ref.fed)?;

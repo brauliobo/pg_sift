@@ -98,78 +98,72 @@ pub unsafe fn sift_rs_group_dist_group_rows(
     j: i32,
     argvec: *const *mut CSiftVec,
     n: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let a = (*g.spec).calls.as_ptr().add(j as usize);
         let nxcols = (*a).nxcols;
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let slot = *(*g).dslot.add(j as usize) as u32;
-                let spec = &*(*g).spec;
-                let at = j as usize;
-                let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
-                let input = crate::leaf::dist::DistinctInput::from_batch(
-                    spec,
-                    at,
-                    crate::guard::opt_slice(argvec.cast(), width),
-                    slot,
-                )?;
-                let v = input.first;
-                if nxcols == 0 && v.ty() == SVEC_DICT32 {
-                    return sift_r3_dist_dict_rows(g, set_index, j, input, n);
+        let slot = *(*g).dslot.add(j as usize) as u32;
+        let spec = &*(*g).spec;
+        let at = j as usize;
+        let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
+        let input = crate::leaf::dist::DistinctInput::from_batch(
+            spec,
+            at,
+            crate::guard::opt_slice(argvec.cast(), width),
+            slot,
+        )?;
+        let v = input.first;
+        if nxcols == 0 && v.ty() == SVEC_DICT32 {
+            return sift_r3_dist_dict_rows(g, set_index, j, input, n);
+        }
+        let flat = !dist_by_row(&*a);
+        if flat && group_dist_tiers(g) {
+            return if *g.dfused.add(slot as usize) >= 0 {
+                sift_rs_group_dist_fused_single(g, set_index, j, v, n)
+            } else {
+                sift_rs_group_dist_tiered_rows(g, set_index, j, input, n)
+            };
+        }
+        let d = if g.dist_put.is_none() && flat { gflat_of(g, set_index, slot)? } else { ptr::null_mut() };
+        if g.dbatch.is_null() {
+            g.dbatch = crate::common::pg_alloc_bytes(g.cx, size_of::<CAggDistBatch>(), 8, true)?.cast();
+        }
+        let dbatch = g.dbatch;
+        let mut m = 0usize;
+        for k in 0..(n as usize) {
+            let r = g.sel[k];
+            let sl_k = g.slots[k];
+            if !group_row_takes(g, &*a, r) || (nxcols == 0 && !vec_is_valid(v, usize::from(r))) {
+                if group_dist_groups_in_pairs(g, set_index.get(g)) {
+                    group_dist_note_group(g, set_index, sl_k)?;
                 }
-                let flat = !dist_by_row(&*a);
-                if flat && group_dist_tiers(g) {
-                    return if *g.dfused.add(slot as usize) >= 0 {
-                        sift_rs_group_dist_fused_single(g, set_index, j, v, n)
-                    } else {
-                        sift_rs_group_dist_tiered_rows(g, set_index, j, input, n)
-                    };
-                }
-                let d = if g.dist_put.is_none() && flat { gflat_of(g, set_index, slot)? } else { ptr::null_mut() };
-                if g.dbatch.is_null() {
-                    g.dbatch = crate::common::pg_alloc_bytes(g.cx, size_of::<CAggDistBatch>(), 8, true)?.cast();
-                }
-                let dbatch = g.dbatch;
-                let mut m = 0usize;
-                for k in 0..(n as usize) {
-                    let r = g.sel[k];
-                    let sl_k = g.slots[k];
-                    if !group_row_takes(g, &*a, r) || (nxcols == 0 && !vec_is_valid(v, usize::from(r))) {
-                        if group_dist_groups_in_pairs(g, set_index.get(g)) {
-                            group_dist_note_group(g, set_index, sl_k)?;
-                        }
-                        continue;
-                    }
-                    if d.is_null() {
-                        sift_r3_dist_row_to_dist_pg(g, set_index, input, r, &(*sl_k).key)?;
-                        continue;
-                    }
-                    (*dbatch).gid[m] = (*sl_k).ext_idx;
-                    (*dbatch).val[m] = vec_int_at(v, usize::from(r)) as u64;
-                    (*dbatch).row[m] = k as u16;
-                    m += 1;
-                }
-                if m == 0 {
-                    return Ok(());
-                }
-                let batch = &*dbatch;
-                let done = crate::leaf::direct::try_pg(|| {
-                    crate::pipe::pg_exec::sift_du64g_add_batch(&mut *d.cast(), &batch.gid[..m], &batch.val[..m])
-                })?;
-                if (done as usize) == m {
-                    return Ok(());
-                }
-                sift_r3_dist_gflat_move(g, set_index, slot)?;
-                for i in (done as usize)..m {
-                    let k = usize::from((*dbatch).row[i]);
-                    sift_r3_dist_row_to_dist_pg(g, set_index, input, g.sel[k], &(*g.slots[k]).key)?;
-                }
-                Ok(())
-            })(),
-            err,
-        )
+                continue;
+            }
+            if d.is_null() {
+                sift_r3_dist_row_to_dist_pg(g, set_index, input, r, &(*sl_k).key)?;
+                continue;
+            }
+            (*dbatch).gid[m] = (*sl_k).ext_idx;
+            (*dbatch).val[m] = vec_int_at(v, usize::from(r)) as u64;
+            (*dbatch).row[m] = k as u16;
+            m += 1;
+        }
+        if m == 0 {
+            return Ok(());
+        }
+        let batch = &*dbatch;
+        let done = crate::leaf::direct::try_pg(|| {
+            crate::pipe::pg_exec::sift_du64g_add_batch(&mut *d.cast(), &batch.gid[..m], &batch.val[..m])
+        })?;
+        if (done as usize) == m {
+            return Ok(());
+        }
+        sift_r3_dist_gflat_move(g, set_index, slot)?;
+        for i in (done as usize)..m {
+            let k = usize::from((*dbatch).row[i]);
+            sift_r3_dist_row_to_dist_pg(g, set_index, input, g.sel[k], &(*g.slots[k]).key)?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_dist_fold_value(

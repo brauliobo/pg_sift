@@ -242,7 +242,7 @@ pub unsafe fn plain_batch_inner(
                         ))?;
                     }
                 } else {
-                    sift_pg_base::host_result!(sift_rs_group_dist_plain(grp, index, j as i32, n_raw, mk, argvec))?;
+                    sift_rs_group_dist_plain(grp, index, j as i32, n_raw, mk, argvec)?;
                 }
                 continue;
             }

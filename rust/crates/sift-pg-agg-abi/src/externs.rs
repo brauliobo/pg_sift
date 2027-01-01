@@ -29,7 +29,6 @@ pub use sift_pg_agg_exec::abi::pg_sys::{
 };
 pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use sift_pg_agg_exec::shared::externs::{sift_apc_rank_cxt_new, sift_gpu_pg_cursor};
-pub use sift_pg_agg_exec::two::ops::get_collation_isdeterministic;
 pub use sift_pg_agg_exec::two::ops_exec::{ExecIndexEvalRuntimeKeys, TupleDescCopyEntry};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::externs::{
@@ -37,10 +36,10 @@ pub use sift_pg_base::pg::externs::{
     sift_rs_owned_drop, table_close, work_mem,
 };
 pub use sift_pg_base::pg::server::{
-    ActiveSnapshotSet, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileWrite, BuildIndexInfo,
-    CreateExecutorState, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecEndNode,
-    ExplainPropertyBool, ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText,
-    FreeExprContext, GetActiveSnapshot, InitMaterializedSRF, MemoryContextAllocAligned, PredicateLockRelation,
+    BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileWrite, BuildIndexInfo, CreateExecutorState,
+    CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecEndNode, ExplainPropertyBool,
+    ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FreeExprContext,
+    GetActiveSnapshot, InitMaterializedSRF, MemoryContextAllocAligned, PredicateLockRelation,
     RelationGetNumberOfBlocksInFork, TupleDescInitEntry, aclcheck_error, clauselist_selectivity,
     compute_parallel_worker, cstring_to_text_with_len, dsa_free, dsa_get_address, estimate_num_groups, fmgr_info,
     fmgr_info_cxt, get_func_namespace, index_open, pg_detoast_datum_packed, sift_host_mcxt_register_cb,

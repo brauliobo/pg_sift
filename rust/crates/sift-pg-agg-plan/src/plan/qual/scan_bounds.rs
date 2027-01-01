@@ -133,7 +133,7 @@ fn tb_peel_to_var(
     }
     Ok(None)
 }
-fn time_bound_of_impl(
+pub fn time_bound_of(
     mut clause: PgRef<'_, pg_sys::Node>,
     relid: u32,
     params: Option<PgRef<'_, PgNode>>,
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
     let mut found = false;
     crate::plan::bridge::support::pg_call(|| {
         if let Some(cl) = unsafe { PgRef::<pg_sys::Node>::from_raw(clause.cast()) }
-            && let Some(tb) = time_bound_of_impl(cl, relid, unsafe { PgRef::from_raw(params.cast()) })?
+            && let Some(tb) = time_bound_of(cl, relid, unsafe { PgRef::from_raw(params.cast()) })?
         {
             unsafe { *out = tb };
             found = true;

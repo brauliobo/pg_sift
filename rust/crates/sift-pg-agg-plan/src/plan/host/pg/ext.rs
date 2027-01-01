@@ -12,7 +12,7 @@ pub(crate) use sift_plan_ir::pg_ext_types::{
 pg_call!(expression_info, sift_ap_expression_info, (node: Ptr), ApExpressionInfo);
 pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
 pg_direct!(pub(crate) type_base(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::getBaseType(oid)));
-pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(externs::get_element_type(oid)));
+pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_element_type(oid)));
 pg_call!(type_array, sift_ap_type_array, (oid:u32), u64);
 pg_call!(type_row, sift_ap_type_row, (oid:u32), u64);
 pg_call!(type_is_array, sift_ap_type_is_array, (oid:u32), u64);
@@ -21,10 +21,10 @@ pg_call!(type_byval, sift_ap_type_byval, (oid:u32), u64);
 pg_direct!(pub(crate) type_len(oid: u32) -> i64 => i64::from(sift_pg_sys::pg::get_typlen(oid)));
 pg_call!(equal_image, sift_ap_equal_image, (oid:u32), u64);
 pg_call!(binary_coercible, sift_ap_binary_coercible, (source:u32, target:u32), u64);
-pg_direct!(pub(crate) deterministic(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::get_collation_isdeterministic(oid)));
+pg_direct!(pub(crate) deterministic(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(oid)));
 pg_call!(btree_class, sift_ap_btree_class, (oid:u32), u64);
 pg_call!(btree_family, sift_ap_btree_family, (oid:u32), u64);
-pg_direct!(pub(crate) opclass_family(oid: u32) -> u64 => u64::from(externs::get_opclass_family(oid)));
+pg_direct!(pub(crate) opclass_family(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_opclass_family(oid)));
 pg_call!(sort_operators, sift_ap_sort_operators, (ty:u64, ordering:u64, equality:u64), ApSortOperators);
 pg_call!(equality_operator, sift_ap_equality_operator, (ordering:u64), ApEqualityOperator);
 pg_call!(join_support, sift_ap_join_support, (op:u64, ty:u64), ApJoinSupport);
@@ -55,7 +55,7 @@ pg_call!(function_info, sift_ap_function_info, (oid:u64), ApFunctionInfo);
 pg_call!(lookup_function, sift_ap_lookup_function, (ty:u64, name:Ptr), u64);
 pg_call!(lookup_operator, sift_ap_lookup_operator, (lhs:u64, rhs:u64, catalog:u64, name:Ptr), u64);
 pg_direct!(pub(crate) operator_strategy(left: u64, right: u64) -> u64 => i64::from(externs::get_op_opfamily_strategy(left as u32, right as u32)) as u64);
-pg_direct!(pub(crate) in_family(left: u64, right: u64) -> u64 => u64::from(externs::op_in_opfamily(left as u32, right as u32)));
+pg_direct!(pub(crate) in_family(left: u64, right: u64) -> u64 => u64::from(sift_pg_sys::pg::op_in_opfamily(left as u32, right as u32)));
 pg_call!(compatible_equality, sift_ap_compatible_equality, (left:u64, right:u64), u64);
 pg_call!(family_member, sift_ap_family_member, (family:u64, lhs:u64, rhs:u64, number:i64), u64);
 pg_direct!(pub(crate) family_proc(family: u64, lhs: u64, rhs: u64, number: i64) -> u64 => u64::from(server::get_opfamily_proc(family as u32, lhs as u32, rhs as u32, number as i16)));
@@ -82,7 +82,7 @@ pg_call!(type_cache, sift_ap_type_cache, (oid:u64, flags:i64), ApTypeCache);
 pg_call!(constraint_info, sift_ap_constraint_info, (foreign_key:i64, oid:u64, attno:i64, ref_oid:u64, ref_attno:i64, op:u64, family:u64, collation:u64), ApConstraint);
 pg_action!(attribute_statistics, sift_ap_attribute_statistics, (entry: Borrowed, data: Borrowed, attno:i64));
 pg_direct!(pub(crate) attribute_type(oid: u64, attno: i64) -> u64 => u64::from(externs::get_atttype(oid as u32, attno as i16)));
-pg_direct!(pub(crate) relation_kind(oid: u64) -> u64 => u64::from(externs::get_rel_relkind(oid as u32) as u8));
+pg_direct!(pub(crate) relation_kind(oid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_rel_relkind(oid as u32) as u8));
 pg_direct!(pub(crate) relation_am(oid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_rel_relam(oid as u32)));
 pg_call!(has_subclass, sift_ap_has_subclass, (oid:u64), u64);
 pg_direct!(pub(crate) index_relation(oid: u64, missing_ok: u64) -> u64 => u64::from(sift_pg_sys::pg::IndexGetRelation(oid as u32, missing_ok != 0)));
@@ -93,7 +93,7 @@ pg_direct!(pub(crate) relation_open(oid: u64, lock: sift_pg_base::pg::LockMode, 
 pg_direct!(pub(crate) index_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::index_close(rel.cast(), lock.as_raw()));
 pg_direct!(pub(crate) index_open(oid: u64, lock: sift_pg_base::pg::LockMode) -> Ptr => server::index_open(oid as u32, lock.as_raw()).cast());
 pg_call!(attribute_name, sift_ap_attribute_name, (oid:u64, attno:i64, missing_ok:u64), Ptr);
-pg_direct!(pub(crate) relation_name(oid: u64) -> Ptr => externs::get_rel_name(oid as u32).cast());
+pg_direct!(pub(crate) relation_name(oid: u64) -> Ptr => sift_pg_sys::pg::get_rel_name(oid as u32).cast());
 pg_call!(inheritors, sift_ap_inheritors, (oid:u64, lock:i64), Ptr);
 pg_call!(relation_indexes, sift_ap_relation_indexes, (rel:Ptr), Ptr);
 pg_call!(index_predicate, sift_ap_index_predicate, (rel:Ptr), Ptr);
@@ -112,7 +112,9 @@ pg_call!(namespace, sift_ap_namespace, (name:Ptr), u64);
 pg_call!(average_width, sift_ap_average_width, (oid:u64, att:u64), i64);
 pg_direct!(pub(crate) clauselist_selectivity(root: Ptr, clauses: Ptr, rel: i64, join_type: i64, join_info: Ptr) -> f64 => server::clauselist_selectivity(root.cast(), clauses.cast(), rel as c_int, join_type as c_int, join_info.cast()));
 pg_call!(clause_selectivity, sift_ap_clause_selectivity, (root:Ptr, clauses:Ptr, rel:i64, join_type:i64, join_info:Ptr), f64);
-pg_nothrow!(pub(crate) clamp_rows(rows: f64) -> f64 => externs::clamp_row_est(rows));
+pub(crate) fn clamp_rows(rows: f64) -> Result<f64, SiftError> {
+    Ok(sift_pg_sys::pg::clamp_row_est(rows))
+}
 pg_direct!(pub(crate) estimate_groups(root: Ptr, expressions: Ptr, rows: f64) -> f64 => server::estimate_num_groups(root.cast(), expressions.cast(), rows, ptr::null_mut(), ptr::null_mut()));
 pg_call!(qual_cost, sift_ap_qual_cost, (qual:Ptr, root:Ptr, is_list:i64), ApQualCost);
 pg_call!(page_costs, sift_ap_page_costs, (oid:u64), ApPageCosts);
@@ -298,7 +300,9 @@ pg_call!(placeholder_eval, sift_ap_placeholder_eval, (root:Ptr, var:Ptr), Ptr);
 pg_call!(pathkeys_contained, sift_ap_pathkeys_contained, (keys:Ptr, other:Ptr), u64);
 pg_call!(sort_pathkeys, sift_ap_sort_pathkeys, (root:Ptr, clauses:Ptr, targets:Ptr), Ptr);
 pg_call!(group_hashable, sift_ap_group_hashable, (group:Ptr), u64);
-pg_nothrow!(pub(crate) hash_limit() -> u64 => sift_pg_sys::pg::get_hash_memory_limit() as u64);
+pub(crate) fn hash_limit() -> Result<u64, SiftError> {
+    Ok(sift_pg_sys::pg::get_hash_memory_limit() as u64)
+}
 pg_call!(parallel_safe, sift_ap_parallel_safe, (root:Ptr, node:Ptr), u64);
 pg_direct!(pub(crate) sort_expression(clause: Ptr, targets: Ptr) -> Ptr => server::get_sortgroupclause_expr(clause.cast(), targets.cast()));
 pg_call!(sort_expressions, sift_ap_sort_expressions, (clauses:Ptr, targets:Ptr), Ptr);

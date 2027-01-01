@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::pg::USECS_PER_DAY;
 pub use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape, SIFT_STAR_COLS};
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_sys::pg::{DATETIME_MIN_JULIAN, POSTGRES_EPOCH_JDATE, TIMESTAMP_END_JULIAN};
 pub const SIFT_STAR_EXACT_MAX: u32 = 1024;
 pub const SIFT_STAR_EXACT_KEY_BYTES: u64 = 16;
 pub const SIFT_STAR_RANGE_LIST_MAX: i32 = 16;
@@ -26,9 +27,6 @@ pub const SSP_NONE: u32 = 0;
 pub const SSP_RANGE: u32 = 2;
 pub use crate::abi::consts::SSP_RANGE_LIST;
 use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND, DT_NOBEGIN, DT_NOEND};
-const DATETIME_MIN_JULIAN: i32 = 0;
-const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
-const TIMESTAMP_END_JULIAN: i32 = 109_203_528;
 /// C-ABI mirror of `SiftStarRow` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

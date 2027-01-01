@@ -8,8 +8,7 @@ use crate::consts::{
 };
 use crate::group::cmp::CSiftArena;
 use crate::host::{
-    par_arena_full, par_rows_array, sift_par_pool_threads, sift_rs_pin_fit_threads, sift_unnest_done,
-    sift_unnest_expand,
+    par_arena_full, sift_par_pool_threads, sift_rs_pin_fit_threads, sift_unnest_done, sift_unnest_expand,
 };
 use crate::par::derive::CColView;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
@@ -327,9 +326,9 @@ pub unsafe fn sift_agg_pin_slot_cols(
     nact_out: &mut u32,
 ) -> bool {
     unsafe {
-        let sl = sl.as_ptr().cast_const().cast();
+        let sl = sl.as_ptr().cast_const();
         let memo = sift_pin_memo_new(ptr::from_mut(a).cast());
-        let n = sift_pin_slot_nrows(sl);
+        let n = sift_pin_slot_nrows(&*sl.cast());
         let act = arena_alloc(a, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         *active_out = act;
         if memo.is_null() || act.is_null() {
@@ -349,29 +348,26 @@ pub unsafe fn sift_agg_pin_slot_cols(
         if nact == 0 {
             return true;
         }
-        let mut rows: *mut u16 = ptr::null_mut();
+        let mut rows = None;
         if nact.saturating_mul(4) < n && nact <= SIFT_PIN_POINT_ROWS_MAX {
-            rows = par_rows_array(a, nact, size_of::<u16>(), err).cast::<u16>();
-            if rows.is_null() {
-                return false;
-            }
+            let Some(rows_s) = a.slice::<u16>(nact as usize) else {
+                return par_arena_full(a, err);
+            };
             let act_s = crate::guard::opt_slice(act, (n as usize).div_ceil(64));
-            let rows_s = crate::guard::opt_slice_mut(rows, nact as usize);
-            let _ = extract_active_u16(n, act_s, rows_s);
+            let nrows = extract_active_u16(n, act_s, rows_s);
+            rows = Some(&rows_s[..nrows as usize]);
         }
-        let nrows_arg = if rows.is_null() { 0 } else { nact as i32 };
         for (&leaf_i, col_dst) in leaves.iter().zip(cols.iter_mut()) {
             let mut cv: CColView = FromZeros::new_zeroed();
             if !sift_pin_slot_view_a(
-                sl,
-                ptr::from_mut(a).cast(),
-                ptr::from_mut(err).cast(),
-                memo.cast(),
+                &*sl.cast(),
+                &*ptr::from_mut(a).cast(),
+                &*ptr::from_mut(err).cast(),
+                &*memo.cast(),
                 leaf_i,
                 false,
                 rows,
-                nrows_arg,
-                (&raw mut cv).cast(),
+                &mut *(&raw mut cv).cast(),
             ) {
                 return false;
             }
@@ -398,7 +394,7 @@ pub unsafe fn sift_rs_par_ts_fill(
         if na == 0 {
             return true;
         }
-        let nrows = sift_pin_slot_nrows(sl.as_ptr().cast()) as i32;
+        let nrows = sift_pin_slot_nrows(&*sl.as_ptr().cast()) as i32;
         let mut need_date = false;
         for j in 0..(orig.nk.max(0) as usize) {
             let k = &orig.key[j];

@@ -1,7 +1,7 @@
 crate::agg_plan_hooks! {
     sys_root: SysRootHooks;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_clear(ctx: *mut core::ffi::c_void);
-    [unsafe extern "C" ] unsafe fn sift_cache_lru_enter(c: *mut sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru, key: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+    [unsafe ] unsafe fn sift_cache_lru_enter(c: *mut sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru, key: *const core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_evict(ctx: *mut core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_find(c: *mut sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru, key: *const core::ffi::c_void) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_oldest(ctx: *mut core::ffi::c_void) -> u64;

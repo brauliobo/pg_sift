@@ -1,14 +1,15 @@
 use super::host::{sift_apc_rank_clear_slot, sift_apc_rank_store_tuple};
 use super::rank::{CRankKeyInit, RankKeyState, RankState, kind_from_u32, rank_fill, rank_free};
-use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
 use crate::pg::NodeOpt;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostSlot, PgExecutorState, PgExplainState, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::explain::{Explain, Property};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::st_try;
@@ -347,18 +348,14 @@ pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut PgNode) {
     rank_restore(unsafe { &mut *sift_rank_state(node.cast()).cast::<RankState<'_>>() });
 }
 
-unsafe fn rank_explain_inner(
-    node: NodeOpt<'_>,
-    ancestors: NodeOpt<'_>,
-    es: *mut PgExplainState,
-) -> Result<(), SiftError> {
+unsafe fn rank_explain_inner(node: NodeOpt<'_>, ancestors: NodeOpt<'_>, es: &PgExplainState) -> Result<(), SiftError> {
     // SAFETY: `node`, `ancestors`, and `es` are valid PostgreSQL EXPLAIN handles.
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);
         host_result!(sift_rank_explain_keys(
             node.as_ptr(),
             ancestors.as_ptr().cast(),
-            es,
+            es.as_ptr(),
             &mut analyze,
             &mut text_fmt
         ))?;
@@ -369,16 +366,16 @@ unsafe fn rank_explain_inner(
         if info.has_ts {
             let m = if info.ts_spilled { c"External block sort" } else { c"Block sort" };
             let why = if info.why_code == 1 { c"memory" } else { c"distinct values" };
-            host_result!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr()))?;
-            host_result!(explain_text(es, c"Sort Fallback".as_ptr(), why.as_ptr()))?;
-            return host_result!(explain_uint(es, c"Sort Spill Bytes".as_ptr(), ptr::null(), info.ts_spilled_bytes));
+            es.text(c"Sort Method", m)?;
+            es.text(c"Sort Fallback", why)?;
+            return Ok(es.unsigned(c"Sort Spill Bytes", info.ts_spilled_bytes)?);
         }
         if info.prefix_keys < info.nkeys {
-            host_result!(explain_text(es, c"Sort Method".as_ptr(), c"Value ranks (prefix)".as_ptr()))?;
-            host_result!(explain_int(es, c"Prefix Sort Keys".as_ptr(), ptr::null(), i64::from(info.prefix_keys)))?;
-            host_result!(explain_uint(es, c"Tie Groups".as_ptr(), ptr::null(), info.ntie_groups))?;
+            es.text(c"Sort Method", c"Value ranks (prefix)")?;
+            es.integer(c"Prefix Sort Keys", i64::from(info.prefix_keys))?;
+            es.unsigned(c"Tie Groups", info.ntie_groups)?;
         } else {
-            host_result!(explain_text(es, c"Sort Method".as_ptr(), c"Value ranks".as_ptr()))?;
+            es.text(c"Sort Method", c"Value ranks")?;
         }
         let nk = (info.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
         if text_fmt {
@@ -396,24 +393,22 @@ unsafe fn rank_explain_inner(
                     s.push_str("direct");
                 }
             }
-            s.push('\0');
-            host_result!(explain_text(es, c"Distinct Values Per Sort Key".as_ptr(), s.as_ptr().cast::<c_char>()))?;
+            es.words(c"Distinct Values Per Sort Key", &s)?;
         } else {
-            let grp = c"Distinct Values Per Sort Key".as_ptr();
-            host_result!(explain_group(true, es, grp, grp, true))?;
+            let group = c"Distinct Values Per Sort Key";
+            es.open_group(group, Some(group), true)?;
             for i in 0..nk {
-                let lbl = format!("Key {}\0", i + 1);
-                let lp = lbl.as_ptr().cast::<c_char>();
+                let label = cstring_lossy(format!("Key {}", i + 1));
                 if info.key_kind[i] == 0 {
-                    host_result!(explain_uint(es, lp, ptr::null(), u64::from(info.key_nd[i])))?;
+                    es.unsigned(&label, u64::from(info.key_nd[i]))?;
                 } else {
                     let txt = if info.key_kind[i] == 4 { c"raw" } else { c"direct" };
-                    host_result!(explain_text(es, lp, txt.as_ptr()))?;
+                    es.text(&label, txt)?;
                 }
             }
-            host_result!(explain_group(false, es, grp, grp, true))?;
+            es.close_group(group, Some(group), true)?;
         }
-        host_result!(explain_int(es, c"Sort Memory".as_ptr(), c"kB".as_ptr(), ((info.mem + 1023) / 1024) as i64))
+        Ok(es.measure(c"Sort Memory", Some(c"kB"), Property::Integer(((info.mem + 1023) / 1024) as i64))?)
     }
 }
 
@@ -424,6 +419,8 @@ pub unsafe extern "C" fn sift_tgv_rank_explain(
 ) {
     // SAFETY: PostgreSQL CustomScan explain callback; forwards valid EXPLAIN pointers.
     unsafe {
-        crate::plan::node::rs_void(|| rank_explain_inner(PgRef::from_raw(node), PgRef::from_raw(ancestors.cast()), es))
+        crate::plan::node::rs_void(|| {
+            rank_explain_inner(PgRef::from_raw(node), PgRef::from_raw(ancestors.cast()), &*es)
+        })
     };
 }

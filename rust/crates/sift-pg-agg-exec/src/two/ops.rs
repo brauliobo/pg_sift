@@ -1,9 +1,8 @@
 use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_refuse};
 use crate::abi::pg_leaves::{c_try, node_tag};
-pub(super) use crate::abi::pg_sys::get_commutator;
 use crate::abi::pg_sys::{
-    ExecDropSingleTupleTableSlot, get_opcode, lappend_int, list_member, make_pathkeys_for_sortclauses,
-    ordering_op_properties, pull_var_clause,
+    ExecDropSingleTupleTableSlot, lappend_int, list_member, make_pathkeys_for_sortclauses, ordering_op_properties,
+    pull_var_clause,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::{
@@ -24,12 +23,14 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::guarded;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::PROPARALLEL_SAFE;
+use sift_pg_sys::pg::makeInteger;
 use sift_pg_sys::pg::{func_parallel, get_op_hash_functions};
 unsafe extern "C" {
     pub fn ExecStoreAllNullTuple(slot: *mut sift_abi::HostSlot) -> *mut sift_abi::HostSlot;
-    pub fn get_collation_isdeterministic(collid: u32) -> bool;
     fn create_subqueryscan_path(
         root: *mut sift_abi::HostPlannerInfo,
         rel: *mut sift_abi::HostRelOptInfo,
@@ -38,7 +39,6 @@ unsafe extern "C" {
         pathkeys: *mut PgList,
         req_outer: *mut c_void,
     ) -> *mut c_void;
-    fn makeInteger(i: c_int) -> *mut sift_pg_base::sys::pg::Integer;
     fn list_make5_impl(
         t: c_int,
         d1: *mut c_void,
@@ -66,7 +66,6 @@ unsafe fn path_safe_set(path: *mut sift_abi::PgNode, safe: bool) {
     unsafe { path.cast::<u8>().add(pg_layout().path_safe).cast::<bool>().write(safe) };
 }
 const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
-const PROPARALLEL_SAFE: c_char = b's' as c_char;
 fn preagg_ops(spec: &CSiftAggSpec) -> Result<Option<&crate::abi::win_topn::CSiftPreaggOps>, SiftError> {
     unsafe {
         let ops =
@@ -459,23 +458,15 @@ pub(super) unsafe fn fold_cost(
     groups: f64,
 ) -> Result<f64, SiftError> {
     unsafe {
-        #[repr(C)]
-        struct CQualCost {
-            startup: f64,
-            per_tuple: f64,
-        }
-        unsafe extern "C" {
-            fn cost_qual_eval(cost: *mut CQualCost, quals: *mut PgList, root: *mut sift_abi::HostPlannerInfo);
-        }
         let hsel =
             if having.is_null() { 1.0 } else { c_try(|| crate::host::sift_agg_quals_sel(t.root, having.cast(), 0))? };
         let denom = if having.is_null() { 1.0 } else { hsel.max(1.0 / cells.max(1.0)) };
         let adj = (groups / denom).min(cells.max(1.0));
-        let mut j = CQualCost { startup: 0.0, per_tuple: 0.0 };
-        let mut te = CQualCost { startup: 0.0, per_tuple: 0.0 };
+        let mut j = sift_pg_sys::pg::QualCost { startup: 0.0, per_tuple: 0.0 };
+        let mut te = sift_pg_sys::pg::QualCost { startup: 0.0, per_tuple: 0.0 };
         c_try(|| {
-            cost_qual_eval(&raw mut j, join_quals.cast(), t.root);
-            cost_qual_eval(&raw mut te, having.cast(), t.root);
+            sift_pg_sys::pg::cost_qual_eval(&raw mut j, join_quals.cast(), t.root.cast());
+            sift_pg_sys::pg::cost_qual_eval(&raw mut te, having.cast(), t.root.cast());
         })?;
         let mut need = 0.0f64;
         let sc = c_try(|| sift_agg_group_spill_cost(t.spec.cast(), adj, cells, &raw mut need))?;
@@ -590,7 +581,7 @@ pub(super) unsafe fn submit_path(
 }
 pub(super) fn hash_parallel_safe(opno: u32) -> Result<bool, SiftError> {
     unsafe {
-        let fn_oid = c_try(|| get_opcode(opno))?;
+        let fn_oid = guarded::get_opcode(opno)?;
         let (mut l, mut r) = (0u32, 0u32);
         Ok(fn_oid != 0
             && c_try(|| func_parallel(fn_oid))? == PROPARALLEL_SAFE
@@ -601,7 +592,7 @@ pub(super) fn hash_parallel_safe(opno: u32) -> Result<bool, SiftError> {
 }
 pub(super) fn sort_parallel_safe(opno: u32) -> Result<bool, SiftError> {
     unsafe {
-        let fn_oid = c_try(|| get_opcode(opno))?;
+        let fn_oid = guarded::get_opcode(opno)?;
         Ok(
             if fn_oid != 0
                 && c_try(|| func_parallel(fn_oid))? == PROPARALLEL_SAFE

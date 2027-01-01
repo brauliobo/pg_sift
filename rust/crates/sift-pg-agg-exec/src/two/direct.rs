@@ -5,7 +5,7 @@ use crate::abi::pg_leaves::{
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll, TupleDescInitEntry, datum_copy_try,
-    exprType, get_equality_op_for_ordering_op, get_opcode, get_typlenbyval, getBaseType,
+    exprType, get_equality_op_for_ordering_op, get_opcode, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::guard::call_host;
@@ -37,13 +37,11 @@ use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::planner::live;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::get_typlenbyval;
+use sift_pg_sys::pg::{F_FLOAT8GT, F_FLOAT8LT, F_PERCENTILE_CONT_FLOAT8_FLOAT8, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT};
 const F_FLOAT8NE: u32 = 294;
-const F_FLOAT8LT: u32 = 295;
 const F_FLOAT8LE: u32 = 296;
-const F_FLOAT8GT: u32 = 297;
 const F_FLOAT8GE: u32 = 298;
-const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: u32 = 3972;
-const F_PERCENTILE_CONT_FLOAT8_FLOAT8: u32 = 3974;
 const PG_FLOAT8_LESS_OP: u32 = 672;
 const PG_INNER_VAR: i32 = -1;
 const PG_OUTER_VAR: i32 = -2;

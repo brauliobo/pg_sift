@@ -10,9 +10,12 @@ use sift_abi::PgNode;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+pub(crate) use sift_pg_sys::pg::{HASHACTION, hash_search};
 fn hash_enter<T>(tab: *mut PgNode, key: *const PgNode) -> Result<(*mut T, bool), SiftError> {
     let mut found = false;
-    let ptr = unsafe { pg_try_call(|| hash_search(tab.cast(), key.cast(), 1, &raw mut found).cast::<T>()) }?;
+    let ptr = unsafe {
+        pg_try_call(|| hash_search(tab.cast(), key.cast(), HASHACTION::HASH_ENTER, &raw mut found).cast::<T>())
+    }?;
     Ok((ptr, found))
 }
 #[cfg(feature = "host-pg")]
@@ -127,7 +130,6 @@ use sift_pg_agg_abi::externs::{
     sift_rs_own, tuplestore_putvalues,
 };
 unsafe extern "C" {
-    pub fn hash_search(htab: *mut c_void, key: *const c_void, action: c_int, found: *mut bool) -> *mut c_void;
     pub fn sift_cte_scan_memo_table(name: *const core::ffi::c_char, ksz: usize, esz: usize) -> *mut c_void;
 }
 #[inline]
@@ -347,7 +349,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                     (hash_search(
                         names.cast(),
                         (&raw const nm).cast(),
-                        (u64::from(insert)) as i32,
+                        if insert { HASHACTION::HASH_ENTER } else { HASHACTION::HASH_FIND },
                         core::ptr::null_mut(),
                     ))
                     .cast::<PgNode>()
@@ -363,8 +365,13 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                     let ck = CteKey { owner: nm.owner, cte };
                     unsafe {
                         pg_try_call(|| {
-                            (hash_search(ctes.cast(), (&raw const ck).cast(), (0) as i32, core::ptr::null_mut()))
-                                .cast::<PgNode>()
+                            (hash_search(
+                                ctes.cast(),
+                                (&raw const ck).cast(),
+                                HASHACTION::HASH_FIND,
+                                core::ptr::null_mut(),
+                            ))
+                            .cast::<PgNode>()
                         })
                     }?
                 } else {

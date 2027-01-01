@@ -1,6 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
-use crate::hooks::{sift_explain_end, sift_explain_int};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
 use crate::plan::bridge::support::host_alloc_in;
@@ -20,13 +19,12 @@ use sift_col_api::agg_join::host_ops::{
     accum_lookup_reads, found_collect_probes, found_filter_present, found_pay_cols_match, found_serves,
 };
 use sift_host::SiftError;
-use sift_maint::explain::{EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::runtime_layout::found_shape_eligible;
 const FIRST_LOW_INVALID_ATTNO: i32 = -7;
@@ -398,27 +396,20 @@ pub fn explain_lookup_reads(
     dims: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     es_r: PgRef<'_, sift_abi::PgExplainState>,
 ) -> Result<(), SiftError> {
-    let es = es_r.as_ptr();
     unsafe {
-        if join_host::explainstate_analyze(es.cast())? == 0 {
+        let es = &*es_r.as_ptr();
+        if !es.analyze() {
             return Ok(());
         }
         let mut r = CSiftLookupReads::default();
         for ps in dims.iter().flatten() {
             cb_lookup_reads_walk(&mut r, ps)?;
         }
-        let items = [
-            (c"Lookup Rows Read", c"rows read", r.read as i64, EXPLAIN_XI_KEEP),
-            (c"Lookup Rows Loaded", c"rows loaded", r.loaded as i64, EXPLAIN_XI_KEEP),
-            (c"Lookup Index Scans", c"index scans", r.index_scans as i64, EXPLAIN_XI_OPT),
-        ];
-        let es = &*es;
-        let mut ln = ExplainLine::new(c"Lookup");
-        for (prop, short, val, flags) in items {
-            sift_explain_int(es, &mut ln, prop, None, Some(short), val, flags);
-        }
-        sift_explain_end(es, ln);
-        Ok(())
+        let mut line = ExplainLine::new(es, c"Lookup");
+        line.integer(c"Lookup Rows Read", "rows read", r.read as i64, Show::Always)?;
+        line.integer(c"Lookup Rows Loaded", "rows loaded", r.loaded as i64, Show::Always)?;
+        line.integer(c"Lookup Index Scans", "index scans", r.index_scans as i64, Show::NonZero)?;
+        Ok(line.show()?)
     }
 }
 fn found_shape(x: &CSiftAggExt, d: usize) -> bool {

@@ -11,12 +11,7 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::pg_try_call;
-use sift_pg_sys::pg::{GetUserId, get_func_name, resolve_aggregate_transtype};
-#[repr(C)]
-struct NullableDatum {
-    value: u64,
-    isnull: bool,
-}
+use sift_pg_sys::pg::{AclResult, GetUserId, NullableDatum, get_func_name, resolve_aggregate_transtype};
 #[repr(C)]
 struct ApHugeBytes {
     cx: *mut c_void,
@@ -33,7 +28,6 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_exec::generic::eval::CAggGenCol;
 unsafe extern "C" {
-    fn object_aclcheck(classid: u32, objid: u32, roleid: u32, mode: u32) -> c_int;
     fn get_aggregate_argtypes(aggref: *mut PgNode, input_types: *mut u32) -> c_int;
     fn build_aggregate_transfn_expr(
         argtypes: *mut u32,
@@ -65,9 +59,9 @@ fn check_execute(oid: u32, role: u32, kind: i32) -> Result<(), SiftError> {
     // SAFETY: PostgreSQL owns the function name for the duration of the guarded ACL check.
     unsafe {
         pg_try_call(|| {
-            let result = object_aclcheck(1255, oid, role, 128);
-            if result != 0 {
-                aclcheck_error(result, kind, get_func_name(oid));
+            let result = sift_pg_sys::pg::object_aclcheck(1255, oid, role, 128);
+            if result != AclResult::ACLCHECK_OK {
+                aclcheck_error(result.0 as c_int, kind, get_func_name(oid));
             }
         })
     }
@@ -99,7 +93,7 @@ impl ApHugeBytes {
 fn fc_set_arg(fc: *mut PgNode, idx: usize, val: u64, isnull: bool) {
     let base = fd_addr(fc, FD_FUNCTIONCALLINFOBASEDATA_ARGS).cast::<NullableDatum>();
     unsafe {
-        (*base.add(idx)).value = val;
+        (*base.add(idx)).value = val as usize;
         (*base.add(idx)).isnull = isnull;
     }
 }

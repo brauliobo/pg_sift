@@ -27,6 +27,7 @@ pub fn explain_meta(es: &PgExplainState) -> Result<(bool, bool, bool, bool), Sif
 }
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::explain::{Explain as _, Property};
 use sift_pg_sys::pg::{ExplainPropertyFloat, ExplainPropertyList, ExplainPropertyListNested};
 #[derive(Debug, Clone, Copy)]
 pub struct Explain<'a>(pub &'a PgExplainState);
@@ -48,16 +49,8 @@ impl<'a> Explain<'a> {
         }
     }
     pub fn uint(self, prop: &str, unit: Option<&str>, val: u64) -> Result<(), SiftError> {
-        let p = cstring_lossy(prop);
-        let u = unit.map(cstring_lossy);
-        unsafe {
-            host_result!(crate::hooks::explain_uint(
-                self.0.as_ptr(),
-                p.as_ptr(),
-                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-                val
-            ))
-        }
+        let unit = unit.map(cstring_lossy);
+        Ok(self.0.measure(&cstring_lossy(prop), unit.as_deref(), Property::Unsigned(val))?)
     }
     pub fn labels(self, prop: &CStr, names: Vec<String>) -> Result<(), SiftError> {
         if names.is_empty() {
@@ -74,9 +67,8 @@ impl<'a> Explain<'a> {
         unsafe { c_try(|| emit(prop.as_ptr(), labels.as_ptr(), self.0.as_ptr().cast())) }
     }
     fn group(self, label: &CStr, labeled: bool, open: bool) -> Result<(), SiftError> {
-        unsafe {
-            host_result!(crate::hooks::explain_group(open, self.0.as_ptr(), label.as_ptr(), label.as_ptr(), labeled))
-        }
+        let group = if open { PgExplainState::open_group } else { PgExplainState::close_group };
+        Ok(group(self.0, label, Some(label), labeled)?)
     }
     pub fn emit(self, ops: &[ExplainOp]) -> Result<(), SiftError> {
         for op in ops {
@@ -371,50 +363,29 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         });
     }
 }
-fn explain_grouping_res(
+fn explain_grouping_res<K: AsRef<CStr>>(
     spec: &CSiftAggSpec,
-    keys: PgListRef<'_, c_char>,
-    es: &PgExplainState,
+    keys: &[K],
+    es: &sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
     if spec.sets.count() == 0 {
-        if !keys.is_empty() {
-            Explain(es).list(c"Group Key", keys, false)?;
-        }
-        return Ok(());
+        return Ok(if keys.is_empty() { Ok(()) } else { es.list(c"Group Key", keys) }?);
     }
-    let (is_text, _, _, _) = explain_meta(es)?;
-    let nsets = spec.sets.len();
-    if is_text {
-        let kstrs: Vec<String> = keys
-            .iter()
-            .map(|p| {
-                p.map_or_else(String::new, |p| {
-                    unsafe { sift_pg_base::cstr::cstr_lossy(p.as_ptr().cast()) }.into_owned()
-                })
-            })
-            .collect();
-        let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
-        let txt = format_grouping_sets_text(&krefs, &spec.sets[..nsets]);
-        return Explain(es).text("Grouping Sets", &txt);
+    let masks = &*spec.sets;
+    if es.is_text() {
+        let names: Vec<_> = keys.iter().map(|key| key.as_ref().to_string_lossy()).collect();
+        let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+        return Ok(es.words(c"Grouping Sets", &format_grouping_sets_text(&names, masks))?);
     }
-    Explain(es).group(c"Grouping Sets", false, true)?;
-    for &mask in &spec.sets[..nsets] {
-        let mut set = ptr::null_mut::<PgList>();
-        for (j, key) in keys.iter().enumerate() {
-            if (mask & (1u32 << j)) != 0 {
-                set = pg_lappend(set, key.map_or(ptr::null_mut(), |p| p.as_ptr().cast()))?.cast();
-            }
-        }
-        Explain(es).list(c"Grouping Set", unsafe { PgListRef::from_raw(set.cast()) }, true)?;
+    es.open_group(c"Grouping Sets", Some(c"Grouping Sets"), false)?;
+    for &mask in masks {
+        let set = keys.iter().enumerate().filter(|(at, _)| mask & (1 << at) != 0).map(|(_, key)| key.as_ref());
+        es.measure(c"Grouping Set", None, Property::NestedList(&set.collect::<Vec<_>>()))?;
     }
-    Explain(es).group(c"Grouping Sets", false, false)
+    Ok(es.close_group(c"Grouping Sets", Some(c"Grouping Sets"), false)?)
 }
-pub unsafe fn sift_agg_explain_grouping(
-    spec: *const CSiftAggSpec,
-    keys: *mut PgList,
-    es: *mut sift_abi::PgExplainState,
-) {
-    rs_void(|| unsafe { explain_grouping_res(&*spec, PgListRef::from_raw(keys.cast()), &*es) });
+pub unsafe fn sift_agg_explain_grouping(spec: *const CSiftAggSpec, keys: &[&CStr], es: *mut sift_abi::PgExplainState) {
+    rs_void(|| unsafe { explain_grouping_res(&*spec, keys, &*es) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_group_keys(
@@ -434,7 +405,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             }
             let oid0 = spec.source_relid(0);
             let tbl0 = spec.source_is_table(0);
-            let mut keys = ptr::null_mut();
+            let mut keys = Vec::new();
             let targets = list_iter_ptr::<PgNode>(tlist.cast());
             for (i, (col, tle)) in spec.keys.iter().zip(targets).enumerate() {
                 let e = pg_fields::target_expr(tle as *const _);
@@ -454,16 +425,14 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                 if has_vars {
                     let er = e_ref.ok_or_else(|| SiftError::invariant("missing key expression"))?;
                     let label = explain_computed_key(er, dpctx)?;
-                    let p = pg_strdup_cx(ptr::null_mut(), &label)?;
-                    keys = pg_lappend(keys, p.cast())?.cast();
+                    keys.push(cstring_lossy(&label));
                 } else if let Some(qname) = explain_col_name(oid0, tbl0, col, true)? {
-                    let p = pg_strdup_cx(ptr::null_mut(), &qname)?;
-                    keys = pg_lappend(keys, p.cast())?.cast();
+                    keys.push(cstring_lossy(&qname));
                 } else {
                     return Ok(());
                 }
             }
-            explain_grouping_res(spec, PgListRef::from_raw(keys.cast()), es_ref)
+            explain_grouping_res(spec, &keys, es_ref)
         });
     }
 }

@@ -218,7 +218,7 @@ unsafe fn grouped_slice_inner(
         for d in 0..(grp.ndist().max(0) as usize) {
             if !tiers || sift_pg_base::guard::opt_slice(grp.dfused, grp.ndist() as usize)[d] < 0 {
                 let agg_j = grp.daggs()[d];
-                host_result!(sift_rs_group_dist_group_rows(grp, index, agg_j, argvec, n))?;
+                sift_rs_group_dist_group_rows(grp, index, agg_j, argvec, n)?;
             }
         }
         if tiers {

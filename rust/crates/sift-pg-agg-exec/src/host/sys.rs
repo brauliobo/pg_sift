@@ -12,8 +12,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_touch();
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_pop(ctx: *mut SiftErrCtx);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_push(ctx: *mut SiftErrCtx, relid: u32);
-    #[cfg(feature = "host-pg")] [] safe fn sift_explain_end(es: &sift_abi::PgExplainState, ln: sift_pg_base::abi::engine::ExplainLine);
-    #[cfg(feature = "host-pg")] [] safe fn sift_explain_int(es: &sift_abi::PgExplainState, ln: &mut sift_pg_base::abi::engine::ExplainLine, prop: &core::ffi::CStr, unit: Option<&core::ffi::CStr>, words: Option<&core::ffi::CStr>, v: i64, flags: i32);
     #[cfg(feature = "host-pg")] [] safe fn gensort_begin(ga: u64, cx: u64, mem_kb: core::ffi::c_int) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: &[*mut sift_abi::acc::Acc]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), sift_host::SiftError>;

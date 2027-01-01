@@ -2,19 +2,12 @@ use crate::c::{sift_host_alloc, sift_host_free};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
-sift_pg_base::pg_status! {
-    fn sift_explain_open_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
-    fn sift_explain_close_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
-}
 sift_pg_base::pg_try_status_fns! {
     pub explain_text(es: *mut PgExplainState, label: *const c_char, val: *const c_char) => {
         sift_pg_base::pg::server::ExplainPropertyText(label, val, es)
     };
     pub explain_int(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: i64) => {
         sift_pg_base::pg::server::ExplainPropertyInteger(label, unit, val, es)
-    };
-    pub explain_uint(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: u64) => {
-        sift_pg_base::pg::server::ExplainPropertyUInteger(label, unit, val, es)
     };
 }
 #[inline]
@@ -50,16 +43,4 @@ pub use sift_ord_ctx_mem as ord_ctx_mem;
 pub use sift_ord_phase_visit as ord_phase_visit;
 pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;
 pub use sift_pg_base::pg::mcxt::{mcxt_delete, mcxt_reset};
-#[inline]
-pub unsafe fn explain_group(
-    open: bool,
-    es: *mut PgExplainState,
-    grp: *const c_char,
-    label: *const c_char,
-    labeled: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let group = if open { sift_explain_open_group } else { sift_explain_close_group };
-    unsafe { group(es, grp, label, labeled, err) }
-}
 pub use sift_pg_base::pg::pg_special_vars;

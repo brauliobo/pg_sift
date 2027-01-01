@@ -15,7 +15,8 @@ use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::guard::opt_slice;
 
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
-use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_cost::star::dim_cost::star_dense_next_slot;
+use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_planner::agg2::star_closed_period_range;
 
 /// Borrowed view over a `CSiftUnEmit` unnest pipeline emitter.
@@ -155,6 +156,24 @@ impl<'a> UnnestLeavesView<'a> {
     }
 }
 
+/// A period of a range table with the row it comes from; both days belong to it.
+#[derive(Copy, Clone, Debug)]
+pub struct Period {
+    pub row: u32,
+    pub lo: i64,
+    pub hi: i64,
+}
+impl Period {
+    #[inline]
+    pub const fn covers(&self, lo: i64, hi: i64) -> bool {
+        self.lo <= lo && hi <= self.hi
+    }
+    #[inline]
+    pub const fn overlaps(&self, lo: i64, hi: i64) -> bool {
+        self.lo <= hi && lo <= self.hi
+    }
+}
+
 /// Borrowed view over a `CSiftStarDim` dimension hash/dense/range table.
 #[derive(Copy, Clone, Debug)]
 pub struct StarDimView<'a> {
@@ -165,6 +184,14 @@ impl<'a> StarDimView<'a> {
     #[inline]
     pub const fn new(dim: &'a CSiftStarDim) -> Self {
         Self { dim }
+    }
+
+    /// # Safety
+    /// `dim` is null or valid for `'a`.
+    #[inline]
+    pub unsafe fn from_raw(dim: *const CSiftStarDim) -> Option<Self> {
+        // SAFETY: the caller promises a null or valid table.
+        unsafe { dim.as_ref().map(Self::new) }
     }
 
     #[inline]
@@ -180,6 +207,12 @@ impl<'a> StarDimView<'a> {
     #[inline]
     pub const fn nkeys(&self) -> usize {
         if self.dim.shape.nkeys > 0 { self.dim.shape.nkeys as usize } else { 0 }
+    }
+
+    /// Whether a key finds at most one row.
+    #[inline]
+    pub const fn unique_keys(&self) -> bool {
+        self.dim.unique_keys
     }
 
     #[inline]
@@ -389,10 +422,60 @@ impl<'a> StarDimView<'a> {
         })
     }
 
-    /// The first and last day of period `r`; `None` when it holds no day.
-    pub fn period(&self, r: usize) -> Option<(i64, i64)> {
+    pub const fn nperiods(self) -> usize {
+        self.dim.nrng as usize
+    }
+
+    /// The period at `r` in the order of the first days, or `None` when it holds no day.
+    #[inline]
+    pub fn period(self, r: usize) -> Option<Period> {
+        let shape = &self.dim.shape;
         let (lo, hi) = (*self.rng_lo().get(r)?, *self.rng_hi().get(r)?);
-        star_closed_period_range(lo, hi, self.dim.shape.lo_inc, self.dim.shape.hi_inc)
+        let (lo, hi) = star_closed_period_range(lo, hi, shape.lo_inc, shape.hi_inc)?;
+        Some(Period { row: *self.rng_ord().get(r)?, lo, hi })
+    }
+
+    /// The periods that hold at least one day, by their first day.
+    pub fn periods(self) -> impl Iterator<Item = Period> + 'a {
+        (0..self.nperiods()).filter_map(move |r| self.period(r))
+    }
+
+    /// The next row (counted from 1) with the key of `row`, or 0.
+    #[inline]
+    pub fn next_row(&self, row: u32) -> u32 {
+        if self.dim.dense || row == 0 { 0 } else { self.next()[row as usize - 1] }
+    }
+
+    /// The vector type that holds a payload.
+    #[inline]
+    pub fn pay_vec_type(&self, pay: usize) -> u32 {
+        match self.pay_class(pay) {
+            Some(SSC_STR) => sift_abi::agg::SVEC_STRVIEW,
+            Some(SSC_F64) => sift_abi::agg::SVEC_F64,
+            _ => sift_abi::agg::SVEC_I64,
+        }
+    }
+
+    /// The rows that hold a key, in order.
+    pub fn rows(self) -> impl Iterator<Item = u32> + 'a {
+        let end = u64::from(if self.dim.dense { self.dim.dcap } else { self.dim.nrows });
+        let next = move |s| if self.dim.dense { star_dense_next_slot(self.dhas(), end, s) } else { s };
+        core::iter::successors(Some(next(0)), move |&s| Some(next(s + 1)))
+            .take_while(move |&s| s < end)
+            .map(|s| s as u32)
+    }
+
+    /// The payload of a row as its 64 bits (for a text, its place in the arena), or `None` when it is NULL.
+    #[inline]
+    pub fn value(&self, pay: usize, row: u32) -> Option<u64> {
+        (!self.pay_null(pay, row)).then(|| self.pay_bits(pay, row))
+    }
+
+    /// The text of a payload, or `None` when it is NULL.
+    #[inline]
+    pub fn text(&self, pay: usize, row: u32) -> Option<&'a [u8]> {
+        let (from, len) = (self.value(pay, row)? as usize, self.pay_len(pay, row) as usize);
+        Some(&self.arena()[from..from + len])
     }
 
     #[inline]

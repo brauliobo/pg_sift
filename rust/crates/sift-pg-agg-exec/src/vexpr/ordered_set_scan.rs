@@ -30,9 +30,11 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::sys::pg::Aggref;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
+use sift_pg_sys::pg::get_rel_name;
 sift_pg_base::pg_status! {
     fn sift_osa_sample(arr: bool, frac: f64, n: i32, zeros: i32, lo: f64, hi: f64, out: *mut f64);
     fn sift_osa_accum(out: *mut f64);
@@ -56,10 +58,6 @@ pub fn osa_accum_fused_val() -> bool {
         })
     })
 }
-use crate::abi::pg_sys::{
-    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger, lappend,
-};
-use crate::pg::externs::get_rel_name;
 unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const Aggref) -> bool;
     fn sift_ordered_hypothetical(agg: *const AggGenAgg) -> bool;
@@ -112,32 +110,13 @@ pub struct ExplainStateSnap {
     pub par_heap_reread_rows: u64,
     pub par_topk_dropped: u64,
 }
-#[derive(Copy, Clone)]
-struct ExplainOut<'a>(PgRef<'a, PgExplainState>);
-impl<'a> ExplainOut<'a> {
-    fn as_ptr(self) -> *mut PgExplainState {
-        self.0.as_ptr()
-    }
-    fn text(self, label: &CStr, val: &CStr) -> Result<(), SiftError> {
-        // SAFETY: `self.0` is live for `'a`, and `label`/`val` are NUL-terminated.
-        unsafe { c_try(|| ExplainPropertyText(label.as_ptr(), val.as_ptr(), self.0.as_ptr())) }
-    }
-    fn int(self, label: &CStr, val: i64) -> Result<(), SiftError> {
-        // SAFETY: `self.0` is live for `'a`.
-        unsafe { c_try(|| ExplainPropertyInteger(label.as_ptr(), ptr::null(), val, self.0.as_ptr())) }
-    }
-    fn uint(self, label: &CStr, val: u64) -> Result<(), SiftError> {
-        // SAFETY: `self.0` is live for `'a`.
-        unsafe { c_try(|| ExplainPropertyUInteger(label.as_ptr(), ptr::null(), val, self.0.as_ptr())) }
-    }
-}
 fn explain_doc_reads_inner(
     sp: &CSiftAggSpec,
     desc: Option<PgRef<'_, sift_abi::PgTupleDesc>>,
-    es: ExplainOut<'_>,
+    es: &PgExplainState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut expansion: Vec<String> = Vec::new();
+        let mut expansion: Vec<std::ffi::CString> = Vec::new();
         if let Some(ext) = sp.ext.as_ref() {
             if ext.unnest && !ext.row_tests {
                 let name = match ext.elem.r#fn {
@@ -153,29 +132,18 @@ fn explain_doc_reads_inner(
                     }
                 };
                 let prefix = if ext.elem.left { "Left lateral" } else { "Lateral" };
-                expansion.push(format!("{prefix} {name}"));
+                expansion.push(sift_pg_base::cstr::cstring_lossy(format!("{prefix} {name}")));
             }
             if ext.series.lo > 0 {
                 expansion.push(if ext.series.left {
-                    "Left lateral generate_series".to_owned()
+                    c"Left lateral generate_series".to_owned()
                 } else {
-                    "Lateral generate_series".to_owned()
+                    c"Lateral generate_series".to_owned()
                 });
             }
         }
         if !expansion.is_empty() {
-            let mut list = ptr::null_mut();
-            for item in &expansion {
-                let cstr = std::ffi::CString::new(item.as_str()).unwrap_or_default();
-                list = c_try(|| {
-                    let dup = crate::pg::externs::MemoryContextStrdup(
-                        crate::pg::externs::CurrentMemoryContext,
-                        cstr.as_ptr(),
-                    );
-                    lappend(list, dup.cast())
-                })?;
-            }
-            c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es.as_ptr()))?;
+            es.list(c"Expansion", &expansion)?;
         }
         let desc_p = desc.map_or(ptr::null_mut(), PgRef::as_ptr);
         if !sp.jmembers.is_null() {
@@ -200,8 +168,7 @@ fn explain_doc_reads_inner(
                     buf.push(' ');
                     buf.push_str(ty);
                 }
-                let cstr = std::ffi::CString::new(buf).unwrap_or_default();
-                es.text(c"JSONB Fields Read", &cstr)?;
+                es.words(c"JSONB Fields Read", &buf)?;
             }
         }
         if let Some(ext) = sp.ext.as_ref()
@@ -210,21 +177,20 @@ fn explain_doc_reads_inner(
         {
             let att =
                 sift_pg_base::guard::cstr_or_empty(sift_explain_attribute(desc_p, c_int::from(ext.elem.attno) - 1));
-            let text = std::ffi::CString::new(format!("{att}.*.value")).unwrap_or_default();
-            es.text(c"Expanded Value Source", &text)?;
+            es.words(c"Expanded Value Source", &format!("{att}.*.value"))?;
         }
         Ok(())
     }
 }
-fn explain_parts_inner(sp: &CSiftAggSpec, es: ExplainOut<'_>) -> Result<(), SiftError> {
+fn explain_parts_inner(sp: &CSiftAggSpec, es: &PgExplainState) -> Result<(), SiftError> {
     if sp.parts.is_empty() {
         return Ok(());
     }
     let parts_none = i64::from(sp.parts_none);
-    es.int(c"Partitions Considered", i64::from(sp.parts.count()) - parts_none)?;
+    es.integer(c"Partitions Considered", i64::from(sp.parts.count()) - parts_none)?;
     let removed = i64::from(sp.parts_removed) + parts_none;
     if removed > 0 {
-        es.int(c"Partitions Removed", removed)?;
+        es.integer(c"Partitions Removed", removed)?;
     }
     if sp.part_finish {
         es.text(c"Group Finalization", c"Per partition")?;
@@ -234,7 +200,7 @@ fn explain_parts_inner(sp: &CSiftAggSpec, es: ExplainOut<'_>) -> Result<(), Sift
 fn explain_preagg_inner(
     sp: &CSiftAggSpec,
     st: &CSiftAggScanStats,
-    es: ExplainOut<'_>,
+    es: &PgExplainState,
     analyze: bool,
 ) -> Result<(), SiftError> {
     let oid = if st.derived_preagg_oid != 0 { st.derived_preagg_oid } else { sp.derived_preagg };
@@ -253,11 +219,11 @@ pub unsafe extern "C" fn exec_agg_explain(
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     pg_run_void(|| unsafe {
-        let es = ExplainOut(PgRef::from_raw(es_raw).ok_or_else(|| SiftError::invariant("missing explain state"))?);
+        let es = &*es_raw;
         let mut s = ExplainStateSnap::default();
         sift_explain_snapshot(node.cast(), es.as_ptr(), &mut s);
         if !s.fallback.is_null() && (s.analyze || (s.eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0) {
-            return es.text(c"Aggregate Source", c"PostgreSQL");
+            return Ok(es.text(c"Aggregate Source", c"PostgreSQL")?);
         }
         let sp = &*s.spec;
         let st = &*s.stats;
@@ -267,22 +233,22 @@ pub unsafe extern "C" fn exec_agg_explain(
         c_try(|| sift_explain_sources(node.cast(), es.as_ptr()))?;
         if s.analyze && st.global_order_reads > 0 {
             es.text(c"Read Order", c"Global index order")?;
-            crate::topn::explain::sift_agg_topn_explain_fetches(&*es.as_ptr(), st.global_order_fetches)?;
+            crate::topn::explain::sift_agg_topn_explain_fetches(es, st.global_order_fetches)?;
         }
         if s.analyze && st.run_heads > 0 {
-            es.uint(c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;
+            es.unsigned(c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;
         }
         if s.analyze
             && let Some(rows) = s.rows.cast::<CSiftAggRows>().as_ref()
         {
             let coded = rows.coded_out();
             if coded > 0 {
-                es.uint(c"Rows Skipped Using Encoded Sort Keys", coded)?;
+                es.unsigned(c"Rows Skipped Using Encoded Sort Keys", coded)?;
             }
             if s.verbose {
                 let simd_pruned = rows.simd_pruned();
                 if simd_pruned > 0 {
-                    es.uint(c"Top-N SIMD Pruned Rows", simd_pruned)?;
+                    es.unsigned(c"Top-N SIMD Pruned Rows", simd_pruned)?;
                 }
             }
         }
@@ -296,17 +262,17 @@ pub unsafe extern "C" fn exec_agg_explain(
                 } else {
                     0
                 };
-                es.uint(c"Groups Dropped By Top-N", dropped)?;
+                es.unsigned(c"Groups Dropped By Top-N", dropped)?;
             }
         }
         if sp.text_indexoid != 0 && s.analyze {
-            es.int(c"Candidate Row Batches", st.chunks as i64)?;
-            es.int(c"Candidate Tuple IDs", st.bridge_tids as i64)?;
-            es.int(c"Candidate Rows Read", st.bridge_rows as i64)?;
+            es.integer(c"Candidate Row Batches", st.chunks as i64)?;
+            es.integer(c"Candidate Tuple IDs", st.bridge_tids as i64)?;
+            es.integer(c"Candidate Rows Read", st.bridge_rows as i64)?;
         }
         let has_unnest = !sp.ext.is_null() && (*sp.ext).unnest;
         if s.analyze && (has_unnest || !sp.jmembers.is_null() || heap_reread_rows > 0) {
-            es.uint(c"Rows Reread From Heap", heap_reread_rows)?;
+            es.unsigned(c"Rows Reread From Heap", heap_reread_rows)?;
         }
         let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
@@ -325,12 +291,12 @@ pub unsafe extern "C" fn exec_agg_explain(
             explain_doc_reads_inner(src0_spec, PgRef::from_raw(s.src0_desc.cast()), es)?;
         }
         if s.star_passes > 1 {
-            es.int(c"Lookup Passes", i64::from(s.star_passes))?;
+            es.integer(c"Lookup Passes", i64::from(s.star_passes))?;
         }
         if !s.star.is_null() {
             let kf = sift_agg_star_key_filters(s.star);
             if kf > 0 {
-                es.int(c"Join Key Filters", i64::from(kf))?;
+                es.integer(c"Join Key Filters", i64::from(kf))?;
             }
             let (mut hits, mut built) = (0u32, 0u32);
             if sift_agg_star_cache(s.star, &mut hits, &mut built) {
@@ -339,7 +305,7 @@ pub unsafe extern "C" fn exec_agg_explain(
             }
         }
         if s.star_shared > 0 {
-            es.int(c"Shared Lookup Relations", i64::from(s.star_shared))?;
+            es.integer(c"Shared Lookup Relations", i64::from(s.star_shared))?;
         }
         c_try(|| {
             sift_explain_devices(
@@ -351,7 +317,7 @@ pub unsafe extern "C" fn exec_agg_explain(
         if !s.star.is_null() {
             let lr = sift_agg_star_leaf_reads(s.star);
             if lr > 0 {
-                es.int(c"Parent Index Leaf Reads", lr as i64)?;
+                es.integer(c"Parent Index Leaf Reads", lr as i64)?;
             }
         }
         if let Some(stats) = s.stats.as_ref() {

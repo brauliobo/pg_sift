@@ -17,7 +17,8 @@ use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::{ExplainFields, McxtOps, McxtRef};
+use sift_pg_base::pg::explain::Explain;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::f2::gpu_plan_ops::GpuPlanBox;
 use sift_pg_sys::pg::Node;
 #[cfg(feature = "testing")]
@@ -196,10 +197,10 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut 
             return Ok(());
         };
         for (label, text) in format_gpu_explain(stats, es.analyze()) {
-            es.text(label, &text)?;
+            es.words(&sift_pg_base::cstr::cstring_lossy(label), &text)?;
         }
         if es.analyze() && stats.used && stats.partial_jobs != 0 {
-            es.integer("GPU Partial Hash Jobs", i64::from(stats.partial_jobs))?;
+            es.integer(c"GPU Partial Hash Jobs", i64::from(stats.partial_jobs))?;
         }
         Ok(())
     });

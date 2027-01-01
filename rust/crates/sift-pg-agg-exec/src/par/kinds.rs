@@ -139,23 +139,22 @@ unsafe fn dist_setup(p: &mut CSiftAggParScan) {
     unsafe {
         if p.sh.ds.kw == 1 && !p.sh.ds.kstr && p.sh.key_src[0].d.is_null() {
             let leaf = *p.sh.leaf.add(p.sh.key_src[0].at as usize);
-            sift_pin_win_track_zone(p.win, leaf);
+            sift_pin_win_track_zone(&mut *p.win.cast(), leaf);
         }
     }
 }
 unsafe fn dist_create(p: &mut CSiftAggParScan, ar: *mut CParArenas, _rows: u64, err: &mut CSiftErr) -> *mut c_void {
     unsafe {
         let hk = CSiftParDistinctHooks { fill: Some(dist_fill), overflow: None, arg: ptr::from_mut(p).cast() };
-        let (mut lo, mut hi, mut has_null) = (0i64, 0i64, false);
+        let mut has_null = false;
         if p.sh.ds.kw == 1
             && !p.sh.ds.kstr
             && p.sh.key_src[0].d.is_null()
-            && sift_pin_win_zone_range(p.win, &mut lo, &mut hi)
+            && let Some((lo, hi)) = sift_pin_win_zone_range(&*p.win.cast())
         {
             let items = sift_pin_win_items(p.win.cast());
             for j in 0..items {
-                let (mut a, mut b, mut hn) = (0i64, 0i64, true);
-                if !sift_pin_win_job_zone(p.win, j, &mut a, &mut b, &mut hn) || hn {
+                if sift_pin_win_job_zone(&*p.win.cast(), j).is_none_or(|(_, _, has_null)| has_null) {
                     has_null = true;
                     break;
                 }
@@ -328,19 +327,18 @@ unsafe fn rows_sizes(sh: &CParShape, _ge: u32, _rows: u64, nt: c_int, sz: &mut C
 }
 unsafe fn rows_setup(p: &mut CSiftAggParScan) {
     unsafe {
-        sift_pin_win_serial_head(p.win, 2);
+        sift_pin_win_serial_head(&mut *p.win.cast(), 2);
         if !p.sh.rs.is_str[0] {
             let leaf = *p.sh.leaf.add(p.sh.rkey_at[0] as usize);
-            sift_pin_win_track_zone(p.win, leaf);
+            sift_pin_win_track_zone(&mut *p.win.cast(), leaf);
         }
     }
 }
 unsafe fn rows_skip(p: &CSiftAggParScan, job: u32) -> bool {
     unsafe {
-        let (mut mn, mut mx, mut hn) = (0i64, 0i64, false);
         !p.op.is_null()
-            && sift_pin_win_job_zone(p.win, job, &mut mn, &mut mx, &mut hn)
-            && sift_par_rows_excludes(p.op.cast(), mn, mx, hn)
+            && sift_pin_win_job_zone(&*p.win.cast(), job)
+                .is_some_and(|(mn, mx, hn)| sift_par_rows_excludes(p.op.cast(), mn, mx, hn))
     }
 }
 unsafe fn rows_fill(
@@ -374,7 +372,7 @@ unsafe fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
             str_ptrs[j] = row.str_vals[j].p.cast();
             sl[j] = row.str_vals[j].len;
         }
-        let tid = sift_pin_win_tid(p.win, (row.tid >> 16) as u32, (row.tid & 0xFFFF) as u32);
+        let tid = sift_pin_win_tid(&mut *p.win.cast(), (row.tid >> 16) as u32, (row.tid & 0xFFFF) as u32);
         sift_agg_rows_put_raw(p.rows.cast(), row.key.as_ptr(), str_ptrs.as_ptr(), sl.as_ptr(), nl.as_ptr(), tid);
     }
 }

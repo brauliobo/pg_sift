@@ -12,7 +12,8 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::executor::{Executor, Explain};
+use sift_pg_base::pg::executor::Executor;
+use sift_pg_base::pg::explain::Explain;
 pub use sift_pg_base::pg::pg_try_call as c_try;
 use sift_pg_base::sys as pg;
 pub fn node_tag(node: Option<sift_pg_base::pg::borrow::PgRef<'_, pg::pg::Node>>) -> u64 {
@@ -354,7 +355,7 @@ pub fn window_plan_methods() -> *const u8 {
 #[inline]
 pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {
     let (mut tl, mut bv) = (0i16, false);
-    unsafe { c_try(|| get_typlenbyval(typid, &raw mut tl, &raw mut bv)) }?;
+    unsafe { c_try(|| sift_pg_sys::pg::get_typlenbyval(typid, &raw mut tl, &raw mut bv)) }?;
     Ok((tl, bv))
 }
 #[inline]

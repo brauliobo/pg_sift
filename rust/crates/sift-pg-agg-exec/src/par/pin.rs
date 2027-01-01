@@ -156,7 +156,7 @@ unsafe extern "C" fn star_fill_cb(
         if !sift_agg_pin_slot_cols(slot, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf], &mut act, &mut na) {
             return false;
         }
-        na == 0 || sift_par_star_batch(r.st, w, col.as_ptr(), act, sift_pin_slot_nrows(sl) as i32, err, out)
+        na == 0 || sift_par_star_batch(r.st, w, col.as_ptr(), act, sift_pin_slot_nrows(&*sl.cast()) as i32, err, out)
     }
 }
 unsafe extern "C" fn star_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {

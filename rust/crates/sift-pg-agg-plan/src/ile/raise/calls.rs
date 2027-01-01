@@ -210,7 +210,7 @@ impl<'a> RaiseWalk<'a> {
         self.active.push(call.function);
         let raises = if self.active.len() > 1 {
             self.body_raises(call)
-        } else if exprs::in_parallel_mode()? {
+        } else if sift_pg_base::pg::xact::in_parallel_mode() {
             Ok(true)
         } else {
             let before = self.clone();

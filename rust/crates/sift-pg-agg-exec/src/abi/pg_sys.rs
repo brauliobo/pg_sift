@@ -13,10 +13,10 @@ pub use sift_pg_base::pg::server::{
     ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, MemoryContextAlloc,
     MemoryContextAllocAligned, MemoryContextAllocZero, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
     contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len, equal, estimate_num_groups, exprCollation,
-    exprType, fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open,
-    lappend, lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head, list_member, makeConst,
-    makeFuncExpr, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send,
-    shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+    exprType, fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend,
+    lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head, list_member, makeConst, makeFuncExpr,
+    pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver,
+    shm_mq_set_sender, table_open, table_slot_create,
 };
 use sift_pg_sys::pg::{
     Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
@@ -24,6 +24,10 @@ use sift_pg_sys::pg::{
     Path, Query, RestrictInfo, ScalarArrayOpExpr, ScanKeyData, SortGroupClause, TargetEntry, Var, WindowClause,
     WindowFunc, WindowFuncRunCondition,
 };
+pub use sift_pg_sys::pg::{
+    cpu_operator_cost, cpu_tuple_cost, debug_parallel_query, nodeToString, parallel_setup_cost, parallel_tuple_cost,
+};
+pub use sift_pg_sys::pg::{get_attname, quote_identifier};
 unsafe extern "C" {
     #[link_name = "sift_pg_try_call"]
     pub fn sift_pwt_try_call(
@@ -32,11 +36,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub static MyLatch: *mut c_void;
-    pub static parallel_setup_cost: f64;
-    pub static parallel_tuple_cost: f64;
-    pub static debug_parallel_query: c_int;
-    pub static cpu_tuple_cost: f64;
-    pub static cpu_operator_cost: f64;
     pub static TTSOpsVirtual: sift_pg_base::sys::pg::TupleTableSlotOps;
     pub static TTSOpsMinimalTuple: sift_pg_base::sys::pg::TupleTableSlotOps;
     /* ---- Sift exported globals ---- */
@@ -140,7 +139,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut PgList, source: *const SiftAggRelSource, r: *mut u64);
     pub fn sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64);
     fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
-    pub fn quote_identifier(s: *const c_char) -> *const c_char;
     pub fn float_overflow_error() -> !;
     pub fn BarrierArriveAndWait(b: *mut sift_pg_base::sys::pg::Barrier, ev: u32) -> bool;
     pub fn SharedFileSetInit(sfs: *mut sift_abi::PgSharedFileSet, seg: *mut sift_abi::handles::DsmSegment);
@@ -168,12 +166,10 @@ sift_pg_base::pg_extern! {
     pub fn RestoreSnapshot(src: *mut c_char) -> *mut sift_abi::HostSnap;
     pub fn RegisterSnapshot(snap: *mut HostSnap) -> *mut HostSnap;
     pub fn InstrStartParallelQuery();
-    pub fn nodeToString(n: *const c_void) -> *mut c_char;
     fn stringToNode(s: *const c_char) -> *mut PgNode;
     pub fn getBaseType(typid: u32) -> u32;
     pub fn get_typavgwidth(typid: u32, typmod: i32) -> i32;
     pub fn get_attavgwidth(relid: u32, attno: i16) -> i32;
-    pub fn get_attname(relid: u32, attno: i16, missing_ok: bool) -> *mut c_char;
     fn datumCopy(val: u64, byval: bool, len: c_int) -> u64;
     pub fn datumGetSize(val: u64, byval: bool, len: c_int) -> usize;
     pub fn datumEstimateSpace(val: u64, isnull: bool, byval: bool, len: c_int) -> usize;
@@ -217,9 +213,7 @@ sift_pg_base::pg_extern! {
     pub fn ExecShutdownNode(node: *mut sift_pg_base::sys::pg::PlanState);
 }
 pub use sift_pg_base::pg::server::ExplainPropertyUInteger;
-unsafe extern "C" {
-    pub static proc_exit_inprogress: bool;
-}
+pub use sift_pg_sys::pg::proc_exit_inprogress;
 pub(crate) fn ordering_op_properties(opno: u32) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
     let (mut family, mut input) = (0, 0);
     let mut strategy: c_int = 0;

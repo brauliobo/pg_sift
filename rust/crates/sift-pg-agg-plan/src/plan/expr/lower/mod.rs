@@ -54,7 +54,7 @@ pub fn vx_inspect(expr: PgRef<'_, PgNode>) -> Result<VxInspect, SiftError> {
     // SAFETY: `expr` is a live PostgreSQL expression node.
     unsafe {
         use crate::plan::host::{client, fields, inlines, pg as hpg};
-        use sift_pg_base::pg::{externs, pg_try_call, server};
+        use sift_pg_base::pg::{pg_try_call, server};
         use sift_pg_sys as sys;
 
         hpg::ast_check_stack()?;
@@ -151,7 +151,7 @@ pub fn vx_inspect(expr: PgRef<'_, PgNode>) -> Result<VxInspect, SiftError> {
             catalog = arr_const && op_func != 0 && pg_try_call(|| server::get_func_namespace(op_func))? == 11;
             typid = inlines::sift_base_type(u64::from(pg_try_call(|| server::exprType(a0.cast()))?))?;
             base = if arr_const {
-                let elem = pg_try_call(|| externs::get_element_type(sys::pg_const_type(arr.cast())))?;
+                let elem = pg_try_call(|| sift_pg_sys::pg::get_element_type(sys::pg_const_type(arr.cast())))?;
                 inlines::sift_base_type(u64::from(elem))?
             } else {
                 0
