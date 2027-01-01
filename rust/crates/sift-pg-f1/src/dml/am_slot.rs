@@ -19,19 +19,20 @@ use crate::table::am::leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_va
 use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, pg_alloc_in, raise_pg_err, tbl_pg_ptr,
-    tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgVec};
 use sift_pg_sys::pg::{HeapTupleData, ItemPointerData, ItemPointerSet, TupleTableSlot};
 const MIN_XID_ATTNUM: c_int = -2;
 const MIN_CID_ATTNUM: c_int = -3;
@@ -41,16 +42,17 @@ const TTS_FLAG_EMPTY: u16 = 1 << 1;
 unsafe extern "C" {
     fn sift_tbl_slot_ops() -> *const c_void;
 }
+type SlotAllocations<'a> = PgVec<'a, PgBox<'a, ()>>;
 #[repr(C)]
-struct SiftTblSlotTail {
-    owned: *mut *mut c_void,
-    nowned: c_int,
-    capowned: c_int,
+struct SiftTblSlotTail<'slot> {
+    owned: Option<&'slot mut SlotAllocations<'slot>>,
+    _reserved_counts: [c_int; 2],
     _reserved_rel: *mut HostRel,
     g: Option<ScanPin>,
     token: u32,
     pos: u32,
 }
+const _: () = assert!(size_of::<SiftTblSlotTail<'_>>() == 40);
 #[inline]
 const fn pg_tid_to_c(tid: ItemPointerData) -> CItemPointerData {
     CItemPointerData { bi_hi: tid.ip_blkid.bi_hi, bi_lo: tid.ip_blkid.bi_lo, ip_posid: tid.ip_posid }
@@ -66,17 +68,15 @@ fn pg_slot(sl: &mut HostSlot) -> &mut TupleTableSlot {
     unsafe { &mut *ptr::from_mut(sl).cast::<TupleTableSlot>() }
 }
 #[inline]
-fn slot_tail(sl: &mut HostSlot) -> &mut SiftTblSlotTail {
-    // SAFETY: caller passes a `SiftTblSlot` whose tail starts at `scan_off::slot_tail()`.
-    unsafe { &mut *ptr::from_mut(sl).byte_add(scan_off::slot_tail()).cast::<SiftTblSlotTail>() }
-}
-#[inline]
-fn slot_parts(sl: &mut HostSlot) -> (&mut TupleTableSlot, &mut SiftTblSlotTail) {
+fn slot_parts<'a>(sl: &'a mut HostSlot) -> (&'a mut TupleTableSlot, &'a mut SiftTblSlotTail<'a>) {
     assert!(slot_is_lazy_rs(Some(sl)));
     let sl_ptr = ptr::from_mut(sl);
     // SAFETY: `TupleTableSlot` (offset 0) and `SiftTblSlotTail` (offset `scan_off::slot_tail()`) are disjoint.
     unsafe {
-        (&mut *sl_ptr.cast::<TupleTableSlot>(), &mut *sl_ptr.byte_add(scan_off::slot_tail()).cast::<SiftTblSlotTail>())
+        (
+            &mut *sl_ptr.cast::<TupleTableSlot>(),
+            &mut *sl_ptr.byte_add(scan_off::slot_tail()).cast::<SiftTblSlotTail<'_>>(),
+        )
     }
 }
 #[inline]
@@ -87,65 +87,37 @@ pub(crate) fn slot_is_lazy_rs(sl: Option<&HostSlot>) -> bool {
     // SAFETY: `sl` is a live `TupleTableSlot`.
     unsafe { (*ptr::from_ref(sl).cast::<TupleTableSlot>()).tts_ops.cast::<c_void>() == sift_tbl_slot_ops() }
 }
-/// A palloc'd buffer owned by a `SiftTblSlot` and released with `pfree` on slot clear.
-struct PallocOwned(NonNull<c_void>);
-impl PallocOwned {
-    /// # Safety
-    /// `p` must be a uniquely owned palloc'd allocation valid to free with `pfree`.
-    unsafe fn from_raw(p: *mut c_void) -> Option<Self> {
-        NonNull::new(p).map(Self)
+impl<'slot> SiftTblSlotTail<'slot> {
+    // Only the allocation is owned here. The slot values retain the datum types.
+    fn retain(&mut self, mcxt: &'slot HostMemCtx, chunk: PgBox<'slot, ()>) -> Result<(), SiftError> {
+        let owned = match &mut self.owned {
+            Some(values) => values,
+            None => {
+                // SAFETY: the slot and its allocations live in tts_mcxt.
+                let cx = unsafe { McxtRef::from_raw(mcxt.as_ptr()) };
+                self.owned.insert(cx.boxed(PgVec::new_in(cx))?.leak())
+            }
+        };
+        owned.push(chunk)
     }
-}
-fn slot_own_tail(mcxt: &HostMemCtx, ss: &mut SiftTblSlotTail, p: PallocOwned) -> Result<(), SiftError> {
-    if ss.nowned == ss.capowned {
-        let new_cap = (ss.capowned * 2).max(8);
-        let new_arr =
-            pg_alloc_in(mcxt.as_ptr(), (new_cap as usize) * size_of::<*mut c_void>(), false)?.cast::<*mut c_void>();
-        if !ss.owned.is_null() && ss.nowned > 0 {
-            // SAFETY: `ss.owned` holds `ss.nowned` pointers and `new_arr` holds `new_cap`.
-            unsafe { sift_pg_base::guard::copy_opt(ss.owned, new_arr, ss.nowned.max(0) as usize) };
-        }
-        if !ss.owned.is_null() {
-            // SAFETY: `ss.owned` was palloc'd in `slot.tts_mcxt`.
-            unsafe { pfree(ss.owned.cast()) };
-        }
-        ss.owned = new_arr;
-        ss.capowned = new_cap;
-    }
-    // SAFETY: `ss.nowned < ss.capowned` so `ss.owned` has room at `ss.nowned`.
-    unsafe { ss.owned.add(ss.nowned as usize).write(p.0.as_ptr()) };
-    ss.nowned += 1;
-    Ok(())
-}
-fn slot_lazy_drop(sl: &mut HostSlot) {
-    let ss = slot_tail(sl);
-    ss.g = None;
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_release(sl: *mut HostSlot) {
-    // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
-    unsafe {
-        let sl = &mut *sl;
-        slot_lazy_drop(sl);
-        let ss = slot_tail(sl);
-        if !ss.owned.is_null() {
-            pfree(ss.owned.cast());
-            ss.owned = ptr::null_mut();
-            ss.nowned = 0;
-            ss.capowned = 0;
-        }
+    // SAFETY: PostgreSQL passes a live SiftTblSlot.
+    let (_, tail) = slot_parts(unsafe { &mut *sl });
+    tail.g = None;
+    if let Some(values) = tail.owned.take() {
+        // SAFETY: retain transferred this unique allocation to the slot until release.
+        drop(unsafe { PgBox::from_raw(ptr::from_mut(values)) });
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut HostSlot) {
-    // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
+    // SAFETY: PostgreSQL passes a live SiftTblSlot.
     unsafe {
-        let sl_ref = &mut *sl;
-        slot_lazy_drop(sl_ref);
-        let ss = slot_tail(sl_ref);
-        let n = ss.nowned.max(0) as usize;
-        for &p in opt_slice(ss.owned, n).iter().rev() {
-            pfree(p.cast());
+        let (_, tail) = slot_parts(&mut *sl);
+        tail.g = None;
+        if let Some(values) = &mut tail.owned {
+            values.clear();
         }
-        ss.nowned = 0;
         tbl_pg_void(ptr::null_mut(), || crate::table::f2::pg::virtual_clear(sl.cast()).map(|_| ()));
     }
 }
@@ -167,7 +139,7 @@ struct SlotAttrs<'a> {
     nulls: &'a mut [bool],
 }
 impl<'a> SlotAttrs<'a> {
-    fn borrow(sl: &'a mut HostSlot) -> (Self, &'a mut SiftTblSlotTail) {
+    fn borrow(sl: &'a mut HostSlot) -> (Self, &'a mut SiftTblSlotTail<'a>) {
         let (slot, tail) = slot_parts(sl);
         // SAFETY: PostgreSQL allocates both arrays for every attribute of the live slot descriptor.
         unsafe {
@@ -230,10 +202,10 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
                 let byval = super::datum_io::attribute(desc, (k + 1) as usize)?.byval;
                 if !byval {
                     // SAFETY: `gscan_fill_rs` palloc'd this pass-by-ref datum inside `slot.tts_mcxt`.
-                    if let Some(p) = unsafe {
-                        PallocOwned::from_raw(core::ptr::with_exposed_provenance_mut(vals_sl[k as usize] as usize))
-                    } {
-                        slot_own_tail(mcxt, ss, p)?;
+                    if let Some(p) =
+                        unsafe { PgBox::from_raw(core::ptr::with_exposed_provenance_mut(vals_sl[k as usize] as usize)) }
+                    {
+                        ss.retain(mcxt, p)?;
                     }
                 }
             }
@@ -301,11 +273,11 @@ pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut HostSlot) -> bool {
     crate::xact::is_own(xmin)
 }
 fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
-    if slot_tail(sl).g.is_none() {
+    if slot_parts(sl).1.g.is_none() {
         return Ok(());
     }
     slot_getsomeattrs_impl(sl, c_int::MAX)?;
-    slot_lazy_drop(sl);
+    slot_parts(sl).1.g = None;
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: *mut HostSlot) {
@@ -394,8 +366,8 @@ pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Res
         nulls.as_mut_ptr().cast(),
     )?;
     // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
-    if let Some(copy_owned) = unsafe { PallocOwned::from_raw(copy.cast()) } {
-        slot_own_tail(mcxt, ss, copy_owned)?;
+    if let Some(copy_owned) = unsafe { PgBox::from_raw(copy.cast()) } {
+        ss.retain(mcxt, copy_owned)?;
     }
     crate::table::f2::pg::store_virtual(ptr::from_mut(sl).cast())?;
     let slot = pg_slot(sl);
@@ -457,8 +429,7 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     crate::table::f2::pg::check_conflict(rel_ptr, ptr::null_mut(), u32::MAX)?;
     let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
-    // SAFETY: every live executor slot has a descriptor for its values and nulls.
-    if unsafe { (*pg_slot(sl).tts_tupleDescriptor).natts } as usize != natts {
+    if sl.column_count() != natts {
         return Err(SiftError::invariant("slot and load descriptor disagree"));
     }
     let vals = slot_values_rs(desc.cast(), ptr::from_mut(sl))?;
