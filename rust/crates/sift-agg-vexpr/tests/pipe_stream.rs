@@ -170,13 +170,13 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert_eq!(gens, vec![1, 2, 5]);
 
     let (skip, partial) = partition_covered_rows(vec![
-        CpuGranule { gen_id: 2, granule: 1, mask_ptr: 0x1000 },
-        CpuGranule { gen_id: 2, granule: 0, mask_ptr: 0 },
-        CpuGranule { gen_id: 1, granule: 0, mask_ptr: 0 },
+        CpuGranule { gen_id: 2, granule: 1, mask: Some(&[0x42, 0x80]) },
+        CpuGranule { gen_id: 2, granule: 0, mask: None },
+        CpuGranule { gen_id: 1, granule: 0, mask: None },
     ]);
     assert_eq!(skip, vec![1]);
-    assert_eq!(lookup_cpu_granule(&partial, 2, 0), Some(0));
-    assert_eq!(lookup_cpu_granule(&partial, 2, 1), Some(0x1000));
+    assert_eq!(lookup_cpu_granule(&partial, 2, 0).map(|g| g.mask), Some(None));
+    assert_eq!(lookup_cpu_granule(&partial, 2, 1).and_then(|g| g.mask), Some([0x42, 0x80].as_slice()));
     assert_eq!(lookup_cpu_granule(&partial, 1, 0), None);
 
     // DimCacheRegistry lifecycle

@@ -21,7 +21,6 @@ pub mod join_series;
 #[cfg(feature = "host-pg")]
 pub mod node_exec;
 #[cfg(feature = "host-pg")]
-pub mod node_gpu;
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 pub mod node_stream;

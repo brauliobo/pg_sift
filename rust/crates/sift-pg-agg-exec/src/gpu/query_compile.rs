@@ -2,10 +2,7 @@ use crate::consts::{SVX_AND, SVX_CAST, SVX_CMP, SVX_COL, SVX_CONST, SVX_IS_NOT_N
 use crate::gpu::scan_api::{
     CSiftGpuDictCmp, CSiftGpuDictQual, CSiftGpuQueryFull, SIFT_GPU_DICT_CMPS, SIFT_GPU_ZONE_TESTS, pg_alloc_cx,
 };
-use crate::host::{
-    sift_agg_input_add_var, sift_rs_gpu_cmp_op, sift_rs_gpu_compare_type, sift_rs_gpu_in_list_ok, sift_rs_gpu_is_text,
-    sift_rs_gpu_slot_of_leaf, sift_rs_gpu_vec_type, sift_rs_gpu_zone_domain, sift_vexpr_const_set,
-};
+use crate::host::{sift_agg_input_add_var, sift_vexpr_const_set};
 use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuZoneCmp};
 use crate::shared::externs::vector;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -17,6 +14,10 @@ use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_BOOL, SVEC_I64};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_agg_vexpr::gpu::{
+    cmp_op_from_strategy, compare_vec_type, domain_of, in_list_domain_ok, is_text_oid, slot_of_leaf, vec_type_of,
+    zone_domain,
+};
 use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 use sift_host::SiftError;
 #[derive(Default)]
@@ -49,7 +50,10 @@ impl GpuQueryBox {
             return -1;
         }
         let leaf = unsafe { *self.q.sch.att_first.add(attno as usize) };
-        unsafe { sift_rs_gpu_slot_of_leaf(self.q.leaf.as_mut_ptr(), &mut self.q.ncols, SIFT_VK_MAXCOLS as c_int, leaf) }
+        let mut count = self.q.ncols.max(0) as usize;
+        let Some(slot) = slot_of_leaf(&mut self.q.leaf, &mut count, leaf) else { return -1 };
+        self.q.ncols = count as c_int;
+        slot as c_int
     }
     pub unsafe fn node_new(
         &self,
@@ -89,7 +93,7 @@ impl GpuQueryBox {
         if slot < 0 {
             return Ok(ptr::null());
         }
-        let vt = sift_rs_gpu_vec_type(typid);
+        let vt = vec_type_of(typid);
         let c = unsafe { self.node_new(SVX_COL, vt, ptr::null(), ptr::null()) }?;
         unsafe { (*c).aux = slot };
         if vt == as_ty {
@@ -120,7 +124,7 @@ impl GpuQueryBox {
                 eb,
             )
         })?;
-        Ok(sift_rs_gpu_cmp_op(strategy_value as c_int, comparison as c_int))
+        Ok(cmp_op_from_strategy(strategy_value as c_int, comparison as c_int))
     }
     #[inline]
     fn element_value(elemtype: u32, d: u64) -> i64 {
@@ -182,10 +186,10 @@ impl GpuQueryBox {
         let consttype = constant_type as u32;
         let constval = constant_value;
         let cmp = unsafe { self.cmp_op_of(opno, attno) }?;
-        if sift_rs_gpu_is_text(vartype) {
+        if is_text_oid(vartype) {
             if (cmp != SCMP_EQ && cmp != SCMP_NE)
                 || !self.zones
-                || !sift_rs_gpu_is_text(consttype)
+                || !is_text_oid(consttype)
                 || self.dict.n as usize == SIFT_GPU_DICT_CMPS
             {
                 return Ok(ptr::null());
@@ -225,10 +229,7 @@ impl GpuQueryBox {
             unsafe { (*n).aux = cmp };
             return Ok(n.cast_const());
         }
-        let mut vtype = 0u32;
-        if !unsafe { sift_rs_gpu_compare_type(vartype, consttype, cmp, &mut vtype) } {
-            return Ok(ptr::null());
-        }
+        let Some(vtype) = compare_vec_type(vartype, consttype, cmp) else { return Ok(ptr::null()) };
         let col = unsafe { self.node_column(attno, vartype, vtype) }?;
         if col.is_null() {
             return Ok(ptr::null());
@@ -237,7 +238,7 @@ impl GpuQueryBox {
         let n = unsafe { self.node_new(SVX_CMP, SVEC_BOOL, col, kn.cast_const()) }?;
         unsafe { (*n).aux = cmp };
         if self.zones
-            && sift_rs_gpu_zone_domain(vartype)
+            && zone_domain(domain_of(vartype))
             && cmp != SCMP_NE
             && (self.q.nzone as usize) < SIFT_GPU_ZONE_TESTS
         {
@@ -279,7 +280,7 @@ impl GpuQueryBox {
         })?;
         let elemtype = variable_type as u32;
         let n = element_count as usize;
-        if !sift_rs_gpu_in_list_ok(count as u32, elemtype, self.q.nin) || n == 0 {
+        if !in_list_domain_ok(count as u32, elemtype, self.q.nin.max(0) as usize) || n == 0 {
             return Ok(false);
         }
         let vals = unsafe { pg_alloc_cx(self.cx, n * size_of::<i64>(), false) }?.cast::<i64>();
@@ -342,7 +343,7 @@ impl GpuQueryBox {
                         ptr::null()
                     } else {
                         let vt = typid as u32;
-                        let col = unsafe { self.node_column(attno, vt, sift_rs_gpu_vec_type(vt)) }?;
+                        let col = unsafe { self.node_column(attno, vt, vec_type_of(vt)) }?;
                         if col.is_null() {
                             ptr::null()
                         } else {

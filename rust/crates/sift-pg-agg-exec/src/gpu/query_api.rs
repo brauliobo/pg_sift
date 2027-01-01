@@ -8,15 +8,10 @@ use crate::gpu::scan_api::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, SIFT_GPU_OFF, gpu_agg_run, gpu_topn_run,
     pg_alloc_cx,
 };
-use crate::host::{
-    explain_int, explain_text, sift_rs_gpu_bin_base, sift_rs_gpu_build_cpu_rows, sift_rs_gpu_cpu_rows_cb,
-    sift_rs_gpu_dedup_gens, sift_rs_gpu_device_shape, sift_rs_gpu_device_topk, sift_rs_gpu_drop_cpu_rows,
-    sift_rs_gpu_topn_forced, sift_rs_gpu_topn_shape, sift_rs_gpu_vec_type,
-};
+use crate::host::{explain_int, explain_text};
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs::vector;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::shared::plan::node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 use crate::vexpr::compile::sift_vexpr_compile;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -24,7 +19,13 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_I64};
 use sift_abi::pg::INT8OID;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_agg_vexpr::gpu::{
+    CpuGranule, DeviceShapeOkArgs, TopkItemInput, bin_shift_base, build_device_topk, dedup_covered_gens,
+    device_shape_ok, partition_covered_rows, topn_forced, topn_shape_ok, vec_type_of,
+};
+use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::f2::gpu_plan::GpuPlanPriv;
 #[cfg(feature = "testing")]
 const SIFT_F2_GATE_DEVICE_READ: c_int = 147;
@@ -55,47 +56,29 @@ unsafe fn granule_location(plan: *const CSiftGpuPlan, index: u32) -> Result<(u64
 unsafe fn part_list(plan: *const CSiftGpuPlan) -> *const sift_abi::handles::SiftPlanSnapshot {
     unsafe { (*(*plan).priv_.cast::<GpuPlanPriv>()).view }
 }
-unsafe fn covered_gens(
-    plan: *const CSiftGpuPlan,
-    cx: *mut HostMemCtx,
-    n_out: &mut c_int,
-) -> Result<*mut u64, SiftError> {
-    unsafe {
-        let ngran = (*plan).ngran;
-        let gens = pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false)?.cast::<u64>();
-        for i in 0..ngran {
-            *gens.add(i as usize) = granule_location(plan, i)?.0;
-        }
-        *n_out = sift_rs_gpu_dedup_gens(gens, ngran);
-        Ok(gens)
-    }
-}
 unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
-        gpu.skip = covered_gens(p, cx, &mut gpu.nskip)?;
         let ngran = (*p).ngran;
-        let mut raw = Vec::with_capacity(ngran as usize);
+        let mut grans = Vec::with_capacity(ngran as usize);
+        let masks = sift_pg_base::guard::opt_slice(retry, ngran as usize);
         for i in 0..ngran {
             let (gen_id, granule) = granule_location(p, i)?;
-            raw.push(CGpuRawGranule {
-                gen_id,
-                granule,
-                mask: if retry.is_null() { ptr::null() } else { *retry.add(i as usize) },
-            });
+            // The scan copies each present mask into this run's memory context.
+            let mask = masks.get(i as usize).and_then(|&m| m.cast::<[u64; SIFT_VK_RETRY_WORDS]>().as_ref());
+            grans.push(CpuGranule { gen_id, granule, mask: mask.map(|m| m.as_slice()) });
         }
-        let filter = pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false)?.cast::<CSiftScanRowMask>();
-        let handle = sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip);
-        if let Err(e) = crate::guard::call_host(|eb| {
-            crate::shared::externs::sift_gpu_pg_own(cx.cast(), handle.cast(), sift_rs_gpu_drop_cpu_rows as *mut u8, eb)
-        }) {
-            sift_rs_gpu_drop_cpu_rows(handle);
-            return Err(e);
-        }
-        {
-            *filter = CSiftScanRowMask { rows: sift_rs_gpu_cpu_rows_cb, arg: handle.cast_const(), plan: part_list(p) };
-        }
-        gpu.cpu_rows = filter.cast();
+        let (skip, partial) = partition_covered_rows(grans);
+        let context = McxtRef::from_raw(cx);
+        gpu.skip = context.alloc_slice(if skip.is_empty() { &[0] } else { &skip })?.as_mut_ptr();
+        gpu.nskip = skip.len() as c_int;
+        let (handle, _) = sift_pg_base::pg::mcxt::pg_own_box(cx, partial)?;
+        let filter = context.alloc(CSiftScanRowMask {
+            rows: crate::host::sift_rs_gpu_cpu_rows_cb,
+            arg: handle.cast_const().cast(),
+            plan: part_list(p),
+        })?;
+        gpu.cpu_rows = ptr::from_mut(filter).cast();
         Ok(())
     }
 }
@@ -123,17 +106,17 @@ unsafe fn agg_gpu_agg_inner(
         for a in &*sp.calls {
             aggs_plain &= a.nxcols == 0 && a.arg.derive == 0 && a.arg.jleaf == 0;
         }
-        if !sift_rs_gpu_device_shape(
-            sift_gpu_mode,
-            sp.nderive,
-            !sp.vqual.is_null(),
-            sp.sets.count(),
-            sp.funcs.count(),
-            sp.calls.count(),
-            !sp.jsonqual.is_null(),
-            keys_plain,
-            aggs_plain,
-        ) {
+        if !device_shape_ok(DeviceShapeOkArgs {
+            gpu_mode: sift_gpu_mode,
+            nderive: sp.nderive,
+            has_vqual: !sp.vqual.is_null(),
+            nsets: sp.sets.count(),
+            nfuncs: sp.funcs.count(),
+            naggs: sp.calls.count(),
+            has_jsonqual: !sp.jsonqual.is_null(),
+            all_keys_plain: keys_plain,
+            all_aggs_plain: aggs_plain,
+        }) {
             return Ok(ptr::null_mut());
         }
         let g_ptr = pg_alloc_cx(gcx, size_of::<GpuQueryBox>(), true)?.cast::<GpuQueryBox>();
@@ -178,10 +161,9 @@ unsafe fn agg_gpu_agg_inner(
         for i in 0..sp.nbins.max(0) as usize {
             let b = sp.bin[i];
             let k = &sp.keys[b.key as usize];
-            let mut base = 0i64;
-            if !{ sift_rs_gpu_bin_base(b.date_source, b.stride_us, b.origin, &mut base) } {
+            let Some(base) = bin_shift_base(b.date_source, b.stride_us, b.origin) else {
                 return Ok(ptr::null_mut());
-            }
+            };
             let col = g.node_column(c_int::from(k.attno), k.typid, SVEC_I64)?;
             if col.is_null() {
                 return Ok(ptr::null_mut());
@@ -218,7 +200,7 @@ unsafe fn agg_gpu_agg_inner(
             }
         }
         let ntk = sp.ntopk.clamp(0, 2) as usize;
-        let mut items = [CGpuTopkItem::default(); 2];
+        let mut items = [TopkItemInput::default(); 2];
         for (i, item) in items.iter_mut().enumerate().take(ntk) {
             let it = sp.topk_item[i];
             let agg = it.pos - sp.keys.count();
@@ -236,7 +218,7 @@ unsafe fn agg_gpu_agg_inner(
             let key_is_text = agg < 0
                 && it.pos >= 0
                 && sift_agg_vexpr::vexpr_plan::agg_class_of(sp.keys[it.pos as usize].typid) == SAGG_C_TEXT;
-            *item = CGpuTopkItem {
+            *item = TopkItemInput {
                 pos: it.pos,
                 agg_kind: if agg >= 0 && agg < sp.calls.count() { sp.calls[agg as usize].kind } else { 0 },
                 key_is_text,
@@ -246,19 +228,7 @@ unsafe fn agg_gpu_agg_inner(
                 nulls_first: it.nulls_first,
             };
         }
-        let mut tk = CGpuVkTopk::default();
-
-        sift_rs_gpu_device_topk(
-            having,
-            sp.topk,
-            sp.ntopk,
-            sp.keys.count(),
-            sp.calls.count(),
-            items.as_ptr(),
-            ntk as c_int,
-            &mut tk,
-        );
-
+        let tk = build_device_topk(having, sp.topk, sp.ntopk, sp.keys.count(), sp.calls.count(), &items[..ntk]);
         let mut comp_bytes = [0u8; 8];
         comp_bytes[..4].copy_from_slice(&tk.comp[0].to_ne_bytes());
         comp_bytes[4..8].copy_from_slice(&tk.comp[1].to_ne_bytes());
@@ -317,7 +287,7 @@ unsafe fn top_order(spec: *const sift_abi::handles::SiftAggSpec) -> TopOrder {
 pub unsafe fn sift_agg_gpu_topn_forced(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
     unsafe {
         let order = top_order(spec);
-        sift_rs_gpu_topn_forced(sift_gpu_mode, order.keys as c_int, order.ties, order.typid as u32)
+        topn_forced(sift_gpu_mode, order.keys as c_int, order.ties, order.typid as u32)
     }
 }
 unsafe fn agg_gpu_topn_inner(
@@ -345,7 +315,7 @@ unsafe fn agg_gpu_topn_inner(
         let rows = order.rows as u32;
         let ord_desc = order.desc;
         let ord_nf = order.nulls;
-        if sift_gpu_mode == SIFT_GPU_OFF || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid) {
+        if sift_gpu_mode == SIFT_GPU_OFF || !topn_shape_ok(nkeys, with_ties, key0_typid) {
             return Ok(false);
         }
         #[cfg(feature = "testing")]
@@ -367,7 +337,7 @@ unsafe fn agg_gpu_topn_inner(
         if has {
             g.q.r#where = &g.r#where;
         }
-        let col = g.node_column(key0_attno, key0_typid, sift_rs_gpu_vec_type(key0_typid))?;
+        let col = g.node_column(key0_attno, key0_typid, vec_type_of(key0_typid))?;
         if col.is_null() || !{ sift_vexpr_compile(col, &mut g.sort) } {
             return Ok(false);
         }
@@ -385,7 +355,14 @@ unsafe fn agg_gpu_topn_inner(
             return Ok(false);
         }
         let plan = (*gr.run).plan.cast::<CSiftGpuPlan>();
-        gr.skip = covered_gens(plan, cx, &mut gr.nskip)?;
+        let mut generations = Vec::with_capacity((*plan).ngran as usize);
+        for i in 0..(*plan).ngran {
+            generations.push(granule_location(plan, i)?.0);
+        }
+        dedup_covered_gens(&mut generations);
+        gr.skip =
+            McxtRef::from_raw(cx).alloc_slice(if generations.is_empty() { &[0] } else { &generations })?.as_mut_ptr();
+        gr.nskip = generations.len() as c_int;
 
         *dev = CSiftAggTopNDevice {
             cand: cand.cast_const(),

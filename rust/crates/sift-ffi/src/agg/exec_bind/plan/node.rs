@@ -49,70 +49,7 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_explain: crate::agg::plan::node::explain_stats::sift_agg_explain,
     #[cfg(feature = "host-pg")]
-    sift_rs_gpu_bin_base: crate::agg::plan::node::gpu::sift_rs_gpu_bin_base,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_build_cpu_rows: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::node::gpu::sift_rs_gpu_build_cpu_rows(a0, a1, a2, a3).cast()
-    },
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_cmp_op: crate::agg::plan::node::gpu::sift_rs_gpu_cmp_op,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_compare_type: crate::agg::plan::node::gpu::sift_rs_gpu_compare_type,
-    #[cfg(feature = "host-pg")]
     sift_rs_gpu_cpu_rows_cb: crate::agg::plan::node::gpu::sift_rs_gpu_cpu_rows_cb,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_dedup_gens: crate::agg::plan::node::gpu::sift_rs_gpu_dedup_gens,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_device_shape: |gpu_mode,
-                               nderive,
-                               has_vqual,
-                               nsets,
-                               nfuncs,
-                               naggs,
-                               has_jsonqual,
-                               all_keys_plain,
-                               all_aggs_plain| {
-        crate::agg::plan::node::gpu::sift_rs_gpu_device_shape(crate::agg::plan::node::gpu::SiftRsGpuDeviceShapeArgs {
-            gpu_mode,
-            nderive,
-            has_vqual,
-            nsets,
-            nfuncs,
-            naggs,
-            has_jsonqual,
-            all_keys_plain,
-            all_aggs_plain,
-        })
-    },
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_device_topk: |having, topk, ntopk, nkeys, naggs, items, nitems, out| unsafe {
-        crate::agg::plan::node::gpu::sift_rs_gpu_device_topk(crate::agg::plan::node::gpu::SiftRsGpuDeviceTopkArgs {
-            having,
-            topk,
-            ntopk,
-            nkeys,
-            naggs,
-            items,
-            nitems,
-            out,
-        })
-    },
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_drop_cpu_rows: crate::agg::plan::node::gpu::sift_rs_gpu_drop_cpu_rows,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_in_list_ok: crate::agg::plan::node::gpu::sift_rs_gpu_in_list_ok,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_is_text: crate::agg::plan::node::gpu::sift_rs_gpu_is_text,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_slot_of_leaf: crate::agg::plan::node::gpu::sift_rs_gpu_slot_of_leaf,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_topn_forced: crate::agg::plan::node::gpu::sift_rs_gpu_topn_forced,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_topn_shape: crate::agg::plan::node::gpu::sift_rs_gpu_topn_shape,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_vec_type: crate::agg::plan::node::gpu::sift_rs_gpu_vec_type,
-    #[cfg(feature = "host-pg")]
-    sift_rs_gpu_zone_domain: crate::agg::plan::node::gpu::sift_rs_gpu_zone_domain,
     #[cfg(feature = "host-pg")]
     sift_agg_agg_linear: crate::agg::plan::node::misc::sift_agg_agg_linear,
     #[cfg(feature = "host-pg")]

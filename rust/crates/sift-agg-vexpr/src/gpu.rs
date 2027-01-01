@@ -188,7 +188,7 @@ pub fn slot_of_leaf(leaves: &mut [i32], ncols: &mut usize, leaf: i32) -> Option<
 }
 
 /// One sort item description for `device_topk`.
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct TopkItemInput {
     pub pos: i32,
     pub agg_kind: u32,
@@ -258,22 +258,22 @@ pub fn dedup_covered_gens(gens: &mut Vec<u64>) {
 
 /// One granule entry for partial-GPU / CPU-retry row filtering (`covered_rows`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct CpuGranule {
+pub struct CpuGranule<'a> {
     pub gen_id: u64,
     pub granule: u32,
-    pub mask_ptr: usize,
+    pub mask: Option<&'a [u64]>,
 }
 
 /// Partitions granules into fully covered `skip_gens` (no retry mask on any granule
 /// of that generation) and sorted `partial_grans` for binary search in `cpu_rows`.
-pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuGranule>) {
+pub fn partition_covered_rows(mut grans: Vec<CpuGranule<'_>>) -> (Vec<u64>, Vec<CpuGranule<'_>>) {
     sift_host::sort::sort_unstable_by(&mut grans[..], &mut |a, b| {
         a.gen_id.cmp(&b.gen_id).then(a.granule.cmp(&b.granule))
     });
     let mut skip = Vec::new();
     let mut partial = Vec::new();
     for grp in grans.chunk_by(|a, b| a.gen_id == b.gen_id) {
-        if grp.iter().any(|x| x.mask_ptr != 0) {
+        if grp.iter().any(|x| x.mask.is_some()) {
             partial.extend_from_slice(grp);
         } else {
             skip.push(grp[0].gen_id);
@@ -282,12 +282,9 @@ pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuG
     (skip, partial)
 }
 
-/// Looks up `(gen_id, granule)` in sorted `partial` granules:
-/// - `None`: generation/granule not handled by GPU (scan all rows on CPU)
-/// - `Some(0)`: granule fully handled by GPU (skip all rows on CPU; use empty mask)
-/// - `Some(ptr)`: retry mask pointer for partial rows
+/// An absent granule stays on the CPU. A covered granule without a mask needs no CPU work.
 #[inline]
-pub fn lookup_cpu_granule(partial: &[CpuGranule], gen_id: u64, granule: u32) -> Option<usize> {
+pub fn lookup_cpu_granule<'a>(partial: &'a [CpuGranule<'_>], gen_id: u64, granule: u32) -> Option<&'a CpuGranule<'a>> {
     let idx = partial.binary_search_by(|e| e.gen_id.cmp(&gen_id).then(e.granule.cmp(&granule))).ok()?;
-    Some(partial[idx].mask_ptr)
+    Some(&partial[idx])
 }
