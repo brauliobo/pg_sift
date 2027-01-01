@@ -10,7 +10,6 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, SELF_ITEM_POINTER_ATTNO};
 use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
-use core::cell::RefCell;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
@@ -252,55 +251,12 @@ fn block_share(reloid: u32, lo: u64, hi: u64, lead_att: i16) -> Result<f64, Sift
     let gc = query::guc_costs();
     Ok(block_share_exact(ba, lo, hi, lead_att != 0, gc.granule_rows as f64))
 }
-#[derive(Copy, Clone, Default)]
-struct TblPruneMemo {
-    root: usize,
-    plan_epoch: u64,
-    relid: u32,
-    clauses: usize,
-    nclauses: i32,
-    lead_att: i16,
-    share: f64,
-}
-sift_pg_base::pg_backend_local! {
-    static TBL_PRUNE_MEMO: RefCell<([TblPruneMemo; 8], usize)> =
-        RefCell::new(([TblPruneMemo::default(); 8], 0));
-}
 pub(crate) fn table_prune_rs(
     root: PlanRootOpt<'_>,
     relid: u32,
     clauses: PgListRef<'_, Node>,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
-    let gf = query::guc_flags();
-    let plan_epoch = gf.path_flags;
-    let key = TblPruneMemo {
-        root: root.as_ptr().addr(),
-        plan_epoch,
-        relid,
-        clauses: clauses.as_ptr().addr(),
-        nclauses: clauses.len() as i32,
-        lead_att,
-        share: 0.0,
-    };
-    if plan_epoch != 0 {
-        let hit = TBL_PRUNE_MEMO.with(|m| {
-            let (arr, _) = *m.borrow();
-            arr.iter()
-                .find(|e| {
-                    e.plan_epoch == plan_epoch
-                        && e.root == key.root
-                        && e.relid == relid
-                        && e.clauses == key.clauses
-                        && e.nclauses == key.nclauses
-                        && e.lead_att == lead_att
-                })
-                .map(|e| e.share)
-        });
-        if let Some(sh) = hit {
-            return Ok(sh);
-        }
-    }
     let planner = sys_ref(root);
     let reloid = planner.and_then(|p| p.rte(relid)).map_or(0, |rte| rte.relid());
     let rel = planner.and_then(|p| p.rel(relid));
@@ -312,14 +268,6 @@ pub(crate) fn table_prune_rs(
         let base_sh = if ts >= 0.0 { ts } else { block_share(reloid, lo, hi, lead_att)? };
         base_sh * clauses_prune(root, rel, rest, lead_att, false)?
     };
-    if plan_epoch != 0 {
-        TBL_PRUNE_MEMO.with(|m| {
-            let mut bm = m.borrow_mut();
-            let idx = bm.1;
-            bm.0[idx] = TblPruneMemo { share, ..key };
-            bm.1 = (idx + 1) & 7;
-        });
-    }
     Ok(share)
 }
 pub fn lead_heap_att_rs(ix: PlanIndexOpt<'_>) -> Result<i16, SiftError> {

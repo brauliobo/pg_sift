@@ -143,7 +143,6 @@ pub fn guc_snapshot() -> SiftRsPbCostParams {
 pub struct GucFlags {
     pub flags: u64,
     pub format_version: u64,
-    pub path_flags: u64,
     pub max_workers: i64,
     pub work_mem: i64,
 }
@@ -163,13 +162,7 @@ pub fn guc_flags() -> GucFlags {
                 | (((f8 >> 1) & 1) << 7) // parallel_leader_participation
                 | (((f8 >> 2) & 1) << 8) // sift_explain_refusals
                 | (((f0 >> 11) & 1) << 9); // enable_hashjoin
-    GucFlags {
-        flags,
-        format_version: g7.format_version,
-        path_flags: g6.flags >> 32,
-        max_workers: g0.max_workers,
-        work_mem: g0.work_mem,
-    }
+    GucFlags { flags, format_version: g7.format_version, max_workers: g0.max_workers, work_mem: g0.work_mem }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GucCosts {

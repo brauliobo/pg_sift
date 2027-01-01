@@ -60,7 +60,6 @@ extern void bm25_refresh_dead_cb(Relation i);
 extern Plan *bm25_plan_scan_cb(PlannerInfo *r, RelOptInfo *rel, CustomPath *b, List *tl, List *cl, List *cp);
 extern Plan *bm25_plan_count_cb(PlannerInfo *r, RelOptInfo *rel, CustomPath *b, List *tl, List *cl, List *cp);
 bool sift_test_wbuf_narrow = false;
-uint64 sift_planner_epoch = 0;
 int sift_filter_pushdown = SIFT_PUSHDOWN_ON;
 #ifdef SIFT_TESTING
 int sift_test_build_peak = 0, sift_test_page_text = 0, sift_test_fail_merge = 0, sift_test_fail_who = 0, sift_test_phase_gate = 0;
@@ -616,7 +615,6 @@ static void sift_upper_paths_cb(PlannerInfo *r, UpperRelationKind st, RelOptInfo
 }
 static PlannedStmt *sift_score_planner_cb(SIFT_PLANNER_PARAMS) {
 	PlannedStmt *stmt;
-	sift_planner_epoch++;
 	sift_rs_bm25_score_planner_prep(parse, sift_enable_scan, sift_catalog()->am != InvalidOid);
 	sift_vis_scope(true);
 	PG_TRY(); {

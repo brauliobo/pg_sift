@@ -32,5 +32,4 @@ pub struct PgCostGucs {
     pub sift_planning_without_sift_agg: bool,
     pub max_parallel_workers_per_gather: i32,
     pub blcksz: u32,
-    pub planner_epoch: u64,
 }

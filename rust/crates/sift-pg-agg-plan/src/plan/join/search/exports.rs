@@ -5,8 +5,7 @@ use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
 use crate::plan::host::pg::RelationPaths;
-use crate::plan::join::pg::{OID_DATE, OID_TIMESTAMP, pg_call, pg_call_ret, pg_cost_gucs, u64_p};
-use core::cell::RefCell;
+use crate::plan::join::pg::{OID_DATE, OID_TIMESTAMP, pg_call, pg_call_ret, u64_p};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_col_api::agg_join::host::JoinHost;
@@ -16,16 +15,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::EquivalenceClass;
-#[derive(Copy, Clone, Default)]
-struct TouchMemo {
-    epoch: u64,
-    root: *mut u8,
-    val: bool,
-}
-sift_pg_base::pg_backend_local! {
-    static TOUCH_MEMO: RefCell<([TouchMemo; 8], usize)> =
-        const { RefCell::new(([TouchMemo { epoch: 0, root: ptr::null_mut(), val: false }; 8], 0)) };
-}
 #[inline]
 pub const fn date_ts_pair(a: u32, b: u32) -> bool {
     (a == OID_DATE && b == OID_TIMESTAMP) || (a == OID_TIMESTAMP && b == OID_DATE)
@@ -145,29 +134,7 @@ pub fn sift_agg_rels_have_index(root: PgRef<'_, sys::PlannerInfo>, relids: PgSet
     pg_call_ret(false, || super::relations::indexed(root, relids))
 }
 pub fn sift_query_touches_sift(root: PgRef<'_, sys::PlannerInfo>) -> bool {
-    pg_call_ret(false, || {
-        let ep = pg_cost_gucs()?.planner_epoch;
-        let r = root.as_ptr();
-        if ep != 0 {
-            let hit = TOUCH_MEMO.with(|m| {
-                let b = m.borrow();
-                b.0.iter().find(|e| e.epoch == ep && e.root == r.cast()).map(|e| e.val)
-            });
-            if let Some(v) = hit {
-                return Ok(v);
-            }
-        }
-        let v = super::relations::touches(root)?;
-        if ep != 0 {
-            TOUCH_MEMO.with(|m| {
-                let mut b = m.borrow_mut();
-                let idx = b.1;
-                b.0[idx] = TouchMemo { epoch: ep, root: r.cast(), val: v };
-                b.1 = (idx + 1) & 7;
-            });
-        }
-        Ok(v)
-    })
+    pg_call_ret(false, || super::relations::touches(root))
 }
 pub extern "C" fn sift_agg_join_test_try_fact_calls(reset: bool) -> i64 {
     test_try_fact_calls(reset)

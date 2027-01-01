@@ -195,7 +195,6 @@ pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
         sift_planning_without_sift_agg: ((g0.flags >> 6) & 1) != 0,
         max_parallel_workers_per_gather: g0.max_workers as i32,
         blcksz: g0.block_size as u32,
-        planner_epoch: g6.flags >> 32,
     })
 }
 pub use sift_pg_base::pg::mcxt::pg_own_box;

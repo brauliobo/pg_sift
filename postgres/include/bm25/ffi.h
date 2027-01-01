@@ -89,7 +89,6 @@ extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
 extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
 extern bool rel_secured(PlannerInfo *root, RelOptInfo *rel);
-extern uint64 sift_planner_epoch;
 typedef struct ScoreRefs
 {
 	Index		relid;

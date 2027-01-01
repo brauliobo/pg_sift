@@ -145,8 +145,7 @@ void sift_ap_path_settings(ApPathSettings *out) {
 							enable_sort | ((uint64) enable_mergejoin << 1) | ((uint64) enable_nestloop << 2) |
 								((uint64) enable_indexscan << 3) |
 								((uint64) (debug_parallel_query != DEBUG_PARALLEL_OFF) << 4) |
-								((uint64) sift_enable_scan << 5) | ((uint64) SIFT_JSON_NULL_CAST_RAISES << 6) |
-								((uint64) (sift_planner_epoch & 0xFFFFFFFFULL) << 32),
+								((uint64) sift_enable_scan << 5) | ((uint64) SIFT_JSON_NULL_CAST_RAISES << 6),
 							disable_cost,
 							parallel_tuple_cost,
 							sift_f2_granule_rows()};

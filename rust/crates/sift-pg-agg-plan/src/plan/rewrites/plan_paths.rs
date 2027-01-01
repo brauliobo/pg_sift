@@ -474,80 +474,6 @@ pub fn scan_paths_impl(
     }
     Ok(())
 }
-#[derive(Copy, Clone)]
-struct RootRelMask {
-    epoch: u64,
-    root: usize,
-    tested: u64,
-    has_idx: u64,
-}
-
-impl RootRelMask {
-    const fn zero() -> Self {
-        Self { epoch: 0, root: 0, tested: 0, has_idx: 0 }
-    }
-}
-
-fn relids_have_index_fast(
-    root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    relids_r: PgSet<'_>,
-) -> Result<bool, SiftError> {
-    let relids = relids_r.as_ptr().cast::<PgNode>();
-    if relids.is_null() {
-        return Ok(false);
-    }
-    let root = root_r.as_ptr().cast::<PgNode>();
-    let mut words = relids_r.words();
-    let epoch = snapshot::ast_memo_gen();
-    if epoch != 0
-        && let Some(mask) = words.next()
-        && words.next().is_none()
-    {
-        if mask == 0 {
-            return Ok(false);
-        }
-        let root_key = root as usize;
-        let slot = ((root_key >> 6) ^ (root_key >> 13)) & 15;
-        sift_pg_base::pg_backend_local! {
-            static MASK_CACHE: core::cell::RefCell<[RootRelMask; 16]> =
-                const { core::cell::RefCell::new([RootRelMask::zero(); 16]) };
-        }
-        let cached = MASK_CACHE.with(|c| {
-            let e = c.borrow()[slot];
-            if e.epoch == epoch && e.root == root_key {
-                if (e.has_idx & mask) != 0 {
-                    Some(true)
-                } else if (e.tested & mask) == mask {
-                    Some(false)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        });
-        if let Some(hit) = cached {
-            return Ok(hit);
-        }
-        let res = join_rels_have_index(root_r, relids_r)?;
-        MASK_CACHE.with(|c| {
-            let mut arr = c.borrow_mut();
-            let e = &mut arr[slot];
-            if e.epoch != epoch || e.root != root_key {
-                *e = RootRelMask { epoch, root: root_key, tested: 0, has_idx: 0 };
-            }
-            if !res {
-                e.tested |= mask;
-            } else if mask.is_power_of_two() {
-                e.tested |= mask;
-                e.has_idx |= mask;
-            }
-        });
-        return Ok(res);
-    }
-    join_rels_have_index(root_r, relids_r)
-}
-
 fn scopes() -> impl Iterator<Item = crate::pg::NodeOpt<'static>> {
     (0..sift_store_ops_count()).map(|i| {
         let store = sift_store_ops_at(i).cast::<CSiftStoreOps>();
@@ -594,7 +520,7 @@ pub fn upper_paths_impl(
         let tups = nodes::relation_cost(Some(input_rel_r))[1];
         refuse_single_rows(AGG_REFUSE_COST, msg, f64::from_bits(tups))?;
     } else if kind == RELOPT_JOINREL {
-        if relids_have_index_fast(root_r, unsafe { PgSet::from_raw(node_ptr(ir0[1]).cast()) })? {
+        if join_rels_have_index(root_r, unsafe { PgSet::from_raw(node_ptr(ir0[1]).cast()) })? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
             for scope in scopes() {
                 crate::plan::host::pg::scope_upper(scope.as_ptr(), root, input_rel, output_rel, extra)?;
@@ -683,7 +609,7 @@ pub(crate) fn subquery_scope_upper_paths(
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
         if kind == RELOPT_JOINREL {
             let relids = input_rel_r.relids();
-            if !relids_have_index_fast(root_r, relids)? {
+            if !join_rels_have_index(root_r, relids)? {
                 for member in relids {
                     if root_r.rel(member).is_some_and(|rel| {
                         rel.subroot().is_some()
