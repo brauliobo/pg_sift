@@ -242,7 +242,8 @@ pub unsafe fn sift_rs_f2a_smonth_get(
             let old = (tr.cap as usize) * esz;
             tr.cap = if tr.cap == 0 { 1 } else { tr.cap * 2 };
             let new_bytes = (tr.cap as usize) * esz;
-            tr.e = repalloc_or_alloc(tr.e.cast(), new_bytes).cast::<SiftScopeMonthEntryC>();
+            tr.e = crate::cube::common::regrow_in(core::ptr::null_mut(), tr.e.cast(), new_bytes)
+                .cast::<SiftScopeMonthEntryC>();
             tr.bytes += new_bytes - old;
         }
         crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(&mut at, SMONTH_SORTED_MAX)?;

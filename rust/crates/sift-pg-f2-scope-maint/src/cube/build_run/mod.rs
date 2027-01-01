@@ -39,7 +39,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::{palloc, palloc_in, repalloc_or_alloc};
+use crate::f2::cube::{palloc, palloc_in};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;

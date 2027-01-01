@@ -247,7 +247,12 @@ fn sort_grow(s: &mut SiftScopeSortC) -> bool {
         if s.cap * 2 > s.max_cap || pool_budget_live(budget) + delta > budget.limit {
             return false;
         }
-        s.items = repalloc_or_alloc(s.items.cast(), (s.cap as usize) * 2 * (s.size as usize)).cast::<c_char>();
+        s.items = crate::cube::common::regrow_in(
+            core::ptr::null_mut(),
+            s.items.cast(),
+            (s.cap as usize) * 2 * (s.size as usize),
+        )
+        .cast::<c_char>();
         s.cap *= 2;
         true
     }

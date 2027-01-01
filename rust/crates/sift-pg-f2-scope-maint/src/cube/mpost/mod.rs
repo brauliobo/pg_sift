@@ -8,8 +8,7 @@ use crate::f2::cube::abi::{
     sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts, sift_f2a_mpost_write_v2,
     sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append_section,
     sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_meta, sift_f2a_scpool_section,
-    sift_f2a_scsort_cap, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_mpost,
-    sift_f2a_scsort_len, sift_f2a_scsort_put,
+    sift_f2a_scsort_cap, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_len, sift_f2a_scsort_put,
 };
 use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::wire::{WireCursor, put_var};
@@ -60,7 +59,14 @@ pub unsafe fn sift_rs_f2a_mpost_init(
                 lim = lim.min(blim / (4 * rsz));
             }
         }
-        sift_f2a_scsort_init_mpost(ar.recs.as_mut_ptr().cast(), mcxt, budget.cast(), size_of::<SiftMpostRecC>())?;
+        crate::f2::cube::pool::sort::sift_scsort_init(
+            ar.recs.as_mut_ptr().cast(),
+            mcxt,
+            budget.cast(),
+            size_of::<SiftMpostRecC>() as u32,
+            Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
+            true,
+        );
         let cap = sift_f2a_scsort_cap(&*((ar.recs.as_ptr()).cast()));
         ar.rec_limit = lim.min(cap);
         Ok(())

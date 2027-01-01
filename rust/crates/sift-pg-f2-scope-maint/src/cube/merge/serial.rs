@@ -312,7 +312,13 @@ unsafe fn merge_entity_months(
         }
         if secs.len() > 1 {
             let mcxt = sift_host_current_mcxt();
-            sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(mcxt), pool_limit)?;
+            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                pool,
+                sift_pg_base::pg::context(mcxt),
+                pool_limit,
+                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+            )?;
             em_merge_sections(&secs, &EmMerge::default(), &mut *pool)?;
             (*res_out).set(sift_scpool_section(pool));
         }
@@ -468,7 +474,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     if status.is_ok() {
         if let Some(merge_months) = merge_months.filter(|_| all_em) {
-            status = unsafe { sift_rs_f2a_scpool_init(em_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
+            status = unsafe {
+                crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                    em_pool,
+                    sift_pg_base::pg::context(root_cx),
+                    pool_limit,
+                    crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                    crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+                )
+            };
             if status.is_ok() {
                 unsafe { sift_scpool_attach_budget(em_pool, pb) };
                 status = merge_months(&mut *em_pool);
@@ -515,7 +529,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         }
     }
     if status.is_ok() {
-        status = unsafe { sift_rs_f2a_scpool_init(mp_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
+        status = unsafe {
+            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                mp_pool,
+                sift_pg_base::pg::context(root_cx),
+                pool_limit,
+                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+            )
+        };
         if status.is_ok() {
             mp_inited = true;
             unsafe { sift_scpool_attach_budget(mp_pool, pb) };

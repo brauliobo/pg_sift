@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::out::ScopeOut;
 use crate::f2::cube::spill::Spill;
-use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc};
+use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in};
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::spill_handoff::CSiftHandoffReader;
 use core::ffi::{c_char, c_void};
@@ -127,13 +127,6 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         drop(_mcxt);
         Ok(())
     }
-}
-pub unsafe fn sift_rs_f2a_scpool_init(
-    p: *mut SiftScopePoolC,
-    mcxt: &HostMemCtx,
-    limit: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
 }
 pub unsafe fn sift_rs_f2a_scpool_init_entries(
     p: *mut SiftScopePoolC,
@@ -282,8 +275,12 @@ impl ScopeOut for SiftScopePoolC {
                         want_cap = max_cap.min(grow);
                         if pool_budget_charge(self, want_cap) {
                             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.mcxt);
-                            self.bytes.data =
-                                repalloc_or_alloc(self.bytes.data.cast(), want_cap as usize).cast::<c_char>();
+                            self.bytes.data = crate::cube::common::regrow_in(
+                                core::ptr::null_mut(),
+                                self.bytes.data.cast(),
+                                want_cap as usize,
+                            )
+                            .cast::<c_char>();
                             self.bytes.maxlen = want_cap as i32;
                             drop(_mcxt);
                             over_shared = false;

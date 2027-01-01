@@ -39,10 +39,6 @@ pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { palloc_in(sift_pg_base::pg::context(ptr::null_mut()), bytes, zero) }
 }
 #[inline]
-pub(crate) unsafe fn repalloc_or_alloc(p: *mut u8, new_bytes: usize) -> *mut u8 {
-    unsafe { regrow_in(ptr::null_mut(), p, new_bytes) }
-}
-#[inline]
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut u8, new_bytes: usize) -> *mut u8 {
     unsafe {
         if p.is_null() {

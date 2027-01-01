@@ -85,8 +85,12 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 }
                 if nblocks == bcap {
                     bcap = if bcap == 0 { 16 } else { bcap * 2 };
-                    blocks = repalloc_or_alloc(blocks.cast(), (bcap as usize) * size_of::<SiftPairBlockV2C>())
-                        .cast::<SiftPairBlockV2C>();
+                    blocks = crate::cube::common::regrow_in(
+                        core::ptr::null_mut(),
+                        blocks.cast(),
+                        (bcap as usize) * size_of::<SiftPairBlockV2C>(),
+                    )
+                    .cast::<SiftPairBlockV2C>();
                 }
                 blocks.add(nblocks as usize).write(out_blk);
                 nblocks += 1;
@@ -144,7 +148,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             if !status.is_ok() {
                 break;
             }
-            status = crate::f2::cube::pair_ckpt::pck2_stage_flush_pool(
+            status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
                 &mut stage,
                 &mut *pool.as_mut_ptr().cast(),
                 &mut blocks,
@@ -284,7 +288,8 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             }
             if *n == *cap {
                 let new_cap = if *cap == 0 { 64 } else { *cap * 2 };
-                *ents = repalloc_or_alloc((*ents).cast(), (new_cap as usize) * 8).cast::<i64>();
+                *ents = crate::cube::common::regrow_in(core::ptr::null_mut(), (*ents).cast(), (new_cap as usize) * 8)
+                    .cast::<i64>();
                 *cap = new_cap;
             }
             (*ents).add(*n as usize).write(member);

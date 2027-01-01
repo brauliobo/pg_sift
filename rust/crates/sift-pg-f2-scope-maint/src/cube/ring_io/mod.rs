@@ -5,7 +5,7 @@ use crate::f2::cube::abi::{
     SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SiftKeyRecC, SiftScopeNewestC, SiftScopeTopKBlock64C,
     SiftScopeTopKBlockC, SiftScopeTopKEntryWideC, SiftTopKHeapC, sift_f2a_allocset_create, sift_f2a_mcxt_delete,
     sift_f2a_ring_count, sift_f2a_ring_offset, sift_f2a_ring_start, sift_f2a_rings_bytes, sift_f2a_scope_stream_range,
-    sift_f2a_scope_topk_get_ring, sift_f2a_topk_read,
+    sift_f2a_scope_topk_get_ring,
 };
 use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::wire::{SIFT_CC_ALG_LZ4, lz4_decompress_exact, lz4_try_compress, require_lz4, scope_inner_lz4};
@@ -42,7 +42,12 @@ pub(super) unsafe fn put_ring_as(
                 sift_f2a_scope_topk_get_ring(&*rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
             } else {
                 let start = sift_f2a_ring_start(&rec.root, r, rec.topk_wide);
-                sift_f2a_topk_read(rec.topk.add(start as usize), n, rec.topk_wide, &mut e[..n as usize])?;
+                crate::f2::cube::topk::sift_topk_read(
+                    rec.topk.add(start as usize),
+                    n,
+                    rec.topk_wide,
+                    &mut e[..n as usize],
+                );
             }
             let h = SiftTopKHeapC {
                 n,

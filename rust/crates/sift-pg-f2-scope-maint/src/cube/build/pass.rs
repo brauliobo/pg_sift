@@ -224,13 +224,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_pass2(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { build_pass_common(b, src, None) }
-}
-unsafe fn build_pass_common(
+pub(crate) unsafe fn build_pass_common(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<(*const u32, u32)>,
@@ -297,12 +291,4 @@ unsafe fn build_pass_common(
         }
         Ok(())
     }
-}
-pub unsafe fn sift_rs_f2a_scope_build_pass_list(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: *const u32,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { build_pass_common(b, src, Some((gidx, n))) }
 }

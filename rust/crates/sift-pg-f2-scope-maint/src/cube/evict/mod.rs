@@ -24,9 +24,9 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
-    sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_scube_merge_leaves,
-    sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_scope_day_start, sift_scope_month_start, sift_sday_bytes,
-    sift_sday_free, sift_sday_init,
+    sift_day_time_ok, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows,
+    sift_rs_f2a_sday_merge, sift_scope_day_start, sift_scope_month_start, sift_sday_bytes, sift_sday_free,
+    sift_sday_init,
 };
 use crate::f2::cube::extrema::mm_test;
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
@@ -392,7 +392,17 @@ unsafe fn read_spill_node_days(
             nd.block_off + u64::from(d.day_off),
             d.day_len,
             "scope build: damaged spilled L1 day block",
-            |bytes, ok| sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok),
+            |bytes, ok| {
+                crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                    bytes,
+                    d.day_len,
+                    i32::MIN,
+                    i32::MAX,
+                    crate::f2::cube::extrema::mm_all(),
+                    days,
+                    ok,
+                )
+            },
         )?;
         read_spill_subblock(
             sec,

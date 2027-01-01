@@ -137,7 +137,15 @@ pub(super) unsafe fn decode_node_block(
             };
             if !direct_dst.is_null() {
                 let mut dok = false;
-                sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &mut *direct_dst, &mut dok)?;
+                crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                    dbytes,
+                    nd.day_len,
+                    i32::MIN,
+                    i32::MAX,
+                    crate::f2::cube::extrema::mm_all(),
+                    &mut *direct_dst,
+                    &mut dok,
+                )?;
                 if !dok {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }
@@ -145,7 +153,15 @@ pub(super) unsafe fn decode_node_block(
                 let mut td = SiftScopeDayTableC::default();
                 sift_sday_init(&raw mut td);
                 let mut dok = false;
-                let mut st = sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &mut td, &mut dok);
+                let mut st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                    dbytes,
+                    nd.day_len,
+                    i32::MIN,
+                    i32::MAX,
+                    crate::f2::cube::extrema::mm_all(),
+                    &mut td,
+                    &mut dok,
+                );
                 if st.is_ok() && !dok {
                     st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }

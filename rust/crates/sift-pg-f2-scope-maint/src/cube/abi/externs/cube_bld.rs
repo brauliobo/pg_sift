@@ -78,7 +78,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
             pool.spill.close_files();
         }
         sift_f2a_mpost_close_files(&mut b.mpost);
-        crate::f2::cube::ent_month::run_writer::sift_em_drop_unwind(b.em);
+        crate::cube::ent_month::run_writer::em_drop_impl(b.em, true);
         b.em = ptr::null_mut();
     }
 }
@@ -190,10 +190,12 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         }
         crate::call_host_ptr(|err| crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err))?;
         let p_ref = &mut *p;
-        crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
             &raw mut p_ref.blob_pool,
             sift_pg_base::pg::context(own_cx),
             pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
         )?;
         crate::f2::cube::pool::sift_scpool_attach_budget(&mut p_ref.blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(

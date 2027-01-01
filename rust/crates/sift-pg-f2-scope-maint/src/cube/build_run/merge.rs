@@ -107,7 +107,7 @@ unsafe fn run_write(
                 *v.run_end_ptr = if (*v.run_end_ptr).is_null() {
                     palloc_in(sift_pg_base::pg::context(v.run_cx), sz, false).cast::<u64>()
                 } else {
-                    repalloc_or_alloc((*v.run_end_ptr).cast(), sz).cast::<u64>()
+                    crate::cube::common::regrow_in(core::ptr::null_mut(), (*v.run_end_ptr).cast(), sz).cast::<u64>()
                 };
             }
             let nr = *v.nruns as usize;

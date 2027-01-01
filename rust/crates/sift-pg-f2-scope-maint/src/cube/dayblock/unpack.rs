@@ -303,14 +303,6 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_l1_days_read(
-    bytes: *const c_char,
-    len: u32,
-    dst: &mut SiftScopeDayTableC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_l1_days_read_range(bytes, len, i32::MIN, i32::MAX, mm_all(), dst, ok_out) }
-}
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,

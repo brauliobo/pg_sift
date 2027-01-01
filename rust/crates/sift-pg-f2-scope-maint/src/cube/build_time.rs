@@ -8,8 +8,8 @@ use crate::f2::cube::abi::{
     sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files, sift_f2a_sbld_end_close_files,
     sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files, sift_f2a_scope_stream_range,
     sift_f2a_scpool_attach_budget, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries, sift_f2a_scpool_section,
-    sift_f2a_scpool_set_limit, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_time,
-    sift_f2a_scsort_len, sift_f2a_scsort_put, sift_f2a_temp_file_limit,
+    sift_f2a_scpool_set_limit, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_len, sift_f2a_scsort_put,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_scube_bytes, sift_scube_free, sift_smonth_bytes,
@@ -141,7 +141,14 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         }
         if order_n == 0 {
             let mcxt = sift_host_current_mcxt();
-            sift_f2a_scsort_init_time(order, sift_pg_base::pg::context(mcxt), pool_budget, size_of::<TimeCellC>())?;
+            crate::f2::cube::pool::sort::sift_scsort_init(
+                order.cast(),
+                sift_pg_base::pg::context(mcxt),
+                pool_budget.cast(),
+                size_of::<TimeCellC>() as u32,
+                Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
+                false,
+            );
             sift_f2a_scpool_init_blk(
                 cubes,
                 sift_pg_base::pg::context(mcxt),

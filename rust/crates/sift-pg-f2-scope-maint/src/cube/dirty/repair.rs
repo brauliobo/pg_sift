@@ -181,7 +181,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                     }
                 }
                 if status.is_ok() && ok && nd.day_len > 0 {
-                    status = sift_rs_f2a_l1_days_read(blk.add(nd.day_off as usize), nd.day_len, &mut n_day, &mut ok);
+                    status = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                        blk.add(nd.day_off as usize),
+                        nd.day_len,
+                        i32::MIN,
+                        i32::MAX,
+                        crate::f2::cube::extrema::mm_all(),
+                        &mut n_day,
+                        &mut ok,
+                    );
                 }
                 if status.is_ok() && ok && (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
                     if n_day.n > 0 {

@@ -154,7 +154,7 @@ pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC) {
     }
     (a.nruns, a.spills) = (0, 0);
 }
-unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
+pub(crate) unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
     unsafe {
         if a.is_null() {
             return;
@@ -187,9 +187,6 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
 }
 pub unsafe fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
     unsafe { em_drop_impl(a, false) };
-}
-pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
-    unsafe { em_drop_impl(a, true) };
 }
 #[inline]
 pub fn sift_rs_f2a_em_flush_frame(file: &SpillFile, frame: &mut PgBytes<'_>) -> Result<(), sift_host::SiftError> {

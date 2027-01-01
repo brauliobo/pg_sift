@@ -38,7 +38,7 @@ use crate::f2::cube::pairmap::{sift_rs_f2a_spm_range_hits, spm_key_ordinal_res, 
 use crate::f2::cube::part_contrib::{sift_rs_f2a_sbld_part_switch, sift_scope_part_id_in};
 use crate::f2::cube::route::{sift_rs_f2a_homes_fit, sift_rs_f2a_homes_keep_part, sift_rs_f2a_homes_runs};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
-use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc_in, pfree};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -368,7 +368,8 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
                 } else {
                     kr.capmembers = if kr.capmembers == 0 { 64 } else { (kr.capmembers * 2).min(L1_MEMBERS_CAP) };
                     let bytes = (kr.capmembers as usize) * size_of::<i64>();
-                    kr.members = repalloc_or_alloc(kr.members.cast(), bytes).cast::<i64>();
+                    kr.members =
+                        crate::cube::common::regrow_in(core::ptr::null_mut(), kr.members.cast(), bytes).cast::<i64>();
                 }
             }
             kr.members.add(kr.nmembers as usize).write(member);

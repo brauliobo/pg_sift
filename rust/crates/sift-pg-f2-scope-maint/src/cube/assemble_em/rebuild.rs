@@ -134,7 +134,13 @@ unsafe fn rebuild_affected_em(
             sift_f2a_mcxt_delete(em_cx);
             return status;
         }
-        let st = sift_rs_f2a_scpool_init(out_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
+        let st = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            out_pool,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        );
         if !st.is_ok() {
             sift_em_drop(acc);
             sift_f2a_mcxt_delete(em_cx);
@@ -176,7 +182,13 @@ unsafe fn finish_em_merge_into_pool(
             secs.push(fresh.entity_month.get());
         }
         let cur_cx = sift_host_current_mcxt();
-        if let Err(e) = sift_rs_f2a_scpool_init(out_pool, sift_pg_base::pg::context(cur_cx), pool_inline) {
+        if let Err(e) = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            out_pool,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        ) {
             if have_rebuilt {
                 sift_scpool_close(rebuilt_pool);
             }

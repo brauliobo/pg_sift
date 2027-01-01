@@ -18,7 +18,7 @@ use crate::f2::cube::ent_month_day::{
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::out::ScopeOut;
-use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
+use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;
@@ -69,7 +69,13 @@ impl<'a> EmOut<'a> {
         let limit = if pool_limit == 0 { sift_f2a_em_default_pool_limit() } else { pool_limit };
         let pool = || unsafe {
             let mut pool = SiftScopePoolC::new_zeroed();
-            sift_rs_f2a_scpool_init(&mut pool, sift_pg_base::pg::context(sift_host_current_mcxt()), limit)?;
+            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                &mut pool,
+                sift_pg_base::pg::context(sift_host_current_mcxt()),
+                limit,
+                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+            )?;
             sift_scpool_attach_budget(&mut pool, budget);
             Ok::<_, SiftError>(pool)
         };

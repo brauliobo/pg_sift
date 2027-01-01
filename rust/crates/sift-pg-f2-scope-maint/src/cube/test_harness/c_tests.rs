@@ -120,7 +120,15 @@ unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: 
     let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, bytes.cast::<c_char>());
     unsafe {
         rs_void(|| match kind {
-            0 => sift_rs_f2a_l1_days_read(p, len, &mut days, &mut ok),
+            0 => crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                p,
+                len,
+                i32::MIN,
+                i32::MAX,
+                crate::f2::cube::extrema::mm_all(),
+                &mut days,
+                &mut ok,
+            ),
             1 => sift_rs_f2a_l1_excl_read(p, len, &mut all, &mut months, &mut days, &mut ok),
             _ => {
                 let data = buffer(bytes, len);
@@ -256,7 +264,13 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
 unsafe extern "C" fn sift_test_pool_init(pool: *mut SiftScopePoolC, limit: u64) {
     unsafe {
         rs_void(|| {
-            crate::cube::pool::sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(xact::current_context()), limit)
+            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                pool,
+                sift_pg_base::pg::context(xact::current_context()),
+                limit,
+                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+            )
         })
     };
 }

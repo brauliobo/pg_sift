@@ -205,7 +205,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
         }
         let mut pat_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut pat_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            &raw mut pat_pool,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )?;
         let zero_sec = Section::EMPTY;
         let mut pat_em = emr.alias();
         pat_em.l0.set(zero_sec);
@@ -278,15 +284,16 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     }
                 } else {
                     let mut emitted = false;
-                    status = crate::f2::cube::assemble::join_key_plain(
+                    status = crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
                         pst,
                         &*job,
                         fresh,
                         &kp,
                         pl.old_ord,
-                        has_f.then_some(&fbuf),
+                        (has_f.then_some(&fbuf)).map_or(core::ptr::null(), core::ptr::from_ref),
                         wide,
                         track_pcontrib,
+                        None,
                         &mut emitted,
                     );
                     if status.is_ok() && emitted && track_pcontrib {
@@ -547,7 +554,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             oldr.keydir.get().read_slice(0, &mut keydir[..nkeydir as usize])?;
         }
         let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut mp_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            &raw mut mp_pool,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )?;
         let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut pc_pool_inited = false;
         let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
@@ -569,7 +582,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             } else if fresh_has_em {
                 if freshr.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                     let em_secs = [oldr.entity_month.get(), freshr.entity_month.get()];
-                    status = sift_rs_f2a_scpool_init(&raw mut em_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
+                    status = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                        &raw mut em_pool,
+                        sift_pg_base::pg::context(cur_cx),
+                        pool_inline,
+                        crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                        crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+                    );
                     if status.is_ok() {
                         em_pool.borrow_source = out.borrow_source();
                         have_em_pool = true;
@@ -606,7 +625,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             )
             .map(|sec| pat_pcontrib = sec);
             if status.is_ok() {
-                status = sift_rs_f2a_scpool_init(&raw mut pc_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
+                status = crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                    &raw mut pc_pool,
+                    sift_pg_base::pg::context(cur_cx),
+                    pool_inline,
+                    crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                    crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+                );
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = out.borrow_source();
