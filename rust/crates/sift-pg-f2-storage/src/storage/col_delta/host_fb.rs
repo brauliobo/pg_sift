@@ -1,6 +1,6 @@
 use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
-use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
+use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{
     CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg, sift_cd_pg_col_info,
     sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try, sift_cd_pg_restore_close_try,
@@ -9,7 +9,6 @@ use crate::f2::storage::col_delta::{
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::stage::updates::take_update;
-use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -254,30 +253,9 @@ pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut 
 }
 pub unsafe fn sift_cdi_fallback(
     index: &HostRel,
-    cd: *const CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-) {
-    run_pg(index.as_ptr(), || {
-        let mut f_ptr = ptr::null();
-        unsafe {
-            sift_cd_pg_col_info(
-                index.as_ptr(),
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut f_ptr,
-                ptr::null_mut(),
-            );
-            let mut st_ptr = ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_stage_get(
-                index.as_ptr(),
-                (&(*f_ptr).spec as *const CSiftPartSpec).cast(),
-                &mut st_ptr
-            ))?;
-            restore_rows_impl(index, st_ptr, cd, ord, lo, hi)
-        }
-    });
+    st: *mut CTxnStage,
+    cd: &CSiftColDeltaStage,
+    run: &[c_int],
+) -> Result<(), SiftError> {
+    unsafe { restore_rows_impl(index, st, cd, run.as_ptr(), 0, run.len() as c_int) }
 }

@@ -360,8 +360,7 @@ fn cdf_release_and_gate(
     unsafe {
         sift_rs_cdf_release_run(cd_p, ord, lo, hi)?;
         crate::leaf::cd_note_phase(0);
-        sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA);
-        Ok(())
+        sift_pg_base::pg::pg_try_call(|| sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA))
     }
 }
 #[derive(Debug)]
@@ -433,12 +432,12 @@ pub unsafe fn cdf_flush_part_try(
             }
             let mut b = CSiftColDeltaBatch::default();
             sift_rs_cdf_build_batch(cd_p.cast(), ord, lo, hi, next_u64, ptr::from_mut(&mut b))?;
-            sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN);
             pbytes = e.total_bytes;
             let mut stable = false;
             {
                 let mut done = false;
                 let share_res = (|| -> Result<(), SiftError> {
+                    sift_pg_base::pg::pg_try_call(|| sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN))?;
                     let _lock = PartLock::Change.of(&*rel, pid).hold(LockMode::SHARE)?;
                     if b.nentries > 0 {
                         stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
@@ -506,7 +505,7 @@ pub unsafe fn cdf_flush_part_try(
                     let run = &opt_slice(ord, hi as usize)[lo as usize..];
                     cd.half_moved = outermost_sub(run.iter().map(|&at| &*cd.items.add(at as usize)));
                     if is_idx {
-                        sift_cdi_fallback(&*rel, cd_p.cast(), ord, lo, hi);
+                        sift_cdi_fallback(&*rel, ts, cd, run)?;
                     } else {
                         cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
                     }
