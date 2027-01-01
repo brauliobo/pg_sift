@@ -5,8 +5,8 @@ use crate::cube::wire::WireCursor;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL, SIFT_L1_ROWBUF_KEEP,
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_L1_MIN, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_SPILL_BLK,
-    SIFT_SCOPE_SPILL_SLOTS, SIFT_SMETA_L1_MEAS_ONLY, SiftBuildSpecSnapC, SiftBuildViewC, SiftMeasMaskC,
-    SiftMemberFoldC, SiftMemberRunC, SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranCubeC,
+    SIFT_SCOPE_SPILL_SLOTS, SIFT_SMETA_L1_MEAS_ONLY, SiftBuildSpecSnapC, SiftMeasMaskC, SiftMemberFoldC,
+    SiftMemberRunC, SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranCubeC,
     SiftScopeMonthTableC, SiftScopeNewestC, SiftScopeRowsC, SiftScopeShapeC, SiftTopKHeapC, StringInfoDataC,
     sift_f2a_allocset_create, sift_f2a_bld_env_info, sift_f2a_bld_mem_pressure_ok, sift_f2a_bld_mem_used,
     sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap, sift_f2a_bld_testing_fanout_folds, sift_f2a_mcxt_mem_allocated,
@@ -65,12 +65,11 @@ pub(crate) const ST_PEAK_LIVE: usize = 12;
 pub(crate) const ST_RUNS: usize = 13;
 pub(crate) const ST_BETWEEN_GRANULES: usize = 14;
 pub(crate) const ST_SPLIT_GRANULES: usize = 15;
-pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 #[inline]
-pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
+pub(crate) fn bld_spec(v: &crate::cube::abi::RustScopeBuild) -> SiftBuildSpecSnapC {
     let mut sp: SiftBuildSpecSnapC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        sift_f2a_bld_spec_snap(&*v.spec_ptr.cast(), &mut sp);
+        sift_f2a_bld_spec_snap(&v.spec, &mut sp);
         sp
     }
 }
@@ -93,8 +92,8 @@ pub(crate) fn sbld_l1_shape(sp: &SiftBuildSpecSnapC) -> SiftScopeShapeC {
     if sbld_l1_meas_only(sp) { sbld_meas_only_shape(sp.shape) } else { sp.shape }
 }
 #[inline]
-pub(crate) fn sbld_track_pcontrib(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
-    let multi = unsafe { *v.multi_part_ids };
+pub(crate) fn sbld_track_pcontrib(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC) -> bool {
+    let multi = v.multi_part_ids;
     multi && (sp.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && shape_needs_pcontrib(&sp.shape)
 }
 /// Writing a run takes memory of its own: it starts while the largest granule and the largest key so far still fit.
@@ -102,10 +101,10 @@ fn run_start_at(limit: usize, step: usize) -> usize {
     limit - step.clamp(limit / 8, limit / 2)
 }
 /// Keeps in `max` the most that one step has added to the memory of the build.
-pub(crate) unsafe fn step_note(b: *mut crate::cube::abi::RustScopeBuild, max: &mut usize, from: usize) -> usize {
+pub(crate) unsafe fn step_note(b: &mut crate::cube::abi::RustScopeBuild, from: usize) -> usize {
     unsafe {
         let used = sift_f2a_bld_mem_used(b);
-        *max = (*max).max(used.saturating_sub(from));
+        b.write_max = b.write_max.max(used.saturating_sub(from));
         used
     }
 }
@@ -150,9 +149,9 @@ pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
 }
 pub(crate) use sift_abi::varint::unzigzag as wire_unzig;
 /* ---- Accounting ---- */
-fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
+fn ring_bytes(v: &crate::cube::abi::RustScopeBuild, k: &KeyAccC) -> usize {
     unsafe {
-        let nrings = (*v.nrings) as usize;
+        let nrings = v.nrings as usize;
         let mut n = nrings * size_of::<SiftTopKHeapC>();
         let ring_s = sift_pg_base::guard::opt_slice(k.ring, nrings);
         for q in 0..nrings {
@@ -190,9 +189,8 @@ pub unsafe fn sift_rs_f2a_sbld_account(
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let v = bld_view(b);
         let (base, open, l2m) = {
-            let base = size_of::<KeyAccC>() + ring_bytes(&v, k) + sift_scube_bytes(&k.l2_all)
+            let base = size_of::<KeyAccC>() + ring_bytes(b, k) + sift_scube_bytes(&k.l2_all)
                 - size_of::<SiftScopeCubeAccC>()
                 + excl_base_bytes(k.excl.as_ref());
             let open = (sift_scube_bytes(&k.l1_all) - size_of::<SiftScopeCubeAccC>())
@@ -204,32 +202,31 @@ pub unsafe fn sift_rs_f2a_sbld_account(
             let l2m = sift_smonth_bytes(&k.l2_months) + sift_sday_bytes(&k.l2_days) + excl_l2m_bytes(k.excl);
             (base, open, l2m)
         };
-        *v.live =
-            (*v.live + base + open + l2m).wrapping_sub(k.est_base).wrapping_sub(k.est_open).wrapping_sub(k.est_l2m);
-        *v.open_live = (*v.open_live + open).wrapping_sub(k.est_open);
-        *v.l2m_live = (*v.l2m_live + l2m).wrapping_sub(k.est_l2m);
+        b.live = (b.live + base + open + l2m).wrapping_sub(k.est_base).wrapping_sub(k.est_open).wrapping_sub(k.est_l2m);
+        b.open_live = (b.open_live + open).wrapping_sub(k.est_open);
+        b.l2m_live = (b.l2m_live + l2m).wrapping_sub(k.est_l2m);
         k.est_base = base;
         k.est_open = open;
         k.est_l2m = l2m;
-        (*v.open_size_ptr).add(k.idx as usize).write(open);
+        b.open_size.add(k.idx as usize).write(open);
         if k.nrefs >= SIFT_SCOPE_L1_MIN {
-            (*v.open_small).remove(k.idx);
-            (*v.open).set(k.idx);
+            b.open_small.remove(k.idx);
+            b.open.set(k.idx);
         } else if k.nrefs > 0 {
-            (*v.open).remove(k.idx);
-            (*v.open_small).set(k.idx);
+            b.open.remove(k.idx);
+            b.open_small.set(k.idx);
         } else {
-            (*v.open).remove(k.idx);
-            (*v.open_small).remove(k.idx);
+            b.open.remove(k.idx);
+            b.open_small.remove(k.idx);
         }
-        (*v.l2m_size_ptr).add(k.idx as usize).write(l2m);
+        b.l2m_size.add(k.idx as usize).write(l2m);
         let has_l2m = k.l2_months.n > 0
             || k.l2_days.n > 0
             || (!k.excl.is_null() && ((&*k.excl).months.n > 0 || (&*k.excl).days.n > 0));
         if has_l2m {
-            (*v.l2m_heap).set(k.idx);
+            b.l2m_heap.set(k.idx);
         } else {
-            (*v.l2m_heap).remove(k.idx);
+            b.l2m_heap.remove(k.idx);
         }
         Ok(())
     }
@@ -287,18 +284,18 @@ fn spill_head_read(
     Ok(())
 }
 unsafe fn unspill_months(
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spills_open = *v.spills_open;
+        let spills_open = v.spills_open;
         if !spills_open || k.spill_file < 0 {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: could not seek the spill pool"));
         }
         let mut h = SpillHead::default();
         let mut pos = 0u64;
-        spill_head_read(&mut *v.spills, k.spill_off as u64, &mut h, &mut pos)?;
+        spill_head_read(&mut v.spills, k.spill_off as u64, &mut h, &mut pos)?;
         if h.nexcl_months > 0 && k.excl.is_null() {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
@@ -309,9 +306,9 @@ unsafe fn unspill_months(
         let mut dir = vec![0u32; ntotal * 2];
         let mut cubes = vec![0u8; h.raw_bytes as usize];
         let dir_bytes = (ntotal * 2 * 4) as u64;
-        (*v.spills).read_at(pos, record_bytes_mut(&mut dir))?;
+        v.spills.read_at(pos, record_bytes_mut(&mut dir))?;
         pos += dir_bytes;
-        let read_spill = |dst: &mut [u8]| -> Result<(), sift_host::SiftError> { (*v.spills).read_at(pos, dst) };
+        let mut read_spill = |dst: &mut [u8]| -> Result<(), sift_host::SiftError> { v.spills.read_at(pos, dst) };
         if h.comp_bytes > 0 {
             let mut packed = vec![0u8; h.comp_bytes as usize];
             read_spill(&mut packed)?;

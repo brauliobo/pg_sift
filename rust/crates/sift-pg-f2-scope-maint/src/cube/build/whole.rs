@@ -4,13 +4,12 @@ use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn close_ref(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if usize::from(k.nrefs) == SIFT_SCOPE_L1_CAP {
-            let release = *v.open_live > *v.acc_room / 2;
+            let release = b.open_live > b.acc_room / 2;
             sift_rs_f2a_sbld_flush_l1(b, k, release)?;
         }
         sift_rs_f2a_sbld_account(&mut *b, k)
@@ -35,7 +34,7 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
     if ring == 0 { &h.time } else { &h.extra_topk[(ring - 1) as usize] }
 }
 pub(super) unsafe fn em_fold_granule(
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -44,17 +43,17 @@ pub(super) unsafe fn em_fold_granule(
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_granule((*v.em_ptr).as_mut(), src, gidx, h, gc, sp.time_leaf >= 0, is_excl);
+        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(v.caller);
+        let res = sift_rs_f2a_em_fold_granule(v.em.as_mut(), src, gidx, h, gc, sp.time_leaf >= 0, is_excl);
         drop(_mcxt_prev);
         let by_rows = res?;
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_none());
+        v.stats_core[ST_ROW_DECODES] += u64::from(by_rows);
+        v.stats_core[ST_CUBE_READS] += u64::from(!by_rows && gc.is_none());
         Ok(())
     }
 }
 pub(super) unsafe fn em_fold_rows(
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -62,17 +61,16 @@ pub(super) unsafe fn em_fold_rows(
     unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
-        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_rows((*v.em_ptr).as_mut(), src, gidx, filt, dual);
+        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(v.caller);
+        let res = sift_rs_f2a_em_fold_rows(v.em.as_mut(), src, gidx, filt, dual);
         drop(_mcxt_prev);
         let by_rows = res?;
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+        v.stats_core[ST_ROW_DECODES] += u64::from(by_rows);
         Ok(())
     }
 }
 pub(super) unsafe fn store_slice(
-    #[cfg(feature = "testing")] hash: &mut u64,
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
     cube: &SiftScopeCubeAccC,
@@ -81,11 +79,11 @@ pub(super) unsafe fn store_slice(
     unsafe {
         let out: &mut dyn ScopeOut = match sp.output.get() {
             Some(out) => out,
-            None => &mut *v.l0pool,
+            None => &mut v.l0pool,
         };
         let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
         let off = out.len();
-        let id = u64::from(sp.slice_base) + (&*v.entries_pool).len / entry_bytes;
+        let id = u64::from(sp.slice_base) + (&v.entries_pool).len / entry_bytes;
         if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
@@ -106,8 +104,8 @@ pub(super) unsafe fn store_slice(
         sift_rs_f2a_scube_write_opt(out, cube, None)?;
         e.cube_len = (out.len() - from) as u32;
         #[cfg(feature = "testing")]
-        crate::cube::fanout::hash_entry(hash, &e);
-        let status = (*v.entries_pool).append(record_bytes(core::slice::from_ref(&e)));
+        crate::cube::fanout::hash_entry(&mut v.fanout.hash, &e);
+        let status = v.entries_pool.append(record_bytes(core::slice::from_ref(&e)));
         if status.is_ok() {
             *id_out = id as u32;
         }
@@ -125,8 +123,7 @@ pub(super) unsafe fn first_owner(
     unsafe { spm_next_res(owners, first, found_out) }
 }
 pub(super) unsafe fn granule_whole(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
+    b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -144,23 +141,23 @@ pub(super) unsafe fn granule_whole(
         let mut cube_read = false;
         let single = h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
         let ht = sp.time_leaf >= 0;
-        let nrings = *v.nrings;
+        let nrings = b.nrings;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
-            if key_takes(v, sp, ord, gidx) {
+            if key_takes(b, sp, ord, gidx) {
                 if !cube_read {
-                    status = in_context(*v.caller_ptr, || src.cube(gidx)).map(|cube| gc = cube);
+                    status = in_context(b.caller, || src.cube(gidx)).map(|cube| gc = cube);
                     if !status.is_ok() {
                         break;
                     }
-                    sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += 1;
+                    b.stats_core[ST_CUBE_READS] += 1;
                     cube_read = true;
                     let gcr = &gc;
                     if sp.store_l0 && !all_excl {
                         stored = gcr.all.as_ref();
                     }
-                    if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status = em_fold_granule(v, sp, src, gidx, h, Some(&gc), u8::from(all_excl));
+                    if single && em_want(b, gidx) && sbld_em_in_shard(sp, h.member.min) {
+                        status = em_fold_granule(b, sp, src, gidx, h, Some(&gc), u8::from(all_excl));
                         if !status.is_ok() {
                             break;
                         }
@@ -201,13 +198,13 @@ pub(super) unsafe fn granule_whole(
                             continue;
                         }
                         if !tail_read[r as usize] {
-                            status = in_context(*v.caller_ptr, || src.tail_ring(gidx, r, &mut tail[r as usize]))
+                            status = in_context(b.caller, || src.tail_ring(gidx, r, &mut tail[r as usize]))
                                 .map(|n| nt[r as usize] = n);
                             if !status.is_ok() {
                                 break;
                             }
                             tail_read[r as usize] = true;
-                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_TAIL_READS] += 1;
+                            b.stats_core[ST_TAIL_READS] += 1;
                         }
                         tail_offer(sp, rq, &tail[r as usize][..(nt[r as usize] as usize)], gidx, all_excl);
                     }
@@ -217,21 +214,13 @@ pub(super) unsafe fn granule_whole(
                 }
                 let mut slice = if all_excl { SIFT_SCOPE_INLINE_SCAN } else { SIFT_SCOPE_PURE_GRANULE };
                 if let Some(stored) = stored {
-                    status = store_slice(
-                        #[cfg(feature = "testing")]
-                        &mut (*b).fanout.hash,
-                        v,
-                        sp,
-                        gidx,
-                        stored,
-                        &mut slice,
-                    );
+                    status = store_slice(b, sp, gidx, stored, &mut slice);
                     if !status.is_ok() {
                         break;
                     }
                 }
                 sift_rs_f2a_sbld_ref_append(k, gidx, slice);
-                status = close_ref(b, v, k);
+                status = close_ref(b, k);
                 if !status.is_ok() {
                     break;
                 }
@@ -247,8 +236,8 @@ pub(super) unsafe fn granule_whole(
                 break;
             }
         }
-        if status.is_ok() && single && !cube_read && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-            status = em_fold_granule(v, sp, src, gidx, h, None, u8::from(all_excl));
+        if status.is_ok() && single && !cube_read && em_want(b, gidx) && sbld_em_in_shard(sp, h.member.min) {
+            status = em_fold_granule(b, sp, src, gidx, h, None, u8::from(all_excl));
         }
         status
     }

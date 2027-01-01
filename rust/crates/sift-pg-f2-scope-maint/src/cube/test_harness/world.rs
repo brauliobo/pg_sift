@@ -51,7 +51,7 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq) -> Result<(), sift_host::S
         }
         let total = r.nparts * r.granules_per_part;
         for g in 0..total {
-            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, &r.src, g)?;
+            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(&mut *b, &r.src, g)?;
         }
         crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats.as_mut_ptr().cast())?;
         *r.evictions_out = stats[9];

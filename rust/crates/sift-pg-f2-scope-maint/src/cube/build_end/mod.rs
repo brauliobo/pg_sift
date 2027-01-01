@@ -5,14 +5,14 @@ use crate::f2::cube::abi::{
     SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
     SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_MEMBER_LIST_CUBE, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_TWO_HOP, SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC, SiftBuildSpecSnapC, SiftBuildViewC, SiftEmitC,
-    SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC, SiftScopeCubeAccC,
-    SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeYearTableC, sift_f2a_allocset_exact_create,
-    sift_f2a_bld_base_bins_of, sift_f2a_bld_cmp_u32_cb, sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end,
-    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_register_key_cb,
-    sift_f2a_bld_stats_copy, sift_f2a_bld_zero_time_runs, sift_f2a_mcxt_delete, sift_f2a_mcxt_delete_release,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
+    SIFT_SMETA_TWO_HOP, SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC, SiftBuildSpecSnapC, SiftEmitC, SiftKeyExclC,
+    SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeDayTableC,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeSectionC,
+    SiftScopeShapeC, SiftScopeSortC, SiftScopeYearTableC, sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of,
+    sift_f2a_bld_cmp_u32_cb, sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end, sift_f2a_bld_mem_used,
+    sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy,
+    sift_f2a_bld_zero_time_runs, sift_f2a_mcxt_delete, sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
@@ -41,8 +41,7 @@ use crate::f2::cube::emit_stream::{
 };
 use crate::f2::cube::ent_month::sift_rs_f2a_em_finish;
 use crate::f2::cube::evict::{
-    BLCKSZ, bld_spec, bld_view, sbld_excl_free, sbld_l1_shape, sbld_node_at, sift_rs_f2a_sbld_room,
-    sift_rs_f2a_sbld_unspill,
+    BLCKSZ, bld_spec, sbld_excl_free, sbld_l1_shape, sbld_node_at, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill,
 };
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_low_bits};
 use crate::f2::cube::heap::sift_topk_release;
@@ -310,12 +309,12 @@ unsafe fn decode_end_block(
     }
 }
 unsafe fn fold_coalesced_to_l2(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     c_months: &SiftScopeMonthTableC,
     c_days: &SiftScopeDayTableC,
-    c_excl: *const KeyExclAccC,
+    c_excl: Option<&KeyExclAccC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
@@ -325,8 +324,9 @@ unsafe fn fold_coalesced_to_l2(
         if c_days.n > 0 {
             sift_rs_f2a_sday_merge(&mut k.l2_days, l1_sh, c_days)?;
         }
-        if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && !c_excl.is_null() {
-            let ce = &*c_excl;
+        if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0
+            && let Some(ce) = c_excl
+        {
             if ce.months.n > 0 || ce.days.n > 0 {
                 if k.excl.is_null() {
                     let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
@@ -346,17 +346,14 @@ unsafe fn fold_coalesced_to_l2(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     l1_sec: Section<'_>,
     nodes: Section<'_>,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sp, l1r) = {
-            let v = bld_view(&mut *b);
-            (bld_spec(&v), l1_sec)
-        };
+        let (sp, l1r) = (bld_spec(b), l1_sec);
         for j in 0..n {
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(nodes, j, &mut node)?;

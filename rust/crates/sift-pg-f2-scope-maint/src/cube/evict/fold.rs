@@ -22,17 +22,13 @@ unsafe fn merge_gran_tables(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
-    b: *const crate::cube::abi::RustScopeBuild,
+    b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     gc: &SiftScopeGranCubeC,
     all_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp, gcr) = {
-            let v = bld_view(&mut *b.cast_mut());
-            let sp = bld_spec(&v);
-            (v, sp, gc)
-        };
+        let (sp, gcr) = (bld_spec(b), gc);
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(&sp);
         let ht = sp.time_leaf >= 0;
@@ -75,33 +71,29 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
                 }
             }
         }
-        let _ = v;
+        let _ = b;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
-    b: *const crate::cube::abi::RustScopeBuild,
+    b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     gc: *const SiftScopeGranCubeC,
     all_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp, gcr) = {
-            let v = bld_view(&mut *b.cast_mut());
-            let sp = bld_spec(&v);
-            (v, sp, &*gc)
-        };
+        let (sp, gcr) = (bld_spec(b), &*gc);
         let sh = sp.shape;
         let ht = sp.time_leaf >= 0;
         let l1_meas = sbld_l1_meas_only(&sp);
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
         if l1_meas {
             if all_excl {
-                ensure_l1_excl(&v, &sp, k)?;
+                ensure_l1_excl(b, &sp, k)?;
             }
             sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl)?;
         } else if all_excl {
-            ensure_l1_excl(&v, &sp, k)?;
+            ensure_l1_excl(b, &sp, k)?;
             let l1e = &mut *k.l1_excl;
 
             merge_gran_tables(&mut l1e.all, &mut l1e.months, &mut l1e.days, sh, ht, true, gcr)?;
@@ -150,19 +142,15 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
     out: &mut *mut SiftMemberFoldC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp, rr) = {
-            let v = bld_view(b);
-            let sp = bld_spec(&v);
-            (v, sp, &*rows)
-        };
+        let (sp, rr) = (bld_spec(b), &*rows);
         let sh = sp.shape;
         let ht = sp.time_leaf >= 0;
         let l1_meas = sbld_l1_meas_only(&sp);
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-        let mut fold_cx = *v.fold_cx_ptr;
+        let mut fold_cx = b.fold_cx;
         if fold_cx.is_null() {
-            sift_f2a_allocset_create(sift_pg_base::pg::context(v.mcxt), c"scope member folds".as_ptr(), &mut fold_cx)?;
-            *v.fold_cx_ptr = fold_cx;
+            sift_f2a_allocset_create(sift_pg_base::pg::context(b.mcxt), c"scope member folds".as_ptr(), &mut fold_cx)?;
+            b.fold_cx = fold_cx;
         } else {
             sift_f2a_mcxt_reset(fold_cx);
         }
@@ -257,19 +245,15 @@ pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: &crate::cube::abi::RustScope
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
-    b: *const crate::cube::abi::RustScopeBuild,
+    b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: *const SiftScopeRowsC,
     start: u32,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp, rr) = {
-            let v = bld_view(&mut *b.cast_mut());
-            let sp = bld_spec(&v);
-            (v, sp, &*rows)
-        };
-        let _ = v;
+        let (sp, rr) = (bld_spec(b), &*rows);
+        let _ = b;
         let mut rids = [0u32; SIFT_GRANULE_ROWS];
         for (j, rid) in rids.iter_mut().enumerate().take(len as usize) {
             *rid = start + (j as u32);
@@ -299,17 +283,14 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
-    b: *const crate::cube::abi::RustScopeBuild,
+    b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
     sel: &[u32],
     nsel: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sp, rr) = {
-            let v = bld_view(&mut *b.cast_mut());
-            (bld_spec(&v), &*rows)
-        };
+        let (sp, rr) = (bld_spec(b), &*rows);
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(&sp);
         sift_rs_f2a_sbld_ensure_excl(&*b, k)?;
@@ -451,11 +432,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp, kr) = {
-            let v = bld_view(b);
-            let sp = bld_spec(&v);
-            (v, sp, &mut *k)
-        };
+        let (sp, kr) = (bld_spec(b), &mut *k);
         if kr.l1_rows.len == 0 {
             return Ok(());
         }
@@ -579,7 +556,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         l2_mo_cur.flush(&mut kr.l2_months);
         l1_mo_cur.flush(&mut kr.l1_months);
         status?;
-        let budget = *v.budget;
+        let budget = b.budget;
         let keep_cap =
             if budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL { BLCKSZ.max(budget / 16) } else { SIFT_L1_ROWBUF_KEEP };
         if (kr.l1_rows.maxlen as usize) > keep_cap {

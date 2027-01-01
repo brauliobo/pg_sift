@@ -155,7 +155,7 @@ unsafe fn put_mmap(out: &mut PgBytes<'_>, mr: &SiftMonthMapAccC) -> Result<(), S
 }
 /// Writes the record of a key to `pool`: its nodes go there from where they are, `buf` holds only its tables.
 pub(super) unsafe fn write_key(
-    v: &SiftBuildViewC,
+    nrings: u32,
     pool: &mut dyn ScopeOut,
     k: &KeyAccC,
     nodes: &[NodeRecC],
@@ -183,7 +183,7 @@ pub(super) unsafe fn write_key(
             let er = &*k.excl;
             sift_rs_f2a_key_tables_put(buf, &er.all, &er.months, Some(&er.days))?;
         }
-        put_rings(buf, opt_slice(k.ring, (*v.nrings) as usize))?;
+        put_rings(buf, opt_slice(k.ring, (nrings) as usize))?;
         put_mmap(buf, &k.mmap)?;
         let len = size_of::<RawKey>() + size_of_val(nodes) + size_of_val(extra) + buf.len();
         let head = RawHead { ord: k.ord, len: len as u32 };
@@ -284,9 +284,13 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
         st
     }
 }
-unsafe fn fold_rings(v: &SiftBuildViewC, r: &mut RawRd, k: &mut KeyAccC) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_rings(
+    v: &mut crate::cube::abi::RustScopeBuild,
+    r: &mut RawRd,
+    k: &mut KeyAccC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nrings = (*v.nrings) as usize;
+        let nrings = v.nrings as usize;
         for rq in sift_pg_base::guard::opt_slice_mut(k.ring, nrings) {
             let (mut dropped, mut excl_bits) = (0u8, 0u64);
             let n = rd_u32(r)?;
@@ -318,8 +322,7 @@ unsafe fn fold_mmap(r: &mut RawRd, k: &mut KeyAccC, base: u32) -> Result<(), sif
     }
 }
 pub(super) unsafe fn fold_key_body(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
+    b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     r: &mut RawRd,
@@ -343,7 +346,7 @@ pub(super) unsafe fn fold_key_body(
             }
         }
         st?;
-        fold_rings(v, r, k)?;
+        fold_rings(b, r, k)?;
         let narr = k.narrivals;
         fold_mmap(r, k, narr)?;
         if r.p != r.end {
@@ -356,19 +359,17 @@ pub(super) unsafe fn fold_key_body(
 }
 pub(super) unsafe fn fold_key(
     b: &mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     r: &mut RawRd,
     l1_sec: Section<'_>,
-    nodes: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_bld_phase_visit(1);
         let mut rk: RawKey = FromZeros::new_zeroed();
         rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>())?;
         let mut run_nodes = Section::EMPTY;
-        fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
+        fold_key_body(b, sp, k, r, &rk, &mut run_nodes)?;
         if rk.spill_file >= 0 {
             k.spill_file = rk.spill_file;
             k.spill_off = rk.spill_off;
@@ -383,7 +384,7 @@ pub(super) unsafe fn fold_key(
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(run_nodes, j, &mut node)?;
             node.first_arrival += narr;
-            nodes.append(record_bytes(core::slice::from_ref(&node)))?;
+            b.end_work.as_mut().nodes.append(record_bytes(core::slice::from_ref(&node)))?;
         }
         k.narrivals += rk.narrivals;
         Ok(())

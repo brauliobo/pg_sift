@@ -53,9 +53,8 @@ pub(crate) unsafe fn close_sort_files(s: &mut SiftScopeSortC) {
         pool.spill.close_files();
     }
 }
-pub unsafe fn sift_f2a_sbld_end_close_files(w: *mut RustEndWork) {
+pub unsafe fn sift_f2a_sbld_end_close_files(w: &mut RustEndWork) {
     unsafe {
-        let w = &mut *w;
         for pool in [&mut w.nodes, &mut w.time_cubes, &mut w.time_directory, &mut w.time_block] {
             pool.spill.close_files();
         }
@@ -70,7 +69,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
             return;
         }
         b.spills.spill.close_files();
-        sift_f2a_sbld_end_close_files(&raw mut b.end_work);
+        sift_f2a_sbld_end_close_files(b.end_work.as_mut());
         close_sort_files(&mut *((&raw mut b.homes.parts).cast()));
         let [raw_a, raw_b] = &mut b.raw;
         for pool in [&mut b.l0pool, &mut b.entries_pool, &mut b.l1pool, raw_a, raw_b] {

@@ -96,7 +96,7 @@ unsafe fn member_rows(m: &mut SiftMembershipsC, sel: *mut u32, n_out: &mut u32) 
     }
 }
 fn offer_run_topk(
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
@@ -108,7 +108,7 @@ fn offer_run_topk(
         if sp.time_leaf < 0 || (sp.flags & SIFT_SMETA_MULTISET) != 0 {
             return;
         }
-        let rings = sift_pg_base::guard::opt_slice_mut(k.ring, *v.nrings as usize);
+        let rings = sift_pg_base::guard::opt_slice_mut(k.ring, v.nrings as usize);
         let start = u32::from(rn.start);
         let end = start + u32::from(rn.len);
         for r in start..end {
@@ -166,7 +166,6 @@ unsafe fn fold_member_cube(
 }
 unsafe fn cut_apply_excl_run(
     b: &mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
@@ -191,7 +190,7 @@ unsafe fn cut_apply_excl_run(
                 }
             }
             if keep_dual {
-                offer_run_topk(v, sp, k, &*rows, gidx, rn, true);
+                offer_run_topk(b, sp, k, &*rows, gidx, rn, true);
             }
             return Ok(());
         }
@@ -200,14 +199,13 @@ unsafe fn cut_apply_excl_run(
             let mem = *(&*rows).member.add(usize::from(rn.start));
             let coded = !k.members_unknown;
             sift_rs_f2a_sbld_member_note(k, mem, coded)?;
-            offer_run_topk(v, sp, k, &*rows, gidx, rn, true);
+            offer_run_topk(b, sp, k, &*rows, gidx, rn, true);
         }
         Ok(())
     }
 }
 pub(super) unsafe fn granule_cut(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
+    b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -219,7 +217,7 @@ pub(super) unsafe fn granule_cut(
         sift_f2a_bld_phase_visit(7);
         *touched_out = false;
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let mut want_em = em_want(v, gidx);
+        let mut want_em = em_want(b, gidx);
         if sp.key_shard_n > 1
             && h.member.has_min_max
             && h.member.nnull == 0
@@ -227,7 +225,7 @@ pub(super) unsafe fn granule_cut(
             && !(want_em && sbld_em_in_shard(sp, h.member.min))
         {
             let mut chk = crate::f2::cube::empty_owners();
-            spm_owners_res(&*v.pm, h.member.min, &mut chk)?;
+            spm_owners_res(&*b.pm, h.member.min, &mut chk)?;
             let mut need = false;
             while !need {
                 let (mut o, mut more) = (0u32, false);
@@ -244,26 +242,26 @@ pub(super) unsafe fn granule_cut(
         let mut rows_full: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows_full = &mut rows_full;
         rows_full.want_filter = sp.row_filter || (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
-        let nrings = *v.nrings;
+        let nrings = b.nrings;
         for r in 1..(nrings as usize) {
             if (sp.flags & SIFT_SMETA_MULTISET) == 0 && h.extra_topk[r - 1].has_min_max {
                 rows_full.want_extra |= 1u8 << (r - 1);
             }
         }
-        in_context(*v.caller_ptr, || (*src).rows(gidx, rows_full))?;
+        in_context(b.caller, || (*src).rows(gidx, rows_full))?;
         let rows = rows_full.as_rows();
-        want_em = want_em && sift_em_live((*v.em_ptr).as_ref());
+        want_em = want_em && sift_em_live(b.em.as_ref());
         if rows.n == 0 {
             return Ok(());
         }
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += 1;
-        if sbld_mpost_want(v, gidx)
+        b.stats_core[ST_ROW_DECODES] += 1;
+        if sbld_mpost_want(b, gidx)
             && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0
             && !(h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
         {
             sift_rs_f2a_mpost_note_rows(
-                &mut *v.mpost,
-                *v.cur_part_id,
+                &mut b.mpost,
+                b.cur_part_id,
                 gidx,
                 sift_pg_base::guard::some_slice(rows.member, (rows.n) as usize),
                 rows.member_null,
@@ -272,7 +270,7 @@ pub(super) unsafe fn granule_cut(
             )?;
         }
         let mut mset = SiftMembershipsC {
-            cx: v.gran_cx,
+            cx: b.gran_cx,
             file: None,
             items: ptr::null_mut(),
             runs: ptr::null_mut(),
@@ -282,23 +280,23 @@ pub(super) unsafe fn granule_cut(
             capruns: 0,
             n: 0,
             cap: 0,
-            pad0: sift_f2_cube::pcontrib_order::member_run_cap(*v.budget),
+            pad0: sift_f2_cube::pcontrib_order::member_run_cap(b.budget),
             total: 0,
             row_total: 0,
             pos: 0,
             head: u64::MAX,
             peak: 0,
             sorted: false,
-            no_uid: *v.budget < 512 * 1024,
+            no_uid: b.budget < 512 * 1024,
             pad1: [0; 6],
             last_key: 0,
         };
         let mut first_ord = u32::MAX;
-        let mut one_key = (*v.mask_ptr).is_null();
+        let mut one_key = b.mask.is_null();
         let first_owned_row = rows_full.first_owned_row;
         let mut r = if !want_em
             && rows_full.has_first_owners
-            && rows_full.first_owners_pm == v.pm.cast::<u8>().cast_const().cast()
+            && rows_full.first_owners_pm == b.pm.cast::<u8>().cast_const().cast()
         {
             first_owned_row
         } else {
@@ -337,7 +335,7 @@ pub(super) unsafe fn granule_cut(
             }
             if want_em && sbld_em_in_shard(sp, m) {
                 for j in start..(start + len) {
-                    status = sift_rs_f2a_em_add_row_map((*v.em_ptr).as_mut(), m, rows, j, u8::from(excl));
+                    status = sift_rs_f2a_em_add_row_map(b.em.as_mut(), m, rows, j, u8::from(excl));
                     if !status.is_ok() {
                         break;
                     }
@@ -347,13 +345,13 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             let mut owners = if rows_full.has_first_owners
-                && rows_full.first_owners_pm == v.pm.cast::<u8>().cast_const().cast()
+                && rows_full.first_owners_pm == b.pm.cast::<u8>().cast_const().cast()
                 && start == first_owned_row
             {
-                SiftScopeOwnersC { pm: v.pm, pos: rows_full.first_owners_pos, end: rows_full.first_owners_end }
+                SiftScopeOwnersC { pm: b.pm, pos: rows_full.first_owners_pos, end: rows_full.first_owners_end }
             } else {
                 let mut ow = crate::f2::cube::empty_owners();
-                status = spm_owners_res(&*v.pm, m, &mut ow);
+                status = spm_owners_res(&*b.pm, m, &mut ow);
                 if !status.is_ok() {
                     break;
                 }
@@ -371,7 +369,7 @@ pub(super) unsafe fn granule_cut(
                 } else if ord != first_ord {
                     one_key = false;
                 }
-                if ord != skip_ord && key_takes(v, sp, ord, gidx) {
+                if ord != skip_ord && key_takes(b, sp, ord, gidx) {
                     if mset.no_uid {
                         for j in start..(start + len) {
                             status = sift_rs_f2a_sbld_member_put(&mut mset, ord, j, excl);
@@ -415,12 +413,12 @@ pub(super) unsafe fn granule_cut(
         let sel = if !mset.items.is_null() {
             mset.items.cast::<u32>()
         } else {
-            palloc_in(sift_pg_base::pg::context(v.gran_cx), size_of::<u32>() * SIFT_GRANULE_ROWS, false).cast::<u32>()
+            palloc_in(sift_pg_base::pg::context(b.gran_cx), size_of::<u32>() * SIFT_GRANULE_ROWS, false).cast::<u32>()
         };
-        let gp = mset.peak.max(sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(v.gran_cx), true))
+        let gp = mset.peak.max(sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.gran_cx), true))
             + size_of::<SiftMembershipsC>();
-        *v.gran_peak = (*v.gran_peak).max(gp);
-        let budget = *v.budget;
+        b.gran_peak = b.gran_peak.max(gp);
+        let budget = b.budget;
         let rec_bytes = crate::f2::cube::extrema::rec_size(&sp.shape, 1);
         let fold_est = sift_f2_cube::day_pack_policy::estimate_fold_members_bytes(
             rows.n,
@@ -451,7 +449,7 @@ pub(super) unsafe fn granule_cut(
                 &mut folds,
             );
             if status.is_ok() {
-                seen = palloc_in(sift_pg_base::pg::context(v.gran_cx), size_of::<u32>() * (mset.nuniq as usize), true)
+                seen = palloc_in(sift_pg_base::pg::context(b.gran_cx), size_of::<u32>() * (mset.nuniq as usize), true)
                     .cast::<u32>();
             }
         }
@@ -479,13 +477,13 @@ pub(super) unsafe fn granule_cut(
                     if !status.is_ok() {
                         break;
                     }
-                    status = ensure_l1_excl(v, sp, k);
+                    status = ensure_l1_excl(b, sp, k);
                     if !status.is_ok() {
                         break;
                     }
                     for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
                         let rn = sel_run_at(runs, s, 1);
-                        status = cut_apply_excl_run(&mut *b, v, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
+                        status = cut_apply_excl_run(&mut *b, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
                         if !status.is_ok() {
                             break;
                         }
@@ -497,7 +495,7 @@ pub(super) unsafe fn granule_cut(
             }
             if (mset.head >> 32) != u64::from(ord) {
                 sift_rs_f2a_sbld_ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
-                status = close_ref(b, v, k);
+                status = close_ref(b, k);
                 continue;
             }
             let mut nruns = 0u32;
@@ -558,7 +556,7 @@ pub(super) unsafe fn granule_cut(
                                 break;
                             }
                         }
-                        offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false);
+                        offer_run_topk(b, sp, &mut *(k), rows, gidx, rn, false);
                     } else {
                         let (rlen, rstart) = (u32::from(rn.len), u32::from(rn.start));
                         let rids_ptr = IDENTITY_RIDS.as_ptr().add(rstart as usize);
@@ -582,7 +580,7 @@ pub(super) unsafe fn granule_cut(
                         if !status.is_ok() {
                             break;
                         }
-                        offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false);
+                        offer_run_topk(b, sp, &mut *(k), rows, gidx, rn, false);
                     }
                 }
                 if !status.is_ok() || (mset.head >> 32) != u64::from(ord) {
@@ -600,15 +598,7 @@ pub(super) unsafe fn granule_cut(
             let mut slice = SIFT_SCOPE_PURE_GRANULE;
             if status.is_ok() {
                 if stored {
-                    status = store_slice(
-                        #[cfg(feature = "testing")]
-                        &mut (*b).fanout.hash,
-                        v,
-                        sp,
-                        gidx,
-                        &thin,
-                        &mut slice,
-                    );
+                    status = store_slice(b, sp, gidx, &thin, &mut slice);
                 } else if nkey_inc != h.nrows {
                     slice = SIFT_SCOPE_INLINE_SCAN;
                 }
@@ -620,7 +610,7 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             if status.is_ok() {
-                status = close_ref(b, v, k);
+                status = close_ref(b, k);
             }
             if stored {
                 sift_scube_free(&raw mut thin);

@@ -5,7 +5,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
-use crate::f2::cube::evict::bld_view;
 use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::wire_zig;
@@ -189,7 +188,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
         }
         sbuf.flush()?;
         let fold_at = if k.nrefs + 1 < SIFT_SCOPE_L1_MIN { SIFT_L1_ROWBUF_FOLD_SMALL } else { SIFT_L1_ROWBUF_FOLD };
-        if (k.l1_rows.len as usize) >= fold_at.min(rowbuf_share(*bld_view(b).budget)) {
+        if (k.l1_rows.len as usize) >= fold_at.min(rowbuf_share(b.budget)) {
             return sift_f2a_sbld_l1_materialize(b, k);
         }
         Ok(())

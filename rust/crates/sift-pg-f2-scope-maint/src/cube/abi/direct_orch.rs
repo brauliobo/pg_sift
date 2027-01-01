@@ -1,6 +1,6 @@
 use super::{
-    SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC,
-    SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
+    SIFT_MPOST_PART_COARSE, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC, SiftScopeCubeAccC,
+    SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_rjob_get,
 };
 use crate::cube::abi::Section;
@@ -162,12 +162,6 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     }
 }
 #[inline]
-pub(crate) fn get_bld_view(b: &mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
-    let mut v = SiftBuildViewC::default();
-    super::pg::fill_bld_view(b, &mut v);
-    v
-}
-#[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
     b: &mut crate::cube::abi::RustScopeBuild,
     caller_cx: &HostMemCtx,
@@ -303,7 +297,11 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             }
         }
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(&mut *b, mask);
-        crate::cube::build::pass::build_pass_common(b, src, Some((j.pass, j.npass)))?;
+        crate::cube::build::pass::build_pass_common(
+            &mut *b,
+            src,
+            Some(sift_pg_base::guard::opt_slice(j.pass, j.npass as usize)),
+        )?;
         crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats)?;
         if !stats.is_null() {
             sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
@@ -374,7 +372,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
                 }
             }
         }
-        { crate::cube::build::pass::build_pass_common(b, &src, None) }?;
+        { crate::cube::build::pass::build_pass_common(&mut *b, &src, None) }?;
         let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats);
         if !mat.is_null() {
             let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat);

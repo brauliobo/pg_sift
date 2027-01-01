@@ -15,7 +15,7 @@ use crate::f2::cube::dayblock::{
     sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_sday_clear, sift_sday_free,
 };
 use crate::f2::cube::dirty::meas_only_shape;
-use crate::f2::cube::evict::{bld_view, step_note};
+use crate::f2::cube::evict::step_note;
 use crate::f2::cube::pfree;
 use core::ptr;
 use sift_pg_base::guard::opt_slice_mut;
@@ -219,7 +219,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_flush_l1(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     release: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -242,7 +242,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         let from = sift_f2a_bld_mem_used(b);
         let blk = sift_rs_f2a_sbld_encode_l1_node(&mut *b, k, &mut n)?;
         sift_rs_f2a_sbld_fold_l1_to_l2(&mut *b, k)?;
-        step_note(b, &mut *bld_view(&mut *b).write_max, from);
+        step_note(b, from);
         let allocd = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(acc_cx), true);
         open_node_reset(k, l1_shape, release || allocd > acc_limit / 2)?;
         n.block_off = (*l1pool).len;

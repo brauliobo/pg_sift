@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_scope_build_on_granule(
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) {
-    unsafe { rs_void(|| crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx)) };
+    unsafe { rs_void(|| crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(&mut *b, src, gidx)) };
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order as sift_scope_build_ring_order;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule as sift_scope_build_reports_granule;

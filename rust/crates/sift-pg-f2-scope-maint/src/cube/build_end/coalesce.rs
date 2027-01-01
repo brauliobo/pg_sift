@@ -16,7 +16,7 @@ unsafe fn coalesce_end_run<'a>(
     start: u32,
     cur: &mut EndNode,
     next: &mut EndNode,
-    l2_fold: Option<(*mut crate::cube::abi::RustScopeBuild, &mut KeyAccC)>,
+    l2_fold: Option<(&mut crate::cube::abi::RustScopeBuild, &mut KeyAccC)>,
     d: &mut SiftScopeL1NodeC,
 ) -> Result<(PgBytes<'a>, u32), sift_host::SiftError> {
     unsafe {
@@ -152,7 +152,7 @@ unsafe fn coalesce_end_run<'a>(
                 Some(top2_min),
             )?;
             if let Some((b, k)) = l2_fold {
-                fold_coalesced_to_l2(b, sp, k, &c_months, &c_days, c_excl)?;
+                fold_coalesced_to_l2(b, sp, k, &c_months, &c_days, c_excl.as_ref())?;
             }
             Ok(blk)
         });
@@ -220,7 +220,7 @@ fn can_coal_pair(a: &NodeRecC, b: &NodeRecC, nrefs: u32) -> bool {
     a.part_id == b.part_id && a.part_gen == b.part_gen && (nrefs as usize) + usize::from(b.d.nrefs) <= SIFT_SCOPE_L1_CAP
 }
 pub(super) unsafe fn emit_key_nodes_coalesced_stream(
-    v: &SiftBuildViewC,
+    v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: *mut SiftEmitStreamState,
     l1_sec: Section<'_>,
@@ -229,8 +229,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     final_node: Option<&NodeRecC>,
     final_blk: &[u8],
     pool_limit: u64,
-    remap: *mut SiftScopeSortC,
-    mut l2_fold: Option<(*mut crate::cube::abi::RustScopeBuild, &mut KeyAccC)>,
+    mut l2_fold: Option<&mut KeyAccC>,
     out_nnodes: &mut u32,
     out_final: &mut u32,
     out_member_total: &mut u64,
@@ -242,15 +241,15 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         let coal_limit = if tfl == 0 {
             (PG_MAX_ALLOC_SIZE as u64 / 2) - 1
         } else {
-            pool_limit.max(((*v.budget) as u64) / 4).min(SIFT_EMIT_STREAM_POOL_CAP)
+            pool_limit.max((v.budget as u64) / 4).min(SIFT_EMIT_STREAM_POOL_CAP)
         };
         let cur_cx = sift_host_current_mcxt();
         let mut coal_pool = SiftScopePoolC::default();
-        let (mut have_coal, ordered) = (false, &mut *v.end_ordered);
+        let mut have_coal = false;
         sift_scsort_init(
-            ordered,
+            &mut v.end_work.as_mut().ordered,
             sift_pg_base::pg::context(cur_cx),
-            crate::cube::pool::sort::sort_budget(*v.pool_budget_ptr)?,
+            crate::cube::pool::sort::sort_budget(v.pool_budget)?,
             size_of::<CoalescedRec>() as u32,
             sift_f2a_bld_coalesced_cmp_cb(),
             false,
@@ -316,7 +315,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     j,
                     &mut cur,
                     &mut next,
-                    l2_fold.as_mut().map(|(b, k)| (*b, &mut **k)),
+                    l2_fold.as_deref_mut().map(|k| (&mut *v, k)),
                     &mut item.node,
                 )
                 .and_then(|(blk, next_j)| {
@@ -329,7 +328,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                             SIFT_SCOPE_SPILL_BLK,
                             1,
                         )?;
-                        sift_scpool_attach_budget(&mut coal_pool, *v.pool_budget_ptr);
+                        sift_scpool_attach_budget(&mut coal_pool, v.pool_budget);
                         have_coal = true;
                     }
                     item.block_off = coal_pool.len;
@@ -338,7 +337,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     coal_pool.append(blk.as_slice())
                 });
             } else {
-                if let Some((b, k)) = l2_fold.as_mut().map(|(b, k)| (*b, &mut **k)) {
+                if let Some(k) = l2_fold.as_deref_mut() {
                     let mut block = Section::EMPTY;
                     if j == ev_n {
                         block = final_blk.into();
@@ -358,7 +357,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         );
                     }
                     if status.is_ok() {
-                        status = sift_rs_f2a_sbld_time_cut(&mut *b, k, false);
+                        status = sift_rs_f2a_sbld_time_cut(v, k, false);
                     }
                 }
                 item.node = nj.d;
@@ -368,13 +367,14 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 j += 1;
             }
             if status.is_ok() {
-                status = sift_rs_f2a_scsort_put(ordered, ptr::from_ref(&item).cast::<c_void>());
+                status =
+                    sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().ordered, ptr::from_ref(&item).cast::<c_void>());
                 nout += 1;
             }
         }
         let mut sorted = Section::EMPTY;
         if status.is_ok() {
-            status = sift_rs_f2a_scsort_finish(ordered).map(|sec| sorted = sec);
+            status = sift_rs_f2a_scsort_finish(&mut v.end_work.as_mut().ordered).map(|sec| sorted = sec);
         }
         let coal_sec = if status.is_ok() && have_coal { sift_scpool_section(&coal_pool) } else { Section::EMPTY };
         if status.is_ok() {
@@ -408,19 +408,19 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 }
                 mtotal += u64::from(cn.node.member_count);
                 let ar = SiftArrivalRangeC { first: cn.first_arrival, final_ord: final_g };
-                status = sift_rs_f2a_scsort_put(&mut *remap, ptr::from_ref(&ar).cast::<c_void>());
+                status = sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().remap, ptr::from_ref(&ar).cast::<c_void>());
                 if !status.is_ok() {
                     break;
                 }
                 final_g += u32::from(cn.node.nrefs);
             }
         }
-        sift_scsort_close(ordered);
+        sift_scsort_close(&mut v.end_work.as_mut().ordered);
         if have_coal {
             sift_scpool_close(&mut coal_pool);
         }
         if status.is_ok() {
-            if let Some((_, k)) = l2_fold {
+            if let Some(k) = l2_fold {
                 (&mut *k).l2_from_l1 = false;
             }
             *out_nnodes = nout;
@@ -434,19 +434,19 @@ pub(super) unsafe fn emit_node_direct(
     st: &mut SiftEmitStreamState,
     l1_sec: Section<'_>,
     nd: &NodeRecC,
-    inline_blk: *const c_char,
+    inline_blk: Option<&[u8]>,
     remap: &mut SiftScopeSortC,
     final_g: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nr = SiftKeyNodeRecC {
             node: nd.d,
-            block: inline_blk,
+            block: inline_blk.map_or(ptr::null(), |bytes| bytes.as_ptr().cast()),
             block_len: nd.block_len,
-            block_off: if inline_blk.is_null() { nd.block_off } else { 0 },
+            block_off: if inline_blk.is_none() { nd.block_off } else { 0 },
             ..Default::default()
         };
-        if inline_blk.is_null()
+        if inline_blk.is_none()
             && let Some(bytes) = l1_sec.memory()
         {
             nr.block = bytes[nd.block_off as usize..].as_ptr().cast();
@@ -547,8 +547,7 @@ pub(super) unsafe fn update_stream_room(
     }
 }
 pub(super) unsafe fn end_next_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
+    b: &mut crate::cube::abi::RustScopeBuild,
     mut raw: Option<&mut SiftSbldRawIterState>,
     l1_sec: Section<'_>,
     ki: u32,
@@ -560,13 +559,13 @@ pub(super) unsafe fn end_next_key(
         if let Some(raw) = raw.as_deref_mut() {
             return sift_rs_f2a_sbld_raw_next(&mut *b, &mut *raw, l1_sec, nodes, nnodes);
         }
-        let nactive = *v.nactive;
+        let nactive = b.nactive;
         if ki == nactive {
             return Ok(None);
         }
-        let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive as usize)[ki as usize];
-        let (k_ord, first, total_nodes) = (k.as_ref().ord, *n, *v.nnodes);
-        let records = sift_pg_base::guard::opt_slice(*v.nodes_ptr, total_nodes as usize);
+        let k = sift_pg_base::guard::opt_slice(b.keys, nactive as usize)[ki as usize];
+        let (k_ord, first, total_nodes) = (k.as_ref().ord, *n, b.nnodes);
+        let records = sift_pg_base::guard::opt_slice(b.nodes, total_nodes as usize);
         *n += records[first as usize..].iter().take_while(|node| node.pm_ord == k_ord).count() as u32;
         *nnodes = *n - first;
         *nodes = Section::from(record_bytes(&records[first as usize..*n as usize])).unbound();

@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
             sbld_pcontrib_info(&mut *b);
         if l1_full_shape && cur_part_gen != 0 {
             if k.open_part_gen != 0 && k.open_part_gen != cur_part_gen {
-                sift_rs_f2a_sbld_flush_l1(b, k, false)?;
+                sift_rs_f2a_sbld_flush_l1(&mut *b, k, false)?;
             }
             k.open_part_gen = cur_part_gen;
         }
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
             return Ok(());
         }
         sift_f2a_sbld_pcontrib_set_ready(&mut *b, true, false, false);
-        sift_rs_f2a_sbld_flush_l1(b, k, false)?;
+        sift_rs_f2a_sbld_flush_l1(&mut *b, k, false)?;
         sift_rs_f2a_sbld_pcontrib_flush_key(&mut *b, k)?;
         k.open_part_id = cur_part_id;
         Ok(())
@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
                     continue;
                 }
                 if k.nrefs > 0 {
-                    status = sift_rs_f2a_sbld_flush_l1(b, k, true);
+                    status = sift_rs_f2a_sbld_flush_l1(&mut *b, k, true);
                     if !status.is_ok() {
                         break;
                     }

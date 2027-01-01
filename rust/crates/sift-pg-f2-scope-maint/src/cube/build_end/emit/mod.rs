@@ -6,38 +6,37 @@ pub(crate) mod exports;
 pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
 unsafe fn build_end_emit(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     stp: &mut *mut SiftEmitStreamState,
     em_pool: &mut SiftScopePoolC,
     em_pool_inited: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (v, sp) = {
+        let sp = {
             sift_f2a_bld_phase_visit(3);
             sift_f2a_bld_phase_visit(4);
-            let v = bld_view(&mut *b);
-            let sp = bld_spec(&v);
-            (v, sp)
+            let sp = bld_spec(b);
+            sp
         };
-        let wide = *v.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
+        let wide = b.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
         let has_time = sp.time_leaf >= 0;
-        let _run_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.run_cx);
+        let _run_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.run_cx);
         let res = (|| -> Result<(), sift_host::SiftError> {
             let out = sp.output.required()?;
-            (*v.open).release();
-            (*v.open_small).release();
-            (*v.l2m_heap).release();
-            if !(*v.open_size_ptr).is_null() {
-                pfree((*v.open_size_ptr).cast::<c_void>());
-                *v.open_size_ptr = ptr::null_mut();
+            b.open.release();
+            b.open_small.release();
+            b.l2m_heap.release();
+            if !b.open_size.is_null() {
+                pfree(b.open_size.cast::<c_void>());
+                b.open_size = ptr::null_mut();
             }
-            if !(*v.l2m_size_ptr).is_null() {
-                pfree((*v.l2m_size_ptr).cast::<c_void>());
-                *v.l2m_size_ptr = ptr::null_mut();
+            if !b.l2m_size.is_null() {
+                pfree(b.l2m_size.cast::<c_void>());
+                b.l2m_size = ptr::null_mut();
             }
-            if !(&*v.homes).runs.is_null() {
-                pfree((&*v.homes).runs.cast::<c_void>());
-                (&mut *v.homes).runs = ptr::null_mut();
+            if !b.homes.runs.is_null() {
+                pfree(b.homes.runs.cast::<c_void>());
+                b.homes.runs = ptr::null_mut();
             }
             let mut em: SiftEmitC = FromZeros::new_zeroed();
             let mut base_bins: SiftScopeBaseBinsC = FromZeros::new_zeroed();
@@ -60,8 +59,8 @@ unsafe fn build_end_emit(
                 p.hdr.njournals = if (sp.flags & SIFT_SMETA_TWO_HOP) != 0 { 3 } else { 1 };
                 p.hdr.flags = sp.flags;
                 for (to, from, flag) in [
-                    (&p.list_cube, &*v.list_cube, SIFT_SMETA_LIST_CUBE),
-                    (&p.member_list_cube, &*v.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
+                    (&p.list_cube, &b.list_cube, SIFT_SMETA_LIST_CUBE),
+                    (&p.member_list_cube, &b.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
                 ] {
                     to.set(from.get());
                     p.hdr.flags |= if from.is_empty() { 0 } else { flag };
@@ -69,8 +68,8 @@ unsafe fn build_end_emit(
                 p.hdr.member_leaf = sp.member_leaf;
                 p.hdr.time_leaf = sp.time_leaf;
                 p.hdr.topk = u16::from(sp.topk);
-                sift_emit_parts(&mut *p, sp.source, *v.parts_ptr, *v.nparts);
-                p.hdr.total_granules = u64::from(*v.total_granules);
+                sift_emit_parts(&mut *p, sp.source, b.parts, b.nparts);
+                p.hdr.total_granules = u64::from(b.total_granules);
                 p.hdr.schema_hash = sp.schema_hash;
                 p.hdr.meta_epoch = sp.meta_epoch;
                 sift_pg_base::guard::copy_opt(
@@ -84,7 +83,7 @@ unsafe fn build_end_emit(
                 if (sp.flags & SIFT_SMETA_DSETS) != 0 && sp.shape.ndsets >= 2 && sp.dset_filter_meas >= 0 {
                     p.hdr.dset_filter_meas_p1 = (sp.dset_filter_meas + 1) as u16;
                 }
-                let nrings = *v.nrings;
+                let nrings = b.nrings;
                 if nrings > 1 {
                     let mut d = [0u8; 8];
                     d[0] = nrings as u8;
@@ -96,10 +95,10 @@ unsafe fn build_end_emit(
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
                 p.l0.set(match out.len() {
-                    0 => sift_scpool_section(&*v.l0pool),
+                    0 => sift_scpool_section(&b.l0pool),
                     len => Section::unreadable(len),
                 });
-                p.l0_entries_sec.set(sift_scpool_section(&*v.entries_pool));
+                p.l0_entries_sec.set(sift_scpool_section(&b.entries_pool));
                 p.l0_entries_untimed = !has_time;
                 p.legacy_f2 = sp.legacy_f2;
                 p.opt_stream_v2 = sp.opt_stream_v2;
@@ -115,39 +114,39 @@ unsafe fn build_end_emit(
             };
             let tfl = sift_f2a_temp_file_limit();
             let pool_limit = if tfl == 0 {
-                ((*v.budget) as u64).max(BLCKSZ as u64)
+                (b.budget as u64).max(BLCKSZ as u64)
             } else if sp.pool_limit > 0 {
                 sift_rs_f2a_sbld_stream_room(&mut *b).min(sp.pool_limit)
             } else {
                 sift_rs_f2a_sbld_stream_room(&mut *b)
             };
-            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.out_cx);
+            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.out_cx);
             let mut st = ptr::null_mut();
             let res_begin =
-                sift_rs_f2a_emit_stream_begin(out, em, pool_limit, sift_pg_base::pg::context(v.run_cx), &mut st);
+                sift_rs_f2a_emit_stream_begin(out, em, pool_limit, sift_pg_base::pg::context(b.run_cx), &mut st);
             drop(_out_mcxt);
             res_begin?;
             *stp = st;
-            sift_emit_stream_set_budget(&mut *st, *v.pool_budget_ptr);
+            sift_emit_stream_set_budget(&mut *st, b.pool_budget);
             if !sp.end_peak_bytes.is_null() {
-                sift_emit_stream_set_peak(&mut *st, sift_pg_base::pg::context(v.mcxt), sp.end_peak_bytes);
+                sift_emit_stream_set_peak(&mut *st, sift_pg_base::pg::context(b.mcxt), sp.end_peak_bytes);
             }
-            sift_scpool_close(&mut *v.l0pool);
-            sift_scpool_close(&mut *v.entries_pool);
+            sift_scpool_close(&mut b.l0pool);
+            sift_scpool_close(&mut b.entries_pool);
             let zero_sec = Section::EMPTY;
             em.l0.set(zero_sec);
             em.l0_entries_sec.set(zero_sec);
-            if let Some(em_acc) = (*v.em_ptr).as_mut() {
+            if let Some(em_acc) = b.em.as_mut() {
                 let em_lim = pool_limit.max(if sp.pool_limit > 0 {
-                    sp.pool_limit.min(((*v.budget) as u64) / 4)
+                    sp.pool_limit.min((b.budget as u64) / 4)
                 } else {
-                    ((*v.budget) as u64) / 4
+                    (b.budget as u64) / 4
                 });
-                sift_rs_f2a_scpool_init_blk(em_pool, sift_pg_base::pg::context(v.run_cx), em_lim, BLCKSZ as u32, 1)?;
+                sift_rs_f2a_scpool_init_blk(em_pool, sift_pg_base::pg::context(b.run_cx), em_lim, BLCKSZ as u32, 1)?;
                 *em_pool_inited = true;
-                sift_scpool_attach_budget(em_pool, *v.pool_budget_ptr);
+                sift_scpool_attach_budget(em_pool, b.pool_budget);
                 let res_fin = sift_rs_f2a_em_finish(em_acc, em_pool);
-                *v.em_ptr = ptr::null_mut();
+                b.em = ptr::null_mut();
                 if res_fin? {
                     em_pool.seal()?;
                     em.entity_month.set(sift_scpool_section(em_pool));
@@ -161,17 +160,17 @@ unsafe fn build_end_emit(
                 em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
             }
             let mut out_pcw = SiftPartContribWriterC::default();
-            let l1_lim = (&*v.l1pool).limit;
+            let l1_lim = b.l1pool.limit;
             sift_rs_f2a_sbld_pcontrib_prepare(b, &mut out_pcw, l1_lim.min(pool_limit))?;
-            let nactive = (*v.nactive) as usize;
-            let nnodes = (*v.nnodes) as usize;
-            let evictions = *v.evictions;
+            let nactive = b.nactive as usize;
+            let nnodes = b.nnodes as usize;
+            let evictions = b.evictions;
             if nactive > 1 {
-                let ks = sift_pg_base::guard::opt_slice_mut(*v.keys_ptr, nactive);
+                let ks = sift_pg_base::guard::opt_slice_mut(b.keys, nactive);
                 sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| kp.as_ref().ord);
             }
             if nnodes > 1 {
-                let ns = sift_pg_base::guard::opt_slice_mut(*v.nodes_ptr, nnodes);
+                let ns = sift_pg_base::guard::opt_slice_mut(b.nodes, nnodes);
                 if evictions > 0 {
                     sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
                         x.pm_ord.cmp(&y.pm_ord).then_with(|| x.first_arrival.cmp(&y.first_arrival))
@@ -180,20 +179,20 @@ unsafe fn build_end_emit(
                     sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| node_ord(a, b));
                 }
             }
-            (*v.l1pool).seal()?;
-            if *v.spills_open {
-                (*v.spills).seal()?;
+            b.l1pool.seal()?;
+            if b.spills_open {
+                b.spills.seal()?;
             }
-            let l1_sec = sift_scpool_section(&*v.l1pool);
+            let l1_sec = sift_scpool_section(&b.l1pool);
             update_stream_room(&mut *b, &sp, &mut *st);
             let mut key_cx = ptr::null_mut();
             sift_f2a_allocset_exact_create(
-                sift_pg_base::pg::context(v.run_cx),
+                sift_pg_base::pg::context(b.run_cx),
                 c"scope build end key".as_ptr(),
                 &mut key_cx,
             )?;
             sift_f2a_bld_register_key_cb(b, sift_pg_base::pg::context(key_cx))?;
-            let (nruns, pm_nkeys) = (*v.nruns, (&*v.pm).nkeys);
+            let (nruns, pm_nkeys) = (b.nruns, (&*b.pm).nkeys);
             if !sp.partial {
                 let total = if nruns > 0 { pm_nkeys } else { nactive as u32 };
                 sift_f2a_bld_progress_phase(c"summaries".as_ptr(), u64::from(total));
@@ -206,7 +205,7 @@ unsafe fn build_end_emit(
                 }
             }
             let cmp_u32_cb = sift_f2a_bld_cmp_u32_cb();
-            let nrings = *v.nrings;
+            let nrings = b.nrings;
             let mut n = 0u32;
             let mut loop_res: Result<(), sift_host::SiftError> = Ok(());
             for ki in 0..=pm_nkeys {
@@ -217,7 +216,7 @@ unsafe fn build_end_emit(
                 let _key_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
                 let mut ev_nodes = zero_sec;
                 let mut ev_n = 0u32;
-                let mut key = match end_next_key(b, &v, raw.as_mut(), l1_sec, ki, &mut n, &mut ev_nodes, &mut ev_n) {
+                let mut key = match end_next_key(b, raw.as_mut(), l1_sec, ki, &mut n, &mut ev_nodes, &mut ev_n) {
                     Ok(Some(key)) => key,
                     Ok(None) => break,
                     Err(e) => {
@@ -234,7 +233,6 @@ unsafe fn build_end_emit(
                 let excl_rec = &mut excl_rec;
                 let mut final_node = NodeRecC::default();
                 let mut final_g = 0u32;
-                let remap = v.end_remap;
                 let (mut final_blk, mut l2, mut slot, mut mm) = (None, None, None, None);
                 let key_res = (|| -> Result<(), sift_host::SiftError> {
                     settle_key(&sp, k)?;
@@ -247,9 +245,9 @@ unsafe fn build_end_emit(
                         sift_rs_f2a_sbld_unspill(b, k, l1_sec, ev_nodes, ev_n)?;
                     }
                     sift_scsort_init(
-                        &mut *remap,
+                        &mut b.end_work.as_mut().remap,
                         sift_pg_base::pg::context(key_cx),
-                        crate::cube::pool::sort::sort_budget(*v.pool_budget_ptr)?,
+                        crate::cube::pool::sort::sort_budget(b.pool_budget)?,
                         size_of::<SiftArrivalRangeC>() as u32,
                         cmp_u32_cb,
                         false,
@@ -265,7 +263,7 @@ unsafe fn build_end_emit(
                     if evictions > 0 && raw_n > 1 {
                         let mut mtotal = 0u64;
                         emit_key_nodes_coalesced_stream(
-                            &v,
+                            b,
                             &sp,
                             st,
                             l1_sec,
@@ -274,8 +272,7 @@ unsafe fn build_end_emit(
                             final_blk.as_ref().map(|_| &final_node),
                             final_bytes,
                             pool_limit,
-                            remap,
-                            if fuse_l2_coal { Some((b, k)) } else { None },
+                            if fuse_l2_coal { Some(&mut *k) } else { None },
                             &mut rec.nnodes,
                             &mut final_g,
                             &mut mtotal,
@@ -291,20 +288,27 @@ unsafe fn build_end_emit(
                                     &mut *st,
                                     l1_sec,
                                     &final_node,
-                                    final_bytes.as_ptr().cast(),
-                                    &mut *remap,
+                                    Some(final_bytes),
+                                    &mut b.end_work.as_mut().remap,
                                     &mut final_g,
                                 )?;
                             }
-                            emit_node_direct(&mut *st, l1_sec, &node, ptr::null(), &mut *remap, &mut final_g)?;
+                            emit_node_direct(
+                                &mut *st,
+                                l1_sec,
+                                &node,
+                                None,
+                                &mut b.end_work.as_mut().remap,
+                                &mut final_g,
+                            )?;
                         }
                         if pending {
                             emit_node_direct(
                                 &mut *st,
                                 l1_sec,
                                 &final_node,
-                                final_bytes.as_ptr().cast(),
-                                &mut *remap,
+                                Some(final_bytes),
+                                &mut b.end_work.as_mut().remap,
                                 &mut final_g,
                             )?;
                         }
@@ -312,7 +316,7 @@ unsafe fn build_end_emit(
                         rec.root.member_count = k.member_total.min(u64::from(u32::MAX)) as u32;
                     }
                     final_blk = None;
-                    let part_local = pc_folded && !sp.partial && !sp.legacy_f2 && (&*v.end_time_order).n == 0;
+                    let part_local = pc_folded && !sp.partial && !sp.legacy_f2 && b.end_work.as_ref().time_order.n == 0;
                     sift_rs_f2a_sbld_time_cut(&mut *b, k, true)?;
 
                     rec.root.scope_key = k.scope_key;
@@ -333,7 +337,7 @@ unsafe fn build_end_emit(
                         if k.l2_months.n > 0 {
                             rec.root.flags |= SIFT_L2_HAS_MONTHS;
                         }
-                        if (&*v.end_time_order).n == 0 {
+                        if b.end_work.as_ref().time_order.n == 0 {
                             let top2_min = if sift_emit_stream_is_shard(st) || sp.no_opt_streams {
                                 2
                             } else {
@@ -383,11 +387,11 @@ unsafe fn build_end_emit(
                         }
                         ring_res?;
                     }
-                    if (&*v.end_time_order).n > 0 {
-                        sift_rs_f2a_sbld_time_emit(&mut *b, st.cast::<c_void>(), k, rec)?;
+                    if b.end_work.as_ref().time_order.n > 0 {
+                        sift_rs_f2a_sbld_time_emit(b, &mut *st, k, rec)?;
                     }
                     if mmap_stored(&k.mmap, final_g, u32::from(rec.root.nmonths)) {
-                        let ranges = sift_rs_f2a_scsort_finish(&mut *remap)?;
+                        let ranges = sift_rs_f2a_scsort_finish(&mut b.end_work.as_mut().remap)?;
                         let mm = mm.insert(pg_bytes(1024)?);
                         sift_rs_f2a_mmap_write(&mut k.mmap, k.narrivals, ranges, mm)?;
                         rec.monthmap = mm.as_slice().as_ptr().cast();
@@ -395,7 +399,7 @@ unsafe fn build_end_emit(
                         rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
                     }
                     if !sp.end_peak_bytes.is_null() && ((ki & 15) == 0 || (ki as usize) + 1 == nactive) {
-                        let cur_bytes = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(v.mcxt), true) as u64;
+                        let cur_bytes = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.mcxt), true) as u64;
                         if cur_bytes > *sp.end_peak_bytes {
                             *sp.end_peak_bytes = cur_bytes;
                         }
@@ -410,13 +414,13 @@ unsafe fn build_end_emit(
                     Ok(())
                 })();
                 drop(final_blk);
-                sift_scsort_close(&mut *remap);
+                sift_scsort_close(&mut b.end_work.as_mut().remap);
                 if !raw.is_null() {
-                    sift_scpool_close(&mut *v.end_nodes);
+                    sift_scpool_close(&mut b.end_work.as_mut().nodes);
                 }
                 if l2.is_none() {
-                    sift_scpool_close(&mut *v.end_time_block);
-                    sift_f2a_bld_zero_time_runs(&mut *b);
+                    sift_scpool_close(&mut b.end_work.as_mut().time_block);
+                    sift_f2a_bld_zero_time_runs(b.end_work.as_mut());
                 }
                 if has_time {
                     sift_syear_free(l2_years);
@@ -438,63 +442,55 @@ unsafe fn build_end_emit(
             }
             if !raw.is_null() {
                 sift_rs_f2a_sbld_raw_close(raw.as_mut());
-                let rp = if *v.raw_at == 0 { v.raw0 } else { v.raw1 };
-                sift_scpool_close(&mut *rp);
+                sift_scpool_close(&mut b.raw[b.raw_at as usize]);
             }
             sift_f2a_mcxt_delete_release(sift_pg_base::pg::context(key_cx));
             loop_res?;
-            sift_scpool_close(&mut *v.l1pool);
-            if *v.spills_open {
-                sift_scpool_close(&mut *v.spills);
-                *v.spills_open = false;
+            sift_scpool_close(&mut b.l1pool);
+            if b.spills_open {
+                sift_scpool_close(&mut b.spills);
+                b.spills_open = false;
             }
-            if !(*v.nodes_ptr).is_null() {
-                pfree((*v.nodes_ptr).cast::<c_void>());
-                *v.nodes_ptr = ptr::null_mut();
+            if !b.nodes.is_null() {
+                pfree(b.nodes.cast::<c_void>());
+                b.nodes = ptr::null_mut();
             }
-            pfree((*v.keys_ptr).cast::<c_void>());
-            *v.keys_ptr = ptr::null_mut();
-            let homes_parts = &mut *(&mut *v.homes).parts.as_mut_ptr().cast::<SiftScopeSortC>();
+            pfree(b.keys.cast::<c_void>());
+            b.keys = ptr::null_mut();
+            let homes_parts = &mut *b.homes.parts.as_mut_ptr().cast::<SiftScopeSortC>();
             if homes_parts.n > 0 {
                 em.route_parts.set(sift_rs_f2a_scsort_finish(homes_parts)?);
             }
             em.dim_desc = sp.dim_desc;
             em.rollup_def = sp.rollup_def;
-            em.pairs = if (*v.mask_ptr).is_null() && !sp.partial { v.pm } else { ptr::null() };
-            em.dict_src = v.dict.cast_const();
-            if *v.has_part_ids && (sp.source.is_null() || !sp.source_has_write_owners) {
-                em.part_owners = *v.part_ids_ptr;
-                em.part_phys_first = *v.part_phys_first_ptr;
+            em.pairs = if b.mask.is_null() && !sp.partial { b.pm } else { ptr::null() };
+            em.dict_src = &raw const b.dict;
+            if b.has_part_ids && (sp.source.is_null() || !sp.source_has_write_owners) {
+                em.part_owners = b.part_ids;
+                em.part_phys_first = b.part_phys_first;
             }
             if out_pcw.inited {
                 sift_rs_f2a_pcw_finish(&mut out_pcw, sp.shape, has_time, (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0, true)
                     .map(|sec| em.part_contrib.set(sec))?;
             }
             let mut mp_pool = SiftScopePoolC::default();
-            let mp_active = (&*v.mpost).active;
+            let mp_active = b.mpost.active;
             if mp_active {
-                crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(v.run_cx), l1_lim)?;
-                sift_scpool_attach_budget(&mut mp_pool, *v.pool_budget_ptr);
-                let pids = if *v.has_part_ids { *v.part_ids_ptr } else { ptr::null() };
-                sift_rs_f2a_mpost_finish_source(
-                    &mut *v.mpost,
-                    sp.source.cast(),
-                    *v.parts_ptr,
-                    pids,
-                    *v.nparts,
-                    &mut mp_pool,
-                )
-                .map(|sec| em.member_postings.set(sec))?;
+                crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(b.run_cx), l1_lim)?;
+                sift_scpool_attach_budget(&mut mp_pool, b.pool_budget);
+                let pids = if b.has_part_ids { b.part_ids } else { ptr::null() };
+                sift_rs_f2a_mpost_finish_source(&mut b.mpost, sp.source.cast(), b.parts, pids, b.nparts, &mut mp_pool)
+                    .map(|sec| em.member_postings.set(sec))?;
             }
-            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.out_cx);
+            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.out_cx);
             let fin_res = sift_rs_f2a_emit_stream_finish(st, em);
             if mp_active {
                 sift_scpool_close(&mut mp_pool);
             }
             let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw);
-            let _ = sift_rs_f2a_pcw_close(v.pcw);
+            let _ = sift_rs_f2a_pcw_close(&mut b.pcw);
             sift_scsort_close(&mut *homes_parts);
-            let _ = sift_rs_f2a_mpost_close(v.mpost);
+            let _ = sift_rs_f2a_mpost_close(&mut b.mpost);
             if fin_res.is_ok() {
                 *stp = ptr::null_mut();
             }
