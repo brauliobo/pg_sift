@@ -56,7 +56,7 @@ step s2meet	{ SELECT result, coalesce(hint ~ '^REINDEX INDEX', false) AS reindex
 step s2unlock	{ SELECT pg_advisory_unlock(7101); }
 step s2listed	{ SELECT index, error_code, detections FROM sift.quarantine; }
 step s2none	{ SELECT count(*) AS listed FROM sift.quarantine; }
-step s2cancel	{ SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity WHERE query LIKE '%iso_q_try(7101)%' AND pid <> pg_backend_pid(); }
+step s2cancel	{ SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity WHERE application_name = 'isolation/quarantine/scan/s1'; }
 
 # the scan is held; another session meets the damage and quarantines the index; the scan goes on and meets it too
 permutation s2lock s1scan s2poke s2meet s2unlock s2listed s1next s1plan

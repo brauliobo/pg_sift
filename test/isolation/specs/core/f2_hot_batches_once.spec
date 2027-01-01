@@ -59,7 +59,7 @@ setup		{ SET sift.async_maintenance = off; }
 step mflush	{ SELECT sift._test_f2_slab_flush('hbh_idx', 1, NULL) AS flushed; }
 step msplit	{ SELECT sift._test_f2_split('hbh_idx', 1, NULL, 14) > 0 AS split; }
 step mparts	{ SELECT key_lo, key_hi, total_rows, has_slab FROM sift._test_f2_partitions('hbh_idx') ORDER BY key_lo NULLS FIRST; }
-step mcancel	{ SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/w'; }
+step mcancel	{ SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation/core/f2_hot_batches_once/w'; }
 
 session r
 step rseq	{ BEGIN; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; SELECT count(id) AS stored, count(DISTINCT id) AS ids FROM hbo; COMMIT; }

@@ -28,7 +28,7 @@ step result_table { SELECT id, v FROM fct WHERE id BETWEEN 4 AND 8 ORDER BY id; 
 
 session holder
 step hold { SELECT pg_advisory_lock(7300 + sift._test_phase('SIFT_F2_GATE_COL_DELTA_RUN')); }
-step cancel { SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer'; }
+step cancel { SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation/col/f2/delta_flush_canceled/writer'; }
 step free { SELECT pg_advisory_unlock_all(); }
 
 permutation begin change_heap hold savepoint read_heap cancel back free more_heap commit result_heap

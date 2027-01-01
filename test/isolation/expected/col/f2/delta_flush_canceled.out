@@ -11,7 +11,7 @@ pg_advisory_lock
 
 step savepoint: SAVEPOINT a;
 step read_heap: SELECT count(*) FROM fch WHERE id > 0; <waiting ...>
-step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer';
+step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation/col/f2/delta_flush_canceled/writer';
 pg_cancel_backend
 -----------------
 t                
@@ -50,7 +50,7 @@ pg_advisory_lock
 
 step savepoint: SAVEPOINT a;
 step read_table: SELECT count(*) FROM fct; <waiting ...>
-step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer';
+step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation/col/f2/delta_flush_canceled/writer';
 pg_cancel_backend
 -----------------
 t                

@@ -206,7 +206,7 @@ step wrows:
 	SAVEPOINT s;
 
 step wread: SET LOCAL enable_seqscan = off; SELECT id FROM hbo WHERE id = 12; <waiting ...>
-step mcancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/w';
+step mcancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation/core/f2_hot_batches_once/w';
 pg_cancel_backend
 -----------------
 t                
