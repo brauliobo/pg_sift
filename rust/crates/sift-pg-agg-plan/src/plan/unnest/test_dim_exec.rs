@@ -451,11 +451,29 @@ unsafe fn gather_star_col(
             return;
         }
         if ptype == SVEC_STRVIEW {
-            sift_star_gather_str(dim, slot, matches.as_ptr(), cnt as u16, pdata.as_ptr().cast(), pvalid.as_mut_ptr());
+            sift_star_gather_str(
+                &*dim,
+                slot,
+                &matches[..cnt as usize],
+                crate::guard::opt_slice_mut(pdata.as_ptr().cast(), cnt as usize),
+                pvalid,
+            );
         } else if ptype == SVEC_DATUM && (*dim).shape.pcls[slot as usize] == SSC_STR {
-            sift_star_gather_datum(dim, slot, matches.as_ptr(), cnt as u16, pdata.as_ptr().cast(), pvalid.as_mut_ptr());
+            sift_star_gather_datum(
+                &*dim,
+                slot,
+                &matches[..cnt as usize],
+                crate::guard::opt_slice_mut(pdata.as_ptr().cast(), cnt as usize),
+                pvalid,
+            );
         } else {
-            sift_star_gather_bits(dim, slot, matches.as_ptr(), cnt as u16, pdata.as_ptr().cast(), pvalid.as_mut_ptr());
+            sift_star_gather_bits(
+                &*dim,
+                slot,
+                &matches[..cnt as usize],
+                crate::guard::opt_slice_mut(pdata.as_ptr().cast(), cnt as usize),
+                pvalid,
+            );
         }
     }
 }
@@ -817,13 +835,7 @@ pub unsafe fn dim_test_eval_inner(
                     }
                     if xd.mode == SAGG_J_INNER_EQUI {
                         any = 0;
-                        sift_star_apply(
-                            dim,
-                            dr.lookups[li].r#match.as_ptr(),
-                            ptr::null(),
-                            cnt as u16,
-                            bs.mask.as_mut_ptr(),
-                        );
+                        sift_star_apply((&*dim).shape.mode, &dr.lookups[li].r#match[..cnt as usize], &mut bs.mask);
                         let mask_s = crate::guard::opt_slice_mut(mask, words);
                         for w in 0..words {
                             any |= bs.mask[w];

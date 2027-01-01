@@ -62,7 +62,7 @@ fn range_hits(view: StarDimView<'_>, x: i64, out: &mut [u32]) -> u32 {
 unsafe fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
     unsafe {
         let mut c = ProbeCell::default();
-        probe_cell(p.key[0], r, false, &mut c);
+        probe_cell(&*p.key[0], r, false, &mut c);
         cur.hit_at = 0;
         let out = crate::guard::opt_slice_mut(cur.hit, cur.hit_cap as usize);
         cur.nhit = if c.isnull { 0 } else { range_hits(StarDimView::new(d), c.i, out) };
@@ -70,15 +70,9 @@ unsafe fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CS
     }
 }
 #[inline(always)]
-unsafe fn first_match(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    gate: *const u64,
-    r: u32,
-    cur: &mut CSiftStarCursor,
-) -> u32 {
+unsafe fn first_match(d: &CSiftStarDim, p: &CSiftStarProbe, allowed: bool, r: u32, cur: &mut CSiftStarCursor) -> u32 {
     unsafe {
-        if !bit_at(gate, r) {
+        if !allowed {
             return 0;
         }
         if star_period(d.shape.mode) { range_first(d, p, r, cur) } else { hash_first(d, p, r) }
@@ -111,7 +105,11 @@ pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
         cur.hit = ptr::null_mut();
     }
 }
-unsafe fn probe_hashed<const N: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
+unsafe fn probe_hashed<const N: usize>(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
+) -> u32 {
     unsafe {
         let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
         let mut slot = [0u32; PROBE_AHEAD];
@@ -144,7 +142,7 @@ unsafe fn probe_hashed<const N: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, mat
                 } else {
                     0
                 };
-                *match_out.add(r) = res;
+                match_out[r].write(res);
                 hits += u32::from(res != 0);
             }
         }
@@ -336,7 +334,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
     p: &CSiftStarProbe,
     cols: &[MemoColMeta; N],
     count: usize,
-    match_out: *mut u32,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
 ) -> u32 {
     unsafe {
         let null_safe = d.shape.null_safe;
@@ -361,7 +359,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     if !bit_at(p.active, r)
                         || !probe_memo_key_fast::<N, W, ALL_VALID>(cols, null_safe, count, r as usize, &mut key)
                     {
-                        *match_out.add(r as usize) = 0;
+                        match_out[r as usize].write(0);
                         continue;
                     }
                     let mut hash = u64::from(key.nulls);
@@ -378,7 +376,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                         let cached = &memo[slot];
                         if key.matches_entry(cached) {
                             let row = cached.row;
-                            *match_out.add(r as usize) = row;
+                            match_out[r as usize].write(row);
                             hits += u32::from(row != 0);
                             continue;
                         }
@@ -407,7 +405,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     let mk = &miss_keys[j];
                     memo[slot] = ProbeMemoEntry { word: mk.word, nulls: mk.nulls, row };
                     used[slot >> 6] |= 1u64 << (slot & 63);
-                    *match_out.add(miss_r[j] as usize) = row;
+                    match_out[miss_r[j] as usize].write(row);
                     hits += u32::from(row != 0);
                 }
             }
@@ -415,7 +413,11 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
         })
     }
 }
-unsafe fn probe_memo<const N: usize, const W: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
+unsafe fn probe_memo<const N: usize, const W: usize>(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
+) -> u32 {
     unsafe {
         let count = if N == SIFT_STAR_MAX_KEYS { d.shape.nkeys as usize } else { N };
         let mut cols = [MemoColMeta {
@@ -450,7 +452,11 @@ unsafe fn probe_memo<const N: usize, const W: usize>(d: &CSiftStarDim, p: &CSift
         }
     }
 }
-unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
+unsafe fn probe_dict_single(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
+) -> u32 {
     unsafe {
         let v = &*p.key[0];
         let gd = &*v.dict_ptr().cast::<CSiftGranuleDict>();
@@ -483,7 +489,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
             let (mut hits, mask) = (0u32, d.ht_cap - 1);
             for r in 0..u32::from(p.n) {
                 if !bit_at(p.active, r) {
-                    *match_out.add(r as usize) = 0;
+                    match_out[r as usize].write(0);
                     continue;
                 }
                 let row = if !v.valid_at(r as usize) {
@@ -509,7 +515,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
                     }
                     cache.row_slot.row_ids[code]
                 };
-                *match_out.add(r as usize) = row;
+                match_out[r as usize].write(row);
                 hits += u32::from(row != 0);
             }
             hits
@@ -519,7 +525,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
 unsafe fn probe_single_int<T: Copy>(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
-    match_out: *mut u32,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
     to_i64: impl Fn(T) -> i64,
 ) -> u32 {
     unsafe {
@@ -532,7 +538,7 @@ unsafe fn probe_single_int<T: Copy>(
         if all_active && all_valid {
             for r in 0..n {
                 let row = sift_star_probe_i64(d, to_i64(*dp.add(r)), true);
-                *match_out.add(r) = row;
+                match_out[r].write(row);
                 hits += u32::from(row != 0);
             }
         } else {
@@ -544,14 +550,18 @@ unsafe fn probe_single_int<T: Copy>(
                 } else {
                     sift_star_probe_i64(d, to_i64(*dp.add(r)), true)
                 };
-                *match_out.add(r) = row;
+                match_out[r].write(row);
                 hits += u32::from(row != 0);
             }
         }
         hits
     }
 }
-pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
+pub unsafe fn sift_rs_star_probe(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: &mut [core::mem::MaybeUninit<u32>],
+) -> u32 {
     unsafe {
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
             let v = &*p.key[0];
@@ -607,8 +617,8 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
         };
         let mut hits = 0u32;
         for r in 0..u32::from(p.n) {
-            let m = first_match(d, p, p.active, r, &mut cur);
-            *match_out.add(r as usize) = m;
+            let m = first_match(d, p, bit_at(p.active, r), r, &mut cur);
+            match_out[r as usize].write(m);
             hits += u32::from(m != 0);
         }
         hits
@@ -633,7 +643,7 @@ pub unsafe extern "C" fn sift_star_expand(
                 continue;
             }
             if !cur.in_row {
-                cur.chain = first_match(d, p, gate, r, cur);
+                cur.chain = first_match(d, p, bit_at(gate, r), r, cur);
                 cur.in_row = true;
                 if cur.chain == 0 {
                     if star_is_left(&d.shape) {

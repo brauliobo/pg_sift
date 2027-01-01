@@ -281,7 +281,8 @@ impl<'a> PipeHost for PipeBridge<'a> {
                     for r in 0..u32::from(bs.n_raw) {
                         let w = (r >> 6) as usize;
                         let bit = 1u64 << (r & 63);
-                        if (bs.mask[w] & bit) != 0 && sift_star_probe_part(&(&*dim).shape, pr_ptr, r, nparts) != part {
+                        if (bs.mask[w] & bit) != 0 && sift_star_probe_part(&(&*dim).shape, &*pr_ptr, r, nparts) != part
+                        {
                             bs.mask[w] &= !bit;
                         }
                     }
@@ -315,7 +316,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
                 sift_star_probe(dim, pr_ptr, p.r#match);
                 p.r#match
             };
-            sift_star_apply(dim, match_ptr, ptr::null(), bs.n_raw, bs.mask.as_mut_ptr());
+            sift_star_apply((&*dim).shape.mode, opt_slice(match_ptr, usize::from(bs.n_raw)), &mut bs.mask);
             if !(&*dim).matched.is_null() {
                 sift_agg_lookup_mark(&*dim, opt_slice(match_ptr, u32::from(bs.n_raw) as usize));
             }

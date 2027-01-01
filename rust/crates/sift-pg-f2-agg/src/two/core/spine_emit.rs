@@ -3,7 +3,7 @@ use super::abi::{
     TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY,
     TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_PG_FLOAT4OID,
     TWO_PG_INT2OID, TWO_STAR_MAX_KEYS, TWO_SVEC_BOOL, TWO_SVEC_DATUM, TWO_SVEC_F64, TWO_SVEC_I32, TWO_SVEC_STRVIEW,
-    TWO_VEC_WORDS, cell_day, offer_leaf, vstr_bytes, vstr_make, zone_has_int_range,
+    cell_day, offer_leaf, vstr_bytes, vstr_make, zone_has_int_range,
 };
 use super::jexpr_memo::{CtxJexprMemo, EvalTwoJexprMemoArgs, eval_two_jexpr_memo_in, write_key_val};
 use super::pg::{
@@ -33,7 +33,6 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{CTwoHash, sift_rs_tw
 use sift_pg_agg_exec::ht::sift_hash_bytes;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -118,11 +117,12 @@ pub(crate) unsafe fn sift_two_put_payload(
                 return Ok(());
             };
             if vr.ty() == TWO_SVEC_DATUM && (&*dim).shape.pcls[pay as usize] == SSC_STR {
-                let mut nn = [0u64; TWO_VEC_WORDS];
-                sift_star_gather_datum(dim, pay, &row1, 1, &mut val, nn.as_mut_ptr());
-                if (nn[0] & 1) == 0 {
+                let (d, row) = (&*dim, row1 as usize - 1);
+                let rows = d.rows();
+                if rows.pay_null(pay as usize, row) {
                     return Ok(());
                 }
+                val = d.arena.wrapping_add(rows.pay_bits(pay as usize, row) as usize) as u64;
             }
             dst.write_scalar(nu, val)?;
             set_valid_bit(vr.valid_mut_ptr(), n);

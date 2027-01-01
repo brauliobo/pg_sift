@@ -304,8 +304,8 @@ pub(crate) unsafe fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: 
                 (&mut *u.stats).dim_probes += u64::from(nact);
                 let retain = (&*u.x).on[d].is_null() && (dim_ref.unique_keys || star_filters(mode));
                 let dst = if retain { ensure_parent_match(u, d)? } else { (&*u.pipe).r#match };
-                sift_rs_star_probe(dim_ref, &pr, dst);
-                sift_star_apply(dim_p, dst, ptr::null(), b.n, u.bs.mask.as_mut_ptr());
+                sift_rs_star_probe(dim_ref, &pr, sift_pg_base::guard::opt_slice_mut(dst.cast(), usize::from(pr.n)));
+                sift_star_apply((dim_ref).shape.mode, opt_slice(dst, usize::from(b.n)), &mut u.bs.mask);
                 if retain {
                     u.parent_match_mask |= 1u32 << d;
                 }
@@ -338,7 +338,7 @@ pub(crate) unsafe fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Re
             (&mut *u.stats).dim_probes += u64::from(u.bs.n_active);
             let dst = ensure_parent_match(u, d)?;
             let dim_p = (&*u.pipe).dim[d];
-            sift_rs_star_probe(&*dim_p, &pr, dst);
+            sift_rs_star_probe(&*dim_p, &pr, sift_pg_base::guard::opt_slice_mut(dst.cast(), usize::from(pr.n)));
             u.parent_match_mask |= 1u32 << d;
         }
         Ok(())

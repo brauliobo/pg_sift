@@ -355,3 +355,23 @@ fn lazy_shared_inline_key_borrows_the_input_view() {
         assert_eq!(row.key_p[0], keys[0].as_ptr().cast());
     }
 }
+
+#[test]
+fn star_match_masks_preserve_inactive_rows_and_padding() {
+    use sift_pg_agg_plan::plan::abi::star::{SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI};
+    use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
+    let rows: [u32; 130] = core::array::from_fn(|r| (r % 3) as u32);
+    for n in 0..=rows.len() {
+        for mode in [SAGG_J_INNER_EQUI, SAGG_J_ANTI_EQUI, SAGG_J_LEFT_EQUI] {
+            let mut mask = [0xabcdef0123456789u64; 3];
+            let mut expected = mask;
+            for (i, &row) in rows[..n].iter().enumerate() {
+                if (mode == SAGG_J_INNER_EQUI && row == 0) || (mode == SAGG_J_ANTI_EQUI && row != 0) {
+                    expected[i / 64] &= !(1 << (i % 64));
+                }
+            }
+            sift_star_apply(mode, &rows[..n], &mut mask);
+            assert_eq!(mask, expected);
+        }
+    }
+}

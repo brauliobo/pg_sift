@@ -668,7 +668,7 @@ pub(crate) unsafe fn cut_equi_filter_impl(s: *mut CAggScan, n: c_int) -> Result<
                     eb,
                 )
             })?;
-            sift_star_apply(p.dim[d], p.r#match, ptr::null_mut(), n as u16, sr.bs.mask.as_mut_ptr());
+            sift_star_apply((&*p.dim[d]).shape.mode, opt_slice(p.r#match, usize::from(pr.n)), &mut sr.bs.mask);
         }
         let mut active = 0u32;
         for w in 0..nu.div_ceil(64).min(VEC_WORDS) {

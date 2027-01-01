@@ -269,7 +269,7 @@ fn flt_dim(x: &CSiftAggExt, d: &CSiftStarDim, i: usize) -> bool {
 }
 unsafe fn in_isect(ds: &[*const CSiftStarDim], s: *const CSiftStarDim, r: u32) -> bool {
     for &di in ds {
-        if di != s && unsafe { sift_star_probe_key(di, s, r) } == 0 {
+        if di != s && unsafe { sift_star_probe_key(&*di, &*s, r) } == 0 {
             return false;
         }
     }
@@ -374,7 +374,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                         let mut i = if sm.dense { sift_star_dense_next(sm, 0) } else { 0 };
                         while eq && i < end_s {
                             if !sm.rows().has_null_key(i as usize)
-                                && sift_star_probe_key(a_p, sm_p, i as u32) == 0
+                                && sift_star_probe_key(&*a_p, &*sm_p, i as u32) == 0
                                 && in_isect(&ds, sm_p, i as u32)
                             {
                                 eq = false;

@@ -396,7 +396,7 @@ unsafe fn lookup_head(
             let v = z.nnull != nrows;
             (v, if v { z.lo_bits as i64 } else { 0 })
         };
-        sift_star_probe_i64(dim, key, valid)
+        sift_star_probe_i64(&*dim, key, valid)
     }
 }
 pub(crate) unsafe fn two_preagg_entity_gran_ok(ctx: &mut CTwoPreaggCtx, o: *const CSiftF2GranOffer) -> bool {

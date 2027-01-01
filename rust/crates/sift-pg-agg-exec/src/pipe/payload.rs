@@ -92,11 +92,29 @@ pub unsafe fn sift_agg_pipe_gather_payload(
                 continue;
             };
             if slot_type == SVEC_STRVIEW {
-                sift_star_gather_str(dim, c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_str(
+                    dim_ref,
+                    c,
+                    opt_slice(dim_row, n as usize),
+                    opt_slice_mut(slot_data.cast(), n as usize),
+                    opt_slice_mut(valid, VEC_WORDS),
+                );
             } else if slot_type == SVEC_DATUM && dim_ref.shape.pcls[c as usize] == SSC_STR {
-                sift_star_gather_datum(dim, c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_datum(
+                    dim_ref,
+                    c,
+                    opt_slice(dim_row, n as usize),
+                    opt_slice_mut(slot_data.cast(), n as usize),
+                    opt_slice_mut(valid, VEC_WORDS),
+                );
             } else {
-                sift_star_gather_bits(dim, c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_bits(
+                    dim_ref,
+                    c,
+                    opt_slice(dim_row, n as usize),
+                    opt_slice_mut(slot_data.cast(), n as usize),
+                    opt_slice_mut(valid, VEC_WORDS),
+                );
             }
             if slot_type == SVEC_DATUM {
                 vec.typid = xdim.ptype[c as usize];

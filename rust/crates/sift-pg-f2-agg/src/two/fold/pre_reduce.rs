@@ -97,7 +97,7 @@ impl PreReduceLookupCache {
                     {
                         self.last_head[d]
                     } else {
-                        let h = sift_star_probe_i64((*(*ctx.u).pipe).dim[d], key, valid);
+                        let h = sift_star_probe_i64(&*(*(*ctx.u).pipe).dim[d], key, valid);
                         self.has_last |= 1u32 << (d as u32);
                         self.last_valid[d] = valid;
                         self.last_key[d] = key;
@@ -111,7 +111,7 @@ impl PreReduceLookupCache {
                     let nrows = crate::abi_readers::gd_nrows(o.gd.cast());
                     let valid = z.nnull != nrows;
                     let key = if valid { z.lo_bits as i64 } else { 0 };
-                    let h = sift_star_probe_i64((*(*ctx.u).pipe).dim[d], key, valid);
+                    let h = sift_star_probe_i64(&*(*(*ctx.u).pipe).dim[d], key, valid);
                     self.has_last |= 1u32 << (d as u32);
                     self.last_head[d] = h;
                     h

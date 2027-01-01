@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
         if !(&*d).lazy.is_null() {
             return crate::plan::star::host::sift_star_lazy_probe(d.cast_mut(), p.cast_mut(), match_out.cast());
         }
-        sift_rs_star_probe(&*d, &*p, match_out)
+        sift_rs_star_probe(&*d, &*p, crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)))
     }
 }
 pub unsafe fn collect_xdim_meta(

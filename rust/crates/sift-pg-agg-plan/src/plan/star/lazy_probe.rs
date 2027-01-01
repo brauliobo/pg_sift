@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                     svals[k] = sv;
                     let kh = if kv.ty() == SVEC_DICT32 {
                         let code = ptr::read_unaligned(kv.data_mut_ptr().cast::<u32>().add(r as usize));
-                        sift_star_dict_hash(kv.dict_ptr().cast(), code)
+                        sift_star_dict_hash(&*kv.dict_ptr().cast(), code)
                     } else {
                         let b = sv.as_bytes();
                         star_hash_bytes64(b)

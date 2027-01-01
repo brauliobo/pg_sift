@@ -249,7 +249,11 @@ unsafe fn resolve_2key_matches(
             pr.key[dd.attr_key_idx as usize] = &raw const va;
             pr.key[dd.elem_key_idx as usize] = &raw const ve;
             (&mut *u.stats).dim_probes += u64::from(nuniq);
-            sift_rs_star_probe(&*dim_p, &pr, mmatch.as_mut_ptr());
+            sift_rs_star_probe(
+                &*dim_p,
+                &pr,
+                sift_pg_base::guard::opt_slice_mut(mmatch.as_mut_ptr().cast(), usize::from(pr.n)),
+            );
             has_multi |= sift_f2rs_unnest_dict_pair_finish(
                 mmatch.as_ptr(),
                 nuniq,

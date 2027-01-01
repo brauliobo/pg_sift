@@ -451,9 +451,21 @@ pub(crate) unsafe fn star_gather_col(
 ) {
     unsafe {
         if is_str {
-            sift_pg_agg_plan::plan::star::probe::sift_star_gather_str(dim.cast(), slot, rows, n, data.cast(), valid);
+            sift_pg_agg_plan::plan::star::probe::sift_star_gather_str(
+                &*dim.cast(),
+                slot,
+                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(data.cast(), usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(valid, sift_abi::agg::SIFT_VEC_WORDS),
+            );
         } else {
-            sift_pg_agg_plan::plan::star::probe::sift_star_gather_bits(dim.cast(), slot, rows, n, data.cast(), valid);
+            sift_pg_agg_plan::plan::star::probe::sift_star_gather_bits(
+                &*dim.cast(),
+                slot,
+                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(data.cast(), usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(valid, sift_abi::agg::SIFT_VEC_WORDS),
+            );
         }
     }
 }

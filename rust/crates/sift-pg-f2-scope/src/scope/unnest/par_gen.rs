@@ -486,7 +486,7 @@ unsafe fn star_probe_check_multi(
         for k in 0..nkeys {
             pr.key[k] = keys[k];
         }
-        sift_rs_star_probe(&*dim_p, &pr, out_match);
+        sift_rs_star_probe(&*dim_p, &pr, sift_pg_base::guard::opt_slice_mut(out_match.cast(), usize::from(pr.n)));
         let dim = &*dim_p;
         if !dim.unique_keys {
             let nu = n as usize;
