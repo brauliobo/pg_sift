@@ -72,16 +72,12 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     index: &HostRel,
     scx: &HostMemCtx,
-    segs: *const SiftSegEntry,
-    ord: *const c_int,
-    n: c_int,
-    dead_fn: *const c_void,
-    dead_arg: *mut c_void,
+    segs_sl: &[SiftSegEntry],
+    ord_sl: &[c_int],
+    dead_fn: PgRef<'_, c_void>,
+    dead_arg: PgRef<'_, c_void>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ord_sl = opt_slice(ord, n.max(0) as usize);
-        let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
-        let segs_sl = if max_idx >= 0 { opt_slice(segs, max_idx as usize + 1) } else { &[] };
         for &idx in ord_sl {
             let e = &segs_sl[idx as usize];
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -89,7 +85,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
             }
             with_open_seg(index, e, scx, |seg| {
                 let _ = reap_overflow(seg, |key| {
-                    crate::leaf::pg::key_to_tid(key, dead_fn.cast_mut(), dead_arg).map(|v| v != 0)
+                    crate::leaf::pg::key_to_tid(key, dead_fn.as_ptr(), dead_arg.as_ptr()).map(|v| v != 0)
                 })?;
                 Ok(())
             })?;
@@ -313,8 +309,8 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
 pub(crate) unsafe fn sift_rs_maint_leaves_emit(
     rsi: PgRef<'_, ReturnSetInfo>,
     sc_r: &SiftColSchema,
-    paths_sl: &[*const c_char],
-    types_sl: &[*const c_char],
+    paths_sl: &[Option<&core::ffi::CStr>],
+    types_sl: &[Option<&core::ffi::CStr>],
     ch_sl: &[i64],
     by_sl: &[i64],
     db_sl: &[i64],
@@ -324,9 +320,9 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
         for (c, def) in defs.iter().enumerate() {
             let mut v = [0usize; 11];
             v[0] = c;
-            v[1] = cstr_ptr_datum(paths_sl[c])?;
+            v[1] = cstr_ptr_datum(paths_sl[c].map_or(ptr::null(), core::ffi::CStr::as_ptr))?;
             v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP { "group" } else { "scalar" })?;
-            v[3] = cstr_ptr_datum(types_sl[c])?;
+            v[3] = cstr_ptr_datum(types_sl[c].map_or(ptr::null(), core::ffi::CStr::as_ptr))?;
             for e in 0..5 {
                 v[4 + e] = ch_sl[c * 5 + e] as usize;
             }

@@ -125,13 +125,13 @@ impl MergeOutRs<'_> {
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::wt_pace_worker(wt.cast(), eb))?;
             let w = begin_colw_with_fill(
                 self.index,
-                wt,
+                sift_pg_base::pg::borrow::PgRef::from_raw(wt),
                 self.schema,
-                self.policy,
+                sift_pg_base::pg::borrow::PgRef::from_raw(self.policy.cast_mut()),
                 self.format,
                 &*pcx,
                 self.budget,
-                ptr::null_mut(),
+                None,
             )?;
             sift_colw_set_index_rows(w, self.index_rows);
             let rem =

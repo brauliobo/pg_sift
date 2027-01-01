@@ -237,25 +237,22 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     index: &HostRel,
     cx: &HostMemCtx,
     segs: &[SiftSegEntry],
-    v: *mut RewriteViewC,
-    units: *mut u32,
+    vr: &mut RewriteViewC,
+    units_sl: &mut [u32],
     key_cut: bool,
     cut_leaf: c_int,
     conn: Option<&StaleParents>,
     mut scope: Option<&mut sift_pg_col::scope::stale::ScopeStaleState<'_>>,
-    entries: *const SiftSegEntry,
-    parts: *const SiftDirPartC,
-    nrec: c_int,
+    entries: &[SiftSegEntry],
+    parts: &[SiftDirPartC],
 ) -> Result<(), SiftError> {
     let (index, cx) = (index.as_ptr(), cx.as_ptr());
     unsafe {
-        let vr = &mut *v;
         let imm_cap = vr.n as usize + segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).count();
-        let (imm_sl, seg_sl, span_sl, units_sl, over_sl, stale_sl) = (
+        let (imm_sl, seg_sl, span_sl, over_sl, stale_sl) = (
             opt_slice_mut(vr.imm, imm_cap),
             opt_slice_mut(vr.seg, imm_cap),
             opt_slice_mut(vr.span, imm_cap),
-            opt_slice_mut(units, imm_cap),
             opt_slice_mut(vr.over, imm_cap),
             opt_slice_mut(vr.stale, imm_cap),
         );
@@ -281,13 +278,13 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
         let vn = vr.n.max(0) as usize;
         sift_rs_col_view_overlays(
             opt_slice(vr.imm, vn),
-            opt_slice(units, vn),
+            &units_sl[..vn],
             opt_slice(vr.span, vn),
             opt_slice_mut(vr.over, vn),
         );
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
-            if !sift_rs_maint_view_match_parts(vr, entries, opt_slice(parts, nrec.max(0) as usize), &mut bad_lin) {
+            if !sift_rs_maint_view_match_parts(vr, entries, parts, &mut bad_lin) {
                 return Err(SiftError::corrupt_index(format!(
                     "The lower bound of the partition {bad_lin} is no bound."
                 )));
@@ -361,20 +358,29 @@ pub(crate) fn maint_merge_open_inputs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_gen(
-    wt: *mut c_void,
+    wt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     seg_gen: u64,
-    schema: *const SiftColSchema,
-    policy: *const c_void,
+    schema: &SiftColSchema,
+    policy: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     fmt: c_int,
     cx: &HostMemCtx,
     budget: usize,
-    fill: *mut c_void,
+    fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<*mut ColSegWriter, SiftError> {
     unsafe {
         let mut w = ptr::null_mut();
-        sift_rs_colw_begin(wt, seg_gen, schema, policy.cast(), fmt, cx, budget, &mut w)?;
-        if !fill.is_null() {
-            sift_rs_colw_set_fill(w, fill.cast())?;
+        sift_rs_colw_begin(
+            wt.map_or(ptr::null_mut(), |r| r.as_ptr()),
+            seg_gen,
+            schema,
+            policy.map_or(ptr::null(), |r| r.as_ptr().cast_const()).cast(),
+            fmt,
+            cx,
+            budget,
+            &mut w,
+        )?;
+        if let Some(fill) = fill {
+            sift_rs_colw_set_fill(w, fill.as_ptr().cast())?;
         }
         Ok(w)
     }
@@ -382,16 +388,16 @@ pub(crate) fn begin_colw_gen(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_with_fill(
     index: &HostRel,
-    wt: *mut c_void,
-    schema: *const SiftColSchema,
-    policy: *const c_void,
+    wt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    schema: &SiftColSchema,
+    policy: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     fmt: c_int,
     cx: &HostMemCtx,
     budget: usize,
-    fill: *mut c_void,
+    fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<*mut ColSegWriter, SiftError> {
     let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index.as_ptr(), output, err) })?;
-    begin_colw_gen(wt, seg_gen, schema, policy, fmt, unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, budget, fill)
+    begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
 }
 pub(crate) struct ScopeRunWriteSpec<'a> {
     pub(crate) index: &'a HostRel,
@@ -410,17 +416,19 @@ pub(crate) struct ScopeRunWriteSpec<'a> {
 }
 pub(crate) fn maint_scope_run_write(
     spec: &ScopeRunWriteSpec<'_>,
-    rep: &mut [*mut SiftColBatchC],
-    out_ptr: *mut SiftSegEntry,
+    rep: &mut [Option<sift_pg_base::pg::borrow::PgRef<'_, SiftColBatchC>>],
+    out_sl: &mut [SiftSegEntry],
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut n = 0i32;
         let step = {
             let _old_mcxt = PgMcxtGuard::switch(spec.cx.as_ptr());
             (|| -> Result<(), SiftError> {
-                let n_nonempty = rep.iter().filter(|&&rb| (&*rb).nrows != 0).count();
-                let out_sl = opt_slice_mut(out_ptr, n_nonempty);
-                for (s, &rb) in rep.iter().enumerate() {
+                for (s, rb_opt) in rep.iter().enumerate() {
+                    let Some(rb_ref) = rb_opt else {
+                        continue;
+                    };
+                    let rb = rb_ref.as_ptr();
                     if (&*rb).nrows == 0 {
                         continue;
                     }
@@ -435,13 +443,13 @@ pub(crate) fn maint_scope_run_write(
                     );
                     let w = begin_colw_with_fill(
                         spec.index,
-                        spec.wt,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(spec.wt),
                         spec.schema,
-                        spec.policy,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(spec.policy.cast_mut()),
                         spec.fmt,
                         spec.cx,
                         spec.budget,
-                        spec.fill,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(spec.fill),
                     )?;
                     sift_colw_set_index_rows(w, spec.idx_rows);
                     sift_rs_colw_set_preagg(w, &pagg)?;
@@ -474,7 +482,7 @@ pub(crate) fn maint_scope_run_write(
             let b = sift_cbatch_create(spec.cx.as_ptr(), spec.schema);
             (*b).keyed = true;
             (*b).unsorted = true;
-            *slot = b;
+            *slot = sift_pg_base::pg::borrow::PgRef::from_raw(b);
         }
         Ok(n)
     }

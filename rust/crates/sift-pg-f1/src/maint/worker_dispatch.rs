@@ -265,7 +265,7 @@ impl InspectedIndex {
         let columns = dir.ncols.max(1);
         let (mut chunks, mut bytes) = (vec![0i64; columns * 5], vec![0i64; columns]);
         let (mut dicts, mut dict_bytes) = (vec![0i64; columns], vec![0i64; columns]);
-        let (mut paths, mut types) = (vec![ptr::null(); columns], vec![ptr::null(); columns]);
+        let (mut paths, mut types) = (vec![None; columns], vec![None; columns]);
         unsafe {
             let schema = &*dir.schema;
             sift_rs_maint_leaves_scan(
@@ -282,7 +282,7 @@ impl InspectedIndex {
             for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
                 let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
                 let names = pg::run(|eb| pg::raw::col_leaf_path(self.index.cast(), leaf, eb))?;
-                (*path, *kind) = (names.0.cast_const().cast(), names.1.cast_const().cast());
+                (*path, *kind) = (name_of(names.0.cast_const().cast()), name_of(names.1.cast_const().cast()));
             }
             sift_rs_maint_leaves_emit(rsi, schema, &paths, &types, &chunks, &bytes, &dict_bytes)
         }

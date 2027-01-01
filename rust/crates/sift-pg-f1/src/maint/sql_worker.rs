@@ -294,7 +294,16 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(&*index, p.wt, p.schema, p.policy, fmt, &*p.cx, p.budget, p.fill)?;
+        let w = begin_colw_with_fill(
+            &*index,
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.wt),
+            &*p.schema,
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.policy.cast_mut()),
+            fmt,
+            &*p.cx,
+            p.budget,
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.fill),
+        )?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;

@@ -126,19 +126,22 @@ pub(crate) unsafe fn view_open_rs(
         cut_leaf = unsafe { *rc.5.cast::<c_int>() };
     }
     let res = unsafe {
+        let parts_ptr: *const crate::root::verify_orch::SiftDirPartC = part.cast();
+        let parts_sl = opt_slice(parts_ptr, nrec.max(0) as usize);
+        let max_e = parts_sl.iter().map(|pk| (pk.first + pk.n) as usize).max().unwrap_or(0);
+        let entries_ptr: *const SiftSegEntry = entries.cast();
         sift_rs_maint_view_open_segs(
             relation,
             &*cx,
             segs,
-            v,
-            units,
+            vr,
+            sift_pg_base::guard::opt_slice_mut(units, room),
             kc,
             cut_leaf,
             conn.as_deref(),
             scope.as_deref_mut(),
-            entries.cast(),
-            part.cast(),
-            nrec,
+            opt_slice(entries_ptr, max_e),
+            parts_sl,
         )
     };
     if let Some(conn) = conn {

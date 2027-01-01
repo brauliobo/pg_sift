@@ -178,7 +178,9 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
         let ns = r.info.nscope.max(0) as usize;
         let schema = r.info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
         let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
-        maint_scope_run_write(
+        let mut reps: Vec<_> =
+            r.rep[..ns].iter().map(|&p| sift_pg_base::pg::borrow::PgRef::from_raw(p)).collect();
+        let res = maint_scope_run_write(
             &ScopeRunWriteSpec {
                 index: r.index.as_ref(),
                 r: r.info.r,
@@ -194,9 +196,13 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
                 aim: r.info.aim_rows,
                 budget: bud,
             },
-            &mut r.rep[..ns],
-            out.as_mut_ptr(),
-        )
+            &mut reps,
+            out,
+        );
+        for (dst, src) in r.rep[..ns].iter_mut().zip(reps) {
+            *dst = src.map_or(ptr::null_mut(), |p| p.as_ptr());
+        }
+        res
     }
 }
 struct ScopeOutRs<'a> {
@@ -254,13 +260,13 @@ impl ScopeOutRs<'_> {
                 }
                 let nw = begin_colw_with_fill(
                     self.index,
-                    wt,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(wt),
                     self.schema,
-                    self.info.policy,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(self.info.policy.cast_mut()),
                     self.format,
                     &*pcx,
                     self.budget,
-                    self.fill,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(self.fill),
                 )?;
                 sift_colw_set_index_rows(nw, self.index_rows);
                 sift_rs_colw_set_preagg(nw, &self.pagg)?;

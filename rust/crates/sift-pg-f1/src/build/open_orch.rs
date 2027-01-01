@@ -187,14 +187,14 @@ unsafe fn open_writer(
         let wcxt = create_context(parent.as_ptr(), c"sift_col build segment", false)?;
         let seg_gen = next_gen(env)?;
         let w = begin_colw_gen(
-            env.wt,
+            sift_pg_base::pg::borrow::PgRef::from_raw(env.wt),
             seg_gen,
-            env.schema,
-            env.policy,
+            &*env.schema,
+            sift_pg_base::pg::borrow::PgRef::from_raw(env.policy.cast_mut()),
             format,
             sift_pg_base::pg::context(wcxt),
             budget,
-            env.fill,
+            sift_pg_base::pg::borrow::PgRef::from_raw(env.fill),
         )?;
         sift_colw_set_index_rows(w, env.total_rows);
         sift_rs_colw_set_preagg(w, env.pagg)?;
@@ -265,14 +265,14 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 let fmt = sift_col_format_minor.load(Ordering::Relaxed);
                 let seg_gen = next_gen(env)?;
                 let w = begin_colw_gen(
-                    env.wt,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(env.wt),
                     seg_gen,
-                    env.schema,
-                    env.policy,
+                    &*env.schema,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(env.policy.cast_mut()),
                     fmt,
                     sift_pg_base::pg::context(cx),
                     env.budget,
-                    env.fill,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(env.fill),
                 )?;
                 sift_rs_colw_set_preagg(w, env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
@@ -283,7 +283,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     n as i32,
                     env.cut,
                     env.ncut,
-                    &*cx,
+                    sift_pg_base::pg::context(cx),
                     &mut false,
                 )?;
                 let urows = sift_colk_unit_rows(env.aim);
@@ -298,7 +298,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     env.ncut,
                     urows,
                     (env.budget / 1024) as u64,
-                    &*cx,
+                    sift_pg_base::pg::context(cx),
                     None,
                     ptr::null_mut(),
                     0,

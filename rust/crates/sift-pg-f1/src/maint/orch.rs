@@ -291,17 +291,14 @@ pub(super) unsafe fn adoptable_partitions(
 
 pub(crate) unsafe fn sift_rs_maint_view_match_parts(
     vr: &mut RewriteViewC,
-    entries: *const SiftSegEntry,
+    entries_sl: &[SiftSegEntry],
     parts: &[SiftDirPartC],
-
     bad_lineage_out: &mut u64,
 ) -> bool {
     unsafe {
         let n = vr.n.max(0) as usize;
         let imm_sl = opt_slice(vr.imm, n);
         let part_sl = opt_slice_mut(vr.part, n);
-        let max_e = parts.iter().map(|pk| (pk.first + pk.n) as usize).max().unwrap_or(0);
-        let entries_sl = opt_slice(entries, max_e);
         for pk in parts {
             let mut sized = false;
             for e in &entries_sl[pk.first as usize..(pk.first + pk.n) as usize] {

@@ -250,11 +250,10 @@ pub(crate) fn pick_merge_impl(
                         true
                     } else {
                         let dc = merge::directory_parts(index, snap)?;
-                        sift_rs_maint_all_part(
-                            &sel[..n.max(0) as usize],
-                            dc.entries.cast::<SiftSegEntry>(),
-                            opt_slice(dc.parts, dc.count.max(0) as usize),
-                        )
+                        let parts_sl = opt_slice(dc.parts, dc.count.max(0) as usize);
+                        let max_e = parts_sl.iter().map(|pk| (pk.first + pk.n) as usize).max().unwrap_or(0);
+                        let ents = opt_slice(dc.entries.cast::<SiftSegEntry>(), max_e);
+                        sift_rs_maint_all_part(&sel[..n.max(0) as usize], ents, parts_sl)
                     };
                     if all_p {
                         return Ok(0);

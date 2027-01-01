@@ -399,23 +399,17 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_all_part(
-    sel: &[SiftSegEntry],
-    ents: *const SiftSegEntry,
-    parts: &[SiftDirPartC],
-) -> bool {
-    unsafe {
-        let mut sg: Vec<u64> = sel.iter().map(|e| e.seg_gen).collect();
-        sg.sort_unstable();
-        let mut found = 0usize;
-        for pk in parts {
-            let end = (pk.first + pk.n) as usize;
-            for ent in &opt_slice(ents, end)[pk.first as usize..end] {
-                found += usize::from(sg.binary_search(&ent.seg_gen).is_ok());
-            }
+pub(crate) fn sift_rs_maint_all_part(sel: &[SiftSegEntry], ents: &[SiftSegEntry], parts: &[SiftDirPartC]) -> bool {
+    let mut sg: Vec<u64> = sel.iter().map(|e| e.seg_gen).collect();
+    sg.sort_unstable();
+    let mut found = 0usize;
+    for pk in parts {
+        let end = (pk.first + pk.n) as usize;
+        for ent in &ents[pk.first as usize..end] {
+            found += usize::from(sg.binary_search(&ent.seg_gen).is_ok());
         }
-        found == sel.len()
     }
+    found == sel.len()
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
