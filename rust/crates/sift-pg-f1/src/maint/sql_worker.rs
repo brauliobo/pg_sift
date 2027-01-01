@@ -281,11 +281,7 @@ pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
         Ok(SIFT_STEP_DONE)
     }
 }
-fn promote_write_impl(
-    index: &HostRel,
-    p: &PromotePrepC,
-    imm: &[SiftSegEntry],
-) -> Result<(u64, c_int, u64), SiftError> {
+fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -> Result<(u64, c_int, u64), SiftError> {
     let index = index.as_ptr();
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
@@ -303,7 +299,12 @@ fn promote_write_impl(
         }
         sift_colw_set_index_rows(w, idx_rows);
         if p.is_index {
-            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(&*index, imm.as_ptr(), imm.len() as c_int, p.pagg))?;
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(
+                &*index,
+                imm.as_ptr(),
+                imm.len() as c_int,
+                p.pagg
+            ))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(

@@ -119,13 +119,7 @@ pub(crate) fn directory_parts(index: &HostRel, snapshot: Ptr) -> Result<Director
         })
     }
 }
-pub(crate) fn pick(
-    index: &HostRel,
-    snapshot: Ptr,
-    force: bool,
-    selection: Ptr,
-    dead: bool,
-) -> Result<i64, SiftError> {
+pub(crate) fn pick(index: &HostRel, snapshot: Ptr, force: bool, selection: Ptr, dead: bool) -> Result<i64, SiftError> {
     let index_p = index.as_ptr();
     let pc = pg::run(|eb| unsafe {
         if !dead {

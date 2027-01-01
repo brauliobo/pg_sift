@@ -475,12 +475,7 @@ pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: 
     }
     Ok(())
 }
-pub(super) unsafe fn rebaseline_track(
-    index: &HostRel,
-    heap: &HostRel,
-    start: i64,
-    eb: &mut SiftErrBuf,
-) -> bool {
+pub(super) unsafe fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i64, eb: &mut SiftErrBuf) -> bool {
     let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let mut done = false;

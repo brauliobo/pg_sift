@@ -258,7 +258,9 @@ pub(crate) unsafe fn report_scope(
     ab: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::scope_report(index.as_ptr().cast(), rel.cast(), i64::from(scope), rows, cnt, eb_sum, ab, eb))
+        pg::run(|eb| {
+            pg::raw::scope_report(index.as_ptr().cast(), rel.cast(), i64::from(scope), rows, cnt, eb_sum, ab, eb)
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]

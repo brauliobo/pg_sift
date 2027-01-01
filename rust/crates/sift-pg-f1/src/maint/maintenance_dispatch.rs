@@ -51,11 +51,7 @@ pub(crate) struct AdoptPrepOut {
     pub(crate) oid: u32,
     pub(crate) ver: u64,
 }
-pub(crate) unsafe fn adopt_prep(
-    index: &HostRel,
-    tried_idx: u32,
-    tried_ver: u64,
-) -> Result<AdoptPrepOut, SiftError> {
+pub(crate) unsafe fn adopt_prep(index: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<AdoptPrepOut, SiftError> {
     let index = index.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
