@@ -443,6 +443,8 @@ pub(crate) fn handle_ro_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64])
                     xd.guard_dims = ov[1] as u32;
                     xd.guard_any_row = ov[2] as u32;
                     out[0] = ov[0];
+                } else if c == -3 {
+                    exports::join_refuse_unread_lookup()?;
                 } else if c == -1 {
                     out[0] = join_host::ext::tail::join_eclasses_raise(a.cast(), p_u64(b))?;
                 } else if join_host::ext::tail::join_rel_raises(a.cast(), p_u64(in_u64[0]), in_u64[1])? != 0 {

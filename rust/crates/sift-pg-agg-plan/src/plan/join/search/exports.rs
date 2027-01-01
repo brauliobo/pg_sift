@@ -7,7 +7,7 @@ use crate::plan::join::pg::{
 };
 use crate::plan::join::search::ext::pairs;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_col_api::agg_join::host::JoinHost;
@@ -199,14 +199,20 @@ pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<
 pub fn join_prep_test_dim(root: u64, upper: u64, out_rel: u64, sh: u64) -> Result<(bool, bool), SiftError> {
     td_order::prep_test_dim(&HOST, root, upper, out_rel, sh)
 }
+fn refuse_eval_order(msg: &CStr) -> Result<(), SiftError> {
+    join_host::ext::tail::arm_refused_cat(
+        crate::plan::join::search::ptr_cast(SIFT_AGG_ARM_SINGLE.as_ptr()),
+        crate::plan::join::search::ptr_cast(msg.as_ptr()),
+    )?;
+    Ok(())
+}
+pub(crate) fn join_refuse_unread_lookup() -> Result<(), SiftError> {
+    refuse_eval_order(c"a lookup that may raise, which PostgreSQL may not run")
+}
 pub(crate) fn join_test_dims_reordered(_p: *mut u8, sh: *mut u8) -> Result<bool, SiftError> {
     let td_bad = unsafe { (&*sh.cast::<CSiftAggJoinShape>()).td_bad };
     if td_bad {
-        let msg = b"EXISTS test dimension error-order proof failed\0";
-        join_host::ext::tail::arm_refused_cat(
-            crate::plan::join::search::ptr_cast(SIFT_AGG_ARM_SINGLE.as_ptr()),
-            crate::plan::join::search::ptr_cast(msg.as_ptr()),
-        )?;
+        refuse_eval_order(c"EXISTS test dimension error-order proof failed")?;
     }
     Ok(td_bad)
 }

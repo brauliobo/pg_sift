@@ -391,7 +391,7 @@ fn fact_probed_raises<H: JoinHost>(
     Ok(false)
 }
 
-fn dim_quals_raise_unsafe<H: JoinHost>(
+fn dim_quals_may_raise_unread<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -421,6 +421,21 @@ fn dim_quals_raise_unsafe<H: JoinHost>(
         }
     }
     Ok(false)
+}
+
+fn dim_quals_raise_unsafe<H: JoinHost>(
+    h: &H,
+    plan: u64,
+    root: u64,
+    out: u64,
+    sh: u64,
+    d: usize,
+) -> Result<bool, H::Error> {
+    let refused = dim_quals_may_raise_unread(h, plan, root, out, sh, d)?;
+    if refused {
+        h.ext0(RO_EXT_DIM_GUARD_META, plan, 0, -3)?;
+    }
+    Ok(refused)
 }
 
 fn dim_key_raises<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<bool, H::Error> {

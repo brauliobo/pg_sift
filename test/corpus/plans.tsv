@@ -164,7 +164,7 @@ s2_in_subselect_agg	both	Sift Aggregate	single:t
 s2_cte_two_aggs_join	both	Sift Aggregate,Sift Two-Level Aggregate	single:t,two_level:t
 s2_cross_join_gs	both	Sift Aggregate	single:t
 s2_union_all_groups	both	Sift Aggregate	single:t
-s2_orders_items_nested	both	Sift Two-Level Aggregate	single:t,two_level:t
+s2_orders_items_nested	both	Sift Two-Level Aggregate	single:f:join,two_level:t
 s2_small_group_one_entity	both	-	single:f:cost
 s2_small_max_date_entity	both	-	single:f:cost
 s2_small_count_entity_kind	both	-	single:f:cost
@@ -214,7 +214,7 @@ c2_cal_quarter_kind	both	Sift Aggregate	single:t
 c2_cal_dow_hour	both	Sift Aggregate	single:t
 c2_cal_cross_join_days	split	Sift Aggregate	single:t	-	single:f:cost
 c2_cohort_first_month	both	Sift Two-Level Aggregate	single:t,two_level:t
-c2_retention_cohort_activity	both	Sift Two-Level Aggregate	single:t,two_level:t
+c2_retention_cohort_activity	both	Sift Two-Level Aggregate	single:f:join,two_level:t
 c2_returning_two_months	both	Sift Aggregate,Sift Sort	single:t
 c2_anti_orders_no_items	both	Sift Aggregate	single:t
 c2_semi_exists_set	both	Sift Join Key Aggregate	index:t

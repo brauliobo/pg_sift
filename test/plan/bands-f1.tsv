@@ -1335,7 +1335,7 @@ tuned	in_expr_key	scan	0.039	0.16
 tuned	join_active_filter	scan	0.037	0.15
 tuned	join_filter_on_lookup_column	scan	0.038	0.15
 tuned	join_month	scan	0.093	0.37
-tuned	join_other_fact_filter	scan	0.26	1.0
+tuned	join_other_fact_filter	scan	0.24	1.0
 tuned	join_spans_values	scan	0.033	0.13
 tuned	join_tier	scan	0.080	0.32
 tuned	join_two_lookups	either	0.28	1.1
