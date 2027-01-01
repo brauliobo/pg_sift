@@ -12,7 +12,7 @@
 # --inject: a prefix of its own (<version>-assert-inject) built with --enable-injection-points, with the injection_points test module installed (the TAP tests that stop a
 # worker at a named point of its code, no sleeps: test/t/*inject*)
 #
-# ICU is built in (the locale tests, the "en-x-icu" collation and the nondeterministic ones need it).
+# ICU is built in (the locale tests, the "en-x-icu" collation and the nondeterministic ones need it), and LZ4 (the fixture of bm25/build_eff).
 # The pinned minors are the ones of the distribution server this was written against (18.7; 17.11 for the 17 branch, 19.0 for the 19 one), the tarball is
 # checked against the sha256 below. Prefix: $SIFT_PG_CACHE (default ${XDG_CACHE_HOME:-~/.cache}/sift/pg)/<version>-assert[-valgrind][-inject]-<recipe>; the
 # tarballs are kept in $SIFT_PG_CACHE/src. A build takes about five minutes (nice, 4 jobs, the install and the contrib modules too); it is not repeated while the recipe (version,
@@ -24,7 +24,7 @@ source "$(dirname "$0")/ccache-env.sh"
 
 declare -A VERSION=([19]=19.0 [18]=18.7 [17]=17.11)
 declare -A SHA256=([18.7]=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd [17.11]=dd27f2b3c59e73ed14aa3324901242bf69a032a6347805f274e6260322d42979 [19.0]=a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d)
-CONTRIB="amcheck pg_walinspect pg_buffercache dblink pg_visibility pageinspect"
+CONTRIB="amcheck pg_walinspect pg_buffercache dblink pg_visibility pageinspect pg_surgery pgstattuple pg_stat_statements fuzzystrmatch file_fdw"
 
 VALGRIND=${PG_ASSERT_VALGRIND:-}
 INJECT=${PG_ASSERT_INJECT:-}
@@ -50,7 +50,7 @@ CPP="-DRANDOMIZE_ALLOCATED_MEMORY -DCATCACHE_FORCE_RELEASE${VALGRIND:+ -DUSE_VAL
 CFLAGS_="-O1 -ggdb -fno-omit-frame-pointer"
 # RANDOMIZE_ALLOCATED_MEMORY writes its pattern byte by byte, 70% of the time of a test that plans many statements (every catalog scan allocates about 27 kB): the patch copies the same bytes in blocks
 FILL_PATCH=$(cd "$(dirname "$0")" && pwd)/pg-assert-fill.patch
-RECIPE="$V sha256=$SUM cassert debug tap icu CPPFLAGS=[$CPP] CFLAGS=[$CFLAGS_] contrib=[$CONTRIB]${INJECT:+ injection-points} fill=$("$(dirname "$0")/sha256.sh" "$FILL_PATCH" | cut -c1-64)"
+RECIPE="$V sha256=$SUM cassert debug tap icu lz4 CPPFLAGS=[$CPP] CFLAGS=[$CFLAGS_] contrib=[$CONTRIB]${INJECT:+ injection-points} fill=$("$(dirname "$0")/sha256.sh" "$FILL_PATCH" | cut -c1-64)"
 # a recipe has a prefix of its own: a server another checkout runs from an older one stays
 PREFIX=$CACHE/$V-assert${VALGRIND:+-valgrind}${INJECT:+-inject}-$("$(dirname "$0")/sha256.sh" <<<"$RECIPE" | cut -c1-8)
 
@@ -77,7 +77,7 @@ trap 'rm -rf "$WORK"' EXIT
 	export PERL5LIB="${XDG_CACHE_HOME:-$HOME/.cache}/sift/perl5${PERL5LIB:+:$PERL5LIB}"
 	rm -rf "$PREFIX"
 	CPPFLAGS="$CPP" CFLAGS="$CFLAGS_" ./configure --prefix="$PREFIX" --enable-cassert --enable-debug --enable-tap-tests ${INJECT:+--enable-injection-points} \
-		--with-icu --without-readline --without-zlib >configure.log 2>&1 || { tail -n 20 configure.log; exit 1; }
+		--with-icu --with-lz4 --without-readline --without-zlib >configure.log 2>&1 || { tail -n 20 configure.log; exit 1; }
 	sift_make 4 "$PWD" -s >make.log 2>&1 || { tail -n 30 make.log; exit 1; }
 	sift_make 4 "$PWD" -s install >/dev/null
 	for c in $CONTRIB; do sift_make 4 "$PWD" -s -C "contrib/$c" install >/dev/null; done
