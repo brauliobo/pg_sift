@@ -65,6 +65,7 @@
 12	fn	sift_part_read_tstride
 12	fn	sift_part_read_vers
 4	fn	sift_r3_conn_major_of_try
+5	fn	sift_r3_pred_numeric_key_try
 6	fn	sift_r3_rel_create_cache_memo_try
 15	fn	sift_rs_col_hear_find
 16	fn	sift_rs_scope_changed

@@ -169,8 +169,7 @@
 6	fn	view
 7	fn	vm_orphan_shm_init
 6	fn	vmc_lock_stripe_try
-8	fn	vmo_visit
-5	fn	vmr_lookup_copy
+8	fn	vmo_ensure
 11	fn	width_log2
 11	fn	width_of
 6	fn	write

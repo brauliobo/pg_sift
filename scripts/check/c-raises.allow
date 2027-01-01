@@ -75,7 +75,6 @@ copy_pathtarget
 cost_qual_eval
 cstring_to_text_with_len
 datumCopy
-datumEstimateSpace
 dsa_get_address
 dsm_detach
 f1_sql
@@ -96,7 +95,6 @@ fix_opfuncids
 fork
 getBaseType
 get_collation_isdeterministic
-get_fn_expr_argtype
 get_func_namespace
 get_opfamily_member
 get_rel_name

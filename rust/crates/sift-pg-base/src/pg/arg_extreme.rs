@@ -22,7 +22,7 @@ impl IntoDatum for AnyDatum {
 }
 
 #[derive(Clone, Copy)]
-struct ValueType {
+struct ArgType {
     oid: u32,
     len: i16,
     by_value: bool,
@@ -30,8 +30,8 @@ struct ValueType {
 
 /// What a call site knows of its arguments. It lives as long as the call site.
 struct Types {
-    value: ValueType,
-    order: ValueType,
+    value: ArgType,
+    order: ArgType,
     collation: u32,
     compare: pg::FmgrInfo,
 }
@@ -126,7 +126,7 @@ pub fn deserialize(call: &SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
     }
 }
 
-impl ValueType {
+impl ArgType {
     unsafe fn copy(self, value: Datum) -> Datum {
         unsafe { pg::datumCopy(value, self.by_value, c_int::from(self.len)) }
     }
@@ -219,7 +219,7 @@ unsafe fn call_types(call: &SqlCall<'_>, known: Option<[u32; 3]>) -> Result<*mut
             let of = |oid| {
                 let (mut len, mut by_value) = (0, false);
                 pg::get_typlenbyval(oid, &raw mut len, &raw mut by_value);
-                ValueType { oid, len, by_value }
+                ArgType { oid, len, by_value }
             };
             pg::fmgr_info_copy(&raw mut (*types).compare, &raw mut (*found).cmp_proc_finfo, (*site).fn_mcxt);
             (*types).value = of(value);

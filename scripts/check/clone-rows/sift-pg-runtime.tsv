@@ -40,8 +40,9 @@
 6	fn	cat_lookup_oid
 3	fn	close
 8	fn	core_ereport
+6	fn	detach_tracked_entry
 7	fn	dlist_push_tail
-22	fn	dsm_code_id
+2	fn	free_entry_slot
 3	fn	has_job
 10	fn	hash_search
 4	fn	hor_subxact_cb
@@ -60,10 +61,8 @@
 3	fn	prog_xact_cb
 4	fn	put
 15	fn	qual_saop_inspect
-8	fn	reads_paid_oid
+8	fn	reads_paid
 4	fn	rel_locator
-9	fn	rescan_begin_scan
-7	fn	resource
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update
@@ -98,7 +97,6 @@
 8	fn	sift_mem_delete_release
 8	fn	sift_meta_resolve_minor
 6	fn	sift_mops_open_maintain
-11	fn	sift_part_lock_acquire
 8	fn	sift_pin_cache_drop_if
 10	fn	sift_progress_build_rows
 4	fn	sift_progress_detach
@@ -112,12 +110,12 @@
 8	fn	sift_relopt_removed_notice
 4	fn	sift_rs_names_before_clear
 10	fn	sift_rs_r3_cache_discard_all
-8	fn	sift_rs_r3_cache_free
+7	fn	sift_rs_r3_cache_free
 7	fn	sift_rs_r3_meta_resolve_minor
 2	fn	sift_rs_r3_progress_set_waiting
 3	fn	sift_rs_r3_worker_get_main
 3	fn	sift_shm_dhash_delete
-3	fn	sift_sql_host_raise_bm25_no_parts
+4	fn	sift_shm_dhash_lookup_copy
 4	fn	sift_store_host_raise_no_owner
 11	fn	sift_store_immutable_extents
 8	fn	sift_tbl_pop_new_format
@@ -146,7 +144,6 @@
 7	struct	CMaintOptions
 12	struct	CMaintSwitch
 5	struct	CMemContextCallback
-8	struct	CNoteMaintObs
 9	struct	COrderOps
 10	struct	CParPace
 5	struct	CPartResult
