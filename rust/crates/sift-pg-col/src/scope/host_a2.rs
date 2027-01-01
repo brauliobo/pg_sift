@@ -223,7 +223,7 @@ pub(super) unsafe fn no_recorded_err(
 pub(super) unsafe fn choose_err_or_notice(
     arg_spec: &SiftScopeSpec,
     arg_hop: i64,
-    arg_rel: *mut sift_abi::HostRel,
+    arg_rel: &HostRel,
     arg_btree: u64,
     arg_reason: i64,
 ) -> Result<(), SiftError> {
@@ -261,7 +261,7 @@ pub(super) unsafe fn choose_err_or_notice(
         } else {
             let what = ["direct pairs", "joined pairs", "via relation"][(arg_hop as usize).min(2)];
             let bt = arg_btree as u32;
-            let text = host_out(ptr::null_mut(), |out, eb| ffi::sift_sc_predicate_text(bt, arg_rel.cast(), out, eb))?;
+            let text = host_out(ptr::null_mut(), |out, eb| ffi::sift_sc_predicate_text(bt, arg_rel.as_ptr(), out, eb))?;
             let bn = sift_r3_lock_rel_name_try(bt)?;
             let bns = cstr_lossy(bn);
             let mut is_unique = false;
@@ -304,12 +304,12 @@ pub(super) unsafe fn choose_err_or_notice(
 }
 pub(super) unsafe fn check_join_types(
     spec: &SiftScopeSpec,
-    rels: &[*mut sift_abi::HostRel; 3],
+    rels: &[OpenRel],
     atts: &[[i16; 2]; 3],
 ) -> Result<(), SiftError> {
     for (label, left, latt, right, ratt) in [("via", 1, 0, 2, 0), ("member", 0, 0, 2, 1), ("scope key", 0, 1, 1, 1)] {
         unsafe {
-            check_same_type(spec, label, &*rels[left], atts[left][latt], &*rels[right], atts[right][ratt])?;
+            check_same_type(spec, label, &rels[left], atts[left][latt], &rels[right], atts[right][ratt])?;
         }
     }
     Ok(())
