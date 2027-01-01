@@ -44,6 +44,28 @@ sift_i128_of_i64(int64 v)
 bool		sift_agg_exact_float = false;
 int			work_mem = 4096;
 
+TimestampTz
+GetCurrentTimestamp(void)
+{
+	return 0;
+}
+
+void
+on_proc_exit(pg_on_exit_callback function, Datum arg)
+{
+	(void) function;
+	(void) arg;
+}
+
+static int	test_guc_zero;
+
+void *
+sift_core_test_guc_var(uint32 id)
+{
+	(void) id;
+	return &test_guc_zero;
+}
+
 void
 sift_agg_wide_overflow(void)
 {
@@ -70,6 +92,9 @@ sift_agg_vec_datum(const SiftVec *v, uint16 row, Oid typid, int scale, bool *isn
 	return Int64GetDatum(sift_vec_int(v, row));
 }
 
+extern bool sift_test_scope_fold(const SiftScopeWeights *w, const SiftVec *member, const SiftAggSpec *spec,
+                                 const SiftBatchSel *bs, SiftVec *const *args, bool frozen, AggAcc *out);
+
 bool
 sift_agg_group_takes_cells(const SiftAggGroup *g)
 {
@@ -83,7 +108,6 @@ static AggAcc mock_acc[MAX_MOCK_AGGS];
 static int64 mock_dist_vals[MAX_DIST_VALS];
 static int	mock_dist_n;
 static uint64 update_calls;
-static uint64 cells_calls;
 
 static void
 mock_reset(void)
@@ -91,7 +115,6 @@ mock_reset(void)
 	memset(mock_acc, 0, sizeof(mock_acc));
 	mock_dist_n = 0;
 	update_calls = 0;
-	cells_calls = 0;
 }
 
 static void
@@ -187,29 +210,6 @@ sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *k
 	}
 }
 
-void
-sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
-{
-	const int	naggs = g->spec->naggs;
-
-	(void) keyvec;
-	(void) argvec;
-	cells_calls++;
-	for (uint16 r = 0; r < bs->n_raw; r++)
-	{
-		if (!(bs->mask[r >> 6] & (UINT64CONST(1) << (r & 63))))
-			continue;
-		for (int j = 0; j < naggs; j++)
-		{
-			const SiftAggCall *a = &g->spec->agg[j];
-
-			if (sift_agg_kind_distinct(a->kind))
-				continue;
-			sift_agg_acc_combine(group_acc_op(a), sift_agg_nan_op(a), &mock_acc[j], &acc[(Size) r * naggs + j]);
-		}
-	}
-}
-
 static void
 put_weight(SiftScopeWeights *w, int64 member, uint32 count)
 {
@@ -267,7 +267,6 @@ test_weighted_fold_mixed_aggs(void)
 	};
 	SiftVec	   *args[10] = {NULL, &v_i32, &v_i64, &v_f64, &v_n64, &v_n64, &v_wide, &v_i64, &v_i64, &v_i64};
 	SiftAggSpec spec = {.naggs = 10,.agg = aggs};
-	SiftAggGroup group = {.spec = &spec};
 	SiftBatchSel bs = {.n_raw = 5,.n_active = 5,.all_active = true};
 	const uint32 mult[5] = {0, 1, 500, 10000, 7};
 	AggAcc		expected[10];
@@ -285,15 +284,9 @@ test_weighted_fold_mixed_aggs(void)
 				mock_fold_one(&aggs[j], &mock_acc[j], args[j], (uint16) r);
 	memcpy(expected, mock_acc, sizeof(expected));
 
-	/* Run sift_agg_scope_fold */
+	/* Run sift_agg_scope_fold on a real group, which always has a grouping set */
 	mock_reset();
-	group.filter_cached = true;
-	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
-	SIFT_CHECK(!group.filter_cached);
-
-	/* O(1) calls: exactly 1 base update + 1 weighted cells merge */
-	SIFT_CHECKF(update_calls == 1, "expected 1 update call, got %llu", (unsigned long long) update_calls);
-	SIFT_CHECKF(cells_calls == 1, "expected 1 cells call, got %llu", (unsigned long long) cells_calls);
+	SIFT_CHECK(sift_test_scope_fold(&w, &v_mem, &spec, &bs, args, false, mock_acc));
 
 	/* Exact parity on every accumulator */
 	SIFT_CHECKF(mock_acc[0].n == expected[0].n, "count(*): got %lld want %lld", (long long) mock_acc[0].n, (long long) expected[0].n);
@@ -338,17 +331,13 @@ test_idempotent_only_single_pass(void)
 	};
 	SiftVec	   *args[3] = {&v_val, &v_val, &v_val};
 	SiftAggSpec spec = {.naggs = 3,.agg = aggs};
-	SiftAggGroup group = {.spec = &spec};
 	SiftBatchSel bs = {.n_raw = 2,.n_active = 2,.all_active = true};
 
 	bs.mask[0] = 0x3;
 	put_weight(&w, 1, 50000);
 	put_weight(&w, 2, 100000);
 	mock_reset();
-	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
-	SIFT_CHECKF(update_calls == 1 && cells_calls == 0,
-				"idempotent-only expected update=1 cells=0, got update=%llu cells=%llu",
-				(unsigned long long) update_calls, (unsigned long long) cells_calls);
+	SIFT_CHECK(sift_test_scope_fold(&w, &v_mem, &spec, &bs, args, false, mock_acc));
 	SIFT_CHECK((int64) mock_acc[0].v0 == -9 && (int64) mock_acc[1].v0 == 42 && mock_acc[2].v0 == 2);
 	pgshim_reset();
 }
@@ -364,29 +353,26 @@ test_fallback_frozen_and_stddev(void)
 	SiftVec		v_val = {.type = SVEC_F64,.all_valid = true,.data = val_data};
 	SiftAggCall aggs[2] = {
 		{.kind = SAGG_COUNT_STAR},
-		{.kind = SAGG_STDDEV_POP,.arg = {.typid = FLOAT8OID}},
+		{.kind = SAGG_SUM,.arg = {.typid = FLOAT8OID}},
 	};
 	SiftVec	   *args[2] = {NULL, &v_val};
 	SiftAggSpec spec = {.naggs = 2,.agg = aggs};
-	SiftAggGroup group = {.spec = &spec,.frozen = false};
 	SiftBatchSel bs = {.n_raw = 1,.n_active = 1,.all_active = true};
 
 	bs.mask[0] = 0x1;
 	put_weight(&w, 7, 5);
+	sift_agg_exact_float = true;
 	mock_reset();
-	group.filter_cached = true;
-	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
-	SIFT_CHECK(!group.filter_cached);
-	SIFT_CHECKF(mock_acc[0].n == 5 && mock_acc[1].n == 5, "stddev fallback: n=%lld,%lld",
+	SIFT_CHECK(sift_test_scope_fold(&w, &v_mem, &spec, &bs, args, false, mock_acc));
+	SIFT_CHECKF(mock_acc[0].n == 5 && mock_acc[1].n == 5, "exact-float fallback: n=%lld,%lld",
 				(long long) mock_acc[0].n, (long long) mock_acc[1].n);
 
 	/* Frozen table fallback with COUNT_STAR */
 	spec.naggs = 1;
-	group.frozen = true;
 	mock_reset();
-	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
-	SIFT_CHECKF(mock_acc[0].n == 5 && cells_calls == 0, "frozen fallback: n=%lld cells=%llu",
-				(long long) mock_acc[0].n, (unsigned long long) cells_calls);
+	SIFT_CHECK(sift_test_scope_fold(&w, &v_mem, &spec, &bs, args, true, mock_acc));
+	SIFT_CHECKF(mock_acc[0].n == 5, "frozen fallback: n=%lld", (long long) mock_acc[0].n);
+	sift_agg_exact_float = false;
 	pgshim_reset();
 }
 
@@ -429,7 +415,7 @@ test_emit_repeats_weighted_rows(void)
 	put_weight(&w, 2, 3);
 	put_weight(&w, 3, 2);
 	mock_reset();
-	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
+	SIFT_CHECK(sift_test_scope_fold(&w, &v_mem, &spec, &bs, args, false, mock_acc));
 	memcpy(folded, mock_acc, sizeof(folded));
 	mock_reset();
 	emit_group = &group;

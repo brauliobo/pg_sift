@@ -185,3 +185,43 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
         });
     }
 }
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_test_scope_fold(
+    w: *const CSiftScopeWeights,
+    member: *const SiftVec,
+    spec: *const CSiftAggSpec,
+    bs: *const CSiftBatchSel,
+    args: *const *mut SiftVec,
+    frozen: bool,
+    out: *mut Acc,
+) -> bool {
+    unsafe {
+        let cx = sift_pg_base::pg::externs::CurrentMemoryContext;
+        let g = match crate::plan::group::driver::lifecycle::group_new_run(
+            spec.cast(),
+            cx,
+            None,
+            0,
+            true,
+        ) {
+            Ok(g) => g,
+            Err(_) => return false,
+        };
+        (*g).frozen = frozen;
+        (*g).filter_cached = true;
+        sift_agg_scope_fold(w, member, g.cast(), bs, core::ptr::null(), args);
+        let cleared = !(*g).filter_cached;
+        if crate::plan::group::driver::lifecycle::group_finish_run(g).is_err() {
+            let _ = crate::plan::group::driver::lifecycle::group_free_run(g);
+            return false;
+        }
+        let naggs = (&(*spec).calls).len();
+        let plain = (*(*g).set_ptr(0)).plain;
+        if !plain.is_null() && !out.is_null() {
+            core::ptr::copy_nonoverlapping(plain.cast::<Acc>(), out, naggs);
+        }
+        let _ = crate::plan::group::driver::lifecycle::group_free_run(g);
+        cleared
+    }
+}
