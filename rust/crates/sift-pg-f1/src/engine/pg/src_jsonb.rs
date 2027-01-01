@@ -327,7 +327,7 @@ unsafe fn jsonb_key_leaf_impl(
         }
         let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
             let rlay =
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table).try_run()?;
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table).try_run()?;
             let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
             if list_len(path.cast()) != 1 {
                 return Ok(-1);
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(relid: u32, att: c_int, path:
             }
             let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
                 let rlay =
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_t).try_run()?;
                 let mut leaf = -1;
                 sift_rs_f1_member_value_leaf(rlay.p3.cast(), att, path.cast(), &mut leaf)?;
                 Ok(leaf)
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
         pg_global::result(|| {
             let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
                 let rlay =
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_t).try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
                 let plen = list_len(path.cast());
                 for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {

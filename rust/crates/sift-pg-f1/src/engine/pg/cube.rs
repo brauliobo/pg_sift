@@ -124,7 +124,7 @@ pub(crate) unsafe fn bind_cube(
         let rd = sift_f1_reader_of(a.is_table);
         let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
             .try_run()?;
-        let stored = if caps.b4 { preagg_info(a.host, a.is_table)? } else { FromZeros::new_zeroed() };
+        let stored = if caps.b4 { preagg_info(&*a.host, a.is_table)? } else { FromZeros::new_zeroed() };
         let (mut key_leaf, mut key_text, mut cal_key) = ([-1; CUBE_KEYS], [false; CUBE_KEYS], None);
         if spec.keys.len() == 1 && !sift_agg_key_cubeable(a.spec.cast(), 0) {
             let Some((key, leaf)) = CalendarKey::open(cx, spec, lay)? else { return Ok(None) };
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
     let mut out = false;
     unsafe {
         pg_global::result(|| {
-            let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel.rel, is_table))?;
+            let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel, is_table))?;
             out = pa.aggs && pa.ndims > 0;
             Ok(())
         });
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     gate: ptr::null(),
                     emit: None,
                     emit_arg: ptr::null_mut(),
-                    host: rel.rel.cast(),
+                    host: rel.as_ptr().cast(),
                     is_table,
                     quals,
                     estate: ptr::null_mut(),
@@ -480,11 +480,11 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                 let cov = if sink.is_null() {
                     0.0
                 } else {
-                    rollup_coverage(cube_of(sink), &preagg_info(rel.rel, is_table)?, rel.rel)?
+                    rollup_coverage(cube_of(sink), &preagg_info(rel, is_table)?, rel)?
                 };
                 let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 if cov > 0.0 {
-                    let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_table).try_run()?;
+                    let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.as_ptr(), p3: ptr::from_mut(&mut st), b0: is_table).try_run()?;
                 }
                 Ok((st.exact_frac + cov - 1.0).max(0.0))
             });
@@ -500,10 +500,10 @@ pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const sift_abi::handl
         sift_rs_f1_pa_answered(s.relid, s.is_table, spec, ptr::null_mut())
     }
 }
-pub(crate) unsafe fn preagg_info(rel: *mut sift_abi::HostRel, is_table: bool) -> Result<SiftSrcPreaggC, SiftError> {
+pub(crate) fn preagg_info(rel: &sift_abi::HostRel, is_table: bool) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
     let _rpa = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table)
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel.as_ptr(), p3: ptr::from_mut(&mut pa), b0: is_table)
             .try_run()?
     };
     Ok(pa)

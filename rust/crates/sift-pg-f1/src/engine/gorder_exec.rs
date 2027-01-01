@@ -10,8 +10,8 @@ use sift_host::SiftError;
 pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
     sh: &WalkShape<'_>,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     snap: *mut HostSnap,
     keep: Option<&mut SiftF1GOrdKeepC>,
 ) -> Result<(bool, Winners), SiftError> {
@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
             let cx = create_context(caller, c"sift f1 gorder", false)?;
             let r = (|| -> Result<(), SiftError> {
                 let (sh, keep) = gorder_op::prepare_rows(cx, spec, index, keys, keep, nkeys)?;
-                let (ok, w) = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap, keep.as_mut())?;
+                let (ok, w) = sift_rs_f1_gwalk_exec(cx, &sh, &*heap, &*index, snap, keep.as_mut())?;
                 answered = ok;
                 gorder_op::release_rows(rows, stats, &w, sh.keys.len(), answered)
             })();

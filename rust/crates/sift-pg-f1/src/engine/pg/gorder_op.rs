@@ -29,12 +29,12 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let im = rel_meta_info(index)?;
+        let im = rel_meta_info(index.as_ptr())?;
         if !k.reader.is_null() && k.index == im.oid && k.snapshot == snap {
             let rcs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: k.reader).try_run()?;
             let rre = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 8, p0: rcs.p3).try_run()?;
@@ -48,7 +48,7 @@ unsafe fn keep_reader(
         mcxt_reset(k.cx);
         k.index = im.oid;
         k.snapshot = snap;
-        let rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap, p2: index, p3: snap, p4: k.cx)
+        let rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap, p4: k.cx)
             .try_run()?;
         k.reader = rop.p3;
         Ok(k.reader)
@@ -158,17 +158,17 @@ unsafe extern "C" fn head_offer_tramp(
 }
 pub(crate) unsafe fn begin_walk<'a>(
     sh: &WalkShape<'a>,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &'a HostRel,
+    index: &'a HostRel,
     snap: *mut sift_abi::HostSnap,
     keep: Option<&mut SiftF1GOrdKeepC>,
 ) -> Result<Option<(Box<WalkHost<'a>>, GWalkRunSpec, *mut c_void)>, SiftError> {
     let Some((lay, leaf, heap_att, collid)) = (unsafe { walk_shape_init(sh, index)? }) else {
         return Ok(None);
     };
-    let im = unsafe { rel_meta_info(index)? };
+    let im = unsafe { rel_meta_info(index.as_ptr())? };
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
-    let nblocks = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: heap).try_run()? }.u32s_1;
+    let nblocks = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: heap.as_ptr()).try_run()? }.u32s_1;
     let mut p = Box::new(WalkHost {
         sh: *sh,
         lay,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn begin_walk<'a>(
     });
     for (i, k) in sh.keys.iter().enumerate() {
         p.att[i] = indkey_sl[(k.attno - 1) as usize];
-        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap).try_run()? };
+        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap.as_ptr()).try_run()? };
         p.typlen[i] = rtd.i32s_3 as i16;
         p.byval[i] = rtd.b3;
         if i != sh.lead {
@@ -255,13 +255,13 @@ pub(crate) unsafe fn begin_walk<'a>(
         unsafe { keep_reader(keep, heap, index, snap)? }
     } else {
         let rop = unsafe {
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap, p2: index, p3: snap, p4: cur_mcxt())
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap, p4: cur_mcxt())
                 .try_run()?
         };
         rop.p3
     };
     let rcs = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: reader).try_run()? };
-    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 4, p0: heap, i32s_2: i32::from(p.heap_att));
+    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 4, p0: heap.as_ptr(), i32s_2: i32::from(p.heap_att));
     unsafe { rst.try_call()? };
     let relpages = rst.f64s_2;
     let vis = if relpages > 0.0 { (rst.f64s_3 / relpages).min(1.0) } else { 0.0 };

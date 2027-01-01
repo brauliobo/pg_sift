@@ -264,7 +264,7 @@ pub(crate) unsafe fn open_row_fold(
         let host = if is_table { heap } else { index };
         let hm = rel_meta_info(host)?;
         with_f1_rel(hm.oid, is_table, |rel| {
-            let lay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table)
+            let lay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
                 .try_run()?
                 .p3
                 .cast::<SiftSrcLayoutC>();
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
             let hm = rel_meta_info(host)?;
             let st = with_f1_rel(hm.oid, is_t, |rel| {
                 let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
-                let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_t).try_run()?;
+                let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.as_ptr(), p3: ptr::from_mut(&mut st), b0: is_t).try_run()?;
                 Ok(st)
             })?;
             out = (st.nrows as u64 / SIFT_GRANULE_ROWS as u64).max(1);

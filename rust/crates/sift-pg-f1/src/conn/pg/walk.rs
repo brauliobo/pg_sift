@@ -11,8 +11,7 @@ use crate::conn::fill_found::found_proof;
 use crate::conn::pg::io::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT, conn_rel_info};
 use crate::conn::{
     ConnJournalInfo, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC, SiftConnTagsC,
-    SiftRsConnChangedArgs, sift_rs_conn_changed, sift_rs_conn_gen, sift_rs_conn_tags, sift_rs_conn_take,
-    sift_rs_conn_vouches,
+    SiftRsConnChangedArgs, sift_rs_conn_changed, sift_rs_conn_tags, sift_rs_conn_take, sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::open_table::in_context;
@@ -205,9 +204,6 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
 pub unsafe extern "C" fn sift_conn_resolve(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_result(index, || sift_rs_conn_lifecycle(&*heap, &*index, false)) };
 }
-pub unsafe fn sift_conn_alter(index: *mut HostRel) {
-    unsafe { pg_result(index, || crate::conn::driver::alter_connections(&*index)) };
-}
 pub unsafe extern "C" fn sift_conn_leaves(
     index: *mut HostRel,
     defs: *mut SiftColDef,
@@ -276,9 +272,6 @@ pub unsafe extern "C" fn sift_conn_take(
             sift_rs_conn_take(heap, index, resolve, stamp, gen_out, out)
         })
     }
-}
-pub unsafe fn sift_conn_gen(index: *mut HostRel, gen_out: &mut SiftConnGenC) -> bool {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(index, false, |out| sift_rs_conn_gen(index, gen_out, out)) }
 }
 pub unsafe extern "C" fn sift_conn_vouches(
     heap: *mut HostRel,
@@ -352,17 +345,19 @@ pub unsafe extern "C" fn sift_rs_f1_jops_take(
 }
 pub unsafe extern "C" fn sift_rs_f1_jops_state(index: *mut HostRel, lineage: *mut u64, records: *mut u64) -> bool {
     unsafe {
-        let mut g = SiftConnGenC { lineage: 0, records: 0, trim: 0, _pad: 0 };
-        if !(sift_conn_gen(index, &mut g)) {
-            return false;
-        }
-        *lineage = g.lineage;
-        *records = g.records;
-        true
+        pg_result_out(index, false, |out| {
+            let (generation, valid) = connection_generation(&*index)?;
+            if valid {
+                *lineage = generation.lineage;
+                *records = generation.records;
+            }
+            *out = valid;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { sift_conn_alter(index) };
+    unsafe { pg_result(index, || crate::conn::driver::alter_connections(&*index)) };
 }
 pub unsafe extern "C" fn sift_rs_f1_jops_fill(index: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { pg_result(index, || sift_rs_conn_fill_srf(&*index, &*fcinfo)) };

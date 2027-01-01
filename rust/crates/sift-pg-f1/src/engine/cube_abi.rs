@@ -100,13 +100,13 @@ pub(super) fn zero_unit_agg() -> SiftSrcUnitAggC {
 pub(crate) fn with_f1_rel<T>(
     relid: u32,
     is_table: bool,
-    body: impl FnOnce(&SiftF1RelC) -> Result<T, SiftError>,
+    body: impl FnOnce(&sift_abi::HostRel) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     unsafe {
         let mut rel = SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() };
         let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
         sift_pg_base::host_result!(request.call())?;
-        let res = body(&rel);
+        let res = body(&*rel.rel);
         request.b0 = false;
         let _ = sift_pg_base::host_result!(request.call());
         res

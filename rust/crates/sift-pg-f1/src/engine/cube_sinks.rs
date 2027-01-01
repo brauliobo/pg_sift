@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f1_dc_offer(
 pub(crate) unsafe fn rollup_coverage(
     cube: &CubeState,
     stored: &SiftSrcPreaggC,
-    index: *mut HostRel,
+    index: &HostRel,
 ) -> Result<f64, SiftError> {
     let needs_rollup = cube.nkeys > 1 || cube.preds.iter().any(|p| p.leaf != cube.hist_leaf);
     if !needs_rollup || cube.rollup.is_none() {
@@ -326,5 +326,5 @@ pub(crate) unsafe fn rollup_coverage(
     if !unsafe { sift_rs_eng_rollup_covers(&rollups, cube.need.all, &leaves, &extremes, &columns) } {
         return Ok(0.0);
     }
-    crate::engine::pg::cube_rd::rows_per_unit_share(unsafe { &*index })
+    crate::engine::pg::cube_rd::rows_per_unit_share(index)
 }

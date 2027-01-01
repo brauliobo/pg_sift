@@ -4,9 +4,7 @@ use crate::bm25::SiftSegEntry;
 use crate::conn::decl::sift_conn_specs_free;
 use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit};
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
-use crate::conn::{
-    SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen, sift_rs_conn_take,
-};
+use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnSpecsC, connection_generation, sift_rs_conn_take};
 use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
@@ -195,9 +193,7 @@ pub unsafe fn sift_rs_conn_enable(
     let (heap_r, index_r) = unsafe { (&*heap, &*index) };
     let (has_children, tag_ok) = cpg::check_key_for_enable(heap_r, index_r, tag_att)?;
     if has_children {
-        let mut cgen = SiftConnGenC::default();
-        let ok =
-            sift_pg_base::guard::result_out(false, |output| unsafe { sift_rs_conn_gen(index, &mut cgen, output) })?;
+        let (cgen, ok) = connection_generation(index_r)?;
         if ok && tag_ok {
             unsafe { *out_lineage = cgen.lineage };
             return Ok(());

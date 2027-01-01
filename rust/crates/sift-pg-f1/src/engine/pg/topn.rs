@@ -46,7 +46,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut sift_abi::PgNode) -> R
 }
 unsafe fn gwalk_rows_impl(
     sh: &WalkShape<'_>,
-    index: *mut HostRel,
+    index: &HostRel,
     indexqual: *mut sift_abi::PgList,
     sel: f64,
 ) -> Result<f64, SiftError> {
@@ -56,7 +56,7 @@ unsafe fn gwalk_rows_impl(
         };
         let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
         let _rs =
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false).try_run()?
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index.as_ptr(), p3: ptr::from_mut(&mut st), b0: false).try_run()?
     ;
         let group = st.gord_group[leaf as usize];
         let mut pinned = false;
@@ -87,14 +87,14 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     unsafe {
         pg_global::result(|| {
             att = crate::engine::cube_abi::with_f1_rel(relid, false, |rel| {
-                let rkl =
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.rel, b0: false).try_run()?;
+                let rkl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 4, p0: rel.as_ptr(), b0: false)
+                    .try_run()?;
                 let leaf = rkl.i32s_3;
                 if leaf < 0 {
                     return Ok(0);
                 }
-                let rlay =
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: false).try_run()?;
+                let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: false)
+                    .try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
                 Ok(opt_slice(lay.leaf, lay.nleaves.max(0) as usize)[leaf as usize].attno)
             })?;
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
             let mut sh = rows_shape(spec)?;
             sh.clauses = spec.vqual.cast();
             walked = crate::engine::cube_abi::with_f1_rel(spec.relid, false, |rel| {
-                gwalk_rows_impl(&sh, rel.rel, spec.indexqual.cast(), sel)
+                gwalk_rows_impl(&sh, rel, spec.indexqual.cast(), sel)
             })?;
             Ok(())
         });
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap.cast(), None);
+            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, &*heap, &*index, snap.cast(), None);
             let Ok((true, winners)) = gw_res else {
                 let _ = table_close(heap, NO_LOCK);
                 let _ = index_close(index, NO_LOCK);
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let indkey = opt_slice(im.indkey, im.natts as usize);
             let keys = sh.keys.iter().map(|key| (key.typid, indkey[(key.attno - 1) as usize])).collect();
             let (skipped, fetched) = (winners.skipped, winners.fetched);
-            let (reader, slot) = (RowReader::open(heap, snap.cast())?, HeapRowSlot::for_table(heap)?);
+            let (reader, slot) = (RowReader::open(&*heap, snap.cast())?, HeapRowSlot::for_table(&*heap)?);
             let s = Box::new(TopNSrc { cx, heap, keys, winners, fetched, reader, slot });
             index_close(index, NO_LOCK)?;
             let raw = Box::into_raw(s);

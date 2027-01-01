@@ -81,16 +81,16 @@ pub(crate) struct HeapRowSlot(*mut HostSlot);
 impl HeapRowSlot {
     /// # Safety
     /// `heap` is open and stays so, like the current context, until the slot is dropped.
-    pub(crate) unsafe fn for_table(heap: *mut HostRel) -> Result<Self, SiftError> {
-        let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run() }?;
+    pub(crate) unsafe fn for_table(heap: &HostRel) -> Result<Self, SiftError> {
+        let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run() }?;
         Ok(Self(slot.p1.cast()))
     }
     /// A slot for values that no heap row holds.
     ///
     /// # Safety
     /// As for `for_table`.
-    pub(crate) unsafe fn for_values(heap: *mut HostRel) -> Result<Self, SiftError> {
-        let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap, b0: true).try_run() }?;
+    pub(crate) unsafe fn for_values(heap: &HostRel) -> Result<Self, SiftError> {
+        let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.as_ptr(), b0: true).try_run() }?;
         Ok(Self(slot.p1.cast()))
     }
     /// The value of a column of the row in the slot, none when it is null.
@@ -126,8 +126,8 @@ pub(crate) struct RowReader {
 impl RowReader {
     /// # Safety
     /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
-    pub(crate) unsafe fn open(heap: *mut HostRel, snapshot: *mut sift_abi::HostSnap) -> Result<Self, SiftError> {
-        let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap).try_run() }?;
+    pub(crate) unsafe fn open(heap: &HostRel, snapshot: *mut sift_abi::HostSnap) -> Result<Self, SiftError> {
+        let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run() }?;
         Ok(Self { fetch: fetch.p1.cast(), snapshot })
     }
     /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
@@ -164,8 +164,8 @@ pub(super) struct SiftStoreQualsC {
 pub(crate) struct WalkHost<'a> {
     pub sh: WalkShape<'a>,
     pub lay: *const SiftSrcLayoutC,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
+    pub heap: &'a HostRel,
+    pub index: &'a HostRel,
     pub heap_att: i16,
     pub typid: u32,
     pub collid: u32,
@@ -218,8 +218,8 @@ fn bt_commute(strat: i32) -> i32 {
         _ => 0,
     }
 }
-pub(crate) unsafe fn int_leaf(lay: *const SiftSrcLayoutC, index: *mut HostRel, att: i16) -> Result<c_int, SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
+pub(crate) unsafe fn int_leaf(lay: *const SiftSrcLayoutC, index: &HostRel, att: i16) -> Result<c_int, SiftError> {
+    let im = unsafe { rel_meta_info(index.as_ptr())? };
     for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }.iter().enumerate() {
         if k == att {
             let lp = unsafe { sift_f1_att_leaf(lay, (c + 1) as i32) };
@@ -311,13 +311,13 @@ pub(crate) unsafe fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, Si
         if leaf < 0 {
             return Ok(None);
         }
-        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap).try_run()? };
+        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap.as_ptr()).try_run()? };
         Ok(Some((leaf, rtd.u32s_0)))
     })
 }
 pub(crate) unsafe fn walk_shape_init(
     sh: &WalkShape<'_>,
-    index: *mut HostRel,
+    index: &HostRel,
 ) -> Result<Option<(*const SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
     let lead = &sh.keys[sh.lead];
     let text = lead.typid == TEXTOID && sh.collid != 0;
@@ -330,7 +330,7 @@ pub(crate) unsafe fn walk_shape_init(
     if rnh.b0 {
         return Ok(None);
     }
-    let im = unsafe { rel_meta_info(index)? };
+    let im = unsafe { rel_meta_info(index.as_ptr())? };
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     for k in sh.keys {
         if k.attno > im.natts
@@ -342,7 +342,8 @@ pub(crate) unsafe fn walk_shape_init(
             return Ok(None);
         }
     }
-    let rlay = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index, b0: false).try_run()? };
+    let rlay =
+        unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()? };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let lp = unsafe { sift_f1_att_leaf(lay, lead.attno) };
     if lp.is_null() {
@@ -412,7 +413,7 @@ impl WalkHost<'_> {
         if self.read(t, &self.exact)? {
             return Ok(&self.exact);
         }
-        let index = unsafe { rel_meta_info(self.index) }?.oid;
+        let index = unsafe { rel_meta_info(self.index.as_ptr()) }?.oid;
         Err(SiftError::invariant(format!(
             "the heap holds no row at the address ({},{}) of an exact entry of index {index}",
             entry_block(t),

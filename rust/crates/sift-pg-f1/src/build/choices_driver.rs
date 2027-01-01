@@ -380,8 +380,7 @@ pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c
         Ok(())
     }
 }
-pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let fc = unsafe { &*fcinfo };
+pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
     let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
     let res = (|| -> Result<(), SiftError> {
         let (found, _, _) = unsafe { derive_all(Some(&*heap), &*index, SIFT_CHOICE_ALL)? };
@@ -406,7 +405,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
     res?;
     cl_res
 }
-pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(unsafe { &*fcinfo })?;
+pub(crate) fn help_impl(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+    let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(fcinfo)?;
     unsafe { sift_rs_ch_help_run(rsi.cast(), rows_ptr, nrows, all, slug, sift_agg_refusal_row, sift_cpg_ch_help_row) }
 }

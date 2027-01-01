@@ -4,10 +4,9 @@ use crate::abi::pg_req::F1A_TAG_RELABEL as TAG_RELABEL;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
 use crate::abi::pg_req::{ParallelBuild, ParallelJson, ParallelPlanner, ParallelWorker, RootDescriptor, RootOptions};
 use crate::abi::ws::SiftSrcUnitC;
-use crate::amscan::pg::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::cube_abi::SiftF1UnitSinkC;
-use crate::engine::pagg_sql::{PaggSqlCbs, sift_rs_col_unit_pagg_sql};
+use crate::engine::pagg_sql::sift_rs_col_unit_pagg_sql;
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl};
 use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
@@ -28,7 +27,7 @@ use sift_abi::col::{
     SIFT_COLT_INT4, SIFT_COLT_NUMERIC,
 };
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ERRCODE_NULL_NOT_ALLOWED;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -49,39 +48,31 @@ pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut Sift
         });
     }
 }
-pub(crate) unsafe fn sift_cpg_pagg_index_info(
-    index: *mut HostRel,
-    major_out: &mut u16,
-    schema_out: &mut *const SiftColSchema,
-    desc_out: &mut *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn preagg_schema(index: &HostRel) -> Result<Option<&SiftColSchema>, SiftError> {
     unsafe {
-        let rfm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index).try_run()?;
-        let major = rfm.u32s_0 as u16;
-        *major_out = major;
-        if major != 2 {
-            let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
-            *schema_out = rcr.p3.cast();
-            *desc_out = index.cast();
+        let format = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.as_ptr()).try_run()?;
+        if format.u32s_0 as u16 == 2 {
+            return Ok(None);
         }
-        Ok(())
+        let options = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
+        Ok(Some(&*options.p3.cast()))
     }
 }
-pub(crate) unsafe fn sift_cpg_pagg_attname(desc: *mut sift_abi::PgTupleDesc, attno: i16) -> *const c_char {
-    let mut r = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: desc);
+pub(crate) unsafe fn sift_cpg_pagg_attname(index: &HostRel, attno: i16) -> *const c_char {
+    let mut r = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.as_ptr());
     unsafe {
         let _ = r.try_call();
     };
     r.p1.cast()
 }
-unsafe fn key_text_impl(index: *mut HostRel, def: &SiftColDef, key: i64) -> Result<usize, SiftError> {
+pub(crate) unsafe fn key_text(index: &HostRel, def: &SiftColDef, key: i64) -> Result<usize, SiftError> {
     unsafe {
         if def.lane > 0 || def.lanes > 1 {
             let s = cstr_of(&format!("{key}"));
             let rt = pg::f4_datum(0, false, 0.0, true, s.as_ptr().cast(), s.as_bytes().len() as u32, false, 0)?;
             return Ok(rt as usize);
         }
-        let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(def.attno), p0: index).try_run()?;
+        let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(def.attno), p0: index.as_ptr()).try_run()?;
         let mut typid = rtd.u32s_0;
         if def.col_type == SIFT_COLT_BOOL {
             typid = 16;
@@ -121,43 +112,19 @@ unsafe fn key_text_impl(index: *mut HostRel, def: &SiftColDef, key: i64) -> Resu
         Ok(ro.u64s_1 as usize)
     }
 }
-unsafe fn pagg_key_text_cb(
-    index: *mut HostRel,
-    def: *const SiftColDef,
-    key: i64,
-    out: *mut usize,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        status_from_res(
-            (|| -> Result<(), SiftError> {
-                let d = key_text_impl(index, &*def, key)?;
-                *out = d;
-                Ok(())
-            })(),
-            eb,
-        )
-    }
+pub(crate) fn w128_numeric(lo: u64, hi: i64, scale: c_int) -> Result<usize, SiftError> {
+    let r =
+        unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: lo, i64s_0: hi, i32s_2: scale).try_run()? };
+    Ok(r.u64s_0 as usize)
 }
-unsafe fn pagg_w128_num_cb(lo: u64, hi: i64, scale: c_int, out: *mut usize, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: lo, i64s_0: hi, i32s_2: scale);
-        let res = r.try_call();
-        if res.is_ok() {
-            *out = r.u64s_0 as usize;
-        }
-        status_from_res(res, eb)
-    }
-}
-static PAGG_SQL_CBS: PaggSqlCbs = PaggSqlCbs { key_text: pagg_key_text_cb, w128_numeric: pagg_w128_num_cb };
 unsafe fn check_arg_required(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     argno: c_int,
     func: &str,
     name: &str,
 ) -> Result<(), SiftError> {
     unsafe {
-        if crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo, argno) {
+        if crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo.as_ptr(), argno) {
             return pg_error(
                 ERRCODE_NULL_NOT_ALLOWED,
                 &format!("{func}: the argument {name} must not be NULL"),
@@ -172,9 +139,10 @@ unsafe fn check_arg_required(
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result(|| {
+            let fcinfo = &*fcinfo;
             check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
             check_arg_required(fcinfo, 1, "sift.col_unit_agg", "leaf")?;
-            sift_rs_col_unit_pagg_sql(fcinfo, false, &PAGG_SQL_CBS)
+            sift_rs_col_unit_pagg_sql(fcinfo, false)
         });
     }
     0
@@ -183,9 +151,10 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::H
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result(|| {
+            let fcinfo = &*fcinfo;
             check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
             check_arg_required(fcinfo, 1, "sift.col_unit_hist", "dim")?;
-            sift_rs_col_unit_pagg_sql(fcinfo, true, &PAGG_SQL_CBS)
+            sift_rs_col_unit_pagg_sql(fcinfo, true)
         });
     }
     0

@@ -61,17 +61,17 @@ fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
         Ok(ops)
     }
 }
-fn open_relation(relid: u32) -> Result<*mut c_void, SiftError> {
-    Ok(unsafe { crate::root::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)? }.cast())
+fn open_relation(relid: u32) -> Result<*mut HostRel, SiftError> {
+    unsafe { crate::root::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true) }
 }
-fn open_rel_must_exist(relid: u32, is_table: bool) -> Result<(*mut c_void, *mut c_void), SiftError> {
+fn open_rel_must_exist(relid: u32, is_table: bool) -> Result<(*mut HostRel, *mut HostRel), SiftError> {
     unsafe {
         let rel = open_relation(relid)?;
         let heap = if is_table {
             rel
         } else {
-            let rm = rel_meta_info(rel.cast())?;
-            table_open(rm.indrelid, ACCESS_SHARE_LOCK)?.cast()
+            let rm = rel_meta_info(rel)?;
+            table_open(rm.indrelid, ACCESS_SHARE_LOCK)?
         };
         Ok((rel, heap))
     }
@@ -95,7 +95,7 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     out.has_cube = unsafe { sift_rs_f1_pa_keeps_cubes(relid, is_table) };
     if out.has_cube {
         out.has_cube = crate::engine::cube_abi::with_f1_rel(relid, is_table, |rel| {
-            let pa = unsafe { crate::engine::pg::cube::preagg_info(rel.rel, is_table)? };
+            let pa = crate::engine::pg::cube::preagg_info(rel, is_table)?;
             let mut found = false;
             let (mut dim, mut meas) = (-1, -1);
             for d in 0..pa.ndims as usize {
@@ -107,7 +107,8 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
             }
             if found {
                 let rlay = unsafe {
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table).try_run()?
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
+                        .try_run()?
                 };
                 let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
                 let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
@@ -121,7 +122,7 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -135,10 +136,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
         let ops = test_ops_of(relid, is_table)?;
         let (rel, heap) = open_rel_must_exist(relid, is_table)?;
         let res = (|| -> Result<(), SiftError> {
-            let heap_att = heap_attribute(rel.cast(), is_table, att)?;
+            let heap_att = heap_attribute(&*rel, is_table, att)?;
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(heap_att), p0: heap).try_run()?;
             let typid = rtd.u32s_0;
-            let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
+            let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
             let rsi = rsrf.p1;
             let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.cast::<CSiftAggSpec>();
             let key_col_ptr = palloc_cur(size_of::<CSiftAggCol>(), true)?.cast::<CSiftAggCol>();
@@ -235,14 +236,14 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             loop_res
         })();
         if !is_table {
-            let _ = table_close(heap.cast(), NO_LOCK);
+            let _ = table_close(heap, NO_LOCK);
         }
-        let _ = relation_close(rel.cast(), NO_LOCK);
+        let _ = relation_close(rel, NO_LOCK);
         res
     }
 }
 pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     att: c_int,
@@ -255,7 +256,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         let unnest_run = require_cb((*ops.jsonb).unnest_run, "unnest_run")?;
         let (rel, heap) = open_rel_must_exist(relid, is_table)?;
         let res = (|| -> Result<(), SiftError> {
-            let heap_att = heap_attribute(rel.cast(), is_table, att)?;
+            let heap_att = heap_attribute(&*rel, is_table, att)?;
             let etype = if recordset {
                 INT4OID
             } else {
@@ -264,13 +265,13 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 pg::get_element_type(rtd.u32s_0)?
             };
             let gtype = if group_att > 0 {
-                let gha = heap_attribute(rel.cast(), is_table, group_att)?;
+                let gha = heap_attribute(&*rel, is_table, group_att)?;
                 let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(gha), p0: heap).try_run()?;
                 rtd.u32s_0
             } else {
                 0
             };
-            let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
+            let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
             let rsi = rsrf.p1;
             let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.cast::<CSiftAggSpec>();
             let x_ptr = palloc_cur(size_of::<CSiftAggExt>(), true)?.cast::<CSiftAggExt>();
@@ -368,14 +369,14 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             Ok(())
         })();
         if !is_table {
-            let _ = table_close(heap.cast(), NO_LOCK);
+            let _ = table_close(heap, NO_LOCK);
         }
-        let _ = relation_close(rel.cast(), NO_LOCK);
+        let _ = relation_close(rel, NO_LOCK);
         res
     }
 }
 pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     relid: u32,
     is_table: bool,
     blks_out: &mut *mut u32,
@@ -385,8 +386,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = test_ops_of(relid, is_table)?;
-        let rarg =
-            pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo, b1: true, b2: true).try_run()?;
+        let rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo.as_ptr(), b1: true, b2: true)
+            .try_run()?;
         let ra = pg::datum_get_array_type_p(rarg.u64s_0, true)?;
         let nt = ra.6.max(0) as usize;
         let el_ptr: *const usize = ra.4.cast();
@@ -426,7 +427,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
     unsafe {
         let rel = open_relation(relid)?;
         let res = (|| -> Result<(), SiftError> {
-            let heap_att = heap_attribute(rel.cast(), is_table, att)?;
+            let heap_att = heap_attribute(&*rel, is_table, att)?;
             let mut inp: SiftAggInputC = FromZeros::new_zeroed();
             let _rini =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut inp), p1: rel, b0: is_table, b1: !is_table).try_run()?
@@ -473,25 +474,25 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
             let _rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true).try_run()?;
             loop_res
         })();
-        let _ = relation_close(rel.cast(), NO_LOCK);
+        let _ = relation_close(rel, NO_LOCK);
         res
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(0, fcinfo, out)) }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(0, &*fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(1, fcinfo, out)) }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(1, &*fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(2, fcinfo, out)) }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(2, &*fcinfo, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, fcinfo, out)) }
+    unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, &*fcinfo, out)) }
 }
 unsafe fn put_row<const N: usize>(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
@@ -502,9 +503,9 @@ unsafe fn put_row<const N: usize>(
     let st = unsafe { crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2) };
     crate::common::check_host_st(st, &eb2)
 }
-unsafe fn heap_attribute(rel: *mut HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
+unsafe fn heap_attribute(rel: &HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
     unsafe {
-        let rm = rel_meta_info(rel)?;
+        let rm = rel_meta_info(rel.as_ptr())?;
         let heap_att = if is_table {
             att as i16
         } else {
