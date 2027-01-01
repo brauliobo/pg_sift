@@ -242,7 +242,7 @@ def read_cases(only, shard=None, compact=False):
             continue
         p = (l.split("\t") + [""] * 10)[:10]
         raw_min = int(p[9] or 0)
-        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8], raw_min if compact else 0)
+        c = Case(p[0], p[1], int(p[2]), p[3], p[4], *(x.replace("\\n", "\n") for x in p[5:8]), p[8], raw_min)
         entries.append((c, raw_min))
     return [c for c in shard_cases(entries, shard) if only is None or re.search(only, c.name)]
 
@@ -857,6 +857,7 @@ def selftest():
     s4 = [read_cases(None, (i, 4), compact=True) for i in range(1, 5)]
     assert all(c.min_rows > 0 for c in s4[0]) and s4[0], "shard 1/4 holds the MIN_ROWS > 0 cases"
     assert all(c.min_rows == 0 for shard_list in s4[1:] for c in shard_list), "shards 2..4 hold no MIN_ROWS > 0 cases"
+    assert read_cases("^merge$")[0].min_rows == 50000, "MIN_ROWS applies even without --compact"
     w = [sum(case_weight(c) for c in shard_list) for shard_list in s4[1:]]
     assert max(w) - min(w) <= 4, f"shards 2..4 weights skewed: {w}"
     assert case_uses_d(Case("a", "slope", 12, "sampled", "clean", "", "select 1 from {d};", "", "")) and not case_uses_d(case)

@@ -1,6 +1,5 @@
 1	const	SIFT_AUX_SKIP_AGG_CAP
 1	const	SIFT_COL_ARRLEN_LANES
-39	struct	DictLook
 15	struct	SegHead
 19	struct	SiftCTest
 10	struct	SiftCcInfo

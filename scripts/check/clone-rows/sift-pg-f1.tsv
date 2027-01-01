@@ -1,12 +1,9 @@
 8	block	batch_copy_run
-7	block	colb_btree_build_par
+8	block	colb_btree_build_par
 10	block	decode_cube_owned
 13	block	decode_cube_owned
-14	block	read_one_chunk
 12	block	sift_cpagg_rollup_decode_need
 10	block	sift_live2_set_bounds
-10	block	sift_rs_col_gorder_strrank
-13	block	sift_rs_test_unit_cube_damage
 8	block	sift_rs_test_unit_run_damage
 1	const	ACCESS_SHARE_I
 1	const	ARENA_SLOTS
@@ -70,14 +67,13 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
-40	fn	add_ordered_paths_pg_try
 9	fn	arena_rebuild_release_cb
+8	fn	before
 5	fn	begin_unique_scan
 3	fn	bit_clear
 4	fn	bit_is_set
 4	fn	bit_is_set
 4	fn	bit_is_set
-3	fn	bit_test
 3	fn	bit_test
 4	fn	bitmap_test
 10	fn	bt_commute
@@ -86,38 +82,34 @@
 5	fn	check_prepared_seg_format
 8	fn	civil_month
 13	fn	cmp_clause
-11	fn	colb_writer_begin
+8	fn	colb_writer_begin
 4	fn	colp_gate_await
 4	fn	colp_gate_open
 4	fn	compare_texts
 2	fn	conn_slot_word_rs
+7	fn	conn_text_impl
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
-9	fn	create_context
 3	fn	crun_key
-6	fn	cseg_dict
 7	fn	cseg_prune_sets_try
-3	fn	cstr_datum
-3	fn	cstr_datum
 3	fn	cstr_of
 10	fn	cvals_shrink
-2	fn	decode
 2	fn	def_arrlen_head
 2	fn	def_arrlen_head
 4	fn	def_is_shape
 5	fn	dict_count
+6	fn	dict_peek_or_look
 2	fn	entry_key
-7	fn	explain_connection
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
-2	fn	for_values
 3	fn	from_rs_tomb
 6	fn	get_byte
+5	fn	gexact_cx_impl
 2	fn	given
-7	fn	gkept_drop
+8	fn	gkept_find_free_impl
 12	fn	gord_keys
 16	fn	gord_window
 5	fn	gorder_count
@@ -132,7 +124,6 @@
 3	fn	hash_combine64
 7	fn	hash_u32
 6	fn	hyb_vtype
-8	fn	indexed_att_names
 2	fn	int_key_type
 2	fn	ip_to_key
 4	fn	ip_to_key
@@ -142,7 +133,10 @@
 4	fn	key_of
 3	fn	keys
 2	fn	keys_begin
+8	fn	lane_refresh_try
+5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
+5	fn	lock_meta
 6	fn	log_victim_key
 3	fn	meas_views_ref
 15	fn	merge_segments_simple
@@ -153,7 +147,8 @@
 3	fn	open
 2	fn	open_groups
 2	fn	opt_connect
-7	fn	opt_str
+5	fn	opt_str
+3	fn	order_array_options
 4	fn	order_leaves
 17	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
@@ -170,7 +165,6 @@
 9	fn	root_cap
 2	fn	row_hash
 8	fn	row_list_len
-4	fn	run_col_caps
 3	fn	run_head_count
 2	fn	rv_from_c
 11	fn	scan_prune_group_tids_impl
@@ -185,6 +179,7 @@
 6	fn	sift_agg_key_bin_ptr
 8	fn	sift_col_amgettuple
 6	fn	sift_col_f1_sections
+8	fn	sift_col_index_ref
 8	fn	sift_col_open_index
 3	fn	sift_col_ordered_type
 6	fn	sift_col_pagg_spec
@@ -199,7 +194,6 @@
 11	fn	sift_cpagg_cube
 5	fn	sift_cpagg_rollup_syntax
 4	fn	sift_cpg_f1_agg_merge_dist
-2	fn	sift_cpg_f1_sink_offer
 2	fn	sift_cpg_f1rd_seg_hist
 5	fn	sift_cpg_f1rd_unit_agg
 2	fn	sift_cpg_f1rd_unit_except
@@ -213,28 +207,26 @@
 16	fn	sift_cwbuf_append
 6	fn	sift_dir_read
 8	fn	sift_dir_read_segs
-15	fn	sift_f1_src_fetch
 10	fn	sift_f1_src_filter_key
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
-12	fn	sift_lane_link
-14	fn	sift_lane_lock_tail
-15	fn	sift_lane_rotate
-8	fn	sift_lane_rotate_ex
-19	fn	sift_lane_seal_ex
-17	fn	sift_live2_bounds_header
-4	fn	sift_live2_dead
-4	fn	sift_live2_dirty
-8	fn	sift_live2_region
+7	fn	sift_lane_extents
+13	fn	sift_lane_link
+12	fn	sift_lane_rotate
+6	fn	sift_live2_bounds_header
+6	fn	sift_live2_dead
+5	fn	sift_live2_dead_all
+6	fn	sift_live2_dead_fields
+3	fn	sift_live2_dirty
+6	fn	sift_live2_region
 4	fn	sift_live_clear
 4	fn	sift_r3_conn_tags_fill_cb
 4	fn	sift_rs_chunkspool_seal
 9	fn	sift_rs_col_amrestrpos
-17	fn	sift_rs_col_gorder_range
-14	fn	sift_rs_col_gorder_seek
 33	fn	sift_rs_col_hist_subtract
 3	fn	sift_rs_col_lane_n
 15	fn	sift_rs_col_maint_sql
+3	fn	sift_rs_colb_range_of_val
 15	fn	sift_rs_cwbuf_batches_shared
 4	fn	sift_rs_f1_dirchain_memo_oldest
 8	fn	sift_rs_f1_idx_seg_elem_count
@@ -261,7 +253,6 @@
 3	fn	space_fits
 3	fn	sr_sample_next
 3	fn	src_bit
-11	fn	src_filter_key_try
 22	fn	srcsel_read_lane_impl
 2	fn	starts_ci
 4	fn	status_put
@@ -270,7 +261,6 @@
 2	fn	super_count
 2	fn	super_span
 7	fn	test_flag
-2	fn	text
 3	fn	tid_parts
 4	fn	tid_to_key
 4	fn	tid_to_key
@@ -278,13 +268,13 @@
 4	fn	tid_to_key_d
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
-3	fn	trk_index_open
+2	fn	trk_index_open
 8	fn	try_lock_for_report
 3	fn	try_raise_seg_corrupt
 5	fn	try_read_checked_buf
 2	fn	typed_leaf
 6	fn	vec_class
-16	fn	zone_inline_matches
+15	fn	zone_inline_matches
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	Drop the btree and build again: the key ranges number their
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
@@ -311,6 +301,7 @@
 7	struct	LayoutView
 8	struct	LivePages
 5	struct	OwnedMergeMeas
+6	struct	RefusalRow
 5	struct	SegmentPartRow
 5	struct	SiftAggJsonValueC
 6	struct	SiftAggPgItemC
@@ -499,6 +490,7 @@
 1	text	a sift_col index of format major 1 has no scope keyed by a d
 1	text	a stored row without its tuple
 1	text	a stored row without its tuple
+1	text	a string rank of an order of numbers
 1	text	expected ( after cube
 1	text	expected ( after rollup
 1	text	expected ) at the end of cube(...)
@@ -520,6 +512,7 @@
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
 1	text	missing scope run schema
+1	text	missing segment context
 1	text	missing write transaction
 1	text	missing write transaction
 1	text	no memory for the rows of a batch
@@ -548,8 +541,6 @@
 1	text	sift: shift allocation differs from its plan
 1	text	sift: shift allocation differs from its plan
 1	text	sift_col build needs more than % segments
-1	text	sift_col build segment
-1	text	sift_col build segment
 1	text	sift_col build: a range of the btree needs more units than t
 1	text	sift_col index \"%\" connected to %(%) through foreign key \
 1	text	sift_col index \"%\" does not track changes: sift.col_format

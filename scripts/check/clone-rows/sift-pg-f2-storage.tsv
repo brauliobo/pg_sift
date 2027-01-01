@@ -405,6 +405,7 @@
 13	fn	sift_f2_check_part
 3	fn	sift_f2_entry_meets_time
 9	fn	sift_f2_exc_blocks_pred
+8	fn	sift_f2_first_reaching
 8	fn	sift_f2_gbuf_hold
 10	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
@@ -482,7 +483,6 @@
 4	fn	sift_r3_del_maint_note_parts_try
 12	fn	sift_r3_derived_gran_rec_try
 6	fn	sift_r3_dv_ops_committed
-11	fn	sift_r3_dv_visible_rows
 4	fn	sift_r3_f2_build_stage_end
 13	fn	sift_r3_granule_filter_compressed_live
 6	fn	sift_r3_kll_sql_can_sketch

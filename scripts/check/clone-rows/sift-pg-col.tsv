@@ -17,10 +17,9 @@
 1	const	SIFT_STR_MEMO_MAX
 8	fn	add_int_hashed
 4	fn	begin_batch
-4	fn	btree_unique
 13	fn	capture_derived
 6	fn	check_dup_hop_err
-15	fn	check_select
+14	fn	check_select
 2	fn	col_mode
 3	fn	default
 22	fn	default
@@ -31,7 +30,6 @@
 14	fn	from
 2	fn	hist_fences
 12	fn	next
-8	fn	no_recorded_err
 8	fn	notice_err
 6	fn	pairs_multiset_index
 8	fn	pay_ht_insert
@@ -40,7 +38,7 @@
 5	fn	push_unique
 3	fn	register
 10	fn	reserve_elems
-11	fn	scope_users_vec
+10	fn	scope_users_vec
 5	fn	set_list_slot
 8	fn	sift_col_hear_may_make
 8	fn	sift_col_key_preds
@@ -51,9 +49,8 @@
 7	fn	sift_granule_exc_payload
 10	fn	sift_granule_open
 10	fn	sift_granule_open_part
-18	fn	sift_jrnl_inserted_rows
-10	fn	sift_jrnl_take
-12	fn	sift_jrnl_unchanged
+12	fn	sift_jrnl_inserted_rows
+12	fn	sift_jrnl_take
 12	fn	sift_keystore_intern
 10	fn	sift_lazy_granule_load
 15	fn	sift_lazy_granule_load_framed
@@ -64,7 +61,6 @@
 10	fn	sift_part_read_tids
 12	fn	sift_part_read_tstride
 12	fn	sift_part_read_vers
-4	fn	sift_r3_conn_major_of_try
 5	fn	sift_r3_pred_numeric_key_try
 6	fn	sift_r3_rel_create_cache_memo_try
 10	fn	sift_rs_scope_take
@@ -72,11 +68,9 @@
 3	fn	sift_shred_key
 7	fn	sift_srcfold_heap_quals
 11	fn	sift_srcfold_scankey_quals
-7	fn	stale_scopes
 2	fn	step_err
 6	fn	string
 8	fn	take_journals_loop
-3	fn	text_datum_bytes
 9	fn	to_cr3
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
 1	sql	Create or drop the scope indexes of its table instead.
@@ -178,7 +172,6 @@
 1	text	To build it without blocking the writers, name it, place it
 1	text	To name it, place it or keep it, make it first: %.
 1	text	\"%\" is a scope key store, managed by sift
-1	text	allocation size overflow
 1	text	allocation size overflow
 1	text	invalid sketches option \"%\": %
 1	text	missing joined scope table

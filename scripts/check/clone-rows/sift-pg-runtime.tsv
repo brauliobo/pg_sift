@@ -54,7 +54,7 @@
 3	fn	locator
 9	fn	max_extents
 2	fn	may_feed
-4	fn	named_in_errors
+3	fn	named_in_errors
 3	fn	open_index_lock
 5	fn	open_table
 2	fn	part_shard_hash

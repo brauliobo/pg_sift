@@ -77,7 +77,6 @@
 9	struct	SiftPreaggPaths
 11	struct	SiftPreaggPlan
 32	struct	SiftPreaggStored
-7	struct	SiftRadixPart
 8	struct	SiftRehomeStats
 7	struct	SiftScanWork
 14	struct	SiftScopeCubeAcc
