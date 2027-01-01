@@ -35,10 +35,9 @@ use crate::hooks::{sift_agg_col_order_ok, sift_agg_gen_compile};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel, CSiftAggResolver,
     PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PlanInputs, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL,
-    REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR, SAGG_J_INNER_EQUI, SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR,
-    TAG_FUNC_EXPR, TAG_GROUPING_FUNC, TAG_NULL_TEST, agg_arg_cmp_type, agg_class, agg_col_class, agg_kind_distinct,
-    agg_kind_valued, agg_refused_at, zero_col,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR,
+    SAGG_J_INNER_EQUI, SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_FUNC_EXPR, TAG_GROUPING_FUNC,
+    agg_arg_cmp_type, agg_class, agg_col_class, agg_kind_distinct, agg_kind_valued, agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg::{
@@ -166,7 +165,7 @@ fn var_is_map_key(
 fn distinct_counts_rows(
     ap: &CAggPlan,
     inputs: &PlanInputs<'_>,
-    unfiltered_r: PgRef<'_, sys::Node>,
+    unfiltered_r: PgRef<'_, sys::Aggref>,
 ) -> Result<bool, SiftError> {
     let (Some(x), Some(rel_r)) = (ap.seed(), inputs.base) else {
         return Ok(false);
@@ -174,12 +173,11 @@ fn distinct_counts_rows(
     if inputs.series
         || ap.ext_on_keeps_fact
         || (x.ndims > 0 && !ap.ext_no_fanout)
-        || !distinct_key_of_row_impl(unfiltered_r, rel_r.node())?
+        || !distinct_key_of_row_impl(unfiltered_r, rel_r)?
     {
         return Ok(false);
     }
-    let Some(agg) = unfiltered_r.cast::<sys::Aggref>() else { return Ok(false) };
-    let arg = agg.args().of::<sys::TargetEntry>().next().and_then(|t| t.expr()).and_then(unrelabeled);
+    let arg = unfiltered_r.args().of::<sys::TargetEntry>().next().and_then(|t| t.expr()).and_then(unrelabeled);
     if !arg.and_then(|e| e.cast::<sys::Var>()).is_some_and(|v| v.varnullingrels().is_empty()) {
         return Ok(false);
     }
@@ -207,7 +205,7 @@ fn distinct_counts_rows(
     Ok(false)
 }
 
-fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Node>, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
+fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
     let unfiltered = unfiltered_r.as_ptr().cast::<sift_abi::PgNode>();
     let inputs = ap.inputs();
     if unsafe { sift_agg_agg_kind_with_constant(unfiltered.cast(), ptr::from_mut(g).cast())? } {
@@ -217,14 +215,14 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Node>, g: &mut CSiftA
         return Ok(false);
     }
     if (g.kind == SAGG_COUNT || g.kind == SAGG_COUNT_DISTINCT)
-        && (count_counts_rows_impl(inputs.planner.map(PgRef::node), unfiltered_r)?
+        && (count_counts_rows_impl(inputs.planner, unfiltered_r)?
             || (g.kind == SAGG_COUNT_DISTINCT && distinct_counts_rows(ap, &inputs, unfiltered_r)?))
     {
         g.kind = SAGG_COUNT_STAR;
     } else if g.kind == SAGG_COUNT_DISTINCT
         && inputs.element.is_some()
         && !ap.ext_on_keeps_fact
-        && inputs.base.is_some_and(|rr| distinct_key_of_row_impl(unfiltered_r, rr.node()).unwrap_or(false))
+        && inputs.base.is_some_and(|rr| distinct_key_of_row_impl(unfiltered_r, rr).unwrap_or(false))
         && !mapped_distinct_cells_impl(ap)?
     {
         let a0_e = read::tle_expr(list_first((read::agg_args(unfiltered)).cast())?.cast::<c_void>()).cast::<c_void>();
@@ -238,38 +236,28 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Node>, g: &mut CSiftA
 
 fn distinct_case_as_filter(a_r: PgRef<'_, sys::Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a: *mut sift_abi::PgNode = a_r.as_ptr().cast();
-    let a0 = nodes::aggregate(a);
-    let a1 = nodes::aggregate_options(a);
-    if a0[3] != 0 || a1[1] == 0 || list_len(crate::pg::node_ptr(a0[2])) != 1 || a1[2] != 0 {
-        return Ok(a);
-    }
-    let ce = (read::tle_expr(list_first(crate::pg::node_ptr(a0[2]))?.cast::<c_void>())).cast::<c_void>();
-    if tag_of(ce.cast()) != TAG_CASE_EXPR {
-        return Ok(a);
-    }
-    let c0 = nodes::case_expr(ce.cast());
-    if c0[0] != 0 || list_len(crate::pg::node_ptr(c0[1])) != 1 {
-        return Ok(a);
-    }
-    if c0[2] != 0
-        && (tag_of(crate::pg::node_ptr(c0[2])) != TAG_CONST
-            || ((nodes::constant(crate::pg::node_ptr(c0[2]))[2] >> 32) & 1) == 0)
+    let Some(agg) = a_r.cast::<sys::Aggref>() else { return Ok(a) };
+    if agg.aggfilter().is_some() || agg.aggdistinct().is_empty() || agg.args().len() != 1 || !agg.aggorder().is_empty()
     {
         return Ok(a);
     }
-    let cw = nodes::case_when(list_first(crate::pg::node_ptr(c0[1]))?.cast());
-    let nt = throwing::strip_relabel(crate::pg::node_ptr(cw[0]))?;
-    if nt.is_null() || tag_of(nt) != TAG_NULL_TEST {
+    let expr = agg.args().of::<sys::TargetEntry>().next().and_then(|te| te.expr());
+    let Some(case) = expr.and_then(|n| n.cast::<sys::CaseExpr>()) else { return Ok(a) };
+    if case.arg().is_some()
+        || case.args().len() != 1
+        || case.defresult().is_some_and(|d| !d.cast::<sys::Const>().is_some_and(|c| c.constisnull()))
+    {
         return Ok(a);
     }
-    let n0 = nodes::null_test(nt);
-    if n0[2] != 0 || n0[0] != 1 {
+    let Some(arm) = case.args().of::<sys::CaseWhen>().next() else { return Ok(a) };
+    let test = arm.expr().and_then(unrelabeled).and_then(|e| e.cast::<sys::NullTest>());
+    if !test.is_some_and(|t| !t.argisrow() && t.nulltesttype() == sys::NullTestType::IS_NOT_NULL) {
         return Ok(a);
     }
     let out = crate::pg::node_ptr(copy_object(a)?);
-    set::agg_filter(out, copy_object(crate::pg::node_ptr(cw[0]))?);
-    let te = list_first((read::agg_args(out)).cast())?.cast::<c_void>();
-    set::target_expr(te.cast(), copy_object(crate::pg::node_ptr(cw[1]))?);
+    set::agg_filter(out, copy_object(super::node_ptr(arm.expr()))?);
+    let te = list_first(read::agg_args(out).cast())?;
+    set::target_expr(te.cast(), copy_object(super::node_ptr(arm.result()))?);
     Ok(out)
 }
 
@@ -289,7 +277,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
         set::agg_filter(unfiltered, 0);
         let (ph_ok, new_args) = placeholder_values_impl(Some(ap), a0[2])?;
         set::agg_args(unfiltered, crate::pg::node_ptr(new_args));
-        let Some(unfiltered_r) = PgRef::from_raw(unfiltered.cast()) else {
+        let Some(unfiltered_r) = PgRef::<sys::Aggref>::from_raw(unfiltered.cast()) else {
             return Ok(false);
         };
         if !ph_ok || !agg_kind_of(ap, unfiltered_r, &mut g)? {
@@ -308,8 +296,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
                 }
             }
         }
-        let Some(aggref) = unfiltered_r.cast::<sys::Aggref>() else { return Ok(false) };
-        let args = aggref.args();
+        let args = unfiltered_r.args();
         let expr = |i| args.get(i)?.cast::<sys::TargetEntry>()?.expr();
         if g.kind == SAGG_COUNT_DISTINCT
             && args.len() == 1
@@ -337,9 +324,9 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
             };
             let prev_fc = ap.in_filter_case;
             if g.kind == SAGG_COUNT {
-                let pvs = count_present_vars_impl(ap.inputs().planner.map(PgRef::node), unfiltered_r)?;
-                for &y in leaf::p_list_slice(pvs) {
-                    arg = y;
+                let pvs = count_present_vars_impl(ap.inputs().planner, unfiltered_r)?;
+                for y in pvs.iter().flatten() {
+                    arg = y.as_ptr().cast();
                     if cols_api::read_of_rs(ptr::from_mut(ap).cast(), arg, true, &mut g.arg)? {
                         break;
                     }
@@ -610,14 +597,14 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
     Ok(true)
 }
 
-pub fn affine_key(ap: &mut CAggPlan, e: u64) -> Result<bool, SiftError> {
+pub fn affine_key(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let (v, delta, typid) = affine_of_impl(e)?;
     let mut base = zero_col();
     let has_sets = ap.inputs().planner.and_then(|r| r.parse()).is_some_and(|q| !q.grouping_sets().is_empty());
-    let base_ok = !v.is_null()
+    let base_ok = v.is_some()
         && ap.spec.keys.count() > 0
         && !has_sets
-        && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), v, false, &mut base)?;
+        && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), super::node_ptr(v), false, &mut base)?;
     let (k0_att, k0_der, k0_typ) = if ap.spec.keys.count() > 0 {
         let k0 = ap.spec.keys[0];
         (k0.attno, k0.derive, k0.typid)
@@ -625,7 +612,7 @@ pub fn affine_key(ap: &mut CAggPlan, e: u64) -> Result<bool, SiftError> {
         (0, 0, 0)
     };
     let (ok, lo, hi) = affine_key_prepare(AffineKeyPrepareArgs {
-        has_var: !v.is_null(),
+        has_var: v.is_some(),
         nkeys: ap.spec.keys.count(),
         has_sets,
         base_ok,

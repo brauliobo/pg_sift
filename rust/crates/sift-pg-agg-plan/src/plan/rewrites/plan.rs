@@ -63,7 +63,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             let out_e = out_r.as_ptr().cast::<sift_abi::PgNode>();
             let is_nn_const = out_r.cast::<sys::Const>().is_some_and(|c| !c.constisnull());
             if (is_nn_const && !sets)
-                || affine_key(ap, out_e as usize as u64)?
+                || affine_key(ap, out_r)?
                 || (!sets && invoke::date_shift_key(ptr::from_mut(ap).cast(), out_e, ge_raw)? != 0)
             {
                 continue;
