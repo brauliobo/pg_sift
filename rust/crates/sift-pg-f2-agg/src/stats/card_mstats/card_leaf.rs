@@ -1,6 +1,6 @@
 use super::F2ColCardStats;
 use super::card::{
-    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS, card_open_part,
+    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS, SampleMode, card_open_part,
     choose_parts,
 };
 use crate::abi_readers::part_hdr_dims;
@@ -345,21 +345,6 @@ pub(super) unsafe fn copy_chosen_parts(
         granules
     })
 }
-pub(super) unsafe fn count_and_choose_parts(
-    rel: &HostRel,
-    locator: CRelFileLocator,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    plan: &crate::views::PlanView<'_>,
-    chosen: &mut [CardPart; SIFT_AGG_CARD_PARTS],
-    need_stats: bool,
-) -> Result<(u32, usize, u64), sift_host::SiftError> {
-    unsafe {
-        let total_parts: u32 = plan.total_nparts() as u32;
-        let mut read_rows = 0u64;
-        let nchosen = choose_parts(rel, locator, store, plan, chosen, total_parts, &mut read_rows, need_stats)?;
-        Ok((total_parts, nchosen, read_rows))
-    }
-}
 unsafe fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pc = leaf::preaggregate::PlanCacheGet {
@@ -382,8 +367,7 @@ unsafe fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx)
         }
         let plan = crate::views::PlanView::from_ref(plan_ref);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
-        let (total_parts, nchosen, _) =
-            count_and_choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, false)?;
+        let (nchosen, _, _) = choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, SampleMode::Hydrate)?;
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize)?;
         if fv.has_shm_key
             && (plan.manifest_version() != fv.shm_key.manifest_version || granules != u64::from(fv.granules))
@@ -391,7 +375,7 @@ unsafe fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx)
             fv.has_shm_key = false;
             fv.sample_stale = true;
             fv.live = plan.raw().total_rows.saturating_sub(plan.raw().total_dead);
-            fv.all_parts = (nchosen as u32) == total_parts && !fv.view.has_l0;
+            fv.all_parts = nchosen == plan.total_nparts() && !fv.view.has_l0;
         }
         fv.nchosen = nchosen as u32;
         fv.granules = granules as u32;

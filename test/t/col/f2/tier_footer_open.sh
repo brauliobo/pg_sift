@@ -11,7 +11,7 @@
 python3 -c 'import ctypes; ctypes.CDLL("libcurl.so.4")' 2>/dev/null || { echo "1..0 # SKIP python3 or libcurl.so.4 is not on this host"; exit 0; }
 [[ -n ${SIFT_TESTING:-} ]] || { echo "1..0 # SKIP needs pg_sift_test"; exit 0; }
 
-plan 9
+plan 10
 MOCK_PORT=$((SIFT_PORT + 9))
 python3 "${SIFT_REPO:?}/test/t/table/f2/object_store_mock.py" "$MOCK_PORT" &
 MOCK=$!
@@ -43,7 +43,10 @@ check "tiered part uses Format 2.4 Remote Object v2 with compat bit 49" bash -c 
 # The part time bounds live in the local descriptor: a pruned query answers 0 without opening the remote object
 find "$ND/data" -name '*.chk' -delete
 ctl reset_stats >/dev/null
-PRUNED=$(sql fo "SELECT count(*) FROM metrics WHERE ts < timestamp '2019-01-01'") || bail "pruned cold query failed"
+pruned_sql="SELECT count(*) FROM metrics WHERE ts < timestamp '2019-01-01'"
+sql fo "EXPLAIN (COSTS OFF) $pruned_sql" >/dev/null || bail "count plan failed"
+check "planning a filtered count samples no remote parts" test "$(ctl count/GET)|$(ctl count/HEAD)" = "0|0"
+PRUNED=$(sql fo "$pruned_sql") || bail "pruned cold query failed"
 PRUNED_GETS=$(ctl count/GET)
 PRUNED_HEADS=$(ctl count/HEAD)
 diag "pruned_cold: count=$PRUNED GET=$PRUNED_GETS HEAD=$PRUNED_HEADS trace=$(ctl trace | tr '\n' ';')"

@@ -1,6 +1,6 @@
 pub(super) use super::card_abi::{CCardRel, CF2CardPart, CSiftVariantExcSummary};
 pub use super::card_abi::{CF2CardView, CSiftPlanPartList, CSiftPlanSnapshot};
-use super::card_leaf::{copy_chosen_parts, count_and_choose_parts, sample_unheld, sift_f2_card_ensure_col};
+use super::card_leaf::{copy_chosen_parts, sample_unheld, sift_f2_card_ensure_col};
 use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl};
 use crate::abi_readers::part_hdr_dims;
 use crate::common::call_eb;
@@ -213,21 +213,31 @@ pub(super) unsafe fn card_open_part(
         Ok(part)
     }
 }
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum SampleMode {
+    Planner,
+    Hydrate,
+    Synopsis,
+}
 pub(super) unsafe fn choose_parts(
     index: &HostRel,
     locator: CRelFileLocator,
     store: *const sift_pg_table::types::CSiftF2Store,
     plan: &crate::views::PlanView<'_>,
     out: &mut [CardPart; SIFT_AGG_CARD_PARTS],
-    total: u32,
-    read_rows: &mut u64,
-    read_stats: bool,
-) -> Result<usize, sift_host::SiftError> {
+    mode: SampleMode,
+) -> Result<(usize, u64, u64), sift_host::SiftError> {
     unsafe {
-        let mut nrows = Vec::with_capacity(total as usize);
+        let sample = |d: &CSiftPartDesc| mode == SampleMode::Synopsis || d.ext_flags & SIFT_PART_EXT_REMOTE == 0;
+        let mut nrows = Vec::with_capacity(plan.total_nparts());
+        let mut remote_granules = 0u64;
         for i in 0..plan.npartitions() {
             let _ = plan.visit_parts(&*index, i, |desc| {
-                nrows.push(desc.nrows);
+                if sample(desc) {
+                    nrows.push(desc.nrows);
+                } else {
+                    remote_granules += u64::from(desc.ngranules);
+                }
                 core::ops::ControlFlow::Continue::<()>(())
             })?;
         }
@@ -242,6 +252,9 @@ pub(super) unsafe fn choose_parts(
                 if k >= n {
                     return core::ops::ControlFlow::Break(());
                 }
+                if !sample(desc) {
+                    return core::ops::ControlFlow::Continue(());
+                }
                 if seq == picks[k].part_seq {
                     out[k].pi = i as c_int;
                     out[k].d = *desc;
@@ -255,7 +268,7 @@ pub(super) unsafe fn choose_parts(
                 core::ops::ControlFlow::Continue(())
             })?;
         }
-        *read_rows = 0;
+        let mut read_rows = 0;
         for p in out.iter_mut().take(n) {
             let desc = &p.d;
             let part = card_open_part(index, locator, desc, p.part_id as u32)?;
@@ -272,8 +285,8 @@ pub(super) unsafe fn choose_parts(
                 sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
                 p.phys = a.arg0.cast();
             }
-            *read_rows += desc.nrows;
-            if read_stats {
+            read_rows += desc.nrows;
+            if mode != SampleMode::Hydrate {
                 let read_section =
                     |part: *mut c_void, section: u16| -> Result<(u64, *mut c_void), sift_host::SiftError> {
                         let bytes = sift_r3_part_read_section(PartReader::borrow(index, part.cast())?, section)?;
@@ -290,7 +303,7 @@ pub(super) unsafe fn choose_parts(
                 p.nexc = if exc.is_null() { 0 } else { (elen as usize / size_of::<CSiftVariantExcSummary>()) as u32 };
             }
         }
-        Ok(n)
+        Ok((n, read_rows, remote_granules))
     }
 }
 fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
@@ -312,9 +325,9 @@ unsafe fn build_view(
     meta: &CF2ScanRelMeta,
     plan: &CSiftPlanSnapshot,
     has_l0: bool,
+    mode: SampleMode,
     card_cx: &HostMemCtx,
     sampled: &mut [CSiftPlanCardPart],
-    nsampled: &mut c_int,
 ) -> Result<*mut SiftCardStatsView, sift_host::SiftError> {
     unsafe {
         let work = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift card view")?;
@@ -323,10 +336,10 @@ unsafe fn build_view(
             let live = plan.total_rows.saturating_sub(plan.total_dead);
             let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
             let plan_view = crate::views::PlanView::from_ref(plan);
-            let (total_parts, nchosen, read_rows) =
-                count_and_choose_parts(index, meta.locator, meta.store, &plan_view, &mut chosen, true)?;
-            *nsampled = nchosen as c_int;
-            let (mut represented_rows, mut granules, mut full_granules) = (0u64, 0u64, 0u64);
+            let total_parts = plan_view.total_nparts() as u32;
+            let (nchosen, read_rows, mut full_granules) =
+                choose_parts(index, meta.locator, meta.store, &plan_view, &mut chosen, mode)?;
+            let (mut represented_rows, mut granules) = (0u64, 0u64);
             for (k, p) in chosen.iter_mut().take(nchosen).enumerate() {
                 let d = &p.d;
                 let min_g = d.nrows.div_ceil(SIFT_GRANULE_ROWS as u64);
@@ -477,9 +490,8 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
                 return Ok(());
             }
             let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
-            let mut nsampled: c_int = 0;
             let card_cx = McxtRef::from_raw(card_cx);
-            let v = build_view(&*rel, &meta, &*plan, false, card_cx, &mut sampled, &mut nsampled)?;
+            let v = build_view(&*rel, &meta, &*plan, false, SampleMode::Synopsis, card_cx, &mut sampled)?;
             if v.is_null() {
                 return Ok(());
             }
@@ -608,8 +620,11 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                             )?
                             .cast();
                             if view.is_null() {
-                                view = build_view(rel, &meta, plan, has_l0, card_cx, &mut sampled, &mut nsampled)?;
-                                (*view.cast::<CF2CardView>()).is_table = is_table;
+                                view =
+                                    build_view(rel, &meta, plan, has_l0, SampleMode::Planner, card_cx, &mut sampled)?;
+                                let fv = &mut *view.cast::<CF2CardView>();
+                                fv.is_table = is_table;
+                                nsampled = fv.nchosen as c_int;
                             }
                             if can_shm {
                                 let fv = &mut *view.cast::<CF2CardView>();
