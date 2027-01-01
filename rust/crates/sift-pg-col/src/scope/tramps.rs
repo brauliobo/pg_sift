@@ -143,8 +143,8 @@ pub unsafe extern "C" fn sift_scope_changed(
                 &stamp.cast::<ScopeStamps>().read_unaligned(),
                 &*snap,
                 cap,
-                (keys, nkeys),
-                km.cast(),
+                (!keys.is_null()).then(|| sift_pg_base::guard::opt_slice(keys, nkeys as usize)),
+                km.as_ref(),
             )?;
             *out_keys = k;
             *out = why;

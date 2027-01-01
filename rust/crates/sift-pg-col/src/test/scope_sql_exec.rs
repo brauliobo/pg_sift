@@ -254,8 +254,8 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         &st,
                         &*snap.cast::<sift_abi::HostSnap>(),
                         fcinfo.args().value::<i32>(4) as u32,
-                        (ptr::null(), 0),
-                        ptr::null_mut(),
+                        None,
+                        None,
                     )?;
                     keys = k;
                     sift_rs_test_changed_emit(rsi.cast(), why, keys.keys, keys.n)

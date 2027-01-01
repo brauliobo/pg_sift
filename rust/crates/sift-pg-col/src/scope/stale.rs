@@ -142,15 +142,8 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
                     }
                     let limit = e.members * pct / 100.0;
                     let mut keys = SiftConnKeysC::default();
-                    let why = journals_changed(
-                        &e.j,
-                        &stamp,
-                        &*st.snap,
-                        (limit.max(1.0)) as u32,
-                        (ptr::null(), 0),
-                        ptr::null_mut(),
-                        &mut keys,
-                    )?;
+                    let why =
+                        journals_changed(&e.j, &stamp, &*st.snap, (limit.max(1.0)) as u32, None, None, &mut keys)?;
                     if why != SIFT_CONN_OK {
                         stale = true;
                         break;

@@ -7,9 +7,8 @@ use crate::am::relation_access::{
     sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
-use crate::host::f1::{sift_conn_keys_free, sift_conn_tags_add};
+use crate::host::f1::sift_conn_keys_free;
 use crate::host::table::{sift_rs_col_build_rel, sift_rs_col_drain_writers};
-use crate::host::types::SiftConnTagsC;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
 use crate::scope::decl::sift_rs_scope_path_index;
@@ -74,28 +73,6 @@ pub(super) unsafe fn resolve_hop(
 }
 pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void) {
     unsafe { sift_conn_keys_free(arg_keys.cast()) };
-}
-pub(super) unsafe fn tags_add(arg_tags: *mut c_void, arg_keys: *mut c_void, arg_count: u64) {
-    unsafe { sift_conn_tags_add(arg_tags.cast(), arg_keys.cast(), arg_count as u32) };
-}
-pub(super) unsafe fn tags_make(
-    arg_hop: i64,
-    arg_att: i64,
-    arg_keys: *mut c_void,
-    arg_km: *mut sift_abi::handles::SiftKeyMap,
-    arg_count: u64,
-) -> Result<*mut c_void, SiftError> {
-    host_out(ptr::null_mut(), |out, eb| unsafe {
-        if arg_hop == 2 {
-            ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, ptr::from_mut(out).cast(), eb)
-        } else {
-            ffi::sift_sc_tags(arg_att as i16, arg_keys.cast(), arg_count as u32, arg_km, ptr::from_mut(out).cast(), eb)
-        }
-    })
-}
-pub(super) unsafe fn tags_via_added(arg_tags: *mut SiftConnTagsC, out_added: &mut bool) {
-    let vt = arg_tags.cast::<SiftConnTagsC>();
-    *out_added = !vt.is_null() && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
 }
 pub(super) unsafe fn stale_open(
     idx: &sift_abi::HostRel,
