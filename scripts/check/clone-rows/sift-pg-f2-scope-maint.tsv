@@ -425,6 +425,7 @@
 1	text	Use fewer keys per member or cluster the scope.
 1	text	Use fewer scope keys or partitions per summary build.
 1	text	asynchronous population of derived index \"%\" has no mainte
+1	text	damaged entity-month day mask
 1	text	dayblock: day outside month
 1	text	entity_month: rewind failed
 1	text	invalid number of preagg measures
@@ -448,7 +449,6 @@
 1	text	scope join: level-1 member filter outside block
 1	text	scope level-1 month cube
 1	text	scope level-1 month directory
-1	text	scope merge: invalid entity-month day mask length
 1	text	scope object: invalid dictionary size
 1	text	scope parallel merge: topk shard length mismatch
 1	text	scope part contrib: failed to encode single-part L2 cube

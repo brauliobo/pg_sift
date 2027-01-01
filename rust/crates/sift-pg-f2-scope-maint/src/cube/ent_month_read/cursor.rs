@@ -4,7 +4,7 @@ use crate::cube::abi::{SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SUMSQ_OVF};
 use crate::f2::cube::views::MetaView;
 use sift_host::SiftError;
 
-fn damaged_cube() -> SiftError {
+pub(super) fn damaged_cube() -> SiftError {
     SiftError::corrupt_index("damaged entity-month cube")
 }
 
@@ -73,17 +73,12 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                         return Ok(());
                     }
                 }
-                let mut c = SiftScopeCubeAccC::default();
-                let mut rok = false;
-                sift_rs_f2a_scube_read_bytes(bytes, &mut c, true, true, &mut rok)?;
-                if !rok {
-                    return Err(damaged_cube());
-                }
+                let c = read_entity_cube(bytes)?;
                 if !any {
-                    *out = c;
+                    *out = c.into_inner();
                     any = true;
                 } else {
-                    em_merge_cube(out, &mut c)?;
+                    em_merge_cube(out, &c.0)?;
                 }
                 Ok(())
             };
@@ -343,7 +338,7 @@ impl<'a> EmSecCur<'a> {
         }
     }
 
-    pub(super) unsafe fn load_parts(&mut self) -> Result<(), SiftError> {
+    pub(super) fn load_parts(&mut self) -> Result<(), SiftError> {
         if self.hdr.npart_ids > 0 {
             let off =
                 self.hdr.entries_off + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
@@ -367,7 +362,7 @@ impl<'a> EmSecCur<'a> {
             && (self.drop_parts.is_empty() || pid != 0 && self.drop_parts.binary_search(&pid).is_ok())
     }
 
-    pub(super) unsafe fn next(&mut self) -> Result<(), SiftError> {
+    pub(super) fn next(&mut self) -> Result<(), SiftError> {
         self.valid = false;
         let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         while self.pos < self.hdr.nentries {

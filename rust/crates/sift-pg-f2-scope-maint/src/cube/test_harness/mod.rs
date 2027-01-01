@@ -356,6 +356,52 @@ fn check_coalesced_members(t: &mut TCheck) {
         "coalesce and deduplicate exact member IDs across batches",
     );
 }
+fn check_entity_month_merge(
+    t: &mut TCheck,
+    a: &SiftScopeCubeAccC,
+    b: &SiftScopeCubeAccC,
+    serial: &SiftScopeCubeAccC,
+) -> Result<(), sift_host::SiftError> {
+    use super::abi::{EmKeyC, SiftEmDayMasksC, SiftScopeEntityMonthEntryC};
+    use super::ent_month_read::{EmMerge, EmOut, em_merge_sections, em_read_header};
+    unsafe {
+        let shard = |cube: &SiftScopeCubeAccC, masked| {
+            let mut bytes = Vec::new();
+            let mut out = EmOut::new(&mut bytes, 0, None)?;
+            let mut dm = SiftEmDayMasksC::new_zeroed();
+            dm.valid = masked;
+            dm.day_mask = 1;
+            dm.meas_day_mask[0] = 1;
+            out.emit_cube(&EmKeyC { entity_id: 1, month_id: 1, ..Default::default() }, cube, &dm)?;
+            out.finish()?;
+            Ok::<_, sift_host::SiftError>(bytes)
+        };
+        let mut left = shard(a, true)?;
+        let right = shard(b, false)?;
+        let merge = |first: &[u8]| {
+            let mut bytes = Vec::new();
+            em_merge_sections(&[first.into(), right.as_slice().into()], &EmMerge::default(), &mut bytes)?;
+            Ok::<_, sift_host::SiftError>(bytes)
+        };
+        let merged = merge(&left)?;
+        let sec = Section::from(merged.as_slice());
+        let hdr = em_read_header(sec)?.ok_or_else(|| sift_host::SiftError::corrupt_index("missing merged header"))?;
+        t.chk(hdr.nentries == 1, "one merged entity month");
+        let entry: SiftScopeEntityMonthEntryC = sec.read(hdr.entries_off)?;
+        let data = sec.view(hdr.cubes_off + entry.cube_off, u64::from(entry.cube_len))?;
+        let cube = super::cubewire::scube_read_slice(&data, true, true)?
+            .ok_or_else(|| sift_host::SiftError::corrupt_index("missing merged cube"))?;
+        t.chk(cube.0.row_count == serial.row_count, "masked and unmasked shard row count");
+        let sums = |c: &SiftScopeCubeAccC| ((*c.leaf).sum.lo, (*c.leaf).sum.hi, (*c.leaf.add(1)).sum_f);
+        t.chk(sums(&cube.0) == sums(serial), "masked and unmasked shard sums");
+        left[..2].fill(0xff);
+        t.chk(
+            merge(&left).is_err_and(|e| e.status() == SiftStatus::ErrCorruptIndex),
+            "reject damaged entity month instead of losing a shard",
+        );
+        Ok(())
+    }
+}
 fn scenario_cube(t: &mut TCheck, rich: bool) {
     check_coalesced_members(t);
     unsafe {
@@ -433,6 +479,10 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             add_all(&mut b, &r2, n2, &mut eb);
             add_all(&mut ab, &r1, n1, &mut eb);
             add_all(&mut ab, &r2, n2, &mut eb);
+            if round == 0 {
+                let result = check_entity_month_merge(t, &a, &b, &ab);
+                t.chk(result.is_ok(), "entity-month parallel merge");
+            }
             {
                 let _ = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b);
             }
@@ -460,7 +510,6 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             if rich && ((sub_mask & SIFT_SUB_DSETS) != 0 || loss.dsets != 0) {
                 dset_mask_seen = true;
             }
-            let _ = round;
         }
         if rich {
             t.chk(dset_mask_seen, "cubewire sub marks SIFT_SUB_DSETS");

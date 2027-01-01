@@ -8,13 +8,11 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free};
 use crate::f2::cube::cubewire::{
-    scube_fold_bytes_into, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
+    scube_fold_bytes_into, scube_read_slice, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
 };
 use crate::f2::cube::dirty::mm_zero;
 use crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close;
-use crate::f2::cube::ent_month_day::{
-    em_dm_wire_len_inner, sift_em_dm_decode, sift_em_dm_merge, sift_rs_f2a_em_dm_encode,
-};
+use crate::f2::cube::ent_month_day::{em_record_span, sift_em_dm_decode, sift_em_dm_merge, sift_rs_f2a_em_dm_encode};
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::out::ScopeOut;
@@ -273,21 +271,20 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
         }
     }
 }
-unsafe fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let compat = sift_scope_shape_compatible(&acc.shape, &c.shape);
-        if !compat {
-            sift_scube_free(c);
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: the cubes of an entity and month differ in shape",
-            ));
-        }
-        let st = sift_rs_f2a_scube_merge(acc, c);
-        if st.is_ok() {
-            em_clear_leaf_top2(acc);
-        }
-        sift_scube_free(c);
-        st
+unsafe fn read_entity_cube(bytes: &[u8]) -> Result<crate::cube::cube::CubeGuard, SiftError> {
+    unsafe { scube_read_slice(bytes, true, true) }?.ok_or_else(cursor::damaged_cube)
+}
+
+unsafe fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+    if !sift_scope_shape_compatible(&acc.shape, &c.shape) {
+        return Err(crate::err_of(
+            SiftStatus::ErrCorruptOtherData,
+            "corrupt scope object: the cubes of an entity and month differ in shape",
+        ));
     }
+    unsafe {
+        sift_rs_f2a_scube_merge(acc, c)?;
+        em_clear_leaf_top2(acc);
+    }
+    Ok(())
 }

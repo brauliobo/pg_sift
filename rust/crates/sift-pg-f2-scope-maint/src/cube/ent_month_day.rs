@@ -4,7 +4,7 @@ use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
     SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC,
-    sift_f2a_em_presence_done,
+    SiftScopeEntityMonthHeaderC, sift_f2a_em_presence_done,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{
@@ -88,28 +88,31 @@ pub fn sift_rs_f2a_em_dm_encode(
     out.append(&buf)?;
     Ok(ret_len)
 }
-pub(crate) unsafe fn em_dm_wire_len_inner(
+pub(crate) fn em_record_span(
     sec: Section<'_>,
-    off: u64,
-    entry_dmlen: u8,
-    len_out: &mut u32,
-) -> Result<bool, sift_host::SiftError> {
-    let slen = sec.len();
-    if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
-        *len_out = u32::from(entry_dmlen);
-        return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));
+    hdr: &SiftScopeEntityMonthHeaderC,
+    e: &SiftScopeEntityMonthEntryC,
+) -> Result<(u64, u64), sift_host::SiftError> {
+    let off = cube_offset(hdr, e)?;
+    let mask = off + u64::from(e.cube_len);
+    let available = hdr.fences_off - mask;
+    let damaged = || sift_host::SiftError::corrupt_index("damaged entity-month day mask");
+    let len = if e.day_mask_len == SIFT_EM_DM_WIDE_LEN {
+        if available < 2 {
+            return Err(damaged());
+        }
+        let wide: u16 = sec.read(mask)?;
+        if wide < 8 {
+            return Err(damaged());
+        }
+        u64::from(wide)
+    } else {
+        u64::from(e.day_mask_len)
+    };
+    if len > available || len > SIFT_EM_DM_WIRE_BYTES as u64 {
+        return Err(damaged());
     }
-    if off > slen || 2 > slen - off {
-        return Ok(false);
-    }
-    let mut wlen = 0u16;
-    sec.read(off).map(|v| wlen = v)?;
-    let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
-    if wlen < min_hdr || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES || u64::from(wlen) > slen - off {
-        return Ok(false);
-    }
-    *len_out = u32::from(wlen);
-    Ok(true)
+    Ok((off, u64::from(e.cube_len) + len))
 }
 pub unsafe fn sift_em_dm_decode(sl: &[u8], wide: bool, out: &mut SiftEmDayMasksC) -> bool {
     unsafe {
@@ -318,15 +321,11 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             let want_bits = (2u32 << ((w1 - mo_d0) as u32)).wrapping_sub(1u32 << ((w0 - mo_d0) as u32));
             if e.day_mask_len > 0 {
                 let mut dmbuf = [0u8; SIFT_EM_DM_WIRE_BYTES];
-                let mut dm_bytes = 0u32;
-                let dm_off = cube_offset(&hdr, &e)? + u64::from(e.cube_len);
-                let fit = (em_dm_wire_len_inner(em_sec, dm_off, e.day_mask_len, &mut dm_bytes))?;
-                if !fit || dm_bytes as usize > dmbuf.len() || u64::from(dm_bytes) > hdr.fences_off - dm_off {
-                    return Err(sift_host::SiftError::corrupt_index("damaged entity-month day mask"));
-                }
-                { em_sec.read_slice(dm_off, &mut dmbuf[..dm_bytes as usize]) }?;
+                let (off, len) = em_record_span(em_sec, &hdr, &e)?;
+                let masks = &mut dmbuf[..(len - u64::from(e.cube_len)) as usize];
+                em_sec.read_slice(off + u64::from(e.cube_len), masks)?;
                 let mut dm: SiftEmDayMasksC = sift_pg_base::zero::FromZeros::new_zeroed();
-                if !{ sift_em_dm_decode(&dmbuf[..dm_bytes as usize], e.day_mask_len == SIFT_EM_DM_WIDE_LEN, &mut dm) } {
+                if !sift_em_dm_decode(masks, e.day_mask_len == SIFT_EM_DM_WIDE_LEN, &mut dm) {
                     {
                         *unknown_out = true
                     };
