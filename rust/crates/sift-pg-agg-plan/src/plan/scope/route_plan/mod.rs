@@ -129,7 +129,8 @@ pub(crate) fn build_route<'cx>(
     snap: Option<PgRef<'_, sift_abi::HostSnap>>,
     cx: sift_pg_base::pg::McxtRef<'cx>,
 ) -> Result<Option<PgRef<'cx, sift_abi::handles::SiftScopeRouter>>, SiftError> {
-    let ev = exec::eval_switch(crate::pg::opt_abi(Some(keys)), econtext.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))?;
+    let ev =
+        exec::eval_switch(crate::pg::opt_abi(Some(keys)), econtext.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))?;
     if ev.1 != 0 {
         return Ok(None);
     }

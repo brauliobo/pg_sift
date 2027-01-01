@@ -539,7 +539,7 @@ pub fn hyb_explain_cstr(
     val: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
     crate::plan::s1::hybrid::exec::explain_text(
-        es.as_ptr(),
+        Some(es),
         label.as_ptr().cast_mut().cast(),
         val.as_ptr().cast_mut().cast(),
     )
