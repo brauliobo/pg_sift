@@ -1,7 +1,6 @@
 use crate::pg::NodeOpt;
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
 pub use sift_pg_agg_exec::compat::execution_kernels::make_strview;
-use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_agg_par_admit(
     a0: *mut sift_pg_agg_abi::pwt_abi_par::CSiftAggParShape,
     a1: usize,
