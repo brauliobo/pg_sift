@@ -122,20 +122,28 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_part_blocks(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    keep: *const sift_pg_col::host::types::CSiftPart,
-    ext_out: &mut *mut CSiftExtent,
-    n_out: &mut i32,
-) -> Result<bool, sift_host::SiftError> {
-    let mut handled = false;
+    part: &sift_pg_col::host::types::CSiftPart,
+    keep: Option<&sift_pg_col::host::types::CSiftPart>,
+) -> Result<Option<Vec<CSiftExtent>>, sift_host::SiftError> {
     unsafe {
-        *ext_out = ptr::null_mut();
-        *n_out = 0;
-        crate::scope::store::pg::pg_try_copy(|| {
-            handled = crate::host::sift_transform_part_blocks(&*rel.as_ptr(), part, keep, ext_out, n_out)
-        })
-    }?;
-    Ok(handled)
+        let mut ext = ptr::null_mut();
+        let mut n = 0;
+        let handled = crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_transform_part_blocks(
+                rel,
+                part,
+                keep.map_or(ptr::null(), ptr::from_ref),
+                &mut ext,
+                &mut n,
+            )
+        })?;
+        if !handled {
+            return Ok(None);
+        }
+        let blocks = sift_pg_base::guard::opt_slice(ext, n as usize).to_vec();
+        sift_pg_base::guard::free_opt(ext);
+        Ok(Some(blocks))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_to_scope_log(

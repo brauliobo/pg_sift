@@ -1,9 +1,9 @@
 use crate::f2::scope::store::common;
 use crate::host::{p_list_free, p_list_len};
-use crate::scope::store::abi::CExtVec;
+
 use crate::scope::store::lineage::api;
 use crate::scope::store::pg::access;
-use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
+use crate::scope::store::pg::part_manifest::sift_pg_part_blocks;
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
 use crate::scope::store::pg::{reads, storage};
 use core::mem::size_of;
@@ -146,39 +146,6 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
-    index: &HostRel,
-    hdr: u32,
-    gen_val: u64,
-    vec: &mut CExtVec,
-) -> Result<(), sift_host::SiftError> {
-    let cp = unsafe { sift_pg_part_open(Some(index), hdr, gen_val) }?.as_ptr();
-    let mut cb = 0i32;
-    let mut cext = ptr::null_mut();
-    unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext) }?;
-    for &e in unsafe { guard::opt_slice(cext, cb.max(0) as usize) } {
-        let st3 = unsafe { crate::scope::store::pg::part_manifest::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks) };
-        st3?;
-    }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
-    _index: *mut u8,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    vec: &mut CExtVec,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut nb, mut base) = (0i32, ptr::null_mut());
-        let st = sift_pg_part_blocks(part, &mut nb, &mut base);
-        if st.is_ok() {
-            vec.ext = base;
-            vec.n = nb;
-            vec.cap = nb;
-        }
-        st
-    }
-}
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     rel: &HostRel,
     is_col_or_tbl_out: &mut bool,
@@ -206,32 +173,34 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
+pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents(
     rel: &HostRel,
     part_id: u64,
-    desc: *const D,
-    dvext_out: &mut *mut CSiftExtent,
-    ndv_out: &mut i32,
-    blocks_out: &mut *mut CSiftExtent,
-    nblocks_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+    desc: &crate::shared::SiftPartDesc,
+    ext: &mut Vec<CSiftExtent>,
+    limit: usize,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *dvext_out = ptr::null_mut();
-        *blocks_out = ptr::null_mut();
-        *nblocks_out = 0;
-        {
-            crate::scope::store::pg::pg_try_copy(|| {
-                *ndv_out = crate::host::sift_dv_extents(&*rel.as_ptr(), desc.cast(), dvext_out)
-            })
-        }?;
-        let d = &*desc.cast::<CSiftPartDesc>();
-        if (d.ext_flags & 1) == 0 {
-            let part =
-                crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(Some(rel), d, part_id as u32)?.as_ptr();
-            if !(*(part)).is_packed {
-                return sift_pg_part_blocks(part, nblocks_out, blocks_out);
-            }
+        let mut dv = ptr::null_mut();
+        let n = crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_dv_extents(rel, ptr::from_ref(desc).cast(), &mut dv)
+        })?;
+        let d = &*ptr::from_ref(desc).cast::<CSiftPartDesc>();
+        let blocks = if d.ext_flags & 1 == 0 {
+            let part = crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(Some(rel), d, part_id as u32)?;
+            sift_pg_part_blocks(part.as_ref())?
+        } else {
+            Vec::new()
+        };
+        let dv = guard::opt_slice(dv, n as usize);
+        if ext.len() + blocks.len() + dv.len() + 1 > limit {
+            return Ok(false);
         }
-        Ok(())
+        ext.extend(blocks);
+        if desc.flags & sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT as u16 != 0 {
+            ext.push(CSiftExtent { start: desc.header_blk, nblocks: 1 });
+        }
+        ext.extend_from_slice(dv);
+        Ok(true)
     }
 }

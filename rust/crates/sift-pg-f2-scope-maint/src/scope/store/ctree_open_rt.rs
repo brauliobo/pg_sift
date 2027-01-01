@@ -21,7 +21,7 @@ use crate::scope::store::chunk::tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_s
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
 };
-use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
+use crate::scope::store::cow::packed_rt::read_root_hdr;
 use crate::scope::store::delta::journal::open_journal;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -135,14 +135,14 @@ pub(crate) unsafe fn open_tree(
     unsafe {
         let mut sec = sift_pg_part_section(&part, SEC_SCOPE_HDR);
         let cow = open_directory(rel, &part)?.map_or(ptr::null(), |d| d.raw);
-        let mut root_prefix = 0u32;
-        let mut nextents = 0u32;
-        let mut extents = ptr::null_mut();
-        let root = sift_pg_part_section(&part, SEC_SCOPE_ROOT);
-        if let Some(root) = root.as_ref() {
+        let directory = if let Some(root) = sift_pg_part_section(&part, SEC_SCOPE_ROOT).as_ref() {
             sec = root;
-            sift_rs_f2b_scope_root_read(rel, &part, root, &raw mut extents, &mut nextents, &mut root_prefix)?;
-        }
+            Some(read_root_hdr(rel, &part, root)?)
+        } else {
+            None
+        };
+        let root_prefix = directory.as_ref().map_or(0, |d| d.prefix());
+        let nextents = directory.as_ref().map_or(0, |d| d.hdr.nextents);
         let packed_len = if !cow.is_null() {
             (*cow).len
         } else if !sec.is_null() {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn open_tree(
         r.cow = cow;
         r.root_prefix = root_prefix;
         r.nextents = nextents;
-        r.extents = extents;
+        r.extents = directory.map_or(ptr::null_mut(), |d| d.extents.into_raw().cast());
         r.cx = sift_host_current_mcxt();
         r.no_put = want_cache;
         r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;

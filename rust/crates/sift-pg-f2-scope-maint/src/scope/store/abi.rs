@@ -82,7 +82,7 @@ sift_pg_base::from_zeros!(CScopeOptions);
 pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 /// C ABI mirror of `SiftScopeStorage` (40 bytes).
 pub use crate::f2::scope::store::types::CScopeStorageFull;
-pub use crate::shared::CExtVec;
+
 /// C ABI mirror of `SiftPartMove` (40 bytes).
 pub use crate::shared::CPartMove;
 /// C ABI mirror of `SiftScopeBuildSpec` (2696 bytes).
@@ -209,7 +209,7 @@ const _: () = {
     assert!(size_of::<CF2ScopeRun>() == 8);
     assert!(size_of::<CScopeStorageFull>() == 40);
     assert!(size_of::<CScopeLeafStats>() == 64);
-    assert!(size_of::<CExtVec>() == 16);
+
     assert!(size_of::<CPartMove>() == 40);
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
     assert!(size_of::<CScopeBuildSpec>() == 2696);

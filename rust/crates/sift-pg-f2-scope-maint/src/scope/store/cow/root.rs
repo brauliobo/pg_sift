@@ -2,31 +2,13 @@ pub use crate::f2::scope::store::common::CScopeChunkExtent;
 
 use core::mem::size_of;
 
-use sift_f2_wire::page::crc32c;
+pub(crate) use sift_f2_scope_store::hooks_exec2::root_crc;
 const _: () = assert!(size_of::<CScopeChunkExtent>() == 24);
 
-pub(crate) use crate::scope::store::cow::ext_rt::sift_f2s_obj_limit;
-pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
-    owner_gen: u64,
-    first_gen: u64,
-    exts: *const CScopeChunkExtent,
-    nextents: u32,
-) -> u32 {
-    let mut buf = Vec::with_capacity(16 + (nextents as usize) * size_of::<CScopeChunkExtent>());
-    buf.extend_from_slice(&owner_gen.to_ne_bytes());
-    buf.extend_from_slice(&first_gen.to_ne_bytes());
-    if nextents > 0 && !exts.is_null() {
-        let bytes = unsafe {
-            sift_pg_base::guard::opt_slice(exts as *const u8, (nextents as usize) * size_of::<CScopeChunkExtent>())
-        };
-        buf.extend_from_slice(bytes);
-    }
-    crc32c(&buf)
-}
 pub(crate) use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_part_blocks_run as sift_rs_f2b_scope_part_blocks;
+pub(crate) use crate::scope::store::cow::ext_rt::sift_f2s_obj_limit;
 pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_extent_open_run as sift_rs_f2b_scope_extent_open,
     sift_f2b_hook_cow_extent_read_run as sift_rs_f2b_scope_extent_read,
-    sift_f2b_hook_cow_root_read_run as sift_rs_f2b_scope_root_read,
     sift_f2b_hook_cow_write_root_hdr_run as sift_rs_f2b_write_root_header,
 };

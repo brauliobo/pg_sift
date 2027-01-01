@@ -1,4 +1,3 @@
-use crate::scope::store::abi::CExtVec;
 use crate::scope::store::cfg::structs::{CF2Store, CRowBuf};
 use crate::scope::store::pg::part_manifest::*;
 use crate::scope::store::slot_abi::CChainStamp;
@@ -6,7 +5,7 @@ use crate::shared::CSiftColDeltaGranMap;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
+use sift_abi::ffi::CSiftGranuleDesc;
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_cdi_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const CSiftGranuleDesc, g: u32, gm: *const CSiftColDeltaGranMap, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm) });
 }
@@ -211,19 +210,6 @@ pub(crate) unsafe fn sift_pg_scope_key_datum(
             *datum_out = a_u2 as usize;
             st
         })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
-    vec: *mut CExtVec,
-    start: u32,
-    nblocks: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if let Some(v) = vec.cast::<sift_pg_core::sys::root::extent::SiftExtVec>().as_mut() {
-            v.release_list().append(&[CSiftExtent { start, nblocks }])?;
-        }
-        Ok(())
     }
 }
 /* ---- Par / DSA / Barrier / LZ4 / Mpost ---- */

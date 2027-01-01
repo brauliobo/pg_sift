@@ -4,9 +4,7 @@ use super::scan_storage::{
     CSiftScopeStorage, derived_readiness, sift_rs_f2b_relocate_tail, sift_rs_f2b_snapshot, sift_rs_f2b_write_sections,
     storage_open,
 };
-use crate::scope::store::cow::root::{
-    CScopeChunkExtent, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read,
-};
+use crate::scope::store::cow::root::{CScopeChunkExtent, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::{SiftF2BuildRange, SiftF2BuildRangeOut, SiftF2ScopeFuse, SiftScopeMeta};
@@ -136,30 +134,20 @@ pub unsafe extern "C" fn sift_scope_root_read(
     out: *mut *mut CScopeChunkExtent,
     count: *mut u32,
 ) -> u32 {
-    let mut ret_val = 0u32;
     unsafe {
-        crate::pg_try_fn(rel, || {
-            sift_rs_f2b_scope_root_read(
-                rel.cast::<sift_abi::HostRel>().as_ref(),
-                &*part,
-                &*sec,
-                out,
-                &mut *count,
-                &mut ret_val,
-            )
-        });
+        let root =
+            crate::pg_result_val(rel.as_ref(), || super::cow::packed_rt::read_root_hdr(rel.as_ref(), &*part, &*sec));
+        let prefix = root.prefix();
+        *count = root.hdr.nextents;
+        *out = root.extents.into_raw().cast();
+        prefix
     }
-    ret_val
 }
 pub unsafe extern "C" fn sift_scope_extent_open(
     rel: *mut sift_abi::HostRel,
     ext: *const CScopeChunkExtent,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    let mut ret_val = ptr::null_mut();
-    unsafe {
-        crate::pg_try_fn(rel, || sift_rs_f2b_scope_extent_open(&*rel, ext, &mut ret_val));
-    }
-    ret_val
+    unsafe { crate::pg_result_val(rel.as_ref(), || sift_rs_f2b_scope_extent_open(&*rel, &*ext)).as_ptr() }
 }
 pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     rel: *mut sift_abi::HostRel,
@@ -195,9 +183,13 @@ pub unsafe extern "C" fn sift_scope_part_blocks(
     owned_only: bool,
     n: *mut i32,
 ) -> *mut sift_abi::ffi::CSiftExtent {
-    let mut ret_val = ptr::null_mut();
     unsafe {
-        crate::pg_try_fn(rel, || sift_rs_f2b_scope_part_blocks(&*rel, &*part, keep, owned_only, &mut *n, &mut ret_val));
+        crate::pg_result_val(rel.as_ref(), || {
+            let blocks = sift_rs_f2b_scope_part_blocks(&*rel, &*part, keep.as_ref(), owned_only)?;
+            let out = super::common::host_palloc(size_of_val(&blocks[..]).max(1), false)?.cast();
+            sift_pg_base::guard::write_slice(out, &blocks);
+            *n = blocks.len() as i32;
+            Ok(out)
+        })
     }
-    ret_val.cast()
 }

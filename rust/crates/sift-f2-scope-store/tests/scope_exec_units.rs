@@ -474,3 +474,24 @@ fn v3_refresh_reads_forced_runs_before_retired_runs() {
     assert_eq!((scan.total_runs, scan.dirty_nman), (5, 2));
     assert_eq!((scan.skipped_rows, scan.skipped_nparts), (10, 1));
 }
+
+#[test]
+fn scope_root_checksum_matches_native_directory_bytes() {
+    use sift_f2_scope_store::hooks_exec2::root_crc;
+    use sift_f2_wire::{page::crc32c, root_tail_prims_abi_types::CScopeChunkExtent};
+    let bytes: Vec<u8> = (0..=255).cycle().take(16 + 24 * 129).collect();
+    let u64_at = |b: &[u8]| u64::from_ne_bytes(b[..8].try_into().unwrap());
+    let u32_at = |b: &[u8]| u32::from_ne_bytes(b[..4].try_into().unwrap());
+    let extents: Vec<_> = bytes[16..]
+        .chunks_exact(24)
+        .map(|b| CScopeChunkExtent {
+            chunk_gen: u64_at(b),
+            len: u64_at(&b[8..]),
+            header_blk: u32_at(&b[16..]),
+            extent_count: u32_at(&b[20..]),
+        })
+        .collect();
+    for n in 0..=extents.len() {
+        assert_eq!(root_crc(u64_at(&bytes), u64_at(&bytes[8..]), &extents[..n]), crc32c(&bytes[..16 + 24 * n]));
+    }
+}

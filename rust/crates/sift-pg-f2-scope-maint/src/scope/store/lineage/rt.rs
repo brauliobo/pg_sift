@@ -511,9 +511,8 @@ unsafe fn lineage_prune_in_cx(
         }
         let (bytes, kept) = sift_rs_f2b_lineage_prune_encode(&narr, log);
         if kept < log.events().len() {
-            let (mut re, mut nrel) = (ptr::null_mut(), 0i32);
             let opt = sift_pg_part_open(Some(rel), oref.header_blk, oref.meta_gen)?.as_ptr();
-            sift_pg_part_blocks(opt, &mut nrel, &mut re)?;
+            let release = sift_pg_part_blocks(&*opt)?;
             let mut nref = CSiftManifestScopeRef {
                 scope_ord: SIFT_SCOPE_LINEAGE_ORD,
                 header_blk: INVALID_BLOCK_NUMBER,
@@ -536,12 +535,7 @@ unsafe fn lineage_prune_in_cx(
                 rs?;
                 nref.flags = SIFT_SCOPEREF_LINEAGE;
             }
-            return sift_rs_f2b_commit_lineage_cas(
-                rel,
-                &mut nref,
-                oref,
-                sift_pg_base::guard::opt_slice(re.cast(), nrel.max(0) as usize),
-            );
+            return sift_rs_f2b_commit_lineage_cas(rel, &mut nref, oref, &release);
         }
         Ok(())
     }

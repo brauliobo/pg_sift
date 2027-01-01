@@ -9,7 +9,7 @@ use crate::f2::scope::common::{
 };
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, reusable_spans};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
-use crate::scope::store::cow::root::{CScopeChunkExtent, sift_rs_f2b_cow_root_crc};
+use crate::scope::store::cow::root::{CScopeChunkExtent, root_crc};
 use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
@@ -232,12 +232,20 @@ pub(crate) unsafe fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift
     }
     Ok(())
 }
-pub(crate) unsafe fn read_root_hdr(
+pub(crate) struct RootDirectory<'a> {
+    pub hdr: RootHdr,
+    pub extents: sift_pg_base::pg::PgSlice<'a, CScopeChunkExtent>,
+}
+impl RootDirectory<'_> {
+    pub fn prefix(&self) -> u32 {
+        (size_of::<RootHdr>() + size_of_val(&self.extents[..])) as u32
+    }
+}
+pub(crate) unsafe fn read_root_hdr<'a>(
     rel: Option<&HostRel>,
     part_ptr: &sift_pg_col::host::types::CSiftPart,
     sec: &CSiftSecDirEntry,
-    out: *mut *mut CScopeChunkExtent,
-) -> Result<RootHdr, sift_host::SiftError> {
+) -> Result<RootDirectory<'a>, sift_host::SiftError> {
     unsafe {
         let (part, se) = (part_ptr, sec);
         if se.len < size_of::<RootHdr>() as u64 {
@@ -283,16 +291,16 @@ pub(crate) unsafe fn read_root_hdr(
             sift_host_free(ex);
             return Err(e);
         }
-        if sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, ex, h.nextents) != h.crc {
-            sift_host_free(ex);
+        let extents = sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(ex, h.nextents as usize))
+            .ok_or_else(|| sift_host::SiftError::invariant("Missing scope extent directory"))?;
+        if root_crc(h.owner_gen, h.first_gen, &extents) != h.crc {
             sift_pg_seg_corrupt(
                 rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                 part.hdr().part_gen,
                 c"Scope extent directory checksum mismatch.".as_ptr(),
             )?;
         }
-        *out = ex;
-        Ok(h)
+        Ok(RootDirectory { hdr: h, extents })
     }
 }
 unsafe extern "C" fn fill_section_cb(section: *mut c_void, off: u64, len: u64, dst: *mut c_char) {
@@ -314,9 +322,9 @@ unsafe fn store_extent(
     ord: i32,
     gen_base: u64,
     sl: u32,
-    ex: *mut CScopeChunkExtent,
+    ex: &mut [CScopeChunkExtent],
     pk: Section<'_>,
-    old_ptr: *const CScopeChunkReader,
+    prior: &[CScopeChunkExtent],
     off: &mut u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -327,20 +335,10 @@ unsafe fn store_extent(
         }
         if (*off & SIFT_SCOPE_EXTENT_BIT) != 0 {
             let pv = ((*off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-            let ok = !old_ptr.is_null() && {
-                let o = &*old_ptr;
-                pv < o.nextents && (*o.extents.add(pv as usize)).len == len
-            };
-            if !ok {
+            let Some(src) = prior.get(pv as usize).filter(|e| e.len == len) else {
                 return sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr());
-            }
-            let src = *(*old_ptr).extents.add(pv as usize);
-            *ex.add(sl as usize) = CScopeChunkExtent {
-                chunk_gen: src.chunk_gen,
-                len: src.len,
-                header_blk: src.header_blk,
-                extent_count: src.extent_count,
             };
+            ex[sl as usize] = *src;
             #[cfg(feature = "testing")]
             {
                 count_extent_reuses(1);
@@ -395,7 +393,7 @@ unsafe fn store_extent(
                     note_part_blocks(pt);
                 }
                 let total_ext = pt.hdr().total_extents;
-                *ex.add(sl as usize) = CScopeChunkExtent {
+                ex[sl as usize] = CScopeChunkExtent {
                     chunk_gen: rf.meta_gen,
                     len,
                     header_blk: rf.header_blk,
@@ -412,7 +410,7 @@ unsafe fn store_extent(
 }
 struct RootOut<'a> {
     hdr: RootHdr,
-    exts: *mut CScopeChunkExtent,
+    exts: Vec<CScopeChunkExtent>,
     pk: Section<'a>,
 }
 unsafe extern "C" fn fill_root_cb(a: *mut c_void, mut off: u64, mut len: u64, mut dst: *mut c_char) {
@@ -436,7 +434,7 @@ unsafe extern "C" fn fill_root_cb(a: *mut c_void, mut off: u64, mut len: u64, mu
         let n = len.min(pfx - off);
         unsafe {
             sift_pg_base::guard::copy_opt(
-                r.exts.cast::<u8>().add((off - hdr_sz) as usize),
+                r.exts.as_ptr().cast::<u8>().add((off - hdr_sz) as usize),
                 dst.cast::<u8>(),
                 n as usize,
             );
@@ -481,11 +479,8 @@ pub(crate) unsafe fn write_root_object(
         };
         let mut orng = [CScopePackedRange::default(); 3];
         let nextents = extent_slots(tree.version, tree.nchunks);
-        let mut rt = RootOut {
-            hdr: RootHdr { magic: F2B_ROOT_MAGIC, nextents, ..RootHdr::default() },
-            exts: ptr::null_mut(),
-            pk,
-        };
+        let mut rt =
+            RootOut { hdr: RootHdr { magic: F2B_ROOT_MAGIC, nextents, ..RootHdr::default() }, exts: Vec::new(), pk };
         let sec_len = size_of::<RootHdr>() as u64
             + u64::from(nextents) * (size_of::<CScopeChunkExtent>() as u64)
             + u64::from(tree.hot_hdr_off)
@@ -520,50 +515,32 @@ pub(crate) unsafe fn write_root_object(
         }
         rt.hdr.owner_gen = gen_id;
         sift_pg_manifest_new_gen(rel.as_ptr(), u64::from(nextents), &mut rt.hdr.first_gen)?;
-        let mut exts = vec![CScopeChunkExtent::default(); nextents as usize];
-        rt.exts = exts.as_mut_ptr();
+        rt.exts.resize(nextents as usize, CScopeChunkExtent::default());
+        let prior = old.as_ref().map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.extents, r.nextents as usize));
         let (mut _is_sc, mut mn, mut _ext, mut f25_ok) = (false, 0u16, false, false);
         sift_pg_col_meta_caps(rel.as_ptr(), &mut _is_sc, &mut mn, &mut _ext, &mut f25_ok);
         if mn >= SIFT_F2_FMT_2_3 && (sift_pg_col_meta_compat_flags(rel.as_ptr()) & SIFT_F23_PAIR_JOURNAL) == 0 {
             upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL)?;
         }
-        for (c, ch) in chs.iter_mut().enumerate() {
-            let cu = c as u32;
-            store_extent(rel, ord, rt.hdr.first_gen, 2 * cu, rt.exts, pk, old, &mut ch.hot_off, u64::from(ch.hot_len))?;
-            store_extent(
-                rel,
-                ord,
-                rt.hdr.first_gen,
-                2 * cu + 1,
-                rt.exts,
-                pk,
-                old,
-                &mut ch.cold_off,
-                u64::from(ch.cold_len),
-            )?;
+        let mut store = |slot: usize, offset: &mut u64, len: u64| {
+            store_extent(rel, ord, rt.hdr.first_gen, slot as u32, &mut rt.exts, pk, prior, offset, len)
+        };
+        for (i, ch) in chs.iter_mut().enumerate() {
+            store(2 * i, &mut ch.hot_off, u64::from(ch.hot_len))?;
+            store(2 * i + 1, &mut ch.cold_off, u64::from(ch.cold_len))?;
         }
         out.borrow_mut().write_at(tree.chunks_off, record_bytes(&chs))?;
         for (i, a) in aux.iter_mut().enumerate() {
-            let alen = a[1];
-            store_extent(rel, ord, rt.hdr.first_gen, 2 * (nch as u32) + (i as u32), rt.exts, pk, old, &mut a[0], alen)?;
-            out.borrow_mut().write_at(aat + (i as u64) * 24, record_bytes(a))?;
+            let len = a[1];
+            store(2 * nch + i, &mut a[0], len)?;
+            out.borrow_mut().write_at(aat + i as u64 * 24, record_bytes(a))?;
         }
-        let rlen = tree.reserved[1];
-        store_extent(rel, ord, rt.hdr.first_gen, 2 * (nch as u32) + 2, rt.exts, pk, old, &mut tree.reserved[0], rlen)?;
+        let len = tree.reserved[1];
+        store(2 * nch + 2, &mut tree.reserved[0], len)?;
+        for (i, o) in orng[..nopt].iter_mut().enumerate() {
+            store(2 * nch + 3 + i, &mut o.blob_off, o.blob_len)?;
+        }
         if nopt > 0 {
-            for (i, o) in orng.iter_mut().take(nopt).enumerate() {
-                store_extent(
-                    rel,
-                    ord,
-                    rt.hdr.first_gen,
-                    2 * (nch as u32) + 3 + (i as u32),
-                    rt.exts,
-                    pk,
-                    old,
-                    &mut o.blob_off,
-                    o.blob_len,
-                )?;
-            }
             out.borrow_mut().write_at(oat, record_bytes(&orng[..nopt]))?;
         }
         if tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
@@ -571,7 +548,7 @@ pub(crate) unsafe fn write_root_object(
             upgrade_minor(rel, tgt, SIFT_F25_SCOPE_OPT_SPLIT)?;
         }
         out.borrow_mut().write_at(0, record_bytes(core::slice::from_ref(&tree)))?;
-        rt.hdr.crc = sift_rs_f2b_cow_root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, rt.exts, rt.hdr.nextents);
+        rt.hdr.crc = root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, &rt.exts);
         let sec = CSecInput::from_fill(SEC_SCOPE_ROOT, SIFT_SEC_FLAG_REQUIRED, sec_len, fill_root_cb, &mut rt);
         let mut rf = CSiftManifestScopeRef::default();
         sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nk, pt.cast(), &mut rf)?;

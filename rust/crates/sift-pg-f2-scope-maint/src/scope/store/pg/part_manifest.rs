@@ -100,15 +100,11 @@ pub(crate) unsafe fn sift_pg_part_read_sec_bytes(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_part_blocks(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    n_out: &mut i32,
-    ext_out: &mut *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *n_out = 0;
-        *ext_out = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| *ext_out = crate::host::sift_part_blocks(part, n_out))
-    }
+    part: &sift_pg_col::host::types::CSiftPart,
+) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
+    let view = unsafe { sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part) }
+        .ok_or_else(|| sift_host::SiftError::invariant("The part is not open."))?;
+    Ok(view.blocks())
 }
 pub(crate) unsafe fn sift_pg_col_meta_tail_apply(
     page: *mut u8,

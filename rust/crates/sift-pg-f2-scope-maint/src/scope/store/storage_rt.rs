@@ -3,7 +3,7 @@ use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref};
 use super::pg_leaf::{sift_pg_maint_objects, sift_pg_part_open};
 pub(crate) use super::scan_rt::sift_f2b_hook_snapshot_run;
 use super::scan_storage::CSiftScopeStorage;
-use crate::c::sift_host_free;
+
 use crate::cube::object::part_at;
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -96,23 +96,9 @@ unsafe fn refs_extents(
             if (r.flags & SIFT_SCOPEREF_HELD) == 0 {
                 continue;
             }
-            let rp = sift_pg_part_open(Some(rel), r.header_blk, r.meta_gen)?.as_ptr();
-            let kp = if let Some(ks) = keep {
-                sift_pg_part_open(Some(rel), ks[i].header_blk, ks[i].meta_gen)?.as_ptr()
-            } else {
-                ptr::null_mut()
-            };
-            let (mut e, mut nb) = (ptr::null_mut(), 0i32);
-            sift_rs_f2b_scope_part_blocks(rel, &*rp, kp, keep.is_none(), &mut nb, &mut e)?;
-            if nb > 0 {
-                out.extend_from_slice({
-                    let ptr: *const CSiftExtent = e.cast();
-                    sift_pg_base::guard::opt_slice(ptr, nb.max(0) as usize)
-                });
-            }
-            if !e.is_null() {
-                sift_host_free(e);
-            }
+            let rp = sift_pg_part_open(Some(rel), r.header_blk, r.meta_gen)?;
+            let kp = keep.map(|ks| sift_pg_part_open(Some(rel), ks[i].header_blk, ks[i].meta_gen)).transpose()?;
+            out.extend(sift_rs_f2b_scope_part_blocks(rel, rp.as_ref(), kp.map(|p| p.as_ref()), keep.is_none())?);
         }
         Ok(out)
     }
@@ -165,19 +151,9 @@ pub(crate) unsafe fn commit_scopes(
                 let o = old[oi];
                 let n = refs[ni];
 
-                let op = sift_pg_part_open(Some(rel), o.header_blk, o.meta_gen)?.as_ptr();
-                let np_p = sift_pg_part_open(Some(rel), n.header_blk, n.meta_gen)?.as_ptr();
-                let (mut e, mut nb) = (ptr::null_mut(), 0i32);
-                sift_rs_f2b_scope_part_blocks(rel, &*op, np_p, false, &mut nb, &mut e)?;
-                if nb > 0 {
-                    release.extend_from_slice({
-                        let ptr: *const CSiftExtent = e.cast();
-                        sift_pg_base::guard::opt_slice(ptr, nb.max(0) as usize)
-                    });
-                }
-                if !e.is_null() {
-                    sift_host_free(e);
-                }
+                let op = sift_pg_part_open(Some(rel), o.header_blk, o.meta_gen)?;
+                let np = sift_pg_part_open(Some(rel), n.header_blk, n.meta_gen)?;
+                release.extend(sift_rs_f2b_scope_part_blocks(rel, op.as_ref(), Some(np.as_ref()), false)?);
             }
         }
         gate_scope()?;

@@ -3,6 +3,7 @@
 //! `f2b_pg_hooks11.c`, `f2b_pg_hooks12.c`, `f2b_pg_hooks13.c`, and `f2b_pg_hooks14.c`.
 
 use sift_f2_cube::abi_types_core::ScopePartitionV3C;
+use sift_f2_wire::root_tail_prims_abi_types::CScopeChunkExtent;
 use std::collections::{HashMap, HashSet};
 
 // ---------------------------------------------------------------------------
@@ -114,6 +115,19 @@ pub fn is_plain_measure_leaf(
 // ---------------------------------------------------------------------------
 // 2. COW Unretained Extents & Root Validation (`f2b_pg_hooks14.c`)
 // ---------------------------------------------------------------------------
+
+pub fn root_crc(owner_gen: u64, first_gen: u64, extents: &[CScopeChunkExtent]) -> u32 {
+    let mut crc = sift_f2_wire::page::Crc32cHasher::new();
+    crc.update(&owner_gen.to_ne_bytes());
+    crc.update(&first_gen.to_ne_bytes());
+    for e in extents {
+        crc.update(&e.chunk_gen.to_ne_bytes());
+        crc.update(&e.len.to_ne_bytes());
+        crc.update(&e.header_blk.to_ne_bytes());
+        crc.update(&e.extent_count.to_ne_bytes());
+    }
+    crc.finalize()
+}
 
 /// Minimal extent identity `(header_blk, chunk_gen, len)`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
