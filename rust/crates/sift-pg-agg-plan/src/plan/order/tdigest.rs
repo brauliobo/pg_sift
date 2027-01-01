@@ -11,7 +11,7 @@ use sift_cost::tdigest_codec::{
     TD_WIRE_HDR_BYTES, TDigestMeta, decode_wire_centroids, decode_wire_header, encode_wire, eval_disc, eval_quantile,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::error::callback_result;
 /// C-ABI mirror of `SiftTDigest` (`src/agg/osa/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -72,7 +72,7 @@ unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
 macro_rules! or_raise {
     ($done:expr) => {
         if let Err(error) = $done {
-            pg_global::result(|| Err(error));
+            callback_result::<()>(Err(error));
         }
     };
 }

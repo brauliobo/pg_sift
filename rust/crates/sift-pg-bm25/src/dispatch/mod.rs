@@ -195,7 +195,9 @@ pub(crate) unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
         sift_pg_base::pg::mcxt::mcxt_reset(cx)
     };
     #[cfg(not(feature = "host-pg"))]
-    let _ = unsafe { ContextReset { cx }.run() };
+    unsafe {
+        unwrap_or_raise(ContextReset { cx }.try_call())
+    };
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
@@ -205,7 +207,9 @@ pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
         sift_pg_base::pg::mcxt::mcxt_delete(cx)
     };
     #[cfg(not(feature = "host-pg"))]
-    let _ = unsafe { ContextDelete { cx }.run() };
+    unsafe {
+        unwrap_or_raise(ContextDelete { cx }.try_call())
+    };
 }
 #[inline]
 pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut u8) -> *mut HostMemCtx {
@@ -216,7 +220,7 @@ pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut u8) -> *mut HostMemCtx {
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        ChunkContext { ptr: ptr.cast(), ..Default::default() }.run().context
+        unwrap_or_raise(ChunkContext { ptr: ptr.cast(), ..Default::default() }.try_run()).context
     }
 }
 #[cfg(feature = "testing")]
@@ -229,7 +233,7 @@ pub(crate) unsafe fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        ContextAllocated { cx: cx.as_ptr(), ..Default::default() }.run().bytes
+        unwrap_or_raise(ContextAllocated { cx: cx.as_ptr(), ..Default::default() }.try_run()).bytes
     }
 }
 #[inline]
@@ -246,7 +250,7 @@ pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut u8) -> usize {
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        ChunkSpace { ptr: ptr.cast(), ..Default::default() }.run().bytes
+        unwrap_or_raise(ChunkSpace { ptr: ptr.cast(), ..Default::default() }.try_run()).bytes
     }
 }
 #[inline]
@@ -258,7 +262,9 @@ pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
             sift_pg_base::pg::externs::pfree(ptr.cast())
         };
         #[cfg(not(feature = "host-pg"))]
-        let _ = unsafe { crate::dispatch::Bm25Free { p0: ptr.cast() }.run() };
+        unsafe {
+            unwrap_or_raise(crate::dispatch::Bm25Free { p0: ptr.cast() }.try_call())
+        };
     }
 }
 #[inline]
@@ -293,7 +299,7 @@ pub(crate) unsafe fn pos_text_slice(
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let c = unsafe { pg_leaf!(crate::dispatch::Bm25Text; p0: doc.cast_mut()).run() };
+        let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Text; p0: doc.cast_mut()).try_run()) };
         unsafe {
             *ptr_out = c.p1.cast();
             *len_out = c.i0 as i32;

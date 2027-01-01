@@ -29,7 +29,7 @@ pub unsafe fn host_regrow_in<T>(
         let base = if *cap != 0 { cap.saturating_mul(2) } else { first_cap };
         let ncap = need.checked_next_power_of_two().unwrap_or(u32::MAX).max(base);
         let bytes = (ncap as usize) * size_of::<T>();
-        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(cxt, bytes, false)?.cast::<T>();
+        let raw = sift_pg_base::pg::mem::palloc_aligned_in_checked(cxt, bytes, 0, false)?.cast::<T>();
         let old = *buf;
         if !old.is_null() {
             if len > 0 {

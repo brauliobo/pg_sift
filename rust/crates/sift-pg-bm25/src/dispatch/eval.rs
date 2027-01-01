@@ -109,7 +109,8 @@ pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
+        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) }.i1
+            as c_int
     }
 }
 #[inline]
@@ -125,9 +126,10 @@ pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSe
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let base = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
-            .p1
-            .cast::<SiftSegEntry>();
+        let base =
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) }
+                .p1
+                .cast::<SiftSegEntry>();
         unsafe { base.add(i as usize) }
     }
 }

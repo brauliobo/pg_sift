@@ -288,7 +288,8 @@ pub(crate) unsafe fn pg_dir_segs(
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
+        let c =
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).try_run()) };
         *nsegs_out = c.i1 as c_int;
         c.p1.cast()
     }
@@ -313,7 +314,8 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
+        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) }.u0
+            as u32
     }
 }
 #[cfg(feature = "host-pg")]
