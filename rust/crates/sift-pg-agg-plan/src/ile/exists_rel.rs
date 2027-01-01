@@ -3,7 +3,9 @@ use super::native;
 use super::safety::planned_query_may_raise_impl;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
-use crate::ile::pg::{MutAction, copy_object, list_append, own_column, pg_globals, remap_var, reset_subquery, tree_mutate};
+use crate::ile::pg::{
+    MutAction, copy_object, list_append, own_column, pg_globals, remap_var, reset_subquery, tree_mutate,
+};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -16,8 +18,8 @@ use crate::plan::join::search::exports::join_dim_rel_ok;
 use crate::plan::pb::refuse::single_refused;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::{
     PgBox,
