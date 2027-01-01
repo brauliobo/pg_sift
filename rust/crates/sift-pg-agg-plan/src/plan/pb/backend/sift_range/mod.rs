@@ -2,6 +2,7 @@ use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
 pub mod index_paths;
 #[cfg(feature = "host-pg")]
@@ -13,7 +14,6 @@ use crate::hooks::{
     store_ops_for_oid,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
-use crate::ile::safety::root_rte_has_rls_impl;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
 use crate::ile::{host_spec, safety};
@@ -24,14 +24,12 @@ use crate::plan::host::client::{
     read,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::exports::card::{
     sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att, sift_agg_reads_other_score,
 };
 use crate::plan::pb::exports::join::{sift_agg_range_join_list_vals, sift_agg_scope_spec_unpack};
-use crate::plan::pb::exports::sift_agg_const_array_len;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
 use core::ffi::c_void;
@@ -137,8 +135,8 @@ pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
     let ap = pg::index_relation(index_id, 0)?;
     unsafe { pg_try_call(|| u64::from(sift_tbl_is_f1_oid((ap) as u32))) }
 }
-pub fn scan_fraction(scan: *mut PgNode) -> Result<f64, SiftError> {
-    let cp = fd_ptr(scan, FD_CUSTOMSCAN_CUSTOM_PRIVATE).cast::<sift_abi::PgList>();
+pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
+    let cp = fd_ptr(scan.as_ptr().cast(), FD_CUSTOMSCAN_CUSTOM_PRIVATE).cast::<sift_abi::PgList>();
     let sp = if !cp.is_null() {
         host_spec::spec_unpack_impl(cp, ptr::null_mut())?.cast::<c_void>()
     } else {
@@ -253,12 +251,15 @@ pub struct TypeFeaturesResult {
     pub class: u64,
     pub flags: u64,
 }
-pub fn type_features(expr: Option<*mut PgNode>, type_id: u64) -> Result<TypeFeaturesResult, SiftError> {
+pub fn type_features(expr: NodeOpt<'_>, type_id: u64) -> Result<TypeFeaturesResult, SiftError> {
     let ty = type_id;
     let cls = crate::plan::host::inlines::sift_agg_class(ty);
     let dk = u64::from(sift_dkey_datum_type(ty as u32));
     let av = u64::from(crate::plan::host::inlines::sift_agg_arg_val_type(ty));
-    let pa = if let Some(expr) = expr { u64::from(unsafe { sift_agg_path_avg_needs_check(expr.cast()) }) } else { 0 };
+    let pa = match expr {
+        Some(expr) => u64::from(unsafe { sift_agg_path_avg_needs_check(expr.as_ptr().cast()) }),
+        None => 0,
+    };
     Ok(TypeFeaturesResult { class: cls, flags: dk | (av << 1) | (pa << 2) })
 }
 pub fn flatten_join_vars(node: NodeOpt<'_>, relations: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
@@ -285,7 +286,12 @@ pub struct HashedColumnResult {
     pub hash: u64,
     pub leaf: i64,
 }
-pub fn hashed_column(index: PlanIndexOpt<'_>, expr: *mut PgNode, attno: i64) -> Result<HashedColumnResult, SiftError> {
+pub fn hashed_column(
+    index: PlanIndexOpt<'_>,
+    expr: PgRef<'_, sys::Node>,
+    attno: i64,
+) -> Result<HashedColumnResult, SiftError> {
+    let expr: *mut PgNode = expr.as_ptr().cast();
     let ix = index.as_ptr();
     let ic = i64::from(safety::index_col_impl(ix.cast(), attno as i16));
     let lf = if ic >= 0 {
@@ -388,22 +394,6 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
     }
     Ok(JsonColumnResult { matched: u64::from(lf >= 0), absent: u64::from(ab), leaf: lf })
 }
-pub fn write_card_query(
-    output: NodeOpt<'_>,
-    preds: *mut PgNode,
-    values: *mut PgNode,
-    rest: *mut PgNode,
-    equalities: *mut PgNode,
-    offsets: *mut PgNode,
-    count: u64,
-    length: u64,
-) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    pack!(ap, p = [output.as_ptr(), preds, values, rest, equalities, offsets]);
-    pack!(ap, u[2] = [count, length]);
-    let _ = op_d(4, 2, ap)?;
-    Ok(())
-}
 #[derive(Debug, Default)]
 pub struct UniqueRowsResult {
     pub bounded: u64,
@@ -434,29 +424,14 @@ pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
 pub fn participants(workers: i64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(unsafe { pg_try_call(|| (sift_agg_par_participants((workers as u64) as i32)).to_bits()) }?))
 }
-pub fn inheritors(relid: u64) -> Result<*mut PgNode, SiftError> {
-    pg::inheritors(relid, i64::from(sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))
-}
 pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| sift_agg_rel_card_view(relid as u32, is_table != 0) as *mut PgNode) }
 }
 pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<u64, SiftError> {
     sift_agg_nulled_placeholder(placeholder, root).map(u64::from)
 }
-pub fn const_array_len(expr: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }
-}
-pub fn index_owned(index: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(unsafe { PgRef::from_raw(index.cast()) })?))
-}
 pub fn refused_at(plan: NodeOpt<'_>, expr: NodeOpt<'_>, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))
-}
-pub fn external_param(node: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_has_extern_param_impl(node)?))
-}
-pub fn rte_has_rls(root: PlanRootOpt<'_>, rte: *mut PgNode) -> Result<u64, SiftError> {
-    root_rte_has_rls_impl(root.as_ptr(), rte).map(u64::from)
 }
 fn unique_bound(rel: PlanRelOpt<'_>, rows: &mut u32) -> Result<u64, SiftError> {
     unsafe { sift_agg_rel_unique_in_bound((rel.as_ptr()).cast_const().cast(), (ptr::from_mut(rows)).cast()) }

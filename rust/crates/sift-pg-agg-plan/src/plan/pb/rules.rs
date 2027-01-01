@@ -397,7 +397,7 @@ pub fn agg_kind_takes_col_rs(a: NodeOpt<'_>, check_path_avg: bool) -> Result<boo
     let (kind, typid, jleaf) = (ci.kind as u32, ci.arg_type as u32, ci.json_leaf as i32);
     let gf = query::guc_flags();
     let exact_float = (gf.flags & (1 << 5)) != 0;
-    let ca = backend::sift_range::type_features(Some(a.as_ptr()), typid as u64)?;
+    let ca = backend::sift_range::type_features(a, typid as u64)?;
     Ok(agg_kind_takes_col(
         kind,
         jleaf,

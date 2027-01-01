@@ -198,7 +198,7 @@ fn rewritten_unnest_fanout(plan: PlanOpt<'_>) -> Result<f64, SiftError> {
     match plan.tag() {
         NodeTag::T_CustomScan => {
             if has_agg_spec_rs(Some(plan)) {
-                let fraction = backend::sift_range::scan_fraction(plan.as_ptr().cast())?;
+                let fraction = backend::sift_range::scan_fraction(plan)?;
                 if fraction >= 0.0 {
                     return Ok(fraction);
                 }

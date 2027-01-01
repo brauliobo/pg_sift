@@ -419,7 +419,7 @@ fn scope_rw_table(n: *mut PgNode, seen: &mut HashSet<u32>, keys: &mut ScopeKeys)
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
-        let fa = backend::sift_range::inheritors(rti.relid)?;
+        let fa = pg::inheritors(rti.relid, i64::from(sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
         for leaf in list_oids(fa) {
             if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, keys)?;

@@ -1,10 +1,13 @@
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::is_widening_int_cast;
 use super::{Expr, backend, pg_lappend_ref, sys_ref};
+use crate::ile::safety::{node_has_extern_param_impl, root_rte_has_rls_impl};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE};
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
+use crate::plan::host::inlines::pack;
 use crate::plan::host::pg;
+use crate::plan::pb::backend::op_d;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::PgNode;
@@ -238,7 +241,7 @@ fn op_pred(
         && let Some(var) = var_of(l, relid)
         && (var.vartype() == TEXTOID || var.vartype() == VARCHAROID)
     {
-        let ca = backend::sift_range::hashed_column(ix, constant.as_ptr().cast(), var.varattno().into())?;
+        let ca = backend::sift_range::hashed_column(ix, constant.node(), var.varattno().into())?;
         if ca.matched != 0
             && let Some(idx) = o.add_pred(SCP_EQ, ca.leaf as i32)
         {
@@ -259,7 +262,7 @@ fn is_param_list(e: Expr<'_>) -> Result<bool, SiftError> {
     if !args.get(1).is_some_and(|array| array.tag() == NodeTag::T_Param) {
         return Ok(false);
     }
-    Ok(backend::sift_range::external_param(args.get(0).as_ptr().cast())? == 0)
+    Ok(!node_has_extern_param_impl(args.get(0).as_ptr().cast())?)
 }
 fn in_pred(
     o: &mut CardQueryBuf<'_>,
@@ -336,7 +339,7 @@ pub fn card_expr_pred<'a>(
     relid: u32,
     ix: PlanIndexOpt<'_>,
 ) -> Result<bool, SiftError> {
-    if backend::sift_range::external_param(expr.as_ptr().cast())? != 0 && !is_param_list(expr)? {
+    if node_has_extern_param_impl(expr.as_ptr().cast())? && !is_param_list(expr)? {
         return Ok(false);
     }
     let taken = if let Some(op) = expr.and_then(PgRef::cast::<sys::OpExpr>) {
@@ -374,7 +377,7 @@ pub fn may_leak(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, Sift
         return Ok(true);
     }
     let rte = planner.zip(sys_ref(rel)).and_then(|(p, rel)| p.rte(rel.relid()));
-    Ok(backend::sift_range::rte_has_rls(root, rte.as_ptr().cast())? != 0)
+    Ok(root_rte_has_rls_impl(root.as_ptr(), rte.as_ptr().cast())?)
 }
 fn zero_pred() -> SiftCardPred {
     SiftCardPred {
@@ -395,15 +398,19 @@ fn zero_pred() -> SiftCardPred {
     }
 }
 pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
-    backend::sift_range::write_card_query(
-        out_c,
-        buf.preds.as_ptr() as *mut PgNode,
-        buf.vals.as_ptr() as *mut PgNode,
-        buf.rest.as_ptr().cast(),
-        buf.eq.as_ptr() as *mut PgNode,
-        buf.val_offsets.as_ptr() as *mut PgNode,
-        buf.npreds as u64,
-        buf.vals.len() as u64,
-    )?;
+    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
+    pack!(
+        ap,
+        p = [
+            out_c.as_ptr(),
+            buf.preds.as_ptr() as *mut PgNode,
+            buf.vals.as_ptr() as *mut PgNode,
+            buf.rest.as_ptr().cast(),
+            buf.eq.as_ptr() as *mut PgNode,
+            buf.val_offsets.as_ptr() as *mut PgNode
+        ]
+    );
+    pack!(ap, u[2] = [buf.npreds as u64, buf.vals.len() as u64]);
+    op_d(4, 2, ap)?;
     Ok(())
 }

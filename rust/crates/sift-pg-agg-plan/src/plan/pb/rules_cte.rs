@@ -420,7 +420,11 @@ fn rel_att_notnull(rte: Option<PgRef<'_, sys::RangeTblEntry>>, att: i16) -> Resu
     if colname.is_null() {
         return Ok(false);
     }
-    let rels = if rte.inh() { backend::sift_range::inheritors(relid as u64)? } else { pg::oid_list(relid as u64)? };
+    let rels = if rte.inh() {
+        pg::inheritors(relid as u64, i64::from(sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?
+    } else {
+        pg::oid_list(relid as u64)?
+    };
     for oid in list_oids(rels) {
         let relkind = pg::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {

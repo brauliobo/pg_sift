@@ -3,7 +3,9 @@ use super::misc_plan::is_agg_path_rs;
 use super::{PathOpt, RelOpt, RootOpt, pg_lappend_ref, pg_list_free};
 use crate::plan::consts::{BTREE_AM_OID, SIFT_SUBSELECT_RUN_OPS};
 use crate::plan::host::pg;
+use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::pb::core::snapshot_cost_params;
+use crate::plan::rewrites::plan::index_owned_impl;
 use sift_cost::{
     cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops, dim_seq_cost_exact as dim_seq_cost,
     dim_size_exceeds_fact, fetch_cost_exact as fetch_cost, native_btree_read_cost_exact as native_btree_read_cost,
@@ -152,7 +154,7 @@ fn in_list_keys(ip: PgRef<'_, sys::IndexPath>) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     for clause in ip.indexclauses() {
         if let Some(saop) = query::node_fields::index_clause(clause).and_then(|c| c.cast::<sys::ScalarArrayOpExpr>()) {
-            let count = backend::sift_range::const_array_len(saop.args().get(1).as_ptr().cast())?;
+            let count = const_array_len_rs(saop.args().get(1))?;
             keys *= (count as u32).max(1) as f64;
         }
     }
@@ -204,9 +206,6 @@ fn whole_index_only(ip: PgRef<'_, sys::IndexPath>) -> bool {
     ip.path().pathtype() == NodeTag::T_IndexOnlyScan
         && ip.indexclauses().into_iter().all(|clause| query::node_fields::index_column(clause) != 0)
 }
-fn index_owned(ip: PgRef<'_, sys::IndexPath>) -> Result<bool, SiftError> {
-    Ok(backend::sift_range::index_owned(ip.indexinfo().as_ptr().cast())? != 0)
-}
 fn rel_scannable(root: RootOpt<'_>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
     let relid = rel.relid();
     let rte = root.filter(|root| (relid as i32) < root.simple_rel_array_size()).and_then(|root| root.rte(relid));
@@ -214,7 +213,7 @@ fn rel_scannable(root: RootOpt<'_>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<b
         return Ok(backend::sift_range::scannable(rte.relid().into())? != 0);
     }
     for index in rel.indexlist() {
-        if backend::sift_range::index_owned(index.as_ptr().cast())? != 0 {
+        if index_owned_impl(index.and_then(PgRef::cast))? {
             return Ok(true);
         }
     }
@@ -297,7 +296,7 @@ pub fn dim_price(
     let owned_ios = pathtype == NodeTag::T_IndexOnlyScan
         && unparameterized
         && match index_path(Some(child)) {
-            Some(ip) => index_owned(ip)?,
+            Some(ip) => index_owned_impl(ip.indexinfo())?,
             None => false,
         };
     let Some(rel) = rel else {
