@@ -271,6 +271,7 @@ struct Chunk {
     /// Where the inserters lie, and the commands behind them; `None` when every row is frozen.
     versions: Option<usize>,
     columns: Vec<Column>,
+    variable: Vec<usize>,
     dels: Range<usize>,
 }
 
@@ -282,6 +283,7 @@ impl Chunk {
             tids: BudgetVec::new(budget)?,
             versions: None,
             columns: layout.kinds().iter().map(|&kind| Column::new(kind, budget)).collect::<Result<_, _>>()?,
+            variable: Vec::new(),
             dels: 0..0,
         })
     }
@@ -292,11 +294,16 @@ impl Chunk {
         let is_frozen = from.byte()? & ALL_FROZEN != 0;
         read_ints(count, from, &mut self.tids)?;
         self.versions = if is_frozen { None } else { Some(from.skip(count * 8)?) };
+        self.variable.clear();
         for col in 0..self.columns.len() {
             let elems =
                 layout.parent(col).map(|group| self.columns[group].starts.last().map_or(0, |&end| end as usize));
             let column = &mut self.columns[col];
             let flags = column.read(elems.unwrap_or(count), from)?;
+            if elems.is_none() && (column.has_payloads || (!column.is_null && matches!(column.values, Stored::Text(_))))
+            {
+                self.variable.push(col);
+            }
             if layout.groups().iter().any(|group| group.col == col) {
                 column.read_starts(count, flags & col::NO_ELEMS == 0, from)?;
             }
@@ -440,7 +447,7 @@ impl<A: Copy> Cursor<A> {
     /// The bytes of the texts and payloads of this row.
     pub fn text_bytes(&self) -> usize {
         let columns = &self.chunk.columns;
-        let of_row = self.layout.top().iter().map(|&col| columns[col].beside_slots(self.row..self.row + 1));
+        let of_row = self.chunk.variable.iter().map(|&col| columns[col].beside_slots(self.row..self.row + 1));
         let of_group = |(at, group): (usize, &crate::rows::Group)| {
             group.members.iter().map(|&col| columns[col].beside_slots(self.elems(at))).sum::<usize>()
         };

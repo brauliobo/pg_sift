@@ -91,7 +91,11 @@ impl Encoder {
         let (head, count) = (to.len(), take.count());
         to.resize(head + SLICE_HEAD, 0)?;
         let (mut start, mut chunks, mut raw, mut rest) = (0, 0, 0, dels);
-        let end_of = |start: usize| (start < count).then(|| chunk_end(rows, cols, take, start));
+        let fixed = SIFT_BOUND_BYTES + 16 + cols.len() * 10;
+        let top = cols.iter().filter(|&&col| rows.layout().parent(col).is_none()).map(|&col| rows.column(col));
+        let variable: Vec<_> =
+            top.filter(|col| matches!(col.values(), Values::Text(_)) || !col.payloads().is_empty()).collect();
+        let end_of = |start: usize| (start < count).then(|| chunk_end(rows, fixed, &variable, take, start));
         for end in successors(end_of(0), |&end| end_of(end)) {
             let (own, later) = rest.split_at(rest.partition_point(|del| (del.row as usize) < end));
             raw += self.chunk(host, (rows, cols), (&take.part(start..end), start), own, to)?;
@@ -159,37 +163,38 @@ impl Encoder {
 }
 
 /// The end of the chunk that starts at row `start` of `take`.
-fn chunk_end(rows: &Rows, cols: &[usize], take: &impl Take, start: usize) -> usize {
-    let most = take.part(start..take.count().min(start + STAGE_CHUNK_ROWS));
+fn chunk_end(rows: &Rows, fixed: usize, variable: &[&Column], take: &impl Take, start: usize) -> usize {
+    let limit = take.count().min(start + STAGE_CHUNK_ROWS);
+    if variable.is_empty() && rows.layout().groups().is_empty() {
+        return limit.min(start + (STAGE_CHUNK_BYTES / fixed).max(1));
+    }
+    let most = take.part(start..limit);
     let mut bytes = 0;
     let fits = |&row: &usize| {
         let before = bytes;
-        bytes += row_estimate(rows, cols, row);
+        bytes += fixed + row_extra(rows, variable, row);
         before == 0 || bytes <= STAGE_CHUNK_BYTES
     };
     start + most.rows().take_while(fits).count()
 }
 
-fn row_estimate(rows: &Rows, cols: &[usize], row: usize) -> usize {
-    let layout = rows.layout();
-    let of_row = cols.iter().filter(|&&col| layout.parent(col).is_none());
-    let top: usize = of_row.map(|&col| beside_slots(rows, rows.column(col), row..row + 1)).sum();
-    let mut bytes = SIFT_BOUND_BYTES + 16 + cols.len() * 10 + top;
-    for (at, group) in layout.groups().iter().enumerate() {
+fn row_extra(rows: &Rows, variable: &[&Column], row: usize) -> usize {
+    let mut bytes = variable.iter().map(|col| beside_slots(col, row..row + 1)).sum::<usize>();
+    for (at, group) in rows.layout().groups().iter().enumerate() {
         let elems = rows.starts(at)[row] as usize..rows.starts(at)[row + 1] as usize;
         for &col in &group.members {
-            bytes += elems.len() * 10 + beside_slots(rows, rows.column(col), elems.clone());
+            bytes += elems.len() * 10 + beside_slots(rows.column(col), elems.clone());
         }
     }
     bytes
 }
 
 /// The bytes of the texts and payloads of these values, each with its length.
-fn beside_slots(rows: &Rows, column: &Column, values: Range<usize>) -> usize {
+fn beside_slots(column: &Column, values: Range<usize>) -> usize {
     let mut bytes = 0;
     if let Values::Text(texts) = column.values() {
         let present = values.clone().filter(|&at| !column.nulls()[at]);
-        bytes += present.map(|at| rows.bytes(texts[at]).len() + 4).sum::<usize>();
+        bytes += present.map(|at| texts[at].len() + 4).sum::<usize>();
     }
     if !column.payloads().is_empty() {
         bytes += column.payloads()[values].iter().map(|payload| payload.len() + 4).sum::<usize>();
@@ -260,7 +265,7 @@ fn put_column(
         put_bytes(raw, count, at.clone().map(|at| tags[at]))?;
     }
     if absent != count {
-        put_values(raw, rows, column, count, at.clone())?;
+        put_values(raw, rows, column, count, at.clone(), absent == 0)?;
     }
     if has_payload {
         put_u32s(raw, count, at.clone().map(|at| payloads[at].len() as u32))?;
@@ -275,10 +280,15 @@ fn put_values(
     column: &Column,
     count: usize,
     at: impl Iterator<Item = usize> + Clone,
+    dense: bool,
 ) -> Result<(), Full> {
     let nulls = column.nulls();
     let present = at.clone().filter(|&at| !nulls[at]);
     match column.values() {
+        Values::Int(values) if dense => {
+            let ints = at.map(|at| values[at]);
+            put_ints(raw, count, ints.clone(), |_| ints)
+        }
         Values::Int(values) => put_ints(raw, count, present.map(|at| values[at]), |least| {
             at.map(move |at| if nulls[at] { least } else { values[at] })
         }),

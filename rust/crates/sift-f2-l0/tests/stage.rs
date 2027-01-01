@@ -110,6 +110,20 @@ fn read_back(layout: &Rc<Layout>, order: Order, files: &Files, ahead: usize) -> 
     let (mut dels, mut ended) = (Vec::new(), Vec::new());
     while let Some((top, _)) = merge.top() {
         dels.extend(top.deleted().map(|(xmax, cmax)| RowDel { row: rows.len() as u32, xmax, cmax }));
+        let size = |cell: Cell<'_>| {
+            cell.payload.len()
+                + match cell.value {
+                    Some(Value::Text(text)) => text.len(),
+                    _ => 0,
+                }
+        };
+        let mut bytes = layout.top().iter().map(|&col| size(top.cell(col))).sum::<usize>();
+        for (group, members) in layout.groups().iter().enumerate() {
+            for &col in &members.members {
+                bytes += (0..top.elem_count(group)).map(|i| size(top.elem(group, col, i))).sum::<usize>();
+            }
+        }
+        assert_eq!(top.text_bytes(), bytes);
         rows.push(top.head(), *top.key(), top)?;
         ended.extend(merge.advance()?);
     }
