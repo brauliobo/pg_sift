@@ -30,7 +30,7 @@ pub extern "C" fn sift_is_agg_scan_excl_join_filter(cs: *const c_void) -> bool {
     is_agg_scan_excl_join_filter_rs(cs.cast())
 }
 pub extern "C" fn sift_is_agg_family_scan(cs: *const c_void) -> bool {
-    is_agg_family_scan_rs(cs.cast())
+    is_agg_family_scan_rs(unsafe { PgRef::from_raw(cs.cast()) })
 }
 pub extern "C" fn sift_is_agg_scan(cs: *const c_void) -> bool {
     is_agg_scan_rs(cs.cast())
@@ -252,8 +252,8 @@ pub fn has_agg_spec_rs(cs: *const PgNode) -> bool {
 pub fn is_agg_scan_excl_join_filter_rs(cs: *const PgNode) -> bool {
     id_check(3, cs) != 0
 }
-pub fn is_agg_family_scan_rs(cs: *const PgNode) -> bool {
-    id_check(4, cs) != 0
+pub fn is_agg_family_scan_rs(cs: NodeOpt<'_>) -> bool {
+    id_check(4, cs.as_ptr()) != 0
 }
 pub fn is_agg_scan_rs(cs: *const PgNode) -> bool {
     id_check(5, cs) != 0

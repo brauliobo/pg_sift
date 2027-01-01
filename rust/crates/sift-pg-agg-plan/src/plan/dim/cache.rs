@@ -86,9 +86,9 @@ impl DimStamp {
     ) -> Self {
         Self { heap: Some(NonNull::from(heap)), relid, index, rel_hash, index_hash, loc, index_loc, ..Self::default() }
     }
-    pub(crate) fn with_desc(mut self, desc: *mut PgTupleDesc) -> Self {
+    pub(crate) fn with_desc(mut self, desc: Option<NonNull<PgTupleDesc>>) -> Self {
         self.heap = None;
-        self.desc = NonNull::new(desc);
+        self.desc = desc;
         self
     }
     pub(crate) fn heap_ref(&self) -> Result<&HostRel, SiftError> {
@@ -120,8 +120,8 @@ impl DimEnt {
     pub(crate) fn new(key: String, expr_epoch: u64, type_epoch: u64, cx: Option<McxtRef<'_>>) -> Self {
         Self { key, expr_epoch, type_epoch, cx: cx.map(NonNull::from), ..Self::default() }
     }
-    pub(crate) fn set_desc(&mut self, desc: *mut PgTupleDesc) {
-        self.desc = NonNull::new(desc);
+    pub(crate) fn set_desc(&mut self, desc: Option<NonNull<PgTupleDesc>>) {
+        self.desc = desc;
     }
 }
 #[derive(Default)]
@@ -158,13 +158,7 @@ impl core::fmt::Debug for SiftDimTry {
 pub struct DimPin {
     pub ent: Option<NonNull<DimEnt>>,
 }
-pub fn rel_meta<'a>(
-    heap: &'a HostRel,
-    loc_out: Option<&mut CRelFileLocator>,
-    desc_copy_out: Option<&mut *mut PgTupleDesc>,
-) -> Result<(u32, u32, u32, Option<&'a PgTupleDesc>, bool), SiftError> {
-    ca::relation_info(heap, loc_out, desc_copy_out)
-}
+pub use ca::relation_info as rel_meta;
 pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftError> {
     unsafe {
         if !t.stamps.is_empty() || !e.stamps.is_empty() {
@@ -285,11 +279,8 @@ fn node_tag_code(n: *const PgNode) -> Result<u32, SiftError> {
     }
     Ok(pg_fields::tag(n as *const _) as u32)
 }
-fn has_unstable_node(node: *const PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
-        return Ok(false);
-    }
-    let mut stack = vec![node.cast_mut()];
+fn has_unstable_node(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
+    let mut stack = vec![node.as_ptr().cast::<PgNode>()];
     while let Some(cur) = stack.pop() {
         if cur.is_null() {
             continue;
@@ -308,16 +299,14 @@ pub fn dimcache_unstable(filters: Option<PgRef<'_, Node>>) -> Result<bool, SiftE
     let Some(f) = filters else {
         return Ok(false);
     };
-    if has_unstable_node(f.as_ptr().cast())? {
+    if has_unstable_node(f)? {
         return Ok(true);
     }
     Ok(ca::session_flags(0, Some(f))?.0)
 }
-pub fn dimcache_type_sensitive(node: NodeOpt<'_>) -> Result<bool, SiftError> {
-    if node.is_none() {
-        return Ok(false);
-    }
-    let mut stack = vec![(node.as_ptr()) as usize as u64];
+pub(super) fn dimcache_type_sensitive(node: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    let Some(node) = node else { return Ok(false) };
+    let mut stack = vec![node.as_ptr() as usize as u64];
     while let Some(cur) = stack.pop() {
         if cur == 0 {
             continue;

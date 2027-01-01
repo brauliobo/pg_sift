@@ -88,7 +88,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             r.cx.cast(),
         )?
         .cast();
-        if !r.dc[d].is_null() && unsafe { sift_dimcache_find(r.dc[d].cast(), budget, &raw mut r.dim[d]) }? {
+        if !r.dc[d].is_null() && unsafe { sift_dimcache_find(&mut *r.dc[d].cast(), budget, &mut r.dim[d]) }? {
             return finish_cached_dim_hit(r, d, false);
         }
         if !r.dc[d].is_null() && !unsafe { &*r.dc[d].cast::<SiftDimTry>() }.stamped {
@@ -131,7 +131,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     star_read(x, d, budget, unsafe { &mut *rd_buf.as_mut_ptr().cast() })?;
     let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
     let dim_cx = if keep {
-        dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?
+        dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?.as_ptr().cast::<PgNode>()
     } else if !share.is_null() {
         sift_agg_shared_dim_cx(unsafe { &*share }).cast()
     } else {
@@ -224,7 +224,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         }
         if keep {
             r.built += 1;
-            r.kept[d] = unsafe { sift_dimcache_keep(r.dc[d].cast(), &raw const r.dim[d]) }?;
+            r.kept[d] = unsafe { sift_dimcache_keep(&*r.dc[d].cast(), &r.dim[d]) }?;
         } else if !share.is_null() {
             sift_agg_shared_dim_publish(unsafe { &*share }, &r.dim[d]);
             r.shared[d] = true;

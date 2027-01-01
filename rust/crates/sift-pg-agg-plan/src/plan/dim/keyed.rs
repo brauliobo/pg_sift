@@ -377,13 +377,13 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
     // SAFETY: `k.t.mcx` and `DimEnt` cache entries are managed in backend-local cache memory contexts.
     unsafe {
         let mut e = dimcache_ent_find(&k.t);
-        if !e.is_null() && (*e).pins != 0 {
+        if e.is_some_and(|entry| entry.as_ref().pins != 0) {
             return Ok(false);
         }
         let mcx =
             PgRef::from_raw(cache_ptr(k.t.mcx)).ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
-        if !e.is_null() {
-            let ent = &mut *e;
+        if let Some(mut entry) = e {
+            let ent = entry.as_mut();
             let pin = dimcache_ent_pin(ent, mcx)?;
             k.pin = Some(pin);
             if dimcache_expr_changed(ent, &k.t)
@@ -393,23 +393,24 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
                 ent.dead = true;
                 dimcache_pin_release_cb(pin.as_ptr().cast());
                 k.pin = None;
-                e = ptr::null_mut();
+                e = None;
             }
         }
-        if !e.is_null() && !sift_cache_room(0)? {
+        if e.is_some() && !sift_cache_room(0)? {
             return Ok(false);
         }
-        if e.is_null() {
+        if e.is_none() {
             if !dimcache_journal_stamp(&mut k.t)? || !dimcache_readable(&k.t, &k.t.stamp)? {
                 return Ok(false);
             }
             let rcx = dimcache_read_cx_res(&mut k.t)?;
-            e = dimcache_ent_new(&k.t)?;
+            let mut entry = dimcache_ent_new(&k.t)?;
             let mut probes = ptr::null_mut();
-            host_result!(sift_keyed_table(rcx.cast(), &mut probes))?;
-            (*e).probes = NonNull::new(probes.cast());
+            host_result!(sift_keyed_table(rcx.as_ptr().cast(), &mut probes))?;
+            entry.as_mut().probes = NonNull::new(probes.cast());
+            e = Some(entry);
         }
-        k.ent = NonNull::new(e);
+        k.ent = e;
         pg_mcxt_register(cache_ptr(k.t.mcx), probe_abort_cb, PgRef::from_raw(core::ptr::from_mut(k).cast()))?;
         Ok(true)
     }
