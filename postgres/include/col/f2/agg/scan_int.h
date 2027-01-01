@@ -7,13 +7,6 @@ extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 #include "col/f2/agg/ffi.h"
 #include "col/f2/scan/int.h"
 #include "col/granule/filter.h"
-typedef SiftAggDocCacheEntry AggDocCacheEntry;
-typedef struct AggMapLayout
-{
-	int			group_leaf;
-	const int64 *len_ptr;
-	SiftArrayLayout lay;
-} AggMapLayout;
 #define SIFT_AGG_MAX_MAP_LAYOUTS	8
 typedef struct AggCol
 {
@@ -54,7 +47,6 @@ typedef struct AggCol
 	uint64		fclause_reads;	/* bit f: FILTER clause f reads this column directly */
 	bool		non_filter_use;	/* true when a non-FILTER consumer (WHERE/JOIN/GROUP/agg/derived) reads this column */
 } AggCol;
-typedef struct AggBin AggBin;
 typedef struct SiftAggScan AggScan;
 #define sift_f2_agg_part_dict_offer ((bool (*)(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)) sift_vtbl_f2_agg_host[20])
 #define sift_f2_agg_sink ((void (*)(void *arg, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[21])
