@@ -8,8 +8,8 @@ use crate::scope::store::{
 use core::mem::size_of;
 use sift_pg_col::host::types::CSiftPart;
 
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
 pub use sift_f2_scope_store::store_chunk_cow_wire_types::{CScopeCowDir, CScopeCowSpan};
 use sift_host::SiftError;
@@ -175,24 +175,25 @@ pub(crate) unsafe fn open_directory<'a>(
     }
 }
 pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {
-    if dir.is_null() || len == 0 {
-        return false;
+    unsafe { dir.as_ref().and_then(|dir| reusable_spans(dir, off, len, tag)).is_some() }
+}
+pub(crate) unsafe fn reusable_spans(dir: &CScopeCowDir, off: u64, len: u64, tag: u16) -> Option<&[CScopeCowSpan]> {
+    if len == 0 || !range_within(off, len, dir.len) {
+        return None;
     }
-    let (dlen, spans) = unsafe { ((*dir).len, cow_spans(dir)) };
-    if spans.is_empty() || !range_within(off, len, dlen) {
-        return false;
-    }
+    let spans = unsafe { cow_spans(dir) };
+    let spans = &spans[span_index(spans, off)..];
     let (end, mut pos) = (off + len, off);
-    for s in &spans[span_index(spans, off)..] {
-        if pos >= end {
-            break;
-        }
+    for (i, s) in spans.iter().enumerate() {
         if s.off != pos || s.len == 0 || s.len > end - pos || s.tag != tag || s.part_gen == 0 {
-            return false;
+            return None;
         }
         pos += s.len;
+        if pos == end {
+            return Some(&spans[..=i]);
+        }
     }
-    pos == end
+    None
 }
 pub unsafe extern "C" fn sift_scope_cow_key(dir: *const CScopeCowDir, off: u64, len: u64, key: *mut CScopeHotSubKey) {
     unsafe {
@@ -209,70 +210,6 @@ pub unsafe extern "C" fn sift_scope_cow_key(dir: *const CScopeCowDir, off: u64, 
             key.chunk_gen = s.part_gen;
             key.stream_id = s.part_off;
         }
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
-    prior: *const CScopeCowDir,
-    old_off: u64,
-    len: u64,
-    tag: u16,
-    new_off: u64,
-    spans_p: &mut *mut CScopeCowSpan,
-    borrowed_p: &mut *mut u64,
-    nspans_p: &mut u32,
-    cap_p: &mut u32,
-    borrowed_total: &mut u64,
-    mcxt: &HostMemCtx,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !sift_scope_cow_has_range(prior, old_off, len, tag) {
-            *ok_out = false;
-            return Ok(());
-        }
-        let pspans = cow_spans(prior);
-        let mut pos = old_off;
-        let end = old_off + len;
-        let i = span_index(pspans, old_off);
-        for &span in &pspans[i..] {
-            if pos >= end {
-                break;
-            }
-            let mut s = span;
-            let (nspans, cap) = (&mut *nspans_p, &mut *cap_p);
-            if *nspans == *cap {
-                let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
-                {
-                    let mut sp_raw = (*spans_p).cast::<u8>();
-                    let mut sp_cap = (*cap as usize) * size_of::<CScopeCowSpan>();
-                    let mut br_raw = (*borrowed_p).cast::<u8>();
-                    let mut br_cap = (*cap as usize) * size_of::<u64>();
-                    crate::scope::store::host_grow_buf(
-                        mcxt,
-                        &mut sp_raw,
-                        &mut sp_cap,
-                        (ncap as usize) * size_of::<CScopeCowSpan>(),
-                    )?;
-                    *spans_p = sp_raw.cast::<CScopeCowSpan>();
-                    crate::scope::store::host_grow_buf(
-                        mcxt,
-                        &mut br_raw,
-                        &mut br_cap,
-                        (ncap as usize) * size_of::<u64>(),
-                    )?;
-                    *borrowed_p = br_raw.cast::<u64>();
-                }
-                *cap = ncap;
-            }
-            s.off = new_off + (s.off - old_off);
-            *borrowed_total += s.len;
-            *(*spans_p).add(*nspans as usize) = s;
-            *(*borrowed_p).add(*nspans as usize) = *borrowed_total;
-            *nspans += 1;
-            pos += s.len;
-        }
-        *ok_out = true;
-        Ok(())
     }
 }
 pub(crate) use crate::scope::store::cow::rt::sift_f2b_hook_cow_reader_read as sift_rs_f2b_cow_read;

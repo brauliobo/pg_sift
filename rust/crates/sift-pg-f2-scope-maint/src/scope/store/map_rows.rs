@@ -89,12 +89,16 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 continue;
             };
             let ne = group.elements;
-            let mut local_md = CMapDispatch { bucket: [CSiftMeasMask::ZERO; 2 * SIFT_SCOPE_MEAS_CAP] };
-            let dispatch: *const CMapDispatch = match &group.keys {
-                MapKeys::Strings(_) => super::query_rt::map_strings(p)?,
-                MapKeys::Codes { dict, .. } if dict.part => s.map_codes.get().cast(),
+            let local_md = CMapDispatch::empty();
+            let disp = match &group.keys {
+                MapKeys::Strings(_) => p.map_strings()?,
+                MapKeys::Codes { dict, .. } if dict.part => s
+                    .map_codes
+                    .get()
+                    .ok_or_else(|| sift_host::SiftError::invariant("missing scope map dictionary codes"))?
+                    .as_ref(),
                 MapKeys::Codes { dict, .. } => {
-                    sift_f2s_map_local_codes(&mut local_md, dict, &mut proj, slots);
+                    sift_f2s_map_local_codes(&local_md, dict, &mut proj, slots);
                     &local_md
                 }
             };
@@ -113,7 +117,6 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 }
                 columns.push((values, nulls));
             }
-            let disp = &*dispatch;
             let at = at.unwrap_or_default();
             let (mut probes, mut elements) = (0u64, 0u32);
             for ri in 0..(rn as usize) {
@@ -138,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                             string_bucket(opt_slice(cell.p.cast(), cell.len as usize))
                         }
                     };
-                    let cand = disp.bucket[bucket].and(slots);
+                    let cand = disp.candidates(bucket, slots);
                     probes += 1;
                     for ci in cand.iter() {
                         let m = &proj[ci as usize];

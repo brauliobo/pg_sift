@@ -4,10 +4,7 @@ use crate::scope::store::chunk::cow_plan::{cow_dir_dead_bytes_slice, cow_dir_sel
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
-use crate::scope::store::spill_handoff::{
-    CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish,
-    sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open,
-};
+use crate::scope::store::spill_handoff::{CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter};
 use crate::shared::SiftPartDesc;
 use core::ffi::c_char;
 use sift_abi::HostRel;
@@ -64,11 +61,7 @@ impl SectionRead for CScopeChunkReader {
     }
 }
 pub unsafe fn sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen {
-    let mut out = CSiftHandoffLen::default();
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_handoff_finish(&mut *w, &raw mut out));
-        out
-    }
+    unsafe { crate::pg_result_val(None, || w.finish()) }
 }
 pub unsafe fn sift_handoff_reader_open(
     r: &mut CSiftHandoffReader,
@@ -78,9 +71,9 @@ pub unsafe fn sift_handoff_reader_open(
     name: *const c_char,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name));
+        pg_global::result(|| r.open(shm.cast(), len, fs, sift_pg_base::cstr::c_str(name)));
     }
 }
 pub(crate) unsafe fn sift_handoff_reader_close(r: &mut CSiftHandoffReader) {
-    unsafe { pg_global::result(|| sift_rs_f2b_handoff_reader_close(&mut *r)) };
+    r.close();
 }

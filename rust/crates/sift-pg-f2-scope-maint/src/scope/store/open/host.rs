@@ -1,4 +1,4 @@
-use super::super::cur_rt::{SiftF2sPairEditsArgs, sift_f2s_pair_edits};
+use super::super::cur_rt::PairJournal;
 use super::super::ent_cb_rt::sift_f2s_source;
 
 use super::super::mem_replace::{translate_stored, translate_transient};
@@ -245,19 +245,10 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
         let sc = &mut *self.sc;
-        let args = SiftF2sPairEditsArgs {
-            rel: self.owner,
-            ord: self.read.ord,
-            m: &sc.meta,
-            snap: self.read.snap.as_ptr(),
-            keys: self.read.keys.as_ptr(),
-            nkeys: self.read.keys.len() as u32,
-            km: self.read.key_map(),
-            out: &mut sc.changed,
-            nout: &mut sc.nchanged,
-        };
-        // SAFETY: `meta` is open; the edits are allocated in the context of the reader.
-        Ok(unsafe { pg_try_copy(|| sift_f2s_pair_edits(args))? }.then_some(self.sc.nchanged))
+        let journal = unsafe { PairJournal::new(&*self.owner, self.read.ord, &sc.meta, self.read.snap) };
+        let edits = unsafe { pg_try_copy(|| journal.edits(self.read.keys, self.read.key_map().as_mut()))? };
+        (sc.changed, sc.nchanged) = edits.unwrap_or_default();
+        Ok(edits.map(|(_, n)| n))
     }
     fn stamp_generation(&mut self) -> Result<(), SiftError> {
         let epoch = self.meta().hdr.meta_epoch;

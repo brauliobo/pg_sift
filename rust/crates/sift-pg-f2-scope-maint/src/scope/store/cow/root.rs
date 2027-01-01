@@ -1,5 +1,5 @@
 pub use crate::f2::scope::store::common::CScopeChunkExtent;
-use crate::scope::store::chunk::cow::CScopeCowSpan;
+
 use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::HostRel;
@@ -23,23 +23,6 @@ pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
         buf.extend_from_slice(bytes);
     }
     crc32c(&buf)
-}
-pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
-    spans: &[CScopeCowSpan],
-    span_borrowed: *const u64,
-    nspans: u32,
-    borrowed_total: u64,
-    off: u64,
-) -> u64 {
-    unsafe {
-        if borrowed_total == 0 || nspans == 0 {
-            return off;
-        }
-        let sl = spans;
-        let lo = sl.partition_point(|s| s.off + s.len <= off);
-        let sub = if lo > 0 { *span_borrowed.add(lo - 1) } else { 0 };
-        off - sub
-    }
 }
 pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_extent_open_run as sift_rs_f2b_scope_extent_open,

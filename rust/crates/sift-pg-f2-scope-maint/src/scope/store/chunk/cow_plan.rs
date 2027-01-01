@@ -79,15 +79,13 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     rel: &HostRel,
     packed: Section<'_>,
     old: *mut super::tree_types::CScopeChunkReader,
-    spans_ptr: &[CScopeCowSpan],
-    nspans: i32,
+    in_spans: &[CScopeCowSpan],
     local: &mut dyn ScopeOut,
     cost_out: &mut u64,
     dir_out: &mut *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = nspans.max(0) as usize;
-        let in_spans = spans_ptr;
+        let n = in_spans.len();
         let prior_ptr =
             if old.is_null() { ptr::null() } else { (*old.cast::<super::tree_types::CScopeChunkReader>()).cow };
         let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(prior_ptr) };

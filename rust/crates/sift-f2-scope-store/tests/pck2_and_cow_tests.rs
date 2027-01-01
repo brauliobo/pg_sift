@@ -32,3 +32,26 @@ fn cow_select_dead_bytes_and_bucket() {
     assert!(!write[1]);
     assert!(cow_span_bucket(1, 100, 0x1234, 63) < 64);
 }
+
+#[test]
+fn packed_offsets_omit_only_completed_borrowed_spans() {
+    use sift_f2_scope_store::cow_select::{BorrowedEnd, packed_offset};
+    for pattern in 0u32..256 {
+        let mut borrowed = Vec::new();
+        let (mut logical, mut written, mut total) = (0, 0, 0);
+        for i in 0..8 {
+            let len = 1 + (i * 7) % 5;
+            if pattern & (1 << i) != 0 {
+                total += len;
+                borrowed.push(BorrowedEnd { end: logical + len, total });
+            } else {
+                for byte in 0..len {
+                    assert_eq!(packed_offset(&borrowed, logical + byte), written + byte);
+                }
+                written += len;
+            }
+            logical += len;
+            assert_eq!(packed_offset(&borrowed, logical), written);
+        }
+    }
+}

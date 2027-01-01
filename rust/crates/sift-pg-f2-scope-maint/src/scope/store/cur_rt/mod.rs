@@ -400,38 +400,52 @@ pub unsafe fn sift_f2s_pair_edits(
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
-        let mut ch = SiftConnKeysC::default();
         let journal = PairJournal::new(&*rel, ord, &*m, &*snap);
-        let why =
-            journal.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, opt_slice(keys, nkeys as usize), km.as_mut(), &mut ch);
-        if why != SIFT_CONN_OK {
-            note_fallback(if why == SIFT_CONN_OVERFLOW {
-                c"pair edit limit exceeded"
-            } else {
-                core::ffi::CStr::from_ptr(crate::host::sift_conn_why_name(why))
-            });
-            if why == SIFT_CONN_OVERFLOW {
+        let Some(edits) = journal.edits(opt_slice(keys, nkeys as usize), km.as_mut()) else { return false };
+        (*out, *nout) = edits;
+        true
+    }
+}
+impl PairJournal<'_> {
+    pub(crate) fn edits(
+        &self,
+        requested: &[i64],
+        km: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
+    ) -> Option<(*mut i64, u32)> {
+        let mut ch = SiftConnKeysC::default();
+        let why = self.changes(SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, requested, km, &mut ch);
+        let (rel, ord, nkeys) = (self.rel.as_ptr(), self.ord, requested.len() as u32);
+        unsafe {
+            if why != SIFT_CONN_OK {
+                note_fallback(if why == SIFT_CONN_OVERFLOW {
+                    c"pair edit limit exceeded"
+                } else {
+                    core::ffi::CStr::from_ptr(crate::host::sift_conn_why_name(why))
+                });
+                if why == SIFT_CONN_OVERFLOW {
+                    crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
+                }
+                return None;
+            }
+            let keys = opt_slice_mut(ch.keys, ch.n as usize);
+            let kept = (!ch.kept.is_null()).then(|| opt_slice(ch.kept, ch.n as usize));
+            let n = filter_unkept_edits(keys, kept, nkeys) as u32;
+            if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
+                if sift_pg_w5b_rel_is_scope_am(rel) && self.current(false).0 {
+                    return Some((ptr::null_mut(), 0));
+                }
                 crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
             }
-            return false;
-        }
-        let keys = opt_slice_mut(ch.keys, ch.n as usize);
-        let kept = (!ch.kept.is_null()).then(|| opt_slice(ch.kept, ch.n as usize));
-        let n = filter_unkept_edits(keys, kept, nkeys) as u32;
-        if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
-            if sift_pg_w5b_rel_is_scope_am(rel) && journal.current(false).0 {
-                return true;
+            if n > 0
+                && sift_pg_pairs_multiset(
+                    &*rel.cast(),
+                    &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast(),
+                )
+            {
+                return None;
             }
-            crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
+            Some((if n == 0 { ptr::null_mut() } else { ch.keys }, n))
         }
-        if n > 0
-            && sift_pg_pairs_multiset(&*rel.cast(), &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast())
-        {
-            return false;
-        }
-        *out = if n > 0 { ch.keys } else { ptr::null_mut() };
-        *nout = n;
-        true
     }
 }
 pub unsafe fn sift_f2s_pairs_unchanged(
@@ -440,20 +454,8 @@ pub unsafe fn sift_f2s_pairs_unchanged(
     m: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    let (mut none, mut n) = (ptr::null_mut::<i64>(), 0u32);
-    unsafe {
-        sift_f2s_pair_edits(SiftF2sPairEditsArgs {
-            rel,
-            ord,
-            m,
-            snap,
-            keys: ptr::null(),
-            nkeys: 0,
-            km: ptr::null_mut(),
-            out: &mut none,
-            nout: &mut n,
-        }) && n == 0
-    }
+    let journal = unsafe { PairJournal::new(&*rel, ord, &*m, &*snap) };
+    matches!(journal.edits(&[], None), Some((_, 0)))
 }
 pub unsafe fn sift_f2s_pairs_unchanged_stamps(
     rel: *mut HostRel,

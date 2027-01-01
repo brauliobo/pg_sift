@@ -10,11 +10,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     }
     unsafe {
         sift_pg_w6a_bridge_cv_cancel();
-        if !(*wc).mr.is_null() {
-            let mr = (*wc).mr;
-            (*wc).mr = ptr::null_mut();
-            close_merge_readers(&mut *mr);
-        }
+        close_merge_readers(&mut (*wc).mr);
         if !(*wc).out.is_null() {
             (*(*wc).out).lz4.close_files();
             (*wc).out = ptr::null_mut();
@@ -30,7 +26,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut wc = ParWorkerCleanup { mcxt: None, cx: ptr::null_mut(), out: ptr::null_mut(), mr: ptr::null_mut() };
+    let mut wc = ParWorkerCleanup { mcxt: None, cx: ptr::null_mut(), out: ptr::null_mut(), mr: None };
     let mut phase = [0u64; 4];
     unsafe {
         sift_pg_w6b_par_worker_begin((&raw mut w).cast(), toc);
@@ -104,21 +100,18 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                     sift_pg_base::pg::context(mcx),
                     merge_budget as u64,
                 );
-                let mut mr =
-                    ParMergeReaders { np: 0, readers: ptr::null_mut(), metas: ptr::null_mut(), src: ptr::null_mut() };
                 let wcp = &mut wc;
                 wcp.cx = mcx;
-                wcp.mr = &mut mr;
                 wcp.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
                 let mut pm = crate::pg_result_val(w.index.as_ref(), || {
                     sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast())
                 });
-                crate::pg_result(w.index, || {
+                let sources = crate::pg_result_val(w.index.as_ref(), || {
                     open_merge_readers(
                         &mut *sh,
                         sift_pg_base::guard::opt_slice(w.parts.cast(), ((*sh).nparticipants).max(0) as usize),
-                        (*sh).nparticipants,
-                        &mut mr,
+                        sift_pg_base::pg::context(mcx),
+                        &mut wcp.mr,
                     )
                 });
                 RANGE_DONE_PGSTAT.with(|c| c.set((*sh).merge_plan.report_ranges));
@@ -126,7 +119,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                     spec: (&raw mut wspec).cast(),
                     pm: &mut pm,
                     range_done: (range_done_cb as *const u8).cast(),
-                    src: mr.src,
+                    src: sources.as_ptr(),
                     nsrc: (*sh).nparticipants as u32,
                     ..Default::default()
                 };
@@ -139,8 +132,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
                 );
                 let _ = sift_pg_w6b_mem_used(&mut mem);
                 close_probe(&pm);
-                wcp.mr = ptr::null_mut();
-                close_merge_readers(&mut mr);
+                close_merge_readers(&mut wcp.mr);
                 wcp.cx = ptr::null_mut();
                 sift_pg_w6b_mem_end(&mut mem);
                 wcp.mcxt.take();
@@ -308,7 +300,7 @@ pub(crate) unsafe fn sift_f2s_par_maps(
         for who in 0..(*sh).nparticipants {
             let mut r: CSiftHandoffReader = FromZeros::new_zeroed();
             let len = *parts.add(who as usize);
-            handoff_open(&mut *sh, who, MODE_MAPS, len, &mut r);
+            crate::pg_result(ptr::null_mut(), || handoff_open(&mut *sh, who, MODE_MAPS, len, &mut r));
             let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
             for off in (0..len.raw_len).step_by(step) {
                 let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
@@ -320,7 +312,7 @@ pub(crate) unsafe fn sift_f2s_par_maps(
                 });
                 crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort_put(sort, &m, count));
             }
-            sift_handoff_reader_close(&mut *(&raw mut r).cast());
+            r.close();
         }
         crate::pg_try_fn(ptr::null_mut(), || {
             sift_rs_f2b_maps_pick(
@@ -449,13 +441,12 @@ pub(crate) unsafe fn sift_f2s_par_build(
             let mut pb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: merge_budget as u64, live_cx: mcx };
             let old = sift_pg_base::pg::mcxt_current();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
-            let mut mr =
-                ParMergeReaders { np: 0, readers: ptr::null_mut(), metas: ptr::null_mut(), src: ptr::null_mut() };
-            crate::pg_result(par.storage.summaries.cast(), || {
+            let mut mr = None;
+            let sources = crate::pg_result_val(par.storage.summaries.cast::<sift_abi::HostRel>().as_ref(), || {
                 open_merge_readers(
                     sh,
                     sift_pg_base::guard::opt_slice(parts, (sh.nparticipants).max(0) as usize),
-                    sh.nparticipants,
+                    sift_pg_base::pg::context(mcx),
                     &mut mr,
                 )
             });
@@ -467,7 +458,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             let mut job = SiftScopeMergeJobC {
                 spec: (&raw mut lspec).cast(),
                 pm: par.pm.cast_mut(),
-                src: mr.src,
+                src: sources.as_ptr(),
                 nsrc: sh.nparticipants as u32,
                 peak_bytes: &mut peak,
                 ..Default::default()

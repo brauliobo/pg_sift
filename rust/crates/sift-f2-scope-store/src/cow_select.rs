@@ -92,3 +92,13 @@ pub const fn cow_span_bucket(tag: u16, len: u64, crc: u32, mask: usize) -> usize
     h ^= h >> 31;
     (h as usize) & mask
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BorrowedEnd {
+    pub end: u64,
+    pub total: u64,
+}
+pub fn packed_offset(borrowed: &[BorrowedEnd], logical: u64) -> u64 {
+    let past = borrowed.partition_point(|b| b.end <= logical);
+    logical - borrowed[..past].last().map_or(0, |b| b.total)
+}

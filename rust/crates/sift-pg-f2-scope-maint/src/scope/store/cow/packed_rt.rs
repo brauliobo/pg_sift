@@ -7,9 +7,9 @@ use crate::f2::scope::common::{
     SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
     SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
 };
-use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_copy_spans};
+use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, reusable_spans};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
-use crate::scope::store::cow::root::{CScopeChunkExtent, sift_rs_f2b_cow_logical_to_phys, sift_rs_f2b_cow_root_crc};
+use crate::scope::store::cow::root::{CScopeChunkExtent, sift_rs_f2b_cow_root_crc};
 use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
@@ -39,9 +39,11 @@ use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftStatus};
 use sift_f2_cube::section::outside;
+use sift_f2_scope_store::cow_select::{BorrowedEnd, packed_offset};
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtRef, PgVec};
 use sift_pg_base::pg::{SpillFile, SpillPos};
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 #[repr(C)]
@@ -54,96 +56,42 @@ pub(crate) struct RootHdr {
     pub owner_gen: u64,
     pub first_gen: u64,
 }
-pub(crate) struct PackedOut {
+pub(crate) struct PackedOut<'a> {
     pub bytes: Vec<u8>,
     pub file: Option<SpillFile>,
-    pub mcxt: *mut sift_abi::HostMemCtx,
+
     pub limit: u64,
     pub phys_len: u64,
     pub borrowed_total: u64,
     pub file_at_end: bool,
-    pub prior: *const CScopeCowDir,
-    pub spans: *mut CScopeCowSpan,
-    pub span_borrowed: *mut u64,
-    pub nspans: u32,
-    pub cap: u32,
+    prior: Option<&'a CScopeCowDir>,
+    pub(super) spans: PgVec<'a, CScopeCowSpan>,
+    borrowed: PgVec<'a, BorrowedEnd>,
     /// Whether the packed units are recorded in `spans`.
     pub marks: bool,
     pub refers_to_reused: bool,
     /// Whether packing ends when the maintenance step has no budget left.
     pub budgeted: bool,
 }
-impl PackedOut {
-    unsafe fn physical(&self, off: u64) -> u64 {
-        unsafe {
-            let spans = opt_slice(self.spans, self.nspans as usize);
-            sift_rs_f2b_cow_logical_to_phys(spans, self.span_borrowed, self.nspans, self.borrowed_total, off)
-        }
-    }
-    pub(crate) fn new(limit: u64, mcxt: *mut sift_abi::HostMemCtx, prior: *const CScopeCowDir) -> Self {
+impl<'a> PackedOut<'a> {
+    pub(super) fn new(limit: u64, mcxt: McxtRef<'a>, prior: Option<&'a CScopeCowDir>) -> Self {
         Self {
             bytes: Vec::new(),
             file: None,
-            mcxt,
             limit,
             phys_len: 0,
             borrowed_total: 0,
             file_at_end: false,
             prior,
-            spans: ptr::null_mut(),
-            span_borrowed: ptr::null_mut(),
-            nspans: 0,
-            cap: 0,
+            spans: PgVec::new_in(mcxt),
+            borrowed: PgVec::new_in(mcxt),
             marks: false,
             refers_to_reused: false,
             budgeted: false,
         }
     }
 }
-impl Drop for PackedOut {
-    fn drop(&mut self) {
-        // SAFETY: both are allocations of this value, or null.
-        unsafe {
-            sift_pg_base::guard::free_opt(self.spans);
-            sift_pg_base::guard::free_opt(self.span_borrowed);
-        }
-    }
-}
-impl PackedOut {
-    unsafe fn grow_spans(&mut self) -> Result<(), SiftError> {
-        let new_cap = (self.cap.saturating_mul(2)).max(self.nspans + 1).max(16);
-        unsafe {
-            call_host(|eb| {
-                let s_sz = (new_cap as usize) * size_of::<CScopeCowSpan>();
-                let b_sz = (new_cap as usize) * size_of::<u64>();
-                let ns = sift_host_alloc(self.mcxt, ptr::null_mut(), s_sz, 0, false, eb).cast::<CScopeCowSpan>();
-                if ns.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                let nb = sift_host_alloc(self.mcxt, ptr::null_mut(), b_sz, 0, false, eb).cast::<u64>();
-                if nb.is_null() {
-                    sift_host_free(ns);
-                    return SiftStatus::ErrOom;
-                }
-                if self.nspans > 0 {
-                    sift_pg_base::guard::copy_opt(self.spans, ns, self.nspans as usize);
-                    sift_pg_base::guard::copy_opt(self.span_borrowed, nb, self.nspans as usize);
-                }
-                if !self.spans.is_null() {
-                    sift_host_free(self.spans);
-                }
-                if !self.span_borrowed.is_null() {
-                    sift_host_free(self.span_borrowed);
-                }
-                self.spans = ns;
-                self.span_borrowed = nb;
-                self.cap = new_cap;
-                SiftStatus::Ok
-            })
-        }
-    }
-}
-impl ScopeOut for PackedOut {
+impl ScopeOut for PackedOut<'_> {
     fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
         let len = bytes.len() as u64;
         if self.file.is_none() && (len > self.limit || (self.bytes.len() as u64) > self.limit - len) {
@@ -170,7 +118,7 @@ impl ScopeOut for PackedOut {
         self.marks
     }
     fn takes_reused_marks(&self) -> bool {
-        self.marks && !self.prior.is_null()
+        self.marks && self.prior.is_some()
     }
     fn refers_to_reused(&self) -> bool {
         self.refers_to_reused
@@ -180,9 +128,6 @@ impl ScopeOut for PackedOut {
             return Ok(());
         }
         for at in (0..len).step_by(SIFT_SCOPE_COW_TARGET_PACKED as usize) {
-            if self.nspans == self.cap {
-                unsafe { self.grow_spans() }?;
-            }
             let span = CScopeCowSpan {
                 off: off + at,
                 len: (len - at).min(SIFT_SCOPE_COW_TARGET_PACKED),
@@ -190,40 +135,26 @@ impl ScopeOut for PackedOut {
                 tag,
                 ..CScopeCowSpan::default()
             };
-            // SAFETY: `grow_spans` made room for the span at `nspans`.
-            unsafe {
-                *self.spans.add(self.nspans as usize) = span;
-                *self.span_borrowed.add(self.nspans as usize) = self.borrowed_total;
-            }
-            self.nspans += 1;
+            self.spans.push(span)?;
         }
         Ok(())
     }
     fn mark_reused(&mut self, old_off: u64, len: u64, tag: u16) -> Result<bool, SiftError> {
-        if !self.takes_reused_marks() || len == 0 {
-            return Ok(false);
+        let Some(prior) = self.prior.filter(|_| self.marks) else { return Ok(false) };
+        let Some(spans) = (unsafe { reusable_spans(prior, old_off, len, tag) }) else { return Ok(false) };
+        self.spans.reserve(spans.len())?;
+        self.borrowed.reserve(spans.len())?;
+        let at = self.len();
+        for mut span in spans.iter().copied() {
+            span.off = at + (span.off - old_off);
+            self.borrowed_total += span.len;
+            self.spans.push(span)?;
+            self.borrowed.push(BorrowedEnd { end: span.off + span.len, total: self.borrowed_total })?;
         }
-        let (at, mut ok) = (self.len(), false);
-        unsafe {
-            sift_rs_f2b_cow_copy_spans(
-                self.prior,
-                old_off,
-                len,
-                tag,
-                at,
-                &mut self.spans,
-                &mut self.span_borrowed,
-                &mut self.nspans,
-                &mut self.cap,
-                &mut self.borrowed_total,
-                sift_pg_base::pg::context(self.mcxt),
-                &mut ok,
-            )
-        }?;
-        Ok(ok)
+        Ok(true)
     }
     fn write_at(&mut self, off: u64, bytes: &[u8]) -> Result<(), SiftError> {
-        let at = unsafe { self.physical(off) };
+        let at = packed_offset(&self.borrowed, off);
         let Some(file) = &self.file else {
             return self.bytes.write_at(at, bytes);
         };
@@ -235,9 +166,9 @@ impl ScopeOut for PackedOut {
         self.budgeted && sift_pg_maint_step_spent()
     }
 }
-impl SectionRead for PackedOut {
+impl SectionRead for PackedOut<'_> {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        let ph = unsafe { self.physical(off) };
+        let ph = packed_offset(&self.borrowed, off);
         if let Some(file) = &self.file {
             self.file_at_end = false;
             file.seek(SpillPos::after(ph))?;
@@ -521,7 +452,7 @@ unsafe extern "C" fn fill_root_cb(a: *mut c_void, mut off: u64, mut len: u64, mu
 pub(crate) unsafe fn write_root_object(
     rel: &HostRel,
     ord: i32,
-    out: &RefCell<PackedOut>,
+    out: &RefCell<PackedOut<'_>>,
     pk: Section<'_>,
     old: *const CScopeChunkReader,
     mut gen_id: u64,

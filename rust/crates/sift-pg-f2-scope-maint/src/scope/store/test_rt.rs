@@ -7,6 +7,7 @@ use super::entity::ScopeEntity;
 use super::open::sift_f2s_cfg_rings_of;
 use super::open::{BridgeRead, UnnamedPart, add_named_parts};
 use super::pg_leaf::sift_pg_stringinfo_init;
+use super::rt::sift_scope_am_owner;
 use super::slot_abi::CPlanSnapshot;
 use super::storage_api::sift_scope_storage_open;
 use super::structs::{CScopeParts, ScopeHandle};
@@ -19,6 +20,7 @@ use crate::f2::cube::abi::{
     SiftScopeNeedMaskC, SiftScopeNewestC, SiftScopePairMapC, SiftScopeQueryNeedsC, SiftScopeTopKDescC, StringInfoDataC,
     sift_f2a_l2_month_dir_off,
 };
+use crate::f2::cube::api_io::{sift_v3_part_owner_at, sift_v3_resolve_local, sift_v3_unreachable_bytes};
 use crate::f2::cube::cube::{sift_scube_free, sift_scube_free_tables};
 use crate::f2::cube::dayblock::sift_scope_year_of;
 use crate::f2::cube::route_api::object::sift_scope_key_dayrange_cube;
@@ -52,11 +54,6 @@ use sift_abi::pg::USECS_PER_DAY;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use std::fmt::Write as _;
-#[inline]
-unsafe fn sift_scope_am_owner(storage: &CScopeStorageFull) -> *mut sift_abi::HostRel {
-    unsafe { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(storage).cast()) }
-}
-use crate::f2::cube::api_io::{sift_v3_part_owner_at, sift_v3_resolve_local, sift_v3_unreachable_bytes};
 #[inline]
 unsafe fn sift_scope_cube_live(
     m: &SiftScopeMetaC,

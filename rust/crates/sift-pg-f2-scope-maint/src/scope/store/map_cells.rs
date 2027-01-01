@@ -1,15 +1,30 @@
 use super::map_rows::sift_scope_dict_code;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::structs::ScopeHandle;
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel};
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CMapDispatch {
-    pub bucket: [CSiftMeasMask; 2 * SIFT_SCOPE_MEAS_CAP],
+    bucket: [Cell<CSiftMeasMask>; 2 * SIFT_SCOPE_MEAS_CAP],
+}
+impl CMapDispatch {
+    pub(super) const fn empty() -> Self {
+        Self { bucket: [const { Cell::new(CSiftMeasMask::ZERO) }; 2 * SIFT_SCOPE_MEAS_CAP] }
+    }
+    pub(super) fn add(&self, bucket: usize, slot: u32) {
+        let entry = &self.bucket[bucket];
+        let mut mask = entry.get();
+        mask.set(slot);
+        entry.set(mask);
+    }
+    pub(super) fn candidates(&self, bucket: usize, slots: CSiftMeasMask) -> CSiftMeasMask {
+        self.bucket[bucket].get().and(slots)
+    }
 }
 pub use sift_pg_f2_storage::host::CSiftScopeMapMeasure;
 #[derive(Clone, Copy, Default)]
@@ -38,7 +53,7 @@ use super::structs::{CScopeParts, CScopeSlot};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
 pub(super) unsafe fn sift_f2s_map_local_codes(
-    md: &mut CMapDispatch,
+    md: &CMapDispatch,
     gd: &CSiftGranuleDict,
     proj: &mut [MapProjection<'_>],
     slots: CSiftMeasMask,
@@ -51,7 +66,7 @@ pub(super) unsafe fn sift_f2s_map_local_codes(
             pr.code = code;
             if code >= 0 {
                 let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32);
-                md.bucket[bucket as usize].set(j);
+                md.add(bucket as usize, j);
             }
         }
     }

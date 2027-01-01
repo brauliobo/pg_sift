@@ -34,7 +34,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CHUNK_MAX_RAW;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::opt_slice;
+
 const SIFT_SCOPE_COMPACT_BYTES: u64 = 2 * (SIFT_SCOPE_CHUNK_BYTES as u64);
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_SMETA_L1_MEAS_ONLY};
 use crate::f2::scope::common::{
@@ -65,7 +65,7 @@ impl CScopeStorageFull {
             }
             let rel = self.summaries;
             let bld = self.build;
-            let cx = sift_host_current_mcxt().cast::<u8>();
+            let cx = sift_pg_base::pg::context(sift_host_current_mcxt());
             let raw = sift_scpool_section(&obj.pool);
             let (mut is_scope_am, mut minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
             sift_pg_col_meta_caps(rel.cast(), &mut is_scope_am, &mut minor, &mut _ext, &mut f25_ok);
@@ -73,10 +73,10 @@ impl CScopeStorageFull {
             let old = old_ptr;
             let prior = if old.is_null() { ptr::null() } else { (*old).cow };
             let pk_lim = obj.limit.max(sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(2, 1)));
-            let mut pk = PackedOut::new(pk_lim, cx.cast(), prior);
+            let mut pk = PackedOut::new(pk_lim, cx, prior.as_ref());
             (pk.marks, pk.refers_to_reused, pk.budgeted) = (!bld.is_null(), cow, true);
             let pk = RefCell::new(pk);
-            let mut loc = (!bld.is_null()).then(|| PackedOut::new(pk_lim, cx.cast(), ptr::null()));
+            let mut loc = (!bld.is_null()).then(|| PackedOut::new(pk_lim, cx, None));
             let comp = match sift_rs_f2b_ctree_pack_impl(
                 raw,
                 &mut *pk.borrow_mut(),
@@ -98,15 +98,14 @@ impl CScopeStorageFull {
             if comp {
                 if let Some(l) = loc.as_mut() {
                     if self.reserve_publication(started) {
-                        let (spans, nspans) = { (pk.borrow().spans, pk.borrow().nspans) };
+                        let spans = core::mem::replace(&mut pk.borrow_mut().spans, sift_pg_base::pg::PgVec::new_in(cx));
                         let mut cost = 0u64;
                         let mut dir = ptr::null_mut();
                         op_res = sift_rs_f2b_cow_plan(
                             sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
                             packed,
                             old_ptr.cast(),
-                            opt_slice(spans, nspans as usize),
-                            nspans as i32,
+                            &spans,
                             l,
                             &mut cost,
                             &mut dir,
@@ -265,7 +264,7 @@ impl CScopeStorageFull {
         }
     }
 }
-fn hdr_sec_input(out: &PackedOut) -> CSecInput {
+fn hdr_sec_input(out: &PackedOut<'_>) -> CSecInput {
     let file = out.file.as_ref();
     CSecInput {
         tag: SEC_SCOPE_HDR,

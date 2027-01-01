@@ -1,3 +1,4 @@
+pub use super::abi::CHandoffLen as CSiftHandoffLen;
 use crate::cube::abi::SectionRead;
 use crate::f2::cube::abi::SiftScopePoolBudgetC;
 use crate::f2::cube::out::ScopeOut;
@@ -8,14 +9,6 @@ use sift_abi::{HostMemCtx, PgSharedFileSet};
 use sift_host::SiftError;
 use sift_pg_base::pg::{FileSetRef, SharedSpill, SpillFile};
 use sift_pg_base::zero::FromZeros;
-// "SLZ4"
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftHandoffLen {
-    pub shm_len: u64,
-    pub raw_len: u64,
-    pub disk_len: u64,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHandoffWriter {
@@ -81,25 +74,6 @@ pub(crate) unsafe fn sift_handoff_writer_init(
         w.write(CSiftHandoffWriter { shm, cap, fs, name, mcxt: mcxt.as_ptr(), ..FromZeros::new_zeroed() });
     }
 }
-pub(crate) unsafe fn sift_handoff_writer_set_budget(w_ptr: &mut CSiftHandoffWriter, budget: *mut SiftScopePoolBudgetC) {
-    unsafe {
-        let w = &mut *w_ptr;
-        if !w.budget.is_null() && w.budget_held > 0 {
-            let b = &mut *w.budget;
-            b.used -= b.used.min(w.budget_held);
-            w.budget_held = 0;
-        }
-        w.budget = budget;
-        if !budget.is_null() && w.shm_len > 0 {
-            let b = &mut *budget;
-            w.budget_held = w.shm_len;
-            b.used += w.shm_len;
-            if b.used > b.peak {
-                b.peak = b.used;
-            }
-        }
-    }
-}
 fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
     unsafe {
         let avail = w.cap.saturating_sub(w.shm_len);
@@ -154,66 +128,68 @@ impl ScopeOut for CSiftHandoffWriter {
         self.raw_len
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
-    w: &mut CSiftHandoffWriter,
-    out: *mut CSiftHandoffLen,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };
-        let mut file = None;
-        if w.lz4.is_open() {
-            if cfg!(feature = "testing") {
-                log("write", w.name, &w.lz4);
+impl CSiftHandoffWriter {
+    pub(super) unsafe fn finish(&mut self) -> Result<CSiftHandoffLen, SiftError> {
+        unsafe {
+            let w = self;
+            let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };
+            let mut file = None;
+            if w.lz4.is_open() {
+                if cfg!(feature = "testing") {
+                    log("write", w.name, &w.lz4);
+                }
+                (res.disk_len, file) = w.lz4.finish()?;
+                crate::scope::store::types::gate_scope_handoff_end()?;
             }
-            (res.disk_len, file) = w.lz4.finish()?;
-            crate::scope::store::types::gate_scope_handoff_end()?;
+            if !w.budget.is_null() && w.budget_held > 0 {
+                let b = &mut *w.budget;
+                b.used -= b.used.min(w.budget_held);
+                w.budget_held = 0;
+            }
+            if let Some(file) = file {
+                file.finish()?;
+            }
+            Ok(res)
         }
-        if !w.budget.is_null() && w.budget_held > 0 {
-            let b = &mut *w.budget;
-            b.used -= b.used.min(w.budget_held);
-            w.budget_held = 0;
-        }
-        if let Some(file) = file {
-            file.finish()?;
-        }
-        *out = res;
-        Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
-    r_ptr: *mut CSiftHandoffReader,
-    shm: *const u8,
-    len: CSiftHandoffLen,
-    fs: *mut PgSharedFileSet,
-    name: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        r_ptr.write(FromZeros::new_zeroed());
-        let r = &mut *r_ptr;
-        r.shm = shm;
-        if len.disk_len == 0 {
-            return Ok(());
+impl CSiftHandoffReader {
+    pub(super) unsafe fn open(
+        &mut self,
+        shm: *const u8,
+        len: CSiftHandoffLen,
+        fs: &mut PgSharedFileSet,
+        name: &CStr,
+    ) -> Result<(), SiftError> {
+        unsafe {
+            *self = Self { shm, ..FromZeros::new_zeroed() };
+            let r = self;
+            if len.disk_len == 0 {
+                return Ok(());
+            }
+            let (files, file_name) = in_file_set(fs, name)?;
+            r.lz4 = Spill::for_file(
+                SpillFile::open_in(files, file_name)?,
+                sift_pg_base::pg::context(sift_host_current_mcxt()),
+            );
+            r.lz4.open_finished(len.disk_len)?;
+            r.lz4.read_prefix(shm, len.shm_len);
+            #[cfg(feature = "testing")]
+            {
+                let bytes = name.to_bytes();
+                let n = bytes.len().min(r.name.len() - 1);
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
+                log("read", name.as_ptr(), &r.lz4);
+            }
+            let got_raw = r.lz4.raw_len();
+            if got_raw != len.raw_len {
+                return Err(SiftError::corrupt_index(format!(
+                    "scope handoff holds {got_raw} bytes including the {} of its slot, not {}",
+                    len.shm_len, len.raw_len
+                )));
+            }
+            Ok(())
         }
-        let (files, file_name) = in_file_set(&mut *fs, sift_pg_base::cstr::c_str(name))?;
-        r.lz4 =
-            Spill::for_file(SpillFile::open_in(files, file_name)?, sift_pg_base::pg::context(sift_host_current_mcxt()));
-        r.lz4.open_finished(len.disk_len)?;
-        r.lz4.read_prefix(shm, len.shm_len);
-        #[cfg(feature = "testing")]
-        {
-            let bytes = sift_pg_base::cstr::cstr_bytes(name);
-            let n = bytes.len().min(r.name.len() - 1);
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
-            log("read", name, &r.lz4);
-        }
-        let got_raw = r.lz4.raw_len();
-        if got_raw != len.raw_len {
-            return Err(SiftError::corrupt_index(format!(
-                "scope handoff holds {got_raw} bytes including the {} of its slot, not {}",
-                len.shm_len, len.raw_len
-            )));
-        }
-        Ok(())
     }
 }
 impl SectionRead for CSiftHandoffReader {
@@ -225,15 +201,17 @@ impl SectionRead for CSiftHandoffReader {
         self.lz4.read_at(off, dst)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(r: &mut CSiftHandoffReader) -> Result<(), sift_host::SiftError> {
-    #[cfg(feature = "testing")]
-    if r.lz4.is_open() {
-        let name = unsafe { sift_pg_base::cstr::cstr_lossy(r.name.as_ptr()) };
-        let (blocks, refills) = r.lz4.usage();
-        debug1_str(&format!("scope handoff consumed {name} {blocks} blocks, {refills} refills"));
+impl CSiftHandoffReader {
+    pub(crate) fn close(&mut self) {
+        let r = self;
+        #[cfg(feature = "testing")]
+        if r.lz4.is_open() {
+            let name = unsafe { sift_pg_base::cstr::cstr_lossy(r.name.as_ptr()) };
+            let (blocks, refills) = r.lz4.usage();
+            debug1_str(&format!("scope handoff consumed {name} {blocks} blocks, {refills} refills"));
+        }
+        r.lz4.close();
     }
-    r.lz4.close();
-    Ok(())
 }
 
 sift_pg_base::from_zeros!(CSiftHandoffWriter, CSiftHandoffReader);

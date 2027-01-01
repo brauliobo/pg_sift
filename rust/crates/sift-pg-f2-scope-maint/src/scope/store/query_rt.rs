@@ -17,11 +17,10 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_preagg_gran_step, sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
 };
 use core::cell::Cell;
-use core::ffi::c_void;
-use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
+use sift_pg_base::pg::McxtOps;
 
-use sift_abi::SiftStatus;
 use sift_pg_base::hash::hash_bytes;
 
 use std::ffi::CString;
@@ -114,19 +113,29 @@ impl CScopeParts {
         Ok(mask)
     }
 }
-pub(crate) unsafe fn map_strings(p: &super::structs::CScopeParts) -> Result<&CMapDispatch, sift_host::SiftError> {
-    unsafe {
-        if let Some(dispatch) = p.map_strings.get().cast::<CMapDispatch>().as_ref() {
-            return Ok(dispatch);
+impl CScopeParts {
+    unsafe fn dispatch<'a>(
+        &'a self,
+        slot: &'a Cell<Option<NonNull<CMapDispatch>>>,
+        init: impl FnOnce(&CMapDispatch),
+    ) -> Result<&'a CMapDispatch, sift_host::SiftError> {
+        if let Some(cached) = slot.get() {
+            return Ok(unsafe { cached.as_ref() });
         }
-        let md = alloc_map_dispatch(p)?;
-        for m in super::maps_rt::map_measures(p.cfg()) {
-            let len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
-            let bucket = string_bucket(&m.key[..len]);
-            (*md.cast::<CMapDispatch>()).bucket[bucket].set(u32::from(m.slot));
+        let dispatch = unsafe { sift_pg_base::pg::context(self.cx) }.alloc(CMapDispatch::empty())?;
+        init(dispatch);
+        slot.set(Some(NonNull::from(&*dispatch)));
+        Ok(dispatch)
+    }
+    pub(super) unsafe fn map_strings(&self) -> Result<&CMapDispatch, sift_host::SiftError> {
+        unsafe {
+            self.dispatch(&self.map_strings, |dispatch| {
+                for m in super::maps_rt::map_measures(self.cfg()) {
+                    let len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
+                    dispatch.add(string_bucket(&m.key[..len]), u32::from(m.slot));
+                }
+            })
         }
-        p.map_strings.set(md);
-        Ok(&*md.cast())
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_map_part_code(
@@ -145,12 +154,9 @@ pub(crate) unsafe fn sift_rs_f2b_map_part_code(
     unsafe { sift_pg_part_dict_code(sift_pg_base::pg::held(rel), part, key_leaf, m.key.as_ptr().cast(), &mut code)? };
     let slot_u = usize::from(m.slot);
     s.map_code[slot_u].set(code);
-    if s.map_codes.get().is_null() {
-        s.map_codes.set(unsafe { alloc_map_dispatch(p_ptr)? });
-    }
     if code >= 0 {
-        let bkt = ((code as u32) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize;
-        unsafe { (*s.map_codes.get().cast::<CMapDispatch>()).bucket[bkt].set(u32::from(m.slot)) };
+        let dispatch = unsafe { p_ptr.dispatch(&s.map_codes, |_| {})? };
+        dispatch.add(code as usize % (2 * SIFT_SCOPE_MEAS_CAP), u32::from(m.slot));
     }
     let mut known = s.map_code_known.get();
     known.set(u32::from(m.slot));
@@ -158,14 +164,3 @@ pub(crate) unsafe fn sift_rs_f2b_map_part_code(
     Ok(code)
 }
 pub(crate) use super::dv_rt::*;
-unsafe fn alloc_map_dispatch(
-    p_ptr: &crate::scope::store::structs::CScopeParts,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut md = ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let pcx = p_ptr.cx;
-        md = super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err);
-        if md.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-    })?;
-    Ok(md.cast())
-}

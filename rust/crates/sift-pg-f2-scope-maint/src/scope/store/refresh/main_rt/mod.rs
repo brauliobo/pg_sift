@@ -132,19 +132,19 @@ pub(crate) unsafe fn refresh_object(
         let stats = sift_pg_w6b_build_stats_ptr();
         let deferred = |s: &CScopeBuildSpec| !s.defer_rebuild.is_null() && *s.defer_rebuild;
         if rmode == RefreshObjMode::Combined {
-            sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, stats);
+            sift_scope_refresh_combined(old, core::ptr::from_ref(spec).cast(), pm, &swap, dirty, nd, src, stats);
             if !deferred(spec) {
                 with_refreshes(|r| r.combined += 1);
                 sift_pg_w6b_scope_note(c"combined", true);
             }
         } else if rmode == RefreshObjMode::Parts {
-            sift_scope_refresh_parts(old, spec, pm, &swap, src, stats);
+            sift_scope_refresh_parts(old, core::ptr::from_ref(spec).cast(), pm, &swap, src, stats);
             if !deferred(spec) {
                 with_refreshes(|r| r.parts += 1);
                 sift_pg_w6b_scope_note(c"parts", true);
             }
         } else {
-            sift_scope_refresh_dirty(old, spec, pm, dirty, nd, src, stats);
+            sift_scope_refresh_dirty(old, core::ptr::from_ref(spec).cast(), pm, dirty, nd, src, stats);
             with_refreshes(|r| r.dirty += 1);
             sift_pg_w6b_scope_note(c"dirty", true);
         }

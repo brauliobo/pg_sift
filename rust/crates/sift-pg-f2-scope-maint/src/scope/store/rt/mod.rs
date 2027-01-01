@@ -3,8 +3,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePairProbeC, SiftScopePartMapEntryC,
-    SiftScopePartSwapC, StringInfoDataC,
+    SiftScopeL2RootC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePairProbeC, SiftScopePartMapEntryC, StringInfoDataC,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 pub(crate) use crate::f2::preagg::pdl::derived_am::sift_derived_refresh_mode;
@@ -14,7 +13,7 @@ use crate::host::{
     sift_progress_in_build,
 };
 use crate::scope::store::abi::{
-    CMemTracker, CScopeBuildSpec, CScopeStorageFull, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
+    CMemTracker, CScopeStorageFull, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
 pub(crate) use crate::scope::store::pg::{
     clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows, record_full_build,

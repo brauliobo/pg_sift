@@ -1,5 +1,5 @@
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_alloc, sift_host_free};
 use core::ptr;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -49,31 +49,6 @@ pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError
 pub unsafe fn host_pfree<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { sift_host_free(p) };
-    }
-}
-pub(crate) unsafe fn host_grow_buf(
-    mcxt: &HostMemCtx,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    need: usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        if need <= *cap {
-            return Ok(());
-        }
-        let bytes = need.max(1);
-        let mut eb = SiftErrBuf::default();
-        let new_ptr = if (*buf).is_null() {
-            sift_host_alloc(mcxt.as_ptr(), ptr::null_mut(), bytes, 8, false, &mut eb)
-        } else {
-            sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes, &mut eb)
-        };
-        if new_ptr.is_null() {
-            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        *buf = new_ptr.cast::<u8>();
-        *cap = need;
-        Ok(())
     }
 }
 pub(crate) fn create_temp_allocset(name: &core::ffi::CStr) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {

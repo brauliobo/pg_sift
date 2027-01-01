@@ -1,7 +1,7 @@
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
-use super::super::cur_rt::{SiftF2sPairEditsArgs, sift_f2s_pair_edits, sift_f2s_route_deltas_clear};
+use super::super::cur_rt::{PairJournal, sift_f2s_route_deltas_clear};
 use super::super::mem_replace::sift_f2s_mem_leaf;
 use super::super::open::sift_f2s_storage_cfg;
 use super::super::pg_leaf::sift_host_current_mcxt;
@@ -211,26 +211,19 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                         span = &all;
                     }
                 }
-                let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
                 if !sift_f2s_route_deltas_clear(
                     sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
                     &*store,
                     &cfg,
                     !(*span).all,
                     (*plan).manifest_version,
-                ) || !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
-                    rel: (*st).summaries.cast(),
-                    ord,
-                    m,
-                    snap,
-                    keys,
-                    nkeys,
-                    km,
-                    out: &mut changed,
-                    nout: &mut nchanged,
-                }) {
+                ) {
                     return false;
                 }
+                let journal = PairJournal::new(&*(*st).summaries.cast(), ord, &*m, &*snap);
+                let Some((changed, nchanged)) = journal.edits(opt_slice(keys, nkeys as usize), km.as_mut()) else {
+                    return false;
+                };
                 if nchanged == 0 {
                     sift_scope_rmask_build(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
                 } else {
@@ -332,20 +325,10 @@ pub unsafe fn sift_f2_scope_probe_members(
             let rel = (*st).base;
             let mut cfg = CScopeCfgFull::default();
             sift_f2s_storage_cfg(st, store, ord, &mut cfg);
-            let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
-            if !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
-                rel: (*st).summaries.cast(),
-                ord,
-                m,
-                snap,
-                keys,
-                nkeys,
-                km: ptr::null_mut(),
-                out: &mut changed,
-                nout: &mut nchanged,
-            }) {
+            let journal = PairJournal::new(&*(*st).summaries.cast(), ord, &*m, &*snap);
+            let Some((changed, nchanged)) = journal.edits(opt_slice(keys, nkeys as usize), None) else {
                 return;
-            }
+            };
             let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
             if nchanged > 0 {
                 let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
