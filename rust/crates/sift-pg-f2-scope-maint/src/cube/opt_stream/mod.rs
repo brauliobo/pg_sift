@@ -22,8 +22,8 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_SCUBE_EXTERNAL_DSETS,
     SIFT_SCUBE_EXTERNAL_GROUPS, WireCursor, ext_top2_min_rows, get_dim_ext_counts_nnc, get_dim_ext_top2,
-    put_dim_ext_counts, put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, skip_dim_ext_counts,
-    skip_dim_ext_top2, wire_unzig, wire_unzig128, wire_zig, wire_zig128,
+    put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, skip_dim_ext_counts, skip_dim_ext_top2, wire_unzig,
+    wire_unzig128, wire_zig, wire_zig128,
 };
 use core::ffi::c_char;
 use core::mem::size_of;

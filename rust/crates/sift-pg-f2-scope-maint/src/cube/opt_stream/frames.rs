@@ -1,5 +1,7 @@
 use super::*;
 use crate::cube::abi::Section;
+use sift_f2_cube::shape::meas_cmp_raw;
+use sift_f2_cube::wire_codec::DimWrite;
 pub(crate) unsafe fn opt_stream_read_frame_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     expect_magic: u32,
@@ -283,48 +285,54 @@ pub(crate) fn put_dim_sparse_vec(
     ext_mode: u8,
 ) {
     unsafe {
-        let ndims = u32::from(a.shape.ndims);
+        let shape = a.shape;
+        let ndims = u32::from(shape.ndims);
         let d = if i < ndims { &a.dim[i as usize] } else { &a.rollup[(i - ndims) as usize] };
-        sift_sdim_sort(&a.shape, d);
+        sift_sdim_sort(&shape, d);
         let (nk, ng) = (u32::from(d.nk), d.ngroups);
+        let stride = rec_size(&shape, nk);
+        let groups = d.groups;
+        let records = (0..ng as usize).map(move |g| groups.add(g * stride));
         let mask_bytes = (ng as usize).div_ceil(8);
         let mut nn_bits = vec![0u8; mask_bytes];
         if i >= ndims {
-            let def = &a.shape.rollup[(i - ndims) as usize];
+            let def = &shape.rollup[(i - ndims) as usize];
             put_u8(out, def.nd);
             out.extend_from_slice(&def.dim[..usize::from(def.nd)]);
         }
         put_var(out, u64::from(ng));
         put_u8(out, u8::from(d.overflow));
-        let mut previous: &[i64] = &[];
-        for g in 0..ng {
-            let keys = {
-                let k = rec_key(dim_rec(&a.shape, d, g));
-                sift_pg_base::guard::opt_slice(k, nk as usize)
-            };
-            if g == 0 {
-                for &key in keys {
-                    put_var(out, wire_zig(key));
+        out.put_vars(records.len() * nk as usize, |w| {
+            let mut previous: &[i64] = &[];
+            for (g, rec) in records.clone().enumerate() {
+                let keys = sift_pg_base::guard::opt_slice(rec_key(rec), nk as usize);
+                if g == 0 {
+                    for &key in keys {
+                        w.put(wire_zig(key));
+                    }
+                } else {
+                    for (&key, &prev) in keys.iter().zip(previous) {
+                        let delta = key.wrapping_sub(prev);
+                        w.put(if nk == 1 { delta as u64 } else { wire_zig(delta) });
+                    }
                 }
-            } else {
-                for (&key, &prev) in keys.iter().zip(previous) {
-                    let delta = key.wrapping_sub(prev);
-                    put_var(out, if nk == 1 { delta as u64 } else { wire_zig(delta) });
-                }
+                previous = keys;
             }
-            previous = keys;
-        }
-        for g in 0..ng {
-            let cnt = *rec_cnt_mut(dim_rec(&a.shape, d, g), nk);
-            put_var(out, cnt);
-        }
-        for m in 0..u32::from(a.shape.nmeas) {
-            let (mi, mut nn_cnt) = (m as usize, 0u32);
+        });
+        out.put_vars(records.len(), |w| {
+            for rec in records.clone() {
+                w.put(*rec_cnt_mut(rec, nk));
+            }
+        });
+        for m in 0..u32::from(shape.nmeas) {
+            let mi = m as usize;
+            let measure = move |rec| &*rec_m_mut(rec, nk).add(mi);
+            let present = records.clone().filter(move |&rec| measure(rec).nn > 0);
+            let mut nn_cnt = 0usize;
             nn_bits.fill(0);
-            for g in 0..ng {
-                let nn = (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn;
-                if nn > 0 {
-                    nn_bits[(g >> 3) as usize] |= 1u8 << (g & 7);
+            for (g, rec) in records.clone().enumerate() {
+                if measure(rec).nn > 0 {
+                    nn_bits[g >> 3] |= 1u8 << (g & 7);
                     nn_cnt += 1;
                 }
             }
@@ -332,24 +340,19 @@ pub(crate) fn put_dim_sparse_vec(
                 put_u8(out, 0);
                 continue;
             }
-            if nn_cnt == ng {
+            if nn_cnt == records.len() {
                 put_u8(out, 1);
             } else {
                 put_u8(out, 2);
                 out.extend_from_slice(&nn_bits);
             }
-            for g in 0..ng {
-                let nn = (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn;
-                if nn > 0 {
-                    put_var(out, nn - 1);
+            out.put_vars(nn_cnt, |w| {
+                for rec in present.clone() {
+                    w.put(measure(rec).nn - 1);
                 }
-            }
-            let is_flt = mm_test(a.shape.float_meas, m);
-            for g in 0..ng {
-                let gm = &*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi);
-                if gm.nn == 0 {
-                    continue;
-                }
+            });
+            let is_flt = mm_test(shape.float_meas, m);
+            for gm in present.clone().map(measure) {
                 if is_flt {
                     let sf = gm.val.sum_f;
                     out.extend_from_slice(&sf.to_ne_bytes());
@@ -358,38 +361,39 @@ pub(crate) fn put_dim_sparse_vec(
                     put_var128(out, wire_zig128(sum));
                 }
             }
-            if a.shape.minmax {
-                for g in 0..ng {
-                    let rec = dim_rec(&a.shape, d, g);
-                    if (*rec_m_mut(rec, nk).add(mi)).nn == 0 {
-                        continue;
-                    }
-                    let ext = *rec_ext_mut(&a.shape, rec, nk).add(mi);
-                    if float_bits && is_flt {
+            if shape.minmax {
+                let extrema = present.clone().map(|rec| &*rec_ext_mut(&shape, rec, nk).add(mi));
+                if float_bits && is_flt {
+                    for ext in extrema.clone() {
                         out.extend_from_slice(&ext.min.to_ne_bytes());
                         out.extend_from_slice(&ext.max.to_ne_bytes());
-                    } else {
-                        put_var(out, wire_zig(ext.min));
-                        put_var(out, wire_zig(ext.max));
                     }
+                } else {
+                    out.put_vars(2 * nn_cnt, |w| {
+                        for ext in extrema.clone() {
+                            w.put(wire_zig(ext.min));
+                            w.put(wire_zig(ext.max));
+                        }
+                    });
                 }
                 if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 {
-                    put_dim_ext_counts(out, a, d, m);
+                    let counts = extrema.filter_map(move |e| {
+                        meas_cmp_raw(is_flt, e.min, e.max).is_ne().then_some([e.min_cnt, e.max_cnt])
+                    });
+                    out.put_dim_ext_counts(counts);
                 }
                 if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 {
                     put_dim_ext_top2(out, a, d, m, ext_top2_min_rows(ext_mode));
                 }
             }
             if mm_test(wire_bin_meas, m) {
-                let ord = shape_bin_ord(&a.shape, m) as usize;
+                let ord = shape_bin_ord(&shape, m) as usize;
                 for b in 0..5 {
-                    for g in 0..ng {
-                        let rec = dim_rec(&a.shape, d, g);
-                        if (*rec_m_mut(rec, nk).add(mi)).nn > 0 {
-                            let bv = (*rec_bins_mut(&a.shape, rec, nk).add(ord)).bin_n[b];
-                            put_var(out, bv);
+                    out.put_vars(nn_cnt, |w| {
+                        for rec in present.clone() {
+                            w.put((*rec_bins_mut(&shape, rec, nk).add(ord)).bin_n[b]);
                         }
-                    }
+                    });
                 }
             }
         }

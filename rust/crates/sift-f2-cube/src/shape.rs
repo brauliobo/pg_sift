@@ -263,7 +263,7 @@ fn cmp_i32(ord: Ordering) -> i32 {
 }
 
 #[inline]
-pub(crate) fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
+pub fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
     if is_float { f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64)) } else { x.cmp(&y) }
 }
 

@@ -2,6 +2,67 @@
 
 pub use sift_abi::varint::put_varint as put_var;
 
+#[derive(Debug)]
+pub struct VarWriter<'a> {
+    bytes: &'a mut [u8],
+    pos: usize,
+}
+
+impl VarWriter<'_> {
+    #[inline(always)]
+    pub fn put(&mut self, v: u64) {
+        if v < 128 {
+            self.bytes[self.pos] = v as u8;
+            self.pos += 1;
+        } else {
+            self.pos += sift_abi::varint::write_varint(&mut self.bytes[self.pos..], v);
+        }
+    }
+}
+
+pub trait DimWrite {
+    fn put_vars(&mut self, max_values: usize, write: impl FnOnce(&mut VarWriter<'_>));
+    fn put_dim_ext_counts(&mut self, counts: impl Iterator<Item = [u32; 2]> + Clone);
+}
+
+impl DimWrite for Vec<u8> {
+    #[inline]
+    fn put_vars(&mut self, max_values: usize, write: impl FnOnce(&mut VarWriter<'_>)) {
+        let start = self.len();
+        self.resize(start + max_values * sift_abi::varint::VARINT_MAX_BYTES, 0);
+        let mut writer = VarWriter { bytes: &mut self[start..], pos: 0 };
+        write(&mut writer);
+        let end = start + writer.pos;
+        self.truncate(end);
+    }
+
+    #[inline]
+    fn put_dim_ext_counts(&mut self, counts: impl Iterator<Item = [u32; 2]> + Clone) {
+        let start = self.len();
+        let mut n = 0;
+        counts.clone().enumerate().for_each(|(k, [lo, hi])| {
+            if k % 4 == 0 {
+                self.push(0);
+            }
+            let flags = u8::from(lo >= 2) | (u8::from(hi >= 2) << 1);
+            self[start + k / 4] |= flags << (2 * (k % 4));
+            n += usize::from(lo >= 2) + usize::from(hi >= 2);
+        });
+        if n > 0 {
+            self.put_vars(n, |w| {
+                counts.for_each(|[lo, hi]| {
+                    if lo >= 2 {
+                        w.put(u64::from(lo - 2));
+                    }
+                    if hi >= 2 {
+                        w.put(u64::from(hi - 2));
+                    }
+                });
+            });
+        }
+    }
+}
+
 pub const SIFT_EXT_WIRE_COUNTS: u8 = 1;
 pub const SIFT_EXT_WIRE_TOP2: u8 = 2;
 pub const SIFT_EXT_WIRE_TOP2_FULL: u8 = 4;
