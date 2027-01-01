@@ -17,15 +17,6 @@ fn read_jdir_locked(rel: &sift_abi::HostRel, blk: u32, generation: u64) -> Resul
     let dir = jdir_checked(rel, &guard, generation, blk)?;
     Ok((guard, dir))
 }
-fn read_tomb_head_guard(
-    rel: &sift_abi::HostRel,
-    header_blk: u32,
-    lock: u32,
-    generation: u64,
-) -> Result<LockedBuf, SiftError> {
-    let (b, p) = read_tomb_head(rel, header_blk, lock, generation)?;
-    Ok(LockedBuf::new(b, p))
-}
 fn alloc_page_guard(rel: &sift_abi::HostRel, ptype: u16, generation: u64) -> Result<LockedBuf, SiftError> {
     let b = try_alloc_page(rel, ptype, generation)?;
     Ok(LockedBuf::new(b, ptr::null_mut()))
@@ -47,7 +38,7 @@ pub(crate) fn tomb_jdir_append_rs(
 ) -> Result<(), SiftError> {
     visit_phase(5);
     {
-        let hb = read_tomb_head_guard(rel, header_blk, PG_BUF_EXCL, generation)?;
+        let hb = read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation)?;
         let used = buf_page_info(hb.buf).used as usize;
         let lineage = unsafe { (*tomb_hdr_ptr(hb.page)).keys.lineage };
         if used < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE || lineage == 0 {
@@ -66,7 +57,7 @@ pub(crate) fn tomb_jdir_append_rs(
     }
     let v2 = prepare_pjdir_v2(rel)?;
     let ndb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
-    let hb = read_tomb_head_guard(rel, header_blk, PG_BUF_EXCL, generation)?;
+    let hb = read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation)?;
     let dt2 = unsafe { (*lane_hdr_ptr(hb.page)).lanes[SIFT_TOMB_DIR_LANE].tail };
     let ob = if dt2 != INVALID_BLOCK_NUMBER { read_jdir_locked(rel, dt2, generation)?.0 } else { LockedBuf::invalid() };
     let bufs = [ndb.buf, hb.buf, ob.buf];
@@ -103,12 +94,10 @@ pub(crate) fn tomb_lock_seg_rs(rel: &sift_abi::HostRel, t: &CSiftTombLog) -> Res
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             return Err(e);
         }
-        let ep = sift_tomb_find_seg((*dir).cast());
-        if ep.is_null() {
+        tomb_segment((*dir).cast::<CSiftDirSnapshot>().as_ref()).copied().ok_or_else(|| {
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
-            tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
-        }
-        Ok(*ep)
+            crate::tomb::runtime::tomb_corrupt(rel, "There is no tombstone segment.")
+        })
     }
 }
 pub(crate) unsafe fn tomb_prep_rs(
@@ -173,7 +162,7 @@ pub(crate) unsafe fn tomb_prep_rs(
             }
             count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP)? as i32;
         }
-        let head_buf = read_tomb_head_guard(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
+        let head_buf = read_tomb_head(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
         Ok(CSiftTombAppend { head: head_buf.into_raw().0, tail: tail_buf.into_raw().0, count })
     }
 }

@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::sift_rs_f1_blocks_to_extents;
-use crate::store::ops::try_dir_reload;
+use crate::store::ops::{CSiftDirSnapshot, try_dir_reload};
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try, sift_f1tw_rewrite_alloc_hdr_try,
     sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try,
@@ -10,7 +10,7 @@ use crate::store::shims::{
 use crate::store::types::CSiftExtent;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
-use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset};
+use crate::tomb::runtime::{sift_rs_f1_tomb_sync, tomb_reset, tomb_segment};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -39,13 +39,8 @@ pub unsafe fn tomb_journal_make_summary(
     let sl = unsafe { opt_slice(entries, n as usize) };
     build_journal_summary(block, next, as_tomb_slice(sl))
 }
-pub unsafe fn sift_rs_f1_tomb_chan_same(old: *const CSiftTombChan, neu: *const CSiftTombChan) -> bool {
-    unsafe {
-        let (Some(o), Some(n)) = (old.as_ref(), neu.as_ref()) else {
-            return false;
-        };
-        tomb_chan_same(o.flags, o.base_xid, o.witness, n.flags, n.base_xid, n.witness)
-    }
+pub(crate) fn sift_rs_f1_tomb_chan_same(old: &CSiftTombChan, new: &CSiftTombChan) -> bool {
+    tomb_chan_same(old.flags, old.base_xid, old.witness, new.flags, new.base_xid, new.witness)
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CRewriteState {
@@ -71,13 +66,11 @@ fn rewrite_dv_inner(
         host_result!(sift_f1tw_lock_try(rel, false))?;
         let (dir_slot, cxt) = (t.dir, t.cxt);
         unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
-        let old_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
-        if old_ptr.is_null() {
+        let Some(&old) = (unsafe { tomb_segment((*dir_slot).cast::<CSiftDirSnapshot>().as_ref()) }) else {
             sift_f1tw_unlock(rel, false);
             crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));
-        }
-        let old = unsafe { *old_ptr };
+        };
         let old_gen = old.generation;
         tomb_reset(t, None);
         unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
@@ -165,13 +158,11 @@ fn rewrite_dv_inner(
         sift_f1tw_unlock(rel, false);
         host_result!(sift_f1tw_lock_try(rel, true))?;
         unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
-        let old2_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
-        if old2_ptr.is_null() {
+        let Some(&old2) = (unsafe { tomb_segment((*dir_slot).cast::<CSiftDirSnapshot>().as_ref()) }) else {
             sift_f1tw_unlock(rel, true);
             crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));
-        }
-        let old2 = unsafe { *old2_ptr };
+        };
         if old2.generation != old_gen {
             sift_f1tw_unlock(rel, true);
             continue;

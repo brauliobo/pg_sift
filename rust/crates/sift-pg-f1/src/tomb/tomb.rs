@@ -72,9 +72,8 @@ impl TombExtra for TombEntry {
         self.0.flags
     }
 }
-pub unsafe fn sift_tomb_is_seg(e: *const CSiftSegEntry) -> bool {
-    unsafe { e.as_ref() }
-        .is_some_and(|seg| seg.kind != SiftSegKind::Immutable as u8 && (seg.flags & SIFT_TBL_SEG_TOMB) != 0)
+pub fn sift_tomb_is_seg(seg: &CSiftSegEntry) -> bool {
+    seg.kind != SiftSegKind::Immutable as u8 && (seg.flags & SIFT_TBL_SEG_TOMB) != 0
 }
 pub fn sift_tomb_over(entries: u64) -> bool {
     entries > SIFT_TOMB_SYNC_ENTRIES

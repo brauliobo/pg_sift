@@ -2,7 +2,7 @@ use crate::store::host::InspectRuntime;
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
-    read_tomb_head, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
+    f1lt_read_tomb_hdr_rs, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
@@ -23,16 +23,10 @@ pub unsafe extern "C" fn sift_tomb_init(
     }
 }
 pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *const CSiftDirSnapshot) -> u64 {
-    let ep = unsafe { sift_tomb_find_seg(dir.cast()) };
-    if ep.is_null() {
-        return 0;
-    }
-    let seg = unsafe { *ep };
+    let Some(seg) = (unsafe { tomb_segment(dir.as_ref()) }) else { return 0 };
     unsafe {
         pg_result_out(rel, 0u64, |n| {
-            let (b, p) = read_tomb_head(&*rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
-            *n = (*tomb_hdr_ptr(p)).nentries;
-            UnlockReleaseBuffer(b);
+            *n = f1lt_read_tomb_hdr_rs(&*rel, seg)?.nentries;
             Ok(())
         })
     }
@@ -40,15 +34,13 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *co
 unsafe fn with_locked_tomb_hdr(
     rel: &sift_abi::HostRel,
     t: &mut CSiftTombLog,
-    f: impl FnOnce(&mut CSiftTombLog, i32, *mut u8) -> Result<(), SiftError>,
+    f: impl FnOnce(&mut CSiftTombLog, &LockedBuf) -> Result<(), SiftError>,
 ) {
     unsafe {
         pg_result(rel.as_ptr(), || {
             let seg = tomb_lock_seg_rs(rel, t)?;
-            let res = try_lane_read_locked(rel.as_ptr(), seg.header_blk, PG_BUF_EXCL as i32).and_then(|(hb, hp)| {
-                let _guard = LockedBuf::new(hb, hp);
-                f(t, hb, hp)
-            });
+            let res = try_lane_read_locked(rel.as_ptr(), seg.header_blk, PG_BUF_EXCL as i32)
+                .and_then(|(hb, hp)| f(t, &LockedBuf::new(hb, hp)));
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             res
         });
@@ -61,9 +53,10 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
 ) {
     let chan = unsafe { *c };
     unsafe {
-        with_locked_tomb_hdr(&*rel, &mut *t, |t, hb, hp| {
+        with_locked_tomb_hdr(&*rel, &mut *t, |t, head| {
+            let hb = head.buf;
             let used = buf_page_info(hb).used as usize;
-            let cur_hdr = *tomb_hdr_ptr(hp);
+            let cur_hdr = *tomb_hdr_ptr(head.page);
             let trim = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE
                 && cur_hdr.keys.lineage != 0
                 && !sift_rs_f1_tomb_chan_same(&cur_hdr.chan, &chan);
@@ -98,7 +91,8 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
 ) {
     let keys = unsafe { *k };
     unsafe {
-        with_locked_tomb_hdr(&*rel, &mut *t, |t, hb, _hp| {
+        with_locked_tomb_hdr(&*rel, &mut *t, |t, head| {
+            let hb = head.buf;
             if (buf_page_info(hb).used as usize) < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE {
                 return tomb_corrupt_rs(&*rel, "The tombstone header does not hold a key journal record.");
             }
@@ -126,26 +120,11 @@ pub unsafe fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
 }
 pub(crate) unsafe fn tomb_peek_keys_rs(
     rel: &sift_abi::HostRel,
-    dir: *const CSiftDirSnapshot,
-    k: *mut CSiftTombKeys,
-) -> Result<(u64, bool), SiftError> {
-    unsafe { *k = CSiftTombKeys::default() };
-    let ep = unsafe { sift_tomb_find_seg(dir.cast()) };
-    if ep.is_null() {
-        return Ok((0, false));
-    }
-    let seg = unsafe { *ep };
-    unsafe {
-        let (b, p) = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
-        let _guard = LockedBuf::new(b, p);
-        let used = buf_page_info(b).used as usize;
-        let cov = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
-        let th = &*tomb_hdr_ptr(p);
-        if cov {
-            *k = th.keys;
-        }
-        Ok((th.nentries, cov))
-    }
+    dir: Option<&CSiftDirSnapshot>,
+) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
+    let Some(seg) = (unsafe { tomb_segment(dir) }) else { return Ok(Default::default()) };
+    let info = f1lt_read_tomb_hdr_rs(rel, seg)?;
+    Ok((info.keys, info.nentries, info.keys_cover))
 }
 pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind: u32, format: u8) -> CSiftSegEntry {
     unsafe {

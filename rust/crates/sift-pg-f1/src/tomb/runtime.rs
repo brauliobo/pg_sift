@@ -2,6 +2,7 @@ use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_other_err, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::store::ops::CSiftDirSnapshot;
 use crate::store::types::CSiftSegEntry;
 pub use crate::tomb::abi::*;
 use crate::tomb::tomb::{CSiftTomb, TombEntry, as_tomb_slice, as_tomb_slice_mut, sift_tomb_is_seg};
@@ -30,24 +31,11 @@ pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     }
     corrupt_other_err(detail)
 }
+pub(crate) unsafe fn tomb_segment(dir: Option<&CSiftDirSnapshot>) -> Option<&CSiftSegEntry> {
+    unsafe { dir?.segs_slice() }.iter().find(|seg| sift_tomb_is_seg(seg))
+}
 pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *const CSiftSegEntry {
-    unsafe {
-        if dir.is_null() {
-            return ptr::null();
-        }
-        let mut segs = ptr::null();
-        let n = sift_f1lt_dir_segs(dir.cast(), &mut segs);
-        if n <= 0 || segs.is_null() {
-            return ptr::null();
-        }
-        let sl = opt_slice(segs, n.max(0) as usize);
-        for (i, s) in sl.iter().enumerate() {
-            if sift_tomb_is_seg(s) {
-                return segs.add(i);
-            }
-        }
-        ptr::null()
-    }
+    unsafe { tomb_segment(dir.cast::<CSiftDirSnapshot>().as_ref()) }.map_or(ptr::null(), ptr::from_ref)
 }
 pub(crate) fn sift_tomb_empty(log: &CSiftTombLog) -> bool {
     log.ents.len.saturating_add(log.recent.len) == 0 && !log.has_spilled_entries()
@@ -174,14 +162,13 @@ fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> 
         Ok(())
     }
 }
-pub(crate) unsafe fn tomb_sync_hdr_inner(
+pub(crate) unsafe fn tomb_sync_hdr_inner<'a>(
     rel: &HostRel,
     t: &mut CSiftTombLog,
-    dir: *const c_void,
-) -> Result<Option<(*const CSiftSegEntry, u64, u32, bool)>, SiftError> {
+    dir: Option<&'a CSiftDirSnapshot>,
+) -> Result<Option<(&'a CSiftSegEntry, u64, u32, bool)>, SiftError> {
     unsafe {
-        let e_ptr = sift_tomb_find_seg(dir.cast());
-        let Some(e) = e_ptr.as_ref() else {
+        let Some(e) = tomb_segment(dir) else {
             tomb_reset(t, None);
             return Ok(None);
         };
@@ -200,9 +187,9 @@ pub(crate) unsafe fn tomb_sync_hdr_inner(
                 t.followed = true;
             }
         } else if let Some(n) = sift_f1lt_tomb_table_count_try(rel, e, t)? {
-            return Ok(Some((e_ptr, n, t.last, true)));
+            return Ok(Some((e, n, t.last, true)));
         }
-        let info = sift_f1lt_read_tomb_hdr_try(rel, e_ptr)?;
+        let info = sift_f1lt_read_tomb_hdr_try(rel, e)?;
         t.published = info.nentries;
         t.head = info.head;
         t.dir_head = info.dir_head;
@@ -213,7 +200,7 @@ pub(crate) unsafe fn tomb_sync_hdr_inner(
         t.append_gen = e.generation;
         t.append_tail = info.tail;
         let start_blk = if t.last != INVALID_BLOCK_NUMBER { t.last } else { info.head };
-        Ok(Some((e_ptr, info.nentries, start_blk, false)))
+        Ok(Some((e, info.nentries, start_blk, false)))
     }
 }
 pub(crate) unsafe fn sift_rs_f1_tomb_sync(
@@ -226,10 +213,11 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         let (mut cache_lim, mut work_kb, mut maint_kb) = (0u64, 0u64, 0u64);
         sift_f1lt_sync_mem_params(&mut cache_lim, &mut work_kb, &mut maint_kb);
         let budget = compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
-        let Some((e_ptr, n, mut blk, pub_mode)) = tomb_sync_hdr_inner(rel, log, dir)? else {
+        let Some((&seg, n, mut blk, pub_mode)) =
+            tomb_sync_hdr_inner(rel, log, dir.cast::<CSiftDirSnapshot>().as_ref())?
+        else {
             return Ok(());
         };
-        let seg = *e_ptr;
         if log.spill && u64::from(log.ents.len) + u64::from(log.recent.len) > budget.limit {
             tomb_spill_inner(log)?;
         }

@@ -17,13 +17,6 @@ pub(crate) fn sift_f1lt_visit_journal_phase(which: c_int) {
     });
 }
 pub(crate) use crate::store::shims::prelude::f1lt_journal_test_note as sift_f1lt_journal_test_note;
-pub(crate) unsafe fn sift_f1lt_dir_segs(dir: *const CSiftDirSnapshot, segs_out: &mut *const CSiftSegEntry) -> c_int {
-    unsafe {
-        let s = &*(dir);
-        *segs_out = s.segs_ptr();
-        s.nsegs
-    }
-}
 pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_pg_sys::pg::HTAB) {
     unsafe { hash_destroy(hotm) };
 }

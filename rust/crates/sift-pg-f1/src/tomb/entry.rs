@@ -2,6 +2,7 @@ use crate::lane::lane::{
     sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains, sift_rs_f1_lane_refresh,
     sift_rs_f1_lane_seal_open,
 };
+use crate::store::ops::CSiftDirSnapshot;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
@@ -221,7 +222,9 @@ pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *
     // SAFETY: `t` and `*(*t).dir` are valid pointers.
     let dir = unsafe { *(*t).dir };
     // SAFETY: caller passes valid relation and tomb log.
-    unsafe { pg_result(rel, || tomb_sync_hdr_inner(&*rel, &mut *t, dir.cast()).map(|_| ())) };
+    unsafe {
+        pg_result(rel, || tomb_sync_hdr_inner(&*rel, &mut *t, dir.cast::<CSiftDirSnapshot>().as_ref()).map(|_| ()))
+    };
 }
 pub unsafe fn sift_tomb_sync_at(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, dir: *const c_void) {
     // SAFETY: caller passes valid relation, tomb log, and dir snapshot.

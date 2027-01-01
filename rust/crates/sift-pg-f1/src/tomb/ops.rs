@@ -19,7 +19,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo};
     pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
-    pub(crate) use crate::tomb::runtime::sift_tomb_find_seg;
+    pub(crate) use crate::tomb::runtime::tomb_segment;
     pub(crate) use crate::tomb::tomb::CSiftTomb;
     pub(crate) use crate::tomb::write::{
         CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
@@ -190,20 +190,16 @@ pub(crate) fn read_tomb_head(
     blk: u32,
     mode: u32,
     generation: u64,
-) -> Result<(i32, *mut u8), SiftError> {
-    try_read_checked_buf(rel, blk, mode, u32::from(SIFT_PT_WBUFHEADER), generation)
+) -> Result<LockedBuf, SiftError> {
+    let (b, p) = try_read_checked_buf(rel, blk, mode, u32::from(SIFT_PT_WBUFHEADER), generation)?;
+    Ok(LockedBuf::new(b, p))
 }
-pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
-    rel: &sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-) -> Result<CTombHdrInfo, SiftError> {
+pub(crate) fn f1lt_read_tomb_hdr_rs(rel: &sift_abi::HostRel, seg: &CSiftSegEntry) -> Result<CTombHdrInfo, SiftError> {
+    let head = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
+    let used = buf_page_info(head.buf).used as usize;
     unsafe {
-        let seg = *e;
-        let (b, p) = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
-        let _guard = LockedBuf::new(b, p);
-        let used = buf_page_info(b).used as usize;
-        let th = &*tomb_hdr_ptr(p);
-        let lh = &*lane_hdr_ptr(p);
+        let th = &*tomb_hdr_ptr(head.page);
+        let lh = &*lane_hdr_ptr(head.page);
         let has_chan = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_NOKEYS;
         let keys_cover = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
         Ok(CTombHdrInfo {
@@ -216,7 +212,6 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
             chan: if has_chan { th.chan } else { CSiftTombChan::default() },
             keys_cover,
             keys: if keys_cover { th.keys } else { CSiftTombKeys::default() },
-            ..CTombHdrInfo::default()
         })
     }
 }
@@ -227,7 +222,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     from: u32,
     published: bool,
     remaining: u64,
-    read_out: *mut CSiftTombPageRead,
+    r: &mut CSiftTombPageRead,
 ) -> Result<(), SiftError> {
     unsafe {
         let mode = if published { 0 } else { PG_BUF_SHARE };
@@ -259,12 +254,12 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             }
             (nent, nx)
         };
-        let r = &mut *read_out;
         r.nent = final_nent;
         r.next = next;
         let cnt = (final_nent - from) as usize;
         if cnt > 0 {
-            sift_pg_base::guard::copy_opt(tomb_ents_ptr(p).add(from as usize), r.entries.as_mut_ptr(), cnt);
+            let entries = sift_pg_base::guard::opt_slice(tomb_ents_ptr(p).add(from as usize), cnt);
+            r.entries[..cnt].copy_from_slice(entries);
         }
         release(buf);
         Ok(())

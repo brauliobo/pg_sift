@@ -14,7 +14,6 @@ pub(crate) mod prelude {
         sift_f1c_buf_copy_page, sift_f1c_dir_memo_cache_register, sift_f1c_dirchain_cache_register,
         sift_f1c_limit_max_segments, sift_f1c_recovery_in_progress, sift_f1c_unlock_release_buf, with_buffer_unlocked,
     };
-    pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::f1c_apply_free_page;
     pub(crate) use crate::store::ops::f1c_dir_has_page_rs;
     pub(crate) use crate::store::ops::f1c_err_format_newer_rs;
@@ -69,14 +68,13 @@ pub(crate) use crate::store::relation_hooks::{
     sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 pub(crate) use crate::tomb::shims::{
-    sift_f1lt_dir_segs, sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find,
-    sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_hdr_try,
-    sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_stats_add, sift_f1lt_sync_batch_assert_try,
-    sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end, sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params,
-    sift_f1lt_tomb_table_count_try, sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try,
-    sift_f1tw_prepare_dv2_try, sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
-    sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try, sift_f1tw_unlock,
-    sift_store_space_exclusive,
+    sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_jdir_read_page_try,
+    sift_f1lt_journal_test_note, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
+    sift_f1lt_stats_add, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
+    sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
+    sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
+    sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try,
+    sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try, sift_f1tw_unlock, sift_store_space_exclusive,
 };
 use sift_pg_base::pg_leaf;
 /* ---- Store / Dirchain / Freelist (`sift_f1c_*`) ---- */
