@@ -151,8 +151,8 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
         // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
         let fin = with_cseg_in(rel, e, cx_ref, |seg| {
-            let vr = crate::dml::stor_direct::version_range(seg)?;
-            let mut fin = xid_precedes(vr.high as u32, oldest);
+            let (_, high) = crate::dml::stor_direct::version_range(seg)?;
+            let mut fin = xid_precedes(high, oldest);
             let nunits = seg.units().len();
             let mut m = CF1XidFinal { oldest, ..Default::default() };
             for u_idx in 0..nunits {

@@ -99,7 +99,7 @@ impl<'r> BulkWriter<'r> {
             }
             if target.kinds && u32::from(seg.format) < SIFT_COL_FORMAT_KINDS as u32 {
                 let _cx = self.out.enter();
-                if cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_mut())? == 0 {
+                if !cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_mut())? {
                     return Ok(false);
                 }
             }

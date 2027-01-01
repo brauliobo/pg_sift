@@ -138,7 +138,7 @@ unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c
 }
 fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32, SiftError> {
     let windowed = if g.vec[col].n == u32::MAX {
-        crate::dml::stor_direct::col_leaf_windowed(col as i64, &g.unit)? != 0
+        crate::dml::stor_direct::col_leaf_windowed(col as i64, &g.unit)?
     } else {
         g.vwin[col]
     };
@@ -265,8 +265,8 @@ fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
             let src = &g.sources[s].src;
             let mut unit = crate::abi::ws::SiftColUnitC::default();
             let (mut sel, mut ordinal) = (crate::abi::ws::SiftColSelC::default(), 0u32);
-            crate::dml::stor_direct::col_begin_zones(src, u64::from(sb), u64::from(sb + 1))?;
-            while crate::dml::stor_direct::col_next(src, &mut unit)? != 0 {
+            crate::dml::stor_direct::begin_filtered_zones(src, &[], &[], sb, sb + 1)?;
+            while crate::dml::stor_direct::col_next(src, &mut unit)? {
                 crate::dml::stor_direct::col_sel_all(&unit, &mut sel)?;
                 let n = sel.count;
                 let ix = if g.point { crate::dml::stor_direct::col_unit_index(&unit, g.cxt)? } else { None };
@@ -314,9 +314,9 @@ pub(crate) fn unit_load_rs(g: &mut GscanState<'_>, k: usize, sb: u32) -> Result<
     g.token = g.token.wrapping_add(1);
     g.cur = src_idx;
     let src = &g.sources[src_idx].src;
-    crate::dml::stor_direct::col_begin_zones(src, u64::from(sb), u64::from(sb + 1))?;
+    crate::dml::stor_direct::begin_filtered_zones(src, &[], &[], sb, sb + 1)?;
     for _ in 0..=ordinal {
-        if crate::dml::stor_direct::col_next(src, &mut g.unit)? == 0 {
+        if !crate::dml::stor_direct::col_next(src, &mut g.unit)? {
             return Err(unit_gone(ordinal, sb));
         }
     }
@@ -755,10 +755,10 @@ impl F1GScanNavHost for GscanState<'_> {
     type Row = CSiftTblRowVer;
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), SiftError> {
         let src = &self.sources[src as usize].src;
-        crate::dml::stor_direct::col_begin_zones(src, u64::from(sb_lo), u64::from(sb_hi))
+        crate::dml::stor_direct::begin_filtered_zones(src, &[], &[], sb_lo, sb_hi)
     }
     fn col_next(&mut self, src: i32) -> Result<Option<u32>, SiftError> {
-        let more = crate::dml::stor_direct::col_next(&self.sources[src as usize].src, &mut self.unit)? != 0;
+        let more = crate::dml::stor_direct::col_next(&self.sources[src as usize].src, &mut self.unit)?;
         Ok(more.then_some(self.unit.sb))
     }
     fn unit_start(&mut self, src: i32) -> Result<u32, SiftError> {

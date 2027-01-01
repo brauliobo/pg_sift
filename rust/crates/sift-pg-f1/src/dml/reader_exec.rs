@@ -546,14 +546,8 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
         )? as i64;
         // SAFETY: the zone builder produced nzone tests for this part.
         let zones = unsafe { opt_slice(p.zones.zone.cast(), p.zones.nzone.max(0) as usize) };
-        crate::dml::stor_direct::begin_filtered_zones(
-            &p.src,
-            &preds[..np as usize],
-            zones,
-            u64::from(sb_lo),
-            u64::from(sb_hi),
-        )?;
-        p.have = crate::dml::stor_direct::col_next(&p.src, &mut p.unit)? != 0;
+        crate::dml::stor_direct::begin_filtered_zones(&p.src, &preds[..np as usize], zones, sb_lo, sb_hi)?;
+        p.have = crate::dml::stor_direct::col_next(&p.src, &mut p.unit)?;
     }
     t.win_hi = sb_hi;
     t.last = -1;
@@ -587,7 +581,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, 
                 t.sel.compact = false;
                 if t.last >= 0 {
                     let lp = &mut t.parts[t.last as usize];
-                    lp.have = crate::dml::stor_direct::col_next(&lp.src, &mut lp.unit)? != 0;
+                    lp.have = crate::dml::stor_direct::col_next(&lp.src, &mut lp.unit)?;
                 }
                 let nparts = t.parts.len();
                 let mut have = Vec::with_capacity(nparts.max(1));
@@ -608,11 +602,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, 
                 let best = &mut *t.parts[bk as usize];
                 let mut nrow = best.unit.nrows;
                 if !t.sel.keep.is_null() {
-                    let u_a = crate::dml::stor_direct::selection_unit(&mut t.sel, &mut best.unit)?;
-                    if u_a.found == 0 {
+                    let Some(rows) = crate::dml::stor_direct::selection_unit(&mut t.sel, &mut best.unit)? else {
                         continue;
-                    }
-                    nrow = u_a.rows as u32;
+                    };
+                    nrow = rows;
                 }
                 u.sb = best.unit.sb;
                 u.nrow = nrow as c_int;
@@ -676,7 +669,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
                 opt_slice_mut(bits, crate::seg::net::col_nwords(u.nrow as u32)),
                 u64::from(op as u32),
                 u64::from(negate),
-            )? != 0;
+            )?;
             if ok {
                 *left = sift_srcsel_rows_left(bits, u.nrow as u32);
             }
@@ -734,7 +727,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet_needed(
         let u = &*unit.cast::<SiftSrcUnitC>();
         tbl_pg_val(ptr::null_mut(), || {
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
-            Ok(crate::dml::stor_direct::srcsel_vet_needed(&mut p.unit)? != 0)
+            Ok(crate::dml::stor_direct::srcsel_vet_needed(&mut p.unit)?)
         })
     }
 }

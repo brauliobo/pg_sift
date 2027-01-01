@@ -290,10 +290,9 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             && !segs.is_empty()
         {
             let seg_refs: Vec<&crate::dml::segment::Segment> = segs.iter().map(OpenSegment::get).collect();
-            let zp = crate::dml::stor_direct::zone_point(i64::from(leaf_col), &seg_refs, ks.units as u64)?;
-            if zp.found != 0 {
+            if let Some(point) = crate::dml::stor_direct::zone_point(i64::from(leaf_col), &seg_refs, ks.units as u64)? {
                 ks.known = true;
-                pt = f64::from_bits(zp.bits);
+                pt = point;
             }
         }
         Ok(())
@@ -398,9 +397,9 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             v[8] = usize::from(e.format);
                             v[9] = usize::from(unf);
                             if unf {
-                                let vr = crate::dml::stor_direct::version_range(seg.as_mut())?;
-                                v[10] = vr.low as usize;
-                                v[11] = vr.high as usize;
+                                let (low, high) = crate::dml::stor_direct::version_range(seg.as_mut())?;
+                                v[10] = low as usize;
+                                v[11] = high as usize;
                             }
                             nl[10] = !unf;
                             nl[11] = !unf;

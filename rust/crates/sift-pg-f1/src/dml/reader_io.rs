@@ -363,7 +363,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
                     u64::from(lf.typid),
                     u64::from(lf.astext),
                     u64::from(types),
-                )? != 0;
+                )?;
             }
             Ok(sift_srcsel_rows_left(bits, u.nrow as u32))
         })
@@ -409,7 +409,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
                 &p.unit,
                 opt_slice_mut(out.cast(), want as usize),
                 desc,
-            )? != 0)
+            )?)
         })
     }
 }
