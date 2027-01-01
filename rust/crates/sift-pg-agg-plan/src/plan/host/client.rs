@@ -524,7 +524,7 @@ pub(crate) fn list_int(l: PgIntList<'_>, idx: i64) -> u64 {
 pub(crate) fn list_oid(l: PgOidList<'_>, idx: i64) -> u64 {
     u64::from(l.get(idx as usize).unwrap_or_default())
 }
-pub(crate) fn list_slot(l: PgListRef<'_, pg::Node>, idx: i64) -> Option<PgRef<'_, pg::ListCell>> {
+pub(crate) fn list_slot<T>(l: PgListRef<'_, T>, idx: i64) -> Option<PgRef<'_, pg::ListCell>> {
     unsafe { PgRef::from_raw(pg::pg_list_nth_cell(l.as_ptr(), idx as usize)?) }
 }
 pub(crate) fn list_length(l: *const PgList) -> u64 {
@@ -545,11 +545,7 @@ pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
 pub fn fd_addr(p: *const PgNode, id: u16) -> *mut PgNode {
     pg::pg_ap_field(id).addr(p as *mut u8).cast()
 }
-pub fn list_replace(
-    l: PgListRef<'_, pg::Node>,
-    idx: i64,
-    value: Option<PgRef<'_, pg::Node>>,
-) -> Result<(), sift_host::SiftError> {
+pub fn list_replace<T>(l: PgListRef<'_, T>, idx: i64, value: Option<PgRef<'_, T>>) -> Result<(), sift_host::SiftError> {
     let cell = super::invoke::need(list_slot(l, idx), "invalid planner list index")?;
     unsafe { (*cell.as_ptr()).ptr_value = value.as_ptr().cast() }
     Ok(())

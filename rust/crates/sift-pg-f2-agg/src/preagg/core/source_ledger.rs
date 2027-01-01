@@ -3,11 +3,11 @@ use super::abi::{
     SIFT_DATEBIN_MONTH, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_READY, SIFT_PREAGG_GLOBAL,
 };
 use super::host::{
-    list_replace, pg_alloc_cur, pg_bms_free, pg_lappend, pg_list_len, pp_derived_bound, pp_derived_cursor_open,
-    pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_plan_base_oid,
-    pp_expr_predicate_implied_by, pp_index_close, pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2,
-    pp_preagg_packed_dv, rel_info, rel_schema, run_pg_res, sift_derived_cursor_find, sift_derived_granule_record,
-    sift_derived_part_id, sift_f2agg_mcxt_create, sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
+    list_replace, pg_alloc_cur, pg_bms_free, pg_lappend, pp_derived_bound, pp_derived_cursor_open, pp_derived_identity,
+    pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_plan_base_oid, pp_expr_predicate_implied_by,
+    pp_index_close, pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2, pp_preagg_packed_dv, rel_info, rel_schema,
+    run_pg_res, sift_derived_cursor_find, sift_derived_granule_record, sift_derived_part_id, sift_f2agg_mcxt_create,
+    sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
 };
 use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot, preagg_dv_current,
@@ -238,8 +238,8 @@ pub(crate) unsafe fn stored_sort(
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(stored) = stored else { return Ok(()) };
-        let n = pg_list_len(Some(stored));
-        let stored = ptr::from_mut(stored);
+        let stored = sift_pg_base::pg::borrow::PgListRef::<CSiftPreaggStored>::from_raw(ptr::from_mut(stored).cast());
+        let n = stored.len();
         if n < 2 {
             return Ok(());
         }
@@ -254,15 +254,14 @@ pub(crate) unsafe fn stored_sort(
                 col_types.push(col.col_type);
             }
         }
-        let nu = n as usize;
-        let mut orig = Vec::with_capacity(nu);
-        let mut arr = Vec::with_capacity(nu);
-        for (i, s_ptr) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).take(nu).enumerate()
-        {
-            let s = &*s_ptr;
+        let mut orig = Vec::with_capacity(n);
+        let mut arr = Vec::with_capacity(n);
+        for (i, entry) in stored.iter().enumerate() {
+            let entry = entry.ok_or_else(|| SiftError::invariant("missing stored preaggregate"))?;
+            let s = &*entry.as_ptr();
             let (cov_miss, grain) = stored_cov_misses(s, base, schema, &col_types, req)?;
             let oid = rel_info(s.index.as_ref(), false)?.oid;
-            orig.push(s_ptr);
+            orig.push(entry);
             arr.push(StoredRankKey {
                 orig_idx: i,
                 oid,
@@ -276,7 +275,7 @@ pub(crate) unsafe fn stored_sort(
         }
         rank_stored_preaggs(&mut arr, preferred, BLCKSZ as u64);
         for (i, k) in arr.iter().enumerate() {
-            list_replace(stored.cast(), i as i64, orig[k.orig_idx].cast());
+            list_replace(stored, i as i64, Some(orig[k.orig_idx]))?;
         }
         Ok(())
     }
