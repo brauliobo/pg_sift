@@ -58,7 +58,7 @@ pub unsafe fn group_new_run(
         grp.cx = cx;
         grp.desc = desc.cast();
         grp.budget = budget;
-        direct::budget_reset((&raw mut grp.local_budget).cast(), budget);
+        direct::budget_reset(&mut grp.local_budget, budget);
         grp.exec_budget = &raw mut grp.local_budget;
         grp.tx.cx = cx;
         grp.dist_off = SIFT_HT_NO_EXT;

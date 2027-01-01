@@ -105,7 +105,7 @@ fn begin_arms<'a>(
         let cm = snapshot::cohort_state(st, cohort)?;
         let narms = cm.arms.max(0) as usize;
         let shared_budget = cm.budget;
-        direct::budget_reset(shared_budget.cast(), total_budget);
+        direct::budget_reset(&mut *shared_budget.cast(), total_budget);
         let (mut owners, mut arms) = (Vec::with_capacity(narms), Vec::with_capacity(narms));
         for i in 0..narms {
             let owner = cohort_owner(cohort, i as i32)?;

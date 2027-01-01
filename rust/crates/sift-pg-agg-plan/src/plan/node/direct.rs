@@ -389,12 +389,8 @@ pub(crate) fn hbytes_room_raw(buf: Ptr, len: u64) -> Result<Ptr, SiftError> {
 }
 
 #[inline]
-pub(crate) fn budget_reset(budget: Ptr, total: u64) {
-    unsafe {
-        let b = &mut *budget.cast::<acc::CSiftAggBudget>();
-        *b = FromZeros::new_zeroed();
-        b.total = total;
-    }
+pub(crate) fn budget_reset(budget: &mut acc::CSiftAggBudget, total: u64) {
+    *budget = acc::CSiftAggBudget { total, ..FromZeros::new_zeroed() };
 }
 
 #[inline]
