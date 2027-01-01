@@ -1,44 +1,34 @@
+8	block	gb_lower
 12	block	unwrap_promotable_clause
 1	const	BATCH
 1	const	BLK_MULTI
 1	const	BLK_WIDTH_MASK
 1	const	HOST
 1	const	IO_BUF
-1	const	PACKED_W
 1	const	PREFETCH_PAGES
 1	const	RANGE_BYTES
 1	const	RICE_BITS
 1	const	SELF_PROMOTE_SEALED
-1	const	SIFT_BMW128_SIZE
 1	const	SIFT_DICT_BLOCK
 1	const	SIFT_GS_ALL_TF1
-1	const	SIFT_GS_BLKBOUND
 1	const	SIFT_MAX_BOOST
 1	const	SIFT_MAX_TF
-1	const	SIFT_POST_WINDOW
 1	const	SIFT_POS_EVERY
 1	const	SIFT_SPAN_MIN_DF
 1	const	SIFT_STEP_BUSY
 1	const	SIFT_TABLE_VET_OPS
-1	const	SIFT_TERM_BMW128
-1	const	SIFT_TERM_POS64
 1	const	SIFT_TSCONFIG_BYTES
 1	const	SPILL_PARTS
 1	const	UNIQUE_PARTITIONS
 1	const	UNKNOWN_QUERY_SEL
 1	const	WBUF_POS_LEN_MASK
 1	const	sift_kernels_avx2_nopdep
+5	enum	Op
 5	fn	add
-5	fn	and2_into
-3	fn	andnot_into
+7	fn	andnot_into
 8	fn	attr_datum_rs
 17	fn	attr_get_val
 3	fn	blob_arg
-26	fn	bm25a_fb_plan_leaf_try
-4	fn	bm25a_fcinfo_set_extra
-4	fn	bm25a_support_set_sel
-12	fn	bm25a_unique_fetch_row_values_try
-7	fn	bm25a_unique_prober_open_try
 14	fn	c_info_to_meta
 2	fn	call_void
 4	fn	compare
@@ -52,7 +42,6 @@
 4	fn	eval_index_k1_b
 3	fn	from
 14	fn	from
-3	fn	group_width_ok
 3	fn	header_add_fields
 2	fn	header_or_bloom
 3	fn	hit_better
@@ -63,17 +52,16 @@
 2	fn	key_of
 12	fn	lbcur_settle
 6	fn	list_set_nth_int
+5	fn	list_tf_seek
+4	fn	live_docs
 7	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs
 15	fn	max_merge_slices
 4	fn	node_match
-3	fn	packed_bytes
-4	fn	packed_w_of
 5	fn	pg_dir_segs
 9	fn	pg_dir_version
 3	fn	pg_lz4_compress
 3	fn	pg_lz4_decompress
-13	fn	post_group_read
 4	fn	progress_write
 12	fn	prune_gt_scalar_rs
 13	fn	prune_gt_slices
@@ -82,57 +70,40 @@
 6	fn	raise_corrupt_blob
 11	fn	raise_query_array_too_long
 6	fn	range
-5	fn	rank_bridge_intersect_pages
 4	fn	rank_cur_reset_ops
 5	fn	rank_cur_rewind_list
 2	fn	rank_note_stream
-6	fn	res_out_to_status
 6	fn	seg_bad_format_err
 5	fn	seg_corrupt_msg
 5	fn	seg_live_of
-6	fn	seg_live_of
-9	fn	seg_live_rows_rs
+7	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
+6	fn	seg_post_open_local
 14	fn	select_gt_scalar_rs
 2	fn	shared
 10	fn	shared
-4	fn	sift_cur_count
-8	fn	sift_cur_gids
-4	fn	sift_cur_peek_pages
-5	fn	sift_deadkeys_clear
-4	fn	sift_deadkeys_has_bounds
-8	fn	sift_deadkeys_note
-6	fn	sift_inv_spill_fileset
-9	fn	sift_plan_bind
-12	fn	sift_plan_bind_shared
+3	fn	sift_cur_and
+3	fn	sift_cur_andnot
+3	fn	sift_cur_or
+3	fn	sift_deadkeys_clear
+6	fn	sift_deadkeys_note
+14	fn	sift_plan_bind
 9	fn	sift_plan_eval_doc
 5	fn	sift_posbuf_grow
-8	fn	sift_post_pos_record
-11	fn	sift_post_window_seek
 7	fn	sift_query_parse
 10	fn	sift_rs_bm25a_fb_exec
-9	fn	sift_rs_cur_andnot_seek
-5	fn	sift_rs_cur_init_andnot
-9	fn	sift_rs_cur_or_seek
 11	fn	sift_rs_doc_recheck
-2	fn	sift_rs_fst_builder_buffered
-2	fn	sift_rs_fst_builder_bytes
-2	fn	sift_rs_fst_builder_written
-12	fn	sift_rs_ps_bmw128_ub
 10	fn	sift_rs_query_leaf_match
-14	fn	sift_rs_r3_plan_widen
-14	fn	sift_seg_doc_field_dl
-5	fn	sift_seg_open
 4	fn	sift_set_isa
-9	fn	sift_state_open_shared
-9	fn	sift_state_query
-4	fn	sift_tids
 2	fn	skip
 5	fn	swar_popcount64
+12	fn	tail_settled
 9	fn	term_mask
 3	fn	text_arg
+3	fn	unpark_inv
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
+9	fn	with_deadkeys_locked
 5	fn	with_state
 4	fn	write_str
 12	fn	zero_gcounts
@@ -147,10 +118,8 @@
 7	struct	CSiftFieldDlTrailer
 12	struct	CSiftFilter
 5	struct	CSiftFstHeader
-5	struct	CSiftGroupBounds
 10	struct	CSiftGroupCounts
 8	struct	CSiftLive2BoundsHdr
-55	struct	CSiftPlan
 22	struct	CSiftQNode
 6	struct	CSiftQuery
 6	struct	CSiftScoreRef
@@ -161,7 +130,6 @@
 5	struct	EvalMultiRange
 11	struct	SiftAnalyzerConfig
 8	struct	SiftAttrCodes
-5	struct	SiftBmw128
 12	struct	SiftBuildParLayoutC
 7	struct	SiftEstimateC
 5	struct	SiftLazyHit
@@ -191,24 +159,14 @@
 1	text	Field length record byte size mismatch.
 1	text	Field length record has invalid width code.
 1	text	Field length record is outside records section.
-1	text	GROUPED array entry lies outside its page bitmap
-1	text	GROUPED array group has the wrong size
-1	text	GROUPED bitmap group does not match its page mask
-1	text	GROUPED bitmap group is shorter than its page mask
 1	text	GROUPED group count is out of range
 1	text	GROUPED group extents are out of orde
 1	text	GROUPED header overruns the blo
 1	text	GROUPED offsets do not start at zero and end at the count
-1	text	GROUPED packed group does not match its page mask
-1	text	GROUPED packed group has the wrong size
 1	text	GROUPED payload overruns the blo
 1	text	GROUPED tables overrun the blo
 1	text	Index smaller documents.
 1	text	Index smaller documents.
-1	text	LIST block header is out of bounds
-1	text	LIST block high bits do not count its postings
-1	text	LIST block high bits do not count its postings
-1	text	LIST block overruns the blo
 1	text	LIST header overruns the blo
 1	text	LIST header overruns the blo
 1	text	LIST offset bits out of range
@@ -218,7 +176,6 @@
 1	text	Search fewer terms or split the query.
 1	text	Search fewer terms or split the query.
 1	text	The live rows of SB % are not those of its pages.
-1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
 1	text	The segment is not immutable.
@@ -238,9 +195,6 @@
 1	text	sift: a phrase term is not positioned at superblock %
 1	text	sift: corrupt build run (positions in a run without)
 1	text	sift: corrupt build run term length
-1	text	sift: dictionary spool is closed
-1	text	sift: dictionary spool is closed
-1	text	sift: dictionary spool is closed
 1	text	sift: document has more than % distinct terms
 1	text	sift: document has more than % distinct terms
 1	text	sift: invalid build run sample length
@@ -248,7 +202,9 @@
 1	text	sift: segment writer spool is closed
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: term blob at % does not match its dictionary entry
+1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
 1	text	the custom scan has ended
 1	text	unknown function % of the text index
 1	text	unknown sift stemmer \"%\
+1	text	varint longer than 56 bits
