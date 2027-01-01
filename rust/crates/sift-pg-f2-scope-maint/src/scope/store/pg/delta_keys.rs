@@ -215,12 +215,10 @@ pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let e = CSiftExtent { start, nblocks };
-            if let Some(v) = vec.cast::<sift_pg_core::sys::root::extent::SiftExtVec>().as_mut() {
-                v.release_list().append(&[e]);
-            }
-        })
+        if let Some(v) = vec.cast::<sift_pg_core::sys::root::extent::SiftExtVec>().as_mut() {
+            v.release_list().append(&[CSiftExtent { start, nblocks }])?;
+        }
+        Ok(())
     }
 }
 /* ---- Par / DSA / Barrier / LZ4 / Mpost ---- */

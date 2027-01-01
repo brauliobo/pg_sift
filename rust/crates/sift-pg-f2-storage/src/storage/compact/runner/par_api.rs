@@ -406,22 +406,31 @@ pub unsafe fn sift_compact_par_write(
                 *nout = 0;
                 return Ok(SIFT_COMPACT_PAR_OFF);
             }
-            for s in 0..nshares {
-                let slot = slot_at((*ldr).parts, cap, s);
-                let _ = sift_rs_par_res_add(res, &(*slot).res);
-                if stopped == 0 && (*slot).nwide > 0 {
-                    let nw = (*slot).nwide;
-                    let buf = pg_alloc(None, (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
-                    let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
-                    sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
-                    if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                        dst.append_parts(buf.cast(), nw as i32);
+            let collected = (|| -> Result<(), SiftError> {
+                for s in 0..nshares {
+                    let slot = slot_at((*ldr).parts, cap, s);
+                    let _ = sift_rs_par_res_add(res, &(*slot).res);
+                    if stopped == 0 && (*slot).nwide > 0 {
+                        let nw = (*slot).nwide;
+                        let buf = pg_alloc(None, (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
+                        let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
+                        let appended = sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))
+                            .and_then(|()| {
+                                if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                                    dst.append_parts(buf.cast(), nw as i32)?;
+                                }
+                                Ok(())
+                            });
+                        pg_free(buf);
+                        appended?;
                     }
-                    pg_free(buf);
                 }
-            }
-            pg_try_void(move || sift_par_end(ldr.cast()))?;
+                Ok(())
+            })();
+            let ended = pg_try_void(move || sift_par_end(ldr.cast()));
             let join_res = (|| -> Result<(), SiftError> {
+                collected?;
+                ended?;
                 sift_pg_base::host_result!(sift_f2c_par_dsm_fail(c"compact_par_join".as_ptr()))?;
                 if stopped == 0 && *nout > SIFT_L2_TARGET_PARTS {
                     join_share_outputs(rel, part_id, *out, nout, cut, bounds_hold, horizon, res)?;

@@ -122,7 +122,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
         let rm_guard = RemapGuard(rm_ptr);
         let mut updated = Vec::new();
         let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
-        append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages);
+        append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages)?;
         let remapped = build_remapped_set(rm_ptr);
         let budgeted = recs_in.is_empty() && sift_r3_del_maint_step_active();
         let remaining = (0..comb.recs.len()).filter(|&i| !done[i]).count() as c_int;

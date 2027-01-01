@@ -1,6 +1,7 @@
 use super::HostArray;
 use core::ptr;
 pub use sift_abi::ffi::CSiftExtent as SiftExtent;
+use sift_host::SiftError;
 
 /// Growable list of extents (`src/core/extent.h` `SiftExtVec`).
 #[repr(C)]
@@ -34,25 +35,23 @@ impl<'a> ReleaseExtents<'a> {
     }
     /// # Safety
     /// `ext` holds `n` initialized extents, or `n` is not positive.
-    pub unsafe fn append_parts(&mut self, ext: *const SiftExtent, n: i32) {
-        self.append(unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) });
+    pub unsafe fn append_parts(&mut self, ext: *const SiftExtent, n: i32) -> Result<(), SiftError> {
+        self.append(unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) })
     }
-    pub fn append(&mut self, src: &[SiftExtent]) {
+    pub fn append(&mut self, src: &[SiftExtent]) -> Result<(), SiftError> {
         if src.is_empty() {
-            return;
+            return Ok(());
         }
         let Ok(old) = usize::try_from(*self.len) else {
-            return;
+            return Err(SiftError::invariant("negative extent count"));
         };
         let Some(total) = old.checked_add(src.len()).and_then(|n| i32::try_from(n).ok()) else {
-            return;
+            return Err(SiftError::range("extent count overflow"));
         };
         if self.cap.as_deref().is_none_or(|&cap| cap < total) {
             let cap =
                 (total as usize + usize::from(self.cap.is_none())).max(16).next_power_of_two().min(i32::MAX as usize);
-            if !unsafe { HostArray::borrow(ptr::null_mut(), self.data, old) }.grow(cap) {
-                return;
-            }
+            unsafe { HostArray::borrow(ptr::null_mut(), self.data, old) }.grow(cap)?;
             if let Some(slot) = self.cap.as_deref_mut() {
                 *slot = cap as i32;
             }
@@ -61,12 +60,11 @@ impl<'a> ReleaseExtents<'a> {
             sift_pg_base::guard::write_slice(self.data.add(old), src);
         }
         *self.len = total;
+        Ok(())
     }
-    pub fn drain(&mut self, src: ReleaseExtents<'_>) {
-        let old = *self.len;
-        unsafe { self.append_parts(*src.data, *src.len) };
-        if *self.len > old {
-            *src.len = 0;
-        }
+    pub fn drain(&mut self, src: ReleaseExtents<'_>) -> Result<(), SiftError> {
+        unsafe { self.append_parts(*src.data, *src.len)? };
+        *src.len = 0;
+        Ok(())
     }
 }

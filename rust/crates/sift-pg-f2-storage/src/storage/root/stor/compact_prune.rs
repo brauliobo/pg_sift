@@ -95,13 +95,15 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
             target: store.cast(),
             ..PartitionTier::new(1, ncols, rel.as_ptr())
         };
-        let st = r.partition_result();
-        if st.is_ok() && ev.n > 0 {
-            let (rel_ext, nrel) = released.variables();
-            if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                dst.append_parts(ev.ext.cast(), ev.n);
+        let st = r.partition_result().and_then(|()| {
+            if ev.n > 0 {
+                let (rel_ext, nrel) = released.variables();
+                if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                    dst.append_parts(ev.ext.cast(), ev.n)?;
+                }
             }
-        }
+            Ok(())
+        });
         if !ev.ext.is_null() {
             sift_host_free(ev.ext);
         }
@@ -432,7 +434,7 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
                 let mut blocks = ptr::null_mut();
                 { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
                 if let Some(mut dst) = ReleaseExtents::from_raw(ext_vec.cast(), ext_n) {
-                    dst.append_parts(blocks.cast(), nb)
+                    dst.append_parts(blocks.cast(), nb)?
                 };
             }
             if dropped {

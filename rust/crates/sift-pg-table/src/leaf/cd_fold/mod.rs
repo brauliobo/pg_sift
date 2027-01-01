@@ -245,12 +245,12 @@ pub unsafe fn cd_fo_apply_gran(
                 let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
-                    if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                        dst.drain(wide.release_list());
-                    }
+                    let appended =
+                        ReleaseExtents::from_raw(rel_ext.cast(), nrel).map(|mut dst| dst.drain(wide.release_list()));
                     if !wide.ext.is_null() {
                         sift_host_free(wide.ext);
                     }
+                    appended.transpose()?;
                 }
             }
         }
@@ -420,14 +420,14 @@ pub struct CdFoCommitEditReq {
 }
 pub unsafe fn cd_fo_commit_edit(
     CdFoCommitEditReq { edit_p, na, rel, nrel, fr, nf, db, ndir, stripped, f_str }: CdFoCommitEditReq,
-) {
+) -> Result<(), SiftError> {
     let edit = unsafe { &mut *edit_p };
     edit.set_col_delta = true;
     edit.new_col_delta = unsafe { core::ptr::read(na.cast()) };
     crate::leaf::cd_note_phase(1);
     unsafe {
         if let Some(mut dst) = ReleaseExtents::from_raw(rel.cast(), nrel) {
-            dst.append_parts(fr.cast(), nf)
+            dst.append_parts(fr.cast(), nf)?
         }
     };
     edit.struct_release = db;
@@ -437,6 +437,7 @@ pub unsafe fn cd_fo_commit_edit(
             (*stripped).value = f_str;
         }
     }
+    Ok(())
 }
 pub fn cd_fo_hz_reinit(hc: &mut CXidHorizonCache) {
     let hz = hc.horizon;

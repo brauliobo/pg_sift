@@ -108,7 +108,8 @@ impl<'a> Matches<'a> {
 
     fn add_page(&mut self, block: u32, rows: &PageRows) -> Result<(), PgError> {
         // SAFETY: this value owns the rows.
-        guard(|| unsafe { BridgeBuilder::borrow(&mut *self.rows.as_ptr()).add_page_mask(block, rows) })
+        guard(|| unsafe { BridgeBuilder::borrow(&mut *self.rows.as_ptr()).add_page_mask(block, rows) })??;
+        Ok(())
     }
 
     fn bytes(&self) -> usize {

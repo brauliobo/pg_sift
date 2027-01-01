@@ -553,23 +553,26 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 Ok(())
             })();
             close_hybrid_spill(&mut hx);
-            if let Err(err) = emit_res {
+            let finish = emit_res.and_then(|()| {
+                for input in &hx.in_parts {
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
+                    let part = input.part;
+                    pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
+                    hres.stripped = hres.stripped.max(input.dead.stripped);
+                }
+                if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                    dst.drain(hx.wide.release_list())?;
+                    dst.append_parts(hx.fold_release.cast(), hx.nfold_release)?;
+                }
+                Ok(())
+            });
+            if let Err(err) = finish {
                 hcx_mcxt.take();
                 let held = xact::hold_interrupts();
                 sift_compact_release_outputs_quiet(&*rel, part_id, made_parts.cast(), made_n);
                 drop(held);
                 sift_mem_delete_release(hcx);
                 return Err(err);
-            }
-            for input in &hx.in_parts {
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
-                let part = input.part;
-                pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
-                hres.stripped = hres.stripped.max(input.dead.stripped);
-            }
-            if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                dst.drain(hx.wide.release_list());
-                dst.append_parts(hx.fold_release.cast(), hx.nfold_release);
             }
             sift_part_codecs_free(hx.dp.codecs);
             let freed = sift_f2c_mem_cx_allocated(hcx, true);

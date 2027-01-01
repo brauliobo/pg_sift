@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
                 Ok((&*sift_pg_base::pg::mcxt_current()).copy_slice(&t.rs.dir_blks)?.into_raw().cast())
             })
         };
-        sift_pg_cd_fo_commit_edit(crate::leaf::cd_fold::CdFoCommitEditReq {
+        let result = sift_pg_cd_fo_commit_edit(crate::leaf::cd_fold::CdFoCommitEditReq {
             edit_p: edit.cast(),
             na: output.anchor(),
             rel: rel_ext,
@@ -473,7 +473,10 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             f_str: f.stripped,
         });
 
+        drop(live);
+        drop(fr);
         trail_free(&mut t);
-        true
+        drop(t);
+        sift_pg_base::pg::error::callback_result(result.map(|()| true))
     }
 }

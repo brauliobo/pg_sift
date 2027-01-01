@@ -121,7 +121,7 @@ pub(super) unsafe fn append_pend_release_extents(
     npin: c_int,
     npend_pages: c_int,
     settled_pages: &[u32],
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut init_exts = Vec::new();
         for i in npin..npend_pages {
@@ -134,10 +134,11 @@ pub(super) unsafe fn append_pend_release_extents(
             if let Some(mut dst) =
                 sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext as *mut *mut CExtent, nrel)
             {
-                dst.append(&init_exts);
+                dst.append(&init_exts)?;
             }
         }
     }
+    Ok(())
 }
 
 unsafe fn stage_fold_pend(

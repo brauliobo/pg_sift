@@ -121,10 +121,10 @@ pub unsafe fn sift_f2d_compact_release_part_try(
         let mut exts = ptr::null_mut();
         crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
         if nb > 0 {
-            if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                dst.append_parts(exts.cast(), nb)
-            };
+            let appended = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel)
+                .map(|mut dst| dst.append_parts(exts.cast(), nb));
             crate::c::sift_host_free(exts);
+            appended.transpose()?;
         }
         Ok(())
     }

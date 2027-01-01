@@ -40,7 +40,7 @@ pub unsafe fn sift_r3_dv_extents_push(
     with_dv_extents(rel, d, |exts| {
         unsafe {
             if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(v.cast(), n) {
-                dst.append_parts(exts.as_ptr().cast(), exts.len() as c_int);
+                dst.append_parts(exts.as_ptr().cast(), exts.len() as c_int)?;
             }
         };
         Ok(())

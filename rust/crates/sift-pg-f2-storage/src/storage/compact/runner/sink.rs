@@ -413,27 +413,29 @@ impl GranuleHost for PgCompact<'_> {
         let (ext, next) = released.variables();
         let rb = rows.as_ptr();
         // SAFETY: the bitmaps have a bit for each row of the granule, and the list is that of the compaction.
-        pg_try_void(|| unsafe {
-            let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
-            let mut filter = CSiftCompactRowFilter {
-                dead: inputs.settled_table(input).cast_mut().cast(),
-                settled: settled.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr),
-                part_gen: inputs.desc(input).part_gen,
-                granule: g,
-                row0: r0 as u32,
-                hc: ptr::from_mut(*horizon).cast(),
-                res: *res,
-                rel: rel.as_ptr(),
-                wide: &raw mut wide,
-                fold_buf: fold_buf.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
-                keep_dead: asked.keep_dead,
-                _pad: [0; 7],
-            };
-            let _ = sift_rowbuf_drop_if(rb.cast(), Some(compact_filter_row_tramp), (&raw mut filter).cast());
+        let mut wide = SiftExtVec::default();
+        unsafe {
+            pg_try_void(|| {
+                let mut filter = CSiftCompactRowFilter {
+                    dead: inputs.settled_table(input).cast_mut().cast(),
+                    settled: settled.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr),
+                    part_gen: inputs.desc(input).part_gen,
+                    granule: g,
+                    row0: r0 as u32,
+                    hc: ptr::from_mut(*horizon).cast(),
+                    res: *res,
+                    rel: rel.as_ptr(),
+                    wide: &raw mut wide,
+                    fold_buf: fold_buf.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
+                    keep_dead: asked.keep_dead,
+                    _pad: [0; 7],
+                };
+                let _ = sift_rowbuf_drop_if(rb.cast(), Some(compact_filter_row_tramp), (&raw mut filter).cast());
+            })?;
             if let Some(mut dst) = ReleaseExtents::from_raw(ext.cast(), next) {
-                dst.drain(wide.release_list());
+                dst.drain(wide.release_list())?;
             }
-        })?;
+        }
         opened(merging)?.order.read(input, rows.keys());
         Ok(())
     }

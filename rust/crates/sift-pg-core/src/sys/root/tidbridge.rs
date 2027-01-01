@@ -1,9 +1,11 @@
-use super::{HostArray, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, host_alloc_in};
+use super::{HostArray, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::mem::{align_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::hash::SIFT_FIB64;
+use sift_host::SiftError;
+use sift_pg_base::pg::error::callback_result;
 pub(super) const NONE: u32 = u32::MAX;
 pub const SIFT_TIDP_ARRAY_MAX: usize = 16;
 pub const SIFT_TIDB_MAX_OFFSET: usize = SIFT_OFFMASK_WORDS * 64;
@@ -75,20 +77,17 @@ impl<'a> Slots<'a> {
         self.vals[i] = val;
     }
 }
-unsafe fn map_put(context: Option<&HostMemCtx>, m: &mut SiftTidBridgeMap, key: u32, val: u32) -> bool {
+unsafe fn map_put(context: Option<&HostMemCtx>, m: &mut SiftTidBridgeMap, key: u32, val: u32) -> Result<(), SiftError> {
     unsafe {
         if m.key.is_null() || ((m.n as u64) + 1) * 2 > (m.mask as u64) + 1 {
             let old = *m;
             let slots: usize = if old.key.is_null() { 64 } else { 2 * ((old.mask as usize) + 1) };
-            let bytes = slots * size_of::<u32>();
-            let mcxt = context.map_or(ptr::null_mut(), |cx| ptr::from_ref(cx).cast_mut());
-            let new_key = host_alloc_in(mcxt, bytes, align_of::<u32>(), true).cast::<u32>();
-            let new_val = host_alloc_in(mcxt, bytes, align_of::<u32>(), false).cast::<u32>();
-            if new_key.is_null() || new_val.is_null() {
-                crate::guard::free_opt(new_key);
-                crate::guard::free_opt(new_val);
-                return false;
-            }
+            let mcxt = sift_pg_base::pg::mem::context_ptr(context);
+            let mut new_key = ptr::null_mut::<u32>();
+            let mut new_val = ptr::null_mut::<u32>();
+            HostArray::borrow(mcxt, &mut new_key, 0).grow(slots)?;
+            HostArray::borrow(mcxt, &mut new_val, 0).grow(slots).inspect_err(|_| crate::guard::free_opt(new_key))?;
+            new_key.write_bytes(0, slots);
             new_val.write_bytes(0xff, slots);
             m.key = new_key;
             m.val = new_val;
@@ -107,7 +106,7 @@ unsafe fn map_put(context: Option<&HostMemCtx>, m: &mut SiftTidBridgeMap, key: u
             }
         }
         Slots::borrow(m).insert(key, val);
-        true
+        Ok(())
     }
 }
 fn map_bytes(m: &SiftTidBridgeMap) -> usize {
@@ -161,25 +160,20 @@ impl<'a> BridgeBuilder<'a> {
             }
         }
     }
-    fn open_sb(&mut self, sb: u32) -> u32 {
+    fn open_sb(&mut self, sb: u32) -> Result<u32, SiftError> {
         unsafe {
             let mut i = self.br.hot_sb;
             if i != NONE {
                 if (*self.br.sbs.add(i as usize)).sb == sb {
-                    return i;
+                    return Ok(i);
                 }
             }
             i = Slots::borrow(&mut self.br.sb_map).find(sb);
             if i == NONE {
-                if !HostArray::borrow(self.br.mcxt, &mut self.br.sbs, self.br.nsbs as usize)
-                    .reserve_one(&mut self.br.sb_cap)
-                {
-                    return NONE;
-                }
+                HostArray::borrow(self.br.mcxt, &mut self.br.sbs, self.br.nsbs as usize)
+                    .reserve_one(&mut self.br.sb_cap)?;
                 i = self.br.nsbs;
-                if !map_put(self.br.mcxt.as_ref(), &mut self.br.sb_map, sb, i) {
-                    return NONE;
-                }
+                map_put(self.br.mcxt.as_ref(), &mut self.br.sb_map, sb, i)?;
                 self.br.nsbs += 1;
                 *self.br.sbs.add(i as usize) = SiftTidBridgeSB {
                     sb,
@@ -192,45 +186,33 @@ impl<'a> BridgeBuilder<'a> {
                 };
             }
             self.br.hot_sb = i;
-            i
+            Ok(i)
         }
     }
-    fn alloc_page_slot(&mut self, blk: u32) -> u32 {
+    fn alloc_page_slot(&mut self, blk: u32) -> Result<u32, SiftError> {
         unsafe {
             let mut cap = self.br.page_cap;
-            if !HostArray::borrow(self.br.mcxt, &mut self.br.pages, self.br.npages as usize).reserve_one(&mut cap) {
-                return NONE;
-            }
+            HostArray::borrow(self.br.mcxt, &mut self.br.pages, self.br.npages as usize).reserve_one(&mut cap)?;
             if cap != self.br.page_cap || self.br.pblk.is_null() {
-                if !HostArray::borrow(self.br.mcxt, &mut self.br.pblk, self.br.npages as usize).grow(cap as usize) {
-                    return NONE;
-                }
+                HostArray::borrow(self.br.mcxt, &mut self.br.pblk, self.br.npages as usize).grow(cap as usize)?;
             }
             self.br.page_cap = cap;
             let i = self.br.npages;
-            if !map_put(self.br.mcxt.as_ref(), &mut self.br.page_map, blk, i) {
-                return NONE;
-            }
+            map_put(self.br.mcxt.as_ref(), &mut self.br.page_map, blk, i)?;
             self.br.npages += 1;
             *self.br.pblk.add(i as usize) = blk;
-            i
+            Ok(i)
         }
     }
-    fn new_page(&mut self, blk: u32) -> u32 {
+    fn new_page(&mut self, blk: u32) -> Result<u32, SiftError> {
         unsafe {
             if (self.br.array_len as usize) + SIFT_TIDP_ARRAY_MAX > (self.br.array_cap as usize) {
                 let new_cap = (self.br.array_cap.saturating_mul(2)).max((SIFT_TIDP_ARRAY_MAX * 64) as u32);
-                if !HostArray::borrow(self.br.mcxt, &mut self.br.array_pool, self.br.array_len as usize)
-                    .grow(new_cap as usize)
-                {
-                    return NONE;
-                }
+                HostArray::borrow(self.br.mcxt, &mut self.br.array_pool, self.br.array_len as usize)
+                    .grow(new_cap as usize)?;
                 self.br.array_cap = new_cap;
             }
-            let i = self.alloc_page_slot(blk);
-            if i == NONE {
-                return NONE;
-            }
+            let i = self.alloc_page_slot(blk)?;
             *self.br.pages.add(i as usize) = SiftTidBridgePage {
                 kind: SIFT_TIDP_ARRAY,
                 n: 0,
@@ -240,33 +222,23 @@ impl<'a> BridgeBuilder<'a> {
             };
             self.br.array_pool.add(self.br.array_len as usize).write_bytes(0, SIFT_TIDP_ARRAY_MAX);
             self.br.array_len += SIFT_TIDP_ARRAY_MAX as u32;
-            i
+            Ok(i)
         }
     }
-    fn new_bitmap(&mut self) -> u32 {
+    fn new_bitmap(&mut self) -> Result<u32, SiftError> {
         unsafe {
-            if !HostArray::borrow(self.br.mcxt, &mut self.br.bm_pool, self.br.bm_len as usize)
-                .reserve_one(&mut self.br.bm_cap)
-            {
-                return NONE;
-            }
+            HostArray::borrow(self.br.mcxt, &mut self.br.bm_pool, self.br.bm_len as usize)
+                .reserve_one(&mut self.br.bm_cap)?;
             let idx = self.br.bm_len;
             self.br.bm_len += 1;
             *self.br.bm_pool.add(idx as usize) = [0; SIFT_OFFMASK_WORDS];
-            idx
+            Ok(idx)
         }
     }
-    fn new_bitmap_page(&mut self, blk: u32) -> u32 {
+    fn new_bitmap_page(&mut self, blk: u32) -> Result<u32, SiftError> {
         unsafe {
-            let bm = self.new_bitmap();
-            if bm == NONE {
-                return NONE;
-            }
-            let i = self.alloc_page_slot(blk);
-            if i == NONE {
-                self.br.bm_len -= 1;
-                return NONE;
-            }
+            let bm = self.new_bitmap()?;
+            let i = self.alloc_page_slot(blk).inspect_err(|_| self.br.bm_len -= 1)?;
             *self.br.pages.add(i as usize) = SiftTidBridgePage {
                 kind: SIFT_TIDP_BITMAP,
                 n: 0,
@@ -274,7 +246,7 @@ impl<'a> BridgeBuilder<'a> {
                 payload_off: bm,
                 side_off: 0,
             };
-            i
+            Ok(i)
         }
     }
     fn page_lossy(&mut self, sb_idx: u32, page: usize, rec: u32) {
@@ -288,11 +260,8 @@ impl<'a> BridgeBuilder<'a> {
         self.br.ntids -= u64::from(count);
         self.br.flags |= SIFT_TBR_HAS_LOSSY;
     }
-    fn promote(&mut self, rec: u32) -> bool {
-        let row = self.new_bitmap();
-        if row == NONE {
-            return false;
-        }
+    fn promote(&mut self, rec: u32) -> Result<(), SiftError> {
+        let row = self.new_bitmap()?;
         let pool = self.pools();
         let p = &mut pool.pages[rec as usize];
         let start = p.payload_off as usize;
@@ -304,9 +273,9 @@ impl<'a> BridgeBuilder<'a> {
         p.kind = SIFT_TIDP_BITMAP;
         p.n = 0;
         p.payload_off = row;
-        true
+        Ok(())
     }
-    fn page_add(&mut self, sb_idx: u32, page: usize, rec: u32, off: u16) {
+    fn page_add(&mut self, sb_idx: u32, page: usize, rec: u32, off: u16) -> Result<(), SiftError> {
         let pool = self.pools();
         let p = &mut pool.pages[rec as usize];
         if p.kind == SIFT_TIDP_ARRAY {
@@ -314,22 +283,20 @@ impl<'a> BridgeBuilder<'a> {
             let a = &mut pool.offsets[p.payload_off as usize..][..SIFT_TIDP_ARRAY_MAX];
             let i = a[..n].partition_point(|&v| v < off);
             if i < n && a[i] == off {
-                return;
+                return Ok(());
             }
             if n < SIFT_TIDP_ARRAY_MAX {
                 a.copy_within(i..n, i + 1);
                 a[i] = off;
                 p.n += 1;
                 self.br.ntids += 1;
-                return;
+                return Ok(());
             }
             if over_budget(self.br) {
                 self.page_lossy(sb_idx, page, rec);
-                return;
+                return Ok(());
             }
-            if !self.promote(rec) {
-                return;
-            }
+            self.promote(rec)?;
         }
         let pool = self.pools();
         let bm_off = pool.pages[rec as usize].payload_off as usize;
@@ -340,17 +307,15 @@ impl<'a> BridgeBuilder<'a> {
             *word |= bit;
             self.br.ntids += 1;
         }
+        Ok(())
     }
-    fn lookup_or_init_sb(&mut self, blk: u32) -> Option<(u32, usize, u64, bool)> {
+    fn lookup_or_init_sb(&mut self, blk: u32) -> Result<Option<(u32, usize, u64, bool)>, SiftError> {
         let page = page_of(blk);
         let bit = page_bit(page);
-        let rec = self.open_sb(block_sb(blk));
-        if rec == NONE {
-            return None;
-        }
+        let rec = self.open_sb(block_sb(blk))?;
         let s = &self.pools().sbs[rec as usize];
         if s.lossy_mask[page / 64] & bit != 0 {
-            return None;
+            return Ok(None);
         }
         let already = s.page_mask[page / 64] & bit != 0;
         if !already && over_budget(self.br) {
@@ -358,9 +323,9 @@ impl<'a> BridgeBuilder<'a> {
             s.page_mask[page / 64] |= bit;
             s.lossy_mask[page / 64] |= bit;
             self.br.flags |= SIFT_TBR_HAS_LOSSY;
-            return None;
+            return Ok(None);
         }
-        Some((rec, page, bit, already))
+        Ok(Some((rec, page, bit, already)))
     }
     fn find_page(&mut self, blk: u32) -> u32 {
         if self.br.hot_blk == blk {
@@ -369,69 +334,62 @@ impl<'a> BridgeBuilder<'a> {
             unsafe { Slots::borrow(&mut self.br.page_map) }.find(blk)
         }
     }
-    fn add_entry(&mut self, key: u64, has: u32, score: f32, loc: SiftTidRowLoc) {
+    fn add_entry(&mut self, key: u64, has: u32, score: f32, loc: SiftTidRowLoc) -> Result<(), SiftError> {
         unsafe {
             let blk = key_block(key);
             let off = (key & 0xFFFF) as usize;
             if self.br.finalized || !(1..=SIFT_TIDB_MAX_OFFSET).contains(&off) || (has & !self.br.flags) != 0 {
-                return;
+                return Ok(());
             }
-            let Some((sb_idx, page, bit, already)) = self.lookup_or_init_sb(blk) else {
-                return;
+            let Some((sb_idx, page, bit, already)) = self.lookup_or_init_sb(blk)? else {
+                return Ok(());
             };
             let rec = if !already {
-                let r = self.new_page(blk);
-                if r == NONE {
-                    return;
-                }
+                let r = self.new_page(blk)?;
                 self.pools().sbs[sb_idx as usize].page_mask[page / 64] |= bit;
                 r
             } else {
                 self.find_page(blk)
             };
             if rec == NONE {
-                return;
+                return Ok(());
             }
             self.br.hot_blk = blk;
             self.br.hot_page = rec;
-            self.page_add(sb_idx, page, rec, off as u16);
+            self.page_add(sb_idx, page, rec, off as u16)?;
             if has == 0 || self.pools().pages[rec as usize].kind == SIFT_TIDP_LOSSY {
-                return;
+                return Ok(());
             }
             if over_budget(self.br) {
                 self.page_lossy(sb_idx, page, rec);
-                return;
+                return Ok(());
             }
-            if !HostArray::borrow(self.br.mcxt, &mut self.br.pending, self.br.npending as usize)
-                .reserve_one(&mut self.br.pending_cap)
-            {
-                return;
-            }
+            HostArray::borrow(self.br.mcxt, &mut self.br.pending, self.br.npending as usize)
+                .reserve_one(&mut self.br.pending_cap)?;
             let idx = self.br.npending as usize;
             *self.br.pending.add(idx) =
                 SiftTidBridgePending { key, loc, score, seq: self.br.npending as u32, has, pad: 0 };
             self.br.npending += 1;
         }
+        Ok(())
     }
-    pub fn add_page_mask(&mut self, blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]) {
+    pub fn add_page_mask(&mut self, blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
         if self.br.finalized || self.br.flags & SIDE_FLAGS != 0 || mask.iter().all(|&v| v == 0) {
-            return;
+            return Ok(());
         }
-        let Some((sb_idx, page, bit, already)) = self.lookup_or_init_sb(blk) else {
-            return;
+        let Some((sb_idx, page, bit, already)) = self.lookup_or_init_sb(blk)? else {
+            return Ok(());
         };
-        let rec = if already { self.find_page(blk) } else { self.new_bitmap_page(blk) };
+        let rec = if already { self.find_page(blk) } else { self.new_bitmap_page(blk)? };
         if rec == NONE {
-            return;
+            return Ok(());
         }
         if self.pools().pages[rec as usize].kind == SIFT_TIDP_ARRAY {
             if over_budget(self.br) {
                 self.page_lossy(sb_idx, page, rec);
-                return;
+                return Ok(());
             }
-            if !self.promote(rec) {
-                return;
-            }
+            self.promote(rec)?;
         }
         let pool = self.pools();
         pool.sbs[sb_idx as usize].page_mask[page / 64] |= bit;
@@ -444,6 +402,7 @@ impl<'a> BridgeBuilder<'a> {
         self.br.ntids += u64::from(added);
         self.br.hot_blk = blk;
         self.br.hot_page = rec;
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_tidbridge_bytes(br: *const SiftTidBridge) -> usize {
@@ -496,18 +455,18 @@ pub unsafe extern "C" fn sift_tidbridge_reset(br: *mut SiftTidBridge) {
 }
 pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64) {
     if let Some(mut br) = unsafe { br.as_mut().map(|b| BridgeBuilder::borrow(b)) } {
-        br.add_entry(key, 0, 0.0, SiftTidRowLoc::default());
+        unsafe { callback_result(br.add_entry(key, 0, 0.0, SiftTidRowLoc::default())) };
     }
 }
 pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u64, score: f32) {
     unsafe {
         if let Some(mut br) = br.as_mut().map(|b| BridgeBuilder::borrow(b)) {
-            br.add_entry(key, SIFT_TBR_HAS_SCORES, score, SiftTidRowLoc::default());
+            callback_result(br.add_entry(key, SIFT_TBR_HAS_SCORES, score, SiftTidRowLoc::default()));
         }
     }
 }
 pub unsafe extern "C" fn sift_tidbridge_add_rowloc(br: *mut SiftTidBridge, key: u64, loc: SiftTidRowLoc) {
     if let Some(mut br) = unsafe { br.as_mut().map(|b| BridgeBuilder::borrow(b)) } {
-        br.add_entry(key, SIFT_TBR_HAS_ROWLOC, 0.0, loc);
+        unsafe { callback_result(br.add_entry(key, SIFT_TBR_HAS_ROWLOC, 0.0, loc)) };
     }
 }

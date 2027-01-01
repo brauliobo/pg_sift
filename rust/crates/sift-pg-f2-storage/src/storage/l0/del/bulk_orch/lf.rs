@@ -226,7 +226,7 @@ pub(super) unsafe fn lf_attempt(
         let mut updated = Vec::with_capacity(work.len());
         let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
         if fold_pd {
-            append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages);
+            append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages)?;
         }
         for w in &work {
             sift_r3_del_derived_req_try(rel, w.desc.level > 0, w.marks)?;

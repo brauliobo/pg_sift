@@ -34,10 +34,9 @@ fn store_pieces(z: &mut ZoneOff, pieces: &[(i64, i64)]) -> Result<(), SiftError>
     z.n = 0;
     if n > z.cap as usize {
         let cap = n.next_power_of_two().max(16);
-        if !unsafe {
-            HostArray::borrow(z.cxt, &mut z.from, 0).grow(cap) && HostArray::borrow(z.cxt, &mut z.off, 0).grow(cap)
-        } {
-            return Err(SiftError::oom("out of memory for the offsets of a time zone", ""));
+        unsafe {
+            HostArray::borrow(z.cxt, &mut z.from, 0).grow(cap)?;
+            HostArray::borrow(z.cxt, &mut z.off, 0).grow(cap)?;
         }
         z.cap = cap as c_int;
     }

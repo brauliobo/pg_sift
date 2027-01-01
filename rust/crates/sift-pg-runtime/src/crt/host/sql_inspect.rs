@@ -351,12 +351,14 @@ pub unsafe extern "C" fn sift_filter_build(tbm: *mut c_void, maxbytes: usize, mc
                     Ok(_) => {}
                 }
                 if let Some(f) = f.cast::<filter::SiftFilter>().as_mut() {
-                    filter::FilterBuilder::borrow(f).add_tbm_page(
+                    if let Err(e) = filter::FilterBuilder::borrow(f).add_tbm_page(
                         blk,
                         lossy,
                         offs.get(..noffs.max(0) as usize).unwrap_or_default(),
                         maxbytes as u64,
-                    );
+                    ) {
+                        break Err(e);
+                    }
                 }
             };
             let _ = pg::sift_crt_pg_tbm_end(pages.cast());

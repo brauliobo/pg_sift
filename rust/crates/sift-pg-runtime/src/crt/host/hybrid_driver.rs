@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                     break;
                 }
                 if let Some(br) = r.br.as_mut() {
-                    BridgeBuilder::borrow(br).add_page_mask(blk, &offmask);
+                    BridgeBuilder::borrow(br).add_page_mask(blk, &offmask)?;
                 }
                 pages += 1;
             }

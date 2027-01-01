@@ -1,3 +1,10 @@
+#[cfg(feature = "host-pg")]
+#[path = "common/frame.rs"]
+mod frame;
+#[cfg(feature = "host-pg")]
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -29,6 +36,22 @@ use sift_pg_runtime::root::tidbridge_probe::{
     sift_tidbridge_probe_sb, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec, sift_tidbridge_rowloc,
 };
 use sift_pg_runtime::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS};
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+static MyProcPid: i32 = 1;
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_interrupt_pending() -> bool {
+    false
+}
+
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_check_interrupts(_: *mut SiftErrBuf) -> sift_abi::SiftStatus {
+    sift_abi::SiftStatus::Ok
+}
 
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
@@ -127,7 +150,7 @@ fn extent_vec_add_append_drain() {
     for i in 0..20u32 {
         let e = SiftExtent { start: i * 10, nblocks: 5 };
         // SAFETY: valid pointers.
-        unsafe { v.release_list() }.append(&[e]);
+        unsafe { v.release_list() }.append(&[e]).unwrap();
     }
     assert_eq!(v.n, 20);
     assert!(v.cap >= 20);
@@ -135,13 +158,13 @@ fn extent_vec_add_append_drain() {
     let mut dst: *mut SiftExtent = ptr::null_mut();
     let mut ndst = 0i32;
     // SAFETY: valid pointers.
-    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().drain(v.release_list()) };
+    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().drain(v.release_list()).unwrap() };
     assert_eq!(v.n, 0);
     assert_eq!(ndst, 20);
 
     let extra = [SiftExtent { start: 999, nblocks: 3 }];
     // SAFETY: valid pointers.
-    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().append(&extra) };
+    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().append(&extra).unwrap() };
     assert_eq!(ndst, 21);
     // SAFETY: `dst` holds 21 extents.
     let slice = unsafe { core::slice::from_raw_parts(dst, 21) };
@@ -351,9 +374,9 @@ fn span_fail_message_and_filter_and_tidbridge() {
             sift_tidbridge_add_tid(br2, (4u64 << 16) | offset);
         }
         let mut builder = BridgeBuilder::borrow(&mut *br2);
-        builder.add_page_mask(5, &pm);
-        builder.add_page_mask(5, &pm);
-        builder.add_page_mask(130, &pm);
+        builder.add_page_mask(5, &pm).unwrap();
+        builder.add_page_mask(5, &pm).unwrap();
+        builder.add_page_mask(130, &pm).unwrap();
         assert_eq!((*br2).ntids, 151);
         sift_tidbridge_finalize(br2);
         for block in 0..130u64 {
