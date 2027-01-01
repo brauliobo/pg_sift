@@ -4,7 +4,7 @@ use super::jsonb_key::jpath_key_bytes;
 pub use super::types::JpathKey;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 
-const JPATH_KEY_WORDS: usize = size_of::<JpathKey>() / size_of::<u64>();
+const KEY_WORDS: usize = size_of::<JpathKey>() / size_of::<u64>();
 const _: () = assert!(size_of::<JpathShmSlot>() == size_of::<u64>() + size_of::<JpathKey>());
 
 /// A sequence lock: the version is odd while a backend writes, and a reader takes an answer only when the version did
@@ -15,7 +15,7 @@ pub struct JpathShmSlot {
     seq: AtomicU32,
     covered: AtomicBool,
     pad: [u8; 3],
-    key: [AtomicU64; JPATH_KEY_WORDS],
+    key: [AtomicU64; KEY_WORDS],
 }
 
 fn words(key: &JpathKey) -> impl Iterator<Item = u64> {
