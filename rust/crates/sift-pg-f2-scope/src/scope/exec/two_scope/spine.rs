@@ -8,7 +8,7 @@ use crate::scope::leaf::unnest_pairs::t_pg_detoast_str;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID};
-use sift_abi::{HostSlot, PgNode};
+use sift_abi::{HostSlot, PgNode, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_agg_exec::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
@@ -89,7 +89,7 @@ fn made<T>(ptr: *mut T) -> Result<NonNull<T>, SiftError> {
 
 /// The hash of the outer rows, the group it is asked for and the row it is at.
 pub(super) struct Spine<'h> {
-    hash: NonNull<CTwoHash>,
+    hash: &'h mut CTwoHash,
     row: Option<NonNull<HostSlot>>,
     keys: Vec<(NonNull<c_void>, KeyType)>,
     asked: AskedSlot,
@@ -103,17 +103,17 @@ impl<'h> Spine<'h> {
     /// `hash` is finished and nothing else reads it for `'h`; `arm` describes the rows it is asked for; each of
     /// `keys` is an expression over the outer rows with its type, and lives for `'h`.
     pub(super) unsafe fn new(
-        hash: NonNull<CTwoHash>,
-        arm: *mut u8,
-        keys: impl Iterator<Item = (*mut PgNode, u32)>,
+        hash: &'h mut CTwoHash,
+        arm: &'h PgTupleDesc,
+        keys: impl Iterator<Item = (Option<&'h PgNode>, u32)>,
         cx: McxtRef<'h>,
     ) -> Result<Self, SiftError> {
         // SAFETY: the caller's promise; every state made here goes to its owner before the next one is made.
         unsafe {
-            let asked = AskedSlot(made(make_tuple_slot(arm)?.cast())?);
+            let asked = AskedSlot(made(make_tuple_slot(arm.as_ptr().cast())?.cast())?);
             let exprs = ExprContext(made(make_expression_context()?)?);
-            let key = |(expr, typid): (*mut PgNode, u32)| {
-                let expr = expr.as_ref().ok_or_else(|| SiftError::invariant("missing spine key expression"))?;
+            let key = |(expr, typid): (Option<&'h PgNode>, u32)| {
+                let expr = expr.ok_or_else(|| SiftError::invariant("missing spine key expression"))?;
                 Ok((made(init_expr(None, expr)?.0)?, KeyType::of(typid)?))
             };
             Ok(Self {
@@ -149,7 +149,7 @@ impl<'h> Spine<'h> {
                 }
             }
             slot_step(slot, 0, 1, 0)?;
-            two_hash_probe(self.hash.as_ptr(), slot.cast())
+            two_hash_probe(self.hash, slot.cast())
         }
     }
     /// Goes to the next outer row of the group.
@@ -159,7 +159,7 @@ impl<'h> Spine<'h> {
         // SAFETY: the hash was asked, and no value of the row before is borrowed.
         unsafe {
             reset_expression_context(self.exprs.0.as_ptr());
-            self.row = NonNull::new(two_hash_next(self.hash.as_ptr())?);
+            self.row = NonNull::new(two_hash_next(self.hash)?);
         }
         Ok(self.row.is_some())
     }

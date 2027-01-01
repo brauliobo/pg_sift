@@ -17,16 +17,16 @@ use crate::shared::{
     CSiftF2GranOffer, CSiftStarDim, CSiftTwoExtPlan, CSiftTwoKeyPlan, SiftColPred,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, HostSnap, PgList, PgNode, SiftStatus};
+use sift_abi::{HostRel, HostSnap, PgList, PgNode, PgTupleDesc, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::DaySpan;
 use sift_host::SiftError;
 use sift_pg_agg_exec::two::hash::CTwoHash;
-use sift_pg_agg_plan::plan::abi::unnest::SIFT_TWO_EXT_MAGIC;
+use sift_pg_agg_plan::plan::star::run::CSiftAggStarRun;
 use sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
@@ -181,7 +181,7 @@ impl<'p> Inner<'p> {
     pub(super) fn planned_keys(&self) -> Result<Option<AskedKeys>, SiftError> {
         // SAFETY: the expression and its value belong to the plan.
         unsafe {
-            let (is_const, typid, value, null) = constant_fields(ptr::from_ref(self.key_expr).cast_mut().cast());
+            let (is_const, typid, value, null) = constant_fields(self.key_expr.as_ptr().cast());
             is_const.then(|| AskedKeys::of(typid, (!null).then_some(value))).transpose()
         }
     }
@@ -233,44 +233,16 @@ pub(super) struct Query<'p> {
     pub(super) inner: Inner<'p>,
     pub(super) outer: &'p CSiftAggSpec,
     pub(super) ext: &'p CSiftTwoExtPlan,
-    state: *mut PlanState,
-    heap: *mut HostRel,
-    index: &'p HostRel,
-    scan_keys: &'p [CScanKeyData],
-    snap: &'p HostSnap,
-    star: *const c_void,
-    spine: Option<NonNull<CTwoHash>>,
-    arm: *mut u8,
+    pub(super) heap: Option<&'p HostRel>,
+    pub(super) index: &'p HostRel,
+    pub(super) scan_keys: &'p [CScanKeyData],
+    pub(super) snap: &'p HostSnap,
+    pub(super) star: Option<&'p CSiftAggStarRun>,
+    pub(super) has_spine: bool,
+    pub(super) arm: Option<&'p PgTupleDesc>,
 }
 
 impl<'p> Query<'p> {
-    /// # Safety
-    /// The arguments are those of one execution of a two-level aggregate, which nothing else uses for `'p`; a null
-    /// one is an object that this execution does not have.
-    pub(super) unsafe fn new(
-        outer: *const CSiftAggSpec,
-        ext: *const CSiftTwoExtPlan,
-        inner: *const CSiftAggSpec,
-        state: *mut PlanState,
-        (heap, index): (*mut HostRel, *mut HostRel),
-        (keys, nkeys): (*const CScanKeyData, c_int),
-        snap: *mut HostSnap,
-        star: *const c_void,
-        (spine, arm): (*mut CTwoHash, *mut u8),
-    ) -> Option<Self> {
-        // SAFETY: the caller's promise.
-        unsafe {
-            let ext = ext.as_ref().filter(|ext| ext.magic == SIFT_TWO_EXT_MAGIC && ext.base.inner_elem_dims == 0)?;
-            let (inner, outer) = (Inner::new(inner.as_ref()?)?, outer.as_ref()?);
-            let (scan_keys, spine) = (opt_slice(keys, nkeys.max(0) as usize), NonNull::new(spine));
-            let index = index.as_ref()?;
-            let snap = snap.as_ref()?;
-            Some(Self { inner, outer, ext, state, heap, index, scan_keys, snap, star, spine, arm })
-        }
-    }
-    pub(super) const fn has_spine(&self) -> bool {
-        self.spine.is_some()
-    }
     pub(super) fn keys(&self) -> &'p [CSiftAggCol] {
         &self.outer.keys
     }
@@ -290,21 +262,19 @@ impl<'p> Query<'p> {
     /// The rows of dimension `d` of the inner query; `None` when they are not in memory.
     pub(super) fn dim(&self, d: usize) -> Option<&'p CSiftStarDim> {
         // SAFETY: the dimensions of an execution stay as they are for `'p`.
-        unsafe { sift_agg_star_dim_try(self.star.cast(), d as c_int).as_ref() }
+        unsafe { sift_agg_star_dim_try(self.star?, d as c_int).as_ref() }
     }
-    pub(super) fn asked_keys(&self) -> Result<AskedKeys, SiftError> {
+    pub(super) fn asked_keys(&self, state: Option<&mut PlanState>) -> Result<AskedKeys, SiftError> {
         // SAFETY: the expression belongs to the plan of `state`.
         unsafe {
-            let (value, null, typid) = init_and_eval_expr(self.state.as_mut(), self.inner.key_expr, None)?;
+            let (value, null, typid) = init_and_eval_expr(state, self.inner.key_expr, None)?;
             AskedKeys::of(typid, (!null).then_some(value))
         }
     }
     /// The type of column `attno` of the rows that ask the outer side; zero without such rows.
     pub(super) fn asked_type(&self, attno: i32) -> Result<u32, SiftError> {
-        if self.arm.is_null() || attno < 1 {
-            return Ok(0);
-        }
-        let attr = leaf::primitives::TupleDescAttr::new(9, attno, self.arm.cast());
+        let Some(arm) = self.arm.filter(|_| attno >= 1) else { return Ok(0) };
+        let attr = leaf::primitives::TupleDescAttr::new(9, attno, arm.as_ptr().cast());
         // SAFETY: the description of the rows of this execution.
         call_host_init(attr, |r, err| unsafe { r.call(err) }).map(|attr| attr.oid0)
     }
@@ -324,13 +294,23 @@ impl<'p> Query<'p> {
         })
     }
     /// The outer rows, with the outer inputs of `keys` and their types as keys.
-    pub(super) fn spine<'c>(&self, keys: &[(i32, u32)], cx: McxtRef<'c>) -> Result<Option<Spine<'c>>, SiftError>
+    pub(super) fn spine<'c>(
+        &self,
+        hash: Option<&'c mut CTwoHash>,
+        keys: &[(i32, u32)],
+        cx: McxtRef<'c>,
+    ) -> Result<Option<Spine<'c>>, SiftError>
     where
         'p: 'c,
     {
         // SAFETY: the hash and the inputs are of this execution, and `emit` is the only reader of the hash.
-        let input = |(i, typid): &(i32, u32)| (unsafe { list_nth(self.ext.outer_inputs, *i) }.cast::<PgNode>(), *typid);
-        self.spine.map(|hash| unsafe { Spine::new(hash, self.arm, keys.iter().map(input), cx) }).transpose()
+        let Some(hash) = hash else { return Ok(None) };
+        let arm = self.arm.ok_or_else(|| SiftError::invariant("missing spine row descriptor"))?;
+        let input = |(i, typid): &(i32, u32)| {
+            let expr = unsafe { list_nth(self.ext.outer_inputs, *i).cast::<PgNode>().as_ref() };
+            (expr, *typid)
+        };
+        unsafe { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
     }
     /// The text that filter `i` of the outer calls compares with; `None` when it is another condition.
     pub(super) fn filter_text(&self, i: c_int) -> Result<Option<Vec<u8>>, SiftError> {
@@ -391,8 +371,8 @@ impl<'p> Query<'p> {
         unsafe {
             let map = leaf::custom_scan::MakeAttrmap::new(
                 self.index.as_ptr().cast(),
-                self.heap,
-                ptr::from_ref(predicate).cast_mut().cast(),
+                self.heap.map_or(ptr::null_mut(), HostRel::as_ptr),
+                predicate.as_ptr().cast(),
             );
             let predicate = call_host_init(map, |r, err| r.call(err))?.arg0;
             let mut rest = ptr::null_mut();

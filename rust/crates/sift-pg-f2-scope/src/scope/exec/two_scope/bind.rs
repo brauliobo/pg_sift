@@ -296,7 +296,7 @@ impl<'c> OuterKeys<'c> {
         for (key, column) in query.ext.keys.iter().zip(query.keys()) {
             let typ = KeyType::of(column.typid)?;
             keys.outer.push(if key.kind == STWO_KEY_SPINE {
-                needs(query.has_spine())?;
+                needs(query.has_spine)?;
                 keys.of_row.push((key.idx, column.typid));
                 OuterKey::Row(keys.of_row.len() - 1)
             } else {
