@@ -494,7 +494,7 @@ pub fn sift_agg_found_open(
     cx: PgRef<'_, HostMemCtx>,
     st: &mut CSiftAggFoundStats,
 ) -> Result<*mut CSiftAggFound, SiftError> {
-    let ps = ps.as_ptr();
+    use crate::plan::dim::cache::dimcache_whole_table;
     let cx = cx.as_ptr();
     unsafe {
         let di = d as usize;
@@ -502,19 +502,12 @@ pub fn sift_agg_found_open(
             return Ok(ptr::null_mut());
         }
         let xd = &ext.dim[di];
-        let wt =
-            join_host::complex::tail::dimcache_whole_table(PgRef::from_raw(ps.cast()), i64::from(xd.kcol[0]) as u64)?;
-        let parent = crate::pg::node_ptr(wt.0);
-        let key = wt.1 as i64 as i16;
-        if parent.is_null() {
+        let Some((heap, key)) = dimcache_whole_table(ps, xd.kcol[0])? else {
             return Ok(ptr::null_mut());
-        }
+        };
+        let parent = heap.as_ptr().cast::<PgNode>();
         for c in 0..xd.npay.max(0) as usize {
-            let pw = join_host::complex::tail::dimcache_whole_table(
-                PgRef::from_raw(ps.cast()),
-                i64::from(xd.pcol[c]) as u64,
-            )?;
-            if pw.0 == 0 || (pw.1 as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
+            if dimcache_whole_table(ps, xd.pcol[c])?.is_none_or(|(_, att)| att != key) || xd.ptype[c] != xd.ktype[0] {
                 return Ok(ptr::null_mut());
             }
         }

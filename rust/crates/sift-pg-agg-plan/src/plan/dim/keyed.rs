@@ -540,17 +540,6 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<
     Ok(())
 }
 
-pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    if !slot.is_null() {
-        crate::plan::host::pg::drop_slot(slot.cast())?;
-    }
-    Ok(())
-}
-pub fn nestloop_params(loop_ps: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
-    let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
-    Ok(p1.secondary)
-}
 pub fn shm_bump_expr() {
     // SAFETY: increments backend-visible shared expression epoch.
     unsafe { sift_keyed_bump_expr() }

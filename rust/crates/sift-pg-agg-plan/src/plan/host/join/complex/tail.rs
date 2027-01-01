@@ -375,10 +375,6 @@ fn dimcache_exec(
     host_op!(ap, join_exec, p[2] = [args_ptr.cast_mut()])?;
     Ok(ap)
 }
-pub fn dimcache_whole_table(a: NodeOpt<'_>, b: u64) -> Result<(u64, u64), SiftError> {
-    crate::plan::dim::cache::dimcache_whole_table(a, b as i16)
-        .map(|(heap, att)| (heap as usize as u64, i64::from(att) as u64))
-}
 pub fn dimension_cache_find(
     a: NodeOpt<'_>,
     value0: NodeOpt<'_>,

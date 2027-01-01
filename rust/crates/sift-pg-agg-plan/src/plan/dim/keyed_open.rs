@@ -3,7 +3,7 @@ use crate::hooks::{
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_children_iter, pg_fields,
 };
 use crate::plan::dim::cache::{SiftDimTry, cache_ptr, dimcache_journal_try, dimcache_unstable};
-use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, drop_slot, nestloop_params, shm_attach, shm_epochs};
+use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, shm_attach, shm_epochs};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
 use crate::plan::dim::keyed_driver::run::{
     keyed_close_run, keyed_fallback_open_run, keyed_next_run, keyed_shm_open_run,
@@ -217,7 +217,8 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     if !dimcache_journal_try(&mut k.t, heap_ref, snap)? {
         return Ok(false);
     }
-    let params = nestloop_params(loop_ps.as_ptr().cast())?;
+    let state = snapshot::plan_state(loop_ps.as_ptr().cast(), false)?;
+    let params = snapshot::plan_details(state.plan)?.secondary;
     let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
     let scan_ps = ia.outer;
     let id_a = snapshot::scan_state(scan_ps, params)?;
@@ -369,8 +370,8 @@ pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim<'_>) -> Result<
         let k = &mut *k_ptr;
         let mcx = cache_ptr(k.t.mcx);
         let exec = k.executor()?;
-        drop_slot(exec.hit_slot.as_ptr())?;
-        drop_slot(exec.key_slot.as_ptr())?;
+        crate::plan::host::pg::drop_slot(exec.hit_slot.as_ptr().cast())?;
+        crate::plan::host::pg::drop_slot(exec.key_slot.as_ptr().cast())?;
         keyed_close_run(k)?;
         sift_cache_delete_context(mcx);
         Ok(())

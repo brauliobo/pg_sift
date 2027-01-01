@@ -186,7 +186,8 @@ pub unsafe fn sift_dimcache_try(
         let sid = shape_id(sh);
         let nk = sh.nkeys.max(0) as usize;
         let np = sh.npay.max(0) as usize;
-        if let Some(s) = plain_scan(ps.as_ptr().cast())? {
+        let state = ps.ok_or_else(|| SiftError::invariant("missing dimension plan state"))?;
+        if let Some(s) = plain_scan(state)? {
             let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
             let sp0 = crate::plan::node::snapshot::plan_state(cache_ptr(s.scan).cast(), false)?;
             let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
@@ -206,15 +207,15 @@ pub unsafe fn sift_dimcache_try(
             t.type_sensitive = dimcache_type_sensitive(fl_r)?;
             let mut kexprs = Vec::with_capacity(nk);
             for k in 0..nk {
-                let e = scan_expr(ps.as_ptr().cast(), xd.kcol[k])?;
-                let e = PgRef::from_raw(e.cast());
+                let e = scan_expr(state, xd.kcol[k])?;
+                let e = PgRef::from_raw(cache_ptr(e));
                 t.type_sensitive |= dimcache_type_sensitive(e)?;
                 kexprs.push(node_to_string(e, Some(scanrelid))?);
             }
             let mut pexprs = Vec::with_capacity(np);
             for c in 0..np {
-                let e = scan_expr(ps.as_ptr().cast(), xd.pcol[c])?;
-                let e = PgRef::from_raw(e.cast());
+                let e = scan_expr(state, xd.pcol[c])?;
+                let e = PgRef::from_raw(cache_ptr(e));
                 t.type_sensitive |= dimcache_type_sensitive(e)?;
                 pexprs.push(node_to_string(e, Some(scanrelid))?);
             }

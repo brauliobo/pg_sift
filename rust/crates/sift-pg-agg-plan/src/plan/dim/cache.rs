@@ -2,7 +2,6 @@ use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
     pg_children_iter, pg_fields, sift_cache_register, sift_syscache_register,
 };
-use crate::pg::NodeOpt;
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
     bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner, dimcache_inval_inner,
@@ -18,16 +17,16 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgNode, PgTupleDesc};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::pg::Node;
+use sift_pg_sys::pg::{Node, PlanState};
 sift_pg_base::pg_backend_local! {
-    pub static CACHE_CX: Cell<*mut PgNode> = const { Cell::new(ptr::null_mut()) };
+    pub static CACHE_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     dimcache_oldest_inner()
@@ -273,14 +272,8 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         Ok(ids)
     }
 }
-fn node_tag_code(n: *const PgNode) -> Result<u32, SiftError> {
-    if n.is_null() {
-        return Ok(0);
-    }
-    Ok(pg_fields::tag(n as *const _) as u32)
-}
 fn has_unstable_node(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
-    let mut stack = vec![node.as_ptr().cast::<PgNode>()];
+    let mut stack = vec![node.as_ptr().cast::<sift_abi::PgNode>()];
     while let Some(cur) = stack.pop() {
         if cur.is_null() {
             continue;
@@ -406,7 +399,8 @@ pub struct PlainScan {
     pub indexid: u32,
     pub filters: Option<NonNull<sift_pg_sys::pg::Node>>,
 }
-pub fn plain_scan(mut ps: *mut PgNode) -> Result<Option<PlainScan>, SiftError> {
+pub(super) fn plain_scan(state: PgRef<'_, PlanState>) -> Result<Option<PlainScan>, SiftError> {
+    let mut ps = state.as_ptr().cast();
     loop {
         let a = snapshot::plan_state(ps, true)?;
         if a.has_subplans {
@@ -428,26 +422,30 @@ pub fn plain_scan(mut ps: *mut PgNode) -> Result<Option<PlainScan>, SiftError> {
         }));
     }
 }
-pub fn scan_expr(ps: *mut PgNode, col: i16) -> Result<*mut PgNode, SiftError> {
-    let a = snapshot::plan_state(ps, false)?;
-    let (plan, outer) = (a.plan, a.outer);
-    let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
-    let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
-    let expr = pg_fields::target_expr(tle as *const _).cast::<c_void>();
-    if node_tag_code(expr.cast_const().cast())? == 1 {
-        let vpacked = pg_fields::var_info(expr as *const _);
-        let varno = (vpacked & 0xffff) as i32;
-        let varattno = ((vpacked >> 16) & 0xffff) as i16;
-        if a.plain_gather && (varno == 65534 || varno == 65001) {
-            return scan_expr(outer, varattno);
+pub(super) fn scan_expr(state: PgRef<'_, PlanState>, mut col: i16) -> Result<Option<NonNull<Node>>, SiftError> {
+    let mut ps = state.as_ptr().cast();
+    loop {
+        let a = snapshot::plan_state(ps, false)?;
+        let p0 = snapshot::plan_tree(a.plan, ptr::null_mut())?;
+        let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
+        let expr = pg_fields::target_expr(tle.cast());
+        if !expr.is_null() && pg_fields::tag(expr.cast()) == 1 {
+            let vpacked = pg_fields::var_info(expr.cast());
+            let varno = (vpacked & 0xffff) as i32;
+            let att = ((vpacked >> 16) & 0xffff) as i16;
+            if a.plain_gather && (varno == 65534 || varno == 65001) {
+                ps = a.outer;
+                col = att;
+                continue;
+            }
+            let p1 = snapshot::plan_details(a.plan)?;
+            if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
+                let item = pg_list_nth(p1.ordering.cast(), (att - 1) as usize)?;
+                return Ok(NonNull::new(pg_fields::target_expr(item.cast()).cast()));
+            }
         }
-        let p1 = snapshot::plan_details(plan)?;
-        if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
-            let itle = pg_list_nth(p1.ordering.cast(), (varattno - 1) as usize)?;
-            return Ok(pg_fields::target_expr(itle as *const _).cast());
-        }
+        return Ok(NonNull::new(expr.cast()));
     }
-    Ok(expr.cast())
 }
 pub fn node_to_string(n: Option<PgRef<'_, Node>>, renumber_scanrelid: Option<u32>) -> Result<String, SiftError> {
     let Some(n) = n else {
@@ -463,24 +461,23 @@ pub fn node_to_string(n: Option<PgRef<'_, Node>>, renumber_scanrelid: Option<u32
     }
     Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }.to_string_lossy().into_owned())
 }
-pub(crate) fn dimcache_whole_table(ps: NodeOpt<'_>, col: i16) -> Result<(*mut PgNode, i16), SiftError> {
-    let Some(s) = plain_scan(ps.as_ptr())? else {
-        return Ok((ptr::null_mut(), 0));
+pub(crate) fn dimcache_whole_table(
+    state: PgRef<'_, PlanState>,
+    col: i16,
+) -> Result<Option<(NonNull<HostRel>, i16)>, SiftError> {
+    let Some(heap) = plain_scan(state)?.filter(|s| s.filters.is_none()).and_then(|s| s.heap) else {
+        return Ok(None);
     };
-    if s.filters.is_some() {
-        return Ok((ptr::null_mut(), 0));
-    }
-    let e = scan_expr(ps.as_ptr(), col)?;
-    let mut attno = 0i16;
-    if node_tag_code(e)? == 1 {
-        let vpacked = pg_fields::var_info(e as *const _);
-        let varattno = ((vpacked >> 16) & 0xffff) as i16;
-        let varlevelsup = ((vpacked >> 32) & 0xffff) as u32;
-        if varlevelsup == 0 {
-            attno = varattno;
+    let mut attno = 0;
+    if let Some(e) = scan_expr(state, col)?
+        && pg_fields::tag(e.as_ptr().cast()) == 1
+    {
+        let packed = pg_fields::var_info(e.as_ptr().cast());
+        if (packed >> 32) & 0xffff == 0 {
+            attno = ((packed >> 16) & 0xffff) as i16;
         }
     }
-    Ok((cache_ptr(s.heap).cast(), attno))
+    Ok(Some((heap, attno)))
 }
 fn rel_loc_eq(a: &CRelFileLocator, b: &CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
