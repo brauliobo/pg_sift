@@ -273,8 +273,7 @@ pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
 pub unsafe fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
     unsafe { &raw const (&*plan).stats }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_set_filter(plan: *mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
+pub unsafe fn sift_plan_set_filter(plan: *mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
     unsafe { (&mut *plan).filter = filter };
 }
 pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {

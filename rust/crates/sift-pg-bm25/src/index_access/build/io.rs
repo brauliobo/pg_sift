@@ -165,7 +165,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
 pub(crate) unsafe fn build_par_adopt_runs_rs(
     ldr: *mut sift_abi::HostParallelLeader,
     cxt: *mut sift_abi::HostMemCtx,
-    emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    emit: unsafe fn(*mut c_void, *mut c_void),
     emit_ctx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {

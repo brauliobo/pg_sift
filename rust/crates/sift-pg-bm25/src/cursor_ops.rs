@@ -22,12 +22,10 @@ pub struct SiftCurHostOps {
     pub and_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     pub or_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     pub andnot_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
-    pub seek_ext_try:
-        Option<unsafe extern "C" fn(*mut SiftCur, u32, *mut *const SiftGrp, *mut SiftErrBuf) -> SiftStatus>,
-    pub locate_try: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
-    pub group_read_try:
-        Option<unsafe extern "C" fn(*mut SiftCur, u64, u32, *mut *const u8, *mut SiftErrBuf) -> SiftStatus>,
-    pub group_peek_try: Option<unsafe extern "C" fn(*const SiftCur, u64, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
+    pub seek_ext_try: Option<unsafe fn(*mut SiftCur, u32, *mut *const SiftGrp, *mut SiftErrBuf) -> SiftStatus>,
+    pub locate_try: Option<unsafe fn(*mut SiftCur, u32, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub group_read_try: Option<unsafe fn(*mut SiftCur, u64, u32, *mut *const u8, *mut SiftErrBuf) -> SiftStatus>,
+    pub group_peek_try: Option<unsafe fn(*const SiftCur, u64, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
 }
 #[derive(Debug)]
 enum HostErr {

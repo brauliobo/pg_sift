@@ -75,7 +75,7 @@ pub(crate) unsafe fn pg_lz4_decompress(src: *const u8, dst: *mut u8, comp_len: c
 }
 /* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
 #[inline]
-pub(crate) unsafe extern "C" fn cur_seek_ext_try(
+pub(crate) unsafe fn cur_seek_ext_try(
     c: *mut SiftCur,
     target: u32,
     out: *mut *const SiftGrp,
@@ -89,7 +89,7 @@ pub(crate) unsafe extern "C" fn cur_seek_ext_try(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn cur_locate_try(
+pub(crate) unsafe fn cur_locate_try(
     c: *mut SiftCur,
     start: u32,
     target: u32,
@@ -104,7 +104,7 @@ pub(crate) unsafe extern "C" fn cur_locate_try(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn cur_group_read_try(
+pub(crate) unsafe fn cur_group_read_try(
     c: *mut SiftCur,
     off: u64,
     len: u32,
@@ -119,7 +119,7 @@ pub(crate) unsafe extern "C" fn cur_group_read_try(
     }
 }
 #[inline]
-pub(crate) unsafe extern "C" fn cur_group_peek_try(
+pub(crate) unsafe fn cur_group_peek_try(
     c: *const SiftCur,
     off: u64,
     out: *mut u8,

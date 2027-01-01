@@ -412,7 +412,7 @@ pub(crate) fn build_scan(
         Ok(reltuples)
     }
 }
-unsafe extern "C" fn adopt_run_cb(ctx: *mut c_void, run: *mut c_void) {
+unsafe fn adopt_run_cb(ctx: *mut c_void, run: *mut c_void) {
     let bs = unsafe { &mut *(ctx.cast::<BuildCtx<'_>>()) };
     bs.runs.push(run);
 }
