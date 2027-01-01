@@ -9,13 +9,12 @@ mod relations;
 mod search;
 pub(crate) mod stats;
 
-use crate::index_access::host::system::{Bm25aFuncArgs, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect};
 use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, PROGRAM_LIMIT_EXCEEDED};
 use crate::index_access::{child_context, status_from_err, with_current};
-use counts::Output;
 use relations::Relations;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::{McxtOps, PgError};
 
 /// One call of `sift.facets`.
@@ -24,7 +23,6 @@ struct Request<'a> {
     query: &'a [u8],
     limit: Option<i64>,
     counts_missing: bool,
-    output: Output<'a>,
     work_mem_kb: i32,
 }
 
@@ -39,35 +37,28 @@ fn check_memory(bytes: usize, work_mem_kb: usize) -> Result<(), PgError> {
 }
 
 fn facets(call: &HostCallInfo) -> Result<(), SiftError> {
-    // SAFETY: `call` is the running call of `sift.facets`.
-    let output = unsafe { Output::begin(call.as_ptr()) }?;
-    let mut arguments = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(call, &mut arguments);
-    let [index, values, query, limit, counts_missing, _] =
-        core::array::from_fn(|i| (!arguments.isnull[i]).then_some(arguments.vals[i]));
-    let (Some(index), Some(values), Some(query)) = (index, values, query) else {
+    let args = call.args();
+    let mut output = args.rows()?;
+    let (Some(index), Some(values), Some(query)) = (args.arg::<u32>(0), args.arg::<u32>(1), args.text(2)?) else {
         return Ok(());
     };
-    let limit = limit.map(|limit| i64::from(limit as i32));
+    let limit = args.arg::<i32>(3).map(i64::from);
     if limit.is_some_and(|limit| limit < 0) {
         return Err(PgError::new(INVALID_PARAMETER_VALUE, "the limit must not be negative").into());
     }
-    // SAFETY: the argument is a text, and its copy lives until the function returns.
-    let query = unsafe { crate::dispatch::pos_text_slice(&*bm25a_datum_detoast_text_try(query)?) };
-    let relations = Relations::open(index as u32, values as u32)?;
+    let relations = Relations::open(index, values)?;
     if limit != Some(0) {
         with_current(|parent| {
             let cx = child_context(parent, c"sift facets")?;
             let request = Request {
                 relations: &relations,
-                query,
+                query: &query,
                 limit,
-                counts_missing: counts_missing.is_some_and(|counts| counts != 0),
-                output,
+                counts_missing: args.value(4),
                 work_mem_kb: crate::index_access::host::system::bm25a_work_mem_kb(),
             };
-            if !cx.mcxt().switch(|| column::count(&request, cx.mcxt()))? {
-                cx.mcxt().switch(|| dictionary::count(&request, cx.mcxt()))?;
+            if !cx.mcxt().switch(|| column::count(&request, cx.mcxt(), &mut output))? {
+                cx.mcxt().switch(|| dictionary::count(&request, cx.mcxt(), &mut output))?;
             }
             Ok::<_, SiftError>(())
         })?;

@@ -7,13 +7,12 @@ use crate::index_access::check_interrupts;
 use crate::index_access::safe_requests::{count_visit, limit};
 use crate::runs::RunSpool;
 use core::ffi::c_int;
-use core::marker::PhantomData;
 use core::ptr;
-use sift_abi::HostCallInfo;
 use sift_bm25::facet_records::{pack_partial, pack_ranked, unpack_partial, unpack_ranked};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
-use sift_pg_base::sys::pg::{self, ReturnSetInfo};
+use sift_pg_base::pg::sql_call::SetRows;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError};
+use sift_pg_base::sys::pg;
 
 const LIMIT_FACET_SORT_KB: c_int = 10;
 const VISIT_LOAD_PENDING: c_int = 11;
@@ -57,12 +56,6 @@ struct Counts<'a> {
     order: Order,
     stage: Stage<'a>,
     record: Vec<u8>,
-}
-
-/// The rows that a call returns.
-pub(super) struct Output<'a> {
-    result: *mut ReturnSetInfo,
-    call: PhantomData<&'a HostCallInfo>,
 }
 
 /// Sums the counts of the values, and writes the result of the request.
@@ -137,7 +130,7 @@ fn wait_at_test_gate() -> Result<(), PgError> {
         fn sift_test_phase_wait(phase: c_int);
     }
     // SAFETY: the guard catches a canceled wait.
-    guard(|| unsafe { sift_test_phase_wait(FACET_SPILL) })
+    sift_pg_base::pg::guard(|| unsafe { sift_test_phase_wait(FACET_SPILL) })
 }
 
 impl<'a> Sorter<'a> {
@@ -245,34 +238,19 @@ impl<'a> Counts<'a> {
     }
 }
 
-impl Output<'_> {
-    /// # Safety
-    /// `call` must be a call of `sift.facets` that lives for the lifetime of the result.
-    pub(super) unsafe fn begin(call: *mut HostCallInfo) -> Result<Self, PgError> {
-        // SAFETY: the caller passes a call whose rows are a text and a count.
-        let result = guard(|| unsafe {
-            pg::InitMaterializedSRF(call.cast(), 0);
-            (*call.cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast()
-        })?;
-        Ok(Self { result, call: PhantomData })
-    }
-
-    fn write(&self, mut ranked: SortedBytes<'_>, limit: Option<i64>) -> Result<(), PgError> {
-        let limit = limit.map_or(usize::MAX, |limit| limit as usize);
-        // SAFETY: `begin` prepared the result, with a text and a count in each row.
-        ranked.visit(limit, |record| unsafe {
-            let Some((value, count)) = unpack_ranked(record) else { return };
-            let text = value.map_or(ptr::null_mut(), |value| {
-                pg::cstring_to_text_with_len(value.as_ptr().cast(), value.len() as c_int)
-            });
-            let (values, nulls) = ([pg::PointerGetDatum(text), count as pg::Datum], [value.is_none(), false]);
-            let (rows, columns) = ((*self.result).setResult, (*self.result).setDesc);
-            pg::tuplestore_putvalues(rows, columns, values.as_ptr(), nulls.as_ptr());
-            if !text.is_null() {
-                pg::pfree(text.cast());
-            }
-        })
-    }
+fn write(output: &mut SetRows<'_>, mut ranked: SortedBytes<'_>, limit: Option<i64>) -> Result<(), PgError> {
+    let limit = limit.map_or(usize::MAX, |limit| limit as usize);
+    // SAFETY: sift.facets returns a nullable text and a count.
+    ranked.visit(limit, |record| unsafe {
+        let Some((value, count)) = unpack_ranked(record) else { return };
+        let text = value
+            .map_or(ptr::null_mut(), |value| pg::cstring_to_text_with_len(value.as_ptr().cast(), value.len() as c_int));
+        let (values, nulls) = ([pg::PointerGetDatum(text), count as pg::Datum], [value.is_none(), false]);
+        unwrap_or_raise(output.put(&values, &nulls));
+        if !text.is_null() {
+            pg::pfree(text.cast());
+        }
+    })
 }
 
 impl<'a> Sums<'a> {
@@ -295,11 +273,11 @@ impl<'a> Sums<'a> {
     }
 
     /// Writes the result for `total` matches.
-    pub(super) fn finish(self, total: i64) -> Result<(), SiftError> {
+    pub(super) fn finish(self, total: i64, output: &mut SetRows<'_>) -> Result<(), SiftError> {
         let missing = if self.request.counts_missing { total - self.counted } else { 0 };
         let Some(counts) = self.counts else {
             return Ok(());
         };
-        Ok(self.request.output.write(counts.finish(missing)?, self.request.limit)?)
+        Ok(write(output, counts.finish(missing)?, self.request.limit)?)
     }
 }

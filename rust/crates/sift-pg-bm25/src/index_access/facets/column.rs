@@ -15,12 +15,13 @@ use crate::index_access::safe_requests::{count_visit, indexes_of, limit};
 use crate::index_access::visible_rows::VisibleRows;
 use core::ffi::c_int;
 use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::pg::externs::sift_tbl_is_table;
+use sift_pg_base::pg::sql_call::SetRows;
 use sift_pg_base::pg::{IndexRel, LockMode, McxtOps, McxtRef, OpenRel, PgError, guard};
 use sift_pg_base::sys::pg::{self, AttrNumber, RelationData};
 use sift_pg_core::sys::root::tidbridge::{BridgeBuilder, sift_tidbridge_bytes, sift_tidbridge_create};
@@ -42,8 +43,7 @@ struct FacetColumn<'a> {
 
 /// The rows of the matches, which a scan of the column looks up.
 struct Matches<'a> {
-    rows: NonNull<SiftTidBridge>,
-    context: PhantomData<McxtRef<'a>>,
+    rows: &'a mut SiftTidBridge,
 }
 
 enum Value<'b> {
@@ -76,13 +76,13 @@ impl<'a> FacetColumn<'a> {
         // SAFETY: the table is open.
         if guard(|| unsafe { sift_tbl_is_table(table.as_ptr()) })? {
             // SAFETY: the table is open, and the context outlives the column.
-            let store = guard(|| unsafe { sift_facet_column_of_table(table.as_ptr(), attribute, cx.as_ptr()) })?;
+            let store = guard(|| unsafe { sift_facet_column_of_table(table, attribute, cx) })?;
             return Ok(store.map(|store| of(None, store)));
         }
         for id in indexes_of(table)? {
             let index = OpenRel::<IndexRel>::open(id, LockMode::ACCESS_SHARE)?;
             // SAFETY: the index is open.
-            if let Some(store) = guard(|| unsafe { sift_facet_column_of_index(index.as_ptr(), attribute) })? {
+            if let Some(store) = guard(|| unsafe { sift_facet_column_of_index(&index, attribute) })? {
                 return Ok(Some(of(Some(index), store)));
             }
         }
@@ -92,8 +92,7 @@ impl<'a> FacetColumn<'a> {
     fn scan(&self, matches: &Matches<'_>, visit: FacetVisit<'_>) -> Result<(), PgError> {
         // SAFETY: the column and the matches are open.
         guard(|| unsafe {
-            let (table, index) = (self.table.as_ptr(), self.index.as_deref().map_or(ptr::null_mut(), |r| r.as_ptr()));
-            sift_facet_scan_column(table, index, &self.store, matches.rows.as_ptr(), visit);
+            sift_facet_scan_column(self.table, self.index.as_deref(), &self.store, matches.rows, visit);
         })
     }
 }
@@ -102,37 +101,44 @@ impl<'a> Matches<'a> {
     fn new(cx: McxtRef<'a>) -> Result<Self, SiftError> {
         // SAFETY: the context owns the rows.
         let rows = guard(|| unsafe { sift_tidbridge_create(cx.as_ptr(), usize::MAX, SIFT_TBR_COMPACT) })?;
-        let rows = NonNull::new(rows).ok_or_else(|| SiftError::invariant("no memory for the matches"))?;
-        Ok(Self { rows, context: PhantomData })
+        let rows = unsafe { rows.as_mut() }.ok_or_else(|| SiftError::invariant("no memory for the matches"))?;
+        Ok(Self { rows })
     }
 
     fn add_page(&mut self, block: u32, rows: &PageRows) -> Result<(), PgError> {
         // SAFETY: this value owns the rows.
-        guard(|| unsafe { BridgeBuilder::borrow(&mut *self.rows.as_ptr()).add_page_mask(block, rows) })??;
+        guard(|| unsafe { BridgeBuilder::borrow(self.rows).add_page_mask(block, rows) })??;
         Ok(())
     }
 
     fn bytes(&self) -> usize {
         // SAFETY: this value owns the rows.
-        unsafe { sift_tidbridge_bytes(self.rows.as_ptr()) }
+        unsafe { sift_tidbridge_bytes(self.rows) }
     }
 
     /// Ends the additions, and returns how many rows there are.
     fn finish(&mut self) -> Result<u64, PgError> {
         // SAFETY: this value owns the rows.
         guard(|| unsafe {
-            sift_tidbridge_finalize(self.rows.as_ptr());
-            self.rows.as_ref().ntids
+            sift_tidbridge_finalize(self.rows);
+            self.rows.ntids
         })
     }
 
     /// The rows of a batch that are matches.
     fn find(&self, batch: &FacetBatch<'_>) -> Vec<u64> {
-        let mut found = vec![0; batch.count.div_ceil(64)];
+        let mut found = vec![0; batch.rows.len().div_ceil(64)];
         // SAFETY: the arrays of the batch have `count` entries, and so many bits fit into `found`.
         unsafe {
-            let (rows, found) = (self.rows.as_ptr(), found.as_mut_ptr());
-            sift_tidbridge_probe_vec(rows, batch.rows, batch.live, batch.count as c_int, found, ptr::null_mut());
+            let live = batch.live.map_or(ptr::null(), <[u64]>::as_ptr);
+            sift_tidbridge_probe_vec(
+                self.rows,
+                batch.rows.as_ptr(),
+                live,
+                batch.rows.len() as c_int,
+                found.as_mut_ptr(),
+                ptr::null_mut(),
+            );
         }
         found
     }
@@ -140,12 +146,12 @@ impl<'a> Matches<'a> {
 
 impl<'b> FacetBatch<'b> {
     fn value(&self, at: usize) -> Value<'b> {
-        assert!(at < self.count);
+        let row = self.rows[at];
         let column = self.column;
         // SAFETY: each array that is there has an entry for `at`, and the values live as long as the batch.
         unsafe {
             if column.tag.as_ref().is_some_and(|_| *column.tag.add(at) != 0) {
-                return Value::OutOfLine(*self.rows.add(at));
+                return Value::OutOfLine(row);
             }
             if column.isnull.as_ref().is_some_and(|_| *column.isnull.add(at)) {
                 return Value::Null;
@@ -236,7 +242,7 @@ fn collect<'a>(request: &Request<'_>, first: u32, memory: usize, cx: McxtRef<'a>
 }
 
 /// Counts the values of the rows that match in a stored column, and tells if there is one.
-pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<bool, SiftError> {
+pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>, output: &mut SetRows<'_>) -> Result<bool, SiftError> {
     let relations = request.relations;
     let stored = bm25a_format_version() >= c_int::from(SIFT_F2_FMT_2_1);
     let Some(column) = stored.then(|| FacetColumn::open(relations, cx)).transpose()?.flatten() else {
@@ -282,7 +288,7 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<bool, Sift
     counter.hand_on(false)?;
     let ColumnCounter { sums, table_rows, .. } = counter;
     table_rows.close()?;
-    sums.finish(total)?;
+    sums.finish(total, output)?;
     stats::add(Stat::ColumnHits, 1);
     Ok(true)
 }

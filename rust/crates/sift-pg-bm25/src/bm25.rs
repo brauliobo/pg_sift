@@ -39,13 +39,12 @@ pub struct FacetStore {
     pub quals: *mut c_void,
     pub leaf: c_int,
 }
-/// One column of a batch of rows. Its arrays have `count` entries.
+/// One column of a batch of rows. Its column has one entry per row.
 #[cfg(feature = "host-pg")]
 #[derive(Debug)]
 pub struct FacetBatch<'a> {
-    pub count: usize,
-    pub rows: *const u64,
-    pub live: *const u64,
+    pub rows: &'a [u64],
+    pub live: Option<&'a [u64]>,
     pub column: &'a CColView,
 }
 #[cfg(feature = "host-pg")]
@@ -323,18 +322,18 @@ rs_safe fn sift_agg_live_paths(
 );
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_facet_column_of_table(
-    table: *mut sift_abi::HostRel,
+    table: &sift_abi::HostRel,
     attribute: i16,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Option<FacetStore>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_facet_column_of_index(index: *mut sift_abi::HostRel, attribute: i16) -> Option<FacetStore>;
+rs_unsafe fn sift_facet_column_of_index(index: &sift_pg_base::pg::IndexRel, attribute: i16) -> Option<FacetStore>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_facet_scan_column(
-    table: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    table: &sift_abi::HostRel,
+    index: Option<&sift_pg_base::pg::IndexRel>,
     store: &FacetStore,
-    rows: *const SiftTidBridge,
+    rows: &SiftTidBridge,
     visit: FacetVisit<'_>,
 );
 #[cfg(feature = "host-pg")]

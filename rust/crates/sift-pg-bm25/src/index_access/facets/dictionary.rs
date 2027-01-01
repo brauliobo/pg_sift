@@ -23,6 +23,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_dicts};
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_host::SiftError;
+use sift_pg_base::pg::sql_call::SetRows;
 use sift_pg_base::pg::{McxtRef, PgMemCtx, RelFields, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -325,7 +326,7 @@ impl<'a> PostingCounter<'a> {
 }
 
 /// Counts the values of the rows that match in the keyword index.
-pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>, output: &mut SetRows<'_>) -> Result<(), SiftError> {
     count_visit(VISIT_FACET_RESULTS);
     let relations = request.relations;
     let mut searched = IndexState::of_searched(relations, cx)?;
@@ -358,5 +359,5 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftEr
         first = counter.rows.cutoff_sb;
         matches = counter.collect(&mut plan, first)?;
     }
-    counter.sums.finish(total)
+    counter.sums.finish(total, output)
 }
