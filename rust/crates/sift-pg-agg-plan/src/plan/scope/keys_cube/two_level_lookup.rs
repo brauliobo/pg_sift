@@ -2,7 +2,7 @@ use super::list_cube::text_column;
 use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRootOpt};
-use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::periods::cover::table_col_is_unique;
@@ -56,17 +56,6 @@ pub(super) fn outer_join_ok_for_lookup_ex(
 
 pub(super) fn outer_join_ok_for_lookup(subroot: PlanRootOpt<'_>, lmap_rti: i32) -> Result<bool, SiftError> {
     outer_join_ok_for_lookup_ex(subroot, lmap_rti, 0)
-}
-
-pub(super) fn make_lookup_rel_slot(entity_rel: NodeOpt<'_>) -> CScopeLookupRel {
-    let empty_key =
-        CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
-    CScopeLookupRel {
-        rel: entity_rel.as_ptr().cast(),
-        left: false,
-        nkeys: 0,
-        keys: [empty_key; SCOPE_LOOKUP_MAX_KEYS_C],
-    }
 }
 
 pub(super) fn find_lmap_subquery(

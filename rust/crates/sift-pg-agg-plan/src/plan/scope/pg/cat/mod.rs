@@ -1,3 +1,5 @@
+use sift_pg_base::pg::planner;
+use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 pub use super::cat_walk::Rewrite;
@@ -15,14 +17,19 @@ use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use sift_host::SiftError;
-pub fn make_var(a: u64, value0: u64, value1: u64, value2: u64, value4: u64) -> Result<*mut PgNode, SiftError> {
-    let v = pg::make_var(a, value4 as i64, value0, i64::from(value1 as i32), value2, 0)?;
-
-    Ok(v)
+pub fn make_var<'p>(
+    rti: u64,
+    typ: u64,
+    typmod: u64,
+    collation: u64,
+    att: u64,
+) -> Result<PgRef<'p, sys::Node>, SiftError> {
+    let var = pg::make_var(rti, att as i64, typ, i64::from(typmod as i32), collation, 0)?;
+    // SAFETY: makeVar returns a new planner node.
+    unsafe { planner::live(var) }
 }
-pub fn nulltest_arg_fields(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let nt = new_node(9, [(FD_NULLTEST_ARG, (a) as usize as u64), (FD_NULLTEST_NULLTESTTYPE, u64::from(1 != 0))])?;
-    Ok(nt)
+pub fn nulltest_arg_fields(arg: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
+    new_node(9, [(FD_NULLTEST_ARG, arg.as_ptr() as usize as u64), (FD_NULLTEST_NULLTESTTYPE, 1)])
 }
 pub fn set_path_startup_cost_fields(a: *mut PgNode, value0: u64, value1: u64, value2: u64) -> Result<(), SiftError> {
     fd_set(a, FD_PATH_STARTUP_COST, value0);
@@ -90,7 +97,7 @@ pub fn make_integer(a: u64) -> Result<u64, SiftError> {
     Ok((pg::make_integer(a as i64)?) as usize as u64)
 }
 pub(crate) use checks::single_rel_query;
-pub(crate) use pg::{boolean_node, copy_path, copy_target, empty_target, join_rel, target_from_list, unique_path};
+pub(crate) use pg::{boolean_node, copy_path, copy_target, join_rel, target_from_list, unique_path};
 pub fn make_const(
     a: u64,
     value0: u64,
@@ -124,21 +131,17 @@ pub fn change_vars(a: u64, b: u64, value0: u64) -> Result<(), SiftError> {
 pub fn make_string(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok((pg::make_string(a, 1)?) as usize as u64)
 }
-pub fn add_column(a: *mut PgNode, value0: *mut PgNode) -> Result<(), SiftError> {
-    pg::add_column(a, value0, 0)?;
-    Ok(())
-}
-pub fn cost_target(a: *mut PgNode, value0: *mut PgNode) -> Result<(), SiftError> {
-    pg::cost_target(a, value0)?;
-    Ok(())
-}
-pub fn project_path(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: u64,
-    value2: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    pg::project_path(a, value0, u2p(value1), value2)
+pub fn project_path<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    rel: PgRef<'p, sys::RelOptInfo>,
+    target: PgRef<'_, sys::PathTarget>,
+) -> Result<PgRef<'p, sys::Path>, SiftError> {
+    planner::cost_target(root, target)?;
+    let path = rel.cheapest_total_path().ok_or_else(|| SiftError::invariant("scope projection has no input path"))?;
+    let projection =
+        pg::project_path(root.as_ptr().cast(), rel.as_ptr().cast(), path.as_ptr().cast(), target.as_ptr().cast())?;
+    // SAFETY: create_projection_path allocates the path in the planner context.
+    unsafe { planner::live(projection) }
 }
 pub fn deparse(a: *mut PgNode, value0: u64, value1: u64) -> Result<*mut PgNode, SiftError> {
     pg::deparse(a, value0, u64::from(value1 != 0), 0)
@@ -146,11 +149,12 @@ pub fn deparse(a: *mut PgNode, value0: u64, value1: u64) -> Result<*mut PgNode, 
 pub fn deparse_planning(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
     summary::deparse_planning(a, b, value0 != 0)
 }
-pub fn relabel(a: NodeOpt<'_>, value1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::relabel(a, 25, i64::from(value1 as i32), 100, 2)
+pub fn relabel(a: PgRef<'_, sys::Node>) -> Result<PgRef<'_, sys::Node>, SiftError> {
+    let expr = pg::relabel(crate::pg::opt_abi(Some(a)), 25, -1, 100, 2)?;
+    unsafe { planner::live(expr) }
 }
-pub fn target_entry(a: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::target_entry(a, value0 as i64, ptr::null_mut(), 0, 0)
+pub fn target_entry(a: PgRef<'_, sys::Node>, value0: u64) -> Result<*mut PgNode, SiftError> {
+    pg::target_entry(a.as_ptr().cast(), value0 as i64, ptr::null_mut(), 0, 0)
 }
 pub fn cat_ap_deparse(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::deparse(a.as_ptr(), b, 0, 0)

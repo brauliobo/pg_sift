@@ -426,7 +426,7 @@ fn arm_has_list_cube_index<'p>(tc: &TryAuxCtx<'p>, arm: &MappedArm<'p>) -> Resul
     }
     for r in bms_iter_u64(inner_base) {
         let Some(fact) = arm.root.rel(r as u32) else { continue };
-        if !fact_ok(subroot, fact.as_ptr().cast())? {
+        if !fact_ok(arm.root, fact) {
             continue;
         }
         if fact.indexlist().is_empty() {
@@ -436,7 +436,6 @@ fn arm_has_list_cube_index<'p>(tc: &TryAuxCtx<'p>, arm: &MappedArm<'p>) -> Resul
         for index in fact.indexlist().of::<IndexOptInfo>() {
             if let Some((mut cand, scopes)) = open_scope_candidate(&base, index)? {
                 let found = has_list_cube(&mut cand, scopes)?;
-                cand.close()?;
                 if found {
                     return Ok(true);
                 }
@@ -447,7 +446,7 @@ fn arm_has_list_cube_index<'p>(tc: &TryAuxCtx<'p>, arm: &MappedArm<'p>) -> Resul
 }
 
 fn has_list_cube(plan: &mut ScopePlan<'_>, scopes: i32) -> Result<bool, SiftError> {
-    for ord in 0..if plan.summary.is_null() { 0 } else { scopes } {
+    for ord in 0..if plan.summary_index.is_none() { 0 } else { scopes } {
         if plan.read_layout(ord)? && plan.layout.nlist_cubes > 0 {
             return Ok(true);
         }
@@ -564,7 +563,6 @@ fn try_two_level_union_list_cube_ex<'p>(
             && exprs::equal(ar.cand.key_expr, compiled[0].cand.key_expr)?
             && same_windows(&ar.cand, &compiled[0].cand)?
             && super::two_level_dim::fact_dim_compatible(compiled[0].fact_dim.as_ref(), ar.fact_dim.as_ref())?;
-        ar.cand.close()?;
         if !same {
             arms_ok = false;
             break;
@@ -572,7 +570,6 @@ fn try_two_level_union_list_cube_ex<'p>(
         compiled.push(ar);
     }
     if !arms_ok {
-        compiled[0].cand.close()?;
         return Ok(false);
     }
 
@@ -583,7 +580,6 @@ fn try_two_level_union_list_cube_ex<'p>(
     for ac in &compiled {
         let bit = 1u16 << ac.inner_mask;
         if (seen_masks & bit) != 0 || ac.val_nn_mask != val_nn_mask {
-            compiled[0].cand.close()?;
             return Ok(false);
         }
         seen_masks |= bit;
@@ -591,7 +587,6 @@ fn try_two_level_union_list_cube_ex<'p>(
     }
     let col_slices: Vec<&[InnerCol]> = compiled.iter().map(|a| a.cols.as_slice()).collect();
     let Some(merged_cols) = merge_inner_col_slices(&col_slices, sub_ncols)? else {
-        compiled[0].cand.close()?;
         return Ok(false);
     };
 
@@ -599,20 +594,18 @@ fn try_two_level_union_list_cube_ex<'p>(
     if let Some(ad) = outer_ad.as_mut()
         && !ad.verify_alignment(&arms[0], &compiled[0], &merged_cols)?
     {
-        compiled[0].cand.close()?;
         return Ok(false);
     }
 
-    let member_subq_path: *mut sift_abi::PgNode = if let Some(ref meta) = compiled[0].member_meta {
+    let member_subq_path = if let Some(ref meta) = compiled[0].member_meta {
         let scan_rti = arms[0].outer_rti;
         let scan_root = tc.query.root().rel(scan_rti as u32).and_then(|rel| rel.subroot());
-        if scan_root.is_none_or(|root| root.as_ptr().cast() != meta.subroot) {
-            compiled[0].cand.close()?;
+        if scan_root.is_none_or(|root| root.as_ptr() != meta.subroot.as_ptr()) {
             return Ok(false);
         }
-        super::two_level_mat_cte_arm::build_member_subquery_path(meta, scan_rti)?
+        Some(super::two_level_mat_cte_arm::build_member_subquery_path(meta, scan_rti)?)
     } else {
-        ptr::null_mut()
+        None
     };
 
     let has_overall_arm = compiled.iter().any(|ac| ac.inner_mask == 0);
@@ -622,7 +615,6 @@ fn try_two_level_union_list_cube_ex<'p>(
     let arm0_fact_dim = compiled[0].fact_dim;
     let mut cand = compiled.swap_remove(0).cand;
     if !attach_rollup_arm_filters(&mut cand, &arm_specs) {
-        cand.close()?;
         return Ok(false);
     }
 
@@ -731,7 +723,6 @@ fn try_two_level_union_list_cube_ex<'p>(
     }
     let where_mask = lc_where_str_mask(&cand);
     if !grp_ok || (outer_mask | where_mask) != union_inner_mask {
-        cand.close()?;
         return Ok(false);
     }
 
@@ -775,11 +766,9 @@ fn try_two_level_union_list_cube_ex<'p>(
         }
     }
     if !out_ok || cand.spec.naggs == 0 {
-        cand.close()?;
         return Ok(false);
     }
     if !two_level_summary_covered(&cand)? {
-        cand.close()?;
         return Ok(false);
     }
 
@@ -792,11 +781,11 @@ fn try_two_level_union_list_cube_ex<'p>(
     if left_join && has_overall_arm && (!cand.spec.by_month || ad_joins_date) {
         cand.spec.grouped_const = false;
     }
-    if !member_subq_path.is_null() {
-        cand.member_cover_path = member_subq_path.cast();
+    if member_subq_path.is_some() {
+        cand.member_cover_path = member_subq_path;
         cand.spec.has_member_rel = true;
         cand.spec.has_member_subset = true;
     }
-    emit_two_level_cand(tc, &mut cand, out_exprs, true)?;
+    emit_two_level_cand(tc, &mut cand, out_exprs)?;
     Ok(true)
 }

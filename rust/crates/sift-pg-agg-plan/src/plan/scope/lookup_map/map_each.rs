@@ -215,7 +215,7 @@ pub fn map_prepare_cands(
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(rel) = pl.map_rel else { return Ok(false) };
-        let Some(members) = document_rel(pl.root, rel, pl.nlookup_rels > 0, false)? else { return Ok(false) };
+        let Some(members) = document_rel(pl.root, rel, !pl.lookup_rels.is_empty(), false)? else { return Ok(false) };
         let attno = index_col(pl, members.document.column.as_ptr().cast())?;
         if attno < 1 {
             return Ok(false);
@@ -272,8 +272,8 @@ pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut PgNode, 
     let m_id = scope_pg::relation_base(raw(p.map_rel))?.0 as u32;
     let key_ptr = p.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
-    for e in crate::plan::host::client::list_ptrs(p.map_out_exprs.cast()) {
-        let c = eval_map_key_expr(m_id, key_ptr, e as usize as u64)?;
+    for e in p.map_out_exprs.iter().flatten() {
+        let c = eval_map_key_expr(m_id, key_ptr, e.as_ptr() as usize as u64)?;
         row = lappend(row, c)?;
     }
     Ok(u2p(row))

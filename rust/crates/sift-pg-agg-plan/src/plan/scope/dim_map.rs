@@ -5,7 +5,7 @@ use crate::plan::abi::scope::{
     pg_regrow_array,
 };
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
-use crate::plan::scope::dim_compose::{add_dim_str, dim_build_join_path, dim_extract_pred, dim_fk_col, scalar_dim};
+use crate::plan::scope::dim_compose::{add_dim_str, dim_extract_pred, scalar_dim};
 use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::dim_expr::{derived_dims, derived_over_scan};
@@ -102,16 +102,16 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
             plan.spec.ndim_joins = 0;
-            plan.dim_flt_null_exprs = ptr::null_mut();
-            let n = plan.ndim_rels.max(0) as usize;
+            plan.dim_flt_null_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+            let n = plan.dim_rels.len();
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
-                let col = dim_fk_col(plan, k as i32)?;
+                let col = plan.fact_column(plan.dim_rels[k].fk_att)?;
                 let d = if col > 0 { find_layout_dim(&dims, col, 0, 0) } else { -1 };
                 if d < 0 {
                     return Ok(());
                 }
-                let dr = plan.dim_rels()[k];
+                let dr = plan.dim_rels[k];
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, n)[k];
                 dj.dim = d;
                 dj.left = dr.left;
@@ -125,7 +125,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool
                     plan.spec.dim_mask |= 1u32 << (d as u32);
                 }
             }
-            plan.spec.ndim_joins = plan.ndim_rels;
+            plan.spec.ndim_joins = plan.dim_rels.len() as i32;
             ok = true;
             Ok(())
         })();
@@ -287,7 +287,8 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
             let Some(fc_slot) = fclause_out.as_mut() else {
                 return Ok(());
             };
-            if plan.ndim_rels > 0 && sift_agg_scope_compile_dim_join_filter(plan, filter, fclause_out) {
+            if let Some(fc) = sift_agg_scope_compile_dim_join_filter(plan, filter)? {
+                *fc_slot = fc;
                 ok = true;
                 return Ok(());
             }
@@ -389,14 +390,10 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: Node
             if slot == 0 {
                 plan.spec.group_dim = d;
                 plan.spec.group_dim_type = ty;
-                plan.dim_group_expr = g.as_ptr().cast();
             }
             ok = true;
             Ok(())
         })();
         ok
     }
-}
-pub unsafe fn sift_agg_scope_dim_join_paths(plan: &ScopePlan<'_>) -> *mut PgNode {
-    crate::plan::scope::lookup_graph::collect_paths(plan.ndim_rels, |index| dim_build_join_path(plan, index))
 }

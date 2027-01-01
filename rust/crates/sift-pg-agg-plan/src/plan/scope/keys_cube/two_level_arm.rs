@@ -4,7 +4,7 @@ use super::two_level::{
     init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, strip_oj_relids,
 };
 use super::two_level_lookup::{
-    LookupRels, find_lmap_subquery, make_lookup_rel_slot, mapped_text_column, not_null_texts, outer_join_ok_for_lookup,
+    LookupRels, find_lmap_subquery, mapped_text_column, not_null_texts, outer_join_ok_for_lookup,
     pairs_joined_for_lmap_rti, verify_lookup_entity_join,
 };
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
@@ -47,7 +47,7 @@ pub(super) struct DirectArmResult<'p> {
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) period_rel_rti: u64,
     pub(super) fact_dim: Option<super::two_level_dim::FactDimMatch>,
-    pub(super) member_meta: Option<super::two_level_mat_cte_arm::MemberArmMeta>,
+    pub(super) member_meta: Option<super::two_level_mat_cte_arm::MemberArmMeta<'p>>,
 }
 
 fn arm_has_unsupported_features(cand: &ScopePlan<'_>) -> bool {
@@ -190,12 +190,11 @@ pub(super) unsafe fn compile_direct_arm<'p>(
 
         for swap in 0..2 {
             let (f_rti, p_rti) = if swap == 0 { (a, b) } else { (b, a) };
-            let fact = opt_abi(arm.root.rel(f_rti as u32)).as_ptr();
+            let Some(fact) = arm.root.rel(f_rti as u32) else { continue };
             let pairs = opt_abi(arm.root.rel(p_rti as u32)).as_ptr();
-            if fact.is_null()
-                || pairs.is_null()
+            if pairs.is_null()
                 || !bms_is_member(f_rti, lc_lat)?
-                || !fact_ok(subroot, fact.cast())?
+                || !fact_ok(arm.root, fact)
                 || scope_pg::relation_shape(pairs)?.2 != 0
             {
                 continue;
@@ -212,7 +211,7 @@ pub(super) unsafe fn compile_direct_arm<'p>(
             let mut p = init_base_scope_plan(
                 tc,
                 subroot,
-                fact,
+                fact.as_ptr().cast(),
                 pairs,
                 lc_rel.cast(),
                 period_rel,
@@ -238,29 +237,29 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                     if target_ord >= 0 && ord != target_ord {
                         continue;
                     }
-                    reset_plan_spec(&mut cand, ord);
+                    reset_plan_spec(&mut cand, ord)?;
                     if target_sum_oid != 0 && cand.spec.summary_oid != target_sum_oid {
                         continue;
                     }
-                    let mut lk_rel_slot = make_lookup_rel_slot(PgRef::from_raw(entity_rel));
                     if !entity_rel.is_null() {
-                        cand.lookup_rels = &raw mut lk_rel_slot;
-                        cand.nlookup_rels = 1;
+                        cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(
+                            sift_pg_base::pg::planner::live(entity_rel)?,
+                            false,
+                        ));
                     }
                     let mut matches = scope_matches(&mut cand, ord)?;
                     if !matches {
-                        reset_plan_spec(&mut cand, ord);
+                        reset_plan_spec(&mut cand, ord)?;
                         matches = super::two_level_mat_cte::try_match_twoscope_mat_cte(&mut cand, ord)?;
                     }
-                    cand.lookup_rels = ptr::null_mut();
-                    cand.nlookup_rels = 0;
+                    cand.lookup_rels.clear();
                     if !matches {
                         continue;
                     }
                     if !cand.has_exec()
-                        || cand.summary.is_null()
+                        || cand.summary_index.is_none()
                         || !plan_pairs_groups_ok(&mut cand)?
-                        || !cand.member_cover_path.is_null()
+                        || cand.member_cover_path.is_some()
                     {
                         continue;
                     }
@@ -280,27 +279,26 @@ pub(super) unsafe fn compile_direct_arm<'p>(
                         return Ok(Some(res));
                     }
                 }
-                cand.close()?;
             }
         }
         Ok(None)
     }
 }
 
-pub(super) struct ArmBody<'a> {
+pub(super) struct ArmBody<'a, 'p> {
     pub(super) subroot: *mut sift_abi::HostPlannerInfo,
-    pub(super) arm: &'a MappedArm<'a>,
+    pub(super) arm: &'a MappedArm<'p>,
     pub(super) f_rti: i32,
     pub(super) lmap: Option<(*mut PgNode, i32, u64)>,
     pub(super) period_rel_rti: u64,
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) sub_ncols: usize,
-    pub(super) member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
+    pub(super) member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta<'p>, u64, i32)>,
 }
 
 pub(super) fn compile_arm_body<'p>(
     cand: &mut ScopePlan<'p>,
-    body: ArmBody<'_>,
+    body: ArmBody<'_, 'p>,
 ) -> Result<Option<DirectArmResult<'p>>, SiftError> {
     let ArmBody { subroot, arm, f_rti, lmap, period_rel_rti, period_rows, sub_ncols, member_ctx } = body;
     unsafe {

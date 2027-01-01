@@ -44,7 +44,29 @@ fn is_null_column(clause: Option<PgRef<'_, Node>>) -> bool {
     })
 }
 
+#[derive(Debug)]
+pub struct ScopeSource {
+    summary: Option<OpenRel<IndexRel>>,
+    base: OpenRel,
+}
+
 impl<'p> ScopePlan<'p> {
+    fn source(&self) -> Result<&ScopeSource, SiftError> {
+        self.opened.as_deref().ok_or_else(|| SiftError::invariant("scope source is not open"))
+    }
+
+    pub fn base_relation(&self) -> Result<&HostRel, SiftError> {
+        Ok(&self.source()?.base)
+    }
+
+    pub fn owner(&self) -> Result<&HostRel, SiftError> {
+        let source = self.source()?;
+        Ok(match &source.summary {
+            Some(index) => index,
+            None => &source.base,
+        })
+    }
+
     /// The scope operations as the host functions take them.
     pub fn scope_node(&self) -> *mut PgNode {
         ptr::from_ref(self.scope).cast_mut().cast()
@@ -73,18 +95,21 @@ impl<'p> ScopePlan<'p> {
     /// Whether scope `ord` leaves out the rows in which `column` is not null.
     pub fn excludes(&self, column: c_int) -> Result<bool, SiftError> {
         // SAFETY: `open` has opened the relation.
-        Ok(self.scope.excl_ok.map_or(Ok(false), |ok| guard(|| unsafe { ok(self.irel, self.spec.ord, column) }))?)
+        let base = self.base_relation()?.as_ptr();
+        Ok(self.scope.excl_ok.map_or(Ok(false), |ok| guard(|| unsafe { ok(base, self.spec.ord, column) }))?)
     }
 
     pub fn read_layout(&mut self, ord: c_int) -> Result<bool, SiftError> {
-        let (irel, summary, layout) = (self.irel, self.summary, &raw mut self.layout);
+        let layout = &raw mut self.layout;
+        let source = self.source()?;
+        let irel = source.base.as_ptr();
         let (base, derived) = (self.scope.layout, self.scope.derived_layout);
         // SAFETY: `open` has opened the relations, and `layout` takes what they hold.
         Ok(guard(|| unsafe {
-            if summary.is_null() {
-                base.is_some_and(|read| read(irel, ord, layout))
+            if let Some(summary) = &source.summary {
+                derived.is_some_and(|read| read(irel, summary.as_ptr(), layout))
             } else {
-                derived.is_some_and(|read| read(irel, summary, layout))
+                base.is_some_and(|read| read(irel, ord, layout))
             }
         })?)
     }
@@ -211,32 +236,28 @@ impl<'p> ScopePlan<'p> {
     pub fn open(&mut self) -> Result<(), SiftError> {
         let oid = self.index.map_or_else(|| self.table_oid(), |index| Ok(index.indexoid()))?;
         if self.index.is_none()
-            && self.table_opfamily.is_null()
+            && self.table_opfamily.is_empty()
             && let Some(schema) = self.table_schema(oid)?
         {
-            self.table_opfamily = schema.att_opfamily;
+            // SAFETY: store arrays use one-based attribute numbers and include slot zero.
+            self.table_opfamily =
+                unsafe { crate::guard::opt_slice(schema.att_opfamily, schema.natts.max(0) as usize + 1) };
         }
-        self.irel = host::relation_open(u64::from(oid), READ, 0)?.cast();
-        self.summary = match self.summary_index {
-            Some(summary) => host::index_open(u64::from(summary.indexoid()), READ)?.cast(),
-            None => ptr::null_mut(),
-        };
+        let base = OpenRel::<HostRel>::open(oid, READ)?.locked_to_commit();
+        let summary = self
+            .summary_index
+            .map(|index| OpenRel::<IndexRel>::open(index.indexoid(), READ).map(OpenRel::locked_to_commit))
+            .transpose()?;
+        self.opened = Some(std::rc::Rc::new(ScopeSource { base, summary }));
         Ok(())
     }
 
-    pub fn close(&self) -> Result<(), SiftError> {
-        if !self.summary.is_null() {
-            host::index_close(self.summary.cast(), LockMode::NO_LOCK)?;
-        }
-        host::relation_close(self.irel.cast(), LockMode::NO_LOCK)
-    }
-
-    /// How many scopes the open source has.
     pub fn scopes(&self) -> Result<c_int, SiftError> {
-        if self.summary.is_null() {
-            // SAFETY: `open` has opened the relation.
-            return Ok(guard(|| unsafe { (self.scope.nscopes)(self.irel) })?);
+        let source = self.source()?;
+        if source.summary.is_some() {
+            return Ok(1);
         }
-        Ok(1)
+        // SAFETY: the source owns the open relation.
+        Ok(guard(|| unsafe { (self.scope.nscopes)(source.base.as_ptr()) })?)
     }
 }

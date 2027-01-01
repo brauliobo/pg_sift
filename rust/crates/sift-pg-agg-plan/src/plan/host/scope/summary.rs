@@ -24,11 +24,10 @@ use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
-pub unsafe fn spec_pairs_multiset(target: NodeOpt<'_>, value0: u64) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.as_ptr().cast::<sift_abi::HostRel>() })?)
-        .cast::<PgNode>();
+pub unsafe fn spec_pairs_multiset(target: &sift_abi::HostRel, value0: u64) -> Result<u64, SiftError> {
+    let ss = (crate::plan::pb::core::scope_specs_rs(target)?).cast::<PgNode>();
     let sp = crate::pg::node_ptr(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
-    unsafe { pg_try_call(|| sift_scope_pairs_multiset(&*target.as_ptr().cast(), &*sp.cast())) }.map(u64::from)
+    unsafe { pg_try_call(|| sift_scope_pairs_multiset(target, &*sp.cast())) }.map(u64::from)
 }
 pub fn spec_count(target: *mut PgNode) -> Result<u64, SiftError> {
     let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?).cast::<PgNode>();
@@ -57,8 +56,8 @@ pub fn free_spec(target: *mut PgNode) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn why_subselect() -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_agg_scope_why_subselect as *mut PgNode })
+pub fn why_subselect() -> &'static str {
+    unsafe { crate::guard::cstr_or_empty(sift_agg_scope_why_subselect) }
 }
 pub fn scope_legs(target: *mut PgNode, value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
     Ok(crate::plan::pb::core::scope_legs_rs(

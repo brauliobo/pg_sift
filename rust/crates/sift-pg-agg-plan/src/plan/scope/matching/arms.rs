@@ -261,8 +261,9 @@ fn scope_members<'p>(select: Query<'p>, legs: &[CSiftScopeLeg; 2], count: i32) -
 
 /// Reads the members from the CTE when the query returns none of its columns.
 fn cover_with_members(plan: &mut ScopePlan<'_>, member: PgRef<'_, sys::Var>, column: i16) -> Result<(), SiftError> {
-    let (root, pairs) = (plan.root.as_ptr().cast(), raw(plan.pairs));
-    let rti = scope_pg::relation_base(pairs)?.0;
+    let root = plan.root.as_ptr().cast();
+    let pairs = plan.pairs.ok_or_else(|| SiftError::invariant("scope member projection lacks its relation"))?;
+    let rti = u64::from(pairs.relid());
     let used = nodes::varnos(root, scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[3])?;
     let is_output = bms_is_member(rti as i32, used)?;
     bms_free(used)?;
@@ -271,10 +272,9 @@ fn cover_with_members(plan: &mut ScopePlan<'_>, member: PgRef<'_, sys::Var>, col
     }
     let (typid, typmod, collation) =
         (u64::from(member.vartype()), member.vartypmod() as u64, u64::from(member.varcollid()));
-    let target = cat::empty_target()?;
-    cat::add_column(target, cat::make_var(rti, typid, typmod, collation, column as u64)?)?;
-    cat::cost_target(root, target)?;
-    plan.member_cover_path = cat::project_path(root, pairs, scope_pg::relation_shape(pairs)?.3, target)?.cast();
+    let target = planner::empty_target()?;
+    planner::add_to_target(target, cat::make_var(rti, typid, typmod, collation, column as u64)?)?;
+    plan.member_cover_path = Some(cat::project_path(plan.root, pairs, target)?);
     plan.spec.has_member_rel = true;
     Ok(())
 }

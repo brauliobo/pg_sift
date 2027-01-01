@@ -1,7 +1,6 @@
-use crate::guard::opt_slice_mut;
 use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::scope::{
-    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CSiftScopeLeg, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan,
+    CScopeLookupJoin, CScopeLookupKey, CSiftScopeLeg, LookupRelation, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan,
 };
 use crate::plan::host::scope::summary;
 use crate::plan::pb::core::scope_legs_rs;
@@ -16,12 +15,12 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, cstr_to_pg, pg_alloc_typed, raw, relids, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_is_member, pg_alloc_typed, relids, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_scope_plan::match_core::{WHY_NOT_INNER_OR_SEMI, WHY_ONE_OF_TWO, WHY_VIEW_CHILD_SAMPLE};
 
 use sift_pg_base::zero::FromZeros;
@@ -38,12 +37,12 @@ fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Resu
     let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
     let written = plan.pairs_raw;
     let reads_leg = reads_rel(written, leg.rel)?;
-    if plan.why.is_null() {
+    if plan.why.is_none() {
         plan.why = match classify_refuse_form(written.is_some(), legs, is_pairs, only_bad, reads_leg) {
-            1 => cstr_to_pg(WHY_ONE_OF_TWO)?,
-            2 => cstr_to_pg(WHY_VIEW_CHILD_SAMPLE)?,
-            3 => summary::why_subselect()?.cast(),
-            _ => ptr::null(),
+            1 => Some(WHY_ONE_OF_TWO.into()),
+            2 => Some(WHY_VIEW_CHILD_SAMPLE.into()),
+            3 => Some(summary::why_subselect().into()),
+            _ => None,
         };
     }
     Ok(())
@@ -51,11 +50,11 @@ fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Resu
 /// The two ends of scope `ord` that `plan` has open, and how many it has.
 pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
     let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
-    let count = scope_legs_rs(unsafe { &*plan.owner().cast::<sift_abi::HostRel>() }, ord, legs.as_mut_ptr().cast())?;
+    let count = scope_legs_rs(plan.owner()?, ord, legs.as_mut_ptr().cast())?;
     Ok((legs, count))
 }
 pub fn single_pairs(plan: &ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {
-    Ok(unsafe { summary::spec_pairs_multiset(PgRef::from_raw(plan.owner().cast()), ord as u64) }? == 0)
+    Ok(unsafe { summary::spec_pairs_multiset(plan.owner()?, ord as u64) }? == 0)
 }
 /// Reads scope `ord` as the one that `leg` lists. False when the scope cannot hold keys of that type.
 pub fn bind_leg(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {
@@ -73,7 +72,7 @@ pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftE
     let (legs, count) = open_legs(plan, ord)?;
     plan.once = plan.written_once;
     plan.pairs_member_att = 0;
-    plan.member_cover_path = ptr::null_mut();
+    plan.member_cover_path = None;
     plan.spec.has_member_rel = false;
     plan.spec.has_cover_probe = false;
     let written = plan.pairs_raw;
@@ -94,8 +93,8 @@ pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftE
     plan.once = once;
     if !shape_ok {
         if outer {
-            if plan.why.is_null() {
-                plan.why = cstr_to_pg(WHY_NOT_INNER_OR_SEMI)?;
+            if plan.why.is_none() {
+                plan.why = Some(WHY_NOT_INNER_OR_SEMI.into());
             }
         } else {
             refuse_form(plan, &legs[0], count)?;
@@ -115,15 +114,11 @@ pub fn scope_matches(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<bool, SiftE
     Ok(joined)
 }
 fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool, SiftError> {
-    if !pl.layout.has_entity_month
-        || !pl.layout.has_dsets
-        || pl.leaf.is_some()
-        || pl.pairs.is_none()
-        || pl.pairs_raw.is_none()
-    {
+    if !pl.layout.has_entity_month || !pl.layout.has_dsets || pl.leaf.is_some() || pl.pairs_raw.is_none() {
         return Ok(false);
     }
-    let pr_id = scope_pg::relation_base(raw(pl.pairs))?.0;
+    let Some(pairs) = pl.pairs else { return Ok(false) };
+    let pr_id = u64::from(pairs.relid());
     let ecs = scope_pg::planner_join_info(pl.root.as_ptr().cast())?.0;
     let mut typid = 0u32;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
@@ -153,46 +148,28 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
     if !is_int_type(typid) {
         return Ok(false);
     }
-    let old_n = pl.nlookup_rels.max(0) as usize;
-    let existing_2hop = unsafe {
-        if old_n > 0 && !pl.lookup_rels.is_null() {
-            crate::guard::opt_slice(pl.lookup_rels, old_n).iter().position(|lr| lr.nkeys == 0 && !lr.rel.is_null())
-        } else {
-            None
-        }
+    let existing = pl.lookup_rels.iter().position(|lr| lr.nkeys == 0);
+    let mut keys =
+        [CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
+            SCOPE_LOOKUP_MAX_KEYS_C];
+    keys[0] = CScopeLookupKey {
+        kind: 0,
+        dim: -1,
+        r#type: typid,
+        coll: 0,
+        pk_att: pl.pairs_member_att,
+        fk_att: fk,
+        opno: 0,
+        ec: ptr::null(),
     };
-    let new_n = if existing_2hop.is_some() { old_n } else { old_n + 1 };
-    let new_rels = pg_alloc_typed::<CScopeLookupRel>(new_n, true)?;
-    let new_lookups = pg_alloc_typed::<CScopeLookupJoin>(new_n, true)?;
-    unsafe {
-        if old_n > 0 && !pl.lookup_rels.is_null() {
-            let src = crate::guard::opt_slice(pl.lookup_rels, old_n);
-            opt_slice_mut(new_rels, new_n)[..old_n].copy_from_slice(src);
-        }
-        let mut keys =
-            [CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
-                SCOPE_LOOKUP_MAX_KEYS_C];
-        keys[0] = CScopeLookupKey {
-            kind: 0,
-            dim: -1,
-            r#type: typid,
-            coll: 0,
-            pk_att: pl.pairs_member_att,
-            fk_att: fk,
-            opno: 0,
-            ec: ptr::null(),
-        };
-        if let Some(slot) = existing_2hop {
-            let dst = &mut opt_slice_mut(new_rels, new_n)[slot];
-            dst.nkeys = 1;
-            dst.keys = keys;
-        } else {
-            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel { rel: raw(pl.pairs), left: false, nkeys: 1, keys };
-        }
+    if let Some(slot) = existing {
+        let dst = &mut pl.lookup_rels[slot];
+        dst.nkeys = 1;
+        dst.keys = keys;
+    } else {
+        pl.lookup_rels.push(LookupRelation { rel: pairs, left: false, nkeys: 1, keys });
     }
-    pl.lookup_rels = new_rels;
-    pl.nlookup_rels = new_n as i32;
-    pl.spec.lookups = new_lookups;
+    pl.spec.lookups = pg_alloc_typed::<CScopeLookupJoin>(pl.lookup_rels.len(), true)?;
     Ok(true)
 }
 /// The semi join of `rels` that the pairs make redundant, 0 when there is none.

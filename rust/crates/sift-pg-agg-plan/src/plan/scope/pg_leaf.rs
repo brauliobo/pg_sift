@@ -7,7 +7,7 @@ use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::planning::Planning;
 use sift_pg_sys::pg::RelOptInfo;
@@ -307,9 +307,6 @@ pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
 pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(crate::plan::host::pg::ast_equal(a, b)? != 0)
 }
-pub fn rte_fetch(root: *mut sift_abi::PgNode, rti: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
-}
 #[inline]
 pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
     list_nodes(u2p(l)).map(|p| scope_pg::p2u(p))
@@ -337,4 +334,11 @@ pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
 pub(crate) fn relids<'a>(set: *mut sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
     // SAFETY: Caller guarantees `set` is null or a live PostgreSQL `Bitmapset`.
     unsafe { sift_pg_base::pg::ast::bms_iter(set.cast()) }
+}
+
+pub fn append_expr(list: &mut PgListRef<'_, sift_pg_sys::Node>, expr: crate::pg::NodeOpt<'_>) -> Result<(), SiftError> {
+    let head = crate::plan::host::pg::append(list.as_ptr().cast(), expr.as_ptr())?;
+    // SAFETY: both the list and its expressions live in the planner context.
+    *list = unsafe { PgListRef::from_raw(head.cast()) };
+    Ok(())
 }

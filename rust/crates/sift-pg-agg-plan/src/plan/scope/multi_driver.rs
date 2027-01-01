@@ -1,7 +1,6 @@
 use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
-use crate::pg::opt_abi;
-use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, ScopePlan, plain_agg_col};
+use crate::plan::abi::scope::{ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::bins::{Binned, bin_filter};
 use crate::plan::scope::dim_compose::dimension_groups::scope_facts_joininfo_ok;
@@ -17,7 +16,7 @@ use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_free, guc_snapshot, init_aux_scope_plan, pg_alloc_typed, raw, scope_pg_call,
+    TryAuxCtx, bms_add, bms_free, guc_snapshot, init_aux_scope_plan, raw, scope_pg_call,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -46,7 +45,7 @@ fn attach_dim_rels_and_check_ji(
         raw::<_, PgNode>(plan.period_rel),
     );
     let n = rtis.len().saturating_sub(2);
-    plan.dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
+    plan.dim_rels = Vec::with_capacity(n);
     let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
     if !period_rel.is_null() {
         let f_id = scope_pg::relation_base(fact)?.0 as u32;
@@ -56,7 +55,10 @@ fn attach_dim_rels_and_check_ji(
         }
     }
     for &rti in rtis.iter().filter(|&&rti| rti != pair.0 && rti != pair.1) {
-        let dr = opt_abi(tc.query.root().rel(rti as u32)).as_ptr();
+        let Some(dr) = plan.root.rel(rti as u32) else {
+            dims_ok = false;
+            break;
+        };
         if !add_dim_rel(plan, dr, tc.out, tc.extra, &mut dim_relids)? {
             dims_ok = false;
             break;
@@ -68,7 +70,7 @@ fn attach_dim_rels_and_check_ji(
     } else {
         dim_relids as usize as u64
     };
-    let ndims = plan.ndim_rels;
+    let ndims = plan.dim_rels.len() as i32;
     let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(plan.root, plan.fact, ji_relids)?;
     bms_free(ji_relids)?;
     Ok(ok)
@@ -89,7 +91,7 @@ fn try_each_pair<'p>(
 ) -> Result<bool, SiftError> {
     for &fact in rtis {
         let Some(rel) = root.rel(fact as u32) else { continue };
-        if !fact_ok(root.as_ptr().cast(), rel.as_ptr().cast())? || !is_fact(rel) {
+        if !fact_ok(root, rel) || !is_fact(rel) {
             continue;
         }
         for &pairs in rtis.iter().filter(|&&rti| rti != fact) {
@@ -179,7 +181,7 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
         |fact| rels.read(fact),
         |fact, pairs| {
             let Some(mut plan) = mapped_plan(tc, (fact, pairs), false, &rels)? else { return Ok(false) };
-            plan.lookup_rels = pg_alloc_typed::<CScopeLookupRel>(rels.others.len().saturating_sub(2), true)?;
+            plan.lookup_rels = Vec::with_capacity(rels.others.len().saturating_sub(2));
             Ok(lookup_try_pair_rels(&mut plan, tc.semi, &rels.others, &joins)? && add_summary_path(tc, &mut plan)?)
         },
     )
@@ -338,7 +340,7 @@ pub unsafe fn sift_agg_scope_compile_lookup_group(
             let Some(slot_ref) = slot_out.as_mut() else {
                 return Ok(false);
             };
-            if plan.nlookup_rels == 0 || g.is_none() {
+            if plan.lookup_rels.is_empty() || g.is_none() {
                 return Ok(false);
             }
             let existing = sift_agg_scope_lookup_out_col(plan, g);

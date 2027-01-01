@@ -3,7 +3,6 @@ use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_union::MappedArm;
-use crate::pg::NodeOpt;
 use crate::pg::opt_abi;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
@@ -21,20 +20,20 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{mem, pg_try_call, planner};
-use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
+use sift_pg_sys::pg::{IndexOptInfo, Path, PlannerInfo, RelOptInfo};
 
-pub(super) struct MemberArmMeta {
-    pub(super) subroot: *mut HostPlannerInfo,
+pub(super) struct MemberArmMeta<'p> {
+    pub(super) subroot: PgRef<'p, PlannerInfo>,
     pub(super) p_rti: i32,
     pub(super) cand_d_att: i16,
     pub(super) member_id_type: u32,
-    pub(super) member_rel: *mut PgNode,
+    pub(super) member_rel: PgRef<'p, RelOptInfo>,
     pub(super) dim_exprs: Vec<u64>,
 }
 
@@ -132,17 +131,17 @@ fn extra_member_rels_isolated(
     Ok(true)
 }
 
-fn resolve_member_join_rel(
-    subroot: PgRef<'_, PlannerInfo>,
-    pairs: NodeOpt<'_>,
+fn resolve_member_join_rel<'p>(
+    subroot: PgRef<'p, PlannerInfo>,
+    pairs: PgRef<'p, RelOptInfo>,
     p_rti: i32,
     member_relids: u64,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<Option<PgRef<'p, RelOptInfo>>, SiftError> {
     let mem_vec = bms_vec(member_relids);
     if mem_vec.len() <= 1 {
-        return Ok(pairs.as_ptr());
+        return Ok(Some(pairs));
     }
-    let mut outer = pairs.as_ptr();
+    let mut outer = pairs.as_ptr().cast();
     let mut jids = host_pg::bms_singleton(i64::from(p_rti))?;
     let sj_list = scope_pg::planner_join_info(subroot.as_ptr().cast())?.1;
     let mut ok = true;
@@ -180,7 +179,7 @@ fn resolve_member_join_rel(
         outer = next;
     }
     let _ = host_pg::bms_free(jids);
-    Ok(if ok { outer } else { ptr::null_mut() })
+    Ok(if ok { unsafe { PgRef::from_raw(outer.cast()) } } else { None })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -235,12 +234,14 @@ pub(super) fn compile_member_arm<'p>(
 
         let mut fact_found: Option<(*mut PgNode, i32)> = None;
         for r in bms_vec(rem) {
-            let rel = opt_abi(arm.root.rel(r as u32)).as_ptr();
-            if !rel.is_null() && bms_is_member(r, lc_lat)? && fact_ok(subroot, rel.cast())? {
+            if let Some(rel) = arm.root.rel(r as u32)
+                && bms_is_member(r, lc_lat)?
+                && fact_ok(arm.root, rel)
+            {
                 if fact_found.is_some() {
                     return Ok(None);
                 }
-                fact_found = Some((rel, r));
+                fact_found = Some((rel.as_ptr().cast(), r));
             }
         }
         let Some((fact, f_rti)) = fact_found else {
@@ -267,15 +268,10 @@ pub(super) fn compile_member_arm<'p>(
         if !extra_member_rels_isolated(arm.root, member_relids, p_rti, f_rti)? {
             return Ok(None);
         }
-        let pairs = opt_abi(arm.root.rel(p_rti as u32)).as_ptr();
-        if pairs.is_null() {
-            return Ok(None);
-        }
-        let member_rel = resolve_member_join_rel(arm.root, PgRef::from_raw(pairs), p_rti, member_relids)?;
-        if member_rel.is_null() || scope_pg::relation_shape(member_rel)?.3 == 0 {
-            return Ok(None);
-        }
-
+        let Some(pair_rel) = arm.root.rel(p_rti as u32) else { return Ok(None) };
+        let member_rel = resolve_member_join_rel(arm.root, pair_rel, p_rti, member_relids)?;
+        let Some(member_rel) = member_rel.filter(|r| r.cheapest_total_path().is_some()) else { return Ok(None) };
+        let pairs = pair_rel.as_ptr().cast();
         let period_rel_rti = if period_rel.is_null() { 0 } else { scope_pg::relation_base(period_rel)?.0 };
         let p = init_base_scope_plan(
             tc,
@@ -296,10 +292,10 @@ pub(super) fn compile_member_arm<'p>(
                 if target_ord >= 0 && ord != target_ord {
                     continue;
                 }
-                reset_plan_spec(&mut cand, ord);
+                reset_plan_spec(&mut cand, ord)?;
                 if (target_sum_oid != 0 && cand.spec.summary_oid != target_sum_oid)
                     || !cand.has_exec()
-                    || cand.summary.is_null()
+                    || cand.summary_index.is_none()
                 {
                     continue;
                 }
@@ -322,8 +318,14 @@ pub(super) fn compile_member_arm<'p>(
                 if !member_joined_to_fact(arm.root, f_rti, fk, p_rti, cand_d_att, member_relids)? {
                     continue;
                 }
-                let meta =
-                    MemberArmMeta { subroot, p_rti, cand_d_att, member_id_type, member_rel, dim_exprs: Vec::new() };
+                let meta = MemberArmMeta {
+                    subroot: arm.root,
+                    p_rti,
+                    cand_d_att,
+                    member_id_type,
+                    member_rel,
+                    dim_exprs: Vec::new(),
+                };
                 if let Some(res) = compile_arm_body(
                     &mut cand,
                     ArmBody {
@@ -340,49 +342,48 @@ pub(super) fn compile_member_arm<'p>(
                     return Ok(Some(res));
                 }
             }
-            cand.close()?;
         }
         Ok(None)
     }
 }
 
-pub(super) fn build_member_subquery_path(meta: &MemberArmMeta, scan_rti: i32) -> Result<*mut PgNode, SiftError> {
-    let inner_pt = cat::empty_target()?;
+pub(super) fn build_member_subquery_path<'p>(
+    meta: &MemberArmMeta<'p>,
+    scan_rti: i32,
+) -> Result<PgRef<'p, Path>, SiftError> {
+    let inner_pt = planner::empty_target()?;
     let mem_var =
         cat::make_var(meta.p_rti as u64, u64::from(meta.member_id_type), u64::MAX, 0, meta.cand_d_att as u64)?;
-    let _ = cat::add_column(inner_pt, mem_var)?;
+    planner::add_to_target(inner_pt, mem_var)?;
     let mut dim_types: Vec<(u32, i32, u32)> = Vec::with_capacity(meta.dim_exprs.len());
     for &de in &meta.dim_exprs {
         let pe = copy_obj(de)?;
         dim_types.push(expr_type_mod_coll(pe)?);
-        let _ = cat::add_column(inner_pt, addr_ptr(pe))?;
+        planner::add_to_target(inner_pt, unsafe { planner::live(crate::pg::node_ptr(pe))? })?;
     }
-    let _ = cat::cost_target(meta.subroot.cast(), inner_pt)?;
-    let ch = scope_pg::relation_shape(meta.member_rel)?.3;
-    let proj = cat::project_path(meta.subroot.cast(), meta.member_rel, ch, inner_pt)?;
+    let proj = cat::project_path(meta.subroot, meta.member_rel, inner_pt)?;
 
-    let outer_pt = cat::empty_target()?;
+    let outer_pt = planner::empty_target()?;
     let ov0 = cat::make_var(scan_rti as u64, u64::from(meta.member_id_type), u64::MAX, 0, 1)?;
-    let _ = cat::add_column(outer_pt, ov0)?;
+    planner::add_to_target(outer_pt, ov0)?;
     for (j, &(ty, tm, coll)) in dim_types.iter().enumerate() {
         let ov = cat::make_var(scan_rti as u64, u64::from(ty), tm as i64 as u64, u64::from(coll), (j + 2) as u64)?;
-        let _ = cat::add_column(outer_pt, ov)?;
+        planner::add_to_target(outer_pt, ov)?;
     }
     // create_plan labels this projection, not the aggregate output of the full arm.
     // SAFETY: the arm and projection live in planner memory, as does the private copy.
-    let (child, proj_cost) = unsafe {
-        let path = planner::live::<sift_pg_sys::pg::Path, _>(proj)?;
-        let mut child = *meta.subroot.cast::<PlannerInfo>();
-        child.processed_tlist = pg_try_call(|| sift_pg_sys::pg::make_tlist_from_pathtarget(inner_pt.cast()))?;
-        (mem::alloc_slice_current(&[child])?, path.total_cost().to_bits())
+    let child = unsafe {
+        let mut child = *meta.subroot.as_ptr();
+        child.processed_tlist = pg_try_call(|| sift_pg_sys::pg::make_tlist_from_pathtarget(inner_pt.as_ptr()))?;
+        mem::alloc_slice_current(&[child])?
     };
     let subq_path = crate::ile::make_subquery_scan_path(
         scan_rti as u64,
         u64::from(RTE_SUBQUERY),
-        ptr_addr(outer_pt),
+        ptr_addr(outer_pt.as_ptr()),
         child.cast(),
-        ptr_addr(proj),
-        proj_cost,
+        ptr_addr(proj.as_ptr()),
+        proj.total_cost().to_bits(),
     )?;
-    Ok(addr_ptr(subq_path))
+    unsafe { planner::live(crate::pg::node_ptr(subq_path)) }
 }

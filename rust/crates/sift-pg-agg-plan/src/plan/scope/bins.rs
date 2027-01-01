@@ -166,7 +166,7 @@ pub fn compile_bin_band<'p>(plan: &mut ScopePlan<'p>, group: PgRef<'p, Node>) ->
     plan.spec.bin_band_masks[..bands.masks.len()].copy_from_slice(&bands.masks);
     plan.spec.nbin_bands = bands.masks.len() as i32;
     plan.spec.bin_band_meas = measure;
-    plan.bin_band_expr = group.as_ptr().cast();
+    plan.bin_band_expr = Some(group);
     Ok(true)
 }
 

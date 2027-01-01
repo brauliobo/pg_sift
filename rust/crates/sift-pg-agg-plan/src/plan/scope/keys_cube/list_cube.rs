@@ -188,7 +188,7 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, lists: PgRef<'p, RelOptInfo>, fact: u32, pai
     plan.lc_rel = Some(lists);
     let added = !outer
         && lists.lateral_relids().contains(fact)
-        && fact_ok(root, plan.fact.as_ptr().cast())?
+        && fact_ok(plan.root, plan.fact)
         && plan.pairs.is_some_and(|pairs| pairs.joininfo().is_empty())
         && joined_pairs(&mut plan)?
         && compile_summary(&mut plan, tc.extra, tc.out)?;

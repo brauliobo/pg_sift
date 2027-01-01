@@ -121,13 +121,13 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
         let sy = crate::pg::node_ptr(summary::scope_spec_pack((&raw const y).cast())? as usize as u64);
         if !expr_eq(sx, sy)?
             || pa.once != pb.once
-            || !bms_equal((pa.f8_aggs) as usize as u64, (pb.f8_aggs).cast())?
+            || pa.f8_aggs != pb.f8_aggs
             || !expr_eq(crate::pg::node_ptr(scope_exprs(pa)?), crate::pg::node_ptr(scope_exprs(pb)?))?
         {
             return Ok(false);
         }
         if !x.scan {
-            return expr_eq(pa.scan_tlist.cast(), pb.scan_tlist.cast());
+            return expr_eq(pa.scan_tlist.as_ptr().cast(), pb.scan_tlist.as_ptr().cast());
         }
         let mut sa: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
         let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
@@ -135,7 +135,7 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
         sift_pg_base::guard::copy_opt(&pb.scan_top, sb.as_mut_ptr(), 1);
         let _ = exec::clear_spec_relation(PgRef::from_raw(sa.as_mut_ptr().cast()))?;
         let _ = exec::clear_spec_relation(PgRef::from_raw(sb.as_mut_ptr().cast()))?;
-        Ok(expr_eq(pa.fact_tlist.cast(), pb.fact_tlist.cast())?
+        Ok(expr_eq(pa.fact_tlist.as_ptr().cast(), pb.fact_tlist.as_ptr().cast())?
             && expr_eq(
                 crate::pg::node_ptr(crate::ile::host_spec::spec_pack_impl(sa.as_ptr().cast())? as usize as u64),
                 crate::pg::node_ptr(crate::ile::host_spec::spec_pack_impl(sb.as_ptr().cast())? as usize as u64),
@@ -195,19 +195,19 @@ pub fn compile_scan_fact(
         return Ok(false);
     }
     if let Some(key) = masked {
-        let _ = cat::tail::target_list_add((&raw mut pl.fact_tlist).cast(), copy_obj(p2u(key.as_ptr()))?)?;
+        cat::tail::target_list_add(&mut pl.fact_tlist, copy_obj(p2u(key.as_ptr()))?)?;
     }
     Ok(true)
 }
 pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
     let mut l = if let Some(key) = p.key_expr { list_make1(p2u(key.as_ptr()))? } else { 0 };
-    l = list_concat(l, (p.lo_exprs) as usize as u64)?;
-    l = list_concat(l, (p.hi_exprs) as usize as u64)?;
-    l = list_concat(l, (p.dim_set_exprs) as usize as u64)?;
+    l = list_concat(l, p2u(p.lo_exprs.as_ptr()))?;
+    l = list_concat(l, p2u(p.hi_exprs.as_ptr()))?;
+    l = list_concat(l, p2u(p.dim_set_exprs.as_ptr()))?;
     if !p.spec.topk && !p.spec.scan {
-        l = list_concat(l, (p.dim_null_exprs) as usize as u64)?;
-        l = list_concat(l, (p.dim_flt_null_exprs) as usize as u64)?;
-        l = list_concat(l, (p.lookup_null_exprs) as usize as u64)?;
+        l = list_concat(l, p2u(p.dim_null_exprs.as_ptr()))?;
+        l = list_concat(l, p2u(p.dim_flt_null_exprs.as_ptr()))?;
+        l = list_concat(l, p2u(p.lookup_null_exprs.as_ptr()))?;
     }
     if p.spec.topk {
         let q3 = scope_pg::query_limits(scope_pg::planner_query(p.root.as_ptr().cast())?.0)?;
@@ -218,8 +218,10 @@ pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
             l = lappend(l, q3.1)?;
         }
     }
-    if p.spec.has_member_cover && !p.member_cover_expr.is_null() {
-        l = lappend(l, (p.member_cover_expr) as usize as u64)?;
+    if p.spec.has_member_cover
+        && let Some(expr) = p.member_cover_expr
+    {
+        l = lappend(l, p2u(expr.as_ptr()))?;
     }
     if p.spec.scan {
         crate::plan::rewrites::path_build::spec_collect_params_impl(&p.scan_spec, &mut |param| {
@@ -337,11 +339,11 @@ fn fact_ndv(p: &ScopePlan<'_>, col: i32) -> Result<f64, SiftError> {
         return Ok(1.0);
     }
     let fid = scope_pg::relation_base(p.fact.as_ptr().cast())?.0 as u32;
-    let oid = scope_pg::range_relation(rte_fetch(p.root.as_ptr().cast(), fid)?)?.0;
+    let oid = p.root.rte(fid).map_or(0, |rte| u64::from(rte.relid()));
     let ty = cat::tail::attribute_type(oid, att as u64)?[0];
     let var = cat::make_var(u64::from(fid), ty, u64::MAX, 0, att as u64)?;
     let rows = scope_pg::relation_size(p.fact.as_ptr().cast())?[0];
-    Ok(f64::from_bits(cat::tail::estimate_groups(p.root.as_ptr().cast(), list_make1(p2u(var))?, rows)?)
+    Ok(f64::from_bits(cat::tail::estimate_groups(p.root.as_ptr().cast(), list_make1(p2u(var.as_ptr()))?, rows)?)
         .max(1.0)
         .round())
 }
@@ -408,7 +410,7 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     let has_member_distinct =
         p.spec.aggs().iter().any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
     let months = if has_member_distinct && p.spec.ranged {
-        unsafe { crate::plan::scope::window::scope_month_reads(p) }
+        crate::plan::scope::window::scope_month_reads(p)
     } else {
         Default::default()
     };

@@ -1,7 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::abi::scope::{
-    CScopeDimJoin, CScopeLookupJoin, CScopeLookupRel, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan,
+    CScopeDimJoin, CScopeLookupJoin, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, LookupRelation, ScopePlan,
     pg_regrow_array,
 };
 use crate::plan::consts::AGG_REFUSE_SCOPE;
@@ -21,12 +21,12 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, list_nth, pg_alloc_typed, relids, u2p,
+    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, p2u, pg_alloc_typed, relids, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::{iter, mem, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
@@ -41,13 +41,13 @@ pub unsafe fn sift_rs_scope_plan_add_col(
     what: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        for te in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.scan_tlist.cast()) {
-            let te_expr = crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
+        for te in plan.scan_tlist.iter().flatten() {
+            let te_expr = opt_abi(te.expr()).as_ptr();
             if expr_eq(te_expr, e.as_ptr())? {
                 return Ok(());
             }
         }
-        let _ = tail::target_list_add((&raw mut plan.scan_tlist).cast(), copy_obj((e.as_ptr()) as usize as u64)?)?;
+        tail::target_list_add(&mut plan.scan_tlist, copy_obj((e.as_ptr()) as usize as u64)?)?;
         {
             pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
             let idx = plan.spec.ncols as usize;
@@ -66,13 +66,11 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         if ncols == 0 {
             return Ok(());
         }
-        let target_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(target_exprs.as_ptr().cast());
+        let target_iter = target_exprs.iter();
         let mut tmatches = vec![-1i32; target_iter.len()];
         for (tm, e) in tmatches.iter_mut().zip(target_iter) {
-            for (i, te) in
-                sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.scan_tlist.cast()).take(ncols).enumerate()
-            {
-                if expr_eq(crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0), e)? {
+            for (i, te) in plan.scan_tlist.iter().take(ncols).enumerate() {
+                if expr_eq(opt_abi(te.and_then(|te| te.expr())).as_ptr(), opt_abi(e).as_ptr())? {
                     *tm = i as i32;
                     break;
                 }
@@ -84,20 +82,20 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         let n = sift_scope_plan::plan_core::order_like_target_perm(&tmatches, &cols_in, &mut perm, &mut cols_out);
         let mut sorted = 0u64;
         for (i, &pi) in perm.iter().enumerate().take(n) {
-            let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
-            let _ = nodes::set_targetentry_resno(PgRef::from_raw(crate::pg::node_ptr(te)), (i + 1) as u64)?;
-            sorted = lappend(sorted, te)?;
+            let te = plan.scan_tlist.get(pi as usize);
+            let _ = nodes::set_targetentry_resno(opt_abi(te), (i + 1) as u64)?;
+            sorted = lappend(sorted, p2u(te.as_ptr()))?;
         }
         opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
-        plan.scan_tlist = u2p(sorted);
+        plan.scan_tlist = PgListRef::from_raw(u2p(sorted));
         Ok(())
     }
 }
-pub fn reset_plan_spec(plan: &mut ScopePlan<'_>, ord: c_int) {
+pub fn reset_plan_spec(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<(), SiftError> {
+    use sift_pg_base::pg::RelFields;
     let key_type = plan.spec.key_type;
-    let relid = tail::relation_info(plan.irel.cast()).map_or(0, |r| r[0] as u32);
-    let summary_oid =
-        if plan.summary.is_null() { 0 } else { tail::relation_info(plan.summary.cast()).map_or(0, |r| r[0] as u32) };
+    let relid = plan.base_relation()?.oid();
+    let summary_oid = plan.summary_index.map_or(0, |index| index.indexoid());
     let mut sp: CScopeSpec = sift_pg_base::zero::FromZeros::new_zeroed();
     sp.relid = relid;
     sp.summary_oid = summary_oid;
@@ -115,33 +113,32 @@ pub fn reset_plan_spec(plan: &mut ScopePlan<'_>, ord: c_int) {
     plan.cap_lookup_groups = 0;
     plan.key_expr = None;
     plan.month_expr = None;
-    plan.dim_group_expr = ptr::null_mut();
-    plan.member_cover_expr = ptr::null_mut();
-    plan.bin_band_expr = ptr::null_mut();
-    plan.member_cover_path = ptr::null_mut();
+    plan.member_cover_expr = None;
+    plan.bin_band_expr = None;
+    plan.member_cover_path = None;
     plan.pairs_member_att = 0;
     plan.bin_qual_meas = -1;
     plan.bin_qual_mask = 63;
-    if plan.ndim_rels > 0 {
-        plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.ndim_rels as usize, true).unwrap_or(ptr::null_mut());
+    if !plan.dim_rels.is_empty() {
+        plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.dim_rels.len(), true)?;
     }
-    if plan.nlookup_rels > 0 {
-        plan.spec.lookups =
-            pg_alloc_typed::<CScopeLookupJoin>(plan.nlookup_rels as usize, true).unwrap_or(ptr::null_mut());
+    if !plan.lookup_rels.is_empty() {
+        plan.spec.lookups = pg_alloc_typed::<CScopeLookupJoin>(plan.lookup_rels.len(), true)?;
     }
-    plan.dim_null_exprs = ptr::null_mut();
-    plan.lookup_null_exprs = ptr::null_mut();
-    plan.lo_exprs = ptr::null_mut();
-    plan.hi_exprs = ptr::null_mut();
-    plan.dim_set_exprs = ptr::null_mut();
-    plan.period_exprs = ptr::null_mut();
-    plan.map_out_exprs = ptr::null_mut();
-    plan.scan_tlist = ptr::null_mut();
-    plan.f8_aggs = ptr::null_mut();
+    plan.dim_null_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.lookup_null_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.lo_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.hi_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.dim_set_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.period_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.map_out_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.scan_tlist = sift_pg_base::pg::borrow::PgListRef::NIL;
+    plan.f8_aggs.clear();
     plan.map_has_cuts = false;
     plan.has_map_distinct_id = false;
     plan.has_map_distinct_ent = false;
     plan.has_distinct_agg = false;
+    Ok(())
 }
 fn extract_agg_target_vecs(aggs: &[sift_pg_agg_abi::acc::CSiftAggCall]) -> (Vec<u32>, Vec<i32>, Vec<i32>) {
     let (mut kinds, mut fclauses, mut attnos) =
@@ -192,7 +189,7 @@ enum Source {
 }
 impl ScopePlan<'_> {
     pub fn boxed_copy(&self) -> Box<Self> {
-        Box::write(Box::new_uninit(), *self)
+        Box::new(self.clone())
     }
     /// Takes back the store and index that `base` has, all that a rejected index changes.
     fn bind_as(&mut self, base: &Self) {
@@ -206,27 +203,28 @@ impl ScopePlan<'_> {
         self.spec.has_member_rel || self.spec.has_cover_probe || self.pairs_member_att != 0
     }
 }
-fn compile_scope(
-    plan: &mut ScopePlan<'_>,
-    lookups: (c_int, *mut CScopeLookupRel),
+fn compile_scope<'p>(
+    plan: &mut ScopePlan<'p>,
+    lookups: &[LookupRelation<'p>],
     ord: c_int,
     source: Source,
     extra: *mut PgGroupPathExtra,
     out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let reset = |plan: &mut ScopePlan<'_>| {
-        (plan.nlookup_rels, plan.lookup_rels) = lookups;
-        reset_plan_spec(plan, ord);
+    let reset = |plan: &mut ScopePlan<'p>| {
+        plan.lookup_rels.clear();
+        plan.lookup_rels.extend_from_slice(lookups);
+        reset_plan_spec(plan, ord)
     };
-    reset(plan);
+    reset(plan)?;
     if !scope_matches(plan, ord)? || !plan_pairs_groups_ok(plan)? {
         return Ok(false);
     }
     let compiled = match source {
         Source::Summary => plan.has_exec() && compile::compile_target(plan, extra, out)?,
         Source::Facts => {
-            plan.summary.is_null() && !plan.covers_member() && {
-                reset(plan);
+            plan.summary_index.is_none() && !plan.covers_member() && {
+                reset(plan)?;
                 compile::compile_scan(plan, extra, out)?
             }
         }
@@ -240,20 +238,20 @@ fn compile_index(
     extra: *mut PgGroupPathExtra,
     out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let lookups = (plan.nlookup_rels, plan.lookup_rels);
+    let lookups = mem::take(&mut plan.lookup_rels);
     plan.open()?;
     let mut found = false;
     for ord in 0..plan.scopes()? {
-        found = compile_scope(plan, lookups, ord, source, extra, out)?
+        found = compile_scope(plan, &lookups, ord, source, extra, out)?
             && like.map_or(Ok(true), |like| scope_alike(like, plan))?;
         if found {
             break;
         }
     }
-    if !found && source == Source::Summary && !plan.summary.is_null() {
+    if !found && source == Source::Summary && plan.summary_index.is_some() {
         plan_refuse_derived(plan)?;
     }
-    plan.close()?;
+    plan.opened = None;
     Ok(found)
 }
 /// Completes `plan` with the cheapest of the table and its indexes that answers the query from `source`.
@@ -267,7 +265,7 @@ fn compile_relation<'p>(
     plan.summary_index = None;
     plan.index = None;
     plan.leaf_index = None;
-    plan.table_opfamily = ptr::null();
+    plan.table_opfamily = &[];
     let rel = plan.table();
     let indexes = rel.indexlist().of::<IndexOptInfo>();
     let mut best: Option<(f64, Box<ScopePlan<'p>>)> = None;
@@ -287,10 +285,10 @@ fn compile_relation<'p>(
                 best = Some((cost, mem::replace(&mut candidate, plan.boxed_copy())));
                 continue;
             }
-        } else if plan.why.is_null() {
-            plan.why = candidate.why;
+        } else if plan.why.is_none() {
+            plan.why = candidate.why.take();
         }
-        *candidate = *plan;
+        candidate.as_mut().clone_from(plan);
     }
     let Some((_, cheapest)) = best else {
         return Ok(false);
@@ -322,8 +320,7 @@ fn pair_plan<'p>(
         return Ok(None);
     };
     let partitioned = partitioned_rel_ok_impl(Some(tc.query.root()), Some(plan.fact))?;
-    let ok = (partitioned || fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())?)
-        && joined_pairs(&mut plan)?;
+    let ok = (partitioned || fact_ok(plan.root, plan.fact)) && joined_pairs(&mut plan)?;
     Ok(ok.then_some((plan, partitioned)))
 }
 fn compile_partitions<'p>(
@@ -378,7 +375,7 @@ fn add_upper_paths(
     if joins > 1 + c_int::from(semi.folded != 0) {
         return refuse_shape(&tc, &semi);
     }
-    let mut why = ptr::null::<c_char>();
+    let mut why = None;
     for (fact, pairs) in [(first, second), (second, first)] {
         let Some((mut plan, partitioned)) = pair_plan(&tc, fact, pairs)? else {
             continue;
@@ -386,12 +383,12 @@ fn add_upper_paths(
         if add_first_path(&tc, &mut plan, partitioned)? {
             return Ok(());
         }
-        if why.is_null() && !partitioned {
-            why = plan.why;
+        if why.is_none() && !partitioned {
+            why = plan.why.take();
         }
     }
-    if !try_joined_relations(&tc)? && !why.is_null() {
-        refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, false);
+    if !try_joined_relations(&tc)? && why.is_some() {
+        refuse::arm_refused_rs("scope", AGG_REFUSE_SCOPE, why.as_deref(), false, 0.0)?;
     }
     Ok(())
 }

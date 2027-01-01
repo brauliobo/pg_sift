@@ -40,7 +40,7 @@ pub fn compile_facts(
             (*facts).tab_att = columns.map_or(ptr::null(), <[i16]>::as_ptr);
         };
         start();
-        let irel = plan.irel;
+        let irel = plan.base_relation()?.as_ptr();
         let mut found = guard(|| sift_agg_compile_fact_source(facts.cast(), extra.cast(), irel.cast()))?;
         let member_type = inspect::relation_attr(irel.cast(), i64::from(plan.spec.member_col)).ty as u32;
         if !found && !plan.spec.by_key && unnest_match_type_impl(member_type)? {
@@ -65,7 +65,7 @@ pub fn compile_facts(
         if !found || (part.is_some() && !crate::ile::host_spec::sift_agg_spec_renames(spec)?) {
             return Ok(false);
         }
-        plan.fact_tlist = (*facts).scan_tlist;
+        plan.fact_tlist = sift_pg_base::pg::borrow::PgListRef::from_raw((*facts).scan_tlist.cast());
         plan.scan_top = *ptr::from_ref(spec).cast();
         plan.scan_spec = plan.scan_top;
         if part.is_some() {

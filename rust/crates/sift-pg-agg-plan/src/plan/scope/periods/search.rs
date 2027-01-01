@@ -46,7 +46,7 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, period_rel: PlannedRel<'p>, fact: i32, pairs
         return Ok(false);
     };
     plan.period_rel = Some(period_rel.rel);
-    if !fact_ok(tc.query.root().as_ptr().cast(), plan.fact.as_ptr().cast())? {
+    if !fact_ok(plan.root, plan.fact) {
         return Ok(false);
     }
     let conditions = scope_pg::relation_shape(plan.fact.as_ptr().cast())?.2;

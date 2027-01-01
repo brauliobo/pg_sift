@@ -13,8 +13,8 @@ use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
     plan_topk_step,
 };
-use core::ffi::{c_char, c_int};
-use core::{iter, ptr};
+use core::ffi::c_int;
+use core::iter;
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
@@ -26,9 +26,9 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, off
     plan.open()?;
     let mut found = false;
     for ord in 0..plan.scopes()? {
-        reset_plan_spec(plan, ord);
+        reset_plan_spec(plan, ord)?;
         plan.spec.topk = true;
-        plan.fact_tlist = ptr::null_mut();
+        plan.fact_tlist = sift_pg_base::pg::borrow::PgListRef::NIL;
         if !scope_matches(plan, ord)? || !key_filter(plan)? || !key_bound(plan) {
             continue;
         }
@@ -40,9 +40,7 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, off
             }
         }
         match failed {
-            Some(step) if plan.why.is_null() => {
-                plan.why = crate::plan::scope::pg_leaf::cstr_to_pg(topk_refusal_why(step))?
-            }
+            Some(step) if plan.why.is_none() => plan.why = Some(topk_refusal_why(step).into()),
             Some(_) => {}
             None => found = semi_ok(plan)?,
         }
@@ -50,7 +48,7 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, off
             break;
         }
     }
-    plan.close()?;
+    plan.opened = None;
     plan.spec.topk = found;
     plan.spec.limit = limit;
     plan.spec.offset = offset;
@@ -65,11 +63,10 @@ fn add_topk_paths<'p>(
 ) -> Result<(), SiftError> {
     let query = planning.root();
     let root = query.as_ptr().cast();
-    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, crate::pg::opt_abi(input_rel))?
-    else {
+    let Some((rtis, target, limit, offset)) = plan_topk_precheck(root, crate::pg::opt_abi(input_rel))? else {
         return Ok(());
     };
-    let mut why = ptr::null::<c_char>();
+    let mut why = None;
     let pairs = rtis.iter().flat_map(|fact| rtis.iter().map(move |pairs| (*fact, *pairs)));
     for (fact_rti, pairs_rti) in pairs.filter(|(fact, pairs)| fact != pairs) {
         let (Some(fact), Some(pairs)) = (query.rel(fact_rti as u32), query.rel(pairs_rti as u32)) else {
@@ -77,7 +74,7 @@ fn add_topk_paths<'p>(
         };
         let mut plan = ScopePlan::new(ops, query, fact);
         plan.pairs = Some(pairs);
-        if !plan_topk_pair_ok(&mut plan, base_rels, target, rtis.len() as i32)? {
+        if !plan_topk_pair_ok(&mut plan, &rtis)? {
             continue;
         }
         let indexes = fact.indexlist().of::<IndexOptInfo>();
@@ -85,7 +82,7 @@ fn add_topk_paths<'p>(
             let usable = match index {
                 None => plan.table_usable()?,
                 Some(index) => {
-                    plan.table_opfamily = ptr::null();
+                    plan.table_opfamily = &[];
                     plan.take_index(fact, index)?
                 }
             };
@@ -96,12 +93,12 @@ fn add_topk_paths<'p>(
                 return Ok(());
             }
         }
-        if why.is_null() {
-            why = plan.why;
+        if why.is_none() {
+            why = plan.why.take();
         }
     }
-    if !why.is_null() {
-        refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, false);
+    if why.is_some() {
+        refuse::arm_refused_rs("scope", AGG_REFUSE_SCOPE, why.as_deref(), false, 0.0)?;
     }
     Ok(())
 }
@@ -132,7 +129,7 @@ fn routed_scope(
     plan.open()?;
     let mut routed = None;
     for ord in 0..plan.scopes()? {
-        reset_plan_spec(plan, ord);
+        reset_plan_spec(plan, ord)?;
         let direct = scope_matches(plan, ord)?
             && is_int_oid(plan.spec.key_type)
             && fact_attno(plan, plan.layout.member_col)? == fact_att
@@ -152,7 +149,7 @@ fn routed_scope(
             break;
         }
     }
-    plan.close()?;
+    plan.opened = None;
     Ok(routed)
 }
 /// The scope, the keys and the summary index, or 0, that list the rows of `fact_att` by the column `pairs_att` of `pairs`.
@@ -167,9 +164,6 @@ pub unsafe fn scope_route_key(
     [fact_att, pairs_att]: [i16; 2],
     summaries: bool,
 ) -> Result<Option<(c_int, *mut Expr, u32)>, SiftError> {
-    if !plan_route_fact_ok(root, fact.cast())? {
-        return Ok(None);
-    }
     // SAFETY: as the caller answers; the operations of a store are static.
     unsafe {
         let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
@@ -177,6 +171,9 @@ pub unsafe fn scope_route_key(
             let Some(fact) = query.given(fact.cast()) else {
                 return Ok(None);
             };
+            if !plan_route_fact_ok(query.root(), fact)? {
+                return Ok(None);
+            }
             let mut plan = ScopePlan::new(ops, query.root(), fact);
             (plan.pairs, plan.index) = (query.given(pairs.cast()), query.given(index.cast()));
             plan.route = true;

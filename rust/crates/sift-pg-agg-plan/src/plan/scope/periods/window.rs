@@ -7,11 +7,13 @@ use sift_scope_plan::window::{
     OID_TIMESTAMPTZ, USECS_PER_DAY, pg_days_to_ymd,
 };
 
-unsafe fn bound_expr_day(exprs: *const sift_pg_sys::List, idx: usize, strat: i32, is_hi: bool) -> Option<i64> {
-    let Some(e) = (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(exprs, idx) }) else {
-        return None;
-    };
-    let b = window_bound(e.cast_const(), strat);
+fn bound_expr_day(
+    exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+    idx: usize,
+    strat: i32,
+    is_hi: bool,
+) -> Option<i64> {
+    let b = window_bound(exprs.get(idx), strat);
     if !b.is_const || b.is_null {
         return None;
     }
@@ -41,7 +43,7 @@ unsafe fn bound_expr_day(exprs: *const sift_pg_sys::List, idx: usize, strat: i32
     Some(d)
 }
 
-pub unsafe fn window_grain_buckets(p: &ScopePlan<'_>) -> Option<f64> {
+pub fn window_grain_buckets(p: &ScopePlan<'_>) -> Option<f64> {
     if !p.spec.by_month || p.month_expr.is_none() || !p.spec.ranged {
         return None;
     }
@@ -56,15 +58,11 @@ pub unsafe fn window_grain_buckets(p: &ScopePlan<'_>) -> Option<f64> {
         let mut lo_day = i64::MIN;
         let mut hi_day = i64::MAX;
         for (i, &st) in lower.iter().enumerate() {
-            let Some(d) = (unsafe { bound_expr_day(p.lo_exprs.cast(), pi * lower.len() + i, st, false) }) else {
-                return None;
-            };
+            let d = bound_expr_day(p.lo_exprs, pi * lower.len() + i, st, false)?;
             lo_day = lo_day.max(d);
         }
         for (i, &st) in upper.iter().enumerate() {
-            let Some(d) = (unsafe { bound_expr_day(p.hi_exprs.cast(), pi * upper.len() + i, st, true) }) else {
-                return None;
-            };
+            let d = bound_expr_day(p.hi_exprs, pi * upper.len() + i, st, true)?;
             hi_day = hi_day.min(d);
         }
         if lo_day == i64::MIN || hi_day == i64::MAX {

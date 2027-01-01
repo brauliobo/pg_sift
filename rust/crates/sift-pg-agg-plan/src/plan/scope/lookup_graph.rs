@@ -2,14 +2,10 @@ use crate::guard::opt_slice_mut;
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{CScopeLookupGroup, ScopePlan, pg_regrow_array};
 use crate::plan::scope::dim_map::layout_dims_vec;
-use crate::plan::scope::lookup_map::{
-    lookup_append_nulls, lookup_build_path, lookup_est_groups, lookup_fk_col, lookup_rel_cost_rows, lookup_walk_outs,
-};
+use crate::plan::scope::lookup_map::{lookup_append_nulls, lookup_est_groups, lookup_rel_cost_rows, lookup_walk_outs};
 use crate::plan::scope::pg_leaf::{cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::c_int;
-use sift_abi::PgNode;
-use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_scope_plan::lookup::{
     LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups, lookup_group_rows_clamp,
@@ -30,14 +26,14 @@ pub unsafe fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
-            let n = plan.nlookup_rels.max(0) as usize;
+            let n = plan.lookup_rels.len();
             if n == 0 {
                 ok = true;
                 return Ok(());
             }
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
-                let lr = plan.lookup_rels()[k];
+                let lr = plan.lookup_rels[k];
                 if lr.nkeys <= 0 {
                     return Ok(());
                 }
@@ -45,7 +41,7 @@ pub unsafe fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
                 let mut kin = [LookupKeyCompileIn::default(); 8];
                 let mut kout = [LookupKeyCompileOut::default(); 8];
                 for (j, slot) in kin.iter_mut().enumerate().take(nk) {
-                    let fcol = if lr.keys[j].kind == 2 { 0 } else { lookup_fk_col(plan, lr.keys[j].fk_att)? };
+                    let fcol = if lr.keys[j].kind == 2 { 0 } else { plan.fact_column(lr.keys[j].fk_att)? };
                     *slot = LookupKeyCompileIn { kind: lr.keys[j].kind, fact_idx_col: fcol };
                 }
                 if !compile_lookup_keys(
@@ -70,60 +66,52 @@ pub unsafe fn sift_agg_scope_compile_lookups(plan: &mut ScopePlan<'_>) -> bool {
                     lk.keys[j].dim = ko.dim;
                 }
             }
-            plan.spec.nlookups = plan.nlookup_rels;
+            plan.spec.nlookups = plan.lookup_rels.len() as i32;
             ok = true;
             Ok(())
         })();
         ok
     }
 }
-pub unsafe fn sift_agg_scope_finalize_lookups(plan: &mut ScopePlan<'_>) -> bool {
-    unsafe {
-        let mut ok = false;
-        let _: Result<(), sift_host::SiftError> = (|| {
-            if plan.spec.nlookups == 0 {
-                ok = true;
-                return Ok(());
-            }
-            let lks = plan.spec.lookups();
-            let has_member = lks.iter().any(|lk| {
-                let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
-                lk.keys[..nk].iter().any(|k| k.kind == 3)
-            });
-            let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
-            let aggs = plan.spec.aggs();
-            let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
-            let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();
-            let has_keys_col = plan.spec.cols().contains(&-3);
-            let whole = sift_agg_scope_windows_whole_units(plan);
-            ok = finalize_lookups(
-                plan.spec.nlookups,
-                plan.leaf.is_some(),
-                has_member,
-                plan.spec.by_member,
-                plan.layout.has_entity_month,
-                plan.layout.has_em_day_masks,
-                plan.layout.has_dsets,
-                plan.spec.key_given,
-                plan.spec.key_array,
-                plan.spec.by_key,
-                plan.spec.nkey_rel_groups,
-                plan.spec.by_month,
-                grain,
-                whole,
-                &kinds,
-                &fclauses,
-                has_keys_col,
-            );
-            Ok(())
-        })();
-        ok
+pub fn sift_agg_scope_finalize_lookups(plan: &ScopePlan<'_>) -> bool {
+    if plan.spec.nlookups == 0 {
+        return true;
     }
+    let lks = plan.spec.lookups();
+    let has_member = lks.iter().any(|lk| {
+        let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
+        lk.keys[..nk].iter().any(|k| k.kind == 3)
+    });
+    let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
+    let aggs = plan.spec.aggs();
+    let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
+    let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();
+    let has_keys_col = plan.spec.cols().contains(&-3);
+    let whole = sift_agg_scope_windows_whole_units(plan);
+    finalize_lookups(
+        plan.spec.nlookups,
+        plan.leaf.is_some(),
+        has_member,
+        plan.spec.by_member,
+        plan.layout.has_entity_month,
+        plan.layout.has_em_day_masks,
+        plan.layout.has_dsets,
+        plan.spec.key_given,
+        plan.spec.key_array,
+        plan.spec.by_key,
+        plan.spec.nkey_rel_groups,
+        plan.spec.by_month,
+        grain,
+        whole,
+        &kinds,
+        &fclauses,
+        has_keys_col,
+    )
 }
 pub unsafe fn sift_agg_scope_lookup_cost(plan: &ScopePlan<'_>, out_rows: f64) -> f64 {
     let mut total = 0.0;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let lrs = plan.lookup_rels();
+        let lrs = &plan.lookup_rels;
         let n = lrs.len();
         if n == 0 {
             return Ok(());
@@ -148,7 +136,15 @@ pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     out: NodeOpt<'_>,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
-    unsafe { crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.nlookup_rels, lookup_walk_outs) }
+    unsafe {
+        crate::plan::scope::pg_leaf::walk_plan_outs(
+            p,
+            out,
+            extra,
+            |plan| plan.lookup_rels.len() as i32,
+            lookup_walk_outs,
+        )
+    }
 }
 pub unsafe fn sift_agg_scope_lookup_group_rows(plan: &ScopePlan<'_>, expr: NodeOpt<'_>, dim: *mut f64) -> bool {
     unsafe {
@@ -193,7 +189,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
             let lks = opt_slice_mut(plan.spec.lookups, ku + 1);
             lks[ku].out_exprs = u2p(lappend((lks[ku].out_exprs) as usize as u64, (e.as_ptr()) as usize as u64)?);
             let attr = list_len((lks[ku].out_exprs) as usize as u64)? - 1;
-            if plan.lookup_rels()[ku].left {
+            if plan.lookup_rels[ku].left {
                 lookup_append_nulls(plan, k, e, has_map_key)?;
             }
             let s = plan.spec.nlookup_groups;
@@ -210,15 +206,4 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         })();
         slot
     }
-}
-pub(crate) fn collect_paths(count: i32, build: impl Fn(i32) -> Result<*mut PgNode, SiftError>) -> *mut PgNode {
-    let mut paths = 0u64;
-    let _: Result<(), SiftError> = (0..count).try_for_each(|index| {
-        paths = lappend(paths, build(index)? as usize as u64)?;
-        Ok(())
-    });
-    u2p(paths)
-}
-pub unsafe fn sift_agg_scope_lookup_paths(p: &ScopePlan<'_>) -> *mut PgNode {
-    collect_paths(p.nlookup_rels, |index| lookup_build_path(p, index))
 }

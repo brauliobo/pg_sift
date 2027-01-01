@@ -1,10 +1,11 @@
+use sift_pg_base::pg::planner;
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
 #[cfg(feature = "host-pg")]
 pub mod subplan_2hop;
 use crate::guard;
 use crate::pg::NodeOpt;
-use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, ScopePlan};
+use crate::plan::abi::scope::{CScopeDimGroup, ScopePlan};
 use crate::plan::consts::{
     F_JSONB_EXISTS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
@@ -57,12 +58,6 @@ pub(super) fn pack_special_joins(root: PgRef<'_, PlannerInfo>) -> (Vec<u32>, Vec
         })
         .collect();
     (pool, joins)
-}
-pub fn dim_fk_col(pl: &ScopePlan<'_>, k: i32) -> Result<i32, SiftError> {
-    let fact_id = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
-    let fk_att = pl.dim_rels()[k as usize].fk_att;
-    let fv = cat::make_var(fact_id, 0, 0, 0, fk_att as u64)?;
-    index_col(pl, fv)
 }
 pub fn add_dim_str(pl: &mut ScopePlan<'_>, s: &str) -> Result<i32, SiftError> {
     unsafe {
@@ -366,26 +361,23 @@ pub fn dim_extract_pred(
     }
     Ok(None)
 }
-pub fn dim_build_join_path(pl: &ScopePlan<'_>, k: i32) -> Result<*mut PgNode, SiftError> {
-    let dr_s = &pl.dim_rels()[k as usize];
-    let dj = &pl.spec.dim_joins()[k as usize];
-    let (root, dr, pk_att, pk_type) =
-        (pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), dr_s.rel, dr_s.pk_att, dr_s.pk_type);
-    let dr_id = scope_pg::relation_base(dr.cast())?.0;
+pub fn dim_build_join_path<'p>(pl: &ScopePlan<'p>, k: usize) -> Result<PgRef<'p, sift_pg_sys::pg::Path>, SiftError> {
+    let dr_s = &pl.dim_rels[k];
+    let dj = &pl.spec.dim_joins()[k];
+    let (dr, pk_att, pk_type) = (dr_s.rel, dr_s.pk_att, dr_s.pk_type);
+    let dr_id = u64::from(dr.relid());
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
-    let pt = cat::empty_target()?;
-    let _ = cat::add_column(pt, v)?;
+    let pt = planner::empty_target()?;
+    planner::add_to_target(pt, v)?;
     for (list, output) in [(dj.out_exprs, true), (dj.filter_exprs, false)] {
         let items = unsafe { PgListRef::<sift_pg_sys::Node>::from_raw(list.cast()) };
         for item in items.iter().flatten() {
             let expr = cat::Rewrite::StripNullingRels.apply(item)?;
             let expr = if output { rewrite_lookup_subplans(pl.root, expr)? } else { expr };
-            cat::add_column(pt, expr.as_ptr().cast())?;
+            planner::add_to_target(pt, expr)?;
         }
     }
-    let _ = cat::cost_target(root.cast(), pt)?;
-    let ch = scope_pg::relation_shape(dr.cast())?.3;
-    Ok(cat::project_path(root.cast(), dr.cast(), ch, pt)?)
+    cat::project_path(pl.root, dr, pt)
 }
 pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = tail::type_operators(u64::from(typid), 0x200)?.0 as u32;
@@ -419,19 +411,16 @@ pub fn scope_unique_col_oid(drel: NodeOpt<'_>, pk_att: i16, ec: u64) -> Result<u
     let ec_opfs = scope_pg::equivalence(ec, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
-pub fn add_dim_rel(
-    pl: &mut ScopePlan<'_>,
-    drel: *mut PgNode,
+pub fn add_dim_rel<'p>(
+    pl: &mut ScopePlan<'p>,
+    drel: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
     out: *mut PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     dim_relids: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if drel.is_null() {
-            return Ok(false);
-        }
         let root = pl.root.as_ptr().cast::<c_void>();
-        let dr = drel;
+        let dr = drel.as_ptr().cast();
         let d0 = scope_pg::relation_base(dr)?;
         let d3 = scope_pg::relation_shape(dr)?;
         let mut is_union_all = false;
@@ -454,43 +443,21 @@ pub fn add_dim_rel(
                 return Ok(false);
             }
         }
-        let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) = (false, 0i16, 0i16, 0u32, 0u32);
+        let Some(mut dim) = dim_join_edge(pl.root, pl.fact, drel, !is_union_all, false)? else { return Ok(false) };
         let mut used_out = false;
-        if !dim_join_edge(
-            pl.root,
-            pl.fact,
-            PgRef::from_raw(dr),
-            &mut is_left,
-            &mut pk_att,
-            &mut fk_att,
-            &mut pk_type,
-            &mut pk_index,
-            !is_union_all,
-            false,
-        )? || !check_dim_output_usage(
+        if !check_dim_output_usage(
             PgRef::from_raw(root.cast()),
             d0.0 as u32,
             PgRef::from_raw(out),
             PgRef::from_raw(extra.cast()),
-            pk_att,
+            dim.pk_att,
             &mut used_out,
         )? {
             return Ok(false);
         }
-        {
-            let slot = pl.ndim_rels as usize;
-            crate::guard::opt_slice_mut(pl.dim_rels, slot + 1)[slot] = CScopeDimRel {
-                rel: drel.cast(),
-                pk_att,
-                fk_att,
-                pk_type,
-                pk_index: 0,
-                left: is_left,
-                check_dup: is_union_all,
-            };
-            pl.ndim_rels += 1;
-            *dim_relids = u2p(bms_add((*dim_relids) as usize as u64, d0.0 as i32)?);
-        }
+        dim.pk_index = 0;
+        pl.dim_rels.push(dim);
+        *dim_relids = u2p(bms_add((*dim_relids) as usize as u64, d0.0 as i32)?);
         Ok(true)
     }
 }

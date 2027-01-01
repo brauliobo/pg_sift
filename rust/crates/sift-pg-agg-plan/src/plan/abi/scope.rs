@@ -6,7 +6,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::PgInterval;
@@ -91,7 +91,7 @@ pub struct CScopeDimJoin {
 }
 /// C-ABI mirror of `ScopeLookupKey` (`src/agg/star/ffi.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeLookupKey {
     pub kind: u8,
     pub dim: c_int,
@@ -125,20 +125,21 @@ pub struct CScopeLookupGroup {
     pub is_key: bool,
     pub has_map_key: bool,
 }
-/// C-ABI mirror of `ScopeLookupRel` (`src/agg/star/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CScopeLookupRel {
-    pub rel: *mut sift_abi::HostRelOptInfo,
+pub struct LookupRelation<'p> {
+    pub rel: PgRef<'p, pg::RelOptInfo>,
     pub left: bool,
     pub nkeys: c_int,
     pub keys: [CScopeLookupKey; SCOPE_LOOKUP_MAX_KEYS_C],
 }
-/// C-ABI mirror of `ScopeDimRel` (`src/agg/star/ffi.h`).
-#[repr(C)]
+impl<'p> LookupRelation<'p> {
+    pub fn new(rel: PgRef<'p, pg::RelOptInfo>, left: bool) -> Self {
+        Self { rel, left, nkeys: 0, keys: [CScopeLookupKey::default(); SCOPE_LOOKUP_MAX_KEYS_C] }
+    }
+}
 #[derive(Copy, Clone, Debug)]
-pub struct CScopeDimRel {
-    pub rel: *mut sift_abi::HostRelOptInfo,
+pub struct Dimension<'p> {
+    pub rel: PgRef<'p, pg::RelOptInfo>,
     pub pk_att: i16,
     pub fk_att: i16,
     pub pk_type: u32,
@@ -255,24 +256,8 @@ pub struct CScopeSpec {
     pub lc_filter_vals: *mut PgList,
 }
 impl ScopePlan<'_> {
-    pub fn dim_rels(&self) -> &[CScopeDimRel] {
-        // SAFETY: `ScopePlan` invariant guarantees `dim_rels` holds `ndim_rels` items when non-null.
-        unsafe { opt_slice(self.dim_rels, self.ndim_rels.max(0) as usize) }
-    }
-    pub fn lookup_rels(&self) -> &[CScopeLookupRel] {
-        // SAFETY: `ScopePlan` invariant guarantees `lookup_rels` holds `nlookup_rels` items when non-null.
-        unsafe { opt_slice(self.lookup_rels, self.nlookup_rels.max(0) as usize) }
-    }
-    pub fn table_opfamily(&self, len: usize) -> &[u32] {
-        // SAFETY: caller supplies the valid length of `table_opfamily` when non-null.
-        unsafe { opt_slice(self.table_opfamily, len) }
-    }
     pub fn table_opfamily_at(&self, col: usize) -> u32 {
-        self.table_opfamily(col.saturating_add(1)).get(col).copied().unwrap_or(0)
-    }
-    /// The relation that holds the scopes: the summary index, or the index of the facts.
-    pub fn owner(&self) -> *mut sift_abi::HostRel {
-        if self.summary.is_null() { self.irel } else { self.summary }
+        self.table_opfamily.get(col).copied().unwrap_or(0)
     }
 }
 impl CScopeSpec {
@@ -328,7 +313,7 @@ impl CScopeSpec {
 }
 sift_pg_base::from_zeros!(CScopeSpec);
 /// How one table and the rows that select its groups are answered from a scope summary.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ScopePlan<'p> {
     pub scope: &'p CSiftScopeOpsPrefix,
     pub ops: Option<&'p CSiftStoreOps>,
@@ -338,64 +323,60 @@ pub struct ScopePlan<'p> {
     pub leaf_index: Option<PgRef<'p, pg::IndexOptInfo>>,
     pub pairs: Option<PgRef<'p, pg::RelOptInfo>>,
     pub index: Option<PgRef<'p, pg::IndexOptInfo>>,
-    pub irel: *mut sift_abi::HostRel,
-    pub summary: *mut sift_abi::HostRel,
+    pub opened: Option<std::rc::Rc<crate::plan::scope::store::ScopeSource>>,
     pub summary_index: Option<PgRef<'p, pg::IndexOptInfo>>,
-    pub table_opfamily: *const u32,
+    pub table_opfamily: &'p [u32],
     pub layout: CSiftScopeLayout,
     pub leg: CSiftScopeLeg,
     pub pairs_query: Option<PgRef<'p, pg::Query>>,
     pub pairs_raw: Option<PgRef<'p, pg::Query>>,
     pub key_expr: Option<PgRef<'p, pg::Node>>,
     pub scan_key_var: Option<PgRef<'p, pg::Var>>,
-    pub lo_exprs: *mut PgList,
-    pub hi_exprs: *mut PgList,
+    pub lo_exprs: PgListRef<'p, pg::Node>,
+    pub hi_exprs: PgListRef<'p, pg::Node>,
     pub month_expr: Option<PgRef<'p, pg::Node>>,
-    pub scan_tlist: *mut PgList,
+    pub scan_tlist: PgListRef<'p, pg::TargetEntry>,
     pub spec: CScopeSpec,
     pub scan_spec: CSiftAggSpec,
     pub scan_top: CSiftAggSpec,
-    pub fact_tlist: *mut PgList,
+    pub fact_tlist: PgListRef<'p, pg::TargetEntry>,
     pub cap_aggs: c_int,
     pub cap_groups: c_int,
     pub cap_filters: c_int,
     pub cap_cols: c_int,
-    pub f8_aggs: *mut sift_abi::PgBitmapset,
+    pub f8_aggs: Vec<i32>,
     pub semi: bool,
     pub outer: bool,
-    pub why: *const c_char,
+    pub why: Option<String>,
     pub written_once: bool,
     pub once: bool,
     pub route: bool,
     pub folded: u32,
     pub folded_member_att: i16,
-    pub dim_group_expr: *mut sift_pg_sys::pg::Expr,
-    pub dim_null_exprs: *mut PgList,
-    pub dim_flt_null_exprs: *mut PgList,
-    pub ndim_rels: c_int,
-    pub dim_rels: *mut CScopeDimRel,
-    pub dim_set_exprs: *mut PgList,
-    pub key_rel_group_exprs: *mut PgList,
-    pub key_path: *mut sift_pg_sys::pg::Path,
+    pub dim_null_exprs: PgListRef<'p, pg::Node>,
+    pub dim_flt_null_exprs: PgListRef<'p, pg::Node>,
+    pub dim_rels: Vec<Dimension<'p>>,
+    pub dim_set_exprs: PgListRef<'p, pg::Node>,
+    pub key_rel_group_exprs: PgListRef<'p, pg::Node>,
+    pub key_path: Option<PgRef<'p, pg::Path>>,
     pub period_rel: Option<PgRef<'p, pg::RelOptInfo>>,
-    pub period_exprs: *mut PgList,
+    pub period_exprs: PgListRef<'p, pg::Node>,
     pub map_rel: Option<PgRef<'p, pg::RelOptInfo>>,
-    pub map_out_exprs: *mut PgList,
+    pub map_out_exprs: PgListRef<'p, pg::Node>,
     pub map_col: c_int,
     pub map_is_text: bool,
     pub map_has_cuts: bool,
     pub map_cuts: [f64; 2],
     pub has_map_distinct_id: bool,
     pub has_map_distinct_ent: bool,
-    pub member_cover_expr: *mut sift_pg_sys::pg::Expr,
-    pub member_cover_path: *mut sift_pg_sys::pg::Path,
+    pub member_cover_expr: Option<PgRef<'p, pg::Node>>,
+    pub member_cover_path: Option<PgRef<'p, pg::Path>>,
     pub pairs_member_att: i16,
-    pub nlookup_rels: c_int,
-    pub lookup_rels: *mut CScopeLookupRel,
-    pub lookup_null_exprs: *mut PgList,
+    pub lookup_rels: Vec<LookupRelation<'p>>,
+    pub lookup_null_exprs: PgListRef<'p, pg::Node>,
     pub cap_lookup_groups: c_int,
     pub has_distinct_agg: bool,
-    pub bin_band_expr: *mut sift_pg_sys::pg::Expr,
+    pub bin_band_expr: Option<PgRef<'p, pg::Node>>,
     pub bin_qual_meas: c_int,
     pub bin_qual_mask: c_int,
     pub lc_rel: Option<PgRef<'p, pg::RelOptInfo>>,
@@ -418,64 +399,60 @@ impl<'p> ScopePlan<'p> {
             leaf_index: None,
             pairs: None,
             index: None,
-            irel: ptr::null_mut(),
-            summary: ptr::null_mut(),
+            opened: None,
             summary_index: None,
-            table_opfamily: ptr::null(),
+            table_opfamily: &[],
             layout: FromZeros::new_zeroed(),
             leg: FromZeros::new_zeroed(),
             pairs_query: None,
             pairs_raw: None,
             key_expr: None,
             scan_key_var: None,
-            lo_exprs: ptr::null_mut(),
-            hi_exprs: ptr::null_mut(),
+            lo_exprs: PgListRef::NIL,
+            hi_exprs: PgListRef::NIL,
             month_expr: None,
-            scan_tlist: ptr::null_mut(),
+            scan_tlist: PgListRef::NIL,
             spec: FromZeros::new_zeroed(),
             scan_spec: FromZeros::new_zeroed(),
             scan_top: FromZeros::new_zeroed(),
-            fact_tlist: ptr::null_mut(),
+            fact_tlist: PgListRef::NIL,
             cap_aggs: 0,
             cap_groups: 0,
             cap_filters: 0,
             cap_cols: 0,
-            f8_aggs: ptr::null_mut(),
+            f8_aggs: Vec::new(),
             semi: false,
             outer: false,
-            why: ptr::null(),
+            why: None,
             written_once: false,
             once: false,
             route: false,
             folded: 0,
             folded_member_att: 0,
-            dim_group_expr: ptr::null_mut(),
-            dim_null_exprs: ptr::null_mut(),
-            dim_flt_null_exprs: ptr::null_mut(),
-            ndim_rels: 0,
-            dim_rels: ptr::null_mut(),
-            dim_set_exprs: ptr::null_mut(),
-            key_rel_group_exprs: ptr::null_mut(),
-            key_path: ptr::null_mut(),
+            dim_null_exprs: PgListRef::NIL,
+            dim_flt_null_exprs: PgListRef::NIL,
+            dim_rels: Vec::new(),
+            dim_set_exprs: PgListRef::NIL,
+            key_rel_group_exprs: PgListRef::NIL,
+            key_path: None,
             period_rel: None,
-            period_exprs: ptr::null_mut(),
+            period_exprs: PgListRef::NIL,
             map_rel: None,
-            map_out_exprs: ptr::null_mut(),
+            map_out_exprs: PgListRef::NIL,
             map_col: 0,
             map_is_text: false,
             map_has_cuts: false,
             map_cuts: FromZeros::new_zeroed(),
             has_map_distinct_id: false,
             has_map_distinct_ent: false,
-            member_cover_expr: ptr::null_mut(),
-            member_cover_path: ptr::null_mut(),
+            member_cover_expr: None,
+            member_cover_path: None,
             pairs_member_att: 0,
-            nlookup_rels: 0,
-            lookup_rels: ptr::null_mut(),
-            lookup_null_exprs: ptr::null_mut(),
+            lookup_rels: Vec::new(),
+            lookup_null_exprs: PgListRef::NIL,
             cap_lookup_groups: 0,
             has_distinct_agg: false,
-            bin_band_expr: ptr::null_mut(),
+            bin_band_expr: None,
             bin_qual_meas: 0,
             bin_qual_mask: 0,
             lc_rel: None,

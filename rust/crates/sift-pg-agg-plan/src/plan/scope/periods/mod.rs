@@ -1,5 +1,6 @@
 //! The time windows of a scope summary query and the periods it lists.
 
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub mod cover;
 mod key_rels;
 mod rows;
@@ -180,7 +181,7 @@ impl<'a> Periods<'a> {
             Some(position) => position,
             None if self.scope.label(&self.exprs, &mut self.host, id)?.is_none() => return Ok(None),
             None => {
-                plan.period_exprs = u2p(lappend(p2u(plan.period_exprs), p2u(raw::<_, PgNode>(expr)))?);
+                crate::plan::scope::pg_leaf::append_expr(&mut plan.period_exprs, crate::pg::opt_abi(expr))?;
                 labels.push(id);
                 labels.len() - 1
             }
@@ -194,7 +195,7 @@ impl<'a> Periods<'a> {
             self.query.listed = Some(self.listed(PlannedRel { root: plan.root, rel }, plan.fact)?);
         }
         let has_periods = self.query.listed.is_some() || self.query.arms.is_some() || !self.query.labels.is_empty();
-        if has_periods && (plan.leaf.is_some() || plan.ndim_rels > 0 || plan.layout.time_col == 0) {
+        if has_periods && (plan.leaf.is_some() || !plan.dim_rels.is_empty() || plan.layout.time_col == 0) {
             return Ok(false);
         }
         let Some(mut found) = self.query.plan(&mut self.exprs, &mut self.host, &self.scope)? else {
@@ -258,8 +259,10 @@ impl<'a> Periods<'a> {
         let values = |bounds: fn(&Period) -> &[Bound]| -> Vec<ExprId> {
             periods.iter().flat_map(bounds).map(|bound| bound.value).collect()
         };
-        plan.lo_exprs = u2p(self.nodes(&values(|period| &period.lo))?);
-        plan.hi_exprs = u2p(self.nodes(&values(|period| &period.hi))?);
+        plan.lo_exprs =
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(self.nodes(&values(|period| &period.lo))?)) };
+        plan.hi_exprs =
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(self.nodes(&values(|period| &period.hi))?)) };
         let Some(Period { lo, hi, .. }) = periods.first() else {
             return Ok(());
         };
@@ -300,8 +303,8 @@ impl<'a> Periods<'a> {
 
 /// The output column of a period label that `Periods` found.
 pub fn period_slot(plan: &ScopePlan<'_>, expr: *mut PgNode) -> Result<Option<c_int>, SiftError> {
-    for (position, label) in list_ptrs(p2u(plan.period_exprs)).enumerate() {
-        if expr_eq(u2p(label), expr)? {
+    for (position, label) in plan.period_exprs.iter().enumerate() {
+        if expr_eq(label.as_ptr().cast(), expr)? {
             return Ok(Some(scope_col_slot(KIND_PERIOD, position as c_int)));
         }
     }
@@ -314,8 +317,8 @@ pub fn same_windows(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftEr
         && a.spec.bounds() == b.spec.bounds()
         && a.spec.has_period_shift == b.spec.has_period_shift
         && a.spec.period_shifts() == b.spec.period_shifts()
-        && expr_eq(a.lo_exprs.cast(), b.lo_exprs.cast())?
-        && expr_eq(a.hi_exprs.cast(), b.hi_exprs.cast())?)
+        && expr_eq(a.lo_exprs.as_ptr().cast(), b.lo_exprs.as_ptr().cast())?
+        && expr_eq(a.hi_exprs.as_ptr().cast(), b.hi_exprs.as_ptr().cast())?)
 }
 
 #[inline]

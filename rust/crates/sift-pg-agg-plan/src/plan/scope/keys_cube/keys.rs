@@ -402,7 +402,7 @@ pub fn route_member_matches(
             break;
         }
     }
-    pl.close()?;
+    pl.opened = None;
     Ok(found)
 }
 
@@ -450,7 +450,7 @@ pub fn route_members(
 ) -> Result<Vec<(c_int, u32)>, SiftError> {
     let table = (guc_snapshot()?.0 & 1) != 0
         && plan.fact.reloptkind() == RelOptKind::RELOPT_BASEREL
-        && plan.root.rte(plan.fact.relid()).map_or(Ok(false), |rte| plain_table(rte.as_ptr().cast()))?;
+        && plain_table(plan.root.rte(plan.fact.relid()));
     if !table {
         return Ok(Vec::new());
     }
@@ -462,10 +462,10 @@ pub fn route_members(
         return Ok(Vec::new());
     }
     let mut routes = Vec::new();
-    let mut fresh = *plan;
+    let mut fresh = plan.clone();
     fresh.route = true;
     if let Some(index) = plan.index {
-        let mut own = fresh;
+        let mut own = fresh.clone();
         if own.index_usable(index)?
             && let Some(ord) = route_member_matches(&mut own, dim, fact_att)?
         {
@@ -476,7 +476,7 @@ pub fn route_members(
         if routes.len() >= cap {
             break;
         }
-        let mut candidate = fresh;
+        let mut candidate = fresh.clone();
         if holds_fact_column(summary, fact_att)
             && candidate.take_index(plan.fact, summary)?
             && raw::<_, IndexOptInfo>(candidate.index) == raw(plan.index)

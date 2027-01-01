@@ -31,7 +31,7 @@ use crate::plan::scope::periods::cover::compile_member_cover;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_add, expr_eq, guc_snapshot, list_len, p2u, pg_alloc_typed, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, guc_snapshot, list_len, p2u, pg_alloc_typed, u2p};
 use crate::plan::scope::plan_driver::{sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan, valid_target};
 use crate::plan::scope::plan_path::path::compile_scan_fact;
 use crate::plan::scope::plan_path::{
@@ -58,7 +58,7 @@ pub(crate) const KIND_LOOKUP: c_int = 5;
 const KIND_BIN_BAND: c_int = 6;
 pub(crate) const KIND_LC_STR: c_int = 7;
 use crate::plan::consts::OID_INT8;
-const SCAN_FACT_FALLBACK_WHY: &core::ffi::CStr = c"the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
+const SCAN_FACT_FALLBACK_WHY: &str = "the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
 #[inline]
 pub(crate) fn unwrap_phv(mut n: *mut PgNode) -> *mut PgNode {
     while !n.is_null() && crate::plan::pb::node_tag(n) == crate::plan::pb::PB_TAG_PHV {
@@ -123,7 +123,7 @@ fn compile_agg_arg(plan: &mut ScopePlan<'_>, arg: *const PgNode, g: &mut CSiftAg
     let float_class = nodes::type_class(u64::from(typid))?[0] == 3;
     g.arg = plain_agg_col(measure, typid, i32::from(plan.layout.meas_scale[measure as usize]));
     if g.kind != SAGG_COUNT && stored_float {
-        plan.f8_aggs = u2p(bms_add(p2u(plan.f8_aggs), plan.spec.naggs)?);
+        plan.f8_aggs.push(plan.spec.naggs);
     }
     let exact_float = guc_snapshot()?.0 & 16 != 0;
     Ok(compile_agg_arg_ok(g.kind, stored_float, float_class, exact_float, typid))
@@ -274,7 +274,7 @@ pub fn compile_fact_quals(plan: &mut ScopePlan<'_>, mut periods: Periods<'_>) ->
                 let mut sd_ok = false;
                 if col > 0
                     && !sift_agg_scope_is_dim_col(plan, col)
-                    && plan.summary.is_null()
+                    && plan.summary_index.is_none()
                     && is_null_op
                     && plan.spec.excl_col == 0
                 {
@@ -304,14 +304,13 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
         let mut grouped = false;
         let r6 = scope_pg::planner_query(plan.root.as_ptr().cast())?;
         let tlist_ptr: *mut PgNode = u2p(scope_pg::query_shape(r6.0)?[3]);
-        let kr_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.key_rel_group_exprs.cast());
+        let kr_iter = plan.key_rel_group_exprs.iter();
         let nkr = kr_iter.len() as c_int;
         for sgc in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(r6.2.cast()) {
             let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
             let mut kr_idx = -1;
-            for (ki, ke) in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(plan.key_rel_group_exprs.cast()).enumerate()
-            {
-                if expr_eq(g, ke)? {
+            for (ki, ke) in plan.key_rel_group_exprs.iter().enumerate() {
+                if expr_eq(g, ke.as_ptr().cast())? {
                     kr_idx = ki as c_int;
                     break;
                 }
@@ -350,7 +349,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
                     sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), scope_col_slot(KIND_MAP_KEY, s))?;
                 } else if let Some(slot) = list_cube_group(plan, PgRef::from_raw(g.cast())) {
                     sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), scope_col_slot(KIND_LC_STR, slot))?;
-                } else if plan.nlookup_rels > 0
+                } else if !plan.lookup_rels.is_empty()
                     && sift_agg_scope_compile_lookup_group(plan, PgRef::from_raw(g), &mut slot_idx)
                 {
                     sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), scope_col_slot(KIND_LOOKUP, slot_idx))?;
@@ -370,7 +369,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
             let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
             let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
             for (slot, ke) in dst.iter_mut().zip(kr_iter) {
-                let (ty, _, coll) = expr_type_mod_coll(ke)?;
+                let (ty, _, coll) = expr_type_mod_coll(ke.as_ptr().cast())?;
                 *slot = CScopeKeyGroup { r#type: ty, coll };
             }
             plan.spec.key_rel_groups = kgs;
@@ -405,7 +404,9 @@ fn compile_band_period_gsets(
         let sref = crate::plan::pb::backend::query::tail::sgc_info(sgc).sort_ref as i32;
         let g_base = unwrap_phv(g);
         let g_clean = strip_nulling_ptr(g_base)?;
-        if !plan.bin_band_expr.is_null() && expr_eq(g_base, plan.bin_band_expr.cast())? {
+        if let Some(band) = plan.bin_band_expr
+            && expr_eq(g_base, band.as_ptr().cast())?
+        {
             if band_ref != 0 && band_ref != sref {
                 return Ok(false);
             }
@@ -595,8 +596,8 @@ pub fn compile_scan(
     if compile_scan_fact(plan, extra, out)? {
         return Ok(true);
     }
-    if plan.why.is_null() {
-        plan.why = SCAN_FACT_FALLBACK_WHY.as_ptr();
+    if plan.why.is_none() {
+        plan.why = Some(SCAN_FACT_FALLBACK_WHY.into());
     }
     Ok(false)
 }

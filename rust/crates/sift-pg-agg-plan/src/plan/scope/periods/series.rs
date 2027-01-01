@@ -8,11 +8,11 @@ use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::keys_cube::{QUERY_HAS_SET_RETURNING, selects_only};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_members, list_nth, list_ptrs, p2u, u2p};
-use core::ffi::c_int;
+use crate::plan::scope::pg_leaf::{bms_members, list_ptrs, p2u, u2p};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{FuncExpr, RelabelType};
 use sift_plan_ir::query::{ExprId, ExprType, Exprs, Facts, Interval, Value};
@@ -96,7 +96,7 @@ pub fn period_groups(plan: &ScopePlan<'_>, period: usize) -> Result<Option<Vec<u
     let mut bounds = Vec::with_capacity(lower.len() + upper.len());
     for (exprs, strategies) in [(plan.lo_exprs, lower), (plan.hi_exprs, upper)] {
         for (i, &strategy) in strategies.iter().enumerate() {
-            let Some(value) = constant(list_nth(p2u(exprs), (period * strategies.len() + i) as c_int)?)? else {
+            let Some(value) = constant(p2u(exprs.get(period * strategies.len() + i).as_ptr()))? else {
                 return Ok(None);
             };
             let [is_null, oid, value, _] = scope_pg::constant(value, 0)?;

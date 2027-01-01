@@ -207,19 +207,14 @@ pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut PgNode])?;
     Ok(ap.action)
 }
-pub fn target_list_add(a: *mut PgNode, value0: u64) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let args = [value0, 0, 0, 0, 0, 0, 0, 0, 0];
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, (a) as usize as u64, 2],
-        i = [5],
-        p = [a],
-        p[2] = [args.as_ptr() as *mut PgNode]
-    )?;
-    ap.action;
+pub fn target_list_add(
+    list: &mut sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::TargetEntry>,
+    expr: u64,
+) -> Result<(), SiftError> {
+    let mut head = list.as_ptr().cast();
+    crate::plan::host::inlines::sift_agg_tlist_add(&mut head, crate::pg::node_ptr(expr), core::ptr::null_mut(), false)?;
+    // SAFETY: the host appended one target entry in the planner context.
+    *list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(head.cast()) };
     Ok(())
 }
 pub fn relation_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {

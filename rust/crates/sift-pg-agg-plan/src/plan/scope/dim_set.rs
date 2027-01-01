@@ -3,7 +3,7 @@ use crate::ile::safety::agg_op_strategy;
 use crate::plan::abi::scope::{CScopeDimFilter, ScopePlan};
 use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT};
 use crate::plan::cost::scope::sift_rs_scope_dim_set_elem_ok;
-use crate::plan::host::{client::list_length, pg::append};
+
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::dim_map::add_dim_filter;
 use crate::plan::scope::keys_cube::given_keys::is_runtime_stable;
@@ -69,8 +69,8 @@ pub fn compile_dim_set(plan: &mut ScopePlan<'_>, test: PgRef<'_, ScalarArrayOpEx
     if !sift_rs_scope_dim_set_elem_ok(u8::from(kind == SIFT_SLDIM_DICT), element, collation != 0, deterministic) {
         return Ok(false);
     }
-    let position = list_length(plan.dim_set_exprs) as i32;
-    plan.dim_set_exprs = append(plan.dim_set_exprs.cast(), set.as_ptr().cast())?.cast();
+    let position = plan.dim_set_exprs.len() as i32;
+    crate::plan::scope::pg_leaf::append_expr(&mut plan.dim_set_exprs, crate::pg::opt_abi(Some(set)))?;
     add_dim_filter(
         plan,
         CScopeDimFilter {

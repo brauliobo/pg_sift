@@ -92,7 +92,7 @@ fn pf_bin_cuts(pl: &ScopePlan<'_>, vidx: u8) -> Result<Option<[f64; 2]>, SiftErr
     let raw_vleaf = pl.layout.list_cubes[gi].val_leaf[usize::from(vidx)];
     let columns = pl.columns()?;
     let stored = columns.get(usize::from(raw_vleaf)).filter(|column| !column.path.is_null());
-    if let Some(stored) = stored.filter(|_| !pl.summary.is_null()) {
+    if let Some(stored) = stored.filter(|_| pl.summary_index.is_some()) {
         let val_path = column_path(stored);
         let mut opts = SiftScopeOptionsC {
             member: 0,
@@ -106,7 +106,7 @@ fn pf_bin_cuts(pl: &ScopePlan<'_>, vidx: u8) -> Result<Option<[f64; 2]>, SiftErr
             predicate: ptr::null_mut(),
             spec: ptr::null(),
         };
-        unsafe { sift_scope_am_options(pl.summary.cast(), &mut opts) };
+        unsafe { sift_scope_am_options(pl.owner()?.as_ptr(), &mut opts) };
         if !opts.measures.is_null() {
             let ms = unsafe { crate::guard::cstr_or_empty(opts.measures) };
             if let Some(cuts) = parse_measure_bins(ms, val_path) {

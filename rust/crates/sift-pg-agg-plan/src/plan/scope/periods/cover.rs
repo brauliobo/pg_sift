@@ -26,6 +26,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::JOIN_SEMI;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
+use sift_pg_base::pg::planner;
 use sift_pg_base::pg::tree::{QueryWalk, any_child, any_query_child};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::Node;
@@ -62,7 +63,7 @@ pub fn rel_has_scope_pairs_index(root: PlanRootOpt<'_>, rels: u64, cand_varno: i
     for rti in crate::plan::scope::pg_leaf::bms_members(rels) {
         if rti != cand_varno {
             if let Some(relation) = planner.rel(rti as u32)
-                && fact_ok(root.as_ptr(), relation.as_ptr().cast())?
+                && fact_ok(planner, relation)
             {
                 for index in relation.indexlist().of::<sift_pg_sys::pg::IndexOptInfo>() {
                     if index.relam() != scope_am {
@@ -97,7 +98,7 @@ pub fn rel_has_scope_pairs_index(root: PlanRootOpt<'_>, rels: u64, cand_varno: i
     Ok(false)
 }
 pub fn cover_semi_rel_ok(root: PlanRootOpt<'_>, rel: NodeOpt<'_>) -> Result<bool, SiftError> {
-    if plain_relation(root, rel.as_ptr().cast())? {
+    if plain_relation(root, rel) {
         return Ok(nodes::rel_security_ok(root.as_ptr().cast(), rel.as_ptr())? != 0);
     }
     let relid = scope_pg::relation_base(rel.as_ptr())?.0 as u32;
@@ -121,7 +122,6 @@ pub fn cover_semi_rel_ok(root: PlanRootOpt<'_>, rel: NodeOpt<'_>) -> Result<bool
         && nodes::rel_security_ok(root.as_ptr().cast(), rel.as_ptr())? != 0
         && nodes::volatile(crate::pg::node_ptr(r0_info.1))? == 0)
 }
-const NO_KEYS: SummaryKeys<'_> = SummaryKeys { relid: 0, summary_oid: 0, ord: 0, keys: &[] };
 fn summary_keys<'a>(p: &ScopePlan<'_>, keys: &'a [i64]) -> SummaryKeys<'a> {
     SummaryKeys { relid: p.spec.relid, summary_oid: p.spec.summary_oid, ord: p.spec.ord, keys }
 }
@@ -134,7 +134,7 @@ pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, 
         || p.spec.by_member
         || !p.spec.key_given
         || p.spec.key_array
-        || !p.member_cover_expr.is_null()
+        || p.member_cover_expr.is_some()
         || p.spec.has_member_rel
         || p.spec.has_cover_probe
     {
@@ -163,13 +163,13 @@ pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, 
         return Ok(false);
     }
     // SAFETY: the argument of the test is a live node.
-    let listed = unsafe { PgRef::<Node>::from_raw(u2p(members)) }.and_then(|members| members.cast::<Const>());
-    if let Some(listed) = listed
+    let members = unsafe { PgRef::<Node>::from_raw(u2p(members)) };
+    if let Some(listed) = members.and_then(|m| m.cast::<Const>())
         && !covers_constant(p, &exprs::integer_keys(listed)?)?
     {
         return Ok(false);
     }
-    p.member_cover_expr = u2p(members);
+    p.member_cover_expr = members;
     p.spec.has_member_cover = true;
     Ok(true)
 }
@@ -185,18 +185,14 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
 pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
     let Some(key) = p.key_expr.and_then(|key| key.cast::<Const>()) else { return Ok(true) };
-    if !p.spec.ranged
-        || p.spec.nhi <= 0
-        || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null()
-        || format::topk_window_in_reach(p.scope, NO_KEYS, 0, 0)? == format::TOPK_REACH_UNKNOWN
-    {
+    if !p.spec.ranged || p.spec.nhi <= 0 || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null() {
         return Ok(true);
     }
     let keys = exprs::integer_keys(key)?;
     let (Some(time), false) = (TimeType::from_oid(p.spec.time_type), keys.is_empty()) else {
         return Ok(true);
     };
-    let bounds = list_ptrs(p2u(p.hi_exprs)).zip(p.spec.bounds().1).map(|(bound, &strategy)| {
+    let bounds = p.hi_exprs.iter().map(|e| p2u(e.as_ptr())).zip(p.spec.bounds().1).map(|(bound, &strategy)| {
         if tag(bound)? != ST_CONST {
             return Ok(None);
         }
@@ -388,8 +384,9 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     if pl.folded == 0 || pl.folded_member_att == 0 {
         return Ok(true);
     }
-    let crel = opt_abi(pl.root.rel(pl.folded as u32)).as_ptr();
-    if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel.is_null() || scope_pg::relation_shape(crel)?.3 == 0 {
+    let Some(rel) = pl.root.rel(pl.folded) else { return Ok(false) };
+    let crel = rel.as_ptr().cast();
+    if pl.spec.has_member_rel || pl.spec.has_cover_probe || rel.cheapest_total_path().is_none() {
         return Ok(false);
     }
     let crte = opt_abi(pl.root.rte(pl.folded)).as_ptr();
@@ -427,7 +424,7 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         let r = cat::tail::attribute_layout(cr_oid, pl.folded_member_att as u64)?;
         (r.0 as u32, r.1 as i64 as i32, r.2 as u32)
     };
-    let pt = cat::empty_target()?;
+    let pt = planner::empty_target()?;
     let mv = cat::make_var(
         u64::from(pl.folded),
         u64::from(mt),
@@ -435,10 +432,8 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         u64::from(mco),
         pl.folded_member_att as u64,
     )?;
-    let _ = cat::add_column(pt, mv)?;
-    let _ = cat::cost_target(pl.root.as_ptr().cast(), pt)?;
-    let c_ch = scope_pg::relation_shape(crel)?.3;
-    pl.member_cover_path = cat::project_path(pl.root.as_ptr().cast(), crel, c_ch, pt)?.cast();
+    planner::add_to_target(pt, mv)?;
+    pl.member_cover_path = Some(cat::project_path(pl.root, rel, pt)?);
     pl.spec.has_member_rel = true;
     pl.spec.has_member_subset = true;
     Ok(true)

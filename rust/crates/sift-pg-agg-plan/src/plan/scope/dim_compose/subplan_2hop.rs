@@ -1,8 +1,7 @@
 use super::*;
 use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::pg::NodeOpt;
-use crate::pg::opt_abi;
-use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C};
+use crate::plan::abi::scope::{CScopeLookupKey, LookupRelation, SCOPE_LOOKUP_MAX_KEYS_C};
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
@@ -160,12 +159,12 @@ fn validate_member_2hop_rel(
     }
     if d0.2 != 0
         || d3.3 == 0
-        || !plain_table(opt_abi(sys_ref(crate::plan::pb::planner_root(root)).and_then(|root| root.rte(d_id))).as_ptr())?
+        || !plain_table(sys_ref(crate::plan::pb::planner_root(root)).and_then(|root| root.rte(d_id)))
         || d3.2 == 0
     {
         return Ok(None);
     }
-    let mut tmp = empty_lookup_rel(drel, true);
+    let mut tmp = LookupRelation::new(unsafe { sift_pg_base::pg::planner::live(drel.as_ptr())? }, true);
     let ji_list = fd_ptr(drel.as_ptr(), crate::plan::host::fields::FD_RELOPTINFO_JOININFO);
     for idx in 0..pg_list_len(ji_list) {
         let item_ptr = pg_list_nth(ji_list, idx);
@@ -226,7 +225,7 @@ fn validate_member_2hop_rel(
         };
         tmp.nkeys += 1;
     }
-    if tmp.nkeys == 0 || !lookup_unique_covered(unsafe { sift_pg_base::pg::planner::live(drel.as_ptr())? }, &tmp)? {
+    if tmp.nkeys == 0 || !lookup_unique_covered(&tmp)? {
         return Ok(None);
     }
     Ok(Some((d_id, ojrelid)))
@@ -244,7 +243,7 @@ fn find_left_sj_by_ojrelid(root: *mut PgNode, ojrelid: u32) -> *mut PgNode {
 }
 
 /// Folds 2-hop `LEFT JOIN` dimension table(s) onto a materialized member CTE
-/// (`pl.pairs`) into a single pending `CScopeLookupRel` pointing at PG's
+/// (`pl.pairs`) into a single pending `LookupRelation` pointing at PG's
 /// join `RelOptInfo` (`{pairs, dim..., oj...}`).
 pub fn attach_member_2hop_jrel(
     pl: &mut ScopePlan<'_>,
@@ -302,21 +301,9 @@ pub fn attach_member_2hop_jrel(
     }
     let _ = host_pg::bms_free(jids);
     unsafe {
-        let slot = pl.nlookup_rels as usize;
-        crate::guard::opt_slice_mut(pl.lookup_rels, slot + 1)[slot] = empty_lookup_rel(PgRef::from_raw(outer), false);
-        pl.nlookup_rels += 1;
+        pl.lookup_rels.push(LookupRelation::new(sift_pg_base::pg::planner::live(outer)?, false));
     }
     Ok(true)
-}
-
-pub(crate) fn empty_lookup_rel(rel: NodeOpt<'_>, left: bool) -> CScopeLookupRel {
-    CScopeLookupRel {
-        rel: rel.as_ptr().cast(),
-        left,
-        nkeys: 0,
-        keys: [CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
-            SCOPE_LOOKUP_MAX_KEYS_C],
-    }
 }
 
 pub(crate) fn is_int_or_bool(t: u32) -> bool {
@@ -327,7 +314,7 @@ pub(crate) fn is_text_oid(t: u32) -> bool {
     t == OID_TEXT || t == OID_VARCHAR
 }
 
-pub(crate) fn lookup_map_key_idx(lr: &CScopeLookupRel) -> i32 {
+pub(crate) fn lookup_map_key_idx(lr: &LookupRelation<'_>) -> i32 {
     for j in 0..lr.nkeys as usize {
         if lr.keys[j].kind == 2 {
             return j as i32;
@@ -336,6 +323,6 @@ pub(crate) fn lookup_map_key_idx(lr: &CScopeLookupRel) -> i32 {
     -1
 }
 
-pub(crate) fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<Expr<'_>, SiftError> {
     cat::make_var(l_id, u64::from(key.r#type), u64::MAX, u64::from(key.coll), key.pk_att as u64)
 }

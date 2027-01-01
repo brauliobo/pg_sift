@@ -288,15 +288,11 @@ pub(super) fn emit_two_level_cand<'p>(
     tc: &TryAuxCtx<'p>,
     cand: &mut ScopePlan<'p>,
     out_exprs: u64,
-    close_scope: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         cand.root = tc.query.root();
         sift_rs_scope_plan_order_target_plan(cand, PgListRef::from_raw(addr_ptr(out_exprs)))?;
         add_path_parts(slice::from_mut(cand), tc.input_rel.as_ptr().cast(), tc.out, tc.extra)?;
-        if close_scope {
-            cand.close()?;
-        }
         Ok(())
     }
 }
@@ -534,14 +530,15 @@ unsafe fn try_two_level_pair<'p>(
     inner_folded_att: i16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let fact = opt_abi(sys_ref(subroot).and_then(|root| root.rel(f_rti as u32))).as_ptr();
+        let Some(root) = sys_ref(subroot) else { return Ok(false) };
+        let Some(fact) = root.rel(f_rti as u32) else { return Ok(false) };
         let pairs = opt_abi(sys_ref(subroot).and_then(|root| root.rel(p_rti as u32))).as_ptr();
-        if fact.is_null() || pairs.is_null() {
+        if pairs.is_null() {
             return Ok(false);
         }
         let lc_lat = scope_pg::relation_base(lc_rel.as_ptr().cast())?.2;
-        if !bms_is_member(scope_pg::relation_base(fact)?.0 as i32, lc_lat)?
-            || !fact_ok(subroot.as_ptr(), fact.cast())?
+        if !bms_is_member(fact.relid() as i32, lc_lat)?
+            || !fact_ok(root, fact)
             || scope_pg::relation_shape(pairs)?.2 != 0
         {
             return Ok(false);
@@ -549,7 +546,7 @@ unsafe fn try_two_level_pair<'p>(
         let mut p = init_base_scope_plan(
             tc,
             subroot.as_ptr(),
-            fact,
+            fact.as_ptr().cast(),
             pairs,
             lc_rel.as_ptr(),
             period_rel.as_ptr(),
@@ -575,21 +572,19 @@ unsafe fn try_two_level_pair<'p>(
             };
             let mut matched_ok = false;
             for ord in 0..nscopes {
-                reset_plan_spec(&mut cand, ord);
-                let mut lk_rel_slot = super::two_level_lookup::make_lookup_rel_slot(PgRef::from_raw(
-                    lookup.map_or(ptr::null_mut(), |lk| lk.entity_rel),
-                ));
-                if lookup.is_some() {
-                    cand.lookup_rels = &raw mut lk_rel_slot;
-                    cand.nlookup_rels = 1;
+                reset_plan_spec(&mut cand, ord)?;
+                if let Some(lk) = lookup {
+                    cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(
+                        sift_pg_base::pg::planner::live(lk.entity_rel)?,
+                        false,
+                    ));
                 }
                 let matches = scope_matches(&mut cand, ord)?;
-                cand.lookup_rels = ptr::null_mut();
-                cand.nlookup_rels = 0;
+                cand.lookup_rels.clear();
                 if !matches {
                     continue;
                 }
-                if !cand.has_exec() || cand.summary.is_null() {
+                if !cand.has_exec() || cand.summary_index.is_none() {
                     continue;
                 }
                 if !plan_pairs_groups_ok(&mut cand)? {
@@ -597,7 +592,7 @@ unsafe fn try_two_level_pair<'p>(
                 }
                 // `member_cover_path` belongs to `subroot` and cannot be attached
                 // as a child path of `tc.query.root()`. `has_cover_probe` needs no child path.
-                if !cand.member_cover_path.is_null() {
+                if cand.member_cover_path.is_some() {
                     continue;
                 }
                 let mut periods = Periods::with_arms(&cand)?;
@@ -694,11 +689,10 @@ unsafe fn try_two_level_pair<'p>(
                 if !two_level_summary_covered(&cand)? {
                     continue;
                 }
-                emit_two_level_cand(tc, &mut cand, out_exprs, false)?;
+                emit_two_level_cand(tc, &mut cand, out_exprs)?;
                 matched_ok = true;
                 break;
             }
-            cand.close()?;
             if matched_ok {
                 return Ok(true);
             }

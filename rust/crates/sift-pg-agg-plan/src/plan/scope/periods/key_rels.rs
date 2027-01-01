@@ -23,6 +23,7 @@ use core::slice;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::planner;
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};
 
@@ -56,20 +57,15 @@ pub fn try_key_rels(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
     let having = nodes::grouppathextradata_havingqual(extra.cast())?;
     outputs.extend((having != 0).then_some(having));
     for fact_rti in bms_members(rels) {
-        let fact = opt_abi(tc.query.root().rel(fact_rti as u32)).as_ptr();
-        if fact.is_null() || !fact_ok(root, fact.cast())? || scope_pg::relation_shape(fact)?.2 != 0 {
+        let Some(fact_rel) = tc.query.root().rel(fact_rti as u32) else { continue };
+        if !fact_ok(tc.query.root(), fact_rel) || !fact_rel.joininfo().is_empty() {
             continue;
         }
         for pairs_rti in bms_members(rels).filter(|&rti| rti != fact_rti) {
-            let pairs = opt_abi(tc.query.root().rel(pairs_rti as u32)).as_ptr();
-            if pairs.is_null() || scope_pg::relation_shape(pairs)?.2 != 0 {
+            let Some(pairs_rel) = tc.query.root().rel(pairs_rti as u32) else { continue };
+            if !pairs_rel.joininfo().is_empty() {
                 continue;
             }
-            let (Some(fact_rel), Some(pairs_rel)) =
-                (tc.query.root().rel(fact_rti as u32), tc.query.root().rel(pairs_rti as u32))
-            else {
-                continue;
-            };
             let mut plan = ScopePlan::new(tc.scope, tc.query.root(), fact_rel);
             plan.pairs = Some(pairs_rel);
             if joined_pairs(&mut plan)?
@@ -169,7 +165,7 @@ fn others(rels: u64, [a, b]: [i32; 2]) -> Result<u64, SiftError> {
 /// A readable table whose filters have no volatile function and no subplan.
 fn is_quiet_table(root: PlanRootOpt<'_>, rti: i32) -> Result<bool, SiftError> {
     let rel = opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))).as_ptr();
-    if !plain_relation(root, rel.cast())?
+    if !plain_relation(root, opt_abi(sys_ref(root).and_then(|root| root.rel(rti as u32))))
         || scope_pg::relation_shape(rel)?.3 == 0
         || nodes::rel_security_ok(root.as_ptr().cast(), rel)? == 0
     {
@@ -245,25 +241,20 @@ fn compile(
     let [rel, att, ..] = scope_pg::variable(side.key, 0)?;
     let [key_type, typmod, collation, _] = scope_pg::variable(side.key, 1)?;
     let key_rel = if bms_count(side.rels)? == 1 {
-        opt_abi(plan.root.rel(rel as u32)).as_ptr()
+        plan.root.rel(rel as u32)
     } else {
-        cat::join_rel(root, u2p(side.rels))?
+        unsafe { PgRef::from_raw(cat::join_rel(root, u2p(side.rels))?.cast()) }
     };
-    if key_rel.is_null() {
+    let Some(key_rel) = key_rel.filter(|r| r.cheapest_total_path().is_some()) else {
         return Ok(false);
-    }
-    let cheapest = scope_pg::relation_shape(key_rel)?.3;
-    if cheapest == 0 {
-        return Ok(false);
-    }
-    let target = cat::empty_target()?;
-    cat::add_column(target, cat::make_var(rel, key_type, typmod, collation, att)?)?;
+    };
+    let target = planner::empty_target()?;
+    planner::add_to_target(target, cat::make_var(rel, key_type, typmod, collation, att)?)?;
     for group in list_ptrs(side.groups) {
-        cat::add_column(target, u2p(copy_obj(group)?))?;
+        planner::add_to_target(target, unsafe { planner::live(crate::pg::node_ptr(copy_obj(group)?))? })?;
     }
-    cat::cost_target(root, target)?;
-    plan.key_rel_group_exprs = u2p(side.groups);
-    plan.key_path = cat::project_path(root, key_rel, cheapest, target)?.cast();
+    plan.key_rel_group_exprs = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(side.groups)) };
+    plan.key_path = Some(cat::project_path(plan.root, key_rel, target)?);
     if !compile_summary(plan, extra, out_rel)? {
         return Ok(false);
     }

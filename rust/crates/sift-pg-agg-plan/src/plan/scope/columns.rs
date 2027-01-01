@@ -52,7 +52,7 @@ impl<'p> ScopePlan<'p> {
     }
 
     fn index_schema(&self) -> Result<*const CSiftColRel, SiftError> {
-        let index = self.irel;
+        let index = self.base_relation()?.as_ptr();
         // SAFETY: the plan holds its index open.
         Ok(guard(|| unsafe { sift_col_rel(index).cast_const().cast() })?)
     }

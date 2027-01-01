@@ -55,17 +55,16 @@ pub fn out_price_delta_for(p: &ScopePlan<'_>, rows: f64) -> Result<(f64, f64), S
     unsafe {
         let mut dim_sum = 0.0f64;
         if !p.spec.topk {
-            for dr_ref in p.dim_rels() {
-                let dr = dr_ref.rel;
-                let ch = scope_pg::relation_shape(dr.cast())?.3;
-                if let Some(path) = PgRef::<sys::Path>::from_raw(u2p(ch)) {
+            for dr_ref in &p.dim_rels {
+                if let Some(path) = dr_ref.rel.cheapest_total_path() {
                     dim_sum += path.total_cost();
                 }
             }
         }
-        let lookup_cost = if p.nlookup_rels > 0 && !p.spec.topk { sift_agg_scope_lookup_cost(p, rows) } else { 0.0 };
-        let key_cost = PgRef::<sys::Path>::from_raw(p.key_path.cast()).map_or(0.0, |p| p.total_cost());
-        let mc_cost = PgRef::<sys::Path>::from_raw(p.member_cover_path.cast()).map_or(0.0, |p| p.total_cost());
+        let lookup_cost =
+            if !p.lookup_rels.is_empty() && !p.spec.topk { sift_agg_scope_lookup_cost(p, rows) } else { 0.0 };
+        let key_cost = p.key_path.map_or(0.0, |p| p.total_cost());
+        let mc_cost = p.member_cover_path.map_or(0.0, |p| p.total_cost());
         let pairs_rows = if p.pairs.is_some() {
             f64::from_bits(scope_pg::relation_size(raw(p.pairs))?[0]).max(1.0).round()
         } else {
@@ -79,7 +78,7 @@ pub fn out_price_delta_for(p: &ScopePlan<'_>, rows: f64) -> Result<(f64, f64), S
             lookup_cost,
             key_path_cost: key_cost,
             member_cover_cost: mc_cost,
-            has_cover_probe: p.member_cover_path.is_null() && p.spec.has_cover_probe,
+            has_cover_probe: p.member_cover_path.is_none() && p.spec.has_cover_probe,
             has_cover_scope_ix: p.spec.cover_scope_ix != 0,
             probe_members: pairs_rows,
             seq_page_cost: seq_pg,
@@ -300,7 +299,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
                     break;
                 }
             }
-            if !is_dim && p.nlookup_rels > 0 {
+            if !is_dim && !p.lookup_rels.is_empty() {
                 is_dim = sift_agg_scope_lookup_group_rows(p, PgRef::from_raw(expr), &mut dim);
             }
             if !is_dim {
@@ -399,7 +398,7 @@ pub fn add_path_parts(
             PgListRef::NIL,
             PgListRef::NIL,
         )?;
-        let fb_tlist = if p.spec.scan { p.fact_tlist } else { p.scan_tlist.cast() };
+        let fb_tlist = if p.spec.scan { p.fact_tlist } else { p.scan_tlist }.as_ptr();
         let fb_pt = cat::target_from_list(PgRef::from_raw(fb_tlist.cast()))?;
         let mut fb = (cat::postgres_path(
             PgRef::from_raw(root.cast()),
@@ -447,17 +446,14 @@ pub fn add_path_parts(
             }
         }
         let mut cpaths = list_make1(fb)?;
-        if p.ndim_rels > 0 {
-            cpaths = list_concat(cpaths, (sift_agg_scope_dim_join_paths(p)) as usize as u64)?;
+        for k in 0..p.dim_rels.len() {
+            cpaths = lappend(cpaths, p2u(dim_build_join_path(p, k)?.as_ptr()))?;
         }
-        if !p.key_path.is_null() {
-            cpaths = lappend(cpaths, (p.key_path) as usize as u64)?;
+        for path in [p.key_path, p.member_cover_path].into_iter().flatten() {
+            cpaths = lappend(cpaths, p2u(path.as_ptr()))?;
         }
-        if !p.member_cover_path.is_null() {
-            cpaths = lappend(cpaths, (p.member_cover_path) as usize as u64)?;
-        }
-        if p.nlookup_rels > 0 {
-            cpaths = list_concat(cpaths, (sift_agg_scope_lookup_paths(p)) as usize as u64)?;
+        for k in 0..p.lookup_rels.len() {
+            cpaths = lappend(cpaths, p2u(lookup_build_path(p, k)?.as_ptr()))?;
         }
         let mut leaves = 0u64;
         if p.leaf.is_some() {

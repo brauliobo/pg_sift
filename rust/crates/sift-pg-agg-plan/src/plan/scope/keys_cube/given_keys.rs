@@ -4,8 +4,8 @@ use crate::plan::abi::scope::ScopePlan;
 use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{bms_is_member, cstr_to_pg, raw};
-use core::ffi::{CStr, c_char};
+use crate::plan::scope::pg_leaf::bms_is_member;
+use core::ffi::c_char;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -19,24 +19,17 @@ use sift_pg_sys::pg::{
 
 type Expr<'a> = PgRef<'a, Node>;
 
-const NOT_BOUND: &CStr = c"the scope key is not bound by an equality or an IN list of constants or parameters";
-const BOUND_TWICE: &CStr = c"the scope key is bound more than once";
-const CONDITION_OUTSIDE: &CStr = c"the sub-select over the scope relation has a condition outside it";
+const NOT_BOUND: &str = "the scope key is not bound by an equality or an IN list of constants or parameters";
+const BOUND_TWICE: &str = "the scope key is bound more than once";
+const CONDITION_OUTSIDE: &str = "the sub-select over the scope relation has a condition outside it";
 
 /// The first reason stays.
-fn refuse(plan: &mut ScopePlan<'_>, why: &CStr) {
-    if plan.why.is_null() {
-        plan.why = why.as_ptr();
-    }
+fn refuse(plan: &mut ScopePlan<'_>, why: impl Into<String>) {
+    plan.why.get_or_insert_with(|| why.into());
 }
 fn refuse_condition(plan: &mut ScopePlan<'_>, condition: Expr<'_>, inner: bool) -> Result<(), SiftError> {
     let text = condition_text(plan, condition, inner, true)?;
-    refuse_with(plan, &format!("the scope relation has another condition: {text}"))
-}
-fn refuse_with(plan: &mut ScopePlan<'_>, why: &str) -> Result<(), SiftError> {
-    if plan.why.is_null() {
-        plan.why = cstr_to_pg(why)?;
-    }
+    refuse(plan, format!("the scope relation has another condition: {text}"));
     Ok(())
 }
 fn condition_text(plan: &ScopePlan<'_>, condition: Expr<'_>, inner: bool, prefix: bool) -> Result<String, SiftError> {
@@ -167,21 +160,21 @@ fn is_scope_predicate(plan: &mut ScopePlan<'_>, rest: &[Expr<'_>], inner: bool) 
     }
     if let Some(all) = exprs::conjunction(&known.iter().flatten().collect::<Vec<_>>())? {
         let text = condition_text(plan, all, inner, false)?;
-        refuse_with(
+        refuse(
             plan,
-            &format!(
+            format!(
                 "the pairs of the scope are the rows of its unique btree that satisfy {text}: the statement does not state it"
             ),
-        )?;
+        );
     }
     Ok(false)
 }
 
 /// Whether a lookup relation has the pairs in it.
 fn is_looked_up(plan: &ScopePlan<'_>, pairs: PgRef<'_, RelOptInfo>) -> Result<bool, SiftError> {
-    for lookup in plan.lookup_rels() {
-        if lookup.rel != raw(Some(pairs))
-            && bms_is_member(pairs.relid() as i32, scope_pg::relation_shape(lookup.rel.cast())?.1)?
+    for lookup in &plan.lookup_rels {
+        if lookup.rel != pairs
+            && bms_is_member(pairs.relid() as i32, scope_pg::relation_shape(lookup.rel.as_ptr().cast())?.1)?
         {
             return Ok(true);
         }
