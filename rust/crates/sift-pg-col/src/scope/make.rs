@@ -70,16 +70,7 @@ fn journal_cand_rank(ioid: u32, open_idx: *mut sift_abi::HostRel, scope_key: i16
     Ok(sift_scope_plan::scan_routing::journal_rank_score(c_att as i16, scope_key))
 }
 fn journal_index_inner(rel: &HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
-    let (oids_ptr, lc_count) = unsafe { super::host_b2::journal_rel_index_list(rel) }?;
-    let n = lc_count as usize;
-    let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
-        unsafe { sift_pg_base::guard::opt_slice(oids_ptr, n) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    if !oids_ptr.is_null() {
-        unsafe { sift_cpg_pfree(oids_ptr.cast()) };
-    }
+    let oids = super::host_a2::index_oids(rel)?;
     let mut pair_pred: *mut c_void = ptr::null_mut();
     let mut have_pair_pred = false;
     let mut best: u32 = 0;

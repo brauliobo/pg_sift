@@ -1,7 +1,6 @@
 use crate::host::f2::{
     sift_rs_f2b_btree_memo_get, sift_rs_f2b_btree_memo_put, sift_rs_f2b_find_dup_hop, sift_rs_f2b_select_pair_btree,
 };
-use crate::host::types::CPairBtreeCand;
 use crate::pg_prim::sift_cpg_pfree;
 use crate::scope::journal::sift_rs_scope_start;
 use crate::scope::make::{
@@ -85,16 +84,9 @@ fn recorded_btree(index_oid: u32, rel: &HostRel, member: i16, key: i16) -> Resul
     Ok(btree)
 }
 fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key: i16) -> Result<u32, SiftError> {
-    let cands =
-        unsafe { super::host_a2::pair_btree_cands(rel, spec, i64::from(path), i64::from(member), i64::from(key)) }?;
-    let cands_ptr = cands.candidates.cast::<CPairBtreeCand>().cast_const();
-    let n = cands.count as u32;
-    let want_named = cands.named;
-    let mut chosen = 0u32;
-    let rc = unsafe { sift_rs_f2b_select_pair_btree(cands_ptr, n, want_named, &mut chosen) };
-    if !cands_ptr.is_null() {
-        unsafe { sift_cpg_pfree(cands_ptr as *mut _) };
-    }
+    let (cands, named) = super::host_a2::pair_btree_cands(rel, spec, path, member, key)?;
+    let mut chosen = 0;
+    let rc = unsafe { sift_rs_f2b_select_pair_btree(cands.as_ptr(), cands.len() as u32, named, &mut chosen) };
     if rc == 0 {
         return Ok(chosen);
     }

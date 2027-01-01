@@ -322,10 +322,6 @@ pub(super) unsafe fn journal_drop_one(arg_index: u64) -> Result<(), SiftError> {
         host_result!(crate::ks::sift_ks_drop_relation(idx))
     }
 }
-pub(super) unsafe fn journal_rel_index_list(arg_rel: &sift_abi::HostRel) -> Result<(*mut u32, u64), SiftError> {
-    let (oids, n) = unsafe { crate::common::rel_index_oids(arg_rel.as_ptr()) }?;
-    Ok((oids, n as u64))
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub(super) struct JournalCandCheck {
     pub(super) loaded: bool,

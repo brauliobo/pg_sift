@@ -18,15 +18,6 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(super) struct PairBtreeCand {
-    pub(super) oid: u32,
-    pub(super) ok: bool,
-    pub(super) named: bool,
-    pub(super) has_pred: bool,
-    pub(super) is_unique: bool,
-}
 unsafe extern "C" {
     pub(super) static sift_scope_max_multiplicity: f64;
 }

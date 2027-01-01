@@ -1,20 +1,20 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
-    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_table_close, sift_cpg_table_open,
-    sift_r3_lock_rel_name_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
+    sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
 };
+use crate::host::types::CPairBtreeCand;
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
-use crate::scope::declaration::{
-    PairBtreeCand, check_same_type, check_select, cstr_lossy, notice_err, raise_err, read_spec,
-};
+use crate::scope::declaration::{check_same_type, check_select, cstr_lossy, notice_err, raise_err, read_spec};
+use core::ffi::CStr;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 use std::format;
 pub(super) unsafe fn check_readable_notice(
     arg_spec: &SiftScopeSpec,
@@ -55,56 +55,42 @@ pub(super) unsafe fn check_readable_notice(
         Ok(())
     }
 }
-#[derive(Copy, Clone, Debug)]
-pub(super) struct PairBtreeCands {
-    pub(super) candidates: *mut PairBtreeCand,
-    pub(super) count: u64,
-    pub(super) named: bool,
-}
-pub(super) unsafe fn pair_btree_cands(
-    arg_rel: &sift_abi::HostRel,
-    arg_spec: &SiftScopeSpec,
-    arg_hop: i64,
-    arg_member: i64,
-    arg_key: i64,
-) -> Result<PairBtreeCands, SiftError> {
-    unsafe {
-        let sv = read_spec(arg_spec, arg_hop);
-        let (oids, n) = crate::common::rel_index_oids(arg_rel.as_ptr().cast())?;
-        let arr = if n > 0 {
-            match crate::common::palloc_array::<PairBtreeCand>(n, false) {
-                Ok(p) => p,
-                Err(e) => {
-                    sift_cpg_pfree(oids.cast());
-                    return Err(e);
-                }
-            }
-        } else {
-            ptr::null_mut()
-        };
 
-        for (i, &ioid) in sift_pg_base::guard::opt_slice(oids, n).iter().enumerate() {
-            let idx = match host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, out, eb)) {
-                Ok(v) => v,
-                Err(e) => {
-                    sift_cpg_pfree(oids.cast());
-                    return Err(e);
-                }
-            };
-            let mut is_unique = false;
-            let pair = ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique);
-            let pq_b0 = access::sift_cm_partial(idx.cast());
-            let named = !sv.index_name.is_null()
-                && sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
-                    == core::ffi::CStr::from_ptr(sv.index_name).to_bytes();
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            arr.add(i).write(PairBtreeCand { oid: ioid, ok: pair, named, has_pred: pq_b0, is_unique });
-        }
-        if !oids.is_null() {
-            sift_cpg_pfree(oids.cast());
-        }
-        Ok(PairBtreeCands { candidates: arr, count: n as u64, named: !sv.index_name.is_null() })
+pub(super) fn index_oids(rel: &HostRel) -> Result<Vec<u32>, SiftError> {
+    let (oids, n) = unsafe { crate::common::rel_index_oids(rel.as_ptr()) }?;
+    if oids.is_null() {
+        return Ok(Vec::new());
     }
+    // The host returns a palloc'd array of n OIDs.
+    let ids = unsafe { sift_pg_base::guard::opt_slice(oids, n) }.to_vec();
+    unsafe { sift_cpg_pfree(oids.cast()) };
+    Ok(ids)
+}
+
+fn pair_candidate(oid: u32, member: i16, key: i16, name: Option<&CStr>) -> Result<CPairBtreeCand, SiftError> {
+    let index = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
+    let mut is_unique = false;
+    let idx = index.as_ptr();
+    unsafe {
+        let ok = ffi::sift_sc_pair(idx, member, key, &mut is_unique);
+        let has_pred = access::sift_cm_partial(idx.cast());
+        let named = name.is_some_and(|n| sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx)) == n.to_bytes());
+        Ok(CPairBtreeCand { oid, ok, named, has_pred, is_unique })
+    }
+}
+
+pub(super) fn pair_btree_cands(
+    rel: &HostRel,
+    spec: &SiftScopeSpec,
+    path: i32,
+    member: i16,
+    key: i16,
+) -> Result<(Vec<CPairBtreeCand>, bool), SiftError> {
+    let sv = read_spec(spec, i64::from(path));
+    let name = (!sv.index_name.is_null()).then(|| unsafe { CStr::from_ptr(sv.index_name) });
+    let cands =
+        index_oids(rel)?.into_iter().map(|oid| pair_candidate(oid, member, key, name)).collect::<Result<_, _>>()?;
+    Ok((cands, name.is_some()))
 }
 pub(super) unsafe fn pair_btree_err(arg_spec: &SiftScopeSpec, arg_hop: i64, arg_reason: i64) -> Result<(), SiftError> {
     unsafe {
@@ -164,10 +150,8 @@ pub(super) unsafe fn find_recorded_btree(
             if ffi::sift_sc_index_heap(edge, true).ok() != Some(roid) {
                 continue;
             }
-            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, out, eb))?;
-            let mut is_unique = false;
-            let pair = ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique);
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+            let index = OpenRel::<IndexRel>::open(edge, LockMode::ACCESS_SHARE)?;
+            let pair = ffi::sift_sc_pair(index.as_ptr(), arg_member as i16, arg_key as i16, &mut false);
             if pair {
                 return Ok(edge);
             }
@@ -193,39 +177,17 @@ pub(super) unsafe fn table_pairs_btree(
                 let qa = attribute_info(rinfo.desc, a);
                 let qb = attribute_info(rinfo.desc, b);
                 if qa.not_null && qb.not_null {
-                    let (oids, n) = match crate::common::rel_index_oids(rel) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            sift_cpg_table_close(rel, NO_LOCK);
-                            return Err(e);
-                        }
-                    };
                     let scan = (|| -> Result<(), SiftError> {
-                        for i in 0..n {
-                            let ioid = *oids.add(i);
-                            let idx = host_out(ptr::null_mut(), |out, eb| {
-                                sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, out, eb)
-                            })?;
-                            let mut is_unique = false;
-                            let pair = ffi::sift_sc_pair(idx, a, b, &mut is_unique);
-                            let pq_b0 = access::sift_cm_partial(idx.cast());
-                            let plain = pair
-                                && is_unique
-                                && !pq_b0
-                                && (sv.index_name.is_null()
-                                    || sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
-                                        == core::ffi::CStr::from_ptr(sv.index_name).to_bytes());
-                            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-                            if plain {
-                                bt = ioid;
+                        let name = (!sv.index_name.is_null()).then(|| CStr::from_ptr(sv.index_name));
+                        for oid in index_oids(&*rel)? {
+                            let c = pair_candidate(oid, a, b, name)?;
+                            if c.ok && c.is_unique && !c.has_pred && (name.is_none() || c.named) {
+                                bt = oid;
                                 break;
                             }
                         }
                         Ok(())
                     })();
-                    if !oids.is_null() {
-                        sift_cpg_pfree(oids.cast());
-                    }
                     if let Err(e) = scan {
                         sift_cpg_table_close(rel, NO_LOCK);
                         return Err(e);
@@ -302,10 +264,11 @@ pub(super) unsafe fn choose_err_or_notice(
             let text = host_out(ptr::null_mut(), |out, eb| ffi::sift_sc_predicate_text(bt, arg_rel.cast(), out, eb))?;
             let bn = sift_r3_lock_rel_name_try(bt)?;
             let bns = cstr_lossy(bn);
-            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, eb))?;
             let mut is_unique = false;
-            ffi::sift_sc_pair(idx, 0, 0, &mut is_unique);
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+            {
+                let index = OpenRel::<IndexRel>::open(bt, LockMode::ACCESS_SHARE)?;
+                ffi::sift_sc_pair(index.as_ptr(), 0, 0, &mut is_unique);
+            }
             let pred_txt =
                 if text.is_null() { std::string::String::new() } else { format!(" that satisfy {}", cstr_lossy(text)) };
             if !is_unique {
