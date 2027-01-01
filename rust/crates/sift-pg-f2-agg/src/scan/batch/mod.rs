@@ -159,11 +159,10 @@ pub(crate) unsafe fn source_cmp_rows_rust(
     ra: c_int,
     b: *const CColView,
     rb: c_int,
-    key_cols: *const u16,
-    nkey: c_int,
+    key_cols: &[u16],
 ) -> c_int {
     unsafe {
-        view(key_cols, nkey as usize)
+        key_cols
             .iter()
             .map(|&k| {
                 cmp_sort_cells(sort_cell(&*a.add(k as usize), ra as usize), sort_cell(&*b.add(k as usize), rb as usize))

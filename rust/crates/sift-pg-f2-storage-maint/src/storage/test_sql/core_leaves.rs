@@ -154,16 +154,10 @@ fn leaves_of_granule(
     }
     .run()?;
     let row_cx = mc.context;
-    let ncols = f.ncols as usize;
+    let ncols = f.ncols();
     let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
     let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
-    let (kinds, parents, defs) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(f.kinds, ncols),
-            sift_pg_base::guard::opt_slice(f.parent, ncols),
-            sift_pg_base::guard::opt_slice(schema.cols, ncols),
-        )
-    };
+    let (kinds, parents, defs) = unsafe { (f.kinds(), f.parent(), sift_pg_base::guard::opt_slice(schema.cols, ncols)) };
     let run = (|| -> Result<(), SiftError> {
         for c in 0..ncols {
             let mut clen: c_int = 0;
@@ -320,8 +314,8 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
         let fc = requests::Storage { relation: (rel.raw()).cast(), kind: 1, ..Default::default() }.run()?;
         let f = &*fc.store.cast::<CSiftF2Rel>();
-        let ncols = f.ncols as usize;
-        let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);
+        let ncols = f.ncols();
+        let parents = f.parent();
         let mut granules = 0u64;
         let mut lists = 0u64;
         let mut blocks = 0u64;

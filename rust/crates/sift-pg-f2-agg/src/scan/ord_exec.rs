@@ -488,7 +488,7 @@ pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: b
             call_eb(|eb| crate::leaf::pg::sift_f2as_pg_active_snap(eb))?
         };
         let relation = &*f;
-        let nkey = relation.nkey;
+        let nkey = relation.nkey() as c_int;
         ordered.s = state.raw();
         ordered.rel = rel.cast();
         ordered.snap = snap.cast();
@@ -500,7 +500,7 @@ pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: b
         ordered.pcx = pcx;
         ordered.rowcx = rowcx;
         for k in 0..nkey.max(0) as usize {
-            let kl = c_int::from(relation.key_cols[k]);
+            let kl = c_int::from(relation.key_cols()[k]);
             let sf = u32::from(relation.spec.sort_flags[k]);
             ordered.key_leaf[k] = kl;
             ordered.desc[k] = (sf & SIFT_KEY_DESC) != 0;

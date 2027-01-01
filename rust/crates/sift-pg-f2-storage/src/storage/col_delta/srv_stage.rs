@@ -287,9 +287,10 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
             }
         }
         let mut absent = [false; 9];
+        let key_leaf = f.key_leaf();
         for i in 0..nchanged {
             let leaf = res.leaves.leaf[i] as usize;
-            let is_k = !f.key_leaf.is_null() && *f.key_leaf.add(leaf);
+            let is_k = key_leaf.get(leaf).copied().unwrap_or(false);
             let cell = &res.leaves.cell[i];
             let present = sift_granule::key_row_present(cell.isnull, cell.tag);
             absent[i] = is_k && !present;
@@ -303,7 +304,7 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
             is_sub,
             tflags,
             new_tid,
-            f.kinds.cast(),
+            f.kinds().as_ptr().cast(),
             res.leaves.leaf.as_ptr(),
             res.leaves.cell.as_ptr(),
             absent.as_ptr(),
@@ -389,7 +390,7 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
             || chain_pages.saturating_add(staged_pages) >= cap
             || !sift_f2_col_delta_admit_index(
                 res.leaves.nchanged,
-                f.ncols,
+                f.ncols() as i32,
                 len.saturating_sub(hdr_sz),
                 chain_pages,
                 staged_pages,

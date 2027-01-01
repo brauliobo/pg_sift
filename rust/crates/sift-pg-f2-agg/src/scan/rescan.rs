@@ -133,8 +133,8 @@ unsafe fn read_rescan_begin_view(state: &ScanState, f_raw: *const c_void) -> Res
         let sort_flag0 = u32::from(f.spec.sort_flags[0]);
         RescanBeginView {
             eligible,
-            nkey: f.nkey,
-            key0: if f.nkey > 0 { c_int::from(f.key_cols[0]) } else { -1 },
+            nkey: f.nkey() as c_int,
+            key0: if f.nkey() > 0 { c_int::from(f.key_cols()[0]) } else { -1 },
             sort_flag0,
             scan_cx: state.cx.get(),
             rescan: state.rescan.get(),

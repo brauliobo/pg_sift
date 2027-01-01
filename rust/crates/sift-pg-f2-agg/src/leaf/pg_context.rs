@@ -367,7 +367,7 @@ pub unsafe fn sift_f2as_pg_cdi_remap_tids(
 pub unsafe fn sift_f2as_pg_cdi_patch_granule(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
-    parent: *const i16,
+    parent: Option<&[i16]>,
     views: *mut CColView,
     tid: *mut u64,
     n: c_int,
@@ -376,7 +376,6 @@ pub unsafe fn sift_f2as_pg_cdi_patch_granule(
 ) {
     let _ = unsafe {
         try_pg_err(err, || {
-            let parent = (!parent.is_null()).then(|| sift_pg_base::guard::opt_slice(parent, ncols.max(0) as usize));
             sift_cdi_patch_granule(
                 gm,
                 ncols,

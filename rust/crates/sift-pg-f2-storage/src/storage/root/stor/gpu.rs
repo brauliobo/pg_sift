@@ -190,7 +190,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             {
                 *possible_out = poss && plan_state != SIFT_KEY_PLAN_EMPTY;
                 *has_in_vals_out = n_in_vals > 0;
-                *nkey_out = (*kp).f.nkey;
+                *nkey_out = (*kp).f.nkey() as i32;
                 *kp_out = kp.cast();
             }
             drop(in_vecs);

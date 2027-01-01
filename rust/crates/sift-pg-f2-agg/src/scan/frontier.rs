@@ -253,8 +253,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             }
             let fr = &*f;
             let km_nkey = marks.map_or(0, |marks| c_int::from(marks.nkey()));
-            let lim = fr.nkey.min(km_nkey).max(0) as usize;
-            for &key_col in &fr.key_cols[..lim] {
+            let lim = fr.nkey().min(km_nkey as usize);
+            for &key_col in &fr.key_cols()[..lim] {
                 let kc = c_int::from(key_col);
                 if sift_f2_exc_has(patch.cast(), npatch, g, kc) || sift_f2_exc_has(exc.cast(), nexc, g, kc) {
                     key_ok_init = false;

@@ -263,7 +263,7 @@ unsafe fn diff_shred<'a>(
         for (a, null) in masked[..natts].iter_mut().enumerate() {
             *null |= ((changed >> a) & 1) == 0;
         }
-        let ncols = (*env.f).ncols as usize;
+        let ncols = (*env.f).ncols();
         let cells = rowcxt.alloc_zeroed_slice::<CSiftCell>(ncols)?;
         let elements = rowcxt.alloc_zeroed_slice::<*mut CSiftCell>(ncols)?;
         sift_f2_row(
@@ -278,11 +278,11 @@ unsafe fn diff_shred<'a>(
             key.as_mut_ptr(),
         );
         let f = &*env.f;
-        for c in 0..f.ncols as usize {
-            if { *f.kinds.add(c) } != SIFT_CELL_STR as i32 {
+        for c in 0..f.ncols() {
+            if f.kinds()[c] != SIFT_CELL_STR as i32 {
                 continue;
             }
-            let g = *f.parent.add(c);
+            let g = f.parent()[c];
             let strings = if g < 0 {
                 core::slice::from_mut(&mut cells[c])
             } else {
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 rcr.open_result()?;
                 let rowcxt = &*rcr.result.cast::<HostMemCtx>();
                 let f = &*env.f;
-                let nc_n = f.ncols as usize;
+                let nc_n = f.ncols();
                 let sc = crate::f2::storage::root::stor::compact_prune::schema_of(index)?;
                 let old = diff_shred(env, rowcxt, oldt, &ov, &on, changed)?;
                 let new = diff_shred(env, rowcxt, newt, &nv, &nn, changed)?;
@@ -356,10 +356,10 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                     use sift_pg_base::guard::opt_slice;
                     sift_rs_diff_finish_shred(
                         sc,
-                        opt_slice(f.kinds.cast(), nc_n),
-                        opt_slice(f.parent, nc_n),
+                        opt_slice(f.kinds().as_ptr().cast(), nc_n),
+                        f.parent(),
                         &att_is_jsonb[..natts],
-                        &f.key_cols[..f.nkey as usize],
+                        f.key_cols(),
                         changed,
                         want,
                         old.cells,

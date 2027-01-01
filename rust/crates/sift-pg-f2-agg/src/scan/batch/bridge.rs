@@ -346,7 +346,7 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         let mut preds = [SiftColPred { col: 0, op: 0, nvals: 0, vals: ptr::null(), collid: 0, exc_pass: false };
             3 * F2_MAX_SCAN_BOUNDS + SIFT_AGG_MAX_INSETS];
         let mut vals: [SiftColValue; 3 * F2_MAX_SCAN_BOUNDS] = FromZeros::new_zeroed();
-        let mut n = if f.nkey > 0 {
+        let mut n = if f.nkey() > 0 {
             bound_preds_rust(
                 s.quals.bound.as_ptr(),
                 s.bound_leaf.as_ptr(),
@@ -357,11 +357,11 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         } else {
             0
         };
-        if f.nkey > 0 {
+        if f.nkey() > 0 {
             for i in 0..(s.quals.ninsets.max(0) as usize) {
                 let inset = &s.quals.inset[i];
                 let leaf = s.leaf[inset.slot as usize];
-                if f.key_cols[..f.nkey as usize].iter().any(|&kc| leaf == c_int::from(kc)) {
+                if f.key_cols().iter().any(|&kc| leaf == c_int::from(kc)) {
                     let nv = inset.n.max(0) as usize;
                     let values: *mut SiftColValue = alloc_typed::<SiftColValue>(nv.max(1), true)?.cast();
                     for (dst, &val) in opt_slice_mut(values, nv).iter_mut().zip(opt_slice(inset.vals, nv)) {
@@ -454,7 +454,7 @@ unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
             s.nleaves += 1;
         }
         if s.sorted {
-            for &kc in &f.key_cols[..f.nkey as usize] {
+            for &kc in f.key_cols() {
                 s.leaves[s.nleaves as usize] = c_int::from(kc);
                 s.nleaves += 1;
             }

@@ -40,10 +40,10 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
 pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(_store: *const CSiftF2Store, meta: *const CMetaCommon) -> bool {
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
-fn copy_columns<T: Copy>(cx: McxtRef<'_>, values: Option<&[T]>) -> Result<*mut T, SiftError> {
+fn copy_columns<T: Copy>(cx: McxtRef<'_>, values: &[T]) -> Result<*mut T, SiftError> {
     match values {
-        Some(values) => Ok(cx.alloc_slice(values)?.as_mut_ptr()),
-        None => Ok(ptr::null_mut()),
+        [] => Ok(ptr::null_mut()),
+        _ => Ok(cx.alloc_slice(values)?.as_mut_ptr()),
     }
 }
 unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: McxtRef<'_>) -> Result<(), SiftError> {
@@ -84,12 +84,12 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
         st_ref.opts.track_changes = track;
         st_ref.host_data = r_raw;
         st_ref.schema = schema.cast_mut();
-        st_ref.ncols = f.ncols;
-        let nc = f.ncols.max(0) as usize;
-        st_ref.kinds = copy_columns(cx, (!f.kinds.is_null()).then(|| opt_slice(f.kinds, nc)))?;
-        st_ref.hints = copy_columns(cx, (!f.hints.is_null()).then(|| opt_slice(f.hints, nc)))?;
-        st_ref.scales = copy_columns(cx, (!f.scales.is_null()).then(|| opt_slice(f.scales, nc)))?;
-        st_ref.parent = copy_columns(cx, (!f.parent.is_null()).then(|| opt_slice(f.parent, nc)))?;
+        let nc = f.ncols();
+        st_ref.ncols = nc as c_int;
+        st_ref.kinds = copy_columns(cx, f.kinds())?;
+        st_ref.hints = copy_columns(cx, f.hints())?;
+        st_ref.scales = copy_columns(cx, f.scales())?;
+        st_ref.parent = copy_columns(cx, f.parent())?;
         st_ref.has_groups = f.has_groups;
         st_ref.time_unit = f.time_unit;
         st_ref.epoch_kind = f.epoch_kind;
@@ -118,23 +118,21 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
         }
         st_ref.att_first = att_first.as_mut_ptr();
         st_ref.leaf_attno = leaf_attno.as_mut_ptr();
-        st_ref.key_leaf = copy_columns(cx, (!f.key_leaf.is_null()).then(|| opt_slice(f.key_leaf, nc)))?;
-        st_ref.key_len = copy_columns(cx, (!f.key_len.is_null()).then(|| opt_slice(f.key_len, nc)))?;
-        st_ref.key_attno = copy_columns(cx, (!f.key_attno.is_null()).then(|| opt_slice(f.key_attno, nc)))?;
+        st_ref.key_leaf = copy_columns(cx, f.key_leaf())?;
+        st_ref.key_len = copy_columns(cx, f.key_len())?;
+        st_ref.key_attno = copy_columns(cx, f.key_attno())?;
         let key_name = cx.alloc_zeroed_slice::<*const c_char>(nc.max(1))?;
-        let lengths = opt_slice(f.key_len, nc);
-        for (i, &key) in opt_slice(f.key, nc).iter().enumerate() {
-            if !key.is_null() {
-                let n = usize::from(lengths[i]);
-                let name = cx.alloc_zeroed_slice::<c_char>(n + 1)?;
-                name[..n].copy_from_slice(opt_slice(key, n));
-                key_name[i] = name.as_ptr();
+        for (i, slot) in key_name.iter_mut().take(nc).enumerate() {
+            if let Some((_, key)) = f.key_leaf_entry(i) {
+                let name = cx.alloc_zeroed_slice::<u8>(key.len() + 1)?;
+                name[..key.len()].copy_from_slice(key);
+                *slot = name.as_ptr().cast();
             }
         }
         st_ref.key_name = key_name.as_mut_ptr();
         st_ref.has_keys = f.has_keys;
-        st_ref.nkey = f.nkey;
-        st_ref.key_cols = f.key_cols;
+        st_ref.nkey = f.nkey() as c_int;
+        st_ref.key_cols[..f.nkey()].copy_from_slice(f.key_cols());
         st_ref.spec = pg_try_call(|| sift_part_spec_clone_options(&f.spec, cx.as_ptr()))?;
         st_ref.spec.kinds = st_ref.kinds;
         st_ref.spec.hints = st_ref.hints;

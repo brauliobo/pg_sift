@@ -551,7 +551,7 @@ fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
             return a < b;
         };
         let f = &*(&*s.c).f;
-        let mut c = source_cmp_rows_rust(ra.cur.views, ra.pos, rb.cur.views, rb.pos, f.key_cols.as_ptr(), f.nkey);
+        let mut c = source_cmp_rows_rust(ra.cur.views, ra.pos, rb.cur.views, rb.pos, f.key_cols());
         if c == 0 {
             let ta = opt_slice(ra.cur.tid, ra.cur.n.max(0) as usize).get(ra.pos as usize).copied().unwrap_or(0);
             let tb = opt_slice(rb.cur.tid, rb.cur.n.max(0) as usize).get(rb.pos as usize).copied().unwrap_or(0);

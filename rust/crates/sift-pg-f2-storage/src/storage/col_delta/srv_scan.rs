@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: &HostRel, s: &sift_abi::HostF2Scan
         let mut schema = ptr::null();
         sift_cd_pg_col_info(rel.as_ptr(), ptr::null(), 0, ptr::null_mut(), &mut schema, &mut f_ptr, ptr::null_mut());
         let (f, sch) = (&*f_ptr, &*schema);
-        let leaf = if f.nkey > 0 { i32::from(f.key_cols[0]) } else { -1 };
+        let leaf = f.key_cols().first().map_or(-1, |&c| i32::from(c));
         let mut info: CCdScanInfo = FromZeros::new_zeroed();
         sift_cd_pg_scan_info(s.as_ptr(), &mut info);
         if leaf < 0 || info.has_union_keys {

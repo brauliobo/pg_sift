@@ -181,7 +181,7 @@ impl Drop for KeySort<'_> {
 
 /// Whether the order of the rows in the index is that of its unique key.
 pub fn order_is_unique(index: &HostRel, f: &CSiftF2Rel) -> Result<bool, SiftError> {
-    let Some(shape) = index.index().filter(|shape| shape.unique && f.nkey as usize >= shape.keys) else {
+    let Some(shape) = index.index().filter(|shape| shape.unique && f.nkey() >= shape.keys) else {
         return Ok(false);
     };
     // SAFETY: the schema lists each column of the index.
@@ -189,7 +189,7 @@ pub fn order_is_unique(index: &HostRel, f: &CSiftF2Rel) -> Result<bool, SiftErro
         let schema = schema_of(index)?;
         opt_slice(schema.cols_ptr(), schema.ncols_raw() as usize)
     };
-    for (at, &leaf) in f.key_cols[..shape.keys].iter().enumerate() {
+    for (at, &leaf) in f.key_cols()[..shape.keys].iter().enumerate() {
         let (Some(column), Some(key)) = (index.column(at), index.index_key(at)) else { return Ok(false) };
         let def = &columns[usize::from(leaf)];
         // SAFETY: a path is null or ends with a zero byte.
@@ -227,7 +227,7 @@ fn decoded<R>(
     // SAFETY: the key is used only here.
     let (schema, key) = (schema_of(index)?, unsafe { UniqueKey::new(index, memory)? });
     let (mut values, mut nulls) = (Vec::with_capacity(key.len()), Vec::with_capacity(key.len()));
-    for (at, &leaf) in f.key_cols[..key.len()].iter().enumerate() {
+    for (at, &leaf) in f.key_cols()[..key.len()].iter().enumerate() {
         let (len, rest) = encoded.split_first_chunk().ok_or_else(short)?;
         let len = u32::from_ne_bytes(*len);
         nulls.push(len == u32::MAX);
@@ -238,8 +238,7 @@ fn decoded<R>(
         let (bytes, rest) = rest.split_at_checked(len as usize).ok_or_else(short)?;
         encoded = rest;
         let mut cell: CColValue = FromZeros::new_zeroed();
-        // SAFETY: the index has a kind for each column that it stores.
-        if unsafe { *f.kinds.add(usize::from(leaf)) } == SIFT_CELL_INT as i32 {
+        if f.kinds()[usize::from(leaf)] == SIFT_CELL_INT as i32 {
             cell.v_bits = u64::from_ne_bytes(*bytes.first_chunk().ok_or_else(short)?);
         } else {
             (cell.v_bits, cell.len) = (bytes.as_ptr() as u64, len);

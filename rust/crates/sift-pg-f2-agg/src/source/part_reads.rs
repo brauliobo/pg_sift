@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let ctx = &*c;
         let f = &*ctx.f;
         let schema = &*ctx.schema.cast::<CSiftColSchema>();
-        let ncols = f.ncols.max(1) as usize;
+        let ncols = f.ncols().max(1);
         let mut want = vec![false; ncols];
         for &lf in leaves {
             if let Some(slot) = want.get_mut(lf as usize) {
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             let r = &*rb;
             let view = &mut *views.add(lfu);
             *view = v;
-            if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
+            if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 let kp = palloc_aligned_in_checked(ptr::null_mut(), rn.max(1), 1, false)?.cast::<bool>();
                 let null_col = *r.isnull.add(lfu);
                 let tag_col = if !r.tag.is_null() { *r.tag.add(lfu) } else { ptr::null_mut() };

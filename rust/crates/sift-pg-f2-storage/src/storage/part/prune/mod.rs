@@ -147,11 +147,9 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
 fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
     unsafe {
         let spec = ptr::from_ref(&fr.spec).cast();
-        let nkey = fr.nkey;
-        let sort_cols = fr.spec.sort_cols;
-        let lead_col = if nkey > 0 && !sort_cols.is_null() { c_int::from(*sort_cols) } else { 0 };
-        let nan = nkey > 0
-            && sift_pg_base::guard::opt_slice(fr.hints, lead_col as usize + 1).last() == Some(&SIFT_CHINT_NUM64);
+        let nkey = fr.nkey();
+        let lead_col = fr.key_cols().first().copied().map_or(0, c_int::from);
+        let nan = nkey > 0 && fr.hints().get(lead_col as usize) == Some(&SIFT_CHINT_NUM64);
         let flags = if nkey > 0 { u32::from(fr.spec.sort_flags[0]) } else { 0 };
         if sift_f2d_spec_int_keys(spec) == 0 {
             ks.n = 1;

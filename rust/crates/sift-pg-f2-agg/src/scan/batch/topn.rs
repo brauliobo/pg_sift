@@ -165,7 +165,7 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
         }
         let ctx = &*s.c;
         let f = &*ctx.f;
-        s.current.r#match = if f.nkey > 0 && c_int::from(f.key_cols[0]) == s.key_leaf[0] {
+        s.current.r#match = if f.nkey() > 0 && c_int::from(f.key_cols()[0]) == s.key_leaf[0] {
             let sf = u32::from(f.spec.sort_flags[0]);
             order_match(
                 (sf & SIFT_KEY_DESC) != 0,
@@ -551,8 +551,8 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                             s.time_not_null[k] = nn;
                         }
                     }
-                    s.lead_key = f.nkey > 0
-                        && s.key_leaf[0] == c_int::from(f.key_cols[0])
+                    s.lead_key = f.nkey() > 0
+                        && s.key_leaf[0] == c_int::from(f.key_cols()[0])
                         && defs.get(s.key_leaf[0] as usize).is_some_and(|d| d.store == SIFT_COLS_INT);
                     s.lead_flags = u32::from(f.spec.sort_flags[0]);
                     s_ptr

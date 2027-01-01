@@ -154,7 +154,7 @@ impl UniqueKeys {
             return Ok(None);
         }
         let count = index.index().map_or(0, |shape| shape.keys);
-        let cols: Vec<usize> = f.key_cols[..count].iter().map(|&col| col.into()).collect();
+        let cols: Vec<usize> = f.key_cols()[..count].iter().map(|&col| col.into()).collect();
         let sort = all.sort()[..count].iter().enumerate().map(|(col, key)| SortKey { col, flags: key.flags });
         let kinds = cols.iter().map(|&col| all.kinds()[col]).collect();
         Ok(Some(Self { layout: Rc::new(Layout::new(kinds, Vec::new(), sort.collect())), cols }))

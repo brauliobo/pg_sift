@@ -317,7 +317,7 @@ impl Pull {
     }
 
     fn read_slab(&mut self, f: &CSiftF2Rel) -> Result<bool, SiftError> {
-        let ncols = f.ncols.max(1) as usize;
+        let ncols = f.ncols().max(1);
         let mut want = vec![false; ncols];
         self.mark_spec_col_mask_leaves(&mut want);
         // SAFETY: `self.rel`, `self.snap`, `f.spec`, and `self.granule.rb` are valid.

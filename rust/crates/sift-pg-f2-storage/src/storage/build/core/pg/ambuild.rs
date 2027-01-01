@@ -142,7 +142,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         let build = Build::begin(heap, index, flags.workers + 1)?;
         *build.derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(index);
         let facts = index_facts(index)?;
-        let flags = (if build.rel.nkey == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
+        let flags = (if build.rel.nkey() == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
         guard(|| sift_col_meta_init(index, SIFT_AM_COL, facts.track_deletes, facts.schema_hash, flags))?;
         Ok((build, plan, sample_cx))
     }
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_bld_ambuildempty_try(index: *mut HostRel) -> Result<(), Si
         let facts = index_facts(index)?;
         let deferred = facts.paths_pending || facts.auto_pending;
         let pending = if deferred { SIFT_META_FLAG_AUTO_PENDING } else { 0 };
-        let flags = (if (*f).nkey == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
+        let flags = (if (*f).nkey() == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
         Ok(guard(|| sift_col_meta_init_fork(index, SIFT_AM_COL, facts.track_deletes, facts.schema_hash, flags))?)
     }
 }

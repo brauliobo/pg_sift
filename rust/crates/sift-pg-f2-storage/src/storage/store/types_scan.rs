@@ -60,7 +60,7 @@ pub struct CRowVis {
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftStoreScan {
     pub o: *const CSiftStoreScanOpts,
     pub store: *mut CSiftF2Store,

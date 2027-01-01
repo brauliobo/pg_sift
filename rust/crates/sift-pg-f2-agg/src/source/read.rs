@@ -292,12 +292,12 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
         let schema = &*ctx.schema.cast::<CSiftColSchema>();
         let mut leaves_vec: Vec<c_int> = leaves_in.to_vec();
         if !st.gm.is_null() {
-            collect_gran_group_leaves(st.gm, opt_slice(f.parent, schema.ncols()), schema.ncols_raw(), &mut leaves_vec)?;
+            collect_gran_group_leaves(st.gm, f.parent(), f.ncols() as c_int, &mut leaves_vec)?;
         }
         let mut chunks = Vec::with_capacity(leaves_vec.len() * 2);
         for &lf in &leaves_vec {
             let lfu = lf as usize;
-            let pc = if !f.parent.is_null() { c_int::from(*f.parent.add(lfu)) } else { -1 };
+            let pc = f.parent().get(lfu).copied().map_or(-1, c_int::from);
             let lv = &*st.gran.views.add(lfu);
             if lv.isnull.is_null() && lv.keyp.is_null() {
                 chunks.push(lf + 1);
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
         let cols = schema.cols_ptr().cast::<SiftColDef>();
         for &lf in &leaves_vec {
             let lfu = lf as usize;
-            let pc = if !f.parent.is_null() { c_int::from(*f.parent.add(lfu)) } else { -1 };
+            let pc = f.parent().get(lfu).copied().map_or(-1, c_int::from);
             if !st.gm.is_null() && pc >= 0 {
                 let pcu = pc as usize;
                 let pv = &mut opt_slice_mut(st.gran.views, pcu + 1)[pcu];
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             if !lv.isnull.is_null() || !lv.keyp.is_null() {
                 continue;
             }
-            if !f.key_leaf.is_null() && opt_slice(f.key_leaf, lfu + 1)[lfu] {
+            if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n);
             } else if rows.is_null() {
                 *lv = read_view_of(&opt_slice(cols, lfu + 1)[lfu], st.v.as_ptr().cast(), lf)?;
@@ -342,8 +342,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             call_eb(|eb| {
                 sift_f2as_pg_cdi_patch_granule(
                     st.gm,
-                    schema.ncols_raw(),
-                    f.parent,
+                    f.ncols() as c_int,
+                    (!f.parent().is_empty()).then(|| f.parent()),
                     st.gran.views,
                     st.gran.tid,
                     st.gran.n,

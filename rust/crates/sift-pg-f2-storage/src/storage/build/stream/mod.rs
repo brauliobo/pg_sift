@@ -13,7 +13,6 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CHINT_UUID, SIFT_CHINT_VIEW, col_in_key_leaf, col_in_promo, sift_r3_part_buf_append,
 };
 use crate::f2::storage::build::hooks::sift_f2d_key_marks_add;
-use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
 use crate::f2::storage::common::{err_from_buf, invalid_err, maxalign_u64, scope_alloc, scope_free, status_from_eb};
 use crate::f2::storage::granule::enc::sb_append_raw;
@@ -206,10 +205,6 @@ pub unsafe fn sift_r3_saux_point_col_put(
 }
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
 #[inline]
-fn f2rel_key_cols(f: &CF2Rel) -> *const u16 {
-    unsafe { (*(f as *const CF2Rel).cast::<sift_pg_table::types::CSiftF2Rel>()).key_cols.as_ptr() }
-}
-#[inline]
 fn sbbf_nblocks(nd: u32, bpk: u32) -> u32 {
     let bits = (nd as u64).max(1) * (bpk as u64);
     let nb = bits.div_ceil(256);
@@ -267,12 +262,12 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
             return Ok(());
         }
         let ncols = w.km_spec.ncols as usize;
-        let f = &*w.rel_info;
-        let key_cols = f2rel_key_cols(f);
+        let f = &*w.rel_info.cast::<sift_pg_table::types::CSiftF2Rel>();
+        let key_cols = f.key_cols();
         let mut first = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
         let mut last = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
         for k in 0..ncols {
-            let kc = (*key_cols.add(k)) as usize;
+            let kc = usize::from(key_cols[k]);
             let c = &gcols[kc];
             for r in 0..cnt as usize {
                 let has_tag = !c.tag.is_null() && *c.tag.add(r) != 0;
@@ -315,7 +310,7 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
             let minor = sift_r3_saux_meta_minor(rel.cast())?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 let tcol = f.spec.time_cols[0] - 1;
-                let kslice = sift_pg_base::guard::opt_slice(key_cols, ncols);
+                let kslice = &key_cols[..ncols];
                 let width = kslice.iter().map(|&c| usize::from(c) + 1).max().unwrap_or(0).max(if tcol >= 0 {
                     tcol as usize + 1
                 } else {

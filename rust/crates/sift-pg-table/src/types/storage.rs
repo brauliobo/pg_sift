@@ -134,29 +134,210 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2PartPin>() == 72
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftF2Rel` (`src/col/f2/f2.h`, 312 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftF2Rel {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *mut i32,
-    pub hints: *mut u8,
-    pub scales: *mut u8,
-    pub key_cols: [u16; 8],
-    pub nkey: c_int,
-    pub _pad1: u32,
-    pub parent: *mut i16,
-    pub key_leaf: *mut bool,
-    pub key: *mut *const c_char,
-    pub key_len: *mut u16,
-    pub key_attno: *mut i16,
+    ncols: c_int,
+    _pad0: u32,
+    kinds: *mut i32,
+    hints: *mut u8,
+    scales: *mut u8,
+    key_cols: [u16; 8],
+    nkey: c_int,
+    _pad1: u32,
+    parent: *mut i16,
+    key_leaf: *mut bool,
+    key: *mut *const c_char,
+    key_len: *mut u16,
+    key_attno: *mut i16,
     pub has_keys: bool,
     pub has_groups: bool,
-    pub _pad2: [u8; 6],
+    _pad2: [u8; 6],
     pub time_unit: [i64; 2],
     pub epoch_kind: c_int,
     pub epoch_mult: u32,
-    pub kll: *mut c_void,
+    kll: *mut c_void,
     pub spec: sift_pg_base::abi::sift_types::CSiftPartSpec,
+}
+#[cfg(feature = "host-pg")]
+#[derive(Debug)]
+pub struct RelationColumns<'a> {
+    pub kinds: &'a mut [i32],
+    pub hints: &'a mut [u8],
+    pub scales: &'a mut [u8],
+    pub parent: &'a mut [i16],
+    pub key_leaf: &'a mut [bool],
+    pub key: &'a mut [*const c_char],
+    pub key_len: &'a mut [u16],
+    pub key_attno: &'a mut [i16],
+}
+
+#[cfg(feature = "host-pg")]
+struct ColumnView<'a> {
+    kinds: &'a [i32],
+    hints: &'a [u8],
+    scales: &'a [u8],
+    parent: &'a [i16],
+    key_leaf: &'a [bool],
+    key_attno: &'a [i16],
+    key_len: &'a [u16],
+    key: &'a [*const c_char],
+}
+
+#[cfg(feature = "host-pg")]
+impl CSiftF2Rel {
+    pub fn allocate_columns<'a>(
+        cx: sift_pg_base::pg::McxtRef<'a>,
+        n: usize,
+    ) -> Result<RelationColumns<'a>, sift_host::SiftError> {
+        use sift_pg_base::pg::McxtOps;
+        Ok(RelationColumns {
+            kinds: cx.alloc_zeroed_slice(n)?,
+            hints: cx.alloc_zeroed_slice(n)?,
+            scales: cx.alloc_zeroed_slice(n)?,
+            parent: cx.alloc_zeroed_slice(n)?,
+            key_leaf: cx.alloc_zeroed_slice(n)?,
+            key: cx.alloc_zeroed_slice(n)?,
+            key_len: cx.alloc_zeroed_slice(n)?,
+            key_attno: cx.alloc_zeroed_slice(n)?,
+        })
+    }
+
+    #[inline]
+    pub const fn ncols(&self) -> usize {
+        if self.ncols < 0 { 0 } else { self.ncols as usize }
+    }
+
+    #[inline]
+    pub const fn nkey(&self) -> usize {
+        if self.nkey < 0 {
+            0
+        } else if (self.nkey as usize) > 8 {
+            8
+        } else {
+            self.nkey as usize
+        }
+    }
+
+    #[inline]
+    pub fn key_cols(&self) -> &[u16] {
+        &self.key_cols[..self.nkey()]
+    }
+
+    #[inline]
+    fn columns(&self) -> ColumnView<'_> {
+        use sift_pg_base::guard::opt_slice;
+        let n = self.ncols();
+        // SAFETY: set_arrays and from_store provide n immutable entries per present array.
+        unsafe {
+            ColumnView {
+                kinds: opt_slice(self.kinds, n),
+                hints: opt_slice(self.hints, n),
+                scales: opt_slice(self.scales, n),
+                parent: opt_slice(self.parent, n),
+                key_leaf: opt_slice(self.key_leaf, n),
+                key_attno: opt_slice(self.key_attno, n),
+                key_len: opt_slice(self.key_len, n),
+                key: opt_slice(self.key, n),
+            }
+        }
+    }
+
+    #[inline]
+    pub fn kinds(&self) -> &[i32] {
+        self.columns().kinds
+    }
+
+    #[inline]
+    pub fn hints(&self) -> &[u8] {
+        self.columns().hints
+    }
+
+    #[inline]
+    pub fn scales(&self) -> &[u8] {
+        self.columns().scales
+    }
+
+    #[inline]
+    pub fn parent(&self) -> &[i16] {
+        self.columns().parent
+    }
+
+    #[inline]
+    pub fn key_leaf(&self) -> &[bool] {
+        self.columns().key_leaf
+    }
+
+    #[inline]
+    pub fn key_attno(&self) -> &[i16] {
+        self.columns().key_attno
+    }
+
+    #[inline]
+    pub fn key_len(&self) -> &[u16] {
+        self.columns().key_len
+    }
+
+    #[inline]
+    pub fn key_leaf_entry(&self, col: usize) -> Option<(i16, &[u8])> {
+        let columns = self.columns();
+        if !columns.key_leaf.get(col).copied().unwrap_or(false) {
+            return None;
+        }
+        let attno = *columns.key_attno.get(col)?;
+        let klen = usize::from(*columns.key_len.get(col)?);
+        let key_ptr = *columns.key.get(col)?;
+        // SAFETY: `key_ptr` holds `klen` bytes of the column's JSON path.
+        let bytes = unsafe { sift_pg_base::guard::opt_slice(key_ptr.cast::<u8>(), klen) };
+        Some((attno, bytes))
+    }
+
+    /// # Safety
+    /// The columns and their key strings stay initialized and immutable in the relation context.
+    /// The relation is in its final location and all arrays have the same column count.
+    pub unsafe fn set_arrays(&mut self, columns: RelationColumns<'_>, keys: &[u16]) {
+        self.ncols = columns.kinds.len() as c_int;
+        self.kinds = columns.kinds.as_mut_ptr();
+        self.hints = columns.hints.as_mut_ptr();
+        self.scales = columns.scales.as_mut_ptr();
+        self.parent = columns.parent.as_mut_ptr();
+        self.key_leaf = columns.key_leaf.as_mut_ptr();
+        self.key = columns.key.as_mut_ptr();
+        self.key_len = columns.key_len.as_mut_ptr();
+        self.key_attno = columns.key_attno.as_mut_ptr();
+        self.key_cols[..keys.len()].copy_from_slice(keys);
+        self.nkey = keys.len() as c_int;
+        self.spec.ncols = self.ncols;
+        self.spec.nsort = self.nkey;
+        self.spec.sort_cols = self.key_cols.as_ptr();
+        self.spec.kinds = self.kinds;
+        self.spec.hints = self.hints;
+        self.spec.scales = self.scales;
+        if self.has_keys {
+            self.spec.key_leaf = self.key_leaf;
+        }
+        if self.has_groups {
+            self.spec.parent = self.parent;
+        }
+        self.kll = self.spec.kll.cast_mut();
+    }
+
+    /// # Safety
+    /// `sr`'s per-column pointers must outlive the returned `CSiftF2Rel`.
+    #[inline]
+    pub unsafe fn from_store(sr: &CSiftF2Store) -> Self {
+        let mut rel: Self = sift_pg_base::zero::FromZeros::new_zeroed();
+        rel.ncols = sr.ncols;
+        rel.kinds = sr.kinds;
+        rel.hints = sr.hints;
+        rel.scales = sr.scales;
+        rel.key_cols = sr.key_cols;
+        rel.nkey = sr.nkey;
+        rel.parent = sr.parent;
+        rel.key_leaf = sr.key_leaf;
+        rel.time_unit = sr.time_unit;
+        rel.spec = sr.spec;
+        rel
+    }
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CSiftF2Rel);

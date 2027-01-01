@@ -137,18 +137,7 @@ pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const SiftF2Rel, spec: *mut CK
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     unsafe {
         let sr = &*s.cast::<CSiftF2Store>();
-        let mut or: CSiftF2Rel = sift_pg_base::zero::FromZeros::new_zeroed();
-        or.ncols = sr.ncols;
-        or.kinds = sr.kinds;
-        or.hints = sr.hints;
-        or.scales = sr.scales;
-        or.key_cols = sr.key_cols;
-        or.nkey = sr.nkey;
-        or.parent = sr.parent;
-        or.key_leaf = sr.key_leaf;
-        or.time_unit = sr.time_unit;
-        or.spec = sr.spec;
-        or
+        CSiftF2Rel::from_store(sr)
     }
 }
 pub unsafe fn sift_f2_marks_cell_val(cr: &CColIn, row: c_int) -> CKeyVal {
@@ -507,7 +496,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         let (kr, fr) = (&mut *keys, &*f.cast::<CSiftF2Rel>());
         let fspec = ptr::from_ref(&fr.spec).cast();
         let scols = fr.spec.sort_cols;
-        let hints = fr.hints.cast_const();
+        let hints = fr.hints();
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
@@ -542,7 +531,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
                 continue;
             }
             let ckind = spec.cols[col_idx as usize].kind;
-            let nan = !hints.is_null() && *hints.add(p.col as usize) == SIFT_CHINT_NUM64 && sift_f2_nan_passes(p.op);
+            let nan = hints.get(p.col as usize) == Some(&SIFT_CHINT_NUM64) && sift_f2_nan_passes(p.op);
             let start = vals.len();
             for &cv in sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) {
                 let mut kv = CKeyVal { isnull: cv.is_null(), ..CKeyVal::default() };

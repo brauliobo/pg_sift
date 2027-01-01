@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
             }
             let f_rel = &*fr_ptr1.cast::<sift_pg_table::types::CSiftF2Rel>();
             if spec_int_keys_rs(&f_rel.spec) > 0 {
-                let kc0 = i32::from(f_rel.key_cols[0]);
+                let kc0 = i32::from(f_rel.key_cols()[0]);
                 let keys = keys.cast::<sift_pg_sys::pg::ScanKeyData>();
                 for i in 0..nkeys.max(0) as usize {
                     let sk = keys.add(i);

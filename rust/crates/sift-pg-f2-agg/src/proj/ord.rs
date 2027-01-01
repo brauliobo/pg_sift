@@ -70,8 +70,8 @@ unsafe fn f2as_row_bound_err(
             let t = mr.sk_subtype;
             let rtok = matches!(t, 21 | 23 | 20 | 1082 | 1114 | 1184);
             let att = mr.sk_attno as usize;
-            if (n as c_int) >= f_rel.nkey
-                || (opt_slice(first, att + 1)[att] != i32::from(f_rel.key_cols[n]))
+            if n >= f_rel.nkey()
+                || (opt_slice(first, att + 1)[att] != i32::from(f_rel.key_cols()[n]))
                 || (mr.sk_flags & SK_ISNULL) != 0
                 || !rtok
             {
@@ -107,7 +107,7 @@ unsafe fn f2as_row_bound_err(
             m = m.add(1);
         }
         *lead = sift_pg_base::zero::FromZeros::new_zeroed();
-        lead.col = i32::from(f_rel.key_cols[0]);
+        lead.col = i32::from(f_rel.key_cols()[0]);
         lead.op = if op == BTLESS || op == BTLESSEQUAL { SIFT_COL_CMP_LE } else { SIFT_COL_CMP_GE } as i32;
         lead.nvals = 1;
         lead.vals = lead_val;

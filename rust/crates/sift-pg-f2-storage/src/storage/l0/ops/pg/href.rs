@@ -164,7 +164,7 @@ unsafe fn open_cursor<'a>(
         let mut rc = StorageAccess::new(11, 0, index.as_ptr());
         rc.open_result()?;
         let rowcxt = rc.result;
-        let ncols = (*f).ncols as usize;
+        let ncols = (*f).ncols();
         let want = cols.map(|cols| wanted_columns(index, &cols[..ncols.min(cols.len())])).transpose()?.flatten();
         let want = want.as_ref().map_or(ptr::null(), |want| want.as_ptr());
         let (snap, any) = match visible {

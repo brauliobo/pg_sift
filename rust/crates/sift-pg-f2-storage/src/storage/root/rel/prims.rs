@@ -215,8 +215,8 @@ pub(super) unsafe fn rel_key_of(
         let mut vals =
             [<CColValueWire as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_abi::format::SIFT_KEY_ORDER_MAX];
         let c = read(&mut vals)?;
-        let kinds = sift_pg_base::guard::opt_slice(f.kinds, f.ncols as usize);
-        for (&col, value) in f.key_cols[..f.nkey as usize].iter().zip(&vals) {
+        let kinds = f.kinds();
+        for (&col, value) in f.key_cols().iter().zip(&vals) {
             let col = col as usize;
             cells[col] = rel_val_info(value, kinds[col]);
         }
@@ -261,9 +261,9 @@ pub(super) unsafe fn rel_make_row(
         })?;
         let row_vals: *const CColValueWire = c.vals.cast();
         let row_elems: *const *const CColValueWire = c.elems.cast();
-        let ncols = f.ncols as usize;
-        let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);
-        let kinds = sift_pg_base::guard::opt_slice(f.kinds, ncols);
+        let ncols = f.ncols();
+        let parents = f.parent();
+        let kinds = f.kinds();
         for k in 0..ncols {
             if parents[k] < 0 {
                 cells[k] = rel_val_info(&*row_vals.add(k), kinds[k]);
@@ -273,17 +273,10 @@ pub(super) unsafe fn rel_make_row(
         }
         if f.has_keys {
             let no_roots = c.no_roots;
-            let key_leaf = sift_pg_base::guard::opt_slice(f.key_leaf, ncols);
-            let attnos = sift_pg_base::guard::opt_slice(f.key_attno, ncols);
-            let keys = sift_pg_base::guard::opt_slice(f.key, ncols);
-            let lengths = sift_pg_base::guard::opt_slice(f.key_len, ncols);
             let mut docs: Vec<*mut c_void> = Vec::new();
-            for k in 0..ncols {
-                if !key_leaf[k] {
-                    continue;
-                }
-                let cell = &mut cells[k];
-                let a = (attnos[k] - 1) as usize;
+            for (k, cell) in cells.iter_mut().take(ncols).enumerate() {
+                let Some((attno, key)) = f.key_leaf_entry(k) else { continue };
+                let a = (attno - 1) as usize;
                 if !cell.isnull
                     || row.isnull[a]
                     || (cell.tag != sift_abi::col::SIFT_COLTAG_NONE && (!no_roots || cell.tag != 0))
@@ -299,8 +292,8 @@ pub(super) unsafe fn rel_make_row(
                         c.detoasted.cast(),
                         a as i32,
                         docs[a],
-                        keys[k],
-                        lengths[k] as u32,
+                        key.as_ptr().cast(),
+                        key.len() as u32,
                         out,
                         err,
                     )
@@ -314,7 +307,7 @@ pub(super) unsafe fn rel_make_row(
         if f.has_groups {
             crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
                 c.schema.cast(),
-                f.ncols,
+                f.ncols() as i32,
                 cells.as_mut_ptr().cast(),
             );
         }
@@ -346,9 +339,9 @@ pub(super) unsafe fn rel_make_row(
         if writing {
             let det = c.det;
             let mut leaves = 0u64;
-            let nkey = f.nkey as usize;
+            let key_cols = f.key_cols();
             for k in 0..ncols {
-                if (0..nkey).any(|j| f.key_cols[j] as usize == k) {
+                if key_cols.iter().any(|&kc| usize::from(kc) == k) {
                     continue;
                 }
                 let g = parents[k];
@@ -425,7 +418,7 @@ pub(super) unsafe fn rel_href_bounds(
         }
         for s in 0..2usize {
             if (tmask & (1u64 << s)) != 0 && !tvals[s].overflow {
-                let kind = *(*f).kinds.add((tcols[s] - 1) as usize);
+                let kind = (*f).kinds()[(tcols[s] - 1) as usize];
                 let cell = rel_val_info(&tvals[s], kind);
                 rb.flags |= if s == 0 { 1 << 2 } else { 1 << 3 };
                 rb.time_min[s] = if cell.isnull { i64::MAX } else { cell.i };

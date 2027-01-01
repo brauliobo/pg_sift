@@ -59,8 +59,8 @@ impl Pull {
                 return Ok(());
             }
             let f_ref = &*f;
-            self.kinds = f_ref.kinds.cast();
-            self.key_leaf = f_ref.key_leaf;
+            self.kinds = f_ref.kinds().as_ptr().cast();
+            self.key_leaf = if f_ref.key_leaf().is_empty() { ptr::null() } else { f_ref.key_leaf().as_ptr() };
             sift_rs_f2_pull_prune_begin(
                 &mut *ptr::from_mut(&mut self.prune).cast(),
                 &*self.rel,
