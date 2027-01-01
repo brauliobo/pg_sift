@@ -13,7 +13,7 @@ use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
     sift_scube_free, sift_smonth_find, sift_smonth_free,
 };
-use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
+use crate::f2::cube::cubewire::scube_read_slice;
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
     sift_sday_free, sift_syear_free,
@@ -411,4 +411,3 @@ pub(crate) mod repair;
 pub(crate) mod state;
 pub use repair::*;
 pub use state::*;
-use state::{load_node_months, project_cube_to_shape};

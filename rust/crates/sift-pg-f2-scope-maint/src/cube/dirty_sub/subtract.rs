@@ -14,14 +14,6 @@ struct SubLosses {
     time_ex: bool,
 }
 
-#[repr(transparent)]
-struct SubStateGuard(SiftKeySubStateC);
-impl Drop for SubStateGuard {
-    fn drop(&mut self) {
-        unsafe { sift_scope_sub_state_free(&mut self.0) };
-    }
-}
-
 unsafe fn sub_gran_checked(
     l2: &mut SiftKeySubStateC,
     src: &SiftKeySubStateC,
@@ -208,24 +200,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 let node = node_at(old, l1_first + i)?;
                 if all_dirty && (shape_equal_ref(&l2.shape, &l2.l1_sh) || (node.flags & SIFT_L1_FULL_SHAPE) != 0) {
                     let nsh = if (node.flags & SIFT_L1_FULL_SHAPE) != 0 { l2.shape } else { l2.l1_sh };
-                    let mut node_st = SubStateGuard(FromZeros::new_zeroed());
-                    sift_rs_f2a_scope_sub_state_init(&mut node_st.0, nsh, l2.has_time, l2.dual_excl, l2.null_filt)?;
-                    sift_scube_free(&mut node_st.0.all);
-                    let mut lok2 = false;
-                    sift_rs_f2a_scope_load_l1_node_state(
-                        old,
-                        &node,
-                        nsh,
-                        l2.dual_excl,
-                        &mut node_st.0.all,
-                        &mut node_st.0.months,
-                        &mut node_st.0.days,
-                        &mut node_st.0,
-                        &mut lok2,
-                    )?;
-                    if !lok2 {
-                        exact = false;
-                    }
+                    let mut node_st = SubStateGuard(SiftKeySubStateC {
+                        shape: nsh,
+                        l1_sh: crate::cube::dirty::meas_only_shape(nsh),
+                        has_time: l2.has_time,
+                        dual_excl: l2.dual_excl,
+                        null_filt: l2.null_filt,
+                        ..Default::default()
+                    });
+                    exact = sift_rs_f2a_scope_load_l1_node_state(old, &node, &mut node_st.0)?;
                     if exact && !psub.is_null() {
                         let mut pid = 0u64;
                         sift_f2a_scope_node_part_id(old, Some(&node), &mut pid)?;
@@ -377,10 +360,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 exact = repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo)?;
             }
             if exact {
-                sift_rs_f2a_scope_repair_l2_from_l1(
+                exact = sift_rs_f2a_scope_repair_l2_from_l1(
                     old,
                     &*p,
-                    if any_patched { patched } else { ptr::null() },
+                    if any_patched { sift_pg_base::guard::opt_slice(patched, l1_count as usize) } else { &[] },
                     l2,
                     &losses.all,
                     losses.time_all,
@@ -390,7 +373,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     losses.time_day,
                     &losses.ex,
                     losses.time_ex,
-                    &mut exact,
                 )?;
             }
             if exact {

@@ -167,25 +167,6 @@ unsafe fn sub_time_tables(
         Ok(sub_day_table(days.0, days.1, days.2, Some(day_widened), true) && months_fit)
     }
 }
-struct PatchNodeGuard {
-    nd_all: SiftScopeCubeAccC,
-    nd_mo: SiftScopeMonthTableC,
-    nd_day: SiftScopeDayTableC,
-    nd_ex: SiftKeySubStateC,
-    loaded: bool,
-}
-impl Drop for PatchNodeGuard {
-    fn drop(&mut self) {
-        unsafe {
-            if self.loaded {
-                sift_scube_free(&mut self.nd_all);
-                sift_smonth_free(&mut self.nd_mo);
-                sift_sday_free(&mut self.nd_day);
-            }
-            sift_scope_sub_state_free(&mut self.nd_ex);
-        }
-    }
-}
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -211,30 +192,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
         let blen = (block_end(ndr) - u64::from(old_base)) as u32;
         let blk = crate::f2::cube::dirty::view_l1_node_span(old, &*nd, 0, blen)?;
-        let mut g = PatchNodeGuard {
-            nd_all: FromZeros::new_zeroed(),
-            nd_mo: FromZeros::new_zeroed(),
-            nd_day: FromZeros::new_zeroed(),
-            nd_ex: FromZeros::new_zeroed(),
-            loaded: false,
-        };
-        sift_rs_f2a_scope_sub_state_init(&mut g.nd_ex, l1_sh, has_time, dual_excl, false)?;
-        let mut lok = false;
-        sift_rs_f2a_scope_load_l1_node_state(
-            old,
-            nd,
-            l1_sh,
-            dual_excl,
-            &raw mut g.nd_all,
-            &raw mut g.nd_mo,
-            &raw mut g.nd_day,
-            &mut g.nd_ex,
-            &mut lok,
-        )?;
-        if !lok {
+        let mut state = SubStateGuard(SiftKeySubStateC { shape: l1_sh, has_time, dual_excl, ..Default::default() });
+        let g = &mut state.0;
+        if !crate::cube::dirty::read_node_block(nd, &blk, old_base, g)? {
             return Ok(());
         }
-        g.loaded = true;
         let mut old_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut clean_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let nrefs = ndr.nrefs as usize;
@@ -257,9 +219,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         }
         if !adds.is_none() {
             add_leaves(
-                &mut g.nd_all,
-                if has_time { &mut g.nd_mo } else { ptr::null_mut() },
-                if has_time { &mut g.nd_day } else { ptr::null_mut() },
+                &mut g.all,
+                if has_time { &mut g.months } else { ptr::null_mut() },
+                if has_time { &mut g.days } else { ptr::null_mut() },
                 l1_sh,
                 adds.unwrap_or_default(),
             )?;
@@ -284,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         };
         for gg in grans {
             let live_ok = sub_pair(
-                (&mut g.nd_all, &mut g.nd_mo, &mut g.nd_day),
+                (&mut g.all, &mut g.months, &mut g.days),
                 (&gg.all, &gg.months, &gg.days),
                 (&mut loss_all, &mut loss_mo, &mut loss_day),
                 &mut day_widened,
@@ -296,11 +258,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             if dual_excl && !gg.excl.is_null() {
                 let gex = &*gg.excl;
                 if gex.all.row_count > 0 {
-                    if g.nd_ex.excl.is_null() {
+                    if g.excl.is_null() {
                         nclean = 0;
                         break;
                     }
-                    let nex = &mut *g.nd_ex.excl;
+                    let nex = &mut *g.excl;
                     let excl_ok = sub_pair(
                         (&mut nex.all, &mut nex.months, &mut nex.days),
                         (&gex.all, &gex.months, &gex.days),
@@ -315,10 +277,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             }
         }
         if nclean > 0 && has_time && !sub_loss_any_leaf(&loss_day) {
-            repair_node_from_days(&mut g.nd_all, &mut g.nd_mo, &g.nd_day, &mut loss_all, &mut loss_mo)?;
+            repair_node_from_days(&mut g.all, &mut g.months, &g.days, &mut loss_all, &mut loss_mo)?;
         }
-        if nclean > 0 && has_time && !g.nd_ex.excl.is_null() && !sub_loss_any_leaf(&loss_ex_day) {
-            let nex = &mut *g.nd_ex.excl;
+        if nclean > 0 && has_time && !g.excl.is_null() && !sub_loss_any_leaf(&loss_ex_day) {
+            let nex = &mut *g.excl;
             repair_node_from_days(&mut nex.all, &mut nex.months, &nex.days, &mut loss_ex, &mut loss_ex_mo)?;
         }
         if nclean == 0
@@ -332,9 +294,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             return Ok(());
         }
         if has_time {
-            recompute_time_bounds(&mut g.nd_all, &g.nd_day, &g.nd_mo);
-            if dual_excl && !g.nd_ex.excl.is_null() {
-                let nex = &mut *g.nd_ex.excl;
+            recompute_time_bounds(&mut g.all, &g.days, &g.months);
+            if dual_excl && !g.excl.is_null() {
+                let nex = &mut *g.excl;
                 recompute_time_bounds(&mut nex.all, &nex.days, &nex.months);
             }
         }
@@ -359,7 +321,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ..Default::default()
         };
         let mut new_blk = pg_bytes(1024)?;
-        let excl = g.nd_ex.excl.as_ref().filter(|e| e.all.row_count > 0);
+        let excl = g.excl.as_ref().filter(|e| e.all.row_count > 0);
         sift_f2a_l1_encode_full_ex(
             &mut new_blk,
             &mut d,
@@ -369,11 +331,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             nmembers,
             raw_bloom,
             raw_bloom_len,
-            &g.nd_all,
-            &g.nd_mo,
-            &g.nd_day,
+            &g.all,
+            &g.months,
+            &g.days,
             excl.map(|ex| (&ex.all, &ex.months, &ex.days)),
-            crate::cube::build_end::ext_top2_key_min(g.nd_all.row_count),
+            crate::cube::build_end::ext_top2_key_min(g.all.row_count),
         )?;
         if members.is_null() {
             d.member_count = ndr.member_count;

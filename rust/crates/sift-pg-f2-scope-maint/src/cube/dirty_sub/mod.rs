@@ -11,18 +11,16 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
     sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_free, sift_smonth_sort,
-    smonth_get_inner,
+    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_sort, smonth_get_inner,
 };
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_rs_f2a_sday_merge_cube,
-    sift_rs_f2a_smonth_from_days, sift_scope_day_end, sift_scope_day_of, sift_scope_day_start, sift_sday_free,
-    sift_sday_sort,
+    sift_rs_f2a_smonth_from_days, sift_scope_day_end, sift_scope_day_of, sift_scope_day_start, sift_sday_sort,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dirty::{
-    block_end, mm_andnot, mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f, sift_rs_f2a_scope_load_l1_node_state,
-    sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_ensure_excl,
+    SubStateGuard, block_end, mm_andnot, mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f,
+    sift_rs_f2a_scope_load_l1_node_state, sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1,
     sift_rs_f2a_scope_sub_state_init, sift_scope_apply_repair, sift_scope_fold_repair, sift_scope_sub_state_free,
     sub_loss_any_group, sub_loss_any_leaf,
 };
@@ -342,7 +340,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
-            sift_rs_f2a_scope_sub_state_ensure_excl(&mut *dst)?;
+            crate::cube::ensure_key_excl(&mut dr.excl, dr.shape)?;
             let ex = &mut *dr.excl;
             (ptr::from_mut(&mut ex.all), ptr::from_mut(&mut ex.months), ptr::from_mut(&mut ex.days))
         } else {

@@ -49,7 +49,7 @@ unsafe fn finish_patch_plan(
             status = sift_rs_f2a_scope_repair_l2_from_l1(
                 old,
                 p,
-                patched,
+                sift_pg_base::guard::opt_slice(patched, (*p.old).l1_count as usize),
                 l2,
                 &loss[0],
                 time_lost[0],
@@ -59,8 +59,8 @@ unsafe fn finish_patch_plan(
                 time_lost[2],
                 &loss[3],
                 time_lost[3],
-                &mut ok,
-            );
+            )
+            .map(|exact| ok = exact);
         }
         if status.is_ok() && ok {
             status = sift_rs_f2a_psub_finish(psub.cast(), Some(gone), l2, p, &mut ok);
