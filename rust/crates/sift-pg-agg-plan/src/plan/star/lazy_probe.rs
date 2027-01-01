@@ -547,7 +547,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
         for k in 0..view.nkeys as usize {
             row.key_null[k] = false;
             if u32::from(view.key_cls[k]) == SSC_STR {
-                let sv = *svals.add(k);
+                let sv = &*svals.add(k);
                 row.key_p[k] = sv.as_bytes().as_ptr().cast();
                 row.key_len[k] = sv.len;
             } else {
