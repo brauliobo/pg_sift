@@ -28,20 +28,7 @@ pub struct SiftColShredAdapter {
     pub natts: c_int,
     pub attr: *mut ShredAttr,
 }
-pub use sift_col_api::types_sys_wire_types::{LeafKind, SiftNameKind, SlotData};
-#[derive(Default, Debug)]
-pub struct SpecColInfo {
-    pub name: *const c_char,
-    pub shred_type: c_int,
-    pub group: c_int,
-}
-#[derive(Default, Debug)]
-pub struct SpecGroupInfo {
-    pub name: *const c_char,
-    pub kind: c_int,
-    pub ncols: c_int,
-    pub cols: *const c_int,
-}
+pub use sift_col_api::types_sys_wire_types::{LeafKind, SiftNameKind};
 /// Name change event (`src/col/ffi.h` `SiftNameChange`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

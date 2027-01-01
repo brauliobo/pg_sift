@@ -7,12 +7,9 @@ pub(super) use crate::shred::abi::{SIFT_SHRED_MAP, SIFT_SHRED_SKIP};
 pub use crate::shred::jsonb_values::sift_r3_recheck_init_fmgr;
 pub(crate) use crate::shred::jsonb_values::sift_r3_recheck_numeric_int8;
 pub use crate::shred::jsonb_values::{
-    SiftFlip7JsonbShredRowFillArgs, col_shred_create_try, sift_flip7_jsonb_desc_attr_info,
-    sift_flip7_jsonb_doc_group_info, sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay,
-    sift_flip7_jsonb_doc_slot, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
-    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_shred_set_pay_fn,
-    sift_flip7_jsonb_spec_col, sift_flip7_jsonb_spec_group, sift_flip7_jsonb_spec_parse, sift_r3_arr_iter_begin,
-    sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out, sift_r3_recheck_format_type,
+    col_shred_create_try, sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
+    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_spec_parse,
+    sift_r3_arr_iter_begin, sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out, sift_r3_recheck_format_type,
     sift_r3_recheck_input_call_safe, sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_save_error,
 };
 use crate::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};

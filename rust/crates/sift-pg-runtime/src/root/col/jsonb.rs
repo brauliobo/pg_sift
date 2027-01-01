@@ -16,9 +16,10 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub use sift_pg_col::host::types::SiftColShredAdapter;
 use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf};
-pub(crate) use sift_pg_col::host::types::{SlotData, SpecColInfo, SpecGroupInfo};
+use sift_pg_col::shred::abi::CSiftShred;
 #[cfg(feature = "testing")]
 use sift_pg_col::test::gucs::SIFT_TEST_COL_NO_PRESENT;
 use sift_pg_table::host_helpers::host_strdup_bytes;
@@ -26,11 +27,8 @@ unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
 }
 use crate::col::shred::host::{
-    SiftFlip7JsonbShredRowFillArgs, sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_doc_group_info,
-    sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay, sift_flip7_jsonb_doc_slot, sift_flip7_jsonb_index_desc,
-    sift_flip7_jsonb_present_mask, sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill,
-    sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col, sift_flip7_jsonb_spec_group,
-    sift_flip7_jsonb_spec_parse,
+    sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
+    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_spec_parse,
 };
 trait AdapterEntries {
     /// The attributes of the relation, after an unused entry 0.
@@ -206,11 +204,8 @@ pub unsafe fn sift_rs_col_shred_create_for(
         a.mcxt = mcxt;
         a.attr = attr_ptr;
         for i in 1..=natts_u {
-            let mut is_jsonb = false;
-            let mut is_array = false;
-            let name_ptr = sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
-            if (is_jsonb || is_array) && !name_ptr.is_null() {
-                let name_bytes = CStr::from_ptr(name_ptr).to_bytes();
+            if let Some((name, is_array)) = sift_flip7_jsonb_desc_attr_info(&*desc, i as c_int) {
+                let name_bytes = name.to_bytes();
                 let at = &mut *a.attr.add(i);
                 at.name = host_strdup_bytes(mcxt, name_bytes);
                 at.attno = i as c_int;
@@ -218,12 +213,16 @@ pub unsafe fn sift_rs_col_shred_create_for(
             }
         }
         let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
-        let (mut ncols, mut ngroups) = (0i32, 0i32);
-        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups)?;
-        if a.spec.is_null() || ngroups < 1 {
+        if cleaned.is_null() {
             return Ok(ptr::null_mut());
         }
-        let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
+        let spec = sift_flip7_jsonb_spec_parse(McxtRef::from_raw(mcxt), CStr::from_ptr(cleaned))?;
+        a.spec = ptr::from_ref(spec.raw).cast_mut().cast();
+        let (ncols, ngroups) = (spec.cols.len(), spec.groups.len());
+        if ngroups < 1 {
+            return Ok(ptr::null_mut());
+        }
+        let per_attr = ncols + ngroups * 2 + 2;
         for i in 1..=natts_u {
             let lp = host_alloc_in(mcxt, per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
                 .cast::<ShredLeaf>();
@@ -236,9 +235,8 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 *bad_key_out.add(n) = 0;
             }
         };
-        for c in 0..ncols {
-            let mut ci = SpecColInfo::default();
-            sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
+        for (c, ci) in spec.cols.iter().enumerate() {
+            let c = c as c_int;
             if ci.group == 0 {
                 let idx = match attr_of(a, sift_pg_base::cstr::cstr_bytes(ci.name)) {
                     Ok(i) => i,
@@ -249,17 +247,16 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 };
                 let path = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
                 let l = add_leaf(&mut *a.attr.add(idx), LeafKind::RootCol, -1, SIFT_COLK_SCALAR, path, c, 0);
-                let (store, ctype) = leaf_type(ci.shred_type);
+                let (store, ctype) = leaf_type(ci.ty);
                 l.def.store = store;
                 l.def.col_type = ctype;
-                if ci.shred_type == SIFT_SHRED_ASTEXT {
+                if ci.ty == SIFT_SHRED_ASTEXT {
                     l.def.flags |= SIFT_COLD_ASTEXT;
                 }
             }
         }
-        for g in 1..ngroups {
-            let mut gi = SpecGroupInfo::default();
-            sift_flip7_jsonb_spec_group(a.spec.cast(), g, &mut gi);
+        for (g, gi) in spec.groups.iter().enumerate().skip(1) {
+            let g = g as c_int;
             let idx = match attr_of(a, sift_pg_base::cstr::cstr_bytes(gi.name)) {
                 Ok(i) => i,
                 Err(bad) => {
@@ -283,15 +280,14 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 kl.def.store = SIFT_COLS_STR;
                 kl.def.col_type = SIFT_COLT_TEXT;
             }
-            for &c in sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) {
-                let mut ci = SpecColInfo::default();
-                sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
+            for &c in spec.group_cols(g as usize) {
+                let ci = &spec.cols[c as usize];
                 let cpath = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
                 let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
-                let (store, ctype) = leaf_type(ci.shred_type);
+                let (store, ctype) = leaf_type(ci.ty);
                 cl.def.store = store;
                 cl.def.col_type = ctype;
-                if ci.shred_type == SIFT_SHRED_ASTEXT {
+                if ci.ty == SIFT_SHRED_ASTEXT {
                     cl.def.flags |= SIFT_COLD_ASTEXT;
                 }
             }
@@ -355,8 +351,8 @@ pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) 
 pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
     if let Some(a) = unsafe { a.as_mut() } {
         a.keep_payloads = true;
-        if !a.sh.is_null() {
-            unsafe { sift_flip7_jsonb_shred_set_pay_fn(a.sh.cast()) };
+        if let Some(sh) = unsafe { a.sh.cast::<CSiftShred>().as_mut() } {
+            sh.enable_jsonb_payloads();
         }
     }
 }
@@ -366,62 +362,56 @@ pub fn sift_col_shred_keeps_image(a: &SiftColShredAdapter, attno: c_int) -> bool
 pub fn sift_col_shred_set_base(a: &mut SiftColShredAdapter, attno: c_int, base: c_int) {
     a.attrs_mut()[attno as usize].base = base;
 }
-unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: &HostMemCtx, key: i32, slot: u32) {
-    unsafe {
-        let mut len = 0u32;
-        let mut tag = 0u8;
-        let p = sift_flip7_jsonb_doc_pay(sh.cast(), key, slot, &mut len, &mut tag);
-        if p.is_null() {
-            return;
-        }
-        let dst = host_alloc_in(mcxt.as_ptr(), len as usize, 8, false).cast::<u8>();
-        if dst.is_null() {
-            return;
-        }
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, len as usize);
-        }
-        v.xp = dst.cast::<c_char>();
-        v.xplen = len;
+fn keep_payload(
+    v: &mut SiftColValue,
+    sh: &CSiftShred,
+    cx: McxtRef<'_>,
+    key: i32,
+    slot: u32,
+) -> Result<(), sift_host::SiftError> {
+    if let Some((bytes, tag)) = sh.doc().find_pay(key, slot) {
+        v.xp = cx.alloc_slice(bytes)?.as_ptr().cast();
+        v.xplen = bytes.len() as u32;
         v.tag = tag;
     }
+    Ok(())
 }
-unsafe fn set_value(
+fn set_value(
     v: &mut SiftColValue,
-    sh: *const c_void,
-    mcxt: &HostMemCtx,
-    text: *const c_char,
+    sh: &CSiftShred,
+    cx: McxtRef<'_>,
+    text: &[u8],
     col: c_int,
-    shred_type: c_int,
     slot: u32,
-) {
-    unsafe {
-        *v = SiftColValue::zero();
-        let mut sd = SlotData::default();
-        sift_flip7_jsonb_doc_slot(sh.cast(), col, slot, &mut sd);
-        v.tag = sd.tag;
-        match sd.state {
-            SIFT_SHRED_ABSENT | SIFT_SHRED_NULL => {
-                v.isnull = true;
-                return;
-            }
-            SIFT_SHRED_OVERFLOW => {
-                v.isnull = true;
-                v.overflow = true;
-                keep_payload(v, sh, mcxt, col, slot);
-                return;
-            }
-            _ => {}
+) -> Result<(), sift_host::SiftError> {
+    *v = SiftColValue::zero();
+    let i = slot as usize;
+    let column = sh.col(col as usize, i + 1);
+    v.tag = column.tag[i];
+    match column.state[i] {
+        SIFT_SHRED_ABSENT | SIFT_SHRED_NULL => {
+            v.isnull = true;
+            return Ok(());
         }
-        match shred_type {
-            SIFT_SHRED_FLOAT4 | SIFT_SHRED_FLOAT8 => v.v.f = sd.val_f,
+        SIFT_SHRED_OVERFLOW => {
+            v.isnull = true;
+            v.overflow = true;
+            return keep_payload(v, sh, cx, col, slot);
+        }
+        _ => {}
+    }
+    let val = column.val[i];
+    unsafe {
+        match sh.spec().cols[col as usize].ty {
+            SIFT_SHRED_FLOAT4 | SIFT_SHRED_FLOAT8 => v.v.f = val.f,
             SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
-                v.v.s = if text.is_null() { ptr::null() } else { text.add(sd.str_off as usize) };
-                v.len = sd.str_len;
+                v.v.s = if text.is_empty() { ptr::null() } else { text[val.s.off as usize..].as_ptr().cast() };
+                v.len = val.s.len;
             }
-            _ => v.v.i = sd.val_i,
+            _ => v.v.i = val.i,
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_col_shred_row_rc(
     a: *mut SiftColShredAdapter,
@@ -437,34 +427,25 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             return Ok(());
         };
         if a.sh.is_null() {
-            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec.cast(), a.keep_payloads)?;
+            a.sh = sift_flip7_jsonb_shred_ensure(McxtRef::from_raw(a.mcxt), &*a.spec.cast(), a.keep_payloads)?
+                .into_raw()
+                .cast();
         }
+        let sh = &mut *a.sh.cast::<CSiftShred>();
+        let cx = McxtRef::from_raw(mcxt);
         let natts_u = a.natts.max(0) as usize;
-        let mut names = Vec::with_capacity(natts_u);
-        let mut has_leaves = Vec::with_capacity(natts_u);
-        let mut is_array = Vec::with_capacity(natts_u);
-        for i in 1..=natts_u {
-            let at = &*a.attr.add(i);
-            names.push(at.name as *const c_char);
-            has_leaves.push(at.n > 0);
-            is_array.push(at.array);
-        }
-        let mut text = ptr::null();
-        sift_flip7_jsonb_shred_row_fill(SiftFlip7JsonbShredRowFillArgs {
-            sh_p: a.sh.cast(),
-            mcxt,
-            natts: a.natts,
-            names: names.as_ptr(),
-            has_leaves: has_leaves.as_ptr(),
-            is_array: is_array.as_ptr(),
-            values,
-            isnull,
-            rc: rc.cast(),
-            text_out: &mut text,
-        })?;
+        let attrs = sift_pg_base::guard::opt_slice(a.attr, natts_u + 1);
+        let isnull_s = sift_pg_base::guard::opt_slice(isnull, natts_u);
+        let text = sift_flip7_jsonb_shred_row_fill(
+            sh,
+            cx,
+            &attrs[1..],
+            sift_pg_base::guard::opt_slice(values, natts_u),
+            isnull_s,
+            rc.cast::<sift_pg_col::shred::recheck::CSiftShredRecheck>().as_mut(),
+        )?;
         let row_ref = &mut *row;
         let first_s = sift_pg_base::guard::opt_slice(first, natts_u + 1);
-        let isnull_s = sift_pg_base::guard::opt_slice(isnull, natts_u);
         for i in 1..=natts_u {
             let at = &*a.attr.add(i);
             let base_slot = (first_s[i] + at.base) as usize;
@@ -472,23 +453,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                 let lf = &*at.leaf.add(l);
                 match lf.kind {
                     LeafKind::RootCol => {
-                        let mut ci = SpecColInfo::default();
-                        sift_flip7_jsonb_spec_col(a.spec.cast(), lf.col, &mut ci);
-                        set_value(
-                            &mut *row_ref.val.add(base_slot + l),
-                            a.sh,
-                            sift_pg_base::pg::context(mcxt),
-                            text,
-                            lf.col,
-                            ci.shred_type,
-                            0,
-                        );
+                        set_value(&mut *row_ref.val.add(base_slot + l), sh, cx, text, lf.col, 0)?;
                     }
                     LeafKind::Group => {
-                        let mut n = 0u32;
-                        let mut lstate = 0u8;
-                        let mut ltag = 0u8;
-                        sift_flip7_jsonb_doc_group_info(a.sh.cast(), lf.group, &mut n, &mut lstate, &mut ltag);
+                        let group = sh.group(lf.group as usize);
+                        let n = group.n;
+                        let lstate = group.lstate.first().copied().unwrap_or(0);
+                        let ltag = group.ltag.first().copied().unwrap_or(0);
                         let gv = &mut *row_ref.val.add(base_slot + l);
                         *gv = SiftColValue::zero();
                         if lstate != SIFT_SHRED_VALUE {
@@ -496,7 +467,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             gv.overflow = lstate == SIFT_SHRED_OVERFLOW;
                             gv.tag = ltag;
                             if gv.overflow {
-                                keep_payload(gv, a.sh, sift_pg_base::pg::context(mcxt), -(1 + lf.group), 0);
+                                keep_payload(gv, sh, cx, -(1 + lf.group), 0)?;
                             }
                             continue;
                         }
@@ -515,35 +486,20 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             )
                             .cast::<SiftColValue>();
                             if !e_ptr.is_null() {
-                                let mut ci = SpecColInfo::default();
-                                if cl.kind != LeafKind::MapKey {
-                                    sift_flip7_jsonb_spec_col(a.spec.cast(), cl.col, &mut ci);
-                                }
                                 for (k, slot_v) in
                                     sift_pg_base::guard::opt_slice_mut(e_ptr, n as usize).iter_mut().enumerate()
                                 {
                                     if cl.kind == LeafKind::MapKey {
                                         *slot_v = SiftColValue::zero();
-                                        let mut klen = 0u32;
-                                        let ks =
-                                            sift_flip7_jsonb_doc_group_key(a.sh.cast(), lf.group, k as u32, &mut klen);
-                                        if ks.is_null() {
+                                        if let Some(bytes) = group.keyids.get(k).and_then(|&id| sh.dict_key(id)) {
+                                            slot_v.v.s = bytes.as_ptr().cast();
+                                            slot_v.len = bytes.len() as u32;
+                                        } else {
                                             slot_v.isnull = true;
                                             slot_v.overflow = true;
-                                        } else {
-                                            slot_v.v.s = ks;
-                                            slot_v.len = klen;
                                         }
                                     } else {
-                                        set_value(
-                                            slot_v,
-                                            a.sh,
-                                            sift_pg_base::pg::context(mcxt),
-                                            text,
-                                            cl.col,
-                                            ci.shred_type,
-                                            k as u32,
-                                        );
+                                        set_value(slot_v, sh, cx, text, cl.col, k as u32)?;
                                     }
                                 }
                             }
@@ -577,7 +533,9 @@ pub unsafe fn sift_rs_col_shred_index_paths(
         if *paths == 0 {
             return ptr::null();
         }
-        *desc_out = sift_flip7_jsonb_index_desc(&*index, natts_out);
+        let (desc, natts) = sift_flip7_jsonb_index_desc(&*index);
+        *desc_out = desc;
+        sift_pg_base::guard::write_opt(natts_out, natts);
         paths
     }
 }
