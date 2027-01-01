@@ -307,18 +307,6 @@ host_group! { table: TableHost {
         attno: i32,
         out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_route_amcostestimate(
-        root: *mut sift_abi::HostPlannerInfo,
-        path: *mut c_void,
-        loop_count: f64,
-        startup: *mut f64,
-        total: *mut f64,
-        selectivity: *mut f64,
-        correlation: *mut f64,
-        pages: *mut f64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_rs_col_route_aminsert(
         index: *mut sift_abi::HostRel,
         values: *mut c_void,

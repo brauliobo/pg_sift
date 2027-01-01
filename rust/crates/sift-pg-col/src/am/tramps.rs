@@ -11,9 +11,8 @@ use crate::host::table::{
     sift_rs_col_amoptions, sift_rs_col_drain_writers, sift_rs_col_flush_held, sift_rs_col_key_cut_strip,
     sift_rs_col_ops_of_major, sift_rs_col_option_error, sift_rs_col_route_ambeginscan, sift_rs_col_route_ambuild,
     sift_rs_col_route_ambuildempty, sift_rs_col_route_ambuildphasename, sift_rs_col_route_ambulkdelete,
-    sift_rs_col_route_amcanreturn, sift_rs_col_route_amcostestimate, sift_rs_col_route_aminsert,
-    sift_rs_col_route_amvacuumcleanup, sift_rs_col_validate_opt, sift_rs_col_warn_f2_build_relopts,
-    sift_rs_col_warn_f2_deprecated_relopts,
+    sift_rs_col_route_amcanreturn, sift_rs_col_route_aminsert, sift_rs_col_route_amvacuumcleanup,
+    sift_rs_col_validate_opt, sift_rs_col_warn_f2_build_relopts, sift_rs_col_warn_f2_deprecated_relopts,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -48,22 +47,6 @@ col_route_tramp! { out
 pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel) {
     // SAFETY: caller passes valid index relation.
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(index)) };
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe extern "C" fn route_amcostestimate(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_pg_base::sys::pg::IndexPath,
-    lc: f64,
-    st: *mut f64,
-    tot: *mut f64,
-    sel: *mut f64,
-    cor: *mut f64,
-    pgs: *mut f64,
-) {
-    // SAFETY: caller passes valid planner cost estimate pointers.
-    unsafe {
-        pg_global::call(|eb| sift_rs_col_route_amcostestimate(root, path.cast(), lc, st, tot, sel, cor, pgs, eb));
-    }
 }
 pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     // SAFETY: returns phase name string for build phase `phase`.
@@ -124,7 +107,7 @@ const COL_AM_FNS: [*const c_void; 11] = [
     route_aminsert as *const _,
     route_ambulkdelete as *const _,
     route_amvacuumcleanup as *const _,
-    route_amcostestimate as *const _,
+    super::index_maintenance::route_amcostestimate as *const _,
     am_col_amoptions as *const _,
     route_ambuildphasename as *const _,
     col_amvalidate as *const _,

@@ -236,30 +236,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_col_route_amcanreturn: crate::table::col_am::router::sift_rs_col_route_amcanreturn,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_route_amcostestimate: |root,
-                                           path,
-                                           loop_count,
-                                           startup,
-                                           total,
-                                           selectivity,
-                                           correlation,
-                                           pages,
-                                           err| unsafe {
-            crate::table::col_am::router::sift_rs_col_route_amcostestimate(
-                crate::table::col_am::router::SiftRsColRouteAmcostestimateArgs {
-                    root,
-                    path: path.cast(),
-                    loop_count,
-                    startup,
-                    total,
-                    selectivity,
-                    correlation,
-                    pages,
-                    err,
-                },
-            )
-        },
-        #[cfg(feature = "host-pg")]
         sift_rs_col_route_aminsert: |index,
                                      values,
                                      isnull,

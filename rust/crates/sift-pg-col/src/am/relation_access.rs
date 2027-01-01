@@ -12,16 +12,16 @@ pub use crate::am::connection_journal::{
     sift_r3_conn_table_close_nolock_try,
 };
 pub use crate::am::index_maintenance::{
-    CostEstimateOut, cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
-    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
-    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
-    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try, sift_r3_lock_build_ops_info_try,
-    sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try, sift_r3_lock_collect_auto_parents_try,
-    sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
-    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
-    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try, sift_r3_lock_log_waiting_try,
-    sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try,
-    sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try, sift_r3_lock_wait_for_lockers_try,
+    cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
+    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
+    sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
+    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
+    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
+    sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try,
+    sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
+    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
+    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
+    sift_r3_lock_wait_for_lockers_try,
 };
 pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 use crate::leaves::access;

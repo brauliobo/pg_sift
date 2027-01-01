@@ -23,31 +23,33 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
     }
     host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, eb) })
 }
-#[derive(Copy, Clone, Debug)]
-pub struct CostEstimateOut {
-    pub startup: *mut f64,
-    pub total: *mut f64,
-    pub selectivity: *mut f64,
-    pub correlation: *mut f64,
-    pub pages: *mut f64,
-}
-pub unsafe fn sift_r3_col_amcostestimate_run_try(
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe extern "C" fn route_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
-    loop_count: f64,
-    out: CostEstimateOut,
-) -> Result<(), SiftError> {
+    path: *mut sift_pg_base::sys::pg::IndexPath,
+    lc: f64,
+    st: *mut f64,
+    tot: *mut f64,
+    sel: *mut f64,
+    cor: *mut f64,
+    pgs: *mut f64,
+) {
+    // SAFETY: caller passes valid planner cost estimate pointers.
     unsafe {
-        host_result!(access::sift_cm_estimate_cost(
-            path.cast(),
-            out.startup.cast(),
-            out.total.cast(),
-            out.selectivity.cast(),
-            out.correlation.cast(),
-            out.pages as usize as u64,
-            root.cast(),
-            loop_count,
-        ))
+        sift_pg_base::pg::frame::global::call(|eb| {
+            crate::guard::run_ffi(eb, || {
+                sift_pg_base::host_result!(access::sift_cm_estimate_cost(
+                    path.cast(),
+                    st.cast(),
+                    tot.cast(),
+                    sel.cast(),
+                    cor.cast(),
+                    pgs as usize as u64,
+                    root.cast(),
+                    lc,
+                ))
+            })
+        });
     }
 }
 pub unsafe fn sift_r3_col_ops_first_build_phase(ops: *const c_void) -> i64 {
