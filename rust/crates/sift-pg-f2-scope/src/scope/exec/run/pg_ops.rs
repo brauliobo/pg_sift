@@ -80,7 +80,7 @@ pub unsafe fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut 
 /// Owned PostgreSQL btree probe cursor, closed automatically on drop.
 #[derive(Debug)]
 pub struct BtreeCursor {
-    raw: *mut u8,
+    raw: ptr::NonNull<crate::f2::scope::leaf::entity_probe::F2sBtreeCtx>,
     key_type: u32,
 }
 
@@ -93,9 +93,8 @@ impl BtreeCursor {
     ) -> Result<Option<Self>, SiftError> {
         let snap_p = snap.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut());
         let rel_p = rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut());
-        let (raw, key_type, ok) = unsafe { btree_cursor_open(oid, is_table, snap_p, rel_p.cast()) }?;
-        let cursor = Self { raw, key_type };
-        Ok(ok.then_some(cursor))
+        let (raw, key_type) = unsafe { btree_cursor_open(oid, is_table, snap_p, rel_p.cast()) }?;
+        Ok(raw.map(|raw| Self { raw, key_type }))
     }
 
     #[inline]
@@ -105,7 +104,7 @@ impl BtreeCursor {
 
     #[inline]
     pub unsafe fn probe(&mut self, kdat: Datum) -> Result<Option<&HostSlot>, SiftError> {
-        let (slot, hit) = unsafe { btree_cursor_probe(&mut self.raw, kdat) }?;
+        let (slot, hit) = unsafe { btree_cursor_probe(self.raw.as_ref(), kdat) }?;
         Ok(hit.then_some(slot))
     }
 
@@ -116,15 +115,13 @@ impl BtreeCursor {
         ec: &PgExprContext,
         es: &mut ExprState,
     ) -> Result<(Datum, bool), SiftError> {
-        unsafe { btree_cursor_eval(&mut self.raw, use_slot, ec.as_ptr().cast(), ptr::from_mut(es).cast()) }
+        unsafe { btree_cursor_eval(self.raw.as_ref(), use_slot, ec.as_ptr().cast(), ptr::from_mut(es).cast()) }
     }
 }
 
 impl Drop for BtreeCursor {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
-            unsafe { btree_cursor_close(&mut self.raw) };
-        }
+        unsafe { btree_cursor_close(self.raw) };
     }
 }
 

@@ -303,7 +303,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                 let (a, mut m) = (&*a_p, 0u32);
                 let u2 = used & !if arm.dim[d] < 0 { 0 } else { 1u32 << arm.dim[d] };
                 let mut ds: Vec<*const CSiftStarDim> = Vec::new();
-                let mut sm_p: *const CSiftStarDim = ptr::null();
+                let mut sm_p: Option<&CSiftStarDim> = None;
                 if x.dim[d].npay == 0 && a.nrows <= 4096 && flt_dim(x, a, d) {
                     let ak = xdim_key_col(&x.dim[d], 0);
                     for j in 0..ynd {
@@ -324,17 +324,15 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                         }
                         m |= 1u32 << j;
                         ds.push(b_p);
-                        if sm_p.is_null() || b.nrows < (&*sm_p).nrows {
-                            sm_p = b_p;
+                        if sm_p.is_none_or(|s| b.nrows < s.nrows) {
+                            sm_p = Some(b);
                         }
                     }
-                    if !ds.is_empty() && (&*sm_p).nrows <= 4096 {
-                        let (av, sm) = (StarDimView::new(a), StarDimView::new(&*sm_p));
+                    if let Some(smd) = sm_p.filter(|s| s.nrows <= 4096) {
+                        let (av, sm) = (StarDimView::new(a), StarDimView::new(smd));
                         let eq = av.rows().all(|r| av.row_null_key(r) || in_isect(&ds, a_p, r))
                             && sm.rows().all(|r| {
-                                sm.row_null_key(r)
-                                    || sift_star_probe_key(&*a_p, &*sm_p, r) != 0
-                                    || !in_isect(&ds, sm_p, r)
+                                sm.row_null_key(r) || sift_star_probe_key(a, smd, r) != 0 || !in_isect(&ds, smd, r)
                             });
                         if !eq {
                             m = 0;

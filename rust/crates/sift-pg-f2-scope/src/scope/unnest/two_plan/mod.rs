@@ -693,17 +693,17 @@ pub unsafe extern "C" fn sift_rs_two_stream_specs(
             return SiftStatus::Ok;
         }
         let sl = sift_pg_base::guard::opt_slice(specs.cast::<*const CSiftAggSpec>(), n as usize);
-        let mut base: *const CSiftAggSpec = ptr::null();
+        let mut base: Option<&CSiftAggSpec> = None;
         for &sp in sl {
             let s = &*sp;
             if !stream_spec_ok(s) {
                 return SiftStatus::Ok;
             }
-            if base.is_null() || stream_rank(s) > stream_rank(&*base) {
-                base = sp;
+            if base.is_none_or(|b| stream_rank(s) > stream_rank(b)) {
+                base = Some(s);
             }
         }
-        let bs = &*base;
+        let Some(bs) = base else { return SiftStatus::Ok };
         let br = bs.route.cast::<CSiftAggScopeRoute>();
         for &sp in sl {
             let p = &*sp;

@@ -340,10 +340,12 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
             zones: Vec::new(),
         };
         let mut sch: *const CSiftColSchema = ptr::null();
-        let mut shared_source: *mut Format1Source = ptr::null_mut();
-        if FORMAT1 {
-            shared_source = Format1Source::new(if index.is_null() { heap } else { index }, index.is_null(), snap)?;
-        } else if !index.is_null() {
+        let shared_source = if FORMAT1 {
+            ptr::NonNull::new(Format1Source::new(if index.is_null() { heap } else { index }, index.is_null(), snap)?)
+        } else {
+            None
+        };
+        if !FORMAT1 && !index.is_null() {
             let lv = u_pg_host_leaves(index.cast(), false)?;
             sch = lv.schema;
         }
@@ -392,10 +394,15 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 sh.zones = opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
             let ok = (!FORMAT1 || shares_format1(&sh, &*ui.spec, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch);
-            if FORMAT1 && ok {
-                share_columns(&mut *shared_source, (*ui.format1).columns(), opt_slice(ui.pcol, ui.ncols as usize));
-            } else if FORMAT1 {
-                restrict_source(ui, ScanKeys { first: keys, n: nkeys }, false)?;
+            if FORMAT1 {
+                match shared_source {
+                    Some(source) if ok => share_columns(
+                        &mut *source.as_ptr(),
+                        (*ui.format1).columns(),
+                        opt_slice(ui.pcol, ui.ncols as usize),
+                    ),
+                    _ => restrict_source(ui, ScanKeys { first: keys, n: nkeys }, false)?,
+                }
             }
             alone_s[i] = !ok;
             if ok && first_shared < 0 {
@@ -466,11 +473,11 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 sh.ps.gran_arg = (&raw mut ctx).cast();
             }
             sh.ps.router = sift_agg_scope_router(arms_sl[first_shared as usize].spec.cast()).cast();
-            if let Some(source) = shared_source.as_mut() {
-                source.bind_groups(&sh.groups, false)?;
+            if let Some(source) = shared_source {
+                (*source.as_ptr()).bind_groups(&sh.groups, false)?;
             }
             let first = &mut u_s[first_shared as usize];
-            first.format1 = shared_source;
+            first.format1 = shared_source.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
             first.begin_source(Some(&sh.ps))?;
             let pull = first.pull;
             if let Some(e) = ctx.cb_err.take() {
@@ -479,7 +486,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
             for (ui, &is_alone) in u_s.iter_mut().zip(alone_s.iter()) {
                 if !is_alone {
                     ui.pull = pull;
-                    ui.format1 = shared_source;
+                    ui.format1 = shared_source.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
                 }
             }
             loop {
