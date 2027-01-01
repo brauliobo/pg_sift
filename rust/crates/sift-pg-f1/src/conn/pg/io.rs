@@ -182,7 +182,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
         let flags = (tag_att as u16 as u32) << SIFT_TOMB_KEYS_TAGATT_SHIFT;
         let _rsk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 6, p0: index_p, p1: log_p, u64s_0: lineage, u32s_0: eff_trim, u32s_1: flags).try_run()?;
         let fmt = if sift_col_track_ctid(index_p) { SIFT_COL_FORMAT_SCOPE } else { SIFT_COL_FORMAT_V43 };
-        tomb_set_format_rs(index_p, fmt)?;
+        tomb_set_format_rs(index, fmt)?;
         let _rinv = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 3, p0: index_p).try_run()?;
         Ok(lineage)
     }
@@ -609,7 +609,7 @@ pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), S
     let index_p = index.as_ptr();
     let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index_p, 0, false, false)? };
     let mut k = CSiftTombKeys::default();
-    let res = unsafe { tomb_peek_keys_rs(index_p, snap.cast(), &mut k) };
+    let res = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
     }

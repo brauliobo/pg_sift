@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 }
                 sift_pg_base::pg::pg_try_call(|| {
                     sift_pg_f1::store::entry::sift_recycle(index);
-                    sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
+                    sift_pg_f1::store::entry::sift_maint_orphan_sweep(index.cast());
                 })?;
                 let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
                 vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
         // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f1::store::entry::sift_maint_report_fallback(index, elevel, moved, budget as u32);
+                sift_pg_f1::store::entry::sift_maint_report_fallback(&*index, elevel, moved, budget as u32);
             })
         }
     });
@@ -473,7 +473,7 @@ fn reclaim_space_impl(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, e
     let cap = sift_vacuum_rewrite_cap();
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f1::store::entry::sift_maint_space_rounds(index, elevel, cap);
+            sift_pg_f1::store::entry::sift_maint_space_rounds(index.cast(), elevel, cap);
         })
     }?;
     online_fallback_impl(ops, index, elevel)

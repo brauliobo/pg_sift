@@ -240,7 +240,15 @@ pub unsafe extern "C" fn sift_cdict_match(
             return dr.n - count;
         }
         if !dr.look.is_null() {
-            return ((*dr.look).match_fn)(dr.look, op, c, nvals, lut);
+            let callback = sift_pg_base::guard::require_cb((*dr.look).match_fn, "dictionary match_fn");
+            let callback = match callback {
+                Ok(callback) => callback,
+                Err(error) => {
+                    sift_pg_base::kept::keep(error);
+                    return 0;
+                }
+            };
+            return callback(dr.look, op, c, nvals, lut);
         }
         if op as u32 == SIFT_COL_CMP_CONTAINS || op as u32 == SIFT_COL_CMP_ICONTAINS {
             sift_cstrs_contains(lut, dr.bytes.cast::<c_char>(), dr.off, dr.n, op, c, nvals);

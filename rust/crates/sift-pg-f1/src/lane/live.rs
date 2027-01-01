@@ -67,14 +67,14 @@ pub(crate) fn seg_read_header_used_rs(
 ) -> Result<(u32, *mut u8), SiftError> {
     unsafe {
         let (buf, page) =
-            try_read_checked_buf(index, entry.header_blk, PG_BUF_SHARE, SIFT_PT_SEGHEADER as u32, entry.generation)?;
+            try_read_checked_buf(&*index, entry.header_blk, PG_BUF_SHARE, SIFT_PT_SEGHEADER as u32, entry.generation)?;
         let guard = LockedBuf::new(buf, page);
         let used = buf_page_info(guard.buf).used;
         let h = guard.page.add(SIFT_PAGE_DATA_OFFSET);
         if SegHeaderPage::parse(opt_slice(h, used as usize)).is_none() {
             drop(guard);
             let msg = format!("Header block {} holds {used} bytes.", entry.header_blk);
-            try_raise_seg_corrupt(index, entry.generation, &msg)?;
+            try_raise_seg_corrupt(&*index, entry.generation, &msg)?;
         }
         let copy = crate::common::pg_alloc_aligned(ptr::null_mut(), used as usize, 8, false)?;
         sift_pg_base::guard::copy_opt(h, copy, used as usize);
@@ -85,7 +85,7 @@ fn live_blk_for_byte(l: &CSiftLiveBridge, b: u64) -> Result<u32, SiftError> {
     let pg_idx = payload_page(b);
     if pg_idx >= l.npages {
         let msg = format!("Liveness byte {b} lies past {} LIVE pages.", l.npages);
-        try_raise_seg_corrupt(l.index, l.generation, &msg)?;
+        try_raise_seg_corrupt(unsafe { &*l.index }, l.generation, &msg)?;
     }
     Ok(l.first + pg_idx)
 }
@@ -94,7 +94,7 @@ fn live_read_byte_at(l: &CSiftLiveBridge, b: u64, blk: u32, buf: i32) -> Result<
     let off = payload_off(b);
     if off >= info.used as usize {
         let msg = format!("Liveness byte {b} lies past the written bytes of block {blk}.");
-        try_raise_seg_corrupt(l.index, l.generation, &msg)?;
+        try_raise_seg_corrupt(unsafe { &*l.index }, l.generation, &msg)?;
     }
     Ok(unsafe { *info.page.add(SIFT_PAGE_DATA_OFFSET + off) })
 }
@@ -112,9 +112,9 @@ fn live_ensure_buf(l: &CSiftLiveBridge, b: u64, slot: &mut i32, lock_share: bool
             *slot = INVALID_BUFFER;
         }
         let (nb, _) = if lock_share {
-            try_read_checked_buf(l.index, blk, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?
+            try_read_checked_buf(unsafe { &*l.index }, blk, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?
         } else {
-            try_read_buf(l.index, blk, 0, 0)?
+            try_read_buf(unsafe { &*l.index }, blk, 0, 0)?
         };
         *slot = nb;
     }
@@ -126,9 +126,9 @@ pub(crate) fn live_byte_rs(l: &CSiftLiveBridge, b: u64, buf: &mut i32) -> Result
 }
 pub(crate) fn live_byte_kept_rs(l: &CSiftLiveBridge, b: u64, pin: &mut i32) -> Result<u8, SiftError> {
     let blk = live_ensure_buf(l, b, pin, false)?;
-    try_lock_buf(*pin, PG_BUF_SHARE)?;
-    let res =
-        try_check_page(l.index, *pin, SIFT_PT_LIVE, l.generation).and_then(|()| live_read_byte_at(l, b, blk, *pin));
+    unsafe { try_lock_buf(*pin, PG_BUF_SHARE) }?;
+    let res = try_check_page(unsafe { &*l.index }, *pin, SIFT_PT_LIVE, l.generation)
+        .and_then(|()| live_read_byte_at(l, b, blk, *pin));
     unsafe { LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw()) };
     res
 }
@@ -152,7 +152,7 @@ impl LiveRun for LivePages<'_> {
         live_written_bytes_rs(self.0)
     }
     fn corrupt(&self, detail: String) -> SiftError {
-        try_raise_seg_corrupt(self.0.index, self.0.generation, &detail)
+        try_raise_seg_corrupt(unsafe { &*self.0.index }, self.0.generation, &detail)
             .err()
             .unwrap_or_else(|| crate::common::corrupt_err(detail))
     }
@@ -168,7 +168,7 @@ fn live_page_read(l: &CSiftLiveBridge, b: u64, dst: &mut [u8]) -> Result<(), Sif
         let blk = info.blk;
         drop(guard);
         let msg = format!("Liveness bytes {b}..{end} lie past the written bytes of block {blk}.");
-        return try_raise_seg_corrupt(l.index, l.generation, &msg);
+        return try_raise_seg_corrupt(unsafe { &*l.index }, l.generation, &msg);
     }
     unsafe {
         sift_pg_base::guard::copy_opt(info.page.add(SIFT_PAGE_DATA_OFFSET + off), dst.as_mut_ptr(), dst.len());
@@ -185,7 +185,7 @@ impl LiveEdit {
         let last = payload_page(hi);
         if last >= l.npages {
             let msg = format!("Liveness byte {hi} lies past {} LIVE pages.", l.npages);
-            try_raise_seg_corrupt(l.index, l.generation, &msg)?;
+            try_raise_seg_corrupt(unsafe { &*l.index }, l.generation, &msg)?;
         }
         let need = (last - first + 1) as usize + usize::from(header && first > 0);
         if need > MAX_GENERIC_XLOG_PAGES {
@@ -206,7 +206,7 @@ impl LiveEdit {
             pg[n] = p;
             n += 1;
         }
-        let mut x = try_xlog_start(l.index)?;
+        let mut x = try_xlog_start(unsafe { &*l.index })?;
         let abort_all = |x: &mut CSiftXlog| {
             let _ = try_xlog_abort(x);
             for i in 0..x.n.max(0) as usize {
@@ -214,7 +214,13 @@ impl LiveEdit {
             }
         };
         for &pno in &pg[..n] {
-            let (buf, _) = match try_read_checked_buf(l.index, l.first + pno, PG_BUF_EXCL, SIFT_PT_LIVE, l.generation) {
+            let (buf, _) = match try_read_checked_buf(
+                unsafe { &*l.index },
+                l.first + pno,
+                PG_BUF_EXCL,
+                SIFT_PT_LIVE,
+                l.generation,
+            ) {
                 Ok(v) => v,
                 Err(e) => {
                     abort_all(&mut x);
@@ -337,7 +343,8 @@ pub(crate) fn live_written_bytes_rs(l: &CSiftLiveBridge) -> Result<u64, SiftErro
     if l.npages == 0 {
         return Ok(0);
     }
-    let (buf, _) = try_read_checked_buf(l.index, l.first + l.npages - 1, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?;
+    let (buf, _) =
+        try_read_checked_buf(unsafe { &*l.index }, l.first + l.npages - 1, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?;
     let used = buf_page_info(buf).used;
     unsafe { UnlockReleaseBuffer(buf) };
     Ok(payload_bytes(l.npages - 1) + u64::from(used))
@@ -445,7 +452,7 @@ pub unsafe extern "C" fn sift_seg_mark_dirty(index: *mut sift_abi::HostRel, entr
         }
         let generation = e.generation;
         pg_result(index, || {
-            update_dir(index, 0, |dir| dir.generation_mut(generation).for_each(|s| s.flags |= SIFT_SEG_DIRTY))
+            update_dir(&*index, 0, |dir| dir.generation_mut(generation).for_each(|s| s.flags |= SIFT_SEG_DIRTY))
         });
         e.flags |= SIFT_SEG_DIRTY;
     }

@@ -136,7 +136,7 @@ fn derive_all(
             let aas = cstr_opt(aa);
             let scs = if let Some(heap) = heap {
                 let mut out = ptr::null();
-                crate::keycols::sift_rs_col_scope_key(heap.as_ptr(), index.as_ptr(), false, &mut out)?;
+                crate::keycols::sift_rs_col_scope_key(heap, index, false, &mut out)?;
                 cstr_opt(out)
             } else {
                 ""

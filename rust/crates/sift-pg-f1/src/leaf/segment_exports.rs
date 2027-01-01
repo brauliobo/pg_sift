@@ -20,42 +20,52 @@ pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, 
 }
 pub unsafe extern "C" fn sift_cseg_zone(seg: *mut SiftColSegmentC, col: c_int, u: u32, out: *mut SiftCZone) {
     unsafe {
-        seg_rs_call(seg, |eb| {
-            crate::guard::run_ffi(eb, || crate::seg::zone_prune::sift_rs_cseg_zone(seg, col, u, out.cast()))
+        crate::leaf::segment_callbacks::seg_result(seg, || {
+            *out.cast::<crate::core::SiftCZoneC>() =
+                crate::seg::zone_prune::leaf_zone(crate::seg::segment::Segment::from_raw(seg), col, u)?;
+            Ok(())
         });
     }
 }
 pub unsafe extern "C" fn sift_cseg_live_dead(seg: *mut SiftColSegmentC, u: u32, live: *mut u64) -> u32 {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, 0u32, |o| {
-            crate::seg::net_exports::sift_rs_cseg_live_dead(seg, u, live, o)
+            let s = crate::seg::segment::Segment::from_raw(seg);
+            let nw = crate::seg::net::col_nwords(s.units()[u as usize].nrows);
+            *o = crate::seg::net::live_dead(s, u, sift_pg_base::guard::opt_slice_mut(live, nw))?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, ndead: u32) -> bool {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
-            crate::seg::net_exports::sift_rs_cseg_net_has(seg, u, ndead, o)
+            *o = crate::seg::net::net_has(crate::seg::segment::Segment::from_raw(seg), u, ndead)?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
-            crate::seg::net_exports::sift_rs_cseg_net_due(seg, o)
+            *o = crate::seg::net_exports::net_due(crate::seg::segment::Segment::from_raw(seg))?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut StringInfoDataC {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, ptr::null_mut(), |o| {
-            crate::seg::net_exports::sift_rs_cseg_net_build(seg, o)
+            *o = crate::seg::net_exports::net_build(crate::seg::segment::Segment::from_raw(seg))?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
     unsafe {
-        crate::leaf::segment_callbacks::seg_result(seg, || crate::seg::verify_super::sift_rs_cseg_verify_super(seg));
+        crate::leaf::segment_callbacks::seg_result(seg, || {
+            crate::seg::verify_super::verify_super(crate::seg::segment::Segment::from_raw(seg))
+        });
     }
 }
 pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
@@ -110,10 +120,20 @@ pub unsafe fn sift_col_dir_read_families(
     }
 }
 pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> bool {
-    unsafe { seg_result_out(seg, false, |o| crate::seg::core_exports::sift_rs_unit_dirty(seg, u, o)) }
+    unsafe {
+        seg_result_out(seg, false, |o| {
+            *o = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
-    unsafe { seg_result_out(seg, 0u64, |o| crate::seg::core_exports::sift_rs_cseg_live_rows(seg, o)) }
+    unsafe {
+        seg_result_out(seg, 0u64, |o| {
+            *o = crate::seg::core_exports::live_rows(crate::seg::segment::Segment::from_raw(seg))?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     seg: *mut SiftColSegmentC,
@@ -123,14 +143,17 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
 ) {
     unsafe {
         crate::leaf::segment_callbacks::seg_result(seg, || {
-            crate::seg::maint_exports::sift_rs_cseg_decode_unit(seg, u, dst, want, ptr::null(), ptr::null_mut())
+            let s = crate::seg::segment::Segment::from_raw(seg);
+            let want = (!want.is_null()).then(|| sift_pg_base::guard::opt_slice(want, s.columns().len()));
+            crate::seg::maint::decode_unit(s, u, dst, want, (ptr::null(), ptr::null_mut()))
         });
     }
 }
 pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {
-            crate::seg::maint_verify::sift_rs_cseg_verify(seg, o)
+            *o = crate::seg::maint_verify::verify_segment(crate::seg::segment::Segment::from_raw(seg))?;
+            Ok(())
         })
     }
 }

@@ -46,7 +46,7 @@ fn has_64bit_text(wt: &CSiftWriteTarget) -> bool {
     }
     let (mut hash, mut flags) = (0u32, 0u32);
     !wt.index.is_null()
-        && unsafe { sift_store_meta_peek(wt.index, &mut hash, &mut flags) }
+        && unsafe { sift_store_meta_peek(wt.index.cast(), &mut hash, &mut flags) }
         && flags & SIFT_META_BM25_64BIT != 0
 }
 #[unsafe(no_mangle)]

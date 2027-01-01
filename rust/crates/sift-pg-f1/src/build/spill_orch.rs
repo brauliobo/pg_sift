@@ -32,6 +32,7 @@ use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::sift_colw_set_index_rows;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
+use crate::store::eng::sift_colk_run_rows;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
@@ -209,7 +210,7 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colb_old_build_bufs(
-    index: *mut HostRel,
+    index: &HostRel,
     view: *mut c_void,
     wt: *mut c_void,
     cx: *mut HostMemCtx,
@@ -226,7 +227,6 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
     nin_io: &mut c_int,
     fill_begin_cb: unsafe fn(*mut c_void, *mut HostMemCtx, u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
     fill_end_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
     set_xstamp_cb: unsafe fn(*mut SiftSegEntry, *const c_void),
     rel_out: &mut *mut SiftExtent,
     nrel_out: &mut c_int,
@@ -251,18 +251,19 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
                         }
                     }
-                    let seg_gen = host_out(0u64, |output, err| sift_cpg_store_new_gen(index, output, err))?;
+                    let seg_gen = host_out(0u64, |output, err| sift_cpg_store_new_gen(index.as_ptr(), output, err))?;
                     let mut w = ptr::null_mut();
                     sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w)?;
-                    let fl =
-                        host_out(ptr::null_mut(), |output, err| fill_begin_cb(index.cast(), run, br, output, err))?;
+                    let fl = host_out(ptr::null_mut(), |output, err| {
+                        fill_begin_cb(index.as_ptr().cast(), run, br, output, err)
+                    })?;
                     if !fl.is_null() {
                         sift_rs_colw_set_fill(w, fl.cast())?;
                     }
                     sift_colw_set_index_rows(w, br);
                     sift_rs_colw_set_preagg(w, pagg)?;
                     if key_cut {
-                        let aim = run_rows_cb(index, bs, nb);
+                        let aim = sift_colk_run_rows(index, br, nb as usize);
                         sift_rs_colw_set_keyed(w, aim, cut, ncut)?;
                         sift_pg_base::guard::result_out(0i32, |output| {
                             sift_rs_colk_write(w, bs, nb, sc, cut, ncut, sift_colk_unit_rows(aim), run, 0, output)
@@ -282,7 +283,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                     }
                     let mut k: c_int = 0;
                     let exts = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
+                        sift_cpg_store_imm_extents(index.as_ptr(), dst, &mut k, output, err)
                     })?;
                     if k > 0 {
                         rel.extend_from_slice(crate::guard::opt_slice(exts, k.max(0) as usize));
@@ -310,7 +311,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_start_run(
-    index: *mut HostRel,
+    index: &HostRel,
     final_name: *const c_char,
     cxt: *mut HostMemCtx,
     heldcxt: *mut HostMemCtx,
@@ -322,12 +323,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     entries: u64,
     ksample: *const i64,
     nksample: u32,
-    held: *const *mut SiftColBatchC,
-    nheld: c_int,
+    held: &[*mut SiftColBatchC],
     held_rows: u64,
     open_ok: bool,
     fits_cb: unsafe fn(f64, *mut f64, *mut f64) -> bool,
-    run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
     g_out: &mut ColRangesC,
     open_out: *mut *mut ColOpenRs,
     scx_out: &mut *mut HostMemCtx,
@@ -347,7 +346,9 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
         let mut scr = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
         unsafe { host_result!(sift_cpg_strinfo_init((&raw mut scr).cast())) }?;
         let mut pr = 0.0f64;
-        let res = unsafe { sift_rs_colb_spill_row_bytes(sc, held.cast(), nheld, held_rows, blk, &mut scr, &mut pr) };
+        let res = unsafe {
+            sift_rs_colb_spill_row_bytes(sc, held.as_ptr().cast(), held.len() as i32, held_rows, blk, &mut scr, &mut pr)
+        };
         unsafe { sift_cpg_pfree(scr.data.cast()) };
         res?;
         Ok(pr)
@@ -364,7 +365,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             !unsafe { fits_cb(need, &mut lim, &mut rm) }
         };
         if try_open {
-            let aim = unsafe { run_rows_cb(index, held, nheld) };
+            let aim = unsafe { sift_colk_run_rows(index, held_rows, held.len()) };
             *spill_aim_io = aim;
             let urows = sift_colk_unit_rows(aim);
             let ocx = unsafe { create_context(cxt, c"sift_col build open unit probe", true) }?;
@@ -375,8 +376,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             }
             let mut row = SiftColRowC::default();
             let mut probe_err = Ok(());
-            'outer: for i in 0..(nheld.max(0) as usize) {
-                let src = unsafe { *held.add(i) };
+            'outer: for &src in held {
                 let nr = unsafe { (*src).nrows };
                 for r in 0..nr {
                     if unsafe { (*x).nrows } >= urows {
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     let mut plan = ptr::null_mut();
     if scope_leaf < 0 {
         let mut cnt = vec![0u64; gn.max(1)];
-        for &ba in unsafe { opt_slice(held, nheld.max(0) as usize) } {
+        for &ba in held {
             for r in 0..unsafe { (*ba).nrows } {
                 let rg = unsafe { sift_rs_colb_range_of_row(g_out, ba, r) }.max(0) as usize;
                 cnt[rg] += 1;
@@ -458,8 +458,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             }
         }
         let mut refs = Vec::with_capacity(SIFT_CHUNKPLAN_ROWS);
-        'collect: for i in 0..(nheld.max(0) as usize) {
-            let ba = unsafe { *held.add(i) };
+        'collect: for &ba in held {
             for r in 0..unsafe { (*ba).nrows } {
                 if refs.len() >= SIFT_CHUNKPLAN_ROWS {
                     break 'collect;
@@ -489,7 +488,7 @@ need / 1_048_576.0
     }
     unsafe {
         *spill_run_rows_out = run_rows;
-        *spill_aim_io = run_rows_cb(index, held, nheld);
+        *spill_aim_io = sift_colk_run_rows(index, held_rows, held.len());
     }
     let scx = unsafe { create_context(cxt, c"sift_col build spool", true) }?;
     let rows_p = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -521,7 +520,7 @@ need / 1_048_576.0
         f_res?;
     }
     let b1 = unsafe { sift_rs_colb_budget(1) };
-    for &ba in unsafe { opt_slice(held, nheld.max(0) as usize) } {
+    for &ba in held {
         unsafe {
             sift_rs_colb_spill_batch(g_out, scx, plan.cast(), chunks_p.cast(), files_p.cast(), rows_p.cast(), ba)
         }?;

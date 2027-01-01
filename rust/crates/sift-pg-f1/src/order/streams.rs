@@ -9,7 +9,8 @@ use crate::order::sift_colk_row_cmp;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::maint::decode_unit_impl;
+use crate::seg::maint::decode_unit;
+use crate::seg::segment::Segment;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -65,9 +66,8 @@ fn cseg_cut_order(seg: &SiftColSegmentC, cut: &[c_int]) -> CutOrder {
     }
     if (e.flags & SIFT_SEG_BYKEY) != 0 && cut.is_empty() { CutOrder::No } else { CutOrder::Unknown }
 }
-unsafe fn probe_tid_order(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+unsafe fn probe_tid_order(s: Segment<'_>, cx: *mut HostMemCtx) -> Result<bool, SiftError> {
     unsafe {
-        let s = &*seg;
         let b = sift_cbatch_create(cx, s.schema);
         let want = vec![false; (*s.schema).ncols()];
         let (mut last, mut ordered) = (0u32, true);
@@ -76,7 +76,7 @@ unsafe fn probe_tid_order(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Res
                 break;
             }
             sift_cbatch_reset(b, 0);
-            decode_unit_impl(seg, u, b, want.as_ptr(), ptr::null(), 0, ptr::null(), ptr::null_mut())?;
+            decode_unit(s, u, b, Some(&want), (ptr::null(), ptr::null_mut()))?;
             let nr = (*b).nrows;
             for r in 0..nr {
                 let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
@@ -91,9 +91,8 @@ unsafe fn probe_tid_order(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Res
         Ok(ordered)
     }
 }
-unsafe fn probe_key_order(seg: *mut SiftColSegmentC, leaf: &[c_int], cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+unsafe fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: *mut HostMemCtx) -> Result<bool, SiftError> {
     unsafe {
-        let s = &*seg;
         let mut want = vec![false; (*s.schema).ncols()];
         for &lf in leaf {
             want[lf as usize] = true;
@@ -106,7 +105,7 @@ unsafe fn probe_key_order(seg: *mut SiftColSegmentC, leaf: &[c_int], cx: *mut Ho
                 break;
             }
             sift_cbatch_reset(b[cur], 0);
-            decode_unit_impl(seg, u, b[cur], want.as_ptr(), ptr::null(), 0, ptr::null(), ptr::null_mut())?;
+            decode_unit(s, u, b[cur], Some(&want), (ptr::null(), ptr::null_mut()))?;
             let c = b[cur];
             let nr = (*c).nrows;
             if nr == 0 {
@@ -163,15 +162,14 @@ pub unsafe fn sift_rs_colk_streams(
         let res = (|| -> Result<bool, SiftError> {
             let mut sorted = false;
             for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n.max(0) as usize).iter().enumerate() {
-                let sr = &*seg;
-                let known = cseg_cut_order(sr, leaf_sl);
+                let sr = Segment::from_raw(seg);
+                let known = cseg_cut_order(&sr, leaf_sl);
                 #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
                 let mut is_stream = match known {
                     CutOrder::Yes => true,
                     CutOrder::No => false,
                     CutOrder::Unknown => {
-                        let (mut db, mut file) = (0u32, 0u32);
-                        sift_r3_rel_locator(seg, &mut db, &mut file);
+                        let (_, file) = sift_r3_rel_locator(sr);
                         if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
                             ord
                         } else {
@@ -180,9 +178,9 @@ pub unsafe fn sift_rs_colk_streams(
                                 sift_test_cut_probes += 1;
                             }
                             let ord = if leaf_sl.is_empty() {
-                                probe_tid_order(seg, probe_cx)?
+                                probe_tid_order(sr, probe_cx)?
                             } else {
-                                probe_key_order(seg, leaf_sl, probe_cx)?
+                                probe_key_order(sr, leaf_sl, probe_cx)?
                             };
                             probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
                             host_mcxt_reset(probe_cx)?;

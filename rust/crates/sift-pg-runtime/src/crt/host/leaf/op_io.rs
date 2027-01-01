@@ -145,8 +145,9 @@ impl CSiftWriteTarget {
         self.meta[at..at + N].copy_from_slice(&bytes);
     }
     pub(crate) fn init_meta(&mut self, k1: f32, b: f32, hash: u32, flags: u32, cfg: &[u8]) {
-        store::sift_dir_memo_drop(self.index);
-        dirchain_memo::sift_dirchain_memo_drop(self.index);
+        let index = unsafe { &*self.index };
+        store::sift_dir_memo_drop(index);
+        dirchain_memo::sift_dirchain_memo_drop(index);
         self.meta.fill(0);
         self.set_meta(0, 0x5349_4654_u32.to_ne_bytes());
         self.set_meta(4, 1_u16.to_ne_bytes());
@@ -172,7 +173,7 @@ impl CSiftWriteTarget {
             wt_push_extent(owner, &mut self.taken, &mut self.ntaken, &mut self.maxtaken, ext)?;
             #[cfg(feature = "testing")]
             if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
-                let page = entry::sift_alloc_page(self.index, wire::SiftPageType::Free as u32, 0);
+                let page = entry::sift_alloc_page(&*self.index, wire::SiftPageType::Free as u32, 0);
                 UnlockReleaseBuffer(page);
             }
             Ok((start, got as u32))

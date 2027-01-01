@@ -181,9 +181,7 @@ unsafe fn emit_tids(
             let (u, e) = next_tid_unit_run(seg, tids, n, k, &mut last, &mut has)?;
             let run_len = e - k;
             let clean = if emit && bit_test(keep, u) && !(c.others && run_len > SIFT_CTID_FILTER) {
-                let dirty = sift_pg_base::guard::result_out(false, |output| {
-                    crate::seg::core_exports::sift_rs_unit_dirty(seg, u, output)
-                })?;
+                let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u)?;
                 !dirty
             } else {
                 false

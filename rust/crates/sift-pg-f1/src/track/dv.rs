@@ -5,7 +5,8 @@ use super::row_changes::{
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::maint::sift_rs_cseg_find_live;
+use crate::seg::maint_exports::find_live;
+use crate::seg::segment::Segment;
 use crate::table::host_helpers::{host_alloc, host_realloc};
 use crate::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC};
 use core::ffi::{c_int, c_void};
@@ -15,7 +16,6 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 use sift_pg_col::settings::SIFT_COL_DEAD_SEGMENTS;
 const DV_ROW_INSTR: u64 = 31;
@@ -54,47 +54,31 @@ struct FoundState<'a> {
     nslots: u32,
     capslots: u32,
     resolved: Vec<u64>,
-    err: Option<SiftError>,
 }
 fn u64_lower_bound_from(keys: &[u64], lo: usize, target: u64) -> usize {
     lo + keys[lo..].partition_point(|&k| k < target)
 }
-unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nrows: u32, arg: *mut c_void) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let f = &mut *arg.cast::<FoundState<'_>>();
-            if f.err.is_some() || nrows == 0 {
-                return;
-            }
-            let row_slice = opt_slice(rows, nrows as usize);
-            let dv_slots = crate::dml::tomb_dv::sift_dv_count(row_slice);
-            if dv_slots >= nrows {
-                return;
-            }
-            if let Err(e) = dv_encode_into(
-                &mut f.slots,
-                &mut f.nslots,
-                &mut f.capslots,
-                f.mcxt,
-                f.seg_gen,
-                u,
-                f.xid,
-                f.cid,
-                row_slice,
-            ) {
-                f.err = Some(e);
-                return;
-            }
-            let at_slice = opt_slice(at, nrows as usize);
-            let mut k = 0usize;
-            for &key in at_slice {
-                k = u64_lower_bound_from(f.keys, k, key);
-                if k < f.keys.len() && f.keys[k] == key {
-                    f.resolved[k / 64] |= 1u64 << (k % 64);
-                }
-            }
+fn record_found_unit(f: &mut FoundState<'_>, u: u32, rows: &[u32], at: &[u64]) -> Result<(), SiftError> {
+    let nrows = rows.len() as u32;
+    if nrows == 0 {
+        return Ok(());
+    }
+    let dv_slots = crate::dml::tomb_dv::sift_dv_count(rows);
+    if dv_slots >= nrows {
+        return Ok(());
+    }
+    // SAFETY: `f.mcxt` is live and `rows` has `nrows` elements.
+    unsafe {
+        dv_encode_into(&mut f.slots, &mut f.nslots, &mut f.capslots, f.mcxt, f.seg_gen, u, f.xid, f.cid, rows)?;
+    }
+    let mut k = 0usize;
+    for &key in at {
+        k = u64_lower_bound_from(f.keys, k, key);
+        if k < f.keys.len() && f.keys[k] == key {
+            f.resolved[k / 64] |= 1u64 << (k % 64);
         }
-    })
+    }
+    Ok(())
 }
 impl SiftColDeadRs {
     /// Checked constructor owning a fresh PG memory context for dead-key buffering.
@@ -192,7 +176,6 @@ impl SiftColDeadRs {
             nslots: 0,
             capslots: 0,
             resolved: vec![0u64; nwords],
-            err: None,
         };
         if !has_scope {
             let addr_idx = dv_addr_idx_make(keys, tmp_mcxt)?;
@@ -204,22 +187,17 @@ impl SiftColDeadRs {
                 found.seg_gen = s.seg_gen;
                 let (find_res, close_res) = unsafe {
                     let seg: *mut SiftColSegmentC = cseg_open_impl(self.index, s.entry_ptr(), tmp_mcxt.as_ptr())?;
-                    let fr = host_result!(sift_rs_cseg_find_live(
-                        seg,
-                        keys.as_ptr(),
-                        keys.len() as u32,
-                        addr_idx,
-                        (found_unit_cb as *const u8).cast(),
-                        ptr::from_mut(&mut found).cast(),
-                    ));
+                    let fr = find_live(
+                        Segment::from_raw(seg),
+                        keys,
+                        addr_idx.cast::<crate::core::SiftAddrIdxC>().as_ref(),
+                        |u, rows, at| record_found_unit(&mut found, u, rows, at),
+                    );
                     let cr = cseg_close_impl(seg);
                     (fr, cr)
                 };
                 find_res?;
                 close_res?;
-                if let Some(e) = found.err.take() {
-                    return Err(e);
-                }
             }
         }
         dv_test_phase_wait()?;

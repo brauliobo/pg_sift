@@ -200,7 +200,7 @@ unsafe fn join_append(r: &mut SiftCWbufReaderC, payload: *const u8, len: usize) 
 }
 impl SiftCWbufReaderC {
     fn damage(&self, detail: String) -> SiftError {
-        let name = crate::store::store::rel_name(self.cur.index);
+        let name = crate::store::store::rel_name(unsafe { &*self.cur.index });
         crate::common::corrupt_index_err(format!("sift index \"{name}\" is corrupted"), detail)
     }
 }

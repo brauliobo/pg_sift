@@ -197,7 +197,7 @@ pub(crate) unsafe fn segments_pin_impl(src: *mut crate::abi::src::SiftColSourceC
         (*src).dir_checked = ver;
         (*src).dir_current = true;
         let dirbuf =
-            if (flags & COLO_TABLE) != 0 { 0 } else { crate::store::directory_exports::dir_pin_rs((*src).index)? };
+            if (flags & COLO_TABLE) != 0 { 0 } else { crate::store::directory_exports::dir_pin_rs(&*(*src).index)? };
         (*src).dirbuf = dirbuf;
         Ok(())
     }
@@ -463,8 +463,7 @@ pub(crate) unsafe fn unit_clean_impl(cu: *mut ColUnitC) -> Result<bool, SiftErro
         if !(*cu).clean_ready {
             let _ = unit_allvisible_vm_impl(cu)?;
             jitter();
-            let mut dirty = false;
-            crate::seg::core_exports::sift_rs_unit_dirty((*cu).seg, (*cu).u, &mut dirty)?;
+            let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw((*cu).seg), (*cu).u)?;
             (*cu).clean = !dirty;
             (*cu).clean_ready = true;
         }

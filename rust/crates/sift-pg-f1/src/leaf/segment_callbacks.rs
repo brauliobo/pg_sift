@@ -65,10 +65,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 pg_global::result(|| crate::conn::pg::dispatch::conn_fill_end_rs(a.cast()));
             }
             3 => {
-                seg_rs_call(a.cast(), |eb| crate::seg::core_exports::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb));
+                crate::leaf::segment_callbacks::seg_result(a.cast(), || {
+                    crate::seg::core::cseg_unit_fill(crate::seg::segment::Segment::from_raw(a.cast()), u0, u1, u2)
+                });
             }
             _ => {
-                pg_global::result(|| crate::seg::probe::sift_rs_probe_close(a.cast()));
+                pg_global::result(|| crate::seg::probe::probe_close(a.cast()));
             }
         }
     }
@@ -136,24 +138,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             6 | 7 => {
                 let mut o_u64 = 0u64;
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
+                    let s = crate::seg::segment::Segment::from_raw(a.cast());
+                    let g = &mut *b.cast::<crate::seg::GOrdLeafC>().cast_mut();
                     if id == 6 {
-                        let mut b_out = false;
-                        crate::seg::probe::sift_rs_probe_ok(
-                            a.cast::<SiftColSegmentC>().cast_mut(),
-                            b.cast::<crate::seg::GOrdLeafC>().cast_mut(),
-                            i0 as c_int,
-                            &mut b_out,
-                        )?;
-                        o_u64 = u64::from(b_out);
+                        o_u64 = u64::from(crate::seg::probe::probe_ok(s, g, i0 as c_int)?);
                     } else {
-                        let mut p_out = ptr::null_mut();
-                        crate::seg::probe::sift_rs_probe_open(
-                            a.cast::<SiftColSegmentC>().cast_mut(),
-                            b.cast::<crate::seg::GOrdLeafC>().cast_mut(),
-                            i0 as c_int,
-                            &mut p_out,
-                        )?;
-                        o_u64 = p_out as usize as u64;
+                        o_u64 = crate::seg::probe::probe_open(s, g, i0 as c_int)? as usize as u64;
                     }
                     Ok(())
                 });
@@ -161,7 +151,16 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             }
             _ => {
                 let mut o = false;
-                pg_global::result(|| crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o));
+                pg_global::result(|| {
+                    match crate::seg::probe::probe_key(&*a.cast::<crate::seg::probe::SegmentHeapProbe>(), u0)? {
+                        Some(k) => {
+                            c.cast::<i64>().write_unaligned(k);
+                            o = true;
+                        }
+                        None => o = false,
+                    }
+                    Ok(())
+                });
                 u64::from(o)
             }
         }

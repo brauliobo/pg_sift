@@ -14,7 +14,7 @@ use crate::dml::tomb_dv::DeletionSlots;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
-use crate::store::store::sift_rs_f1_dir_reload;
+use crate::store::ops::try_dir_reload;
 use crate::track::{INVALID_OID, SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, TrackSegInfoC};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
@@ -337,7 +337,7 @@ pub(super) fn dv_stamp_format(index: &HostRel, log: &HostF1Log, fmt: u8) -> Resu
     unsafe {
         let p = log.as_ptr().cast::<*mut c_void>();
         let (cxt, dir_slot) = (*p, *p.add(1));
-        sift_rs_f1_dir_reload(index.as_ptr(), dir_slot.cast(), cxt.cast())?;
+        try_dir_reload(index, &mut *dir_slot.cast(), &*cxt.cast())?;
         let cur_dir = *dir_slot.cast::<*const c_void>();
         let e = sift_cpg_tomb_find_seg(cur_dir.cast());
         if !e.is_null() && (*e).format < fmt {

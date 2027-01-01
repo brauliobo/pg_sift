@@ -15,7 +15,7 @@ use crate::build::pg::ops::{
 use crate::build::pg::run::{colb_begin, colb_end, colb_free, colb_scan_sb};
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
-use crate::common::check_host_st;
+
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::leaf::pg;
 use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
@@ -29,7 +29,7 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::{HostRel, HostSnap, PgIndexInfo, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap, PgIndexInfo};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -311,10 +311,10 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {
             return Ok(ptr::null_mut());
         };
-        let mut eb = SiftErrBuf::default();
+
         let gapn = if nlaunched > 0 {
             let mut g = 0u32;
-            (sift_rs_col_build_gap(heap, index, &mut g))?;
+            (sift_rs_col_build_gap(&*heap, &*index, &mut g))?;
             g
         } else {
             0
@@ -324,15 +324,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
             let ov = crate::build::SIFT_TEST_COL_GAP_BLOCKS.load(Ordering::Relaxed);
             if ov >= 0 { ov as u32 } else { gapn }
         };
-        let mut gap = 0u32;
-        if gapn > 0 {
-            check_host_st(
-                crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_f1_alloc_extent(index, gapn, SIFT_PT_FREE, 0, ptr::null_mut(), &mut gap)
-                }),
-                &eb,
-            )?;
-        }
+        let gap = if gapn > 0 { sift_rs_f1_alloc_extent(&*index, gapn, SIFT_PT_FREE, 0, None)? } else { 0 };
         let eff_budget = sift_rs_colb_budget(nlaunched + 1);
         let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_2: gap, u32s_3: gapn, i32s_3: nlaunched, u64s_0: eff_budget as u64, b2: true);
         {

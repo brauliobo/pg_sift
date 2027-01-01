@@ -20,7 +20,7 @@ use crate::root::rowfile::{
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg::rollup_bytes;
 use crate::seg::segment::Segment;
-use crate::seg::zone_prune::cseg_kinds_exact_impl;
+use crate::seg::zone_prune::kinds_exact;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             let r = (|| -> Result<(), SiftError> {
                 if !same_leaves_cb((*seg).schema, sc, view) {
                     why = c"the index has other column leaves".as_ptr();
-                } else if !cseg_kinds_exact_impl(seg)? {
+                } else if !kinds_exact(Segment::from_raw(seg))? {
                     why = c"a segment does not keep the kinds of its values".as_ptr();
                 }
                 Ok(())

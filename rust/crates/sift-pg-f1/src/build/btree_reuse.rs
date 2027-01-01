@@ -17,14 +17,12 @@ use crate::build::pg::spill::colb_spill_fits;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
-use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, pstrdup, rel_meta_info, xid_op,
 };
 use crate::seg_write::types::sift_colw_entry_leaves;
-use crate::store::eng::sift_colk_run_rows;
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -195,7 +193,8 @@ unsafe fn rs_old_same_leaves(a: *const SiftColSchema, b: *const SiftColSchema, v
     }
 }
 unsafe fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {
-    let xs = unsafe { crate::store::eng::sift_xstamp_inputs(in_segs.cast(), n) };
+    let xs =
+        crate::store::eng::sift_xstamp_inputs(unsafe { crate::guard::opt_slice(in_segs.cast(), n.max(0) as usize) });
     xs.next >= 3
 }
 unsafe fn rs_ob_fill_begin(
@@ -216,15 +215,12 @@ unsafe fn rs_ob_fill_begin(
     }
     status_from_res(res, eb)
 }
-unsafe fn rs_colk_run_rows(index: *mut HostRel, in_b: *const *mut SiftColBatchC, n: c_int) -> u32 {
-    unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
-}
 unsafe fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(unsafe { pg::conn_fill_end(fl.cast()) }, eb)
 }
 unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
-        let s = crate::store::eng::sift_xstamp_make(xw.cast::<crate::store::eng::CSiftXWait>().cast_mut());
+        let s = crate::store::eng::sift_xstamp_make(&mut *xw.cast::<crate::store::eng::CSiftXWait>().cast_mut());
         crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);
     }
 }
@@ -259,7 +255,7 @@ unsafe fn colb_old_build(heap: *mut HostRel, index: *mut HostRel, o: &mut ColOld
             if n_bufs > 0 {
                 wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
                 sift_rs_colb_old_build_bufs(
-                    index,
+                    &*index,
                     o.view.cast(),
                     wt,
                     cx,
@@ -276,7 +272,6 @@ unsafe fn colb_old_build(heap: *mut HostRel, index: *mut HostRel, o: &mut ColOld
                     &mut nin,
                     rs_ob_fill_begin,
                     rs_ob_fill_end,
-                    rs_colk_run_rows,
                     rs_ob_set_xstamp,
                     &mut rel,
                     &mut nrel,

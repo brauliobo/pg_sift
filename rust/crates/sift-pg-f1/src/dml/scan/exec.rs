@@ -200,7 +200,7 @@ fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
     let (nseg, ndpages, nunits, nwbuf_par) = if let Some(par) = unsafe { s.par.as_ref() } {
         let dir = par.dir_ptr();
         // SAFETY: `rel`, `st.tomb_ptr()`, and `dir` are valid for this scan.
-        unsafe { sift_tomb_sync_at(rel, st.tomb_ptr().cast(), dir.cast_mut().cast()) };
+        unsafe { sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast_mut().cast()) };
         let (ns, np, nu) = (par.nsegs, par.nwbuf, par.nunits);
         s.dir = dir;
         s.seg = par.segs_ptr();

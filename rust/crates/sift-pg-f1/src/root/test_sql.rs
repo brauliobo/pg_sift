@@ -6,15 +6,14 @@ use crate::consts::{
     SIFT_CGORD_CAP, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED, SIFT_SEG_LSTATS,
     SIFT_SEG_ROOTS,
 };
-use crate::core::SiftCZoneC;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::dict_search_exports::{dict_count, dict_tsig};
-use crate::seg::gorder::core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
+use crate::seg::gorder::core_exports::{gorder_chunk, gorder_info};
 use crate::seg::segment::Segment;
-use crate::seg::zone_prune::sift_rs_cseg_zone;
+use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::SiftTombC;
 use core::ffi::{c_char, c_int};
@@ -108,8 +107,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         0 => {
                             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
                             for u in 0..sg.nsb {
-                                let mut z = SiftCZoneC::default();
-                                sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z)?;
+                                let z = leaf_zone(Segment::from_raw(seg), sg.cut[0], u)?;
                                 if z.nvals == z.nnull {
                                     continue;
                                 }
@@ -185,16 +183,14 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             put_row(rsi, [i, usize::from(keyed), u as usize, kd], [false, false, u >= sg.nsb, false])?;
                         }
                         6 => {
-                            let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-                            sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)?;
-                            if has {
+                            let handle = Segment::from_raw(seg);
+                            if let Some((entries, values)) = gorder_info(handle, leaf)? {
                                 let (mut c, mut base) = (0u32, 0u32);
                                 loop {
                                     if base >= entries {
                                         break;
                                     }
-                                    let mut m = 0u32;
-                                    sift_rs_cseg_gorder_chunk(seg, leaf, c, kv.as_mut_ptr(), av.as_mut_ptr(), &mut m)?;
+                                    let m = gorder_chunk(handle, leaf, c, &mut kv, &mut av)?;
                                     for k in 0..(m as usize) {
                                         let pos = base + (k as u32);
                                         let td = host_out(0usize, |output, err| {

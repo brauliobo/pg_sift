@@ -21,6 +21,7 @@ use sift_pg_agg_exec::group::abi::CSiftAggGroup;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_base::pg::mcxt::{mcxt_current, mcxt_delete, mcxt_reset, pg_own_box};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f1::abi::ws::SiftF1RangeC;
 use sift_pg_f1::store_run::par::sift_rs_f1_par_plan;
@@ -246,7 +247,13 @@ impl UnnestParticipant {
         // SAFETY: the run is open, `out` is null or a plan to fill, and the plan types of the formats have one layout.
         unsafe {
             if !self.u.format1.is_null() {
-                return sift_rs_f1_par_plan(self.heap, self.index, self.u.snap, self.cx, &mut *to.out.cast());
+                return sift_rs_f1_par_plan(
+                    self.heap,
+                    self.index,
+                    self.u.snap,
+                    McxtRef::from_raw(self.cx),
+                    &mut *to.out.cast(),
+                );
             }
             if !self.u.where_empty {
                 return u_pg_par_plan_scan(

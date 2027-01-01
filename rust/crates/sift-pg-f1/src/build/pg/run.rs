@@ -53,7 +53,8 @@ use sift_pg_base::pg_leaf;
 pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let n = arr.len() as i32;
-    b.aim = if b.spill_aim > 0 { b.spill_aim } else { unsafe { sift_colk_run_rows(b.index, arr.as_ptr().cast(), n) } };
+    b.aim =
+        if b.spill_aim > 0 { b.spill_aim } else { unsafe { sift_colk_run_rows(&*b.index, b.held_rows, arr.len()) } };
     b.w = colb_writer_begin(b, b.budget)?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.wcxt) };
     let mut written = 0i32;

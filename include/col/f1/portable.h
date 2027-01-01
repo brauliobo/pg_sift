@@ -607,7 +607,6 @@ extern uint64 sift_col_net_write(SiftWriteTarget *wt, SiftColSegment *seg, const
 typedef bool (*SiftColFreezeFn) (void *arg, uint32 xmin, uint32 cmin);
 extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
 typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
-typedef void (*SiftCsegFoundFn) (uint32 u, const uint32 *rows, const SiftKey *at, uint32 nrows, void *arg);
 #define sift_cseg_verify ((uint64 (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[18])
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
 #ifdef SIFT_TESTING

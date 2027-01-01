@@ -6,14 +6,14 @@ use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_FORMAT_PRESENCE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_ROLLUPS};
 use crate::leaf::helpers::create_context;
 use crate::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
-use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::choices_cube_exports::sift_rs_col_format_caps;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
+use crate::seg::prune::{pre_census, pre_stale};
 use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
-use crate::seg::zone_prune::cseg_kinds_exact_impl;
+use crate::seg::zone_prune::kinds_exact;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::setsum::SiftCSetC;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
@@ -55,18 +55,12 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                     continue;
                 }
                 let seg = cseg_open_impl(index, e, cx)?;
-                let mut c = SiftCPaggCensusC::default();
-                let mut stale = false;
-                let r1 = sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c);
-                let r2 = if r1.is_ok() {
-                    sift_rs_cseg_pre_stale(seg, &*spec, format_minor, &raw const c, &mut stale)
-                } else {
-                    Ok(())
-                };
+                let handle = Segment::from_raw(seg);
+                let step = pre_census(handle, &*spec, format_minor, 0)
+                    .and_then(|c| pre_stale(handle, &*spec, format_minor, &c));
                 let r3 = cseg_close_impl(seg);
                 let r4 = host_mcxt_reset(cx);
-                r1?;
-                r2?;
+                let stale = step?;
                 r3?;
                 r4?;
                 if stale {
@@ -147,12 +141,12 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     continue;
                 }
                 let step = crate::seg::with_open_seg(index, e, cx, |seg| {
-                    let mut c = SiftCPaggCensusC::default();
-                    let exact_kinds = cseg_kinds_exact_impl(seg)?;
+                    let handle = Segment::from_raw(seg);
+                    let exact_kinds = kinds_exact(handle)?;
                     let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                     let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
                     let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
-                    sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c)?;
+                    let c = pre_census(handle, &*spec, format_minor, 0)?;
                     let seg_r = &*seg;
                     let (cv, nsb, s_ncols) = (c, seg_r.nsb, (&*seg_r.schema).ncols());
                     units += nsb;

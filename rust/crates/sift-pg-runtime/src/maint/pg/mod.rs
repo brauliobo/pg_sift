@@ -327,7 +327,7 @@ pg_try_res_fns! {
     };
     pub(super) dir_publish(index: *mut HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {
         let chg = CSiftDirChange { fn_cb: Some(switch_segments_tramp), arg: sw.cast(), release: release.cast(), nrelease, nadd, ..Default::default() };
-        sift_pg_f1::store::directory_exports::sift_dir_publish(index, &chg, wt);
+        sift_pg_f1::store::directory_exports::sift_dir_publish(&*index, &chg, wt.as_ref());
     };
     pub(super) dir_update(index: *mut HostRel) -> () => {
         let chg = CSiftDirChange::default();
@@ -347,8 +347,8 @@ pg_try_res_fns! {
     };
     pub(super) vacuum_owes(ops: *const u8, info: *mut sift_pg_sys::pg::IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, ops.cast());
     pub(super) maint_space_budget(index: *mut HostRel, elevel: i32, is_cut: bool) -> u64 => {
-        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index, elevel, 0)) }
-        else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(index, elevel)) }
+        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index.cast(), elevel, 0)) }
+        else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(&*index, elevel)) }
     };
     pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {
         if !use_active { GetLatestSnapshot() }

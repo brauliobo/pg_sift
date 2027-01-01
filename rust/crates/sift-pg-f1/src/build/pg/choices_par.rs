@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_cpg_ch_grp_reason(
     let mut out = ptr::null();
     let mut eb = SiftErrBuf::default();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
-    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_col_group_reason(heap, idx, col, &mut out)) };
+    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_col_group_reason(&*heap, &*idx, col, &mut out)) };
     out
 }
 

@@ -8,9 +8,10 @@ use crate::maint::maintenance_hooks::{
 };
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
-use crate::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
-use crate::seg::net_exports::{sift_rs_cseg_net_build, sift_rs_cseg_net_due};
+use crate::seg::core::{cseg_close_impl, cseg_live, cseg_open_impl};
+use crate::seg::maint_exports::{clear_rows, row_keys as segment_row_keys};
+use crate::seg::net_exports::{net_build, net_due};
+use crate::seg::segment::Segment;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -130,7 +131,7 @@ impl DvSettleRs {
         self.mask[..words].fill(0);
         unsafe {
             sift_cpg_mnt_dv_or_bits_cb(ptr::from_ref(rec).cast(), self.mask.as_mut_ptr())?;
-            cseg_live_impl(seg, rec.desc.part, self.live.as_mut_ptr())?;
+            cseg_live(Segment::from_raw(seg), rec.desc.part, &mut self.live)?;
         }
         Ok(self.mask[..words].iter().zip(&self.live).any(|(m, l)| m & l != 0))
     }
@@ -152,15 +153,14 @@ impl DvSettleRs {
     pub(super) fn clear(&mut self, rec: &CSiftDvRec) -> Result<u64, SiftError> {
         let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
         let rows = self.expand_rows(rec)?;
-        let mut cleared = 0i64;
-        unsafe { sift_rs_cseg_clear_rows(seg, rec.desc.part, rows.as_ptr(), rows.len() as u32, &mut cleared) }?;
+        let cleared = clear_rows(unsafe { Segment::from_raw(seg) }, rec.desc.part, rows)?;
         Ok(cleared.max(0) as u64)
     }
 }
 fn row_keys(seg: *mut SiftColSegmentC, part: u32, rows: &[u32], keys: &mut [u64]) -> Result<usize, SiftError> {
     let keys = &mut keys[..rows.len()];
     if !rows.is_empty() {
-        unsafe { sift_rs_cseg_row_keys(seg, part, rows.as_ptr(), rows.len() as u32, keys.as_mut_ptr()) }?;
+        segment_row_keys(unsafe { Segment::from_raw(seg) }, part, rows, keys)?;
     }
     Ok(rows.len())
 }
@@ -217,11 +217,11 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let step = (|| -> Result<(), SiftError> {
                 let seg = cseg_open_impl(index, e, scx)?;
-                let (mut due, mut net) = (false, ptr::null_mut());
+                let mut net = ptr::null_mut();
                 let inner = (|| -> Result<(), SiftError> {
-                    (sift_rs_cseg_net_due(seg, &mut due))?;
-                    if due {
-                        (sift_rs_cseg_net_build(seg, &mut net))?;
+                    let handle = Segment::from_raw(seg);
+                    if net_due(handle)? {
+                        net = net_build(handle)?;
                     }
                     Ok(())
                 })();

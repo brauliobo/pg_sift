@@ -41,6 +41,7 @@ use sift_abi::handles::SiftAggSource;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
     unsafe { pg_result_out(index, ptr::null_mut(), |out| sift_rs_f1_idx_layout(index, out)) }
 }
@@ -256,7 +257,7 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
         pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
-            sift_rs_f1_zone_compile_quals(heap, indexqual.cast(), jsonqual.cast(), cx, out, eb)
+            sift_rs_f1_zone_compile_quals(heap, indexqual.cast(), jsonqual.cast(), McxtRef::from_raw(cx), out, eb)
         })
     }
 }

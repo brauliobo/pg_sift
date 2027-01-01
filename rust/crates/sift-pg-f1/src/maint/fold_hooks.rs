@@ -15,7 +15,8 @@ use crate::maint::maintenance_dispatch::{aborted, committed};
 use crate::maint::maintenance_hooks::{DvSettleC, dv_settle_begin_rs, dv_settle_end_rs};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::seg::maint_exports::sift_rs_cseg_clear_keys;
+use crate::seg::maint_exports::clear_keys;
+use crate::seg::segment::Segment;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::tomb::iter::{TombEach, TombWalk};
 use crate::track::SiftTombC;
@@ -199,10 +200,9 @@ impl Fold {
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
-                let cleared = sift_rs_cseg_clear_keys(seg, dead.keys, dead.n as u32, &mut removed);
+                let cleared = clear_keys(Segment::from_raw(seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
-                cleared?;
-                self.removed += removed as u64;
+                self.removed += cleared? as u64;
                 let _ = host_mcxt_reset(scx);
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;

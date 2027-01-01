@@ -51,7 +51,7 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
         let open = act.is_some_and(|e| e.generation == gen_id);
         let need_fmt = open && act.is_some_and(|e| u32::from(e.format) != SIFT_COL_FORMAT_WIDE_ROWS);
         let res = if need_fmt {
-            update_dir(rel_ptr, 0, |dir| {
+            update_dir(rel, 0, |dir| {
                 dir.generation_mut(gen_id).for_each(|s| s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8);
             })
         } else {

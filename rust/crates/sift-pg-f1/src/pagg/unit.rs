@@ -3,7 +3,7 @@ use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::col::pg_prim::sift_cpg_rel_name;
 use crate::common::host_out;
 use crate::core::SIFT_COLZ_OVERFLOW;
-use crate::guard::{call_host, opt_slice};
+use crate::guard::opt_slice;
 use crate::pagg::read::{decode_dim, sift_cpagg_elem_cube};
 use crate::pagg::rollup_read::{rollup_dim, sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need};
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
@@ -12,7 +12,8 @@ use crate::scan::unit::seg::{sift_col_unit_stored, sift_col_unit_super, sift_rs_
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict::cseg_dict;
 use crate::seg::hooks::{seg_checked, seg_direct_status};
-use crate::seg::net_exports::{sift_rs_cseg_net_agg, sift_rs_cseg_net_blob, sift_rs_cseg_net_rollup};
+use crate::seg::net::{net_agg, net_blob};
+use crate::seg::net_exports::net_rollup;
 use crate::seg::pagg::{unit_agg, unit_cube, unit_dim_cube, unit_rollup, unit_xcube, unit_xecube};
 use crate::seg::pagg_super::{SuperPart, super_blob};
 use crate::seg::pagg_super_exports::super_agg;
@@ -23,15 +24,9 @@ use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::varint::get_varint_upto;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-fn seg_try(seg: *mut SiftColSegmentC, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    call_host(|eb| {
-        let st = f(eb);
-        unsafe { seg_direct_status(seg, st) }
-    })
-}
 fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
     // SAFETY: `seg` is an open `SiftColSegmentC` with a live index relation.
     let (name, seg_gen) = unsafe {
@@ -51,7 +46,7 @@ unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(unit, output, err))?;
-        Ok(exact || sift_col_unit_net_dead(unit) != 0)
+        Ok(exact || sift_col_unit_net_dead(&*unit) != 0)
     }
 }
 unsafe fn x_cube<'a>(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, &'a [u8])>, SiftError> {
@@ -147,18 +142,17 @@ unsafe fn seg_hist(
     unsafe {
         let schema = &*(*seg).schema;
         let list = if dim >= SIFT_PAGG_CAL { -1 } else { c_int::from(schema.cols()[dim as usize].parent) };
-        let (mut len, mut blob) = (0u32, ptr::null());
-        if !net {
+        let (blob, len) = if !net {
             if dim >= SIFT_PAGG_CAL {
-                (blob, len) = seg_checked(Segment::from_raw(seg), |seg| unit_cube(seg, u))?.address();
+                seg_checked(Segment::from_raw(seg), |seg| unit_cube(seg, u))?.address()
             } else {
-                (blob, len) = seg_checked(Segment::from_raw(seg), |seg| unit_dim_cube(seg, u, dim))?;
+                seg_checked(Segment::from_raw(seg), |seg| unit_dim_cube(seg, u, dim))?
             }
         } else if list < 0 {
-            seg_try(seg, |eb| crate::guard::run_ffi(eb, || sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob)))?;
+            seg_checked(Segment::from_raw(seg), |seg| net_blob(seg, u, 0))?
         } else {
-            seg_try(seg, |eb| sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb))?;
-        }
+            seg_checked(Segment::from_raw(seg), |seg| net_rollup(seg, u, list))?
+        };
         if blob.is_null() {
             return Ok(false);
         }
@@ -236,8 +230,9 @@ pub unsafe fn sift_rs_col_unit_agg(
         }
         let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
         let seg = seg_raw;
-        if sift_col_unit_net_dead(unit) != 0 {
-            seg_try(seg, |eb| crate::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out)))?;
+        if sift_col_unit_net_dead(&*unit) != 0 {
+            let agg = seg_checked(Segment::from_raw(seg), |seg| net_agg(seg, col, u))?;
+            *out = agg.inspect(|&agg| *a = agg).is_some();
             return Ok(());
         }
         *a = seg_checked(Segment::from_raw(seg), |seg| unit_agg(seg, col, u))?;
@@ -254,7 +249,8 @@ pub unsafe fn col_unit_src_presence(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
-        if sift_col_unit_super(unit, &mut seg_raw, &mut u) || (*unit).except >= 0 || sift_col_unit_net_dead(unit) != 0 {
+        if sift_col_unit_super(unit, &mut seg_raw, &mut u) || (*unit).except >= 0 || sift_col_unit_net_dead(&*unit) != 0
+        {
             *out = false;
             return Ok(());
         }
@@ -285,7 +281,7 @@ pub unsafe fn sift_rs_col_unit_hll(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
-        if sift_col_unit_net_dead(unit) != 0
+        if sift_col_unit_net_dead(&*unit) != 0
             || sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || !unit_preagg_ok(unit)?
         {
@@ -359,7 +355,7 @@ pub unsafe fn sift_rs_col_unit_hist(
         } else {
             let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
             let seg = seg_raw;
-            let net = sift_col_unit_net_dead(unit) != 0;
+            let net = sift_col_unit_net_dead(&*unit) != 0;
             let got = seg_hist(seg, u, net, dim, mcxt, need_ref, out_d)?
                 && ((*unit).except < 0 || hist_except(seg, u, dim, mcxt, need_ref, out_d)?);
             (got, seg)
@@ -410,13 +406,12 @@ pub unsafe fn sift_rs_col_unit_rollup(
         }
         let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
         let seg = seg_raw;
-        let net_dead = sift_col_unit_net_dead(unit);
-        let (mut len, mut blob) = (0u32, ptr::null());
-        if net_dead != 0 {
-            seg_try(seg, |eb| sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb))?;
+        let net_dead = sift_col_unit_net_dead(&*unit);
+        let (blob, len) = if net_dead != 0 {
+            seg_checked(Segment::from_raw(seg), |seg| net_rollup(seg, u, list))?
         } else {
-            (blob, len) = seg_checked(Segment::from_raw(seg), |seg| unit_rollup(seg, u, list))?;
-        }
+            seg_checked(Segment::from_raw(seg), |seg| unit_rollup(seg, u, list))?
+        };
         if blob.is_null() {
             *out = false;
             return Ok(());

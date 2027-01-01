@@ -143,7 +143,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 if !pg::no_hide() && rowkey && is_mvcc {
                     let mut log_p = ptr::null_mut();
                     sift_rs_col_log(idx.cast(), true, &mut log_p)?;
-                    if !log_p.is_null() && !sift_tomb_empty(log_p.cast()) && !sift_rs_col_track_own(log_p) {
+                    if !log_p.is_null() && !sift_tomb_empty(&*log_p.cast()) && !sift_rs_col_track_own(log_p) {
                         (*so).log = log_p;
                     }
                 }

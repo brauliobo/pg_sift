@@ -10,9 +10,9 @@ use crate::order::sort::{
 use crate::order::{BoundKeyC, OrderCtxC, RowRefC, SIFT_SLICE_SLACK_PCT, SiftColWindowC, cut_rows, ref_cmp, sort_refs};
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
-use crate::seg::core_exports::cseg_live_rows;
+use crate::seg::core_exports::live_rows;
 use crate::seg::dict::cseg_dict_release;
-use crate::seg::maint::decode_unit_impl;
+use crate::seg::maint::decode_unit;
 use crate::seg::segment::Segment;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
@@ -122,28 +122,19 @@ impl MergeSrc {
                             inp.next_unit += 1;
                             let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
                             sift_cbatch_reserve(b, nr);
-                            decode_unit_impl(inp.seg, u, b, ptr::null(), ptr::null(), 0, self.freeze, self.freeze_arg)?;
+                            decode_unit(Segment::from_raw(inp.seg), u, b, None, (self.freeze, self.freeze_arg))?;
                         }
                     } else {
                         let one = sift_cbatch_create(self.cx, self.ctx.schema);
                         (*b).keyed = true;
                         (*b).unsorted = true;
-                        let live_rows = cseg_live_rows(inp.seg)?;
+                        let live_rows = live_rows(Segment::from_raw(inp.seg))?;
                         sift_cbatch_reserve(b, live_rows as u32);
                         let nsb = (*inp.seg).nsb;
                         while inp.next_unit < nsb {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
-                            decode_unit_impl(
-                                inp.seg,
-                                u,
-                                one,
-                                ptr::null(),
-                                ptr::null(),
-                                0,
-                                self.freeze,
-                                self.freeze_arg,
-                            )?;
+                            decode_unit(Segment::from_raw(inp.seg), u, one, None, (self.freeze, self.freeze_arg))?;
                             let nr = (*one).nrows;
                             for r in 0..nr {
                                 sift_r3_ord_batch_add_from(b, one, r)?;
@@ -241,15 +232,12 @@ impl MergeSrc {
                     self.inputs_vec[idx].next_unit += 1;
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.scratch);
                     let res = (|| -> Result<(), SiftError> {
-                        decode_unit_impl(
-                            self.inputs_vec[idx].seg,
+                        decode_unit(
+                            Segment::from_raw(self.inputs_vec[idx].seg),
                             u,
                             one,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            self.freeze,
-                            self.freeze_arg,
+                            None,
+                            (self.freeze, self.freeze_arg),
                         )?;
                         let nr = (*one).nrows;
                         let bounded = self.inputs_vec[idx].bounded;
@@ -502,7 +490,7 @@ pub(crate) unsafe fn colk_merge_rs(
             let mut loose = 0u64;
             for i in 0..n_usize {
                 if !*stream.add(i) {
-                    let lr = cseg_live_rows(*seg.add(i))?;
+                    let lr = live_rows(Segment::from_raw(*seg.add(i)))?;
                     loose += lr;
                 }
             }

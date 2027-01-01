@@ -12,7 +12,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
         let lane_n: u32 = host_out(0, |output, err| sift_rs_col_lane_n(&r.unit, leaf, output, err))?;
         let idx = leaf as usize;
         let b = &mut *r.buf.add(idx);
-        srcsel_leaf_buf_impl(r.cxt, b, lane_n as usize)?;
+        srcsel_leaf_buf_impl(McxtRef::from_raw(r.cxt), b, lane_n as usize)?;
         let buf = SiftSrcBufC { data: b.data, isnull: b.isnull, ovf: b.ovf };
         if idx_is_wide(r, leaf) {
             let w = &*wide_unit(r, leaf)?;

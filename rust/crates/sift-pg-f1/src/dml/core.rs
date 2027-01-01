@@ -133,7 +133,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
             if unsafe { sift_tomb_find_seg(st.dir_meta_ptr().cast()) }.is_null() {
                 let mut tb = CSiftSegEntry::default();
                 crate::table::f2::pg::tomb_segment(rel_ptr, (&raw mut tb).cast(), 0, SIFT_SEG_WBUF_OPEN as i32)?;
-                update_dir(rel_ptr, 1, |dir| {
+                update_dir(rel, 1, |dir| {
                     dir.meta.flags |= SIFT_TBL_META_FLAG;
                     dir.push(tb);
                 })?;
@@ -319,9 +319,9 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 // SAFETY: `rel` is open.
                 let gen_id = unsafe { sift_store_new_gen(rel_ptr) };
                 // SAFETY: `rel` is open.
-                let hb = unsafe { sift_alloc_page(rel_ptr, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
+                let hb = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
                 // SAFETY: `rel` is open.
-                let db = unsafe { sift_alloc_page(rel_ptr, u32::from(SIFT_PT_WBUFDATA), gen_id) };
+                let db = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id) };
                 let hb_blk = crate::table::f2::pg::buffer_page(hb)?.block;
                 let db_blk = crate::table::f2::pg::buffer_page(db)?.block;
                 let mut xs = [0u8; 80];
@@ -355,7 +355,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 fresh.header_blk = hb_blk;
                 fresh.sb_lo = (vbase / align) as u32;
                 fresh.sb_hi = ((vbase + u64::from(vcap)) / align - 1) as u32;
-                update_dir(rel_ptr, 1, |dir| {
+                update_dir(rel, 1, |dir| {
                     dir.swap_active(act_gen, fresh);
                     dir.meta.sum_dl = vbase + u64::from(vcap);
                 })?;

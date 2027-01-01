@@ -13,9 +13,9 @@ pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u
         if image >= (SIFT_BLCKSZ + SIFT_PAGE_DATA_OFFSET) as u64 {
             return Ok(());
         }
-        let (first, fp) = read_buf_mode_ct(index, l.first, 0, 0)?;
+        let (first, fp) = try_read_buf(index, l.first, 0, 0)?;
         let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
-        let (right, rp) = match read_buf_mode_ct(index, rblk, 0, PG_BUF_EXCL) {
+        let (right, rp) = match try_read_buf(index, rblk, 0, PG_BUF_EXCL) {
             Ok(v) => v,
             Err(e) => {
                 ReleaseBuffer(first);
@@ -26,17 +26,14 @@ pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u
         MarkBufferDirty(right);
         UnlockReleaseBuffer(right);
         let (hit, hp) = if image < SIFT_BLCKSZ as u64 {
-            let mut cond = false;
-            if let Err(e) =
-                sift_pg_base::host_result!(crate::f1::store::host::lock_buf_op(first, PG_BUF_EXCL, &mut cond,))
-            {
+            if let Err(e) = crate::f1::store::host::try_lock_buf(first, PG_BUF_EXCL) {
                 ReleaseBuffer(first);
                 return Err(e);
             }
             (first, fp)
         } else {
             let hblk = l.first + (row / SIFT_PAGE_PAYLOAD as u64) as u32;
-            match read_buf_mode_ct(index, hblk, 0, PG_BUF_EXCL) {
+            match try_read_buf(index, hblk, 0, PG_BUF_EXCL) {
                 Ok(v) => v,
                 Err(e) => {
                     ReleaseBuffer(first);
@@ -71,7 +68,7 @@ pub(super) fn run_live_repair(fc: &HostCallInfo) -> CtResult<()> {
             nbits: u64::from(nsb),
         };
         let res = (|| -> CtResult<()> {
-            sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.as_ptr(), &mut l.generation,))?;
+            l.generation = try_store_new_gen(&idx)?;
             let wt = wt_open_ct(&idx, SIFT_WRITE_SHARED as u32)?;
             sift_live_write(wt.as_ptr().cast(), l.generation, nsb, l.nbits, &mut l.first, &mut l.npages);
             wt.finish()?;
@@ -187,7 +184,7 @@ pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexIn
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
         };
-        sift_pg_base::host_result!(dir_update_rs(index.as_ptr(), &chg))?;
+        unsafe { try_dir_update(index, &chg) }?;
     }
     let mut eb = SiftErrBuf::default();
     let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb) }.cast::<f64>();

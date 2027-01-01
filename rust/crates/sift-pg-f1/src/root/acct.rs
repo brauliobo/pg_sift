@@ -8,9 +8,9 @@ use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit};
 use crate::seg::dict_exports::dict_stored;
-use crate::seg::net_exports::sift_rs_cseg_net_pages;
+use crate::seg::net_exports::net_pages;
 use crate::seg::pagg::pagg_bytes;
 use crate::seg::points_read::{gorder_bytes, point_bytes};
 use crate::seg::segment::Segment;
@@ -61,8 +61,7 @@ fn add_segment(
         let (sc, h) = (&*sr.schema, &*(sr.hdr));
         let (ncols, mut chunk_total, mut dict_total) = (sc.ncols(), 0i64, 0i64);
         for u in 0..sr.nsb {
-            let mut len = 0u32;
-            let rec = cseg_unit_impl(seg, u, &mut len)?;
+            let (rec, len) = cseg_unit(Segment::from_raw(seg), u)?;
             let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, len, sr.schema, &mut v) {
                 return Err(corrupt_err(format!("Unit {u} of segment {} does not parse.", sr.entry.seg_gen)));
@@ -94,9 +93,7 @@ fn add_segment(
             pagg.runs as i64,
             pagg.sketches as i64,
         );
-        let mut net_at = 0u64;
-        let net_pages: u32 =
-            sift_pg_base::guard::result_out(0, |output| sift_rs_cseg_net_pages(seg, &mut net_at, output))?;
+        let (_net_at, net_pages) = net_pages(handle)?;
         s.preagg += preagg_b;
         s.unit_dir += (h.sections[SIFT_SEC_POSTINGS].len as i64) - chunk_total;
         s.point_dir += point_b;

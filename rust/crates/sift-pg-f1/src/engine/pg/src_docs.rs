@@ -27,6 +27,7 @@ pub(crate) use sift_pg_base::abi::consts::{RELKIND_INDEX, RELKIND_MATVIEW, RELKI
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
 const JT_NONE: u8 = 5;
 const SIFT_SRC_JT_MASKS: [u32; 7] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
@@ -432,7 +433,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAgg
             if !s.col_mem[c].is_null() {
                 let (mut doc, mut isnull) = (0usize, false);
                 if src_fetch_doc_impl(s, tag, i32::from(s.mem_att[c]), &mut doc, &mut isnull)? && !isnull {
-                    sift_rs_f1_member_raise(&*s.col_mem[c], doc, s.batch_cx)?;
+                    sift_rs_f1_member_raise(&*s.col_mem[c], doc, McxtRef::from_raw(s.batch_cx))?;
                 }
             } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
                 let m = exception_member(s, c, tag)?;
@@ -547,7 +548,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     sift_rs_f1_member_doc(
                         s.col_mem[i],
                         doc,
-                        s.batch_cx,
+                        McxtRef::from_raw(s.batch_cx),
                         s.data[i].cast(),
                         r as u32,
                         s.raises[i],

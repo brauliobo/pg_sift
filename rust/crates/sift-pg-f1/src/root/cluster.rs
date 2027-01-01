@@ -2,13 +2,14 @@ use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
 use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOptions};
 use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
-use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
+use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info};
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::zone_prune::sift_rs_cseg_zone;
+use crate::seg::segment::Segment;
+use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::api::{SIFT_COLS_INT, SiftColSchema};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
@@ -32,9 +33,7 @@ fn leaf_clustering_impl(
         for &seg in segs {
             let (nsb, sbdir) = ((*seg).nsb, (*seg).sbdir);
             for u in 0..nsb {
-                let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
-                    sift_rs_cseg_zone(seg, c, u, output)
-                })?;
+                let z = leaf_zone(Segment::from_raw(seg), c, u)?;
                 if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
                     nbad += 1;
                 } else if z.nnull < z.nvals {

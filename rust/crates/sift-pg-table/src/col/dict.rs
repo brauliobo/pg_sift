@@ -275,7 +275,15 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
             return -1;
         }
         if !dr.look.is_null() {
-            return ((*dr.look).find)(dr.look, s, len);
+            let callback = sift_pg_base::guard::require_cb((*dr.look).find, "dictionary find");
+            let callback = match callback {
+                Ok(callback) => callback,
+                Err(error) => {
+                    sift_pg_base::kept::keep(error);
+                    return -1;
+                }
+            };
+            return callback(dr.look, s, len);
         }
         let slice = opt_slice(s.cast::<u8>(), len as usize);
         let threshold = if dr.built.is_some() { DICT_HASH_AFTER_SHARED } else { DICT_HASH_AFTER };

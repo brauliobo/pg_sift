@@ -15,7 +15,8 @@ use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::net_exports::sift_rs_cseg_net_uncovered;
+use crate::seg::net_exports::net_uncovered;
+use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
@@ -434,8 +435,7 @@ pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> R
             tally.listed += units;
             tally.stale |= stale[i];
             if e.flags & SIFT_SEG_DIRTY != 0 {
-                let mut uncovered = 0u32;
-                unsafe { sift_rs_cseg_net_uncovered(seg, &mut uncovered) }?;
+                let uncovered = net_uncovered(unsafe { Segment::from_raw(seg) })?;
                 tally.dirty += u64::from(uncovered);
             }
             let in_place = if by_partition { sift_rs_maint_is_partition(e) } else { !over[i] && !key_over[i] };

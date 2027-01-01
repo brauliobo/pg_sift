@@ -25,9 +25,10 @@ use crate::root::verify_orch::SiftDirPartC;
 use crate::scope::fill::sift_scope_cut;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::seg::core::cseg_open_impl;
-use crate::seg::core_exports::cseg_live_rows;
-use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
-use crate::seg::zone_prune::cseg_kinds_exact_impl;
+use crate::seg::core_exports::live_rows;
+use crate::seg::maint::decode_unit;
+use crate::seg::segment::Segment;
+use crate::seg::zone_prune::kinds_exact;
 use crate::seg::{SiftColSegmentC, with_open_seg};
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -426,9 +427,9 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
                     ent.seg_gen
                 )));
             }
-            let ke = cseg_kinds_exact_impl(sp)?;
+            let ke = kinds_exact(Segment::from_raw(sp))?;
             exact &= ke;
-            let lrows = cseg_live_rows(sp)?;
+            let lrows = live_rows(Segment::from_raw(sp))?;
             let lv = if ent.ndocs > 0 { (lrows as f64) / (ent.ndocs as f64) } else { 0.0 };
             let sp_ref = &*sp;
             let uu: u64 = opt_slice(sp_ref.sbdir, sp_ref.nsb as usize).iter().map(|d| u64::from(d.len)).sum();
@@ -635,7 +636,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     let b = sift_cbatch_create(ucx, schema);
                     let dec = {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ucx);
-                        sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), ptr::null(), ptr::null_mut())
+                        decode_unit(Segment::from_raw(seg), u, b, None, (ptr::null(), ptr::null_mut()))
                     };
                     dec?;
                     for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {

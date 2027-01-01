@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     for u in 0..nsb {
                         let mut dirty = false;
                         if *exact.add(u as usize) {
-                            crate::seg::core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)?;
+                            dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u)?;
                         }
                         let ex = *exact.add(u as usize) && !dirty;
                         *exact.add(u as usize) = ex;

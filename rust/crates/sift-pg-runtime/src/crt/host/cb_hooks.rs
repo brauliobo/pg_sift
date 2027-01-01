@@ -288,7 +288,7 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
         } else if am == cat.am {
             let (wanted, mut stored, mut flags) = (index_analyzer_config(index)?.hash, 0u32, 0u32);
             guard(|| {
-                if sift_store_meta_peek(index, &mut stored, &mut flags) && stored != wanted {
+                if sift_store_meta_peek(index.cast(), &mut stored, &mut flags) && stored != wanted {
                     sift_lane_alter_refuse(index, c"analyzer options".as_ptr());
                 }
             })?;

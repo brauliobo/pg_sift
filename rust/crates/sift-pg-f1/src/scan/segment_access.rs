@@ -54,8 +54,10 @@ pub unsafe fn cseg_dirty_any_try(
     n: u32,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `out` are valid for the duration of the call.
-    unsafe { seg_status_res(seg, |eb| crate::seg::core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, eb)) }
+    // SAFETY: `seg` is an open segment.
+    let s = unsafe { crate::seg::segment::Segment::from_raw(seg) };
+    *out = crate::seg::hooks::seg_checked(s, |s| crate::seg::core_exports::cseg_dirty_any(s, from, n))?;
+    Ok(())
 }
 
 #[inline]
@@ -80,8 +82,17 @@ seg_try! {
         }
         Ok(())
     };
-    cseg_gorder_info_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) =>
-        crate::seg::gorder::core_exports::sift_rs_cseg_gorder(seg, col, entries, values, out);
+    cseg_gorder_info_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) => {
+        match crate::seg::gorder::core_exports::gorder_info(crate::seg::segment::Segment::from_raw(seg), col)? {
+            Some((e, v)) => {
+                *entries = e;
+                *values = v;
+                *out = true;
+            }
+            None => *out = false,
+        }
+        Ok(())
+    };
     cseg_dict_view_lazy_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, d: *mut SiftColDictC, out: &mut bool) => {
         *out = crate::seg::dict_exports::dict_view_lazy(crate::seg::segment::Segment::from_raw(seg), col, d)?;
         Ok(())
@@ -90,30 +101,114 @@ seg_try! {
         *out = crate::seg::dict_exports::dict_get(crate::seg::segment::Segment::from_raw(seg), col, code, len, buf)?;
         Ok(())
     };
-    cseg_live_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, bits: *mut u64) =>
-        crate::seg::core::cseg_live_impl(seg, u, bits);
-    cseg_gorder_group_at_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, gi: u32, group: *mut i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) =>
-        crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group_at(seg, slot, gi, group, vs, ve, ns, ne);
-    cseg_gorder_ends_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, entries: *mut u32, values: *mut u32, head: &mut u32, vtotal: &mut u32, out: &mut bool) =>
-        crate::seg::gorder::core_exports::sift_rs_cseg_gorder_ends(seg, slot, entries, values, head, vtotal, out);
-    cseg_gorder_range_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, gval: i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) =>
-        crate::seg::gorder::core_exports::sift_rs_cseg_gorder_range(seg, slot, gval, vs, ve, ns, ne);
-    cseg_gorder_seek_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, vs: u32, ve: u32, key: i64, after: bool, keep: *mut c_void, out: &mut u32) =>
-        crate::seg::gorder::scan::sift_rs_cseg_gorder_seek(seg, slot, vs, ve, key, after, keep.cast(), out);
-    cseg_gorder_before_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, vs: u32, ve: u32, v: i64, desc: bool, clo: &mut u32, chi: &mut u32, memo: *mut c_void, out: &mut bool) =>
-        crate::seg::gorder::scan::sift_rs_cseg_gorder_before(seg, slot, vs, ve, v, desc, clo, chi, memo.cast(), out);
+    cseg_live_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, bits: *mut u64) => {
+        let s = crate::seg::segment::Segment::from_raw(seg);
+        let nw = crate::seg::net::col_nwords(s.units()[u as usize].nrows);
+        crate::seg::core::cseg_live(s, u, sift_pg_base::guard::opt_slice_mut(bits, nw))
+    };
+    cseg_gorder_group_at_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, gi: u32, group: *mut i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) => {
+        let (g, v0, v1, n0, n1) = crate::seg::gorder::core::gorder_group_at(crate::seg::segment::Segment::from_raw(seg), slot, gi)?;
+        *group = g;
+        *vs = v0;
+        *ve = v1;
+        *ns = n0;
+        *ne = n1;
+        Ok(())
+    };
+    cseg_gorder_ends_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, entries: *mut u32, values: *mut u32, head: &mut u32, vtotal: &mut u32, out: &mut bool) => {
+        match crate::seg::gorder::core_exports::gorder_ends(crate::seg::segment::Segment::from_raw(seg), slot)? {
+            Some((e, v, h, vt)) => {
+                *entries = e;
+                *values = v;
+                *head = h;
+                *vtotal = vt;
+                *out = true;
+            }
+            None => *out = false,
+        }
+        Ok(())
+    };
+    cseg_gorder_range_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, gval: i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) => {
+        let (v0, v1, n0, n1) = crate::seg::gorder::core::gorder_range(crate::seg::segment::Segment::from_raw(seg), slot, gval)?;
+        *vs = v0;
+        *ve = v1;
+        *ns = n0;
+        *ne = n1;
+        Ok(())
+    };
+    cseg_gorder_seek_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, vs: u32, ve: u32, key: i64, after: bool, keep: *mut c_void, out: &mut u32) => {
+        *out = crate::seg::gorder::scan::gorder_seek(
+            crate::seg::segment::Segment::from_raw(seg),
+            slot,
+            vs..ve,
+            key,
+            after,
+            keep.cast::<crate::seg::SiftCGOrdBufC>().as_mut(),
+        )?;
+        Ok(())
+    };
+    cseg_gorder_before_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, vs: u32, ve: u32, v: i64, desc: bool, clo: &mut u32, chi: &mut u32, memo: *mut c_void, out: &mut bool) => {
+        match crate::seg::gorder::scan::gorder_before(
+            crate::seg::segment::Segment::from_raw(seg),
+            slot,
+            vs..ve,
+            v,
+            desc,
+            &mut *memo.cast::<crate::seg::SiftCGOrdBufC>(),
+        )? {
+            Some((lo, hi)) => {
+                *clo = lo;
+                *chi = hi;
+                *out = true;
+            }
+            None => *out = false,
+        }
+        Ok(())
+    };
     cseg_gorder_fill_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, p: u32, w: u32, buf: *mut u8) =>
-        crate::seg::gorder::core_exports::sift_rs_cseg_gorder_fill(seg, slot, p, w, buf.cast());
-    cseg_gorder_str_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, key: u32, len: &mut u32, out: &mut *const c_char) =>
-        crate::seg::gorder::exports::sift_rs_cseg_gorder_str(seg, slot, key, len, out);
-    cseg_gorder_strrank_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, s: *const c_char, len: u32, after: bool, out: &mut u32) =>
-        crate::seg::gorder::exports::sift_rs_cseg_gorder_strrank(seg, slot, s, len, after, out);
-    cseg_live_rows_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, out: &mut u64) =>
-        crate::seg::core_exports::sift_rs_cseg_live_rows(seg, out);
-    cseg_dirty_units_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, dirty: *mut u64) =>
-        crate::seg::core_exports::sift_rs_cseg_dirty_units(seg, dirty);
-    cseg_unit_dead_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, cx: *mut HostMemCtx, dead: &mut *mut u64, ndead: &mut u32, room: &mut u32, out: &mut bool) =>
-        crate::seg::dead::sift_rs_cseg_unit_dead(seg, u, cx, dead, ndead, room, out);
+        crate::seg::gorder::core_exports::gorder_fill(
+            crate::seg::segment::Segment::from_raw(seg),
+            slot,
+            p,
+            w,
+            &mut *buf.cast::<crate::seg::SiftCGOrdBufC>(),
+        );
+    cseg_gorder_str_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, key: u32, len: &mut u32, out: &mut *const c_char) => {
+        let (p, n) = crate::seg::gorder::sub::gorder_str(crate::seg::segment::Segment::from_raw(seg), slot, key)?;
+        *len = n;
+        *out = p;
+        Ok(())
+    };
+    cseg_gorder_strrank_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, s: *const c_char, len: u32, after: bool, out: &mut u32) => {
+        *out = crate::seg::gorder::exports::gorder_strrank(
+            crate::seg::segment::Segment::from_raw(seg),
+            slot,
+            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize),
+            after,
+        )?;
+        Ok(())
+    };
+    cseg_live_rows_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, out: &mut u64) => {
+        *out = crate::seg::core_exports::live_rows(crate::seg::segment::Segment::from_raw(seg))?;
+        Ok(())
+    };
+    cseg_dirty_units_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, dirty: *mut u64) => {
+        let s = crate::seg::segment::Segment::from_raw(seg);
+        let nw = (s.nsb as usize).div_ceil(64);
+        crate::seg::core_exports::cseg_dirty_units(s, sift_pg_base::guard::opt_slice_mut(dirty, nw))
+    };
+    cseg_unit_dead_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, cx: *mut HostMemCtx, dead: &mut *mut u64, ndead: &mut u32, room: &mut u32, out: &mut bool) => {
+        use sift_pg_base::pg::McxtOps;
+        *out = crate::seg::dead::unit_dead(
+            crate::seg::segment::Segment::from_raw(seg),
+            u,
+            sift_pg_base::pg::McxtRef::from_raw(cx),
+            dead,
+            ndead,
+            room,
+        )?;
+        Ok(())
+    };
 }
 
 seg_query! {
@@ -133,14 +228,20 @@ seg_query! {
             Ok(())
         };
     cseg_gorder_grouped_by(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, gcol: c_int) -> (bool, false) =>
-        |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_grouped_by(s, col, gcol, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::exports::gorder_grouped_by(crate::seg::segment::Segment::from_raw(s), col, gcol)?;
+            Ok(())
+        };
     cseg_dict_counted(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
         |s, out: &mut bool| -> Result<(), SiftError> {
             *out = crate::seg::dict_exports::dict_counted(crate::seg::segment::Segment::from_raw(s), col)?;
             Ok(())
         };
     cseg_gorder_group(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (c_int, -1) =>
-        |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group(s, slot, out);
+        |s, out: &mut c_int| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::core_exports::gorder_group(crate::seg::segment::Segment::from_raw(s), slot)?;
+            Ok(())
+        };
     cseg_dict_lazy(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, m: u32) -> (bool, false) =>
         |s, out: &mut bool| -> Result<(), SiftError> {
             *out = crate::seg::dict_exports::dict_lazy(crate::seg::segment::Segment::from_raw(s), col, m)?;
@@ -152,15 +253,30 @@ seg_query! {
             Ok(())
         };
     cseg_gorder_has(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
-        |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_has(s, col, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::sub::gorder_has(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_gorder_slot(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, grouped: bool) -> (c_int, -1) =>
-        |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_slot(s, col, grouped, out);
+        |s, out: &mut c_int| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::core::gorder_slot(crate::seg::segment::Segment::from_raw(s), col, grouped)?;
+            Ok(())
+        };
     cseg_gorder_ngroups(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (u32, 0) =>
-        |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_ngroups(s, slot, out);
+        |s, out: &mut u32| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::core_exports::gorder_ngroups(crate::seg::segment::Segment::from_raw(s), slot)?;
+            Ok(())
+        };
     cseg_gorder_collation(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (u32, 0) =>
-        |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_collation(s, slot, out);
+        |s, out: &mut u32| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::exports::gorder_collation(crate::seg::segment::Segment::from_raw(s), slot)?;
+            Ok(())
+        };
     cseg_gorder_compact(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (bool, false) =>
-        |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_compact(s, slot, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::gorder::core_exports::gorder_compact(crate::seg::segment::Segment::from_raw(s), slot)?;
+            Ok(())
+        };
 }
 
 /// Defines functions that report damage of the segment to the backend.
@@ -211,8 +327,6 @@ seg_asks! {
 }
 #[inline]
 pub unsafe fn cseg_dead_fits(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> bool {
-    let (mut out, mut eb) = (false, SiftErrBuf::uninit_header());
-    // SAFETY: `seg` and `out` are valid; `eb` receives any ignored error.
-    let _ = unsafe { crate::seg::dead::sift_rs_cseg_dead_fits(seg, &mut out, eb.as_mut_ptr()) };
-    out
+    // SAFETY: `seg` is an open segment; errors are treated as false.
+    crate::seg::dead::dead_fits(unsafe { Segment::from_raw(seg) }).unwrap_or(false)
 }

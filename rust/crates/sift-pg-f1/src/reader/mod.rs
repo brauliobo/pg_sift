@@ -37,6 +37,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
@@ -133,7 +134,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             rref.wide = alloc_leaf_array::<SiftSrcWideC>(nleaves)?;
             rref.wgen = alloc_leaf_array::<u64>(nleaves)?;
             rref.ugen = 1;
-            sift_srcsel_init(&mut rref.sel, mcxt, crate::col::pg_prim::sift_cpg_rel_oid(heap));
+            sift_srcsel_init(&mut rref.sel, McxtRef::from_raw(mcxt), crate::col::pg_prim::sift_cpg_rel_oid(heap));
             Ok(())
         })();
         drop(_old_mcxt);

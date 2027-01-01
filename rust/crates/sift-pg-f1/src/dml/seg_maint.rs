@@ -126,7 +126,6 @@ pub(crate) fn group_bulkdelete_rs(
     Ok(stats.tuples_removed as i64)
 }
 pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<c_int, SiftError> {
-    let rel_ptr = rel.as_ptr();
     refresh(rel, st)?;
     let mut gens: Vec<u64> = Vec::new();
     let segs = st.dir_segs_copy();
@@ -181,7 +180,7 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
     }
     let n = gens.len() as i32;
     if n > 0 {
-        update_dir(rel_ptr, 0, |dir| {
+        update_dir(rel, 0, |dir| {
             for s in dir.segs_mut().iter_mut().filter(|s| gens.contains(&s.generation)) {
                 if s.format < SIFT_COL_FORMAT_VERS {
                     s.reserved = 0;

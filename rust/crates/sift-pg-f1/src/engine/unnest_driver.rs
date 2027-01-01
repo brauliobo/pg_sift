@@ -13,6 +13,7 @@ use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SVEC_I64};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const SIFT_F1_ZONE_READ: c_int = -2;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ElementAggregate {
@@ -52,7 +53,14 @@ impl TupleSink for ElementSink<'_, '_> {
             return Ok(());
         };
         let slot = batch.text_slot(row);
-        unsafe { crate::store_run::elem::f1_strview_impl(self.scratch.as_ptr(), slot, dict.raw(), code as u32) }
+        unsafe {
+            crate::store_run::elem::f1_strview_impl(
+                McxtRef::from_raw(self.scratch.as_ptr()),
+                slot,
+                dict.raw(),
+                code as u32,
+            )
+        }
     }
     fn flush(&mut self, states: &[Acc], n: usize) -> Result<(), SiftError> {
         let mut vectors = [zero_vec(); SIFT_AGG_XELEM_COLS];

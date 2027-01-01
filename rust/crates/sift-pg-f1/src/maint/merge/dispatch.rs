@@ -194,16 +194,16 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
 pub(crate) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftError> {
     if busy {
         let mut out = false;
-        unsafe { sift_rs_col_redecide_busy(index, &mut out)? };
+        unsafe { sift_rs_col_redecide_busy(&*index, &mut out)? };
         Ok(out)
     } else {
-        unsafe { host_result!(sift_rs_col_auto_redecide(index))? };
+        unsafe { host_result!(sift_rs_col_auto_redecide(&*index))? };
         Ok(false)
     }
 }
 pub(crate) fn auto_keys(index: *mut HostRel, segments: Ptr, count: i64) -> Result<bool, SiftError> {
     let mut result = bool::default();
-    unsafe { sift_rs_col_auto_keys_merge(index, segments.cast(), count as i32, &mut result) }?;
+    unsafe { sift_rs_col_auto_keys_merge(&*index, segments.cast(), count as i32, &mut result) }?;
     Ok(result)
 }
 #[derive(Default)]
@@ -313,5 +313,5 @@ pub(crate) fn allocate(source: *const c_void, bytes: u64, track: i64, copy: bool
     }
 }
 pub(crate) fn report_keys(index: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { sift_rs_col_auto_keys_report(index) }
+    unsafe { sift_rs_col_auto_keys_report(&*index) }
 }

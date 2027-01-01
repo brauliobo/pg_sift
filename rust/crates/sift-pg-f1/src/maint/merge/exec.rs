@@ -37,8 +37,9 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::fill::sift_scope_stamp_older;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_close_impl;
-use crate::seg::core_exports::{cseg_live_rows, sift_rs_col_dir_read};
-use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
+use crate::seg::core_exports::{live_rows, sift_rs_col_dir_read};
+use crate::seg::maint::decode_unit;
+use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -259,7 +260,7 @@ pub(crate) fn merge_segments_rs(
                 if has_from {
                     rw = *pagg_ptr;
                 } else {
-                    sift_rs_col_pagg_rewrite(index, in_segs, n, &mut rw)?;
+                    sift_rs_col_pagg_rewrite(&*index, in_segs, n, &mut rw)?;
                 }
                 pagg_ptr = &raw const rw;
             }
@@ -337,7 +338,7 @@ pub(crate) fn merge_segments_rs(
                     .find(|&k| (&*seg[k]).nsb != 0)
                     .unwrap_or((n as usize).saturating_sub(1));
                 if (&*seg[ii]).nsb > 0 {
-                    sift_rs_cseg_decode_unit(seg[ii], 0, b, ptr::null(), ptr::null(), ptr::null_mut())?;
+                    decode_unit(Segment::from_raw(seg[ii]), 0, b, None, (ptr::null(), ptr::null_mut()))?;
                 }
                 let rb = (sift_cpg_mcxt_mem_alloc_rec(pcx, true) as f64) / ((&*b).nrows.max(1) as f64);
                 host_mcxt_delete(pcx)?;
@@ -370,7 +371,7 @@ pub(crate) fn merge_segments_rs(
                 if !by_tid {
                     break;
                 }
-                let live_r = cseg_live_rows(seg[i])?;
+                let live_r = live_rows(Segment::from_raw(seg[i]))?;
                 let sbs = if (in_sl[i].flags & SIFT_SEG_KEYED) != 0 { hsbs } else { u64::from((&*seg[i]).nsb) };
                 by_tid = sift_rs_maint_rows_sparse(live_r, sbs, unit);
             }

@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, l
                 (*c).ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
             }
             if !(*c).ahead_skip {
-                crate::seg::core::sift_cseg_unit_head_span(&*seg, u, off, len);
+                (*off, *len) = crate::seg::core::unit_head_span(crate::seg::segment::Segment::from_raw(seg), u);
                 (*c).ahead = u + 1;
                 return true;
             }

@@ -5,7 +5,7 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
-use crate::store::ops::dir_read_rs;
+use crate::store::ops::read_full_directory;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ops::Range;
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(meta: *mut c_void, scope: c_int, sta
     unsafe { pg::meta_floor_set(meta.cast(), i64::from(scope), stamp.cast()) };
 }
 pub(crate) unsafe fn sift_r3_dir_read_full(index: *mut HostRel) -> Result<(*mut c_void, *const c_void), SiftError> {
-    let snap = crate::common::host_out(ptr::null_mut(), |snap, err| dir_read_rs(index, true, ptr::null(), snap, err))?;
+    let snap = read_full_directory(unsafe { &*index })?;
     Ok((snap.cast(), snap.cast()))
 }
 #[inline]

@@ -124,17 +124,19 @@ impl SealedBuffer<'_> {
         let old = host::lane_extents(rel_ptr, ptr::from_ref(self.entry).cast_mut().cast())?;
         let mut switch =
             SiftMaintSwitch::one(&self.entry.generation, written.as_ref().map_or(ptr::null(), ptr::from_ref));
-        try_dir_update(
-            rel_ptr,
-            &CSiftDirChange {
-                fn_cb: Some(sift_maint_switch_segments),
-                arg: (&raw mut switch).cast(),
-                release: old.extents.cast_const().cast(),
-                nrelease: old.count,
-                immediate: self.st.fresh.get(),
-                nadd: 1,
-                ..CSiftDirChange::default()
-            },
-        )
+        unsafe {
+            try_dir_update(
+                self.rel,
+                &CSiftDirChange {
+                    fn_cb: Some(sift_maint_switch_segments),
+                    arg: (&raw mut switch).cast(),
+                    release: old.extents.cast_const().cast(),
+                    nrelease: old.count,
+                    immediate: self.st.fresh.get(),
+                    nadd: 1,
+                    ..CSiftDirChange::default()
+                },
+            )
+        }
     }
 }

@@ -20,19 +20,19 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
-    pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
+    pub(crate) use crate::f1::store::freelist_ops::{recycle_rel, sift_rs_f1_alloc_extent};
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, ReadBufOpArgs,
-        SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, check_page_rs, lock_page,
-        page_init, page_set_used, raise_damage_index, read_buf_op, rel_name_string, rel_nblocks, unlock_page,
-        xlog_finish, xlog_register, xlog_start,
+        CSiftXlog, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, check_page_rs, lock_page, page_init,
+        page_set_used, raise_damage_index, rel_name_string, rel_nblocks, try_read_buf, unlock_page, xlog_finish,
+        xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
-        CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
+        CSiftDirChange, read_full_directory, sift_dir_free, sift_store_space_exclusive, try_dir_update,
     };
     pub(crate) use crate::f1::store::shims::sift_f1s_imm_extents_try;
-    pub(crate) use crate::f1::store::space_ops_ext::{CSpaceMove, f1s_run_move_step_rs};
-    pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
+    pub(crate) use crate::f1::store::space_ops_ext::CSpaceMove;
+    pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
     pub(crate) use crate::f1::tomb::runtime::sift_tomb_find_seg;
@@ -114,26 +114,10 @@ impl TestWriteTxn {
     }
 }
 pub(crate) fn maint_lock(idx: &HostRel, excl: bool) -> CtResult<()> {
-    sift_pg_base::guard::call_host(|eb| lock_page(idx.as_ptr(), SIFT_MAINT_LOCK_BLKNO, excl, eb))
+    sift_pg_base::guard::call_host(|eb| lock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl, eb))
 }
 pub(crate) fn maint_unlock(idx: &HostRel, excl: bool) {
-    unlock_page(idx.as_ptr(), SIFT_MAINT_LOCK_BLKNO, excl);
-}
-pub(crate) fn read_buf_mode_ct(rel: &HostRel, blk: u32, strategy: i64, lock: u32) -> CtResult<(i32, *mut u8)> {
-    sift_pg_base::guard::host_out((INVALID_BUFFER, ptr::null_mut()), |out, eb| {
-        let mut cond = false;
-        read_buf_op(ReadBufOpArgs {
-            rel: rel.as_ptr(),
-            blk,
-            read_kind: strategy,
-            old_buf: INVALID_BUFFER,
-            lock_mode: lock,
-            buf_out: &mut out.0,
-            page_out: &mut out.1,
-            cond_ok: &mut cond,
-            err: eb,
-        })
-    })
+    unlock_page(&idx, SIFT_MAINT_LOCK_BLKNO, excl);
 }
 pub(crate) fn wt_open_ct(rel: &HostRel, mode: u32) -> CtResult<TestWriteTxn> {
     let a = unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel.as_ptr()).try_run()? };
@@ -147,7 +131,7 @@ fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) ->
     let rel = TestRel { rel: NonNull::new(a.p0.cast()).ok_or_else(|| ct_err("relation open returned null"))?, mode };
     let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {
-        let name = rel_name_string(rel.as_ptr());
+        let name = rel_name_string(&rel);
         let msg = if allow_table {
             format!("\"{name}\" is not an index or a table")
         } else {
@@ -282,15 +266,14 @@ pub(crate) fn write_test_segment_rs(
 }
 pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Option<TestSegRs>> {
     unsafe {
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(index.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(index)?;
         let hit = ((*snap).segs_slice()).iter().copied().find(|s| s.generation == generation);
         sift_dir_free(snap);
         let Some(s) = hit else {
             return Ok(None);
         };
-        let (buf, p) = read_buf_mode_ct(index, s.header_blk, 0, PG_BUF_SHARE)?;
-        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index.as_ptr(), buf, SIFT_PT_SEGHEADER, generation)) {
+        let (buf, p) = try_read_buf(index, s.header_blk, 0, PG_BUF_SHARE)?;
+        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation)) {
             UnlockReleaseBuffer(buf);
             return Err(e);
         }
@@ -323,9 +306,9 @@ pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Opti
     }
 }
 pub(super) fn mismatch_err(index: &HostRel, seg: &TestSegRs, off: u64) -> sift_host::SiftError {
-    let rname = rel_name_string(index.as_ptr());
+    let rname = rel_name_string(index);
     let msg = format!("sift test segment {} of \"{rname}\" differs at offset {off}", seg.generation);
-    match sift_pg_base::guard::call_host(|eb| raise_damage_index(index.as_ptr(), &msg, None, None, eb)) {
+    match sift_pg_base::guard::call_host(|eb| raise_damage_index(index, &msg, None, None, eb)) {
         Err(e) => e,
         Ok(()) => sift_host::SiftError::corrupt_index(msg),
     }

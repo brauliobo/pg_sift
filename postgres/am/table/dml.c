@@ -745,7 +745,6 @@ SiftStatus sift_pg_f1_key_to_tid(uint64 key, void *fn_ptr, void *arg, uint64 *ou
 	CF_TRY(err, ItemPointerData tid;
 	*out_result = (sift_key_to_tid(key, &tid), ((SiftCsegDead) fn_ptr)(&tid, arg)));
 }
-SiftStatus sift_pg_f1_call_found_cb(void *fn_ptr, uint64 value, void *rows, void *at, uint64 nl, void *arg, SiftErrBuf *err) { CF_TRY(err, ((SiftCsegFoundFn) fn_ptr)((uint32) value, rows, at, (uint32) nl, arg)); }
 void sift_pg_f1_attno(void *ptr, void *ptr2, uint64 *out_result) { *out_result = (uint64) (int64) (((const SiftColDef *) ptr)->path[0] != '\0' ? 0 : ((Relation) ptr2)->rd_index->indkey.values[((const SiftColDef *) ptr)->attno - 1]); }
 void sift_pg_f1_index_options(void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, bool *out_flag3, bool *out_flag4, int64 *out_num) {
 	Relation	idx = ptr;

@@ -169,7 +169,7 @@ impl<'r> BulkWriter<'r> {
         self.segs.extend(self.out.finish(self.rel)?);
         if !self.segs.is_empty() {
             let next_vblock = self.plan.final_next_vblock();
-            update_dir(self.rel.as_ptr(), self.segs.len(), |dir| {
+            update_dir(self.rel, self.segs.len(), |dir| {
                 dir.publish(&self.segs);
                 dir.meta.sum_dl = dir.meta.sum_dl.max(next_vblock);
             })?;

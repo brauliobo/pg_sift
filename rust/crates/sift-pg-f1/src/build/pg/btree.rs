@@ -518,7 +518,7 @@ pub(crate) unsafe fn colb_btree_scan(
             let stream = rst.1;
             b.spill_tried = true;
             b.spill_final = true;
-            let mut aim = sift_colk_aim_rows(b.index);
+            let mut aim = sift_colk_aim_rows(&*b.index);
             if aim == 0 && b.heap_pages > 0 {
                 let lim = f1_limit_get(c"unit_rows".as_ptr(), SIFT_COL_UNIT_MAX_ROWS as i64) as f64;
                 aim = ((b.total_rows as f64 / f64::from(b.heap_pages) * f64::from(SIFT_SB_PAGES)).min(lim)) as u32;

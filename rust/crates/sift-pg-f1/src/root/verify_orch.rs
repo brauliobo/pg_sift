@@ -11,9 +11,10 @@ use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify::{RowHashC, vfy_row_hash_impl, vfy_scope_leaf_of_impl, vfy_scope_same_impl};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::core_exports::cseg_live_rows;
-use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
-use crate::seg::maint_verify::sift_rs_cseg_verify;
+use crate::seg::core_exports::live_rows;
+use crate::seg::maint::decode_unit;
+use crate::seg::maint_verify::verify_segment;
+use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
 use crate::wbuf::lookup::sift_rs_cwbuf_verify;
@@ -29,7 +30,7 @@ use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
 unsafe fn decode_unit_full(seg: *mut SiftColSegmentC, u: u32, batch: *mut SiftColBatchC) -> Result<(), SiftError> {
-    unsafe { sift_rs_cseg_decode_unit(seg, u, batch, ptr::null(), ptr::null(), ptr::null_mut()) }
+    unsafe { decode_unit(Segment::from_raw(seg), u, batch, None, (ptr::null(), ptr::null_mut())) }
 }
 use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 pub use sift_pg_col::host::types::SiftDirPartC;
@@ -232,9 +233,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             if ent.kind == SIFT_SEG_IMMUTABLE {
                 let seg = cseg_open_impl(index, e, segcx)?;
                 let step = (|| -> Result<(), SiftError> {
-                    let mut live = 0u64;
-                    (sift_rs_cseg_verify(seg, &mut live))?;
-                    let live_rows = cseg_live_rows(seg)?;
+                    let live = verify_segment(Segment::from_raw(seg))?;
+                    let live_rows = live_rows(Segment::from_raw(seg))?;
                     if live != live_rows {
                         return Err(corrupt(format!(
                             "Segment {} holds {live} live rows, its liveness says {live_rows}.",

@@ -57,10 +57,19 @@ pub unsafe fn cseg_prune_try(
     to: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::seg::hooks::seg_direct_result(
-            seg,
-            crate::seg::prune::sift_rs_cseg_prune(seg, col, t, keep, from, to, core::ptr::null_mut(), true),
-        )
+        let s = crate::seg::segment::Segment::from_raw(seg);
+        let words = (to.min(s.nsb) as usize).div_ceil(64);
+        crate::seg::hooks::seg_checked(s, |s| {
+            crate::seg::prune::prune_units(
+                s,
+                col,
+                t,
+                sift_pg_base::guard::opt_slice_mut(keep, words),
+                from..to,
+                &mut [],
+                true,
+            )
+        })
     }
 }
 #[inline]
@@ -72,7 +81,10 @@ pub unsafe fn cseg_zone_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = crate::guard::run_ffi(err, || crate::seg::zone_prune::sift_rs_cseg_zone(seg, col, u, z));
+        let st = crate::guard::run_ffi(err, || {
+            *z = crate::seg::zone_prune::leaf_zone(crate::seg::segment::Segment::from_raw(seg), col, u)?;
+            Ok(())
+        });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
 }

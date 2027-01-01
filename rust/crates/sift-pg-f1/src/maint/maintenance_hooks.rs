@@ -28,7 +28,8 @@ use crate::root::am::sift_col_format_minor;
 use crate::scope::SiftScopeStampsC;
 pub(super) use crate::seg::SIFT_SEG_NET;
 use crate::seg::SiftColSegmentC;
-use crate::seg::net_exports::{sift_rs_cseg_net_finish, sift_rs_cseg_net_pages};
+use crate::seg::net_exports::{net_finish, net_pages};
+use crate::seg::segment::Segment;
 pub(super) use crate::store::eng::SIFT_SEG_XPENDING;
 pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col::api::SiftColSchema;
@@ -292,12 +293,10 @@ pub(crate) unsafe fn col_net_write_rs(
     nextents: *mut c_int,
 ) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        let mut at = 0u64;
-        let mut net_pages = 0u32;
-        sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages)?;
+        let (at, net_pages) = net_pages(Segment::from_raw(seg))?;
         let sr_npages = (&*seg).npages();
         let keep_pages = sr_npages - net_pages;
-        sift_pg_base::host_result!(sift_rs_cseg_net_finish(net, at))?;
+        net_finish(net, at)?;
         let er = &*entry;
         let sw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| sift_r3_sw_begin(wt, er.seg_gen, out, eb))?;
         let net_r = &*net;
@@ -333,7 +332,7 @@ pub(crate) unsafe fn col_net_write_rs(
             *nextents = nlist;
             return Ok(0);
         }
-        let mirror = crate::seg::verify::mirror_for(seg, nlist as usize);
+        let mirror = crate::seg::verify::mirror_for(Segment::from_raw(seg), nlist as usize);
         let mir = if mirror.is_empty() { ptr::null() } else { mirror.as_ptr().cast() };
         let hdr_blk = sift_pg_base::guard::host_out(0u32, |out, eb| {
             sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mirror.len() as u32, out, eb)
@@ -434,7 +433,7 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
     rw: *mut SiftCPaggSpecC,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
+    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(&*idx, in_segs, nin, rw)) }
 }
 pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     rec: *const u8,

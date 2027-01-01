@@ -23,6 +23,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::agg::CSiftAggVexpr;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -86,7 +87,7 @@ impl ElementScan {
         scan.tid_range = spec.tids.is_some();
         (scan.tid_lo, scan.tid_hi) = spec.tids.unwrap_or_default();
         // SAFETY: the caller keeps what `scan` points to alive.
-        let base = unsafe { f1_source_open_impl(cur_mcxt(), snap, spec.input, spec.quals, &scan)? };
+        let base = unsafe { f1_source_open_impl(McxtRef::from_raw(cur_mcxt()), snap, spec.input, spec.quals, &scan)? };
         let ncols = spec.input.ncols.max(0) as usize;
         Ok(Self { base, batch: FromZeros::new_zeroed(), ncols, nelems: spec.elems.len() })
     }

@@ -128,7 +128,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_push_snapshot() -> bool => if !server::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
     pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(&*p0, p1.cast());
     pub(crate) sift_crt_pg_col_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f1::maint::maintenance_exports::sift_col_stats(p0, p1);
-    pub(crate) sift_crt_pg_removable(p0: *mut HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(p0, u0);
+    pub(crate) sift_crt_pg_removable(p0: *mut HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(&*p0, u0);
     pub(crate) sift_crt_pg_read_dir(p0: *mut HostRel) -> *mut u8 => sift_pg_f1::store::abi::sift_dir_read(p0).cast();
     pub(crate) sift_crt_pg_col_failure(p0: *mut HostRel, p1: *mut PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(p0, p1);
     pub(crate) sift_crt_pg_track_step(p0: *mut HostRel) -> c_int => sift_pg_f1::maint::maintenance_exports::sift_col_f1_track_step(p0);
@@ -139,7 +139,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_check_table(p0: *mut SiftCheck, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(p0, u0 as u32);
     pub(crate) sift_crt_pg_check_col(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_col::am::connection_api::sift_col_check(p0, u0 as u32, u1 != 0);
     pub(crate) sift_crt_pg_check_bm25(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0, u0 as u32, u1 != 0);
-    pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) -> () => sift_pg_f1::store::directory_exports::sift_dir_publish((*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, p1.cast(), p0);
+    pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) -> () => sift_pg_f1::store::directory_exports::sift_dir_publish(&*(*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, &*p1.cast(), p0.as_ref());
     pub(crate) sift_crt_pg_pace_pay() -> () => crate::maint::pace_crash::sift_f2_pace_pay();
     pub(crate) sift_crt_pg_par_rethrow(p0: *mut HostRel, p1: *mut SiftErr) -> () => sift_pg_core::sys::runtime::arena::sift_err_rethrow(p0, p1.cast());
     pub(crate) sift_crt_pg_wait_workers(p0: *mut ParallelContext) -> () => sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToFinish(p0);

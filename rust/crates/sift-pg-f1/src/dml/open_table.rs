@@ -75,7 +75,7 @@ impl<'r> F1Table<'r> {
         in_context(self.rel, || f(self))
     }
     pub(crate) fn name(&self) -> String {
-        rel_name_string(self.rel())
+        rel_name_string(self.host())
     }
     pub(crate) fn log(&mut self) -> &mut CSiftTombLog {
         // SAFETY: the state owns its log, and only this value uses it while the borrow lives.

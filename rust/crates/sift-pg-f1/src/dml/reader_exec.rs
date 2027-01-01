@@ -254,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         let src_wb: *const CSiftTblSeg = view.byte_add(off).cast();
                         wb.copy_from_slice(opt_slice(src_wb, nw));
                     }
-                    sift_tomb_sync_at(heap, st.tomb_ptr().cast(), d.cast());
+                    sift_tomb_sync_at(&*heap, &mut *st.tomb_ptr(), d.cast());
                     (d.cast(), wb)
                 } else {
                     st.tomb_sync_void(host, false);

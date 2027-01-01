@@ -268,7 +268,6 @@ fn load_end_run_rs(
     Ok(Some((segs, true)))
 }
 fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_int) -> Result<(), SiftError> {
-    let rel_ptr = ptr::from_ref(rel).cast_mut();
     ld.maxunits = if ld.rl.is_some() || (ld.ring_ok && !ld.noring && lg > 1 && ring_room(st, 0)) {
         LOAD_RING_UNITS
     } else {
@@ -295,7 +294,7 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
         let _ = active_unlock(rel);
         return Err(crate::dml::core::tid_exhausted(rel));
     }
-    let upd = update_dir(rel_ptr, 0, |dir| dir.meta.sum_dl = dir.meta.sum_dl.max(end));
+    let upd = update_dir(rel, 0, |dir| dir.meta.sum_dl = dir.meta.sum_dl.max(end));
     let _ = active_unlock(rel);
     upd?;
     ld.open = true;

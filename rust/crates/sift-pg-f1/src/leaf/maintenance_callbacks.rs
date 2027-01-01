@@ -207,15 +207,14 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 pg_mcxt_delete(scx);
                 return s;
             }
-            let mut out = 0i64;
             let s = crate::guard::run_ffi(eb, || {
-                crate::seg::maint_exports::sift_rs_cseg_bulkdelete(
-                    seg,
+                let _ = crate::seg::maint_exports::bulkdelete(
+                    crate::seg::segment::Segment::from_raw(seg),
                     (cb as *const u8).cast(),
                     st,
                     res.cast(),
-                    &mut out,
-                )
+                )?;
+                Ok(())
             });
             let mut eb2 = SiftErrBuf::default();
             let _ = sift_rs_cseg_close(seg, &mut eb2);

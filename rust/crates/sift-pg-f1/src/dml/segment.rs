@@ -1,6 +1,6 @@
 //! An open column segment.
 use crate::dml::stor_direct::{cseg_close, cseg_open};
-use crate::seg::core_exports::sift_rs_cseg_page_rows;
+use crate::seg::core_exports::page_rows;
 use crate::seg::vers_live::{version_summary, version_unit};
 use crate::store::types::CSiftSegEntry;
 use core::marker::PhantomData;
@@ -59,12 +59,8 @@ impl<'a> OpenSegment<'a> {
         unit: u32,
         vblock: u32,
     ) -> Result<Option<(u32, [u64; SIFT_OFFMASK_WORDS])>, SiftError> {
-        let (mut first, mut offsets, mut found) = (0, [0; SIFT_OFFMASK_WORDS], false);
-        // SAFETY: the segment is open, and the mask has a bit for each offset of a block.
-        unsafe {
-            sift_rs_cseg_page_rows(self.as_ptr(), unit, vblock, &raw mut first, offsets.as_mut_ptr(), &raw mut found)?;
-        }
-        Ok(found.then_some((first, offsets)))
+        // SAFETY: the segment is open.
+        page_rows(self.get(), unit, vblock)
     }
 }
 impl Drop for OpenSegment<'_> {

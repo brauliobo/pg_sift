@@ -2,16 +2,16 @@ use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::ws::SiftColLeafMemoC;
 use crate::bm25::SiftSegEntry;
-use crate::common::check_host_st;
 use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::prune::sift_rs_cseg_gorder_chunks;
+use crate::seg::prune::gorder_chunks;
+use crate::seg::segment::Segment;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn col_gorder_chunks_impl(
@@ -28,14 +28,12 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
             let loop_res: Result<(), SiftError> = (|| {
                 if nsegs > 0 && !segs.is_null() {
                     let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
-                    let mut heb_g = SiftErrBuf::default();
                     for e in slice {
                         if e.kind == SIFT_SEG_IMMUTABLE {
                             let seg = cseg_open_impl(index, e as *const SiftSegEntry, cx)?;
-                            let mut c = 0.0f64;
-                            let st = sift_rs_cseg_gorder_chunks(seg, leaf, flags, complete_only, &mut c, &mut heb_g);
+                            let r = gorder_chunks(Segment::from_raw(seg), leaf, flags, complete_only);
                             let cr = cseg_close_impl(seg);
-                            check_host_st(st, &heb_g)?;
+                            let c = r?;
                             cr?;
                             total += c;
                         }

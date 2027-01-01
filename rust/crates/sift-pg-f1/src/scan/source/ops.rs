@@ -299,8 +299,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             } else {
                 let next_k = cursor_next_kept(best, u);
                 host_result!(load_stored_pg_try(cu, best, u, next_k))?;
-                let mut dirty = false;
-                crate::seg::core_exports::sift_rs_unit_dirty((*best).seg, u, &mut dirty)?;
+                let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw((*best).seg), u)?;
                 if dirty {
                     (*src).cnt.dirty_rows += (*(*(*best).seg).sbdir.add(u as usize)).nrows as u64;
                 }

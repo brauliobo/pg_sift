@@ -414,7 +414,7 @@ pub(super) unsafe fn finish_write(state: *mut PromoteState, fmt: c_int, index_ro
         }
         crate::conn::pg::dispatch::sift_conn_fill_end(ps.fill.cast());
         if ps.track {
-            seg_set_xstamp_entry(&mut ps.neu[0], sift_xstamp_make((&raw mut ps.xw).cast()));
+            seg_set_xstamp_entry(&mut ps.neu[0], sift_xstamp_make(&mut *(&raw mut ps.xw).cast()));
         }
         host_result!(sift_cpg_wt_finish(ps.wt))
     }

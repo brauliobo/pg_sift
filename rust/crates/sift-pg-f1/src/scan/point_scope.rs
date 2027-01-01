@@ -1,8 +1,8 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC, col_nwords};
 use crate::common::host_out;
+use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::SiftColPredC;
 use crate::core::unit_read::sift_cunit_find_rows;
 use crate::scan::source::sift_col_sel_count;
@@ -21,7 +21,7 @@ use sift_abi::col::{
     SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
@@ -145,7 +145,6 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         let (nseg, seg_arr, mut pstream) = ((*sp).nseg, (*sp).seg, (*sp).pstream);
         let mut n = 0u32;
         let mut buf = [0u64; 128];
-        let mut eb = SiftErrBuf::default();
         loop {
             if n >= max || pstream >= nseg {
                 break;
@@ -182,14 +181,13 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     if !kept {
                         mode = 0;
                     } else {
-                        let mut dirty = false;
-                        let st = crate::guard::run_ffi(&mut eb, || {
-                            crate::seg::core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
-                        });
-                        if !st.is_ok() {
-                            (*sp).pstream = pstream;
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        let dirty = match crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u) {
+                            Ok(d) => d,
+                            Err(e) => {
+                                (*sp).pstream = pstream;
+                                return Err(e);
+                            }
+                        };
                         if dirty {
                             mode = 2;
                             bit_set(c.ppend, u);

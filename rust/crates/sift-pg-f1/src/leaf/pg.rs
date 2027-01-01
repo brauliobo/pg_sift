@@ -191,10 +191,8 @@ leaves! {
     result read_buffer = sift_pg_f1_read_buffer(ptr: *mut HostRel, value: u64, blk: u64, att: i64, wide: bool, two: bool) -> (out_result: u64, out_num: i64);
     result segment_error = sift_pg_f1_segment_error(ptr: *mut HostRel, fmt: i64) -> ();
     result dir_copy = sift_pg_f1_dir_copy(dir: *const SiftDirSnapshot) -> (out_result: *mut SiftDirSnapshot);
-    result call_tid_cb = sift_pg_f1_call_tid_cb(fn_ptr: *mut c_void, arg: *mut c_void, tid: u64) -> ();
     result call_freeze_cb = sift_pg_f1_call_freeze_cb(fn_ptr: *mut c_void, arg: *mut c_void, xmin: u64, cmin: u64) -> (out_result: u64);
     result key_to_tid = sift_pg_f1_key_to_tid(key: u64, fn_ptr: *mut c_void, arg: *mut c_void) -> (out_result: u64);
-    result call_found_cb = sift_pg_f1_call_found_cb(fn_ptr: *const c_void, value: u64, rows: *const u32, at: *const u64, nl: u64, arg: *mut c_void) -> ();
     status dir_parts_read = sift_pg_f1_dir_parts_read(ptr: *mut c_void, snap: *mut CSiftDirSnapshot) -> (out_result: u64, out_ptr: *mut c_void, out_snap: *mut c_void);
     status directory_change = sift_pg_f1_directory_change(ptr: *mut HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
     status col_marks_paid = sift_pg_f1_col_marks_paid(ptr: *mut HostRel, snap: *mut HostSnap, value: u64) -> (out_result: u64);

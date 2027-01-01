@@ -138,13 +138,11 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         let inner = in_context(&*index, || {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
             if !tags.is_null() || adds {
-                let page_tags = if !tags.is_null() {
-                    let t = &*tags;
-                    if t.fill.is_none() && !t.all && t.att == tagatt { t.page_tags.as_ptr() } else { ptr::null() }
-                } else {
-                    ptr::null()
-                };
-                sift_rs_f1_journal_begin(index, log.cast(), xmin, page_tags, walkcx.cast(), &mut h.pages)?;
+                let page_tags =
+                    tags.as_ref().filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
+                let log =
+                    log.cast::<CSiftTombLog>().as_mut().ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
+                h.pages = sift_rs_f1_journal_begin(&*index, log, xmin, page_tags, walkcx.cast())?;
             } else {
                 let full_log = col_log_impl(index, true)?;
                 h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);

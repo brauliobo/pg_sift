@@ -4,7 +4,7 @@ use crate::abi::pg_req::{RootCallbacks, RootLimit, RootOptions};
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::maint::merge::exec::SIFT_SEG_ROOTS;
-use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
 use crate::root::pg_callbacks::{
     dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete, rel_exists, rel_meta_info, snap_version,
@@ -14,9 +14,9 @@ use crate::root::relation_access::{
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg_super::{groups_with_rollup, groups_with_sets};
-use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_zone_sample};
+use crate::seg::prune::{pre_census, zone_sample};
 use crate::seg::segment::Segment;
-use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
+use crate::seg::zone_prune::leaf_stats;
 use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::SiftColSchema;
 use core::cell::RefCell;
@@ -232,26 +232,25 @@ pub(super) fn fold_segments(
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cx)? };
                 let step_res: Result<(), SiftError> = (|| {
                     if is_pre {
-                        let mut census = SiftCPaggCensusC::default();
                         let minor = sift_col_format_minor.load(Ordering::Relaxed);
-                        unsafe { sift_rs_cseg_pre_census(seg, spec, minor, census_limit.max(0) as u32, &mut census) }?;
+                        let handle = unsafe { Segment::from_raw(seg) };
+                        let census = pre_census(handle, unsafe { &*spec }, minor, census_limit.max(0) as u32)?;
                         let is_scope = (e.flags & SIFT_SEG_SCOPE) != 0;
                         let (mut rg, mut gu, mut sg, mut su) = (0u32, 0u32, 0u32, 0u32);
                         if is_scope {
-                            // SAFETY: the segment is closed below.
-                            let seg = unsafe { Segment::from_raw(seg) };
-                            ((rg, gu), (sg, su)) = (groups_with_rollup(seg)?, groups_with_sets(seg)?);
+                            ((rg, gu), (sg, su)) = (groups_with_rollup(handle)?, groups_with_sets(handle)?);
                         }
-                        let nsb = unsafe { (*seg).nsb };
+                        let nsb = handle.nsb;
                         unsafe {
                             rc_fold_pre_add_rs(&*spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out);
                         }
                     } else {
+                        let handle = unsafe { Segment::from_raw(seg) };
                         for c in 0..ncols {
                             let dst = unsafe { st_out.add(c as usize) };
-                            unsafe { sift_rs_cseg_leaf_stats(seg, c, dst) }?;
+                            leaf_stats(handle, c, unsafe { &mut *dst })?;
                         }
-                        unsafe { sift_rs_cseg_zone_sample(seg, zs_out.cast()) }?;
+                        unsafe { zone_sample(handle, &mut *zs_out.cast()) }?;
                     }
                     Ok(())
                 })();

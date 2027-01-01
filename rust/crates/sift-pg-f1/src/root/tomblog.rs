@@ -137,7 +137,7 @@ pub(super) fn tl_xact_impl(event: c_int) {
         with_log_state(|st| st.entries.values().filter(|e| e.pins == 0).map(|e| e.log).collect());
     for log in logs {
         if !log.is_null() {
-            unsafe { crate::tomb::runtime::sift_tomb_xact_end(log.cast()) };
+            unsafe { crate::tomb::runtime::sift_tomb_xact_end(&mut *log.cast()) };
         }
     }
 }

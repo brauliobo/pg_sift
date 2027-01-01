@@ -21,7 +21,8 @@ use crate::maint::orch::{
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
-use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
+use crate::seg::maint::decode_unit;
+use crate::seg::segment::Segment;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{
     ColSegWriter, sift_colw_bytes, sift_colw_on_first_unit, sift_colw_rows, sift_colw_set_index_rows,
@@ -230,7 +231,7 @@ impl<'a> TidMergeRs<'a> {
             }
             let u = t.next;
             t.next += 1;
-            unsafe { sift_rs_cseg_decode_unit(t.seg, u, t.buf, ptr::null(), self.freeze, self.freeze_arg) }?;
+            unsafe { decode_unit(Segment::from_raw(t.seg), u, t.buf, None, (self.freeze, self.freeze_arg)) }?;
             t.pos = 0;
         }
     }
@@ -278,7 +279,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 self.cur[i] += 1;
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
                 sift_cbatch_reserve(b, nr);
-                sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)?;
+                decode_unit(Segment::from_raw(seg), u, b, None, (self.freeze, self.freeze_arg))?;
                 if self.cur[i] >= (*seg).nsb {
                     crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
                 }

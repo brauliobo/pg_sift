@@ -91,7 +91,7 @@ impl F1TblRel {
     }
     pub(crate) fn context(&self) -> &HostMemCtx {
         // SAFETY: this context owns the state and all its cached layouts.
-        unsafe { &*self.cxt.get() }
+        unsafe { self.context() }
     }
     pub(crate) fn has_wbuf_storage(&self) -> bool {
         !self.wbuf.get().is_null()
@@ -124,7 +124,7 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn reload_dir(&self, rel: &HostRel) {
         // SAFETY: `rel` is open; `self.dir_slot()` and `self.cxt` belong to this live table state.
-        unsafe { sift_dir_reload(rel.as_ptr(), self.dir_slot().cast(), self.context().as_ptr()) };
+        unsafe { sift_dir_reload(rel, &mut *self.dir_slot().cast(), self.context()) };
     }
     #[inline]
     pub(super) fn dir_ref(&self) -> &SiftDirSnapshotC {
@@ -256,7 +256,7 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn tomb_inc_written(&self) {
         // SAFETY: `self.tomb` is initialized and single-threaded per backend.
-        unsafe { (*self.tomb.get()).written += 1 };
+        unsafe { (*self.tomb.get()).record_write() };
     }
     #[inline]
     pub(crate) fn tomb_has_hot(&self) -> bool {
@@ -267,7 +267,10 @@ impl F1TblRel {
     pub(crate) fn tomb_sync_all_res(&self, rel: &HostRel, full: bool) -> Result<(), SiftError> {
         let tomb = self.tomb_ptr();
         // SAFETY: `rel` is open and `tomb` points to its initialized log and directory slot.
-        unsafe { sift_rs_f1_tomb_sync(rel.as_ptr(), tomb, (*(*tomb).dir).cast(), full) }
+        unsafe {
+            let log = &mut *tomb;
+            sift_rs_f1_tomb_sync(rel, log, (*log.dir).cast(), full)
+        }
     }
     #[inline]
     pub(crate) fn tomb_sync_void(&self, rel: &HostRel, all: bool) {
@@ -275,9 +278,9 @@ impl F1TblRel {
         // SAFETY: `rel` is open and `tomb` is this state's initialized tombstone log.
         unsafe {
             if all {
-                sift_tomb_sync_all(rel.as_ptr(), tomb.cast());
+                sift_tomb_sync_all(rel, &mut *tomb);
             } else {
-                sift_tomb_sync(rel.as_ptr(), tomb.cast());
+                sift_tomb_sync(rel.as_ptr(), tomb);
             }
         }
     }
@@ -310,7 +313,7 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
     fetch_trim_rs(st)?;
     // SAFETY: `st` has an initialized tombstone log.
-    unsafe { sift_tomb_xact_end(st.tomb_ptr().cast()) };
+    unsafe { sift_tomb_xact_end(&mut *st.tomb_ptr()) };
     Ok(())
 }
 fn register_callbacks() {
@@ -342,7 +345,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     st.dir.set(dir);
     host::tomb_init(st.tomb_ptr().cast(), cxt, st.dir_slot().cast())?;
     // SAFETY: `tomb_init` just initialized `st.tomb`.
-    unsafe { (*st.tomb.get()).spill = true };
+    unsafe { (*st.tomb.get()).enable_spill() };
     st.opts.set(f1_opts_load_rs(relid, cxt.cast())?);
     // SAFETY: the new cache context owns this state until the backend retires it.
     unsafe { relcache_install(relid, relnumber, tick, st, cxt_ref) };
@@ -356,7 +359,7 @@ pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
             TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(
                 "sift_table \"{}\" is a table of Format {}.0, which this function does not read",
-                rel_name_string(rel_ptr),
+                rel_name_string(rel),
                 table.id
             ),
             Some("The function reads the segments of a sift_table of Format 1."),

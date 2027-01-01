@@ -7,13 +7,12 @@ use crate::common::{cstr_ptr_datum, host_out};
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::leaf::pg;
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
-use crate::seg::core_exports::cseg_live_rows;
-use crate::seg::core_exports::sift_rs_cseg_live_rows;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit};
+use crate::seg::core_exports::live_rows;
 use crate::seg::dict::cseg_dict;
-use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
+use crate::seg::maint_exports::reap_overflow;
 use crate::seg::pagg::pagg_bytes;
-use crate::seg::prune::sift_rs_cseg_preagg_units;
+use crate::seg::prune::preagg_units;
 use crate::seg::segment::Segment;
 use crate::seg::vers_live::{live_audit, live_repair};
 use crate::table::col::api::SiftColSchema;
@@ -54,10 +53,9 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let seg = cseg_open_impl(index, e, mcxt)?;
-                let mut live = 0u64;
-                let r = sift_rs_cseg_live_rows(seg, &mut live);
+                let r = live_rows(Segment::from_raw(seg));
                 let cl = cseg_close_impl(seg);
-                r?;
+                let live = r?;
                 cl?;
                 out.segments += 1;
                 out.rows += e.ndocs as i64;
@@ -90,8 +88,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
                 continue;
             }
             let seg = cseg_open_impl(index, e, scx)?;
-            let mut dummy = 0i64;
-            let r = sift_rs_cseg_reap_overflow(seg, dead_fn, dead_arg, &mut dummy);
+            let r = reap_overflow(Segment::from_raw(seg), dead_fn, dead_arg);
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
@@ -163,8 +160,10 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
                 let seg = cseg_open_impl(index, e, mcxt)?;
                 let (mut s_pb, mut s_pu) = (0u64, 0u32);
                 let step = (|| -> Result<(), SiftError> {
-                    s_pb = pagg_bytes(Segment::from_raw(seg))?.rest;
-                    sift_rs_cseg_preagg_units(seg, &mut s_pu)
+                    let handle = Segment::from_raw(seg);
+                    s_pb = pagg_bytes(handle)?.rest;
+                    s_pu = preagg_units(handle)?;
+                    Ok(())
                 })();
                 let nsb = (&*seg).nsb;
                 let cl = cseg_close_impl(seg);
@@ -227,8 +226,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
             crate::seg::with_open_seg(index, e, mcxt, |seg| {
                 let nsb = (&*seg).nsb;
                 for u in 0..nsb {
-                    let mut len = 0u32;
-                    let rec = cseg_unit_impl(seg, u, &mut len)?;
+                    let (rec, len) = cseg_unit(Segment::from_raw(seg), u)?;
                     let mut ok = false;
                     unit_tally_cb(rec, len, sc, ch, by, &mut ok);
                     if !ok {
@@ -294,7 +292,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 let seg = cseg_open_impl(index, e, mcxt)?;
                 let (mut live, mut pb) = (0u64, 0u64);
                 let step = (|| -> Result<(), SiftError> {
-                    live = cseg_live_rows(seg)?;
+                    live = live_rows(Segment::from_raw(seg))?;
                     pb = pagg_bytes(Segment::from_raw(seg))?.rest;
                     Ok(())
                 })();

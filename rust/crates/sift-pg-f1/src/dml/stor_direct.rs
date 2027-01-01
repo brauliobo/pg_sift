@@ -27,24 +27,25 @@ use crate::scan::source::ops::{
     sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
 use crate::seg::SiftColLeafStatsC;
-use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
-use crate::seg::core_exports::sift_rs_cseg_unit_keys;
-use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
-use crate::seg::maint_verify::sift_rs_cseg_verify;
+use crate::seg::core::{cseg_close_impl, cseg_live as seg_live, cseg_open_impl};
+use crate::seg::core_exports::{live_rows, unit_keys};
+use crate::seg::maint::decode_unit;
+use crate::seg::maint_exports::bulkdelete;
+use crate::seg::maint_verify::verify_segment;
 use crate::seg::pagg::unit_cube;
 use crate::seg::segment::Segment;
 pub(super) use crate::seg::vers_live::version_range;
 use crate::seg::vers_live::version_unit;
-use crate::seg::zone_prune::{cseg_kinds_exact_impl, sift_rs_cseg_leaf_stats};
+use crate::seg::zone_prune::{kinds_exact, leaf_stats as seg_leaf_stats};
 use crate::seg_write::ColSegWriter;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
-    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
-    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet,
-    sift_rs_srcsel_vet_needed, sift_srcsel_init,
+    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_live, sift_rs_srcsel_ords, sift_rs_srcsel_read,
+    sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
+    srcsel_leaf_buf_impl,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -55,6 +56,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::result_out;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::host::types::SiftColSegmentC;
 
 /// The reader or group scan owns the source in its context. Closing parks its scan state.
@@ -154,7 +156,7 @@ stor_fns! {
         )
     };
     pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg.as_ptr());
-    pub(super) cseg_verify(seg: Segment<'_>) -> u64 => result_out(0u64, |out| sift_rs_cseg_verify(seg.as_ptr(), out));
+    pub(super) cseg_verify(seg: Segment<'_>) -> u64 => verify_segment(seg);
     pub(super) col_open_table<'a>(
         rel: &'a HostRel => rel.as_ptr(), schema: &'a SiftColSchema => ptr::from_ref(schema),
         dir: &'a SiftDirSnapshotC => ptr::from_ref(dir).cast_mut().cast(),
@@ -233,7 +235,7 @@ stor_fns! {
         res
     };
     pub(super) srcsel_leaf_buf(cxt: &HostMemCtx => cxt.as_ptr(), b: &mut SiftSrcLeafBufC, n: u64) -> () =>
-        sift_rs_srcsel_leaf_buf(cxt, b, n as usize);
+        srcsel_leaf_buf_impl(McxtRef::from_raw(cxt), b, n as usize);
     pub(super) srcsel_live(
         a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
         bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?.as_mut_ptr().cast(),
@@ -283,41 +285,36 @@ stor_fns! {
         })
     };
     pub(super) cseg_live_rows(input_seg: Segment<'_>) -> u64 =>
-        crate::seg::core_exports::cseg_live_rows(input_seg.as_ptr());
+        live_rows(input_seg);
     pub(super) cseg_bulkdelete(
         seg: Segment<'_>, batch: &mut sift_table_f1::vac_engine::F1VacBatch,
         stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
     ) -> u64 => {
-        result_out(0i64, |output| {
-            sift_rs_cseg_bulkdelete(
-                seg.as_ptr(), (super::vac::vac_dead_has as *mut u8).cast(), ptr::from_mut(batch).cast(),
-                ptr::from_mut(stats).cast(), output,
-            )
-        })
+        bulkdelete(seg, (super::vac::vac_dead_has as *mut u8).cast(), ptr::from_mut(batch).cast(), stats)
         .map(|out| out as u64)
     };
     pub(super) cseg_live(seg: Segment<'_>, bits: &mut [u64], u: u32) -> () => {
         let words = checked_words(bits, unit_rows(seg, u)? as u32)?;
-        cseg_live_impl(seg.as_ptr(), u, words.as_mut_ptr())
+        seg_live(seg, u, words)
     };
     pub(super) cseg_unit_keys(seg: Segment<'_>, keys: &mut [u64], u: u32) -> () => {
         let rows = unit_rows(seg, u)?;
         if keys.len() < rows {
             return Err(SiftError::invariant("short unit buffer"));
         }
-        sift_rs_cseg_unit_keys(seg.as_ptr(), u, keys.as_mut_ptr())
+        unit_keys(seg, u, &mut keys[..rows])
     };
     pub(super) col_key_attr(
-        heap: &HostRel => heap.as_ptr(), attno: i16, schema: &SiftColSchema => ptr::from_ref(schema),
+        heap: &HostRel, attno: i16, schema: &SiftColSchema => ptr::from_ref(schema),
         column: &SiftColDef,
     ) -> bool => {
         result_out(false, |out| sift_rs_col_key_attr(heap, attno, schema.cast(), column, out))
     };
-    pub(super) cseg_kinds_exact(seg: Segment<'_>) -> bool => cseg_kinds_exact_impl(seg.as_ptr());
+    pub(super) cseg_kinds_exact(seg: Segment<'_>) -> bool => kinds_exact(seg);
     pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC => ptr::from_mut(dst), u: u64) -> () =>
-        sift_rs_cseg_decode_unit(seg.as_ptr(), u as u32, dst.cast(), ptr::null(), ptr::null(), ptr::null_mut());
+        decode_unit(seg, u as u32, dst.cast(), None, (ptr::null(), ptr::null_mut()));
     pub(super) cseg_leaf_stats(col: i64, seg: Segment<'_>, acc: &mut SiftColLeafStatsC) -> () =>
-        sift_rs_cseg_leaf_stats(seg.as_ptr(), col as c_int, acc);
+        seg_leaf_stats(seg, col as c_int, acc);
     pub(super) src_def_leaf(
         i: usize, cols: &[SiftColDef], desc: &sift_abi::PgTupleDesc, l: &mut SiftSrcLeafC,
     ) -> () => {
@@ -342,7 +339,7 @@ stor_fns! {
     pub(super) init_selection(
         selection: &mut SiftSrcSelC, context: &HostMemCtx => context.as_ptr(), relid: u64,
     ) -> () => {
-        sift_srcsel_init(selection, context, relid as u32);
+        sift_srcsel_init(selection, McxtRef::from_raw(context), relid as u32);
         Ok(())
     };
     pub(super) srcsel_read_lane(

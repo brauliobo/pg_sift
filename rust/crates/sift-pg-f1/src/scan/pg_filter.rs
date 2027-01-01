@@ -18,12 +18,12 @@ use crate::scan::{
     COL_TEST_RANGE, ColCursorC, ColMemC, ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
     SIFT_COLENC_CC, bit_test,
 };
-use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
+use crate::seg::core_exports::{cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::segment::Segment;
 use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::read_run_rows;
 use crate::seg::unitbuf::sift_cseg_unit_release;
-use crate::seg::zone_prune::sift_rs_cseg_zone;
+use crate::seg::zone_prune::leaf_zone;
 use crate::shred::{SiftLikeNeedle, SiftLikeShape};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
@@ -171,9 +171,7 @@ pub(crate) unsafe fn filter_run_window_try(
         if ((*schema).cols()[col as usize]).store != SIFT_COLS_INT {
             return Ok(());
         }
-        let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
-            sift_rs_cseg_zone(cur.seg, col, cur.u, output)
-        })?;
+        let z = leaf_zone(Segment::from_raw(cur.seg), col, cur.u)?;
         if (z.flags & SIFT_COLZ_INLINE) == 0
             && z.max > z.min
             && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0 > (z.max as f64) - (z.min as f64)
@@ -375,8 +373,14 @@ pub(crate) unsafe fn load_stored_pg_try(
                 {
                     *dst = u8::from(cu_val == ul);
                 }
-                let mut planned = 0u64;
-                sift_rs_cseg_unit_plan(seg, u, &cur.v, src.plan_want.cast(), next_kept, &mut planned)?;
+                let handle = Segment::from_raw(seg);
+                let planned = cseg_unit_plan(
+                    handle,
+                    u,
+                    &cur.v,
+                    opt_slice(src.plan_want.cast::<u8>(), handle.columns().len()),
+                    next_kept,
+                )?;
                 src.plan_cold = planned > 0;
             }
             src.units_loaded += 1;

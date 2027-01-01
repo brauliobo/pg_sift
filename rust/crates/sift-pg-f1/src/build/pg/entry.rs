@@ -99,15 +99,15 @@ impl F1IndexBuild {
         }
         let mut chosen = false;
         unsafe {
-            sift_rs_col_auto_arrlen(index)?;
-            sift_rs_col_auto_paths(heap, index, ptr::null())?;
-            sift_rs_col_auto_cube(heap, index)?;
-            sift_rs_col_auto_rows(heap, index)?;
-            sift_rs_col_auto_keys(heap, index, &mut chosen)?;
-            sift_rs_col_auto_gorder(heap, index, true)?;
+            sift_rs_col_auto_arrlen(&*index)?;
+            sift_rs_col_auto_paths(&*heap, &*index, ptr::null())?;
+            sift_rs_col_auto_cube(&*heap, &*index)?;
+            sift_rs_col_auto_rows(&*heap, &*index)?;
+            sift_rs_col_auto_keys(&*heap, &*index, &mut chosen)?;
+            sift_rs_col_auto_gorder(&*heap, &*index, true)?;
             row_key_prepare_impl(heap, index)?;
             sift_rs_col_track_check(heap, index)?;
-            sift_rs_col_auto_point(heap, index)?;
+            sift_rs_col_auto_point(&*heap, &*index)?;
         }
         let rsp = unsafe { pg::scan_scope_specs(index) }?;
         let scoped = !is_conc && !rsp.is_null();
@@ -158,7 +158,7 @@ impl F1IndexBuild {
             unsafe { sift_rs_scope_floor_after_build(index) }?;
         }
         if self.chosen {
-            unsafe { sift_rs_col_auto_keys_report(index) }?;
+            unsafe { sift_rs_col_auto_keys_report(&*index) }?;
         }
         unsafe { sift_rs_col_choices_say(Some(&*heap), &*index, choices)? };
         #[cfg(feature = "testing")]

@@ -18,11 +18,9 @@ pub(crate) use crate::scan::{
     COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC};
-use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::sift_rs_col_dir_read;
-use crate::seg::gorder::scan::{
-    sift_rs_cseg_gorder_count, sift_rs_cseg_gorder_each, sift_rs_cseg_gorder_strkeys, sift_rs_cseg_gorder_tids,
-};
+use crate::seg::gorder::scan::{gorder_count, gorder_each, gorder_strkeys, gorder_tids};
+use crate::seg::segment::Segment;
 pub(crate) use crate::store::eng::SIFT_SEG_XSTAMP;
 use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::dict::SiftCDictC;
@@ -59,12 +57,6 @@ pub(crate) struct ColDvOvC {
     pub(crate) memo_xid: u32,
     pub(crate) memo_deletes: bool,
     pub(crate) _pad1: [u8; 3],
-}
-#[repr(C)]
-pub(crate) struct ExactCtxC {
-    pub(crate) seg: *const SiftColSegmentC,
-    pub(crate) exact: *const bool,
-    pub(crate) n: u64,
 }
 pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
@@ -230,7 +222,7 @@ pub(crate) unsafe fn dir_read_try(
 pub(crate) unsafe fn dir_read_segs_try(index: *mut HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            *out = crate::store::abi::dir_read_segs_rs(index)?.cast();
+            *out = crate::store::abi::dir_read_segs_rs(&*index)?.cast();
             Ok(())
         })
     };
@@ -248,7 +240,27 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_rs_cseg_gorder_tids(seg, col, false, lo, hi, limit, tids, n, out)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            match gorder_tids(Segment::from_raw(seg), col, false, (lo, hi), limit)? {
+                Some(items) => {
+                    let dst: *mut u64 = crate::table::host_helpers::host_alloc(
+                        ptr::null_mut(),
+                        items.len().max(1) * core::mem::size_of::<u64>(),
+                        8,
+                        false,
+                    )
+                    .cast();
+                    sift_pg_base::guard::write_slice(dst, &items);
+                    *tids = dst;
+                    *n = items.len() as u32;
+                    *out = true;
+                }
+                None => *out = false,
+            }
+            Ok(())
+        })
+    }
 }
 pub(crate) unsafe fn cseg_gorder_count_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -259,7 +271,12 @@ pub(crate) unsafe fn cseg_gorder_count_try(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_rs_cseg_gorder_count(seg, col, is_str, false, lo, hi, out)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = gorder_count(Segment::from_raw(seg), col, is_str, false, lo, hi)?;
+            Ok(())
+        })
+    }
 }
 pub(crate) unsafe fn cchunk_istr_codes_try(
     c: *const SiftCChunkC,
@@ -446,33 +463,18 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
     unsafe {
         let rr = &*r;
         crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_strkeys(
-                seg,
-                col,
-                rr.collid,
-                rr.slo,
-                rr.slolen,
-                rr.slo_excl,
-                rr.shi,
-                rr.shilen,
-                rr.shi_excl,
-                lo,
-                hi,
-                out,
-            )
+            let slo = (!rr.slo.is_null()).then(|| (opt_slice(rr.slo.cast::<u8>(), rr.slolen as usize), rr.slo_excl));
+            let shi = (!rr.shi.is_null()).then(|| (opt_slice(rr.shi.cast::<u8>(), rr.shilen as usize), rr.shi_excl));
+            match gorder_strkeys(Segment::from_raw(seg), col, rr.collid, slo, shi)? {
+                Some((klo, khi)) => {
+                    *lo = klo;
+                    *hi = khi;
+                    *out = true;
+                }
+                None => *out = false,
+            }
+            Ok(())
         })
-    }
-}
-unsafe extern "C" fn exact_tid_cb(arg: *mut c_void, tid: u64) {
-    unsafe {
-        let ctx = &mut *arg.cast::<ExactCtxC>();
-        let blk = (tid >> 16) as u32;
-        let sb = crate::wbuf::block_sb(blk);
-        let u = sift_cseg_unit_of_sb(ctx.seg, sb);
-        let nsb = (*ctx.seg).nsb;
-        if u < nsb && *ctx.exact.add(u as usize) {
-            ctx.n += 1;
-        }
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -487,25 +489,24 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ctx = ExactCtxC { seg, exact, n: 0 };
+    let mut n = 0u64;
     let st = unsafe {
+        let handle = Segment::from_raw(seg);
+        let exact_sl = opt_slice(exact, handle.nsb as usize);
         crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_each(
-                seg,
-                col,
-                is_str,
-                false,
-                lo,
-                hi,
-                u32::MAX,
-                (exact_tid_cb as *const u8).cast(),
-                (&raw mut ctx).cast(),
-                ok_out,
-            )
+            *ok_out = gorder_each(handle, col, is_str, (lo, hi), u32::MAX, |tid| {
+                let blk = (tid >> 16) as u32;
+                let sb = crate::wbuf::block_sb(blk);
+                let u = crate::seg::core::unit_of_sb(handle, sb);
+                if (u as usize) < exact_sl.len() && exact_sl[u as usize] {
+                    n += 1;
+                }
+            })?;
+            Ok(())
         })
     };
     if st == SiftStatus::Ok {
-        *n_out = ctx.n;
+        *n_out = n;
     }
     st
 }

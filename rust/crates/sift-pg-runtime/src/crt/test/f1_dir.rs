@@ -8,7 +8,6 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::f1_store::maint_lock;
     pub(crate) use crate::crt::test::f1_store::maint_unlock;
     pub(crate) use crate::crt::test::f1_store::open_index;
-    pub(crate) use crate::crt::test::f1_store::read_buf_mode_ct;
     pub(crate) use crate::crt::test::f1_store::write_test_segment_rs;
     pub(crate) use crate::crt::test::f1_store::wt_open_ct;
     pub(crate) use crate::crt::test::fc_array_slice;
@@ -29,13 +28,14 @@ pub(super) mod prelude {
     };
     pub(crate) use crate::f1::store::dirchain::{SiftRsF1DirchainReadArgs, sift_rs_f1_dirchain_read};
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
+    pub(crate) use crate::f1::store::host::try_read_buf;
     pub(crate) use crate::f1::store::host::{
         FIRST_DATA_BLKNO, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, rel_name_string,
     };
     pub(crate) use crate::f1::store::ops::{
-        CSiftDirChange, dir_read_rs, dir_update_rs, freelist_walk_rs, lock_meta_rs, sift_dir_free,
+        CSiftDirChange, freelist_walk_rs, read_full_directory, sift_dir_free, try_dir_update, try_lock_meta,
     };
-    pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
+    pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::root::range::{
         SiftBound, SiftComp, SiftRange, sift_bound_clear, sift_bound_comp, sift_bound_pack, sift_bound_push_i64,
@@ -249,8 +249,7 @@ impl DirPartsSnap {
     }
 }
 pub(crate) fn dir_parts_srf_rs(fcinfo: &HostCallInfo, index: &HostRel) -> CtResult<DirPartsSnap> {
-    let mut snap = ptr::null_mut();
-    sift_pg_base::host_result!(dir_read_rs(index.as_ptr(), true, ptr::null(), &mut snap))?;
+    let snap = read_full_directory(index)?;
     let (mut segs, mut parts) = (ptr::null_mut(), ptr::null_mut());
     let np = unsafe { sift_dir_parts_read(index.as_ptr(), snap, &mut segs, &mut parts) };
     srf_init(fcinfo)?;
@@ -295,8 +294,7 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
         let op_s = fc_text(fc, 1)?;
         let pos = fc_i32(fc, 2)?;
         let n = fc_i32(fc, 3)?;
-        let mut cur = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut cur))?;
+        let cur = read_full_directory(&idx)?;
         let cur_nsegs = (*cur).nsegs;
         sift_dir_free(cur);
         let op_code = match op_s.as_str() {
@@ -329,7 +327,7 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
         maint_lock(&idx, false)?;
         let res = if code == 255 {
             let chg = CSiftDirChange { chain_below: pos as u32, extra: INVALID_BUFFER, ..CSiftDirChange::default() };
-            sift_pg_base::host_result!(dir_update_rs(idx.as_ptr(), &chg))
+            try_dir_update(&idx, &chg)
         } else {
             let chg = CSiftDirChange {
                 fn_cb: Some(edit_entries_cb),
@@ -338,7 +336,7 @@ pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
                 extra: INVALID_BUFFER,
                 ..CSiftDirChange::default()
             };
-            sift_pg_base::host_result!(dir_update_rs(idx.as_ptr(), &chg))
+            try_dir_update(&idx, &chg)
         };
         maint_unlock(&idx, false);
         idx.close()?;
@@ -350,8 +348,7 @@ pub(super) fn run_dir_list(fc: &HostCallInfo) -> CtResult<()> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
         srf_init(fc)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         let segs = (*snap).segs_slice();
         for (i, s) in segs.iter().enumerate() {
             let v = [i as u64, s.generation, s.ndocs];
@@ -365,8 +362,7 @@ pub(super) fn run_dir_list(fc: &HostCallInfo) -> CtResult<()> {
 pub(super) fn run_dir_info(fc: &HostCallInfo) -> CtResult<u64> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         let s = &*snap;
         let minor = u16::from_ne_bytes(s.meta[6..8].try_into().unwrap_or([0; 2]));
         let mut top = 0u32;
@@ -390,11 +386,10 @@ pub(super) fn run_dir_info(fc: &HostCallInfo) -> CtResult<u64> {
 pub(super) fn run_dir_read_stale(fc: &HostCallInfo) -> CtResult<()> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         let s = &*snap;
         if s.nchain == 0 {
-            let name = rel_name_string(idx.as_ptr());
+            let name = rel_name_string(&idx);
             sift_dir_free(snap);
             return Err(ct_err(&format!("sift test: the directory of \"{name}\" is not chained")));
         }
@@ -404,7 +399,7 @@ pub(super) fn run_dir_read_stale(fc: &HostCallInfo) -> CtResult<()> {
         let mut chain = CSiftDirChain::default();
         let mut n = 0;
         sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-            index: idx.as_ptr(),
+            index: &idx,
             root,
             version: ver,
             room: 0,
@@ -427,8 +422,7 @@ pub(super) fn run_dir_parts(fc: &HostCallInfo) -> CtResult<()> {
 pub(super) fn run_dir_blocks(fc: &HostCallInfo) -> CtResult<()> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         srf_init(fc)?;
         let s = &*snap;
         for (i, &blk) in (sift_pg_base::guard::opt_slice(s.chain, s.nchain.max(0) as usize)).iter().enumerate() {
@@ -484,7 +478,7 @@ pub(super) fn run_dir_nest(fc: &HostCallInfo) -> CtResult<u64> {
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let res = sift_pg_base::host_result!(dir_update_rs(idx.as_ptr(), &chg));
+    let res = unsafe { try_dir_update(&idx, &chg) };
     maint_unlock(&idx, false);
     idx.close()?;
     res?;
@@ -507,8 +501,7 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
         let digits = fc_array_slice::<i32>(fc, 1)?;
         let tid = fc_i64(fc, 2)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         #[repr(C)]
         struct KeyRange {
             keys: SiftRange,
@@ -533,7 +526,7 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         let (mut segs, mut n) = (ptr::null_mut(), 0);
         if s.nchain > 0 {
             if let Err(e) = sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                index: idx.as_ptr(),
+                index: &idx,
                 root: *s.chain,
                 version: u64::from(s.version),
                 room: 0,
@@ -557,8 +550,7 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
 pub(super) fn run_dir_check(fc: &HostCallInfo) -> CtResult<u64> {
     unsafe {
         let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-        let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
+        let snap = read_full_directory(&idx)?;
         let s = &*snap;
         let hwm = s.meta_u32(52);
         let nchain = s.nchain;
@@ -574,9 +566,8 @@ pub(super) fn run_dir_check(fc: &HostCallInfo) -> CtResult<u64> {
             }
         }
         sift_dir_free(snap);
-        let mut mb = INVALID_BUFFER;
-        sift_pg_base::host_result!(lock_meta_rs(idx.as_ptr(), PG_BUF_SHARE as i32, &mut mb))?;
-        let res = freelist_walk_rs(idx.as_ptr(), mb, |blk, exts| {
+        let mb = try_lock_meta(&idx, PG_BUF_SHARE as i32)?;
+        let res = freelist_walk_rs(&idx, mb, |blk, exts| {
             if set.contains(&blk) {
                 return Err(ct_err(&format!("free list page {blk} is a block of the directory chain")));
             }

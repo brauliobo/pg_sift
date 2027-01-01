@@ -256,7 +256,7 @@ impl LoadRingLeader {
 }
 /// Adds the written groups of a load to the directory.
 pub(crate) fn publish_groups(rel: &HostRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
-    update_dir(rel.as_ptr(), segs.len(), |dir| {
+    update_dir(rel, segs.len(), |dir| {
         dir.publish(segs);
         dir.meta.sum_dl += segs.iter().map(|s| s.sum_dl).sum::<u64>();
     })

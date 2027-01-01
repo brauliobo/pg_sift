@@ -33,8 +33,7 @@ use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
-use crate::store::eng::sift_colk_run_rows;
-use crate::store::store::sift_rs_f1_store_new_gen;
+use crate::store::store::try_store_new_gen;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -261,12 +260,9 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     let mut started = false;
     let open_ok = sift_rs_colb_open_allowed(b.shared, b.scope_leaf, b.btree != 0);
     let rcap = spill_run_cap(b.run_cap);
-    unsafe fn rs_colk_run_rows(index: *mut HostRel, in_b: *const *mut SiftColBatchC, n: c_int) -> u32 {
-        unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
-    }
     unsafe {
         sift_rs_colb_spill_start_run(
-            b.index,
+            &*b.index,
             fname,
             b.cxt,
             b.heldcxt,
@@ -278,12 +274,10 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
             b.entries,
             b.ksample,
             b.nksample,
-            b.held.as_ptr(),
-            b.held.len() as i32,
+            &b.held,
             b.held_rows,
             open_ok,
             colb_spill_fits_cb,
-            rs_colk_run_rows,
             &mut s.g,
             ptr::addr_of_mut!(op).cast(),
             &mut s.cx,
@@ -657,11 +651,7 @@ pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError
 }
 pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
     if b.shared || !b.lvl.is_null() || b.metagen {
-        let mut g = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_rs_f1_store_new_gen(b.index, &mut g, &mut eb) };
-        check_host_st(st, &eb)?;
-        Ok(g)
+        try_store_new_gen(unsafe { &*b.index })
     } else {
         Ok((b.nsegs + 1) as u64)
     }
