@@ -172,8 +172,23 @@ def pg_try_volatile(name, params, first, body):
 RULES = {mcxt_switch_leak: ('MemoryContextSwitchTo',), pfree_before_alloc: ('pfree',), regrow_cap_before_alloc: ('cap', 'max'), pg_try_volatile: ('_TRY',)}
 
 
+PLANNER_NODE = re.compile(r'\b(PathTarget|Path|RelOptInfo|IndexOptInfo|RestrictInfo|PlannerInfo|Query)\s+(\w+)\s*=\s*\{([^;]*)\};')
+UNTAGGED = {'postgres/test/bridge.c': 1}  # Remove with the tagged bridge index fixture.
+
+
 def scan(path, src):
-    for name, params, first, body in functions(strip(src)):
+    src = strip(src)
+    remaining = UNTAGGED.get(path, 0)
+    for m in PLANNER_NODE.finditer(src):
+        kind, var, init = m.groups()
+        if re.search(r"^(?:\s*T_|[^{}]*?\.type\s*=\s*T_)" + kind + r"\b", init):
+            continue
+        if remaining and kind == 'IndexOptInfo':
+            remaining -= 1
+            continue
+        yield 'untagged_node', path, var, kind, src.count('\n', 0, m.start()) + 1, \
+            'initialize %s with .type = T_%s so typed readers see its fields' % (var, kind)
+    for name, params, first, body in functions(src):
         text = '\n'.join(body)
         for fn, words in RULES.items():
             if any(w in text for w in words):
@@ -210,6 +225,10 @@ def run(paths, full):
 
 
 SELFTEST = [
+    ('untagged_node', 1, 'PathTarget target = {.exprs = exprs};'),
+    ('untagged_node', 1, 'Path path = {.type = T_PathTarget};'),
+    ('untagged_node', 0, 'PathTarget target = {.type = T_PathTarget, .exprs = exprs};'),
+    ('untagged_node', 0, 'RelOptInfo copy = *rel;'),
     ('mcxt_switch_leak', 1, 'void\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tif (w->n)\n\t\treturn;\n\tMemoryContextSwitchTo(old);\n}\n'),
     ('mcxt_switch_leak', 0, 'void\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tif (w->n)\n\t{\n\t\tMemoryContextSwitchTo(old);\n\t\treturn;\n\t}\n'
                             '\tMemoryContextSwitchTo(old);\n\treturn;\n}\n'),
@@ -247,7 +266,7 @@ def selftest():
         if len(got) != want:
             print('FAIL: %s finds %d sites, want %d, in:\n%s' % (rule, len(got), want, src))
             return 1
-    print('pg-struct.py: selftest of %d cases of the 4 rules passed' % len(SELFTEST))
+    print('pg-struct.py: selftest of %d cases of the 5 rules passed' % len(SELFTEST))
     return 0
 
 

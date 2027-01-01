@@ -265,7 +265,7 @@ AP_PG_CALL(sift_ap_compare_startup, (void *lhs, void *rhs, uint64 fractional, do
 	*out=fractional ? compare_fractional_path_costs(lhs,rhs,fraction) : compare_path_costs(lhs,rhs,STARTUP_COST))
 AP_PG_CALL(sift_ap_sort_cost,
 		   (void *root, double input, double rows, int64 width, double comparison, int64 memory, double limit, ApSortCost *out, SiftErrBuf *err),
-		   Path tmp = {0};
+		   Path tmp = {.type = T_Path};
 		   sift_cost_internal_sort(&tmp, root, input, rows, width, comparison, memory, limit);
 		   *out = (ApSortCost){tmp.startup_cost, tmp.total_cost})
 AP_PG_CALL(sift_ap_disabled_sort_cost, (double *out, SiftErrBuf *err), *out=sift_sort_disabled_cost())

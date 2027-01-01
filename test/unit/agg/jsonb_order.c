@@ -110,9 +110,9 @@ list_free(List *list)
 static void
 test_prefix_operator_filter(void)
 {
-	Query		parse = {0};
-	PlannerInfo root = {.parse = &parse};
-	RelOptInfo	rel = {0};
+	Query		parse = {.type = T_Query};
+	PlannerInfo root = {.type = T_PlannerInfo, .parse = &parse};
+	RelOptInfo	rel = {.type = T_RelOptInfo};
 	Var			v = {.xpr.type = T_Var,.varattno = 1};
 	OpExpr		op = {.xpr.type = T_OpExpr,.args = list_of(1, (void *[]) {&v})};
 	List	   *quals = list_of(1, (void *[]) {&op});

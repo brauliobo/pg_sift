@@ -707,7 +707,7 @@ void sift_scan_pg_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSour
 	if (cover)
 		sift_agg_scan_price(root, rel, src->ix, 0, quals, &c[0], &c[1]);
 	else {
-		PathTarget empty = {.exprs = NIL};
+		PathTarget empty = {.type = T_PathTarget};
 		RelOptInfo filt = *rel;
 		filt.reltarget = &empty;
 		c[10] = list_length(pushed) == list_length(rel->baserestrictinfo)

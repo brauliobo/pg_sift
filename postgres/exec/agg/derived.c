@@ -675,7 +675,7 @@ Node * sift_plan_row(Node *node, void *place, void *arg) {
 	return pwt_row_var_mut(node, &ctx);
 }
 void sift_plan_source_cost(PlannerInfo *root, const RelOptInfo *rel, List *exprs, const SiftAggRelSource *source, uint64 *r) {
-	PathTarget target = {.exprs = exprs};
+	PathTarget target = {.type = T_PathTarget, .exprs = exprs};
 	RelOptInfo scan = *rel;
 	Cost open = 0, total = 0;
 	scan.reltarget = &target;
@@ -684,7 +684,7 @@ void sift_plan_source_cost(PlannerInfo *root, const RelOptInfo *rel, List *exprs
 	r[1] = cost_bits(total);
 }
 void sift_plan_sort_cost(PlannerInfo *root, double cost, double rows, int width, int memory, double limit, uint64 *r) {
-	Path sort = {0};
+	Path sort = {.type = T_Path};
 	sift_cost_internal_sort(&sort, root, cost, rows, width, 0, memory, limit);
 	r[0] = cost_bits(sort.startup_cost);
 	r[1] = cost_bits(sort.total_cost);

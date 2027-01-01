@@ -300,17 +300,16 @@ pub fn read_columns(
     quals: Expr<'_>,
     attno: i64,
 ) -> Result<ReadColumnsResult, SiftError> {
-    let rl = rel.as_ptr();
+    let rel = required::<sys::RelOptInfo>(opt_abi(rel))?;
+    let target = required::<sys::PathTarget>(opt_abi(rel.reltarget()))?;
     let low = i64::from(consts::FIRST_LOW_INVALID_HEAP_ATT);
-    let rid = field!(&rl.cast(), RelOptInfo, relid) as u64;
-    let bri = child!(&rl.cast(), RelOptInfo, baserestrictinfo).as_ptr();
-    let rtg = child!(&rl.cast(), RelOptInfo, reltarget).as_ptr();
+    let rid = u64::from(rel.relid());
     let mut f = if attno > 0 { pg::bms_singleton(attno - low)? } else { ptr::null_mut() };
-    for ri in crate::plan::host::client::list_ptrs(bri) {
-        let vs = pg::ast_varattnos(child!(&ri, RestrictInfo, clause).as_ptr(), rid)?;
+    for ri in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
+        let vs = pg::ast_varattnos(ri.clause().as_ptr().cast(), rid)?;
         f = pg::bms_add_members(f, vs)?;
     }
-    let m = pg::ast_varattnos(child!(&rtg, PathTarget, exprs).as_ptr(), rid)?;
+    let m = pg::ast_varattnos(target.exprs().as_ptr().cast(), rid)?;
     let m2 = if attno > 0 {
         let mc = pg::bms_copy(m)?;
         pg::bms_add_member(mc, attno - low)?
@@ -351,7 +350,7 @@ pub fn base_clauses<'a>(
 }
 use crate::pg::opt_abi;
 use crate::pg::planner_node;
-use crate::plan::fields::child;
 use crate::plan::fields::field;
+use crate::plan::fields::required;
 
 use sift_pg_sys::pg as pg_type;

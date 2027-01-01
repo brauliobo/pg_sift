@@ -390,6 +390,7 @@ pub fn without_targets<R>(
     unsafe {
         let (mut copy, mut target) = (ptr::read(rel.as_ptr()), MaybeUninit::<sys::PathTarget>::zeroed());
         copy.reltarget = target.as_mut_ptr();
+        (*copy.reltarget).type_ = sys::NodeTag::T_PathTarget;
         use_copy(live(&raw const copy)?)
     }
 }

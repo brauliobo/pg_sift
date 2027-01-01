@@ -890,7 +890,7 @@ BM25_REQUEST_BEGIN(bm25_pg_make_scan, Bm25PgMakeScan)
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_cost_scan, Bm25PgCostScan)
 		RelOptInfo *rel = a->relation;
-		Path seq = {.parent = rel, .pathtarget = rel->reltarget};
+		Path seq = {.type = T_Path, .parent = rel, .pathtarget = rel->reltarget};
 		double ct = cpu_tuple_cost;
 		cost_seqscan(&seq, a->root, rel, NULL);
 		*a = (Bm25PgCostScan){.total_cost = seq.total_cost, .tuples = rel->tuples, .rows = rel->rows, .operator_cost = cpu_operator_cost};
