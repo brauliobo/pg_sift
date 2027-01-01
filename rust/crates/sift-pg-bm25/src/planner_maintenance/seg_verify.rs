@@ -25,7 +25,7 @@ use sift_bm25::varint::term_hash64;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
-use sift_pg_base::pg::{LockMode, OpenRel, PgMemCtx, RelFields};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgMemCtx, RelFields};
 
 /// The rows and postings that the index holds, to look for missing ones.
 #[derive(Debug)]
@@ -156,7 +156,12 @@ impl VerifyCtx {
         Ok(Self { dir, seen: None, ndocs: 0, sum_dl: 0, nelems: 0, shared, seg_idx: 0 })
     }
 
-    pub(super) fn segment(&mut self, index: &TextIndex, entry: &SiftSegEntry) -> Result<(), SiftError> {
+    pub(super) fn segment(
+        &mut self,
+        index: &TextIndex,
+        entry: &SiftSegEntry,
+        root: McxtRef<'_>,
+    ) -> Result<(), SiftError> {
         let at = self.seg_idx;
         self.seg_idx += 1;
         if entry.kind != SIFT_SEG_IMMUTABLE {
@@ -165,10 +170,16 @@ impl VerifyCtx {
         }
         self.ndocs += entry.ndocs;
         self.sum_dl += entry.sum_dl;
-        in_context(c"sift verify segment", false, |cx| {
-            let mut seg = TextSegment::open(index, entry, cx, true)?;
+        let segment = PgMemCtx::small(root, c"sift verify segment")?;
+        segment.mcxt().switch(|| {
+            let mut seg = TextSegment::open(index, entry, segment.mcxt(), true)?;
             let score = self.dir.score_ref();
-            let stats = in_context(c"sift verify walk", false, |_| seg.measure(&score, true))?;
+            let stats = in_context(c"sift verify walk", false, |_| {
+                let stats = seg.measure(&score, true)?;
+                #[cfg(feature = "testing")]
+                super::budget::Budget::check_context(c"bm25_verify", root)?;
+                Ok(stats)
+            })?;
             self.nelems += stats.postings + entry.ndocs;
             if self.clashes(&mut seg)? { self.name_clash(index, at, &mut seg) } else { Ok(()) }
         })

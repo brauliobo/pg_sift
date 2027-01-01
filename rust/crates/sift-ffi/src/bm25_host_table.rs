@@ -364,6 +364,8 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_mem_assert_within: sift_pg_runtime::crt::test::mem_leak::sift_mem_assert_within,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
+    sift_mem_end: sift_pg_runtime::crt::memtrack::sift_mem_end,
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_memtrack_note: sift_pg_runtime::crt::test::mem_leak::sift_memtrack_note,
     #[cfg(feature = "host-pg")]
     sift_job_name: sift_pg_runtime::crt::worker::sift_job_name,

@@ -578,6 +578,8 @@ c_unsafe fn sift_sr_unlock(sr: *mut CStreamReader);
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 c_unsafe fn sift_mem_assert_within(t_ptr: *mut sift_abi::HostMemTracker);
 #[cfg(all(feature = "host-pg", feature = "testing"))]
+c_unsafe fn sift_mem_end(t: *mut CMemTracker);
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 rs_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_job_name(job: i32) -> *const c_char;

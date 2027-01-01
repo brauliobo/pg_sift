@@ -96,7 +96,11 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(check: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_seg(check: *mut c_void) {
     // SAFETY: as in `verify_step`; the check sets the segment of the step.
-    unsafe { verify_step(&*check.cast::<CBm25VerifyWrap>(), |check, index, seen| seen.segment(index, &*check.seg)) }
+    unsafe {
+        verify_step(&*check.cast::<CBm25VerifyWrap>(), |check, index, seen| {
+            seen.segment(index, &*check.seg, &*check.cxt)
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_totals(check: *mut c_void) {
