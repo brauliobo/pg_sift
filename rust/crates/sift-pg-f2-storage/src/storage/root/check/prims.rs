@@ -25,19 +25,17 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try<'a>(
         open_part(part.into_raw().cast())
     }
 }
-pub(crate) unsafe fn read_open_granule_inner(
+pub(crate) fn with_granule<T>(
     rel: &HostRel,
     part: PartViewRef<'_>,
     g: u32,
     want: Option<&[bool]>,
-) -> Result<(CGranuleDesc, CGranuleView), SiftError> {
-    unsafe {
-        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?;
-        let (desc, raw) =
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(reader, g, want)?;
-        let view = crate::f2::storage::granule::core::sift_rs_granule_open_part(reader, raw.leak(), Some(&desc))?;
-        Ok((desc, view))
-    }
+    inspect: impl FnOnce(CGranuleDesc, crate::storage::abi::GranuleViewRef<'_>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let reader = sift_pg_col::host::types::PartReader { rel, part: part.open() };
+    let (desc, raw) = crate::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(reader, g, want)?;
+    let view = unsafe { crate::storage::granule::core::sift_rs_granule_open_part(reader, &raw, Some(&desc)) }?;
+    inspect(desc, crate::storage::abi::GranuleViewRef::from_ref(&view))
 }
 pub(crate) use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2s3_chk_chunk_open_try;
 pub(super) enum DecodedChunk {

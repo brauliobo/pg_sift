@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
-use crate::f2::storage::abi::granule::{CChunkRef, SIFT_ENC_MASK};
+use crate::f2::storage::abi::granule::SIFT_ENC_MASK;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
@@ -181,20 +181,15 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             if !t.cols.is_empty() {
                                 for g in 0..part.hdr().ngranules {
                                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                                    let gr = super::super::check::prims::read_open_granule_inner(&*rel, part, g, None);
-                                    if let Ok((_, v)) = &gr {
-                                        let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);
-                                        let limit = nch.min(t.cols.len());
-                                        let chunks = v.hdr.add(1).cast::<CChunkRef>();
-                                        for c in 0..limit {
-                                            let cref = &*chunks.add(c + 1);
+                                    let gr = super::super::check::prims::with_granule(&*rel, part, g, None, |_, v| {
+                                        for (ct, cref) in t.cols.iter_mut().zip(v.chunk_refs().iter().skip(1)) {
                                             let enc = usize::from(cref.enc & SIFT_ENC_MASK);
-                                            let ct = &mut t.cols[c];
                                             ct.chunks += 1;
                                             ct.bytes += u64::from(cref.len);
                                             ct.enc[if enc < ENC_SLOTS { enc } else { 0 }] += 1;
                                         }
-                                    }
+                                        Ok(())
+                                    });
                                     drop(_mcxt);
                                     pg_mcxt_reset(gcx);
                                     gr?;

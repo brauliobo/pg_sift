@@ -1,6 +1,6 @@
 use super::{McxtDeleteGuard, create_mcxt};
 use crate::f2::storage::abi::GranuleViewRef;
-use crate::f2::storage::abi::granule::{CGranuleView, CStrCell, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW};
+use crate::f2::storage::abi::granule::{CStrCell, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW};
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
@@ -13,6 +13,7 @@ use sift_f2_part::point_dir::{
     SIFT_POINT_ROW_BITS, point_bucket, point_hash_bytes, point_hash_combine, point_hash_i64,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::PgBox;
 const SAMPLE_ROWS: usize = 8;
 #[derive(Clone, Copy, Default)]
 struct SampledCells {
@@ -45,9 +46,8 @@ pub(super) struct ContentCheck<'a> {
     rel: &'a HostRel,
     part: &'a CSiftPart,
     kinds: &'a [i32],
-    skip: Option<&'a mut CSkipReader>,
-    points: Option<&'a CPointDir>,
-    bucket: Vec<u32>,
+    skip: Option<PgBox<'a, CSkipReader>>,
+    points: Option<PgBox<'a, CPointDir>>,
     _memory: McxtDeleteGuard,
 }
 impl<'a> ContentCheck<'a> {
@@ -57,30 +57,18 @@ impl<'a> ContentCheck<'a> {
             let memory = create_mcxt(c"sift f2 check contents")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(memory.0.cast());
             let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
-            let skip = sift_rs_skip_open(reader)?.map_or(core::ptr::null_mut(), |r| r.into_raw());
-            let points = sift_rs_point_dir_open(reader, memory.0.cast::<sift_abi::HostMemCtx>().as_ref())?
-                .map(|dir| dir.into_raw().cast_const());
-            Ok(Self {
-                rel,
-                part,
-                kinds,
-                skip: skip.as_mut(),
-                points: points.and_then(|p| p.as_ref()),
-                bucket: Vec::new(),
-                _memory: memory,
-            })
+            let skip = sift_rs_skip_open(reader)?;
+            let points = sift_rs_point_dir_open(reader, memory.0.cast::<sift_abi::HostMemCtx>().as_ref())?;
+            Ok(Self { rel, part, kinds, skip, points, _memory: memory })
         }
-    }
-    fn keys(&self) -> &'a [CPointCol] {
-        self.points.map_or(&[], |dir| &dir.cols[..usize::from(dir.hdr.ncols)])
     }
     fn cells(
         &self,
-        v: &CGranuleView,
+        v: GranuleViewRef<'_>,
         col: usize,
         rows: &[u16; SAMPLE_ROWS],
     ) -> Result<Option<SampledCells>, SiftError> {
-        let apart = GranuleViewRef::from_ref(v)
+        let apart = v
             .chunk_ref(col + 1)
             .is_none_or(|chunk| chunk.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS) != 0);
         let kind = self.kinds[col];
@@ -88,20 +76,12 @@ impl<'a> ContentCheck<'a> {
         if apart || !(cells.is_int || kind == SIFT_CELL_STR as i32) {
             return Ok(None);
         }
-        let n = SAMPLE_ROWS as u16;
         // SAFETY: `v` is an open granule, `rows` are rows of it, and each output holds one cell for each of them.
         unsafe {
             if cells.is_int {
-                let (ints, nulls) = (cells.ints.as_mut_ptr(), cells.nulls.as_mut_ptr());
-                sift_rs_granule_point_ints(
-                    &*v,
-                    col as i32,
-                    &rows[..usize::from(n)],
-                    sift_pg_base::guard::opt_slice_mut(ints, usize::from(n)),
-                    sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n)),
-                )?;
+                sift_rs_granule_point_ints(v.as_raw(), col as i32, rows, &mut cells.ints, &mut cells.nulls)?;
             } else {
-                sift_rs_granule_point_strs(&*v, col as i32, &rows[..usize::from(n)], &mut cells.texts)?;
+                sift_rs_granule_point_strs(v.as_raw(), col as i32, rows, &mut cells.texts)?;
             }
         }
         Ok(Some(cells))
@@ -110,7 +90,13 @@ impl<'a> ContentCheck<'a> {
         let part_gen = self.part.hdr().part_gen;
         corrupt_err(format!("Part {part_gen}: {what} of column {col} does not find row {row} of granule {g}."))
     }
-    pub(super) fn check(&mut self, v: &CGranuleView, g: u32, nrows: u16) -> Result<(), SiftError> {
+    pub(super) fn check(
+        &mut self,
+        v: GranuleViewRef<'_>,
+        g: u32,
+        nrows: u16,
+        bucket: &mut Vec<u32>,
+    ) -> Result<(), SiftError> {
         if nrows == 0 || (self.skip.is_none() && self.points.is_none()) {
             return Ok(());
         }
@@ -130,17 +116,21 @@ impl<'a> ContentCheck<'a> {
                 }
             }
         }
-        for key in self.keys() {
-            self.check_key(v, g, key, &rows)?;
+        if let Some(dir) = self.points.as_deref() {
+            for key in &dir.cols[..usize::from(dir.hdr.ncols)] {
+                self.check_key(v, g, dir, key, &rows, bucket)?;
+            }
         }
         Ok(())
     }
     fn check_key(
-        &mut self,
-        v: &CGranuleView,
+        &self,
+        v: GranuleViewRef<'_>,
         g: u32,
+        dir: &CPointDir,
         key: &CPointCol,
         rows: &[u16; SAMPLE_ROWS],
+        bucket: &mut Vec<u32>,
     ) -> Result<(), SiftError> {
         let leaves = &key.leaves[..usize::from(key.nleaves)];
         let mut hashes = [Some(0u64); SAMPLE_ROWS];
@@ -151,16 +141,15 @@ impl<'a> ContentCheck<'a> {
                 *hash = hash.zip(next).map(|(h, x)| if k == 0 { x } else { point_hash_combine(h, x) });
             }
         }
-        let Some(dir) = self.points else { return Ok(()) };
         for (&row, hash) in rows.iter().zip(hashes) {
             let Some(hash) = hash else { continue };
-            self.bucket.clear();
+            bucket.clear();
             // SAFETY: the directory was opened on this part, and the bucket is below the number of its key.
             unsafe {
                 let b = point_bucket(hash, key.log2_buckets);
-                read_bucket(self.rel, self.part, dir, key, b, &mut self.bucket)?;
+                read_bucket(self.rel, self.part, dir, key, b, bucket)?;
             }
-            if !self.bucket.contains(&(g << SIFT_POINT_ROW_BITS | u32::from(row))) {
+            if !bucket.contains(&(g << SIFT_POINT_ROW_BITS | u32::from(row))) {
                 return Err(self.lost("the point directory", leaves[0], g, row));
             }
         }

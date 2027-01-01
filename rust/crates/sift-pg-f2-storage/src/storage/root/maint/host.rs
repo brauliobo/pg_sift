@@ -231,7 +231,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
         Ok(false)
     }
 }
-pub(super) unsafe fn insp_gran_exact_rs(
+pub(super) fn insp_gran_exact_rs(
     rel: &HostRel,
     part: PartViewRef<'_>,
     leaf: &mut [u64],
@@ -239,34 +239,32 @@ pub(super) unsafe fn insp_gran_exact_rs(
 ) -> Result<u64, SiftError> {
     use crate::f2::storage::abi::granule::CChunk;
     use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
-    unsafe {
-        let mut cov = 0u64;
-        for g in 0..part.hdr().ngranules {
-            sift_pg_base::pg::check_interrupts()?;
-            let (gd, v) = crate::f2::storage::root::check::prims::read_open_granule_inner(rel, part, g, None)?;
+    let mut cov = 0u64;
+    for g in 0..part.hdr().ngranules {
+        sift_pg_base::pg::check_interrupts()?;
+        cov += crate::storage::root::check::prims::with_granule(rel, part, g, None, |gd, v| {
             let mut chs = 0u64;
-            let nchunks = usize::from((*v.hdr).nchunks);
-            for i in 0..nchunks {
+            for (i, chunk) in v.chunk_refs().iter().enumerate() {
                 let mut ch = CChunk::default();
-                crate::f2::storage::granule::dec::chunk_open_impl(&v, i as i32, &mut ch)?;
-                let chunk = &*ch.ref_;
+                crate::f2::storage::granule::dec::chunk_open_impl(v.as_raw(), i as i32, &mut ch)?;
                 let clen = u64::from(chunk.len);
                 chs += clen;
                 if i >= 1 && i <= leaf.len() {
                     leaf[i - 1] += clen;
                 } else {
-                    let excl = u64::from(ptr::read((&raw const ch._f48).cast::<u32>()));
+                    let excl = u64::from(crate::storage::abi::granule_gp::chunk_exc_len(&ch));
                     bytes[6] += excl;
                     let cat = sift_f2s3_insp_chunk_cat_rs(chunk.enc) as usize;
                     bytes[cat] += clen.saturating_sub(excl);
                 }
+                crate::storage::granule::dec::chunks::chunk_close_impl(&mut ch);
             }
             let dlen = u64::from(gd.data_len);
             bytes[0] += dlen.saturating_sub(chs);
-            cov += dlen;
-        }
-        Ok(cov)
+            Ok(dlen)
+        })?;
     }
+    Ok(cov)
 }
 unsafe extern "C" {
     fn f2e_pack_end(guard: *mut sift_abi::handles::SiftUncommittedGuard, committed: bool);
