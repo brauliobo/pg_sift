@@ -334,7 +334,6 @@ sift_cm_test_wait_scan
 sift_cm_test_walk_end
 sift_cm_test_walk_next
 sift_cm_th_direct_parents
-sift_cm_th_list_to_ptr_array
 sift_cm_th_register_swap_xact
 sift_cm_track_context
 sift_cm_track_trigger
