@@ -274,7 +274,7 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     {
         unsafe {
             crate::f2::scope::store::spill_handoff::sift_handoff_writer_init(
-                &mut *hw.cast(),
+                hw.cast(),
                 slot_shm.cast(),
                 slot_cap,
                 &mut *fs,

@@ -191,7 +191,7 @@ pub(crate) unsafe fn checkpoint_pairs(
     live_rows: u64,
     rebuild_steps: u64,
     changed: &mut SiftConnKeysC,
-    edits: &mut *mut SiftScopePairMapC,
+    edits: &mut Option<&mut SiftScopePairMapC>,
 ) -> Result<CheckpointDiff, sift_host::SiftError> {
     unsafe {
         let mut mem = ptr::null_mut();
@@ -222,7 +222,7 @@ unsafe fn reconcile(
     live_rows: u64,
     rebuild_steps: u64,
     changed: &mut SiftConnKeysC,
-    edits: &mut *mut SiftScopePairMapC,
+    edits: &mut Option<&mut SiftScopePairMapC>,
 ) -> Result<CheckpointDiff, sift_host::SiftError> {
     unsafe {
         let mut ed: *mut SiftScopePairMapC = ptr::null_mut();
@@ -286,7 +286,7 @@ unsafe fn reconcile(
         } else {
             ptr::null_mut()
         };
-        *edits = ed;
+        *edits = ed.as_mut();
         *changed = SiftConnKeysC { keys: keys_copy, n: tk, ..Default::default() };
         Ok(if ranged { CheckpointDiff::Range { changed: tk } } else { CheckpointDiff::Whole { changed: tk } })
     }

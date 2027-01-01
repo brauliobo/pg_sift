@@ -97,7 +97,7 @@ impl CScopeStorageFull {
                 0,
                 old.hdr.nkeys,
                 flags,
-                &mut *reader,
+                reader,
                 dirty.as_ref().map_or(ptr::null(), Vec::as_ptr),
                 false,
                 summary.map_or(ptr::null_mut(), ptr::from_mut),

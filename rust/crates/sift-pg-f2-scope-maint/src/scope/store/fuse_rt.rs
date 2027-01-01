@@ -61,7 +61,7 @@ pub(super) fn scope_file_name(ord: i32, who: i32) -> std::ffi::CString {
 pub(crate) unsafe fn open_sources(
     h: &CFuseHdr,
     s: i32,
-    fs: &mut PgSharedFileSet,
+    files: Option<FileSetRef<'_>>,
     local: *mut Option<SpillFile>,
     parts: &FuseParts<'_>,
     out: &mut CFuseParSrcs,
@@ -75,8 +75,6 @@ pub(crate) unsafe fn open_sources(
     out.src = host_palloc(np * size_of::<SiftScopeMergeSrcC>(), true)?.cast();
     out.meta_open = host_palloc(np, true)?.cast();
     unsafe {
-        // SAFETY: the caller stays attached to the file set, which begins with the `FileSet`.
-        let files = ptr::NonNull::new(core::ptr::from_mut(fs).cast()).map(|fs| FileSetRef::from_raw(fs));
         let scope_ord = (*fuse_scopes_ptr(ptr::from_ref(h).cast_mut()).add(s as usize)).ord;
         for w in 0..np {
             let dl = *lens.add((s as usize) * st_p + w);
@@ -177,7 +175,16 @@ unsafe fn fuse_run_scopes(
             let mut pm = SiftScopePairMapC::default();
             status = unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs as *const CFuseScope, &mut pm) };
             if status.is_ok() {
-                status = unsafe { open_sources(h, s, sfs, ptr::null_mut(), &parts, &mut srcs) };
+                status = unsafe {
+                    open_sources(
+                        h,
+                        s,
+                        Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
+                        ptr::null_mut(),
+                        &parts,
+                        &mut srcs,
+                    )
+                };
             }
             if status.is_ok() {
                 let mut pb = SiftScopePoolBudgetC { limit: h.mem_budget, live_cx: scx, ..Default::default() };
@@ -316,7 +323,16 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     let one_res: Result<(), sift_host::SiftError> = (|| {
                         unsafe { sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm) }?;
                         pm.from_btree &= !conc;
-                        unsafe { open_sources(h, s, sfs, ptr::null_mut(), &parts, &mut srcs) }?;
+                        unsafe {
+                            open_sources(
+                                h,
+                                s,
+                                Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
+                                ptr::null_mut(),
+                                &parts,
+                                &mut srcs,
+                            )
+                        }?;
                         spec.map_meas = &raw const fs.maps;
                         spec.list_meas = ptr::null();
                         let job = SiftScopeMergeJobC {

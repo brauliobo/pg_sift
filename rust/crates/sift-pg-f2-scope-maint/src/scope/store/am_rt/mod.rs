@@ -406,8 +406,8 @@ pub unsafe extern "C" fn sift_scope_am_current(
             ledger.header.derived_state == SIFT_DERIVED_READY
                 && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
                 && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
-                    || sift_f2s_delta_only(base, summary.cast(), meta, &*plan))
-                && sift_f2s_pairs_unchanged(summary.cast(), 0, &*meta, snap.as_ptr())
+                    || sift_f2s_delta_only(base, summary.cast(), meta, plan))
+                && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap.as_ptr())
         })
     }
 }

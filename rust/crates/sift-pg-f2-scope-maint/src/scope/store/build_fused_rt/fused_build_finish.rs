@@ -453,7 +453,7 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
             spec.output = OutRef::new(&mut out.pool);
             Phase::MergeScope.visit();
             let indexed = FuseParts::new(&parts)?;
-            open_sources(&*fz.h, s, &mut *fz.fs.cast(), fz.local.cast(), &indexed, &mut srcs)?;
+            open_sources(&*fz.h, s, shared_files(fz), fz.local.cast(), &indexed, &mut srcs)?;
             out.init(crate::scope::store::cow::root::sift_f2s_obj_limit())?;
             let use_pids =
                 parts_allow_part_align(&parts[..(pn as u32) as usize], &part_ids[..(pn as u32) as usize], pn as u32);

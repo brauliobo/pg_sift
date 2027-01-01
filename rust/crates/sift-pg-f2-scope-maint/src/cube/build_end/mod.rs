@@ -262,7 +262,7 @@ unsafe fn decode_end_block(
                 i32::MIN,
                 i32::MAX,
                 crate::f2::cube::extrema::mm_all(),
-                &mut *dtgt,
+                dtgt,
                 &mut ok,
             );
             drop(bytes);

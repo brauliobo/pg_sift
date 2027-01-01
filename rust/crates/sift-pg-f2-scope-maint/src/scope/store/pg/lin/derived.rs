@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                 base.as_ptr(),
                 index.as_ptr(),
                 meta.cast(),
-                &*plan.cast(),
+                plan.cast(),
             );
             *delta_only_out = d_only;
             if !d_only {

@@ -206,7 +206,7 @@ impl ScopeOut for PackedOut {
         let (at, mut ok) = (self.len(), false);
         unsafe {
             sift_rs_f2b_cow_copy_spans(
-                &*self.prior,
+                self.prior,
                 old_off,
                 len,
                 tag,
