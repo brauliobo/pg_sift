@@ -145,13 +145,6 @@ struct BatchCols<'a> {
     keys: Vec<Col<'a>>,
     vals: Vec<Option<Col<'a>>>,
 }
-/// # Safety
-/// `v` holds `n` lanes.
-unsafe fn col<'a>(v: &'a CSiftVec, n: usize) -> Col<'a> {
-    // SAFETY: as the caller promises.
-    let view = unsafe { VecView::with_len(v, n) };
-    (view, view.typed())
-}
 fn scalar_at(col: &Col<'_>, r: usize) -> Result<i64, sift_host::SiftError> {
     col.1
         .as_ref()
@@ -166,9 +159,12 @@ impl CSiftPartCursor {
         let n = usize::from(b.n);
         // SAFETY: as the caller promises.
         unsafe {
-            let keys = opt_slice(b.keys, nkeys).iter().map(|&v| col(&*v, n)).collect();
-            let vals =
-                opt_slice(b.val, b.nvals.max(0) as usize).iter().map(|&v| v.as_ref().map(|v| col(v, n))).collect();
+            let open = |v: &'a CSiftVec| {
+                let view = VecView::with_len(v, n);
+                (view, view.typed())
+            };
+            let keys = opt_slice(b.keys, nkeys).iter().map(|&v| open(&*v)).collect();
+            let vals = opt_slice(b.val, b.nvals.max(0) as usize).iter().map(|&v| v.as_ref().map(open)).collect();
             BatchCols { keys, vals }
         }
     }
@@ -350,39 +346,40 @@ impl CSiftStreamExec {
         row: &mut CSiftStreamRow,
     ) -> Result<(), sift_host::SiftError> {
         let nkeys = self.nkeys as usize;
-        // SAFETY: `c_idx < self.n_parts`; consuming a batch asks no source for the next one.
-        let cols = unsafe {
-            let c = &*self.cursors.add(c_idx);
-            if self.done || c.pos >= c.batch.n {
-                return Ok(());
-            }
-            c.cols(nkeys)
-        };
-        loop {
-            if self.done {
-                return Ok(());
-            }
-            // SAFETY: `c_idx < self.n_parts` and `self.cursors` holds `self.n_parts` initialized cursors.
-            let pos = {
-                let c = unsafe { &mut *self.cursors.add(c_idx) };
-                if c.pos >= c.batch.n {
+        // SAFETY: `c_idx < self.n_parts` and `self.cursors` holds `self.n_parts` initialized cursors;
+        // consuming a batch asks no source for the next one.
+        unsafe {
+            let cols = {
+                let c = &*self.cursors.add(c_idx);
+                if self.done || c.pos >= c.batch.n {
                     return Ok(());
                 }
-                if !c.row_active(usize::from(c.pos)) {
-                    c.pos += 1;
-                    continue;
-                }
-                CSiftPartCursor::batch_row(&cols, usize::from(c.pos), row)?;
-                c.pos
+                c.cols(nkeys)
             };
-            if let Some(b) = bound
-                && self.row_cmp(row, b) == Ordering::Greater
-            {
-                return Ok(());
+            loop {
+                if self.done {
+                    return Ok(());
+                }
+                let pos = {
+                    let c = &mut *self.cursors.add(c_idx);
+                    if c.pos >= c.batch.n {
+                        return Ok(());
+                    }
+                    if !c.row_active(usize::from(c.pos)) {
+                        c.pos += 1;
+                        continue;
+                    }
+                    CSiftPartCursor::batch_row(&cols, usize::from(c.pos), row)?;
+                    c.pos
+                };
+                if let Some(b) = bound
+                    && self.row_cmp(row, b) == Ordering::Greater
+                {
+                    return Ok(());
+                }
+                self.feed(c_idx, &cols, usize::from(pos), row)?;
+                (*self.cursors.add(c_idx)).pos += 1;
             }
-            self.feed(c_idx, &cols, usize::from(pos), row)?;
-            // SAFETY: `c_idx < self.n_parts`.
-            unsafe { (*self.cursors.add(c_idx)).pos += 1 };
         }
     }
 }
