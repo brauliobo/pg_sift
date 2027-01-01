@@ -92,12 +92,12 @@ pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_clea
             return Ok(0);
         }
         let hrel = host_out(ptr::null_mut(), |out, eb| sift_cpg_table_open(c_res as u32, ACCESS_SHARE_LOCK, out, eb))?;
-        let res = crate::common::rel_index_oids(hrel);
+        let res = crate::common::rel_index_oids(&*hrel);
         crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK);
-        let (oids, n) = res?;
+        let oids = res?;
         let mut origin = 0u32;
         let loop_res = (|| -> Result<(), SiftError> {
-            for &oid in opt_slice(oids, n) {
+            for oid in oids {
                 if oid == copy || seen.contains(&oid) {
                     continue;
                 }
@@ -118,9 +118,6 @@ pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_clea
             }
             Ok(())
         })();
-        if !oids.is_null() {
-            crate::am::relation_access::sift_cpg_pfree(oids.cast());
-        }
         loop_res?;
         if origin == 0 {
             host_result!(sift_r3_raise_err_try(

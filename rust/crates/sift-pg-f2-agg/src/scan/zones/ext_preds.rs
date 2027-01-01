@@ -392,29 +392,24 @@ unsafe fn json_leaf_value(
             (*out).len = len;
             return unambig;
         }
-        if base == SIFT_AGG_JF8_VATT
+        let float = base == SIFT_AGG_JF8_VATT
             && ((vartype == FLOAT8OID && d.store == SIFT_COLS_F8) || (vartype == FLOAT4OID && d.store == SIFT_COLS_F4))
-            && (ctype == FLOAT8OID || ctype == FLOAT4OID)
-        {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
-            return !err_failed(err) && (!arr || !(*out).v.f.is_nan());
-        }
-        if base == SIFT_AGG_JB_VATT
+            && (ctype == FLOAT8OID || ctype == FLOAT4OID);
+        let boolean = base == SIFT_AGG_JB_VATT
             && vartype == BOOLOID
             && ctype == BOOLOID
             && d.store == SIFT_COLS_INT
-            && d.col_type == SIFT_COLT_BOOL
-        {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
-            return !err_failed(err);
-        }
-        if (base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT)
+            && d.col_type == SIFT_COLT_BOOL;
+        let integer = (base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT)
             && d.store == SIFT_COLS_INT
             && is_int_type(vartype)
-            && is_int_type(ctype)
-        {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
-            return !err_failed(err);
+            && is_int_type(ctype);
+        if float || boolean || integer {
+            let _ = crate::guard::run_ffi(err, || {
+                out.write(sift_r3_pred_key_value_try(ctype, -1, c_datum as usize)?);
+                Ok(())
+            });
+            return !err_failed(err) && (!float || !arr || !(*out).v.f.is_nan());
         }
         false
     }

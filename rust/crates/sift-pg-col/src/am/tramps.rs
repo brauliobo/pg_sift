@@ -115,7 +115,7 @@ const COL_AM_FNS: [*const c_void; 11] = [
     route_amcanreturn as *const _,
 ];
 pub unsafe extern "C" fn sift_rs_col_am_fns(fns: *mut *mut c_void) {
-    unsafe { crate::common::write_fn_table(fns, &COL_AM_FNS) };
+    unsafe { fns.cast::<*const c_void>().copy_from_nonoverlapping(COL_AM_FNS.as_ptr(), COL_AM_FNS.len()) };
 }
 pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
     const TABLE: [*const c_void; 25] = [

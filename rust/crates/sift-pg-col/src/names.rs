@@ -34,7 +34,7 @@ use sift_pg_core::sys::crt::col_names_orch::{
 use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
     // SAFETY: caller guarantees `ident` is a valid C string.
-    unsafe { sift_r3_proj_quote_ident(ident) }.unwrap_or(ident)
+    unsafe { sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(ident)) }.unwrap_or(ident)
 }
 
 unsafe fn names_resolve_quiet(host: u32, schema: *const c_char, name: *const c_char) -> u32 {

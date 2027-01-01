@@ -45,20 +45,11 @@ pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool
 pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
         pg_result_out(heap, false, |out| {
-            let (oids, n) = crate::common::rel_index_oids(heap)?;
-            let res = (|| -> Result<bool, SiftError> {
-                let mut found = false;
-                for &oid in sift_pg_base::guard::opt_slice(oids, n) {
-                    let mut flags = access::CmIndexFlags::default();
-                    host_result!(access::sift_cm_index_flags(oid, attno, &mut flags))?;
-                    found |= flags.unique;
-                }
-                Ok(found)
-            })();
-            if !oids.is_null() {
-                sift_cpg_pfree(oids.cast());
+            for oid in crate::common::rel_index_oids(&*heap)? {
+                let mut flags = access::CmIndexFlags::default();
+                host_result!(access::sift_cm_index_flags(oid, attno, &mut flags))?;
+                *out |= flags.unique;
             }
-            *out = res?;
             Ok(())
         })
     }

@@ -17,21 +17,8 @@ use sift_pg_base::host_result;
 use sift_pg_base::sys::pg::{IndexPath, OpExpr, ScanKeyData};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
-pub unsafe fn sift_r3_pred_key_value_try(
-    argtype: u32,
-    typmod: i32,
-    d: usize,
-    out_v: *mut SiftColValue,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out_v = sift_pg_base::zero::FromZeros::new_zeroed();
-            pred_key_value_inner(argtype, typmod, d, &mut *out_v)
-        })
-    }
-}
-unsafe fn pred_key_value_inner(argtype: u32, typmod: i32, d: usize, v: &mut SiftColValue) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result<SiftColValue, SiftError> {
+    let mut v: SiftColValue = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         match argtype {
             INT2OID => v.v.i = d as i16 as i64,
@@ -78,7 +65,7 @@ unsafe fn pred_key_value_inner(argtype: u32, typmod: i32, d: usize, v: &mut Sift
                 host_result!(sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null()))?;
             }
         }
-        Ok(())
+        Ok(v)
     }
 }
 pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {

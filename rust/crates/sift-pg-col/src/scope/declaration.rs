@@ -231,8 +231,8 @@ pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16)
         host_result!(ffi::sift_sc_column(rel.as_ptr(), 0, &mut uc))?;
         let oid = rel.oid();
         let col = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(oid, att, o, eb))?;
-        let qcol = sift_r3_proj_quote_ident(col)?;
-        let qrole = sift_r3_proj_quote_ident(uc.label)?;
+        let qcol = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(col))?;
+        let qrole = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(uc.label))?;
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
         let (kn, rname, cs, qcs) = (sv.key_name.to_string_lossy(), rel.name(), cstr_lossy(col), cstr_lossy(qcol));
         let (qts, qrs) = (cstr_lossy(qtbl), cstr_lossy(qrole));

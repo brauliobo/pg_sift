@@ -8,7 +8,6 @@ use sift_col_am::preds::{
     SIFT_LIKE_INFIX_MIN, is_int_pair, is_xtime_pair, like_escape,
 };
 use sift_pg_base::abi::consts_shared::SK_ISNULL;
-use sift_pg_base::host_result;
 const SK_SEARCHNULL: u32 = 0x0040;
 use crate::col_am::preds_core::{
     BYTEAOID, CColKeys, JSONBOID, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
@@ -97,7 +96,12 @@ pub unsafe fn sift_rs_col_key_value(
     v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            v.write(sift_r3_pred_key_value_try(argtype, typmod, d)?);
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_rs_col_handed_sel(
     root: *mut sift_abi::HostPlannerInfo,
@@ -184,7 +188,7 @@ pub unsafe fn sift_rs_col_eq_pred(
                 return Ok(());
             }
         }
-        host_result!(sift_r3_pred_key_value_try(basetype, typmod, val, v))?;
+        v.write(sift_r3_pred_key_value_try(basetype, typmod, val)?);
         *p = SiftColPred { col: leaf, op: SIFT_COL_CMP_EQ, nvals: 1, vals: v.cast_const(), collid, exc_pass: false };
         *out_ok = true;
         Ok(())
@@ -362,7 +366,7 @@ pub unsafe fn sift_rs_col_key_preds(
                             continue;
                         }
                         let el = *elems.add(j);
-                        sift_pg_base::host_result!(sift_r3_pred_key_value_try(elemtype, kv.typmod, el, vals.add(m)))?;
+                        vals.add(m).write(sift_r3_pred_key_value_try(elemtype, kv.typmod, el)?);
                         if key_is_float(elemtype) {
                             has_nan |= (*vals.add(m)).v.f.is_nan();
                         }
@@ -422,7 +426,7 @@ pub unsafe fn sift_rs_col_key_preds(
                         p.vals = v.cast_const();
                         continue;
                     }
-                    sift_pg_base::host_result!(sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument, v))?;
+                    v.write(sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument)?);
                     if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {
                         like_pred_impl(k, p, &mut *v, kv.sk_strategy == COL_STRAT_STARTS_WITH, k.infix)?;
                         continue;

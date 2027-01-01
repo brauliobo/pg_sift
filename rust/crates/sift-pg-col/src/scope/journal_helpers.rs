@@ -31,8 +31,8 @@ pub(super) unsafe fn jstmt_str(
 ) -> Result<std::string::String, SiftError> {
     unsafe {
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(rel.oid())?;
-        let qm = sift_r3_proj_quote_ident(m.as_ptr())?;
-        let qk = sift_r3_proj_quote_ident(k.as_ptr())?;
+        let qm = sift_r3_proj_quote_ident(m)?;
+        let qk = sift_r3_proj_quote_ident(k)?;
         let cstr = if conc { "CONCURRENTLY " } else { "" };
         Ok(format!(
             "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid', connect = 'off')",

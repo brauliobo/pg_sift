@@ -1,7 +1,6 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_r3_lock_rel_name_try,
+    ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_rel_name, sift_r3_lock_rel_name_try,
 };
 use crate::host::types::CPairBtreeCand;
 use crate::ks::ks_dep_scan;
@@ -56,17 +55,7 @@ pub(super) unsafe fn check_readable_notice(
     }
 }
 
-pub(super) fn index_oids(rel: &HostRel) -> Result<Vec<u32>, SiftError> {
-    let (oids, n) = unsafe { crate::common::rel_index_oids(rel.as_ptr()) }?;
-    if oids.is_null() {
-        return Ok(Vec::new());
-    }
-    // The host returns a palloc'd array of n OIDs.
-    let ids = unsafe { sift_pg_base::guard::opt_slice(oids, n) }.to_vec();
-    unsafe { sift_cpg_pfree(oids.cast()) };
-    Ok(ids)
-}
-
+pub(super) use crate::common::rel_index_oids as index_oids;
 fn pair_candidate(oid: u32, member: i16, key: i16, name: Option<&CStr>) -> Result<CPairBtreeCand, SiftError> {
     let index = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
     let mut is_unique = false;

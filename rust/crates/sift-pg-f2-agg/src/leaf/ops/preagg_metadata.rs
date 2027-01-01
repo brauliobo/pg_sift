@@ -279,7 +279,8 @@ pub(crate) fn pp_expr_btree_strategy(
 }
 
 pub(crate) unsafe fn pp_expr_pred_key_value(typid: u32, val: u64, out: *mut SiftColValue) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { sift_r3_pred_key_value_try(typid, -1, val as usize, out, eb) })
+    unsafe { out.write(sift_r3_pred_key_value_try(typid, -1, val as usize)?) };
+    Ok(())
 }
 
 pub(crate) unsafe fn pp_expr_array_values(
@@ -321,7 +322,7 @@ pub(crate) unsafe fn pp_expr_array_values(
             for (&el, &nl) in els.iter().zip(nls.iter()) {
                 if !nl {
                     let vr = &mut vs_sl[nv];
-                    pg_try(|eb| sift_r3_pred_key_value_try(elem_type, -1, el, vr, eb))?;
+                    *vr = sift_r3_pred_key_value_try(elem_type, -1, el)?;
                     if is_text && vr.len > 0 {
                         let cp =
                             crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), vr.len as usize, 0, false, eb))?;

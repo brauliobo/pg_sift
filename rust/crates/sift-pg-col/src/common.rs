@@ -104,17 +104,18 @@ pub fn resolve_scope_rel(
     Ok(oid as u32)
 }
 
-///
-/// # Safety
-/// `rel` must be a valid open PostgreSQL `Relation`.
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn rel_index_oids(rel: *mut sift_abi::HostRel) -> Result<(*mut u32, usize), SiftError> {
-    let (mut lc_i1, mut lc_p1) = (0i64, ptr::null_mut());
-    unsafe { host_result!(access::sift_cm_index_oids(rel.cast(), &mut lc_p1, &mut lc_i1))? };
-    Ok((lc_p1.cast::<u32>(), lc_i1 as usize))
+pub fn rel_index_oids(rel: &sift_abi::HostRel) -> Result<Vec<u32>, SiftError> {
+    let (mut count, mut data) = (0i64, ptr::null_mut());
+    unsafe {
+        host_result!(access::sift_cm_index_oids(rel.as_ptr().cast(), &mut data, &mut count))?;
+        let ids = sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(
+            data.cast::<u32>(),
+            count.max(0) as usize,
+        ));
+        Ok(ids.as_deref().unwrap_or_default().to_vec())
+    }
 }
-
 ///
 /// # Safety
 /// `index` must be a valid open PostgreSQL index `Relation`.
@@ -176,26 +177,8 @@ pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
     }
 }
 
-/// Converts a nullable C string pointer into a lossy `Cow<'static, str>`.
-///
-/// # Safety
-/// If non-null, `p` must point to a valid NUL-terminated C string valid for `'static`.
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
-    if p.is_null() { std::borrow::Cow::Borrowed("") } else { unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy() }
-}
-
-/// Copies a static table of C function pointers into an output slot array.
-///
-/// # Safety
-/// `dst` must be writable for `src.len()` pointers.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn write_fn_table(dst: *mut *mut c_void, src: &[*const c_void]) {
-    // SAFETY: caller guarantees `dst` has capacity for `src.len()` pointers.
-    unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().cast::<*mut c_void>(), dst, src.len()) };
-}
+pub(crate) use sift_pg_base::cstr::cstr_lossy;
 
 /// Runs `f` inside `catch_unwind`, writing any error into `err`.
 #[cfg(feature = "host-pg")]

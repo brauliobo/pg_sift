@@ -42,7 +42,7 @@ const KS_TAM_FNS: [*const c_void; 14] = [
 
 pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
     // SAFETY: C caller guarantees `fns` has space for 14 table AM function pointers.
-    unsafe { crate::common::write_fn_table(fns, &KS_TAM_FNS) };
+    unsafe { fns.cast::<*const c_void>().copy_from_nonoverlapping(KS_TAM_FNS.as_ptr(), KS_TAM_FNS.len()) };
 }
 
 fn pg_attname(relid: u32, attno: i16) -> Result<Option<CString>, SiftError> {

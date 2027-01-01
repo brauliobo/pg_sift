@@ -306,7 +306,7 @@ pub(super) unsafe fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Resul
             return Ok(());
         };
         let un = sift_r3_lock_rel_name_try(user)?;
-        let qun = sift_r3_proj_quote_ident(un)?;
+        let qun = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(un))?;
         let (iname, uns, quns) = (arg_index.name(), cstr_lossy(un), cstr_lossy(qun));
         crate::common::raise_err_with_hint(
             2,

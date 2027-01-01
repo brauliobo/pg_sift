@@ -193,9 +193,9 @@ pub fn sift_r3_proj_filter_served_pg(
         }
     }
 }
-pub unsafe fn sift_r3_proj_quote_ident(ident: *const c_char) -> Result<*const c_char, SiftError> {
+pub unsafe fn sift_r3_proj_quote_ident(ident: &core::ffi::CStr) -> Result<*const c_char, SiftError> {
     host_out(ptr::null_mut(), |o, eb| unsafe {
-        access::sift_cm_proj_quote_ident(false, 0, (ident as *mut u8).cast(), o, eb)
+        access::sift_cm_proj_quote_ident(false, 0, ident.as_ptr().cast_mut().cast(), o, eb)
     })
     .map(|p| p.cast_const().cast())
 }
