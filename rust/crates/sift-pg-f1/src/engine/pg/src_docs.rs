@@ -55,16 +55,11 @@ fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
 impl SiftF1SrcC<'_> {
-    pub(super) fn current_unit(&self) -> crate::engine::stored::UnitReader<'_> {
-        unsafe { crate::engine::stored::UnitReader::new(self.reader(), self.source(), &self.unit) }
+    pub(super) fn unit_request(&self, op: c_int) -> ParallelPlanner {
+        crate::engine::pg::cube_rd::unit_request(self.reader(), self.source(), &self.unit, op)
     }
     pub(super) fn filter_types(&self, leaf: c_int, mask: u32, bits: &mut [u64]) -> Result<Option<bool>, SiftError> {
-        let r = ParallelPlanner {
-            i32s_3: leaf,
-            u32s_0: mask,
-            p3: bits.as_mut_ptr().cast(),
-            ..self.current_unit().request(16)
-        };
+        let r = ParallelPlanner { i32s_3: leaf, u32s_0: mask, p3: bits.as_mut_ptr().cast(), ..self.unit_request(16) };
         let result = unsafe { r.try_run()? };
         Ok(result.b1.then_some(result.b0))
     }
@@ -554,7 +549,7 @@ pub(super) fn row_tags(s: &mut SiftF1SrcC<'_>, rows: &[u32]) -> Result<impl Iter
         p3: rows.as_ptr().cast_mut().cast(),
         i32s_3: rows.len() as i32,
         p4: tids.as_mut_ptr().cast(),
-        ..s.current_unit().request(15)
+        ..s.unit_request(15)
     };
     unsafe { r.try_call()? };
     Ok(tids

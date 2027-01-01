@@ -1,13 +1,15 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
-use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
+use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC, SiftSrcUnitC};
 use crate::engine::cube_abi::{SiftSrcPresenceC, SiftSrcRollupNeedC};
 use crate::engine::stored::{GroupTable, Scratch, SegmentId, UnitReader, VectorColumn};
 use crate::root::rel_cache_api::col_pre_stats_impl;
+use crate::store_run::F1Reader;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg_leaf;
 
 impl GroupTable {
@@ -32,10 +34,17 @@ impl GroupTable {
         unsafe { r.try_call() }
     }
 }
+pub(super) fn unit_request(
+    reader: F1Reader,
+    source: Option<PgRef<'_, u8>>,
+    unit: &SiftSrcUnitC,
+    op: c_int,
+) -> ParallelPlanner {
+    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: ptr::from_ref(reader.ops()).cast_mut(), p1: source.as_ptr(), p2: ptr::from_ref(unit).cast_mut())
+}
 impl UnitReader<'_> {
     pub(super) fn request(&self, op: c_int) -> ParallelPlanner {
-        use sift_pg_base::pg::borrow::PgRefOpt;
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: ptr::from_ref(self.reader.ops()).cast_mut(), p1: self.source.as_ptr(), p2: ptr::from_ref(&self.unit).cast_mut())
+        unit_request(self.reader, self.source, &self.unit, op)
     }
     pub(crate) fn rows(&self) -> Result<c_int, SiftError> {
         Ok(unsafe { self.request(0).try_run()? }.i32s_3)

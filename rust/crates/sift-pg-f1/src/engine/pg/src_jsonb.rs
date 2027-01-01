@@ -134,8 +134,7 @@ unsafe fn src_filter_key_impl(
             if !known {
                 bits[..nw].fill(0);
             } else if !t.rootless {
-                ParallelPlanner { i32s_3: l.id, p3: ptr::from_mut(&mut v).cast(), ..s.current_unit().request(17) }
-                    .try_run()?;
+                ParallelPlanner { i32s_3: l.id, p3: ptr::from_mut(&mut v).cast(), ..s.unit_request(17) }.try_run()?;
             }
             let (nrow, passed) = (s.unit.nrow as usize, &mut bits[..nw]);
             let overflow = opt_slice(v.ovf, nrow.div_ceil(64));
