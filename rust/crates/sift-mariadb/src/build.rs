@@ -38,6 +38,7 @@ impl Recipe {
     pub fn spec(&self, generation: u64) -> SegmentSpec {
         let Self { positions, k1, b, .. } = *self;
         SegmentSpec {
+            superblock: sift_bm25::write::SuperblockSize::<{ sift_bm25::SIFT_SB_SHIFT }>,
             generation,
             format: FORMAT,
             positions,

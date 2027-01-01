@@ -136,6 +136,7 @@ impl Options {
     fn segment(&self, generation: u64, positions: bool) -> sift_bm25::write::SegmentSpec {
         let format = sift_bm25::seg_abi_consts::SIFT_SEGFMT_RANKBITS;
         sift_bm25::write::SegmentSpec {
+            superblock: sift_bm25::write::SuperblockSize::<{ sift_bm25::SIFT_SB_SHIFT }>,
             generation,
             format,
             positions,
