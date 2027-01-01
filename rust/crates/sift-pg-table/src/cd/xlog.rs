@@ -2,7 +2,7 @@ use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, SIFT_CDDIR_MAX_ENTRIES, sift_cddir_page_widen_last,
 };
-use crate::common::{SIFT_XL_CDDIR_NEW_PAGE, pg_alloc_in};
+use crate::common::SIFT_XL_CDDIR_NEW_PAGE;
 use crate::host::{
     sift_col_delta_batch_add, sift_col_delta_batch_free, sift_col_delta_rec_check, sift_f2_pg_buf_blkno,
     sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal, sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try,
@@ -23,7 +23,7 @@ use std::ffi::CString;
 const SIFT_XL_CDDIR_HAS_TAIL: u16 = 1 << 1;
 use crate::common::{SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
 const SIFT_XL_CDDIR_KNOWN: u16 = 0x01FF;
-use crate::leaf::cd_disk::{cdxl_damage_try, cdxl_part_gen_at};
+use crate::leaf::cd_disk::cdxl_damage_try;
 pub use sift_table_f2::cd_xlog_abi_types::{
     CSiftColDeltaAnchor, CSiftXlCdAppend, CSiftXlCddirAppend, CSiftXlCddirNewHdr,
 };
@@ -36,25 +36,25 @@ fn raise_damage(msg: &str) -> sift_host::SiftError {
     cdxl_damage_try(&c_msg).err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
 pub unsafe fn sift_rs_col_delta_xlog_append(
-    rel: *mut HostRel,
+    rel: &HostRel,
     buf: c_int,
     dbuf: c_int,
-    b_ptr: *const CSiftColDeltaBatch,
+    b: &CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
-    let flags = crate::leaf::rel_flags(unsafe { &*rel });
-    if unsafe { sift_f2_pg_rel_needs_wal(&*rel) } && (flags & 32) == 0 {
+    let flags = crate::leaf::rel_flags(rel);
+    if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
-        unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
+        unsafe { sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x) }?;
         let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
         unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
         if dbuf != 0 {
             unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1) }?;
         }
-        unsafe { sift_rs_cdxl_apply(p0, p1, b_ptr) };
+        unsafe { sift_rs_cdxl_apply(p0, p1, b) };
         unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
         return Ok(());
     }
-    let b = unsafe { &*b_ptr };
+
     let rec = CSiftXlCdAppend {
         nbytes: b.nbytes,
         nentries: b.nentries,
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
         attnum_bloom: b.attnum_bloom,
         tid_bloom: b.tid_bloom,
     };
-    unsafe { host_result!(sift_r3_cdxl_append_try(rel, buf, dbuf, b_ptr, &rec)) }?;
+    unsafe { host_result!(sift_r3_cdxl_append_try(rel.as_ptr(), buf, dbuf, b, &rec)) }?;
     Ok(())
 }
 const SIFT_XLOG_CD_APPEND_ONE: u8 = 0x40;
@@ -357,24 +357,5 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(
     unsafe {
         let (mut text, record) = (WalText::new(text.cast()), WalRecord::new(reader.cast()));
         crate::common::tbl_pg_void(ptr::null_mut(), || text.push(&describe_append(record)));
-    }
-}
-pub unsafe fn sift_rs_col_delta_sorted_gens(
-    parts: *const c_void,
-    nparts: c_int,
-    out: *mut *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = nparts.max(0) as usize;
-        let ptr = pg_alloc_in(ptr::null_mut(), n.max(1) * size_of::<u64>(), false)?.cast::<u64>();
-        if n > 0 {
-            let slice = sift_pg_base::guard::opt_slice_mut(ptr, n);
-            for (i, slot) in slice.iter_mut().enumerate() {
-                *slot = cdxl_part_gen_at(parts.cast(), i as c_int);
-            }
-            slice.sort_unstable();
-        }
-        *out = ptr;
-        Ok(())
     }
 }

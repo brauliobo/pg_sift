@@ -1,6 +1,11 @@
 use crate::leaf::scan::*;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
+impl ScanStateRs {
+    fn pin(&self) -> Result<PgRef<'_, CSiftF2PartPin>, SiftError> {
+        unsafe { PgRef::from_raw(self.pin) }.ok_or_else(|| SiftError::invariant("missing scan part pin"))
+    }
+}
 fn sc_drop_pin(s: &mut ScanStateRs) {
     unsafe {
         if !s.remote_pf.is_null() {
@@ -57,7 +62,7 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
         let mut ex = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            ex = pr_granule_try(&mut *s.prune, &*s.rel, &*s.store, s.pin, g, None)?;
+            ex = pr_granule_try(&mut *s.prune, &*s.rel, &*s.store, s.pin()?, g, None)?;
             Ok(())
         });
         st == SiftStatus::Ok && !ex
@@ -144,13 +149,12 @@ fn sc_cur_take(
         if s.root.block != INVALID_BLOCK_NUMBER {
             return sc_next_src(s, c, work);
         }
-        let par = unsafe { &*s.par.cast::<crate::leaf::scan_prune::CSiftTblF2Parallel>() };
-        if c.frozen == par.nfrozen {
+        if c.frozen == unsafe { (*s.par).nfrozen } {
             return Ok(None);
         }
         let idx = c.frozen as usize;
         c.frozen += 1;
-        return Ok(Some(unsafe { *par.frozen.as_ptr().add(idx) }));
+        return Ok(Some(unsafe { *(&raw const (*s.par).frozen).cast::<CScanPartRef>().add(idx) }));
     }
     let v = unsafe { &*s.view };
     if let Some(vp) = s.validate_parts.as_mut() {
@@ -349,7 +353,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 &mut *s.prune,
                 &*s.rel,
                 &*s.store,
-                s.pin,
+                s.pin()?,
                 g,
                 gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref(),
             )? {
@@ -376,14 +380,16 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 ptr::from_mut(s).cast(),
             );
         }
-        let raw_gb = gbuf_load_or_open_sliced(&*s.rel, &*s.store, s.pin, g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
-        let held = hold_gbuf_try(raw_gb)?;
+        let gb = gbuf_load_or_open_sliced(&*s.rel, &*s.store, s.pin()?, g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
+        hold(Hold::Granule(gb))?;
+        let held = gb.as_ptr().cast::<c_void>();
         s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 { sift_f2_gbuf_load_maint(s.rel, held).cast() } else { held.cast() };
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
             let refresh = |index: &mut *mut c_void, snap: &sift_abi::HostSnap| -> Result<(), SiftError> {
                 sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut()));
-                *index = crate::leaf::mvcc::pending_index_head_res(&*s.rel, p.entry.part_id, p.tail.pd_head, snap)?;
+                *index = crate::leaf::mvcc::pending_index_head_res(&*s.rel, p.entry.part_id, p.tail.pd_head, snap)?
+                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast());
                 Ok(())
             };
             refresh(&mut s.pdel, &*s.snap)?;
@@ -428,7 +434,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             }
         }
         if n > 0 && !s.prune.is_null() {
-            n = pr_rows_try(&*s.prune, s.gb, &mut s.sel)?;
+            n = pr_rows_try(&*s.prune, &mut *s.gb, &mut s.sel)?;
         }
         if n == 0 {
             sc_drop_gb(s);
@@ -440,8 +446,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
 }
 pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
     unsafe {
-        let par = &mut *s.par.cast::<crate::leaf::scan_prune::CSiftTblF2Parallel>();
-        let _guard = par.lock.lock();
+        let par = &mut *(*s.par).lock.lock();
         par.work.reads += u64::from(s.parallel_read);
         s.parallel_read = false;
         if par.next == par.window.n {

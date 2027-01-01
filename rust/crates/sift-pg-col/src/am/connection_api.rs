@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(sketches: *const c_char, cols: 
                 flags[i] = (*cols.add(i)).kll;
                 ks[i] = (*cols.add(i)).k;
             }
-            let st = crate::guard::run_ffi(eb, || sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr()));
+            let st = crate::guard::run_ffi(eb, || sift_rs_col_sketch_validate(&flags[..n as usize], &ks[..n as usize]));
             if st == SiftStatus::Ok {
                 *out = n;
             }
@@ -288,8 +288,7 @@ pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const 
 }
 pub unsafe extern "C" fn sift_col_options_paths(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { option_text(&*index, 0) };
-    let s = p.unwrap_or(c"").as_ptr();
-    unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
+    crate::host::table::sift_rs_col_paths_strip(p.unwrap_or(c"")).as_ptr()
 }
 pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
     unsafe {

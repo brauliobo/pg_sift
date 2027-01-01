@@ -1,253 +1,206 @@
-use crate::col::gorder::read::{
-    SIFT_CGORD_GAPS, SiftCGOrdSeekC, SiftCgordSeekOpenArgs, sift_cgord_seek_decode, sift_cgord_seek_open,
-};
+use crate::col::gorder::read::{SIFT_CGORD_GAPS, SiftCGOrdSeekC, sift_cgord_seek_decode, sift_cgord_seek_open};
 use crate::col::gorder::seek::{SIFT_CGORD_SEEK, SIFT_CGORD_SUB};
 use crate::col::gquant::sift_gq_decode;
 use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
 use sift_pg_base::c::CAbiHost;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_cgord_decode_keys(kb: *const u8, klen: u32, m: u32, w: u32, key: *mut i64) {
-    unsafe {
-        if kb.is_null() || key.is_null() || m == 0 {
-            return;
-        }
-        let blob = sift_pg_base::guard::opt_slice(kb, klen as usize);
-        let Ok(chunk) = CcChunk::open_rows(blob, false, m, &CAbiHost) else {
-            return;
-        };
-        let take = w.min(m) as usize;
-        let mut tmp = vec![0i64; m as usize];
-        if chunk.decode_head(take as u32, &mut tmp).is_ok() {
-            sift_pg_base::guard::copy_opt(tmp.as_ptr(), key, take);
-        }
+pub fn sift_cgord_decode_keys(blob: &[u8], m: u32, key: &mut [i64]) -> bool {
+    let Ok(chunk) = CcChunk::open_rows(blob, false, m, &CAbiHost) else {
+        return false;
+    };
+    let mut tmp = vec![0i64; m as usize];
+    if key.len() > tmp.len() || chunk.decode_head(key.len() as u32, &mut tmp).is_err() {
+        return false;
     }
+    key.copy_from_slice(&tmp[..key.len()]);
+    true
 }
 fn decode_cc_run(chunk: &CcChunk<'_>, start: u32, cnt: u32, dst: &mut [i64]) -> bool {
     let idx: Vec<u32> = (start..start + cnt).collect();
     chunk.decode_sel(&idx, dst).is_ok()
 }
-#[derive(Debug)]
-pub struct SiftCgordDecodeAddrsArgs<'a0> {
-    pub ab: *const u8,
-    pub alen: u32,
-    pub pad: u32,
-    pub m: u32,
-    pub key: *const i64,
-    pub a0: &'a0 mut u32,
-    pub a1: u32,
-    pub addr: *mut u64,
-}
-pub unsafe fn sift_cgord_decode_addrs(
-    SiftCgordDecodeAddrsArgs { ab, alen, pad, m, key, a0, a1, addr }: SiftCgordDecodeAddrsArgs<'_>,
-) -> bool {
-    unsafe {
-        let mut s = *a0;
-        if a1 > m || s >= a1 {
-            return s >= a1;
-        }
-        if ab.is_null() || addr.is_null() {
-            return false;
-        }
-        let ob = if pad != 0 { (pad >> 8) & 0xF } else { 9 };
-        let mask = (1u64 << ob) - 1;
-        let ablob = sift_pg_base::guard::opt_slice(ab, alen as usize);
-        if (pad & SIFT_CGORD_GAPS) != 0 {
-            if key.is_null() || ablob.len() < 8 {
-                return false;
-            }
-            let flen = u32::from_le_bytes([ablob[0], ablob[1], ablob[2], ablob[3]]);
-            let nf = u32::from_le_bytes([ablob[4], ablob[5], ablob[6], ablob[7]]);
-            let g_off = 8 + (align8_u64(u64::from(flen)) as usize);
-            if nf == 0 || nf >= m || g_off > ablob.len() {
-                return false;
-            }
-            let ks = sift_pg_base::guard::opt_slice(key, a1 as usize);
-            while s > 0 && ks[s as usize] == ks[s as usize - 1] {
-                s -= 1;
-            }
-            let mut before = if s > 0 { 1u32 } else { 0u32 };
-            for i in 1..(s as usize) {
-                if ks[i] != ks[i - 1] {
-                    before += 1;
-                }
-            }
-            let mut f = 0u32;
-            for i in (s as usize)..(a1 as usize) {
-                if i == 0 || ks[i] != ks[i - 1] {
-                    f += 1;
-                }
-            }
-            if before + f > nf || (s - before) + (a1 - s - f) > m - nf {
-                return false;
-            }
-            let Ok(fc) = CcChunk::open_rows(&ablob[8..8 + flen as usize], false, nf, &CAbiHost) else {
-                return false;
-            };
-            let Ok(gc) = CcChunk::open_rows(&ablob[g_off..], false, m - nf, &CAbiHost) else {
-                return false;
-            };
-            let mut fv = vec![0i64; f as usize];
-            let ng = (a1 - s - f) as usize;
-            let mut gv = vec![0i64; ng];
-            if !decode_cc_run(&fc, before, f, &mut fv) {
-                return false;
-            }
-            if ng > 0 && !decode_cc_run(&gc, s - before, ng as u32, &mut gv) {
-                return false;
-            }
-            let (mut fi, mut gi, mut prev) = (0usize, 0usize, 0u64);
-            for i in (s as usize)..(a1 as usize) {
-                if i == 0 || ks[i] != ks[i - 1] {
-                    prev = fv[fi] as u64;
-                    fi += 1;
-                } else {
-                    prev = prev.wrapping_add(gv[gi] as u64).wrapping_add(1);
-                    gi += 1;
-                }
-                addr.add(i).write(((prev >> ob) << 16) | (prev & mask));
-            }
-            *a0 = s;
-            return true;
-        }
-        let Ok(ac) = CcChunk::open_rows(ablob, false, m, &CAbiHost) else {
-            return false;
-        };
-        let cnt = (a1 - s) as usize;
-        let mut vals = vec![0i64; cnt];
-        if !decode_cc_run(&ac, s, cnt as u32, &mut vals) {
-            return false;
-        }
-        for (idx, &v) in vals.iter().enumerate() {
-            let u = v as u64;
-            addr.add(s as usize + idx).write(((u >> ob) << 16) | (u & mask));
-        }
-        true
+pub fn sift_cgord_decode_addrs(
+    ablob: &[u8],
+    pad: u32,
+    m: u32,
+    ks: &[i64],
+    mut s: u32,
+    addr: &mut [u64],
+) -> Option<u32> {
+    let a1 = u32::try_from(addr.len()).ok()?;
+    if ks.len() != addr.len() || a1 > m || s > a1 {
+        return None;
     }
+    if s == a1 {
+        return Some(s);
+    }
+    let ob = if pad != 0 { (pad >> 8) & 0xF } else { 9 };
+    let mask = (1u64 << ob) - 1;
+
+    if (pad & SIFT_CGORD_GAPS) != 0 {
+        if ablob.len() < 8 {
+            return None;
+        }
+        let flen = u32::from_le_bytes([ablob[0], ablob[1], ablob[2], ablob[3]]);
+        let nf = u32::from_le_bytes([ablob[4], ablob[5], ablob[6], ablob[7]]);
+        let g_off = 8 + (align8_u64(u64::from(flen)) as usize);
+        if nf == 0 || nf >= m || g_off > ablob.len() {
+            return None;
+        }
+
+        while s > 0 && ks[s as usize] == ks[s as usize - 1] {
+            s -= 1;
+        }
+        let mut before = if s > 0 { 1u32 } else { 0u32 };
+        for i in 1..(s as usize) {
+            if ks[i] != ks[i - 1] {
+                before += 1;
+            }
+        }
+        let mut f = 0u32;
+        for i in (s as usize)..(a1 as usize) {
+            if i == 0 || ks[i] != ks[i - 1] {
+                f += 1;
+            }
+        }
+        if before + f > nf || (s - before) + (a1 - s - f) > m - nf {
+            return None;
+        }
+        let Ok(fc) = CcChunk::open_rows(&ablob[8..8 + flen as usize], false, nf, &CAbiHost) else {
+            return None;
+        };
+        let Ok(gc) = CcChunk::open_rows(&ablob[g_off..], false, m - nf, &CAbiHost) else {
+            return None;
+        };
+        let mut fv = vec![0i64; f as usize];
+        let ng = (a1 - s - f) as usize;
+        let mut gv = vec![0i64; ng];
+        if !decode_cc_run(&fc, before, f, &mut fv) {
+            return None;
+        }
+        if ng > 0 && !decode_cc_run(&gc, s - before, ng as u32, &mut gv) {
+            return None;
+        }
+        let (mut fi, mut gi, mut prev) = (0usize, 0usize, 0u64);
+        for i in (s as usize)..(a1 as usize) {
+            if i == 0 || ks[i] != ks[i - 1] {
+                prev = fv[fi] as u64;
+                fi += 1;
+            } else {
+                prev = prev.wrapping_add(gv[gi] as u64).wrapping_add(1);
+                gi += 1;
+            }
+            addr[i] = ((prev >> ob) << 16) | (prev & mask);
+        }
+        return Some(s);
+    }
+    let Ok(ac) = CcChunk::open_rows(ablob, false, m, &CAbiHost) else {
+        return None;
+    };
+    let cnt = (a1 - s) as usize;
+    let mut vals = vec![0i64; cnt];
+    if !decode_cc_run(&ac, s, cnt as u32, &mut vals) {
+        return None;
+    }
+    for (idx, &v) in vals.iter().enumerate() {
+        let u = v as u64;
+        addr[s as usize + idx] = ((u >> ob) << 16) | (u & mask);
+    }
+    Some(s)
 }
 #[derive(Debug)]
-pub struct SiftCgordDecodeArgs {
-    pub kb: *const u8,
-    pub klen: u32,
-    pub ab: *const u8,
-    pub alen: u32,
+pub struct SiftCgordDecodeArgs<'a> {
+    pub kb: &'a [u8],
+    pub ab: &'a [u8],
     pub pad: u32,
-    pub m: u32,
     pub first: i64,
-    pub w: u32,
-    pub key: *mut i64,
-    pub addr: *mut u64,
+    pub key: &'a mut [i64],
+    pub addr: &'a mut [u64],
 }
 pub unsafe fn sift_cgord_decode(
-    SiftCgordDecodeArgs { kb, klen, ab, alen, pad, m, first, w, key, addr }: SiftCgordDecodeArgs,
+    SiftCgordDecodeArgs { kb, ab, pad, first, key, addr }: SiftCgordDecodeArgs<'_>,
 ) -> bool {
+    let m = key.len() as u32;
+    if addr.len() != key.len() {
+        return false;
+    }
     unsafe {
-        let take = w.min(m);
         if (pad & SIFT_CGORD_SEEK) != 0 {
             let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
-            if !sift_cgord_seek_open(SiftCgordSeekOpenArgs { s: &raw mut s, kb, klen, ab, alen, pad, m, first }) {
+            if !sift_cgord_seek_open(&mut s, kb, ab, pad, m, first) {
                 return false;
             }
             let sr = s;
-            let mut b = 0u32;
-            while b * (SIFT_CGORD_SUB as u32) < take {
+            for b in 0..m.div_ceil(SIFT_CGORD_SUB as u32) {
                 if !sift_cgord_seek_decode(&sr, b, key, addr) {
                     return false;
                 }
-                b += 1;
             }
             return true;
         }
-        let mut a0 = 0u32;
-        sift_cgord_decode_keys(kb, klen, m, take, key);
-        sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs { ab, alen, pad, m, key, a0: &mut a0, a1: take, addr })
+        sift_cgord_decode_keys(kb, m, key) && sift_cgord_decode_addrs(ab, pad, m, key, 0, addr).is_some()
     }
 }
-#[derive(Debug)]
-pub struct SiftCgordDecodeCompactArgs {
-    pub kb: *const u8,
-    pub klen: u32,
-    pub ab: *const u8,
-    pub alen: u32,
-    pub pad: u32,
-    pub m: u32,
-    pub first: i64,
-    pub w: u32,
-    pub kmin: *mut i64,
-    pub sh: *mut u32,
-    pub addr: *mut u64,
-}
-pub unsafe fn sift_cgord_decode_compact(
-    SiftCgordDecodeCompactArgs { kb, klen, ab, alen, pad, m, first, w, kmin, sh, addr }: SiftCgordDecodeCompactArgs,
-) -> bool {
-    unsafe {
-        if !kmin.is_null() {
-            if !sift_gq_decode(kb, klen, m, first, kmin, sh) {
-                return false;
-            }
-        }
-        let take = w.min(m) as usize;
-        if ab.is_null() || addr.is_null() {
-            return false;
-        }
-        let ablob = sift_pg_base::guard::opt_slice(ab, alen as usize);
-        let Ok(chunk) = CcChunk::open_rows(ablob, false, m, &CAbiHost) else {
-            return false;
-        };
-        let mut tmp = vec![0i64; m as usize];
-        if chunk.decode_head(take as u32, &mut tmp).is_err() {
-            return false;
-        }
-        let ob = (pad >> 8) & 0xF;
-        let mask = (1u64 << ob) - 1;
-        for (i, &v) in tmp[..take].iter().enumerate() {
-            let u = v as u64;
-            addr.add(i).write(((u >> ob) << 16) | (u & mask));
-        }
-        true
-    }
-}
-pub unsafe fn sift_cgord_group_bounds(
-    kmin: *mut i64,
-    key: *mut i64,
-    exact: *mut u64,
-    m: u32,
+pub fn sift_cgord_decode_compact(
+    kb: &[u8],
+    ab: &[u8],
+    pad: u32,
     first: i64,
-    anch: *const u8,
+    kmin: Option<&mut [i64]>,
+    addr: &mut [u64],
+) -> Option<u32> {
+    let sh = match kmin {
+        Some(k) if k.len() == addr.len() => sift_gq_decode(kb, first, k)?,
+        Some(_) => return None,
+        None => 0,
+    };
+    let m = addr.len().try_into().ok()?;
+    let chunk = CcChunk::open_rows(ab, false, m, &CAbiHost).ok()?;
+    let mut tmp = vec![0i64; addr.len()];
+    chunk.decode_head(m, &mut tmp).ok()?;
+    let ob = (pad >> 8) & 0xf;
+    let mask = (1u64 << ob) - 1;
+    for (a, v) in addr.iter_mut().zip(tmp) {
+        let u = v as u64;
+        *a = ((u >> ob) << 16) | (u & mask);
+    }
+    Some(sh)
+}
+pub fn sift_cgord_group_bounds(
+    km: &mut [i64],
+    key: &mut [i64],
+    exact: &mut [u64],
+    first: i64,
+    anch: &[u8],
     n: u32,
 ) -> bool {
-    unsafe {
-        if kmin.is_null() || key.is_null() || exact.is_null() || (n > 0 && anch.is_null()) {
+    let pk_off = align8_u64(u64::from(n) * 2) as usize;
+    let n = n as usize;
+    let m = km.len();
+    if m == 0 || n >= m || key.len() < m || exact.len() < m.div_ceil(64) || anch.len() < pk_off + 8 * n {
+        return false;
+    }
+    let (mut i, mut base, mut qa) = (1, first, km[0]);
+    for next in 0..=n {
+        let p = if next == n { m } else { usize::from(u16::from_le_bytes([anch[next * 2], anch[next * 2 + 1]])) };
+        if p < i || (next < n && p >= m) {
             return false;
         }
-        let pk_off = align8_u64(u64::from(n) * 2) as usize;
-        let km = sift_pg_base::guard::opt_slice_mut(kmin, m as usize);
-        let (mut i, mut base) = (1usize, first);
-        let mut qa = km[0];
-        for next in 0..=(n as usize) {
-            let p = if next < (n as usize) {
-                let pb = sift_pg_base::guard::opt_slice(anch.add(next * 2), 2);
-                usize::from(u16::from_le_bytes([pb[0], pb[1]]))
-            } else {
-                m as usize
-            };
-            if p < i || p > (m as usize) || (next < (n as usize) && p == (m as usize)) {
-                return false;
-            }
-            let shift = (base as u64).wrapping_sub(qa as u64);
-            for slot in &mut km[i..p] {
-                *slot = (*slot as u64).wrapping_add(shift) as i64;
-            }
-            if next == (n as usize) {
-                break;
-            }
-            base = i64::from_le(core::ptr::read_unaligned(anch.add(pk_off + next * 8).cast::<i64>()));
-            qa = km[p];
-            key.add(p).write(base);
-            *exact.add(p / 64) |= 1u64 << (p % 64);
-            km[p] = base;
-            i = p + 1;
+        let shift = base.wrapping_sub(qa);
+        for slot in &mut km[i..p] {
+            *slot = slot.wrapping_add(shift);
         }
-        true
+        if next == n {
+            break;
+        }
+        let at = pk_off + next * 8;
+        base = sift_abi::bytes::i64_at(anch, at);
+        qa = km[p];
+        key[p] = base;
+        exact[p / 64] |= 1u64 << (p % 64);
+        km[p] = base;
+        i = p + 1;
     }
+    true
 }

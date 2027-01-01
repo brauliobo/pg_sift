@@ -1,8 +1,8 @@
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
 use crate::cd::dir_cov::sift_cddir_cov_page_check;
 pub use crate::cd::dir_cov::{
-    sift_cddir_cov_extract_page, sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr, sift_cddir_cov_page_items,
-    sift_cddir_cov_sort_merge, sift_cddir_page_is_v2,
+    sift_cddir_cov_extract_page, sift_cddir_cov_extract_records, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge,
+    sift_cddir_page_is_v2,
 };
 pub use crate::cd::exec::sift_rs_decode_cd_page_prev_xids;
 pub use crate::col_delta_abi::CSiftCdCoverage;
@@ -87,11 +87,10 @@ fn entry_of_batch(blk: u32, b: &CSiftColDeltaBatch) -> CSiftColDeltaDirEntry {
         attnum_bloom: b.attnum_bloom,
     }
 }
-pub unsafe fn sift_cddir_entry_wanted(e: *const CSiftColDeltaDirEntry, prune: *const CSiftColDeltaPrune) -> bool {
-    if prune.is_null() {
+pub fn sift_cddir_entry_wanted(ent: &CSiftColDeltaDirEntry, prune: Option<&CSiftColDeltaPrune>) -> bool {
+    let Some(pr) = prune else {
         return true;
-    }
-    let (ent, pr) = unsafe { (&*e, &*prune) };
+    };
     if pr.part_gen != 0 && ent.part_gen != 0 && ent.part_gen != pr.part_gen {
         return false;
     }
@@ -100,17 +99,16 @@ pub unsafe fn sift_cddir_entry_wanted(e: *const CSiftColDeltaDirEntry, prune: *c
     }
     pr.attnum_bloom == 0 || (ent.attnum_bloom & pr.attnum_bloom) != 0
 }
-pub unsafe fn sift_cddir_entry_of_page(blk: u32, page: *const c_char) -> CSiftColDeltaDirEntry {
+pub fn sift_cddir_entry_of_page(blk: u32, page: &[u8; BLCKSZ]) -> CSiftColDeltaDirEntry {
     let mut seen = crate::cd::compact::CSiftColDeltaBatch::default();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_col_delta_page_summary(page.cast(), &mut seen, eb)
+            crate::host::sift_rs_col_delta_page_summary(page.as_ptr().cast(), &mut seen, eb)
         });
     }
     entry_of_batch(blk, &seen)
 }
-unsafe fn seal_used(page: *mut c_char, used: usize) {
-    let page = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
+fn seal_used(page: &mut [u8; BLCKSZ], used: usize) {
     page_set_used(page, used);
     page_seal(page);
 }
@@ -137,7 +135,7 @@ pub unsafe extern "C" fn sift_cddir_page_init(
             min_xid: 0,
             max_xid: 0,
         };
-        seal_used(page, size_of::<CSiftColDeltaDirHdr>());
+        seal_used(&mut *page.cast(), size_of::<CSiftColDeltaDirHdr>());
     }
 }
 #[inline]
@@ -151,28 +149,14 @@ fn widen_xids(h: &mut CSiftColDeltaDirHdr, lo: u64, hi: u64) {
     }
 }
 #[inline]
-unsafe fn upgrade_dir_mask(page: *mut c_char) {
-    unsafe {
-        let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
-        let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
-        if (h.flags & SIFT_CDDIR_CHAIN_MASK) == 0 {
-            let mut mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
-                let ents = {
-                    let ptr: *const CSiftColDeltaDirEntry = data.add(size_of::<CSiftColDeltaDirHdr>()).cast();
-                    opt_slice(ptr, h.nentries as usize)
-                };
-                let mut m = 0u32;
-                for e in ents {
-                    m |= cd_chain_mask(e.attnum_bloom);
-                }
-                m
-            } else {
-                u32::MAX
-            };
-            let _ = &mut mask;
-            h.flags |= SIFT_CDDIR_CHAIN_MASK;
-            h.chain_mask = mask;
-        }
+fn upgrade_dir_mask(h: &mut CSiftColDeltaDirHdr, entries: &[CSiftColDeltaDirEntry]) {
+    if h.flags & SIFT_CDDIR_CHAIN_MASK == 0 {
+        h.chain_mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
+            entries.iter().fold(0, |mask, e| mask | cd_chain_mask(e.attnum_bloom))
+        } else {
+            u32::MAX
+        };
+        h.flags |= SIFT_CDDIR_CHAIN_MASK;
     }
 }
 pub unsafe extern "C" fn sift_cddir_page_append_batch(
@@ -196,7 +180,8 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
             eb.status = SiftStatus::ErrInvariant as u32;
             sift_pg_raise_status(ptr::null_mut(), SiftStatus::ErrInvariant, &eb);
         }
-        upgrade_dir_mask(page);
+        let existing = opt_slice(data.add(size_of::<CSiftColDeltaDirHdr>()).cast(), h.nentries as usize);
+        upgrade_dir_mask(h, existing);
         let slice = sift_pg_base::guard::opt_slice(ents, n.max(0) as usize);
         for e in slice {
             h.chain_mask |= cd_chain_mask(e.attnum_bloom);
@@ -209,16 +194,17 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
         h.total_delta_pages += slice.len() as u32;
         widen_xids(h, min_xid, max_xid);
         let used = size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
-        seal_used(page, used);
+        seal_used(&mut *page.cast(), used);
     }
 }
 pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *const CSiftColDeltaBatch) {
     unsafe {
         crate::leaf::cd_fold::cd_phase_visit(29);
         let b = &*b_ptr;
-        upgrade_dir_mask(page);
         let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
+        let existing = opt_slice(data.add(size_of::<CSiftColDeltaDirHdr>()).cast(), h.nentries as usize);
+        upgrade_dir_mask(h, existing);
         h.chain_mask |= cd_chain_mask(b.attnum_bloom);
         let last_ptr =
             data.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>().add((h.nentries - 1) as usize);
@@ -235,8 +221,8 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *c
         if b.nentries > 0 {
             widen_xids(h, b.min_xid, b.max_xid);
         }
-        if sift_cddir_page_is_v2(page.cast_const()) {
-            crate::cd::api::sift_cddir_cov_page_widen_last(page, b_ptr);
+        if sift_cddir_page_is_v2(opt_slice(page.cast(), BLCKSZ)) {
+            crate::cd::api::sift_cddir_cov_page_widen_last(&mut *page.cast(), opt_slice(b.bytes, b.nbytes as usize));
         } else {
             page_seal(&mut *page.cast());
         }
@@ -288,9 +274,8 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             return ERR_ROOM.as_ptr();
         }
         if v2 {
-            let cwhy = sift_cddir_cov_page_check(opt_slice(page.cast::<u8>(), BLCKSZ));
-            if !cwhy.is_null() {
-                return cwhy;
+            if let Err(why) = sift_cddir_cov_page_check(opt_slice(page.cast(), BLCKSZ)) {
+                return why.as_ptr();
             }
         }
         if (h.total_delta_pages == h.nentries) != (h.next_dir_blk == INVALID_BLOCK_NUMBER) {
@@ -338,37 +323,66 @@ pub unsafe extern "C" fn sift_cddir_page_span(
         ptr::null()
     }
 }
-pub unsafe fn sift_rs_cddir_read_selected(
-    ent: *const CSiftColDeltaDirEntry,
-    n: c_int,
-    wanted: *const u8,
-    keep: c_int,
-    reader: *const CSiftColDeltaPageReader,
-    out: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cddir_read_entries(
+    entries: &[CSiftColDeltaDirEntry],
+    coverage: Option<&[CSiftCdCoverage]>,
+    rdr: &CSiftColDeltaPageReader,
+    prune: Option<&CSiftColDeltaPrune>,
+    chain: &mut CSiftColDeltaChain,
+) -> Result<*const c_char, sift_host::SiftError> {
+    let mut wanted = vec![1u8; entries.len()];
+    let covered = if let (Some(cov), Some(pr)) = (coverage, prune.filter(|p| p.part_gen != 0)) {
+        wanted.fill(0);
+        sift_table_f2::col_delta::dir_cov::cov_mark_pages(
+            cov,
+            pr.part_gen,
+            pr.by_granule,
+            pr.granule_lo,
+            pr.granule_hi,
+            &mut wanted,
+        );
+        true
+    } else {
+        false
+    };
+    let mut keep = 0;
+    for (e, w) in entries.iter().zip(&mut wanted) {
+        if *w != 0 && sift_cddir_entry_wanted(e, prune) {
+            keep += 1;
+        } else {
+            *w = 0;
+        }
+    }
+    chain.nchain = entries.len() as c_int;
+    chain.npages = 0;
     unsafe {
+        if covered && keep == 0 {
+            sift_r3_cdd_inc_v2_neg_hits();
+            chain.arena = ptr::null_mut();
+            chain.blks = ptr::null_mut();
+            return Ok(ptr::null());
+        }
         let count = keep.max(1) as usize;
         let arena = pg_alloc_in(ptr::null_mut(), count * BLCKSZ, false)?.cast::<c_char>();
         let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
-        let (chain, rdr) = (&mut *out, &*reader);
+
         chain.arena = arena.cast();
         chain.blks = blks;
-        chain.nchain = n;
+
         let mut why = ptr::null();
-        for i in 0..n {
-            if *wanted.add(i as usize) == 0 {
+        for (i, e_cur) in entries.iter().enumerate() {
+            if wanted[i] == 0 {
                 continue;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let (dst, e_cur) = (chain.arena.add((chain.npages as usize) * BLCKSZ), &*ent.add(i as usize));
+            let dst = chain.arena.add((chain.npages as usize) * BLCKSZ);
             why = sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast())?;
             if why.is_null() {
                 why = sift_col_delta_page_check(dst);
             }
             if why.is_null() {
-                let prev = if i == 0 { INVALID_BLOCK_NUMBER } else { (*ent.add((i - 1) as usize)).blkno };
-                why = sift_col_delta_check_link(dst, i + 1, prev);
+                let prev = if i == 0 { INVALID_BLOCK_NUMBER } else { entries[i - 1].blkno };
+                why = sift_col_delta_check_link(dst, i as i32 + 1, prev);
             }
             *chain.blks.add(chain.npages as usize) = e_cur.blkno;
             chain.npages += 1;
@@ -376,97 +390,19 @@ pub unsafe fn sift_rs_cddir_read_selected(
                 break;
             }
         }
-        *why_out = why;
-        Ok(())
+        Ok(why)
     }
 }
-pub unsafe fn sift_rs_cddir_read_entries(
-    ent: *const CSiftColDeltaDirEntry,
-    n: c_int,
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CSiftColDeltaPrune,
-    out: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let count = n.max(0) as usize;
-        let mut wanted = vec![0u8; count.max(1)];
-        let mut keep = 0;
-        for (i, w) in wanted.iter_mut().enumerate().take(count) {
-            let ok = sift_cddir_entry_wanted(ent.add(i), prune);
-            if ok {
-                *w = 1;
-                keep += 1;
-            }
-        }
-        crate::guard::run_ffi(err, || sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out))
-    }
-}
-pub unsafe fn sift_rs_cddir_read_entries_cov(
-    ent_slice: (*const CSiftColDeltaDirEntry, c_int),
-    cov_slice: (*const CSiftCdCoverage, u32),
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CSiftColDeltaPrune,
-    out: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (ent, n) = ent_slice;
-    let (cov, ncov) = cov_slice;
-    unsafe {
-        if prune.is_null() || (*prune).part_gen == 0 {
-            return sift_rs_cddir_read_entries(ent, n, reader, prune, out, why_out, err);
-        }
-        let count = n.max(0) as usize;
-        let mut wanted = vec![0u8; count.max(1)];
-        let pr = &*prune;
-        let _ = sift_table_f2::col_delta::dir_cov::cov_mark_pages(
-            opt_slice(cov, ncov as usize),
-            pr.part_gen,
-            pr.by_granule,
-            pr.granule_lo,
-            pr.granule_hi,
-            &mut wanted[..count],
-        );
-        let mut keep = 0;
-        for (i, w) in wanted.iter_mut().enumerate().take(count) {
-            if *w != 0 && sift_cddir_entry_wanted(ent.add(i), prune) {
-                keep += 1;
-            } else {
-                *w = 0;
-            }
-        }
-        if keep == 0 {
-            sift_r3_cdd_inc_v2_neg_hits();
-            let c = &mut *out;
-            c.arena = ptr::null_mut();
-            c.blks = ptr::null_mut();
-            c.npages = 0;
-            c.nchain = n;
-            *why_out = ptr::null();
-            return SiftStatus::Ok;
-        }
-        crate::guard::run_ffi(err, || sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out))
-    }
-}
-pub unsafe fn sift_rs_col_delta_chain_extents(
+pub unsafe fn sift_rs_col_delta_chain_extents<'a>(
+    cx: sift_pg_base::pg::McxtRef<'a>,
     c: &CSiftColDeltaChain,
-    n_out: *mut c_int,
-    ext_out: *mut *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let total = (c.npages + c.ndir).max(0) as usize;
-        let x = pg_alloc_in(ptr::null_mut(), total.max(1) * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
-        for (i, &blk) in opt_slice(c.blks, c.npages.max(0) as usize).iter().enumerate() {
-            x.add(i).write(CSiftExtent { start: blk, nblocks: 1 });
-        }
-        let base = c.npages.max(0) as usize;
-        for (i, &blk) in opt_slice(c.dir_blks, c.ndir.max(0) as usize).iter().enumerate() {
-            x.add(base + i).write(CSiftExtent { start: blk, nblocks: 1 });
-        }
-        *n_out = total as i32;
-        *ext_out = x;
-        Ok(())
+) -> Result<sift_pg_base::pg::PgSlice<'a, CSiftExtent>, sift_host::SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    let data = unsafe { opt_slice(c.blks, c.npages.max(0) as usize) };
+    let dirs = unsafe { opt_slice(c.dir_blks, c.ndir.max(0) as usize) };
+    let mut out = cx.zeroed_slice(data.len() + dirs.len())?;
+    for (slot, &start) in out.iter_mut().zip(data.iter().chain(dirs)) {
+        *slot = CSiftExtent { start, nblocks: 1 };
     }
+    Ok(out)
 }

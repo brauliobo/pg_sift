@@ -57,8 +57,6 @@
 #include "postgres/callbacks/am.h"
 extern uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0);
 extern const struct {
-	Datum * (*sift_rs_tbl_slot_values)(TupleDesc desc, TupleTableSlot *slot);
-	void (*sift_rs_tbl_slot_values_free)(TupleDesc desc, TupleTableSlot *slot, Datum *values);
 	HeapTuple (*sift_tbl_paths_trg_rs)(FunctionCallInfo fcinfo);
 	Oid (*sift_tblref_in_rs)(const char *input, Node *context, bool *is_null);
 	HeapTuple (*sift_table_option_values_trg_rs)(FunctionCallInfo fcinfo);

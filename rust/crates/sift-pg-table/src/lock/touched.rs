@@ -2,7 +2,7 @@ use crate::common::CSiftTouched;
 use crate::host_helpers::{host_alloc, host_free};
 use core::cell::{Cell, RefCell};
 use core::mem::{align_of, size_of};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::RowLockKey;
@@ -176,9 +176,8 @@ sift_pg_base::pg_backend_local! {
     static TOUCHED_HOST: Cell<Option<CTouchedHostOps>> = const { Cell::new(None) };
     static TOUCHED: RefCell<TouchedCore<PgTouchedStorage>> = RefCell::new(TouchedCore::default());
 }
-pub unsafe fn sift_rs_touched_set_host_ops(ops: *const CTouchedHostOps) {
-    let val = unsafe { ops.as_ref() }.copied();
-    TOUCHED_HOST.with(|c| c.set(val));
+pub fn sift_rs_touched_set_host_ops(ops: &CTouchedHostOps) {
+    TOUCHED_HOST.with(|c| c.set(Some(*ops)));
 }
 pub fn sift_rs_touched_cx_gone() {
     TOUCHED.with(|cell| cell.borrow_mut().cx_gone());
@@ -186,51 +185,40 @@ pub fn sift_rs_touched_cx_gone() {
 pub fn collect_staged_tids_for(loc: RelFileLocator, dst: &mut [u64]) -> u32 {
     TOUCHED.with(|cell| cell.borrow().collect_staged_tids(loc, dst))
 }
-pub type SpillWriteCb = unsafe fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
-pub unsafe fn sift_rs_touched_add_by(
-    k: *const RowLockKey,
+pub type SpillWriteCb = fn(&[TouchedSpillRec]) -> Result<(), SiftError>;
+pub fn sift_rs_touched_add_by(
+    k: &RowLockKey,
     part_id: u64,
     xid: u32,
     sub: u32,
-    can_spill: bool,
     spill_cb: Option<SpillWriteCb>,
-    added_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let key = *k;
-        let host = TOUCHED_HOST.with(Cell::get);
-        let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
-        if already {
-            sift_pg_base::guard::write_opt(added_out, false);
-            return Ok(());
-        }
-        let spill_batch = if can_spill && spill_cb.is_some() {
-            TOUCHED.with(|cell| {
-                let mut tbl = cell.borrow_mut();
-                if tbl.should_spill(sub) { Some(tbl.take_spill_batch()) } else { None }
-            })
-        } else {
-            None
-        };
-        if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
-            let c_batch: Vec<CSiftTouched> = batch.iter().copied().map(crate::common::CSiftTouched::from).collect();
-            let mut local_eb = SiftErrBuf::default();
-            let st = cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb);
-            if st != SiftStatus::Ok {
-                TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
-                return Err(crate::common::host_err(st, &local_eb));
-            }
-        }
-        if let Some(ops) = host {
-            let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
-            if room_need > 0 {
-                let _ = (ops.cache_room)(room_need);
-            }
-        }
-        TOUCHED.with(|cell| cell.borrow_mut().insert_unchecked(TouchedSpillRec { key, part_id, xid, subxid: sub }))?;
-        sift_pg_base::guard::write_opt(added_out, true);
-        Ok(())
+) -> Result<bool, SiftError> {
+    let key = *k;
+    let host = TOUCHED_HOST.with(Cell::get);
+    let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
+    if already {
+        return Ok(false);
     }
+    if let Some(cb) = spill_cb {
+        let batch = TOUCHED.with(|cell| {
+            let mut tbl = cell.borrow_mut();
+            tbl.should_spill(sub).then(|| tbl.take_spill_batch())
+        });
+        if let Some(batch) = batch
+            && let Err(err) = cb(&batch)
+        {
+            TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
+            return Err(err);
+        }
+    }
+    if let Some(ops) = host {
+        let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
+        if room_need > 0 {
+            let _ = unsafe { (ops.cache_room)(room_need) };
+        }
+    }
+    TOUCHED.with(|cell| cell.borrow_mut().insert_unchecked(TouchedSpillRec { key, part_id, xid, subxid: sub }))?;
+    Ok(true)
 }
 pub fn sift_touched_remove(i: u32) -> i32 {
     TOUCHED.with(|cell| {

@@ -1,15 +1,14 @@
 use crate::cd::maint_orch::{McBuildSlotCtx, mc_build_slot_rs};
 use crate::cd::mapcache::{
     ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot, PG_UINT32_MAX,
-    SettledCtx, advance_max, settled_keep_cb, sift_cache_room, sift_col_delta_part_map_unref, sift_r3_mc_cache_commit,
-    sift_r3_mc_map_ref, sift_r3_mc_map_ref_checked, sift_r3_mc_register_hooks, sift_r3_mc_req_info_try,
-    sift_r3_mc_tail_info_try, slot_hit, slot_settled_for,
+    SettledCtx, advance_max, settled_keep_cb, sift_cache_room, sift_r3_mc_cache_commit, sift_r3_mc_map_ref,
+    sift_r3_mc_map_ref_checked, sift_r3_mc_register_hooks, sift_r3_mc_req_info_try, sift_r3_mc_tail_info_try, slot_hit,
+    slot_settled_for,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_shm::RelFileLocator;
 use std::collections::{HashMap, HashSet};
 fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
     from.npages > s.npages
@@ -84,92 +83,52 @@ unsafe fn advance_slot(
             own: false,
             error: None,
         };
-        let mut out_gens = ptr::null_mut();
-        let mut out_ngens: c_int = 0;
-        let mut skipped_bloom = 0u64;
-        let mut cut = false;
-        let mut settled_through = base_st;
-        let mut own = false;
-        let mut stmt_map = ptr::null_mut();
-        let advanced = sift_pg_base::guard::host_out(false, |output, eb| {
-            mc_build_slot_rs(McBuildSlotCtx {
-                rel,
-                e: entry,
-                vt: view_tail,
-                ver,
-                vis,
-                a: anchor,
-                spg: key.part_gen,
-                rpg: req_part_gen,
-                ng: ngranules,
-                g: granule,
-                sg: key.granule,
-                bbloom: built_bloom,
-                w: &mut watch,
-                bmap: base_map,
-                bgens: if base_gens.is_empty() { ptr::null() } else { base_gens.as_ptr() },
-                nbgens: base_gens.len() as i32,
-                bst: base_st,
-                sk_ctx: (&raw mut sctx).cast(),
-                sk_fn: settled_keep_cb,
-                og: &mut out_gens,
-                ong: &mut out_ngens,
-                oskip: &mut skipped_bloom,
-                ocut: &mut cut,
-                ost: &mut settled_through,
-                oown: &mut own,
-                osm: &mut stmt_map,
-                oadv: output,
-                err: eb,
-            })
+        let build = mc_build_slot_rs(McBuildSlotCtx {
+            rel,
+            e: entry,
+            vt: view_tail,
+            ver,
+            vis,
+            a: anchor,
+            spg: key.part_gen,
+            rpg: req_part_gen,
+            ng: ngranules,
+            g: granule,
+            sg: key.granule,
+            bbloom: built_bloom,
+            w: &mut watch,
+            bmap: base_map,
+            bgens: &base_gens,
+            bst: base_st,
+            sk_ctx: (&raw mut sctx).cast(),
+            sk_fn: settled_keep_cb,
         })?;
-        let gens_vec = if !out_gens.is_null() && out_ngens > 0 {
-            let v = sift_pg_base::guard::opt_slice(out_gens, out_ngens.max(0) as usize).to_vec();
-            crate::c::sift_host_free(out_gens);
-            v
-        } else {
-            Vec::new()
-        };
         if let Some(error) = sctx.error {
-            for g in &gens_vec {
-                sift_col_delta_part_map_unref(g.map.cast());
-            }
-            sift_col_delta_part_map_unref(stmt_map.cast());
             return Err(error);
         }
-        let mut ok = advanced;
-        let mut unref_stmt: *mut c_void = ptr::null_mut();
-        MC.with(|c| {
+        let Some(mut build) = build else {
+            return Ok((false, ptr::null_mut()));
+        };
+        let ok = MC.with(|c| {
             let mut st = c.borrow_mut();
-            if let Some(s) = st.slots.get_mut(&key)
-                && ok
-            {
-                for g in gens_vec {
-                    s.set_map(g.part_gen, g.map, g.map_bytes);
-                }
-                s.watch = watch;
-                s.skipped_bloom |= skipped_bloom;
-                advance_max(&mut s.writers.settled_through, settled_through);
-                for x in sctx.added {
-                    s.writers.add(x);
-                }
-                if key.mvcc {
-                    s.writers.prune(info.snap_xmin);
-                }
-                s.own = s.own || own || sctx.own;
-                s.cut = cut;
-                if s.doomed {
-                    if !stmt_map.is_null() {
-                        unref_stmt = stmt_map;
-                        stmt_map = ptr::null_mut();
-                    }
-                    ok = false;
-                }
+            let Some(s) = st.slots.get_mut(&key) else { return false };
+            for g in build.gens.drain(..) {
+                s.set_map(g.part_gen, g.map, g.map_bytes);
             }
+            s.watch = watch;
+            s.skipped_bloom |= build.skipped_bloom;
+            advance_max(&mut s.writers.settled_through, build.settled_through);
+            for x in sctx.added {
+                s.writers.add(x);
+            }
+            if key.mvcc {
+                s.writers.prune(info.snap_xmin);
+            }
+            s.own |= sctx.own;
+            s.cut = build.cut;
+            !s.doomed
         });
-        if !unref_stmt.is_null() {
-            sift_col_delta_part_map_unref(unref_stmt.cast());
-        }
+        let stmt_map = if ok { core::mem::take(&mut build.stmt_map) } else { ptr::null_mut() };
         Ok((ok, stmt_map))
     }
 }
@@ -230,29 +189,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     }: ColDeltaMapcacheGetReq<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut info = CMapCacheReqInfo {
-            loc: RelFileLocator::default(),
-            relhash: 0,
-            part_id: 0,
-            entry_flags: 0,
-            manifest_blk: 0,
-            manifest_gen: 0,
-            disk_tail_blk: 0,
-            appends: 0,
-            recovery: false,
-            snap_type: 0,
-            serializable: false,
-            snap_xmin: 0,
-            snap_xmax: 0,
-            suboverflowed: false,
-            xcnt: 0,
-            subxcnt: 0,
-            xip: ptr::null(),
-            subxip: ptr::null(),
-            cache_limit: 0,
-            scan_bytes: 0,
-        };
-        sift_r3_mc_req_info_try(&*rel, entry.cast(), vis.cast(), &mut info)?;
+        let info = sift_r3_mc_req_info_try(&*rel, &*entry.cast(), &*vis.cast());
         let snap_ok = !info.serializable
             && (info.snap_type == SNAPSHOT_MVCC || info.snap_type == SNAPSHOT_ANY || info.snap_type == SNAPSHOT_DIRTY);
         if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || info.recovery || !snap_ok
@@ -266,7 +203,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         let mut tail_info = crate::cd::mapcache::CMapTailInfo::default();
         let mut have_tail = false;
         if !view_tail.is_null() {
-            sift_r3_mc_tail_info_try(&*rel, entry.cast(), view_tail.cast(), &mut tail_info)?;
+            tail_info = sift_r3_mc_tail_info_try(&*rel, &*entry.cast(), Some(&*view_tail.cast()))?;
             have_tail = true;
         }
         let shared = scope == PG_UINT32_MAX
@@ -311,7 +248,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             return Ok(());
         }
         if !have_tail {
-            sift_r3_mc_tail_info_try(&*rel, entry.cast(), ptr::null(), &mut tail_info)?;
+            tail_info = sift_r3_mc_tail_info_try(&*rel, &*entry.cast(), None)?;
         }
         if !tail_info.has_col_delta || !tail_info.anchor_ok {
             *hit_out = false;

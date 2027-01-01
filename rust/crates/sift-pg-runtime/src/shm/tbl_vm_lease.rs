@@ -8,8 +8,7 @@ use crate::table::leaf::vm::{
     vml_cx_drop as sift_pg_vml_cx_drop, vml_ensure_hooks_try as sift_pg_vml_ensure_hooks_try,
     vml_inval_hits as sift_pg_vml_inval_hits, vml_is_active as sift_pg_vml_is_active,
     vml_is_temp_or_recovery as sift_pg_vml_is_temp_or_recovery, vml_meta_counts_try as sift_pg_vml_meta_counts_try,
-    vml_rel_gone_try as sift_pg_vml_rel_gone_try, vml_rel_info as sift_pg_vml_rel_info,
-    vml_reset_run as sift_pg_vml_reset_run, vml_run_left as sift_pg_vml_run_left,
+    vml_rel_info as sift_pg_vml_rel_info, vml_reset_run as sift_pg_vml_reset_run, vml_run_left as sift_pg_vml_run_left,
     vml_store_clear_pool as sift_pg_vml_store_clear_pool, vml_store_next_vblock as sift_pg_vml_store_next_vblock,
 };
 use core::cell::RefCell;
@@ -232,13 +231,8 @@ pub fn sift_tbl_vm_lease_evict_cb() {
 }
 
 pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store) {
-    let mut loc = RelFileLocator::default();
-    let (mut relid, mut relhash) = (0u32, 0u32);
-    // SAFETY: caller passes an open relation and live store.
-    let next_vblock = unsafe {
-        sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash);
-        sift_pg_vml_store_next_vblock(&*store)
-    };
+    let (loc, next_vblock) =
+        unsafe { (crate::table::leaf::rel_locator(&*rel), sift_pg_vml_store_next_vblock(&*store)) };
     let wake_info = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.woken_epoch == st.xact_epoch && st.woken == loc {
@@ -300,16 +294,12 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                 let Some((s_relid, s_loc)) = stale else {
                     break;
                 };
-                let gone = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_pg_vml_rel_gone_try(s_relid, s_loc.rel_number, output, eb)
-                })?;
+                let gone = crate::table::leaf::sys_rel_gone(s_relid, s_loc.rel_number)?;
                 if gone && let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(s_loc)) {
                     release_shm(&l);
                 }
             }
-            let mut loc = RelFileLocator::default();
-            let (mut relid, mut relhash) = (0u32, 0u32);
-            sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash);
+            let (loc, relid, relhash) = sift_pg_vml_rel_info(&*rel);
             let evicted = VM_LEASES.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if st.map.contains_key(&loc) {
@@ -345,10 +335,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
 }
 
 pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
-    let mut loc = RelFileLocator::default();
-    let (mut relid, mut relhash) = (0u32, 0u32);
-    // SAFETY: caller passes an open relation.
-    unsafe { sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash) };
+    let loc = crate::table::leaf::rel_locator(unsafe { &*rel });
     let slot = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         let l = st.map.get_mut(&loc)?;
@@ -367,10 +354,7 @@ pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
 }
 
 pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
-    let mut loc = RelFileLocator::default();
-    let (mut relid, mut relhash) = (0u32, 0u32);
-    // SAFETY: caller passes an open relation.
-    unsafe { sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash) };
+    let loc = crate::table::leaf::rel_locator(unsafe { &*rel });
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
         release_shm(&l);
     }

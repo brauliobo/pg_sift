@@ -6,7 +6,7 @@ use crate::leaf::{
 use core::cell::RefCell;
 use core::mem::size_of;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::spill::{self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec};
 
@@ -35,41 +35,30 @@ sift_pg_base::pg_backend_local! {
     static SPILL: RefCell<SpillState> = RefCell::new(SpillState::default());
 }
 
-fn spill_close_file(file: *mut sift_abi::HostBufFile) {
-    lock_spill_close(file);
-}
-
 pub fn sift_rowlock_spill_can_write() -> bool {
     SPILL.with(|cell| cell.borrow().runs.len() < SIFT_SPILL_MAX_RUNS)
 }
 pub fn sift_rowlock_spill_has_runs() -> bool {
     SPILL.with(|cell| !cell.borrow().runs.is_empty())
 }
-pub unsafe fn sift_rs_rowlock_spill_write_run(recs: *const CSiftTouched, n: u32) -> Result<(), SiftError> {
-    unsafe {
-        if n == 0 || recs.is_null() || !sift_rowlock_spill_can_write() {
-            return Ok(());
+pub fn sift_rs_rowlock_spill_write_run(recs: &[TouchedSpillRec]) -> Result<(), SiftError> {
+    let mut sorted = recs.to_vec();
+    let uniq = spill::sort_dedup_spill_recs(&mut sorted);
+    let c_sorted: Vec<CSiftTouched> = sorted.into_iter().take(uniq).map(CSiftTouched::from).collect();
+    let bf = lock_spill_create_write(c_sorted.as_ptr().cast(), (c_sorted.len() * size_of::<CSiftTouched>()) as u64)?;
+    let stored = SPILL.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.runs.len() < SIFT_SPILL_MAX_RUNS {
+            st.runs.push(SpillRun { file: bf, nrecs: c_sorted.len() as u32 });
+            true
+        } else {
+            false
         }
-        let mut sorted: Vec<TouchedSpillRec> =
-            opt_slice(recs, n as usize).iter().copied().map(TouchedSpillRec::from).collect();
-        let uniq = spill::sort_dedup_spill_recs(&mut sorted);
-        let c_sorted: Vec<CSiftTouched> = sorted.into_iter().take(uniq).map(CSiftTouched::from).collect();
-        let bf =
-            lock_spill_create_write(c_sorted.as_ptr().cast(), (c_sorted.len() * size_of::<CSiftTouched>()) as u64)?;
-        let stored = SPILL.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.runs.len() < SIFT_SPILL_MAX_RUNS {
-                st.runs.push(SpillRun { file: bf, nrecs: c_sorted.len() as u32 });
-                true
-            } else {
-                false
-            }
-        });
-        if !stored && !bf.is_null() {
-            spill_close_file(bf);
-        }
-        Ok(())
+    });
+    if !stored && !bf.is_null() {
+        lock_spill_close(bf);
     }
+    Ok(())
 }
 
 struct SpillCursor {
@@ -180,20 +169,21 @@ fn dispatch_batch(
     }
 }
 
-fn append_keep(
-    keep_bf: &mut *mut sift_abi::HostBufFile,
-    keep_buf: &mut Vec<CSiftTouched>,
-    keep_nrecs: &mut u32,
-) -> Result<(), SiftError> {
-    if keep_buf.is_empty() {
-        return Ok(());
+impl SpillRun {
+    fn append(&mut self, keep_buf: &mut Vec<CSiftTouched>) -> Result<(), SiftError> {
+        if keep_buf.is_empty() {
+            return Ok(());
+        }
+        lock_spill_append(
+            &mut self.file,
+            keep_buf.as_ptr().cast(),
+            (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
+        )?;
+        self.nrecs += keep_buf.len() as u32;
+        keep_buf.clear();
+        Ok(())
     }
-    lock_spill_append(keep_bf, keep_buf.as_ptr().cast(), (keep_buf.len() * size_of::<CSiftTouched>()) as u64)?;
-    *keep_nrecs += keep_buf.len() as u32;
-    keep_buf.clear();
-    Ok(())
 }
-
 pub fn sift_rs_rowlock_spill_merge_batches(
     loc: Option<RelFileLocator>,
     part_id: u64,
@@ -240,7 +230,7 @@ pub fn sift_rs_rowlock_spill_consume_batches(
     if runs.is_empty() {
         return Ok(());
     }
-    let (mut keep_bf, mut keep_nrecs) = (core::ptr::null_mut(), 0u32);
+    let mut keep = SpillRun { file: core::ptr::null_mut(), nrecs: 0 };
     let res: Result<(), SiftError> = (|| {
         let (mut cursors, _) = init_cursors(&runs, false)?;
         let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
@@ -255,32 +245,32 @@ pub fn sift_rs_rowlock_spill_consume_batches(
             } else {
                 keep_buf.push(CSiftTouched::from(rec));
                 if keep_buf.len() >= SIFT_SPILL_READ_BUF {
-                    append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+                    keep.append(&mut keep_buf)?;
                 }
             }
         }
         let _ = dispatch_batch(each, &mut batch, false)?;
-        append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+        keep.append(&mut keep_buf)?;
         Ok(())
     })();
     if let Err(e) = res {
-        if !keep_bf.is_null() {
-            spill_close_file(keep_bf);
+        if !keep.file.is_null() {
+            lock_spill_close(keep.file);
         }
         return Err(e);
     }
-    if keep_nrecs == 0 {
+    if keep.nrecs == 0 {
         sift_rs_rowlock_spill_reset();
     } else {
         for r in &runs {
             if !r.file.is_null() {
-                spill_close_file(r.file);
+                lock_spill_close(r.file);
             }
         }
         SPILL.with(|cell| {
             let mut st = cell.borrow_mut();
             st.runs.clear();
-            st.runs.push(SpillRun { file: keep_bf, nrecs: keep_nrecs });
+            st.runs.push(keep);
         });
     }
     Ok(())
@@ -290,7 +280,7 @@ pub fn sift_rs_rowlock_spill_reset() {
     let runs = SPILL.with(|cell| core::mem::take(&mut cell.borrow_mut().runs));
     for r in runs {
         if !r.file.is_null() {
-            spill_close_file(r.file);
+            lock_spill_close(r.file);
         }
     }
     lock_spill_reset_host();

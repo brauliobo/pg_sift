@@ -12,7 +12,7 @@ use sift_codec::decode_strs;
 use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
 use sift_pg_base::c::CAbiHost;
 use sift_pg_base::colz;
-struct ParsedDict<'a>(&'a mut SiftCDictC);
+pub(super) struct ParsedDict<'a>(&'a mut SiftCDictC);
 
 impl Drop for ParsedDict<'_> {
     fn drop(&mut self) {
@@ -25,7 +25,7 @@ impl Drop for ParsedDict<'_> {
     }
 }
 impl<'a> ParsedDict<'a> {
-    unsafe fn new(mcxt: Option<&'a HostMemCtx>, n: u32, nbytes: usize) -> Option<Self> {
+    pub(super) unsafe fn new(mcxt: Option<&'a HostMemCtx>, n: u32, nbytes: usize) -> Option<Self> {
         unsafe {
             let cx = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
             let dict = Self(host_alloc(cx, size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>().as_mut()?);
@@ -40,13 +40,13 @@ impl<'a> ParsedDict<'a> {
             (!d.off.is_null() && !d.bytes.is_null()).then_some(dict)
         }
     }
-    fn finish(self) -> *mut SiftCDictC {
-        unsafe {
-            if !sift_cdict_plain_valid(self.0) {
-                return ptr::null_mut();
-            }
-        }
-        ptr::from_mut(core::mem::ManuallyDrop::new(self).0)
+    pub(super) fn into_mut(self) -> &'a mut SiftCDictC {
+        let data = ptr::from_mut(self.0);
+        core::mem::forget(self);
+        unsafe { &mut *data }
+    }
+    fn finish(self) -> Option<&'a mut SiftCDictC> {
+        unsafe { sift_cdict_plain_valid(self.0) }.then(|| self.into_mut())
     }
 }
 unsafe fn parse_blocks<'a>(
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             return match parse_blocks(mcxt, p, form_raw) {
                 Ok(Some((dict, size))) => {
                     sift_pg_base::guard::write_opt(used, size);
-                    dict.finish()
+                    dict.finish().map_or(ptr::null_mut(), ptr::from_mut)
                 }
                 Ok(None) => ptr::null_mut(),
                 Err(msg) => {
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             sift_pg_base::guard::write_slice(dict.0.off, offsets);
             sift_pg_base::guard::write_slice(dict.0.bytes, bytes);
             sift_pg_base::guard::write_opt(used, len);
-            return dict.finish();
+            return dict.finish().map_or(ptr::null_mut(), ptr::from_mut);
         }
         if form_raw != DICT_PLAIN {
             return ptr::null_mut();
@@ -278,6 +278,6 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         sift_pg_base::guard::write_slice(dict.0.off.cast::<u8>(), offsets);
         sift_pg_base::guard::write_slice(dict.0.bytes, bytes);
         sift_pg_base::guard::write_opt(used, DICT_HEAD + offsets.len() + bytes.len());
-        dict.finish()
+        dict.finish().map_or(ptr::null_mut(), ptr::from_mut)
     }
 }

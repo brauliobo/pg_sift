@@ -1,9 +1,9 @@
 use super::agg::SiftSegEntry;
 use super::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
-    SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC,
-    SiftCPackParC, SiftCStrPosC, SiftCSuperLeafC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC,
-    SuperHeaderC, VersUnitC,
+    SIFT_CONN_MAX_CONNECTIONS, SetSummary, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC,
+    SiftCHistDimC, SiftCPackParC, SiftCStrPosC, SiftCSuperLeafC, SiftColPredC, SiftColSBRefC, SiftColSchema,
+    SiftSegHeaderDataC, SuperHeaderC, VersUnitC,
 };
 #[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
@@ -302,15 +302,6 @@ pub struct ZoneWords<'a> {
     pub bad: &'a [u64],
 }
 pub const SET_MEMO_N: usize = 4;
-#[derive(Debug, Copy, Clone)]
-pub struct SetSummary<'c> {
-    pub kind: u8,
-    pub aux: u8,
-    pub n: u32,
-    pub base: i64,
-    pub nbits: u64,
-    pub data: &'c [u8],
-}
 #[derive(Debug)]
 pub struct OpenSets<'c> {
     pub starts: &'c [u64],

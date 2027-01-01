@@ -5,7 +5,6 @@ use crate::host::{sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_
 use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
@@ -37,9 +36,9 @@ sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{
-    ColDeltaLogRs, PendDelLogRs, cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try,
-    cc_cd_follow_try, cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
-    cc_rel_info, cc_stamp_read_try,
+    CacheKind, ColDeltaLogRs, PendDelLogRs, cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try,
+    cc_cd_follow_try, cc_cd_watch_matches, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try, cc_rel_info,
+    cc_stamp_read_try,
 };
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
@@ -156,7 +155,7 @@ pub(crate) unsafe fn with_pending_log<T>(
         let key = ChainKey { part_id: info.part_id, loc: info.loc, head: pd_head };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
             if found.is_probe {
-                cc_pd_set_probe_rel(found.log, rel);
+                cc_pd_set_probe_rel(&mut *found.log.cast(), rel);
             }
             if epoch != 0 && found.checked_epoch == epoch {
                 if !is_uncached {
@@ -359,12 +358,11 @@ pub(crate) unsafe fn with_delta_log(
         }
         let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
         delete_slot_cx(prev_u);
-        let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
-        cc_cd_create_try(&*rel, entry, tv, &mut cx, &mut log_ptr)?;
+        let loaded = cc_cd_create_try(rel, entry, tv)?;
         let slot = HostSlot {
             key,
-            cx: cx.cast(),
-            log: log_ptr,
+            cx: loaded.context.cast(),
+            log: loaded.log.cast(),
             is_probe: false,
             ready: true,
             relhash: info.relhash,
@@ -376,7 +374,7 @@ pub(crate) unsafe fn with_delta_log(
             tick: 0,
         };
         cc_commit_or_uncached(true, slot)?;
-        run(&*log_ptr.cast());
+        run(&*loaded.log);
         Ok(())
     }
 }
@@ -388,10 +386,14 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> Result<(), SiftError> 
             limit > 0 && bytes <= limit && sift_cache_room(bytes)
         };
         if fits_budget {
-            let need_init = CC.with(|c| !core::mem::replace(&mut c.borrow_mut().initialized, true));
+            let need_init = CC.with(|c| !c.borrow().initialized);
             s.tick = {
                 if need_init {
-                    cc_init_host();
+                    if let Err(error) = CacheKind::Chains.init() {
+                        delete_slot_cx(Some(s));
+                        return Err(error);
+                    }
+                    CC.with(|c| c.borrow_mut().initialized = true);
                 }
                 cc_adopt_cached(&*s.cx.cast());
                 sift_cache_tick()

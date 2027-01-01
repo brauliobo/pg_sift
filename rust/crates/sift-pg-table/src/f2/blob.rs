@@ -6,7 +6,7 @@ use sift_pg_base::pg::{McxtRef, RelFields};
 use sift_table_f2::blob::SiftTblBlobRefHdr;
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
 use crate::common::{SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4};
-use crate::leaf::aux::{blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other};
+use crate::leaf::aux::{blob_decompress_datum_try, blob_read_extents_try, damage_other};
 fn ref_is_inline(h: &SiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
 }
@@ -65,24 +65,12 @@ pub fn sift_rs_tbl_blob_read(
     cx: McxtRef<'_>,
 ) -> Result<usize, sift_host::SiftError> {
     let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes)?;
-    let mut datum = 0usize;
-    // SAFETY: `rel` is open; `exts` has `hdr.nextents` entries, `stored` has `hdr.stored_len` bytes, and `cx` is live.
     unsafe {
         let stored = if ref_is_inline(&hdr) {
             inline_bytes
         } else {
             let mut buf = vec![0u8; hdr.stored_len as usize];
-            let mut done = 0u64;
-            blob_read_extents_try(
-                rel,
-                hdr.generation,
-                exts.as_ptr(),
-                hdr.nextents,
-                hdr.stored_len,
-                buf.as_mut_ptr(),
-                &mut done,
-            )?;
-            if done != u64::from(hdr.stored_len) {
+            if blob_read_extents_try(rel, hdr.generation, &exts, &mut buf)? != buf.len() {
                 let rname = rel.name();
                 return Err(damage_other(&format!("a wide value of table \"{rname}\" fails its checksum")));
             }
@@ -92,17 +80,8 @@ pub fn sift_rs_tbl_blob_read(
             let rname = rel.name();
             return Err(damage_other(&format!("a wide value of table \"{rname}\" fails its checksum")));
         }
-        blob_decompress_datum_try(
-            rel,
-            stored.as_ptr(),
-            hdr.stored_len,
-            hdr.raw_len,
-            (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0,
-            cx,
-            &mut datum,
-        )?;
+        blob_decompress_datum_try(rel, &stored, hdr.raw_len, (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0, cx)
     }
-    Ok(datum)
 }
 pub fn sift_rs_tbl_blob_release_ref(
     rel: &HostRel,
@@ -112,7 +91,9 @@ pub fn sift_rs_tbl_blob_release_ref(
     let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes)?;
     for ext in &exts {
         // SAFETY: `release` is a valid mutable `CExtVec`.
-        unsafe { blob_ext_vec_add_try(ptr::from_mut(release), ext) }?;
+        unsafe {
+            sift_pg_core::sys::root::extent::sift_ext_vec_add(ptr::from_mut(release).cast(), ptr::from_ref(ext).cast())
+        };
     }
     Ok(())
 }

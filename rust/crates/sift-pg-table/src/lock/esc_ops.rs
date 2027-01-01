@@ -160,39 +160,31 @@ fn take_intent(
     });
     Ok(TM_OK)
 }
-pub unsafe fn esc_before_row_lock_impl(
-    rel: *mut sift_abi::HostRel,
+pub fn esc_before_row_lock_impl(
+    rel: &sift_abi::HostRel,
     part_id: u64,
     mode: c_int,
     wait_policy: c_int,
-    covered_out: &mut bool,
-    reread_out: *mut bool,
     tmfd: &mut crate::leaf::lock::CTmFailureData,
-) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        sift_xact_touch();
-        let mut loc = RelFileLocator::default();
-        let (mut dbid, mut relid) = (0u32, 0u32);
-        sift_r3_esc_rel_ids(&*rel, &mut loc, &mut dbid, &mut relid);
-        let (ri, pi, covered, any_esc) = ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
-            let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
-            let cov = c_int::from(st.locks[ri].esc_mode) >= mode || c_int::from(st.locks[pi].esc_mode) >= mode;
-            let any = st.locks[ri].esc_mode >= 0 || st.locks[pi].esc_mode >= 0;
-            (ri, pi, cov, any)
-        });
-        let mut reread = false;
-        let res = if covered || attach_shm_impl(true)?.is_none() || any_esc {
-            TM_OK
-        } else {
-            let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;
-            if r == TM_OK { take_intent(pi, mode, wait_policy, &mut reread, tmfd)? } else { r }
-        };
-        *covered_out = covered;
-        *reread_out = reread;
-        Ok(res)
-    }
+) -> Result<(c_int, bool, bool), sift_host::SiftError> {
+    sift_xact_touch();
+    let (loc, dbid, relid) = sift_r3_esc_rel_ids(rel);
+    let (ri, pi, covered, any_esc) = ESC.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
+        let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
+        let cov = c_int::from(st.locks[ri].esc_mode) >= mode || c_int::from(st.locks[pi].esc_mode) >= mode;
+        let any = st.locks[ri].esc_mode >= 0 || st.locks[pi].esc_mode >= 0;
+        (ri, pi, cov, any)
+    });
+    let mut reread = false;
+    let res = if covered || attach_shm_impl(true)?.is_none() || any_esc {
+        TM_OK
+    } else {
+        let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;
+        if r == TM_OK { take_intent(pi, mode, wait_policy, &mut reread, tmfd)? } else { r }
+    };
+    Ok((res, covered, reread))
 }
 fn rel_row_cap() -> u32 {
     let bytes = sift_cache_limit_bytes() as u64;
@@ -290,94 +282,80 @@ fn publish_lock(idx: usize) {
         }
     }
 }
-pub unsafe fn esc_promote_impl(
-    rel: *mut sift_abi::HostRel,
+pub fn esc_promote_impl(
+    rel: &sift_abi::HostRel,
     part_info: (u64, u32),
     lock_req: (c_int, c_int, bool),
-    escalated_out: &mut bool,
-    reread_out: *mut bool,
     tmfd: &mut crate::leaf::lock::CTmFailureData,
-) -> Result<c_int, sift_host::SiftError> {
+) -> Result<(c_int, bool), sift_host::SiftError> {
     let (part_id, nparts) = part_info;
     let (mode, wait_policy, stripe_full) = lock_req;
-    unsafe {
-        let mut loc = RelFileLocator::default();
-        let (mut dbid, mut relid) = (0u32, 0u32);
-        sift_r3_esc_rel_ids(&*rel, &mut loc, &mut dbid, &mut relid);
-        let part_rel_lim = limit_of(c"rowlock_part_rel", i64::from(SIFT_ROWLOCK_PART_TO_REL_AT)) as u32;
-        let (ri, pi, whole, t_idx, esc_mode, must, split_pinned) = ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
-            let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
-            let whole = st.locks[ri].esc_mode >= 0
-                || st.locks[ri].n_esc_parts >= part_rel_lim
-                || esc_allow_rel_whole_local(nparts, stripe_full, st.pglm);
-            let t_idx = if whole { ri } else { pi };
-            let t = st.locks[t_idx];
-            let em = mode.max(c_int::from(t.held_max)).max(c_int::from(t.esc_mode));
-            let must = stripe_full || st.pglm || (t.esc_mode >= 0 && mode > c_int::from(t.esc_mode));
-            (ri, pi, whole, t_idx, em, must, st.locks[ri].split_pinned)
-        });
-        let (mut reread, mut r) = (false, TM_OK);
-        if !whole && !split_pinned {
-            r = pin_splits(ri, wait_policy, &mut reread)?;
-            reread = r == TM_OK;
-            if r == TM_OK {
-                *escalated_out = false;
-                *reread_out = true;
-                return Ok(TM_OK);
-            }
-        }
+    let (loc, dbid, relid) = sift_r3_esc_rel_ids(rel);
+    let part_rel_lim = limit_of(c"rowlock_part_rel", i64::from(SIFT_ROWLOCK_PART_TO_REL_AT)) as u32;
+    let (ri, pi, whole, t_idx, esc_mode, must, split_pinned) = ESC.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
+        let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
+        let whole = st.locks[ri].esc_mode >= 0
+            || st.locks[ri].n_esc_parts >= part_rel_lim
+            || esc_allow_rel_whole_local(nparts, stripe_full, st.pglm);
+        let t_idx = if whole { ri } else { pi };
+        let t = st.locks[t_idx];
+        let em = mode.max(c_int::from(t.held_max)).max(c_int::from(t.esc_mode));
+        let must = stripe_full || st.pglm || (t.esc_mode >= 0 && mode > c_int::from(t.esc_mode));
+        (ri, pi, whole, t_idx, em, must, st.locks[ri].split_pinned)
+    });
+    let (mut reread, mut r) = (false, TM_OK);
+    if !whole && !split_pinned {
+        r = pin_splits(ri, wait_policy, &mut reread)?;
+        reread = r == TM_OK;
         if r == TM_OK {
-            r = take_coarse(t_idx, esc_mode, wait_policy, &mut reread)?;
+            return Ok((TM_OK, true));
         }
-        if r != TM_OK && !must {
-            ESC.with(|c| {
-                let mut st = c.borrow_mut();
-                st.locks[pi].retry_at = st.locks[pi].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
-                st.locks[ri].retry_at = st.locks[ri].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
-            });
-            *escalated_out = false;
-            *reread_out = reread;
-            return Ok(TM_OK);
+    }
+    if r == TM_OK {
+        r = take_coarse(t_idx, esc_mode, wait_policy, &mut reread)?;
+    }
+    if r != TM_OK && !must {
+        ESC.with(|c| {
+            let mut st = c.borrow_mut();
+            st.locks[pi].retry_at = st.locks[pi].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
+            st.locks[ri].retry_at = st.locks[ri].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
+        });
+        return Ok((TM_OK, reread));
+    }
+    if r != TM_OK {
+        let t_snap = ESC.with(|c| c.borrow().locks[t_idx]);
+        let xmax = conflicting_xid(&t_snap.loc, t_snap.part_id, coarse_modes(esc_mode));
+        tmfd.xmax = xmax;
+        return Ok((r, reread));
+    }
+    let sub = GetCurrentSubTransactionId();
+    let (t_loc, t_pid, absorb_args) = ESC.with(|cell| {
+        let mut st = cell.borrow_mut();
+        note_transition(&mut st, t_idx);
+        if !whole && st.locks[t_idx].esc_mode < 0 {
+            st.locks[ri].n_esc_parts += 1;
         }
-        if r != TM_OK {
-            let t_snap = ESC.with(|c| c.borrow().locks[t_idx]);
-            let xmax = conflicting_xid(&t_snap.loc, t_snap.part_id, coarse_modes(esc_mode));
-            tmfd.xmax = xmax;
-            *escalated_out = false;
-            *reread_out = reread;
-            return Ok(r);
-        }
-        let sub = GetCurrentSubTransactionId();
-        let (t_loc, t_pid, absorb_args) = ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            note_transition(&mut st, t_idx);
-            if !whole && st.locks[t_idx].esc_mode < 0 {
-                st.locks[ri].n_esc_parts += 1;
-            }
-            st.locks[t_idx].esc_mode = esc_mode as i8;
-            st.locks[t_idx].esc_sub = sub;
-            let mut abs = Vec::new();
-            if whole {
-                for l in &mut st.locks {
-                    if l.loc == loc && l.part_id != SIFT_ESC_PART_ALL && l.published && l.esc_sub == sub {
-                        abs.push(dir_arg_of(l));
-                        l.published = false;
-                    }
+        st.locks[t_idx].esc_mode = esc_mode as i8;
+        st.locks[t_idx].esc_sub = sub;
+        let mut abs = Vec::new();
+        if whole {
+            for l in &mut st.locks {
+                if l.loc == loc && l.part_id != SIFT_ESC_PART_ALL && l.published && l.esc_sub == sub {
+                    abs.push(dir_arg_of(l));
+                    l.published = false;
                 }
             }
-            (st.locks[t_idx].loc, st.locks[t_idx].part_id, abs)
-        });
-        publish_lock(t_idx);
-        for a in absorb_args {
-            let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
         }
-        sift_rowlock_release_tier1(t_loc, t_pid, sub);
-        *escalated_out = true;
-        *reread_out = true;
-        Ok(TM_OK)
+        (st.locks[t_idx].loc, st.locks[t_idx].part_id, abs)
+    });
+    publish_lock(t_idx);
+    for a in absorb_args {
+        let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
     }
+    sift_rowlock_release_tier1(t_loc, t_pid, sub);
+    Ok((TM_OK, true))
 }
 pub fn sift_esc_pre_prepare() {
     unsafe { tbl_pg_void(core::ptr::null_mut(), esc_pre_prepare_impl) };

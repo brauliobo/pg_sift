@@ -7,7 +7,7 @@ use crate::dml::core_orch::{F1TblRel, is_wbuf_seg, tbl_rel};
 #[cfg(feature = "testing")]
 use crate::dml::leaf::{BLCKSZ, SIFT_TBL_WBUF_MIN_KB};
 use crate::dml::leaf::{
-    CSiftTblRec, CSiftTblSeg, Q_F1_GUC_VAL, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_OPEN, SIFT_TBL_MAX_OFF,
+    CSiftTblRec, CSiftTblSeg, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_OPEN, SIFT_TBL_MAX_OFF,
     SIFT_TBL_META_FLAG, SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
     SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_PAGE_SEALED, SIFT_TBL_PAGE_TAIL, SIFT_TBL_REC_OVF, SIFT_TBL_ROOM_STEPS,
     SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, SIFT_TBL_VBLOCKS_SB, key_tid, tid_key, wbuf_page_id,
@@ -24,7 +24,6 @@ use crate::store::pages::{change_page, f1_pages, read_page};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err};
-use crate::table::f2::leaf::tbl_q;
 use crate::tomb::entry::sift_lane_flag_sealed;
 use crate::tomb::runtime::sift_tomb_find_seg;
 use crate::tomb::tomb::CSiftTomb;
@@ -262,7 +261,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
     loop {
         active_lock_reload(rel, st)?;
         let nsegs = st.dir_nsegs();
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
+        let max_segs = crate::table::f2::leaf_fast::max_segments();
         let act = st.find_open_wbuf();
         let act_gen = act.map_or(0, |(_, e)| e.generation);
         if act_gen == seen {

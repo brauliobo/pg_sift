@@ -12,24 +12,21 @@ pub mod cd;
 pub mod d;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
+use crate::host::sift_mf_pg_page_expect_snap_try;
 use crate::host::{
-    blk_new_inner, exc_payload_one, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row, sift_f2_def_map_key,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_xlog_register_try,
-    sift_f2_pg_xlog_start_try, sift_mem_delete_release, sift_r3_rs_num64_datum,
+    blk_new_inner, exc_payload_one, sift_col_delta_find_row, sift_f2_def_map_key, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_col_meta_lock_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try, sift_r3_rs_num64_datum,
     sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum, sift_r3_rs_store_hydrate_inner,
-    sift_r3_rs_store_scopes_inner, sift_r3_stage_flush_with_deletes, sift_stage_has_pending, sift_xlog_catch_release,
-    xlog_done_inner,
+    sift_r3_rs_store_scopes_inner, sift_r3_stage_flush_with_deletes, sift_stage_has_pending, xlog_done_inner,
 };
-use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
 use crate::host::{sift_r3_host_guc_work_mem, sift_r3_host_snap_is_mvcc};
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
-    sift_tbl_host_ops,
+    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_f2_pg_rel_info, sift_tbl_host_ops,
 };
-use crate::types::{CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock};
+use crate::types::{CSiftF2Store, CSiftManifestPublish, CSiftXlog, sift_manifest_publish_unlock};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -150,13 +147,6 @@ unsafe extern "C" fn dml_vb_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64)
         first
     }
 }
-#[inline]
-unsafe fn varlena_size_any(p: *const u8) -> u32 {
-    unsafe {
-        let b0 = *p;
-        if (b0 & 1) != 0 { u32::from((b0 >> 1) & 0x7F) } else { p.cast::<u32>().read_unaligned() >> 2 }
-    }
-}
 pub(super) fn pg_call(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_c_op_try(op, io)) }
 }
@@ -228,8 +218,8 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             33 => {
                 let oids = rel_index_oids(&*io.p0.cast())?;
-                let st = &mut *io.p1.cast::<CSiftF2Store>();
-                let x = &mut *crate::leaf::tbl_extra(&*io.p1.cast::<CSiftF2Store>());
+                let st = &*io.p1.cast::<CSiftF2Store>();
+                let x = crate::leaf::tbl_extra(st);
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
                 let res = (|| -> Result<(), SiftError> {
                     let mut hb = ptr::null_mut();
@@ -238,13 +228,12 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                         pg_call(33, &mut iio)?;
                         hb = iio.p2;
                     }
-                    x.hot_blocking_attrs = hb;
+                    (*x).hot_blocking_attrs = hb;
                     pg_call(33, &mut CSiftF2PgIo { p0: io.p0, p1: io.p1, a: 2, ..Default::default() })?;
-                    x.protected_attrs = crate::leaf::cd_exec::sift_col_delta_protected_attrs(
-                        &*io.p0.cast::<sift_abi::HostRel>(),
-                        io.p1.cast(),
-                    )?
-                    .cast();
+                    (*x).protected_attrs =
+                        crate::leaf::cd_exec::sift_col_delta_protected_attrs(&*io.p0.cast::<sift_abi::HostRel>(), st)?
+                            .as_ptr()
+                            .cast();
                     Ok(())
                 })();
                 drop(_old_mcxt);
@@ -299,17 +288,9 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             45 => {
-                let (snap, par) = scan_shell_fields(&*io.p1.cast());
-                let mut ty = 0i32;
-                sift_f2_pg_snap_info(
-                    snap.cast(),
-                    &mut ty,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                io.a = ty as u32;
+                let snap: *mut sift_abi::HostSnap = crate::types::rd_at(io.p1, pg_layout().scan_snapshot);
+                let par: *mut CSiftTblF2Parallel = crate::types::rd_at(io.p1, pg_layout().scan_rs_parallel);
+                io.a = snap_type_of(&*snap) as u32;
                 io.b0 = !par.is_null();
                 Ok(())
             }
@@ -337,46 +318,6 @@ fn rel_index_oids(rel: &HostRel) -> Result<Vec<u32>, SiftError> {
     }
 }
 #[inline]
-pub unsafe fn snap_info_raw(
-    s: *mut c_void,
-    ty: *mut c_int,
-    cid: *mut u32,
-    xmin: *mut u32,
-    xmax: *mut u32,
-    tok: *mut u32,
-) {
-    let p = s.cast::<u8>();
-    unsafe {
-        if !ty.is_null() {
-            *ty = p.add(pg_layout().snap_type).cast::<c_int>().read_unaligned();
-        }
-        for (dst, off) in [
-            (xmin, pg_layout().snap_xmin),
-            (xmax, pg_layout().snap_xmax),
-            (cid, pg_layout().snap_cid),
-            (tok, pg_layout().snap_token),
-        ] {
-            if !dst.is_null() {
-                *dst = p.add(off).cast::<u32>().read_unaligned();
-            }
-        }
-    }
-}
-#[inline]
-pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32) {
-    let p = s.cast::<u8>();
-    unsafe {
-        p.add(pg_layout().snap_xmin).cast::<u32>().write_unaligned(xmin);
-        p.add(pg_layout().snap_xmax).cast::<u32>().write_unaligned(xmax);
-        p.add(pg_layout().snap_token).cast::<u32>().write_unaligned(tok);
-    }
-}
-#[inline]
 pub fn slot_pack_tid(slot: &sift_abi::HostSlot) -> u64 {
-    unsafe {
-        let src = slot.as_ptr().byte_add(pg_layout().slot_tid).cast::<u16>();
-        let (hi, lo, pos) = (*src, *src.add(1), *src.add(2));
-        let blk = (u32::from(hi) << 16) | u32::from(lo);
-        (u64::from(blk) << 16) | u64::from(pos)
-    }
+    unsafe { crate::types::rd_at::<sift_abi::ffi::CItemPointerData>(slot.as_ptr(), pg_layout().slot_tid).to_u64() }
 }

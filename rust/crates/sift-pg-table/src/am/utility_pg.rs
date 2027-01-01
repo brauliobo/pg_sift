@@ -7,18 +7,15 @@ use crate::am::utility::{
 };
 use crate::am::utility_ddl::{check_brin_violation, derived_ddl_dispatch};
 use crate::common::{
-    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val,
-    tbl_pg_void,
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err, tbl_pg_void,
 };
-use crate::f2::leaf::{
-    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK, sift_cache_discard_all,
-    sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
-};
+use crate::f2::leaf::{sift_cache_discard_all, sift_index_retirement_begin, sift_tbl_is_table};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::sys::pg::{ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment};
 use sift_table_am::utility::resolve_rewrite_source;
 #[derive(Copy, Clone, Debug)]
@@ -57,13 +54,13 @@ pub struct CUtilityPreInfo {
     pub is_discard_all: bool,
     pub drop_ptr: *const c_void,
 }
-pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
+pub fn rewrite_source_impl(rel: &sift_abi::HostRel) -> Result<u32, SiftError> {
     let rewriting = UTIL_STATE.with(|c| c.borrow().rewriting);
     if !rewriting {
         return Ok(INVALID_OID);
     }
-    let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
-    let rel_ns = tbl_q(Q_REL_NS, rel.cast(), ptr::null(), 0) as u32;
+    let name = crate::f2::leaf_fast::relation_name(rel);
+    let rel_ns = crate::f2::leaf_fast::relation_namespace(rel);
     let Some(HostRelId(cand)) = resolve_rewrite_source(true, name, rel_ns, |HostRelId(id)| {
         let nsp = crate::f2::pg::rel_namespace(id).map(|value| value as u64).ok()? as u32;
         let is_sift = crate::f2::pg::is_sift_table(id).map(|value| value as u64).ok()? != 0;
@@ -72,9 +69,6 @@ pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError
         return Ok(INVALID_OID);
     };
     Ok(cand)
-}
-pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
-    unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }
 pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut sift_abi::PgNode, named: u32, lock: c_int) {
     unsafe {
@@ -93,7 +87,7 @@ pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut sift_abi::HostC
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let prepared_drop = UTIL_STATE.with(|c| c.borrow().prepared_drop);
-            let not_evtrig = derived_ddl_dispatch(&*fcinfo, prepared_drop)?;
+            let not_evtrig = derived_ddl_dispatch(&*fcinfo, PgRef::from_raw(prepared_drop.cast()))?;
             if not_evtrig {
                 return Err(raise_pg_err(
                     TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
@@ -124,7 +118,7 @@ impl Drop for UtilityFinallyGuard {
         if self.wake_reindex {
             wake_reindex_end();
         }
-        let _ = tbl_q(Q_UTIL_SET_VAC_WK, ptr::null(), ptr::null(), i64::from(self.prev_workers));
+        crate::f2::leaf_fast::set_vacuum_workers(self.prev_workers);
         UTIL_STATE.with(|c| *c.borrow_mut() = self.prev_state);
     }
 }
@@ -152,7 +146,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
             let defer_derived = pre.is_table_rebuild && defer_derived_begin();
             let mut deferred_derived: Vec<u32> = Vec::new();
             {
-                let prev_workers = tbl_q(Q_UTIL_GET_VAC_WK, ptr::null(), ptr::null(), 0) as i32;
+                let prev_workers = crate::f2::leaf_fast::vacuum_workers();
                 let prev_state = UTIL_STATE.with(|c| *c.borrow());
                 let _guard = UtilityFinallyGuard {
                     prev_workers,
@@ -161,7 +155,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
                     defer_derived,
                     deferred_out: &raw mut deferred_derived,
                 };
-                let _ = tbl_q(Q_UTIL_SET_VAC_WK, ptr::null(), ptr::null(), i64::from(pre.vacuum_parallel));
+                crate::f2::leaf_fast::set_vacuum_workers(pre.vacuum_parallel);
                 UTIL_STATE.with(|c| {
                     let mut s = c.borrow_mut();
                     s.rewriting = prev_state.rewriting || pre.rewrites_tables;
@@ -191,8 +185,8 @@ fn run_before_leaf(
     parse: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
     pre: &CUtilityPreInfo,
 ) -> Result<(), SiftError> {
-    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
-    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
+    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<c_void>());
+    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { None };
     if pre.reindex || pre.is_concurrent_drop_index {
         unsafe { sift_index_retirement_begin() };
     }
@@ -201,13 +195,15 @@ fn run_before_leaf(
     {
         check_alter_deps_leaf(p, pre.named, pre.lock)?;
     }
-    unsafe { crate::f2::tuple::prepare_connect(parse_ptr) }?;
+    unsafe { crate::col_am::lock::sift_rs_col_prepare_connect(parse_ptr) }?;
     for (id, ops) in unsafe {
         sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
-        let s = if id == pre.named { parse_ptr } else { inh.cast() };
-        if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
+        let s = if id == pre.named { parse_ptr } else { inh.as_ptr().cast() };
+        if unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(s.cast()) }
+            .is_some_and(|node| crate::f2::leaf::utility_tag(node) == 1)
+        {
             let r = crate::f2::pg::open_relation(id, 0)?;
             let res = crate::f2::pg::ddl_before(ops.cast(), r, s.cast());
             let _ = crate::f2::pg::close_relation(r, 0);
@@ -215,20 +211,20 @@ fn run_before_leaf(
         }
     }
     if pre.is_nonconcurrent_drop {
-        prepare_drop_indexes_leaf(parse, ptr::null_mut())?;
+        prepare_drop_indexes_leaf(parse, None)?;
     }
     Ok(())
 }
-fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
-    let cid = crate::f2::pg::range_oid(child_rv.cast())?;
+fn check_part_pub_leaf(child_rv: PgRef<'_, sift_pg_sys::pg::RangeVar>) -> Result<(), SiftError> {
+    let cid = crate::f2::pg::range_oid(child_rv.as_ptr().cast())?;
     if cid == INVALID_OID {
         return Ok(());
     }
     let r = crate::f2::pg::open_relation(cid, 0)?;
     let res = (|| -> Result<(), SiftError> {
         if unsafe { sift_tbl_is_table(r) } {
-            if has_brin_idx(r)? {
-                let n = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0)) };
+            if has_brin_idx(unsafe { &*r })? {
+                let n = crate::f2::leaf_fast::relation_name(unsafe { &*r });
                 return Err(raise_pg_err(
                     TABLE_ERR_FEATURE_NOT_SUPPORTED,
                     &format!("BRIN indexes are not supported on sift_table \"{n}\""),
@@ -247,14 +243,14 @@ fn run_after_leaf(
     parse: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
     pre: &CUtilityPreInfo,
 ) -> Result<(), SiftError> {
-    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
-    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
+    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<c_void>());
+    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { None };
     if let Some(node) = parse {
-        let tag = tbl_q(Q_UTIL_NODE_TAG, parse_ptr, ptr::null(), 0);
+        let tag = crate::f2::leaf::utility_tag(node);
         if tag == 3 {
             let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(node)? as usize);
-            if !cr.is_null() {
-                check_part_pub_leaf(cr.cast())?;
+            if let Some(rv) = unsafe { PgRef::from_raw(cr.cast()) } {
+                check_part_pub_leaf(rv)?;
             }
         } else if tag == 1 {
             let info = crate::f2::ast::alter_stmt(node)?;
@@ -263,8 +259,10 @@ fn run_after_leaf(
                     .filter_map(|p| sift_pg_base::pg::borrow::PgRef::from_raw(p))
             } {
                 let ci = crate::f2::ast::alter_command(item)?;
-                if ci.kind == 9 && !ci.partition.is_null() {
-                    check_part_pub_leaf(ci.partition)?;
+                if ci.kind == 9
+                    && let Some(rv) = unsafe { PgRef::from_raw(ci.partition.cast()) }
+                {
+                    check_part_pub_leaf(rv)?;
                 }
             }
         }
@@ -276,7 +274,7 @@ fn run_after_leaf(
         sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
-        let s = if id == pre.named { parse_ptr } else { inh.cast() };
+        let s = if id == pre.named { parse_ptr } else { inh.as_ptr().cast() };
         let r = crate::f2::pg::open_relation(id, 0)?;
         let ops = if unsafe { sift_tbl_is_table(r) } { crate::f2::pg::format_ops(r)? } else { fallback_ops.cast() };
         let res = crate::f2::pg::ddl_after(ops, r, s.cast());

@@ -1,7 +1,7 @@
 use crate::common::{
-    INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
+    INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
+use crate::f2::leaf::sift_tbl_is_table;
 use crate::f2::ops_vtable::{SiftTableFormatOps, sift_tbl_v2_ops};
 use core::ptr;
 use sift_host::SiftError;
@@ -16,14 +16,11 @@ unsafe extern "C" {
     pub(crate) static sift_tbl_f1_ops: SiftTableFormatOps;
 }
 #[inline]
-fn table_format_ops_table() -> [(u16, *const SiftTableFormatOps); 2] {
-    [
-        (TableFormatMajor::F1.as_u16(), &raw const sift_tbl_f1_ops),
-        (TableFormatMajor::F2.as_u16(), &raw const sift_tbl_v2_ops),
-    ]
+fn table_format_ops_table() -> [(u16, &'static SiftTableFormatOps); 2] {
+    [(TableFormatMajor::F1.as_u16(), unsafe { &sift_tbl_f1_ops }), (TableFormatMajor::F2.as_u16(), &sift_tbl_v2_ops)]
 }
 #[inline]
-pub fn tbl_ops_ptr(major: u16) -> Result<*const SiftTableFormatOps, SiftError> {
+fn table_ops(major: u16) -> Result<&'static SiftTableFormatOps, SiftError> {
     let table = table_format_ops_table();
     crate::common::router_ops_or_err("sift_table", major, &table, "Install the pg_sift release that wrote the table.")
 }
@@ -40,13 +37,13 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     Ok(())
 }
 pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFormatOps {
-    unsafe { tbl_pg_cptr(ptr::null_mut(), || tbl_ops_ptr(major)) }
+    unsafe { tbl_pg_cptr(ptr::null_mut(), || table_ops(major).map(ptr::from_ref)) }
 }
 pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const SiftTableFormatOps {
     unsafe {
         tbl_pg_cptr(ptr::null_mut(), || {
             let major = sift_new_relation_format_major();
-            tbl_ops_ptr(major)
+            table_ops(major).map(ptr::from_ref)
         })
     }
 }
@@ -57,7 +54,7 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             for &(_, ops) in &table_format_ops_table() {
-                crate::f2::pg::dropping(ops.cast_mut(), relid)?;
+                crate::f2::pg::dropping(ptr::from_ref(ops).cast_mut(), relid)?;
             }
             if temp {
                 forget_catalogs_impl(relid, false)?;
@@ -69,7 +66,7 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
 pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const SiftTableFormatOps {
     unsafe {
         tbl_pg_cptr(rel, || {
-            let from = crate::am::utility_pg::rewrite_source_impl(rel)?;
+            let from = crate::am::utility_pg::rewrite_source_impl(&*rel)?;
             let req_raw = sift_new_relation_format_major();
             let eff_major = if from == INVALID_OID {
                 req_raw
@@ -85,7 +82,7 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
                     _ => req_raw.max(old_raw),
                 }
             };
-            tbl_ops_ptr(eff_major)
+            table_ops(eff_major).map(ptr::from_ref)
         })
     }
 }
@@ -93,7 +90,7 @@ pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {
             if !sift_tbl_is_table(rel) {
-                let name = cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0));
+                let name = crate::f2::leaf_fast::relation_name(&*rel);
                 return Err(raise_pg_err(
                     TABLE_ERR_WRONG_OBJECT_TYPE,
                     &format!("\"{name}\" is not a sift_table"),
@@ -117,14 +114,14 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-pub unsafe fn sift_tbl_check(ck: *mut sift_abi::handles::SiftCheck, relid: u32) {
+pub fn sift_tbl_check(ck: &sift_abi::handles::SiftCheck, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let r = crate::f2::pg::open_verifiable(relid)?;
             let st = crate::f2::pg::meta_status(r.cast())?;
             let res = if st != SIFT_FMT_EMPTY as i32 {
                 let ops = crate::f2::pg::format_ops(r.cast())?;
-                crate::f2::pg::check(ops, ck, r.cast()).map(|_| ())
+                crate::f2::pg::check(ops, ck.as_ptr(), r.cast()).map(|_| ())
             } else {
                 Ok(())
             };
@@ -133,13 +130,13 @@ pub unsafe fn sift_tbl_check(ck: *mut sift_abi::handles::SiftCheck, relid: u32) 
         })
     };
 }
-pub unsafe fn sift_tbl_is_f2(rel: *mut sift_abi::HostRel) -> bool {
+pub fn sift_tbl_is_f2(rel: &sift_abi::HostRel) -> bool {
     unsafe {
-        tbl_pg_val(rel, || {
-            if !sift_tbl_is_table(rel) {
+        tbl_pg_val(rel.as_ptr(), || {
+            if !sift_tbl_is_table(rel.as_ptr()) {
                 return Ok(false);
             }
-            let major = crate::f2::tuple::resolve_major(&*rel)? as u16;
+            let major = crate::f2::tuple::resolve_major(rel)? as u16;
             Ok(major == SIFT_FORMAT2_MAJOR)
         })
     }

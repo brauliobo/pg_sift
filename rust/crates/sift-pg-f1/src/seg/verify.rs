@@ -103,7 +103,7 @@ fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), Sift
                     wat = r / 2;
                     wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
                     gord_grp_read(handle, gr, col, wat, &mut win[..wn as usize])?;
-                    if !sift_cgord_groups_check(&gr.hdr, &mut run, win.as_ptr(), wn) {
+                    if !sift_cgord_groups_check(&gr.hdr, &mut run, &win[..wn as usize]) {
                         return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
                     }
                 }

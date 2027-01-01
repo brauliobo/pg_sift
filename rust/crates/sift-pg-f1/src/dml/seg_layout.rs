@@ -27,7 +27,7 @@ use crate::table::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, list_free, sift_tbl_is_table, tbl_q, tbl_q_cstr};
+use crate::table::f2::leaf::{list_free, sift_tbl_is_table};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use core::ptr::NonNull;
@@ -55,13 +55,12 @@ pub(crate) fn declared_paths_rs(
     skip: i16,
     extra: Option<&str>,
 ) -> Result<Option<std::ffi::CString>, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let descriptor = super::seal::descriptor(rel);
     let natts = crate::table::f2::leaf_fast::natts(descriptor);
     let mut specs: Vec<Option<String>> = vec![None; natts];
     let reloid = sift_cat_oid_rs(c"table_paths")?;
     if reloid != INVALID_OID {
-        let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0);
+        let relid = u64::from(crate::table::leaf::rel_id(rel));
         let pr = crate::table::f2::pg::open_table(reloid, 1)?;
         let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
         let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
@@ -274,11 +273,17 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result
     let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_COMPRESSION);
     // SAFETY: `spec`, `names`, and `pol` are valid for `cols.len()` entries.
     let err = unsafe {
-        sift_cc_policy_for_columns(spec, names.as_ptr(), cols.len() as i32, pol.as_mut_ptr().cast(), ptr::null_mut())
+        sift_cc_policy_for_columns(
+            spec.as_ptr(),
+            names.as_ptr(),
+            cols.len() as i32,
+            pol.as_mut_ptr().cast(),
+            ptr::null_mut(),
+        )
     };
     if !err.is_null() {
         // SAFETY: `spec` and `err` are C strings.
-        let (sp_s, err_s) = unsafe { (cstr_str(spec), cstr_str(err)) };
+        let (sp_s, err_s) = unsafe { (cstr_str(spec.as_ptr()), cstr_str(err)) };
         return Err(raise_pg_err(
             TABLE_ERR_INVALID_PARAM,
             &format!("invalid compression option \"{sp_s}\": {err_s}"),
@@ -381,12 +386,12 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallIn
                 } else {
                     INVALID_OID
                 };
-                let arr_ok = sift_tbl_is_f2(r)
+                let arr_ok = sift_tbl_is_f2(&*r)
                     && typid != INVALID_OID
                     && sift_shred_array_elem_ok(crate::table::f2::pg::element_type(typid)?);
                 let col_s = cstr_str(col_p);
                 if attno <= 0 || (typid != JSONBOID && !arr_ok) {
-                    let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0));
+                    let rname = crate::table::f2::leaf_fast::relation_name(&*r);
                     return Err(raise_pg_err(
                         TABLE_ERR_UNDEFINED_COLUMN,
                         &format!("\"{col_s}\" is not a jsonb column of \"{rname}\""),
@@ -432,12 +437,12 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo
     // SAFETY: PostgreSQL event-trigger SQL entry point.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo.as_ptr().cast())?;
+            let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo)?;
             let (kind, altered) = (ev.kind, ev.at_end != 0);
             let mut rv = ptr::null_mut();
             if altered && kind == 1 {
                 for cmd in sift_pg_base::pg::ast::list_iter_ptr(ev.commands.cast()) {
-                    let ck = crate::table::f2::leaf_fast::ddl_command(cmd)?;
+                    let ck = crate::table::f2::leaf_fast::ddl_command(&*cmd);
                     match ck.kind {
                         1 => rv = ev.relation,
                         2 => {
@@ -459,7 +464,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo
                     let r = crate::table::f2::pg::open_relation(rid, 1)?;
                     let is_ours = sift_tbl_is_table(r);
                     let rname = if is_ours {
-                        cstr_str(tbl_q_cstr(Q_REL_NAME, r.cast(), ptr::null(), 0)).to_owned()
+                        crate::table::f2::leaf_fast::relation_name(&*r).to_owned()
                     } else {
                         String::new()
                     };
@@ -506,16 +511,13 @@ pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(rel: &HostRel) -> Result<
     Ok(crate::table::f2::tuple::load_restrictions(rel, true)? != 0)
 }
 pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<Option<&'static CStr>, SiftError> {
-    let rel_ptr = rel.as_ptr();
     if crate::table::f2::tuple::has_triggers(rel)? != 0 {
         return Ok(Some(c"a trigger or a foreign key can read the table"));
     }
-    // SAFETY: `rel` is open.
-    if unsafe { sift_tbl_published(rel_ptr) } {
+    if sift_tbl_published(rel) {
         return Ok(Some(c"the table is published for logical decoding"));
     }
-    // SAFETY: `rel` is open.
-    if unsafe { sift_tbl_decoded(rel_ptr) } {
+    if sift_tbl_decoded(rel) {
         return Ok(Some(c"a logical slot of the database decodes every table"));
     }
     Ok(match crate::table::f2::tuple::load_restrictions(rel, false)? {

@@ -4,6 +4,7 @@ use crate::col::setsum::{
     runs_nr, runs_start, runs_wl, runs_ws,
 };
 use crate::host_helpers::host_limit;
+use sift_pg_col::host::types::SetSummary;
 #[inline]
 fn partition_u32(mut size: u32, mut pred: impl FnMut(u32) -> bool) -> u32 {
     let mut base = 0u32;
@@ -20,112 +21,122 @@ fn partition_u32(mut size: u32, mut pred: impl FnMut(u32) -> bool) -> u32 {
 }
 pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftCSetC) -> bool {
     unsafe {
-        if blob.is_null() || s.is_null() || (len as usize) < SIFT_CSET_HDR {
+        if blob.is_null() || s.is_null() {
             return false;
         }
-        let b = sift_pg_base::guard::opt_slice(blob, len as usize);
-        let kind = b[0];
-        let aux = b[1];
-        let flags = u16::from_le_bytes([b[2], b[3]]);
-        let n = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
-        let v = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
-        let body_len = (len as usize) - SIFT_CSET_HDR;
-        let sr = &mut *s;
-        *sr = SiftCSetC { kind, aux, n, base: 0, nbits: 0, data: blob.add(SIFT_CSET_HDR), dlen: body_len as u32 };
-        let min_n = if matches!(kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS) { 1 } else { 2 };
-        if flags != 0 || n < min_n {
+        let Some(SetSummary { kind, aux, n, base, nbits, data }) =
+            open_set(sift_pg_base::guard::opt_slice(blob, len as usize))
+        else {
             return false;
-        }
-        match kind {
-            SIFT_CSET_RUNS => {
-                let ws = usize::from(runs_ws(sr));
-                let wl = usize::from(runs_wl(sr));
-                let vi = v as i64;
-                if (aux & 0xf0) != RUNS_AUX
-                    || vi > (RUNS_OFF_CAP as i64)
-                    || vi < -(RUNS_OFF_CAP as i64)
-                    || body_len == 0
-                    || !body_len.is_multiple_of(ws + wl)
-                {
-                    return false;
-                }
-                sr.base = vi;
-                let nr = runs_nr(sr);
-                let (mut keys, mut prev) = (0u64, 0u64);
-                for i in 0..nr {
-                    let st = runs_start(sr, i);
-                    let last = runs_last(sr, i);
-                    let bad_order = if i == 0 { st != 0 } else { st < prev + 2 };
-                    if st > RUNS_OFF_CAP || last >= RUNS_OFF_CAP || bad_order {
-                        return false;
-                    }
-                    keys += last - st + 1;
-                    prev = last;
-                    if keys > u64::from(n) {
-                        return false;
-                    }
-                }
-                keys == u64::from(n)
-            }
-            SIFT_CSET_PRES => {
-                let nw = (body_len / 8) as u64;
-                if aux != 0
-                    || nw == 0
-                    || !body_len.is_multiple_of(8)
-                    || (v & 63) != 0
-                    || nw >= (1u64 << 32)
-                    || (v as i64) > i64::MAX - ((nw * 64) as i64)
-                {
-                    return false;
-                }
-                sr.base = v as i64;
-                sr.nbits = nw * 64;
-                let mut pop = 0u64;
-                for w in 0..nw {
-                    pop += u64::from(pres_word(sr, w).count_ones());
-                }
-                pop == u64::from(n) && pres_word(sr, 0) != 0 && pres_word(sr, nw - 1) != 0
-            }
-            SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
-                let lim = host_limit(c"set_keys_max", SIFT_CSET_LIMIT_MAX).max(0) as u32;
-                if !matches!(aux, 1 | 2 | 4 | 8)
-                    || (kind == SIFT_CSET_EXACT && n > lim)
-                    || u64::from(n) * u64::from(aux) != body_len as u64
-                {
-                    return false;
-                }
-                sr.base = v as i64;
-                let mut prev = exact_at(sr, 0);
-                if prev != 0 {
-                    return false;
-                }
-                for i in 1..n {
-                    let cur = exact_at(sr, i);
-                    if cur <= prev {
-                        return false;
-                    }
-                    prev = cur;
-                }
-                true
-            }
-            SIFT_CSET_BLOOM => {
-                if !(1..=16).contains(&aux)
-                    || v < 64
-                    || !v.is_multiple_of(8)
-                    || v >= (1u64 << 32)
-                    || (v / 8) != body_len as u64
-                    || u64::from(n) > v
-                {
-                    return false;
-                }
-                sr.nbits = v;
-                b[SIFT_CSET_HDR..].iter().any(|&byte| byte != 0)
-            }
-            _ => false,
-        }
+        };
+        s.write(SiftCSetC { kind, aux, n, base, nbits, data: data.as_ptr(), dlen: data.len() as u32 });
+        true
     }
 }
-fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
+pub fn open_set(b: &[u8]) -> Option<SetSummary<'_>> {
+    let data = b.get(SIFT_CSET_HDR..)?;
+    let kind = b[0];
+    let aux = b[1];
+    let flags = u16::from_le_bytes([b[2], b[3]]);
+    let n = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+    let v = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
+    let body_len = data.len();
+    let mut summary = SetSummary { kind, aux, n, base: 0, nbits: 0, data };
+    let sr = &mut summary;
+    let min_n = if matches!(kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS) { 1 } else { 2 };
+    if flags != 0 || n < min_n {
+        return None;
+    }
+    let valid = match kind {
+        SIFT_CSET_RUNS => {
+            let ws = usize::from(runs_ws(sr));
+            let wl = usize::from(runs_wl(sr));
+            let vi = v as i64;
+            if (aux & 0xf0) != RUNS_AUX
+                || vi > (RUNS_OFF_CAP as i64)
+                || vi < -(RUNS_OFF_CAP as i64)
+                || body_len == 0
+                || !body_len.is_multiple_of(ws + wl)
+            {
+                return None;
+            }
+            sr.base = vi;
+            let nr = runs_nr(sr);
+            let (mut keys, mut prev) = (0u64, 0u64);
+            for i in 0..nr {
+                let st = runs_start(sr, i);
+                let last = runs_last(sr, i);
+                let bad_order = if i == 0 { st != 0 } else { st < prev + 2 };
+                if st > RUNS_OFF_CAP || last >= RUNS_OFF_CAP || bad_order {
+                    return None;
+                }
+                keys += last - st + 1;
+                prev = last;
+                if keys > u64::from(n) {
+                    return None;
+                }
+            }
+            keys == u64::from(n)
+        }
+        SIFT_CSET_PRES => {
+            let nw = (body_len / 8) as u64;
+            if aux != 0
+                || nw == 0
+                || !body_len.is_multiple_of(8)
+                || (v & 63) != 0
+                || nw >= (1u64 << 32)
+                || (v as i64) > i64::MAX - ((nw * 64) as i64)
+            {
+                return None;
+            }
+            sr.base = v as i64;
+            sr.nbits = nw * 64;
+            let mut pop = 0u64;
+            for w in 0..nw {
+                pop += u64::from(pres_word(sr, w).count_ones());
+            }
+            pop == u64::from(n) && pres_word(sr, 0) != 0 && pres_word(sr, nw - 1) != 0
+        }
+        SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
+            let lim = host_limit(c"set_keys_max", SIFT_CSET_LIMIT_MAX).max(0) as u32;
+            if !matches!(aux, 1 | 2 | 4 | 8)
+                || (kind == SIFT_CSET_EXACT && n > lim)
+                || u64::from(n) * u64::from(aux) != body_len as u64
+            {
+                return None;
+            }
+            sr.base = v as i64;
+            let mut prev = exact_at(sr, 0);
+            if prev != 0 {
+                return None;
+            }
+            for i in 1..n {
+                let cur = exact_at(sr, i);
+                if cur <= prev {
+                    return None;
+                }
+                prev = cur;
+            }
+            true
+        }
+        SIFT_CSET_BLOOM => {
+            if !(1..=16).contains(&aux)
+                || v < 64
+                || !v.is_multiple_of(8)
+                || v >= (1u64 << 32)
+                || (v / 8) != body_len as u64
+                || u64::from(n) > v
+            {
+                return None;
+            }
+            sr.nbits = v;
+            b[SIFT_CSET_HDR..].iter().any(|&byte| byte != 0)
+        }
+        _ => false,
+    };
+    valid.then_some(summary)
+}
+fn pres_any(s: &SetSummary<'_>, lo: i64, hi: i64) -> bool {
     if hi < s.base || lo > hi {
         return false;
     }
@@ -136,7 +147,7 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     }
     b = b.min(s.nbits - 1);
     for w in (a / 64)..=(b / 64) {
-        let mut m = unsafe { pres_word(s, w) };
+        let mut m = pres_word(s, w);
         if w == a / 64 {
             m &= !0u64 << (a % 64);
         }
@@ -149,148 +160,96 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     }
     false
 }
-pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool {
-    unsafe {
-        if s.is_null() {
-            return true;
-        }
-        let sr = &*s;
-        match sr.kind {
-            SIFT_CSET_PRES => pres_any(sr, lo, hi),
-            SIFT_CSET_RUNS | SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
-                if hi < sr.base {
-                    return false;
-                }
-                let dlo = if lo <= sr.base { 0 } else { (lo as u64).wrapping_sub(sr.base as u64) };
-                let dhi = (hi as u64).wrapping_sub(sr.base as u64);
-                if sr.kind == SIFT_CSET_RUNS {
-                    let nr = runs_nr(sr);
-                    let a = partition_u32(nr, |m| runs_last(sr, m) < dlo);
-                    a < nr && runs_start(sr, a) <= dhi
-                } else {
-                    let a = partition_u32(sr.n, |m| exact_at(sr, m) < dlo);
-                    a < sr.n && exact_at(sr, a) <= dhi
-                }
+pub fn sift_cset_may_hold(sr: &SetSummary<'_>, lo: i64, hi: i64) -> bool {
+    match sr.kind {
+        SIFT_CSET_PRES => pres_any(sr, lo, hi),
+        SIFT_CSET_RUNS | SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
+            if hi < sr.base {
+                return false;
             }
-            _ => {
-                if (hi as u64).wrapping_sub(lo as u64) >= SIFT_CSET_PROBES {
+            let dlo = if lo <= sr.base { 0 } else { (lo as u64).wrapping_sub(sr.base as u64) };
+            let dhi = (hi as u64).wrapping_sub(sr.base as u64);
+            if sr.kind == SIFT_CSET_RUNS {
+                let nr = runs_nr(sr);
+                let a = partition_u32(nr, |m| runs_last(sr, m) < dlo);
+                a < nr && runs_start(sr, a) <= dhi
+            } else {
+                let a = partition_u32(sr.n, |m| exact_at(sr, m) < dlo);
+                a < sr.n && exact_at(sr, a) <= dhi
+            }
+        }
+        _ => {
+            if (hi as u64).wrapping_sub(lo as u64) >= SIFT_CSET_PROBES {
+                return true;
+            }
+            let mut k = lo;
+            loop {
+                if bloom_has(sr, k) {
                     return true;
                 }
-                let mut k = lo;
-                loop {
-                    if bloom_has(sr, k) {
-                        return true;
-                    }
-                    if k == hi {
-                        return false;
-                    }
-                    k = k.wrapping_add(1);
+                if k == hi {
+                    return false;
                 }
+                k = k.wrapping_add(1);
             }
         }
     }
 }
-pub unsafe fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: &mut i64) -> bool {
-    unsafe {
-        if s.is_null() || lo.is_null() {
-            return false;
-        }
-        let sr = &*s;
-        let (l, h) = match sr.kind {
-            SIFT_CSET_PRES => (sr.base, (sr.base as u64).wrapping_add(sr.nbits).wrapping_sub(1) as i64),
-            SIFT_CSET_RUNS => {
-                let nr = runs_nr(sr);
-                let l = (sr.base as u64).wrapping_add(runs_start(sr, 0)) as i64;
-                let h = (sr.base as u64).wrapping_add(runs_last(sr, nr - 1)) as i64;
-                (l, h)
-            }
-            SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
-                let l = (sr.base as u64).wrapping_add(exact_at(sr, 0)) as i64;
-                let h = (sr.base as u64).wrapping_add(exact_at(sr, sr.n - 1)) as i64;
-                (l, h)
-            }
-            _ => return false,
-        };
-        *lo = l;
-        *hi = h;
-        true
-    }
-}
-pub unsafe fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
-    unsafe {
-        if s.is_null() || out.is_null() {
-            return;
-        }
-        let sr = &*s;
-        if sr.kind == SIFT_CSET_RUNS {
-            let mut m = 0u32;
+pub fn sift_cset_span(sr: &SetSummary<'_>) -> Option<(i64, i64)> {
+    let (l, h) = match sr.kind {
+        SIFT_CSET_PRES => (sr.base, (sr.base as u64).wrapping_add(sr.nbits).wrapping_sub(1) as i64),
+        SIFT_CSET_RUNS => {
             let nr = runs_nr(sr);
-            for i in 0..nr {
-                let st = runs_start(sr, i);
-                let rlen = runs_last(sr, i) - st + 1;
-                for k in 0..rlen {
-                    if m >= sr.n {
-                        break;
-                    }
-                    let val = (sr.base as u64).wrapping_add(st).wrapping_add(k) as i64;
-                    out.add(m as usize).write(val);
-                    m += 1;
-                }
-            }
-            return;
+            let l = (sr.base as u64).wrapping_add(runs_start(sr, 0)) as i64;
+            let h = (sr.base as u64).wrapping_add(runs_last(sr, nr - 1)) as i64;
+            (l, h)
         }
-        for i in 0..sr.n {
-            let val = (sr.base as u64).wrapping_add(exact_at(sr, i)) as i64;
-            out.add(i as usize).write(val);
+        SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
+            let l = (sr.base as u64).wrapping_add(exact_at(sr, 0)) as i64;
+            let h = (sr.base as u64).wrapping_add(exact_at(sr, sr.n - 1)) as i64;
+            (l, h)
         }
-    }
+        _ => return None,
+    };
+    Some((l, h))
+}
+pub fn sift_cset_members<'a>(sr: &'a SetSummary<'_>) -> impl Iterator<Item = i64> + 'a {
+    let count = if sr.kind == SIFT_CSET_RUNS { runs_nr(sr) } else { sr.n };
+    (0..count).flat_map(move |i| {
+        let range = if sr.kind == SIFT_CSET_RUNS {
+            runs_start(sr, i)..=runs_last(sr, i)
+        } else {
+            let key = exact_at(sr, i);
+            key..=key
+        };
+        range.map(move |v| sr.base.wrapping_add(v as i64))
+    })
 }
 pub unsafe extern "C" fn sift_cset_matches(s: *const SiftCSetC, keys: *const i64, nd: u32) -> bool {
     unsafe {
         if s.is_null() || (nd > 0 && keys.is_null()) {
             return false;
         }
-        let sr = &*s;
-        if sr.n != nd {
-            return false;
-        }
-        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
-        match sr.kind {
-            SIFT_CSET_PRES => ks.iter().all(|&k| pres_any(sr, k, k)),
-            SIFT_CSET_RUNS => {
-                let mut m = 0usize;
-                let nr = runs_nr(sr);
-                for i in 0..nr {
-                    let st = runs_start(sr, i);
-                    let rlen = runs_last(sr, i) - st + 1;
-                    for k in 0..rlen {
-                        let want = (sr.base as u64).wrapping_add(st).wrapping_add(k) as i64;
-                        if m >= ks.len() || ks[m] != want {
-                            return false;
-                        }
-                        m += 1;
-                    }
-                }
-                m == ks.len()
+        let SiftCSetC { kind, aux, n, base, nbits, data, dlen } = *s;
+        let summary =
+            SetSummary { kind, aux, n, base, nbits, data: sift_pg_base::guard::opt_slice(data, dlen as usize) };
+        matches_keys(&summary, sift_pg_base::guard::opt_slice(keys, nd as usize))
+    }
+}
+pub fn matches_keys(sr: &SetSummary<'_>, ks: &[i64]) -> bool {
+    if sr.n as usize != ks.len() {
+        return false;
+    }
+    match sr.kind {
+        SIFT_CSET_PRES => ks.iter().all(|&k| pres_any(sr, k, k)),
+        SIFT_CSET_RUNS | SIFT_CSET_EXACT | SIFT_CSET_PLIST => sift_cset_members(sr).eq(ks.iter().copied()),
+        _ => {
+            let nbytes = (sr.nbits / 8) as usize;
+            let mut bits = vec![0u8; nbytes];
+            for &k in ks {
+                bloom_add(&mut bits, sr.nbits, u32::from(sr.aux), k);
             }
-            SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
-                for (i, &k) in ks.iter().enumerate() {
-                    let got = (sr.base as u64).wrapping_add(exact_at(sr, i as u32)) as i64;
-                    if got != k {
-                        return false;
-                    }
-                }
-                true
-            }
-            _ => {
-                let nbytes = (sr.nbits / 8) as usize;
-                let mut bits = vec![0u8; nbytes];
-                for &k in ks {
-                    bloom_add(&mut bits, sr.nbits, u32::from(sr.aux), k);
-                }
-                let stored = sift_pg_base::guard::opt_slice(sr.data, nbytes);
-                bits.as_slice() == stored
-            }
+            bits.as_slice() == sr.data
         }
     }
 }

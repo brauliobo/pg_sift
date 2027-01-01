@@ -364,13 +364,13 @@ unsafe fn widened_view(
                 }
             }
             if rows.is_empty() {
-                super::op_dispatch_scan::patch_widened(
-                    (*(*p).r).gb.cast(),
-                    nulls.cast(),
-                    ss.cast(),
-                    lens.cast(),
-                    c_int::from(attno),
-                    c_int::from(scale),
+                crate::host::sift_col_delta_patch_widened(
+                    &*(*(*p).r).gb.cast(),
+                    attno,
+                    scale,
+                    sift_pg_base::guard::opt_slice_mut(nulls, n),
+                    sift_pg_base::guard::opt_slice_mut(ss, n),
+                    sift_pg_base::guard::opt_slice_mut(lens, n),
                 )?;
             }
             Ok(())

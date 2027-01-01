@@ -28,7 +28,6 @@ use crate::root::pg_callbacks::{cstr_of, opt_cstr, opt_str, pg_notice, pstrdup, 
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::root::rel_cache_api::col_gorder_chunks_impl;
 use crate::root::rowkey::{row_key_on_impl, row_key_why_impl, sift_col_track_on};
-use crate::table::am::col_opts::sift_col_paths_auto;
 use crate::table::col::api::SiftColDef;
 use crate::track::sift_col_track_ctid;
 use crate::track::track::sift_rs_col_track_incomplete;
@@ -254,9 +253,7 @@ pub(crate) fn array_lengths_names(index: &HostRel) -> Result<*const c_char, Sift
 pub(crate) fn auto_paths_opt(index: &HostRel) -> Result<Option<*const c_char>, SiftError> {
     let index_p = index.as_ptr();
     let raw = unsafe { ch_str_op(3, index_p.cast(), ptr::null_mut(), 0)? };
-    let is_auto = unsafe { sift_col_paths_auto(raw) }
-        && !raw.is_null()
-        && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
+    let is_auto = !raw.is_null() && unsafe { CStr::from_ptr(raw) }.to_bytes().starts_with(b"auto:");
     if is_auto { Ok(Some(unsafe { ch_str_op(4, index_p.cast(), ptr::null_mut(), 0)? })) } else { Ok(None) }
 }
 pub(crate) fn point_tid_options(index: &HostRel) -> (*const c_char, *const c_char, *const c_char, bool, bool) {

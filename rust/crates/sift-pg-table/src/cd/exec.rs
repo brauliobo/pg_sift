@@ -2,31 +2,36 @@ use crate::cd::decoded::PointRec;
 use crate::common::init_page_recs;
 use crate::host::{sift_col_delta_collector_page, sift_col_delta_decode_col};
 use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
-use crate::host_helpers::host_alloc;
+
 use crate::types::{CSiftColDeltaCollector, CSiftColDeltaTarget};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::PAGE_DATA_OFF;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::page;
+#[derive(Debug)]
+pub struct PageRecords {
+    pub bytes: Vec<u8>,
+    pub offsets: Vec<usize>,
+}
+impl PageRecords {
+    pub fn get(&self, k: usize) -> &[u8] {
+        let end = self.offsets.get(k + 1).copied().unwrap_or(self.bytes.len());
+        &self.bytes[self.offsets[k]..end]
+    }
+}
 pub unsafe fn sift_rs_cdc_page_recs_extract(
-    page: *const c_char,
+    page: &[u8; SIFT_RS_BLCKSZ],
     idx: c_int,
     skip: u32,
     mut count: u32,
-    recs_out: &mut *mut u8,
-    offs_out: &mut *mut u32,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    if page.is_null() {
-        return Err(SiftError::corrupt_data("null page in sift_rs_cdc_page_recs_extract"));
-    }
+) -> Result<PageRecords, SiftError> {
     unsafe {
-        let (_, mut it) = init_page_recs(page, false);
+        let (_, mut it) = init_page_recs(page.as_ptr().cast(), false);
         let mut rec_ptr = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
         if idx == 0 {
@@ -42,42 +47,26 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
                 }
             }
         }
-        let mut offs: Vec<u32> = Vec::with_capacity((count as usize).clamp(1, 256));
+        let mut offs: Vec<usize> = Vec::with_capacity((count as usize).clamp(1, 256));
         let mut recs: Vec<u8> = Vec::with_capacity(SIFT_RS_BLCKSZ);
         while count > 0 && (it.left > 0 || it.p < it.end) {
             if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
                 return Err(SiftError::corrupt_data("a column delta page has fewer records than its summary says"));
             }
             count -= 1;
-            offs.push(recs.len() as u32);
+            offs.push(recs.len());
             recs.extend_from_slice(opt_slice(rec_ptr, h.rec_bytes as usize));
         }
-        let n = offs.len() as u32;
-        let rbuf = host_alloc(ptr::null_mut(), recs.len().max(1), 8, false).cast::<u8>();
-        let obuf = host_alloc(ptr::null_mut(), offs.len().max(1) * size_of::<u32>(), 4, false).cast::<u32>();
-        if rbuf.is_null() || obuf.is_null() {
-            return Err(SiftError::oom("out of memory allocating column delta page record buffers", String::new()));
-        }
-        sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
-        sift_pg_base::guard::write_slice(obuf, offs.as_ref());
-        *recs_out = rbuf;
-        *offs_out = obuf;
-        *n_out = n;
+        Ok(PageRecords { bytes: recs, offsets: offs })
     }
-    Ok(())
 }
-pub unsafe fn sift_rs_cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, ncols: u8, out: *mut i16) -> bool {
-    if rec.is_null() || out.is_null() {
-        return ncols == 0;
-    }
-    let hdr_sz = size_of::<SiftColDeltaEntryHdr>();
-    if usize::from(rec_bytes) < hdr_sz {
+pub fn sift_rs_cdc_decode_col_attnums(rec: &[u8], dst: &mut [i16]) -> bool {
+    let Some(body) = rec.get(size_of::<SiftColDeltaEntryHdr>()..) else {
         return false;
-    }
+    };
     unsafe {
-        let mut p = rec.add(hdr_sz);
-        let end = rec.add(usize::from(rec_bytes));
-        let dst = opt_slice_mut(out, usize::from(ncols));
+        let mut p = body.as_ptr();
+        let end = body.as_ptr_range().end;
         for slot in dst {
             let mut col = sift_pg_base::abi::sift_types::CSiftColDeltaPatch::default();
             p = sift_col_delta_decode_col(p, end, &mut col);
@@ -91,10 +80,10 @@ pub unsafe fn sift_rs_cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, nco
 }
 /// # Safety
 /// `page` is a checked column delta page.
-pub unsafe fn page_point_recs(page: *const c_char) -> Vec<PointRec> {
+pub unsafe fn page_point_recs(page: &[u8; SIFT_RS_BLCKSZ]) -> Vec<PointRec> {
     let mut recs = Vec::with_capacity(64);
     unsafe {
-        let (_, mut it) = init_page_recs(page, true);
+        let (_, mut it) = init_page_recs(page.as_ptr().cast(), true);
         let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
@@ -117,28 +106,17 @@ pub struct CVisitPageStats {
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-pub type CdpVisTryFn = unsafe fn(ops: *const c_void, xmin: u32, cid: u32) -> Result<bool, sift_host::SiftError>;
-pub type CdpCollectTryFn = unsafe fn(
-    col: *mut CSiftColDeltaCollector,
-    rec: *const u8,
-    h: *const SiftColDeltaEntryHdr,
-) -> Result<(), sift_host::SiftError>;
-pub unsafe fn sift_rs_cdp_visit_page(
-    pg: *const c_char,
+pub(crate) unsafe fn sift_rs_cdp_visit_page(
+    page: &crate::cd::decoded::PageCopy,
     rev: bool,
-    t: *mut CSiftColDeltaTarget,
-    ops: *const c_void,
-    col: *mut CSiftColDeltaCollector,
-    vis_try: CdpVisTryFn,
-    collect_try: CdpCollectTryFn,
-) -> Result<CVisitPageStats, sift_host::SiftError> {
+    target: &mut CSiftColDeltaTarget,
+    col: &mut CSiftColDeltaCollector,
+    mut visible: impl FnMut(u32, u32) -> Result<bool, SiftError>,
+) -> Result<CVisitPageStats, SiftError> {
     unsafe {
-        let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
-        if !col.is_null() {
-            let chain_pages = u16::from_le_bytes([page_bytes[PAGE_DATA_OFF + 18], page_bytes[PAGE_DATA_OFF + 19]]);
-            sift_col_delta_collector_page(col, chain_pages);
-        }
-        let target = &mut *t;
+        let (page_bytes, mut it) = init_page_recs(page.0.as_ptr().cast(), false);
+        let chain_pages = u16::from_le_bytes([page_bytes[PAGE_DATA_OFF + 18], page_bytes[PAGE_DATA_OFF + 19]]);
+        sift_col_delta_collector_page(col, chain_pages);
         let (mut stats, mut rec_ptr) = (CVisitPageStats::default(), ptr::null());
         let mut h = SiftColDeltaEntryHdr::default();
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
@@ -159,60 +137,26 @@ pub unsafe fn sift_rs_cdp_visit_page(
                     continue;
                 }
             }
-            if !vis_try(ops, h.xmin, h.cid)? {
+            if !visible(h.xmin, h.cid)? {
                 continue;
             }
             if rev {
                 target.part_gen = mv.part_gen;
                 target.granule_id = mv.granule_id;
                 target.row_ordinal = mv.row_ordinal;
-            } else if !col.is_null() {
-                collect_try(col, rec_ptr, &h)?;
             } else {
-                target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) { mv.new_tid } else { 0 };
+                crate::host::sift_col_delta_collect_record(col, rec_ptr, &h);
             }
         }
         Ok(stats)
     }
 }
-pub unsafe fn sift_rs_decode_head_mask_page(page: *const c_char, is_dir: bool) -> Option<page::HeadMaskPageFields> {
-    let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
-    page::decode_head_mask_page(buf, is_dir)
-}
-pub unsafe fn sift_rs_decode_head_page_stamp(
-    page: *const c_char,
-    gen_out: &mut u64,
-    lsn_out: &mut u64,
-    used_out: &mut u32,
-    crc_out: &mut u32,
-) {
-    unsafe {
-        let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(s) = page::decode_head_page_stamp(buf) {
-            *gen_out = s.gen_id;
-            *lsn_out = s.lsn;
-            *used_out = s.used;
-            *crc_out = s.crc;
-        }
-    }
-}
-pub unsafe fn sift_rs_decode_cd_page_prev_xids(
-    page: *const c_char,
-    prev_out: &mut u32,
-    lo_out: &mut u64,
-    hi_out: &mut u64,
-) {
-    unsafe {
-        let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(x) = page::decode_cd_page_prev_xids(buf) {
-            *prev_out = x.prev_blk;
-            *lo_out = x.min_xid;
-            *hi_out = x.max_xid;
-        }
-    }
-}
 pub use page::time_col_flags_for_att as sift_rs_time_col_flags_for_att;
 pub use page::{PointTailKey, point_tail_cache_hit as sift_rs_point_tail_cache_hit};
+pub use page::{
+    decode_cd_page_prev_xids as sift_rs_decode_cd_page_prev_xids,
+    decode_head_mask_page as sift_rs_decode_head_mask_page, decode_head_page_stamp as sift_rs_decode_head_page_stamp,
+};
 #[derive(Debug)]
 pub struct CdiAdmitPlanInput {
     pub live_attrs: c_int,

@@ -170,9 +170,8 @@ impl<'a> Fold<'a> {
         unsafe {
             pg_mem_assert_within(&mut self.budget)?;
             let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(&*self.index)?;
-            let mut order = vec![0; nsegs.max(1) as usize];
-            let listed = crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, order.as_mut_ptr());
-            order.truncate(listed.max(0) as usize);
+            let order: Vec<_> =
+                crate::table::col::live::dir_clear_order_rs(opt_slice(segs.cast(), nsegs.max(0) as usize)).collect();
             let scx = match pg::run(|eb| pg::raw::maint_segment_cx(eb)) {
                 Ok(cxc) => cxc as *mut HostMemCtx,
                 Err(e) => {

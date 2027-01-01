@@ -18,19 +18,12 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_filter_all_true;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
+use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_star_joins_none;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
     CSiftRowBuf,
 };
-#[inline]
-unsafe fn sift_col_delta_view_tail(
-    plan: *const sift_pg_sys::pg::Plan,
-    e: *const CSiftPartitionEntry,
-) -> *const CSiftPartTailView {
-    unsafe { sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
-}
-use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_star_joins_none;
 #[inline]
 pub(crate) unsafe fn sift_agg_preagg_star_ok(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
     unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_preagg_star_ok(spec.cast()) }
@@ -159,7 +152,12 @@ pub unsafe fn sift_f2as_pg_cd_view_tail(
     plan: *const sift_pg_sys::pg::Plan,
     e: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
-    unsafe { sift_col_delta_view_tail(plan, e) }
+    unsafe {
+        plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()
+            .as_ref()
+            .and_then(|view| sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail(view, &*e))
+            .map_or(ptr::null(), ptr::from_ref)
+    }
 }
 pub unsafe fn sift_f2as_pg_rowbuf_view(rb: *const CSiftRowBuf, lf: c_int, err: *mut SiftErrBuf) -> CColView {
     let mut out = <CColView as sift_pg_base::zero::FromZeros>::new_zeroed();

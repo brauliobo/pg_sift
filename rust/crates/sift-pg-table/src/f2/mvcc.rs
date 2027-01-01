@@ -45,7 +45,8 @@ impl SiftTblPagePdelRs {
         }
         let index = {
             let _cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-            unsafe { pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)? }.cast::<CSiftPendDelIndex>()
+            unsafe { pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)? }
+                .map_or(core::ptr::null_mut(), |p| p.as_ptr())
         };
         let entry = unsafe { index.as_ref() };
         let bytes =

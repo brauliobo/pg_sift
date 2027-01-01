@@ -29,7 +29,7 @@ use crate::table::common::{
     TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, list_free, tbl_q, tbl_q_cstr};
+use crate::table::f2::leaf::list_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -89,13 +89,12 @@ pub(super) unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
 }
 pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) -> Result<i64, SiftError> {
     let mut ck = ck;
-    let rel_ptr = rel.as_ptr();
     unsafe {
         let mut tv = TblVerifyRs { rel, segs: Vec::new(), cur_seg: CSiftSegEntry::default(), live: 0 };
         let ts = crate::table::f2::pg::transaction_snapshot()?;
         let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
         let mut errctx = [0u64; 25];
-        let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+        let relid = crate::table::leaf::rel_id(rel);
         sift_errctx_push_diagnostic(errctx.as_mut_ptr().cast(), relid);
         let res: Result<(), SiftError> = (|| {
             let ok = crate::dml::stor_direct::check_step(ck.as_deref_mut(), SIFT_CHECK_WHOLE, &mut tv, true)? != 0;
@@ -103,7 +102,7 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
                 let n = tv.segs.len();
                 for i in 0..n {
                     tv.cur_seg = tv.segs[i];
-                    crate::table::f2::pg::err_segment(errctx.as_mut_ptr().cast(), tv.cur_seg.generation)?;
+                    crate::table::f2::pg::err_segment(&mut *errctx.as_mut_ptr().cast(), tv.cur_seg.generation);
                     crate::dml::stor_direct::check_step(ck.as_deref_mut(), tv.cur_seg.generation, &mut tv, false)?;
                 }
             }
@@ -155,7 +154,6 @@ fn split_key_order_names(spec: &core::ffi::CStr) -> Result<Vec<CString>, SiftErr
     })
 }
 pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let sp_s = spec.to_string_lossy();
     let names = split_key_order_names(spec)?;
     if names.is_empty() {
@@ -175,7 +173,7 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
             Some(&format!("Only the leading columns decide the units that hold a key: list at most {key_max}.")),
         ));
     }
-    let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+    let relid = crate::table::leaf::rel_id(rel);
     let desc = crate::table::f2::leaf_fast::relation_desc(rel);
     let rname = crate::table::f2::leaf_fast::relation_name(rel);
     let mut seen: Vec<i16> = Vec::with_capacity(names.len());
@@ -230,15 +228,11 @@ pub(crate) fn key_order_rs(
     att_out: &mut [i16; SIFT_TBL_KEY_MAX],
 ) -> Result<usize, SiftError> {
     let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_KEY_ORDER);
-    if spec.is_null() {
+    if spec.to_bytes().is_empty() {
         return Ok(0);
     }
-    let spec_cs = unsafe { core::ffi::CStr::from_ptr(spec) };
-    if spec_cs.to_bytes().is_empty() {
-        return Ok(0);
-    }
-    let names = split_key_order_names(spec_cs)?;
-    let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
+    let names = split_key_order_names(&spec)?;
+    let relid = crate::table::leaf::rel_id(rel);
     let mut n = 0usize;
     for name in names {
         let an = crate::table::f2::pg::attnum(name.as_ptr().cast(), relid)?;
@@ -335,7 +329,7 @@ pub(crate) fn key_order_vacuum_rs(rel: &sift_abi::HostRel, st: &F1TblRel) -> Res
     let rel_ptr = rel.as_ptr();
     unsafe {
         let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_KEY_ORDER);
-        if spec.is_null() || { *spec == 0 } {
+        if spec.to_bytes().is_empty() {
             return Ok(());
         }
         let mut ks = CSiftTblKeyState::default();
@@ -343,8 +337,8 @@ pub(crate) fn key_order_vacuum_rs(rel: &sift_abi::HostRel, st: &F1TblRel) -> Res
         if !ks.known || ks.out_of_order_pct < SIFT_TBL_KEY_DECAY_PCT {
             return Ok(());
         }
-        let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0));
-        let sp = cstr_str(spec);
+        let rname = crate::table::f2::leaf_fast::relation_name(rel);
+        let sp = cstr_str(spec.as_ptr());
         let mb = (crate::table::f2::pg::blocks(rel_ptr)? as f64) * (BLCKSZ as f64) / (1024.0 * 1024.0);
         emit_pg_msg(
             i64::from(PG_NOTICE),
@@ -460,7 +454,7 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: &sift_abi::HostCallInfo, 
                 let mut nl = [false, false, false, false, true, true, true, true];
                 v[0] = text_datum("table")?;
                 v[1] = text_datum("primary")?;
-                v[2] = text_datum(if kd { cstr_str(ord) } else { "load order" })?;
+                v[2] = text_datum(if kd { cstr_str(ord.as_ptr()) } else { "load order" })?;
                 v[3] = (nblks as usize) * BLCKSZ;
                 if ks.known {
                     nl[4] = false;
@@ -511,7 +505,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: &sift_abi::HostCallInfo, re
                     fs[1] as i64,
                     i64::from(MAX_BLOCK_NUMBER) - (next_vb as i64),
                 ];
-                let out = crate::table::f2::tuple::integer_row(fcinfo.as_ptr(), &vals)?;
+                let out = crate::table::f2::tuple::integer_row(&*fcinfo.as_ptr(), &vals)?;
                 Ok(out as usize)
             })();
             let _ = crate::table::f2::pg::close_table(rel, ACCESS_SHARE_LOCK);
@@ -533,7 +527,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo,
                     crate::table::f2::pg::require_table(rel)?;
                     if (crate::table::f2::pg::check_acl(relid, ACL_MAINTAIN as u32)? as u64) != ACLCHECK_OK {
                         let rk = u64::from(crate::table::f2::pg::rel_kind(relid)?);
-                        let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
+                        let rname = crate::table::f2::leaf_fast::relation_cname(&*rel).as_ptr();
                         crate::table::f2::pg::acl_error(rname.cast(), relid, rk as i8, 1)?;
                     }
                     maintain_rs(&*rel, false, true, &mut r)

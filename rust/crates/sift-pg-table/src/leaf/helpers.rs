@@ -2,7 +2,7 @@ use crate::common::INVALID_BLOCK_NUMBER;
 use crate::host::sift_r3_del_manifest_find_entry_try;
 use crate::leaf::{CSiftF2PgIo, sift_f2_pg_rel_info, slot_set_tid, vm_op};
 use crate::types::CSiftPartitionEntry;
-use core::ffi::{CStr, c_void};
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -86,9 +86,6 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
         crate::leaf::cd_report_err(crate::leaf::CdError::DiskFull, msg)?;
     }
     Ok(())
-}
-pub fn cd_stage_get_cd(ts: &crate::types::CTxnStage) -> Result<*mut c_void, SiftError> {
-    Ok(crate::leaf::cd_txn_stage_get_host(ts).cast())
 }
 pub fn find_manifest_entry_res(
     rel: &HostRel,

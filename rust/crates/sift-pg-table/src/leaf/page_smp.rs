@@ -94,23 +94,20 @@ unsafe extern "C" fn pg_visit_cb(
             let res = (|| -> Result<(), SiftError> {
                 let mut tids = ptr::null();
                 sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
-                let g = &*gb;
+                let buffer = sift_pg_base::pg::borrow::PgRef::from_raw(gb)
+                    .ok_or_else(|| SiftError::invariant("missing page granule"))?;
+                let g = &*buffer.as_ptr();
                 let mut gm = ptr::null();
                 sift_rs_col_delta_scan_granule(pg.delta.cast(), e.cast(), g.pin.cast(), g.granule_id, &mut gm)?;
                 let pm = sift_col_delta_scan_part_map(pg.delta.cast());
                 let mut vis = pl.vis.borrow_mut();
                 let pid = (*e).part_id;
                 if pg.pdel_part != pid {
-                    let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pg.owner.cast());
-                    let r = (|| -> Result<(), SiftError> {
-                        sift_pdel_idx_free(pg.pdel);
-                        let nx = pending_index_head_res(&*pg.rel, pid, (*t).pd_head, &*vis.snap)?;
-                        pg.pdel = nx;
-                        pg.pdel_part = pid;
-                        Ok(())
-                    })();
-                    drop(_o_mcxt);
-                    r?;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pg.owner.cast());
+                    let index = pending_index_head_res(&*pg.rel, pid, (*t).pd_head, &*vis.snap)?;
+                    sift_pdel_idx_free(pg.pdel);
+                    pg.pdel = index.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+                    pg.pdel_part = pid;
                 }
                 if !gm.is_null() {
                     sift_col_delta_part_map_hold_in(pg.patch_cx, pm.cast());
@@ -123,8 +120,8 @@ unsafe extern "C" fn pg_visit_cb(
                         row,
                         RowDeletes::Pending(pg.pdel.cast::<crate::types::CSiftPendDelIndex>().as_ref()),
                     )? {
-                        let held = crate::leaf::hold_gbuf_ref(gb.cast())?;
-                        pg.rows.push(PageRowEntry { off, row, gb: held, pm, gm });
+                        crate::leaf::hold(crate::leaf::Hold::SharedGranule(buffer))?;
+                        pg.rows.push(PageRowEntry { off, row, gb: gb.cast(), pm, gm });
                     }
                 }
                 Ok(())

@@ -6,12 +6,12 @@ use sift_table_f2::col_delta::watch::WatchFields;
 use sift_table_f2::col_delta::watch_exec::run_walk_reverse;
 mod gcache;
 mod row_index;
-use self::row_index::{PgRowIndex, cx_resize_array};
+use self::row_index::{ChainArray, PgRowIndex};
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
-    CSiftColDeltaWatchRead, PgWalkReverseHost, WatchReadRunReq, sift_col_delta_watch_release,
-    sift_rs_col_delta_watch_set, sift_rs_watch_read_run, to_walk_anchor, watch_matches,
+    CSiftColDeltaWatchRead, PgWalkReverseHost, WatchReadRunReq, sift_rs_col_delta_watch_set, sift_rs_watch_read_run,
+    to_walk_anchor, watch_matches,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_abi::CSiftColDeltaWatch;
@@ -81,7 +81,7 @@ use crate::leaf::cd_disk::sift_col_delta_safe_cddir_entries;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::cd_fold::{
     cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try, cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
-    cd_watch_read_page_try as sift_pg_cd_watch_read_page_try, cd_watch_visit_try as sift_pg_cd_watch_visit_try,
+    cd_watch_visit_try as sift_pg_cd_watch_visit_try,
 };
 #[repr(C)]
 struct PendDelPageHdr {
@@ -94,8 +94,7 @@ struct PendDelPageHdr {
     max_xid: u64,
 }
 const _: () = assert!(size_of::<PendDelPageHdr>() == 32);
-unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
-    let page = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+fn stamp_of_page(page: &[u8; BLCKSZ], blk: u32) -> CPageStamp {
     CPageStamp {
         blk,
         page_gen: SiftPageOpaque::decode(page).generation,
@@ -118,10 +117,9 @@ pub(crate) struct PendDelLogRs {
 pub(crate) struct ColDeltaLogRs {
     cx: *mut HostMemCtx,
     watch: CSiftColDeltaWatch,
-    n: c_int,
-    room: c_int,
+    n: usize,
     ix: PgRowIndex,
-    headers: *mut CSiftColDeltaEntryHdr,
+    headers: ChainArray<CSiftColDeltaEntryHdr>,
     err: Option<SiftError>,
 }
 impl PendDelLogRs {
@@ -131,8 +129,25 @@ impl PendDelLogRs {
     }
 }
 impl ColDeltaLogRs {
+    fn append(&mut self, header: CSiftColDeltaEntryHdr) -> Result<(), SiftError> {
+        let index = i32::try_from(self.n).map_err(|_| SiftError::oom("chain row index overflow", String::new()))?;
+        if self.n == self.headers.capacity() {
+            let room = (self.n * 2).max(16);
+            unsafe {
+                let cx = &*self.cx;
+                self.headers.reserve(cx, self.n, room)?;
+                let headers = self.headers.prefix(self.n);
+                self.ix.reserve(cx, room, headers.iter().map(|h| Some(h.tid())))?;
+            }
+        }
+        self.headers.slots()[self.n].write(header);
+        unsafe { self.ix.add(header.tid(), index) };
+        self.n += 1;
+        Ok(())
+    }
+
     unsafe fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CSiftColDeltaEntryHdr> {
-        let records = unsafe { sift_pg_base::guard::opt_slice(self.headers, self.n as usize) };
+        let records = unsafe { self.headers.prefix(self.n) };
         unsafe { self.ix.chains(records, CSiftColDeltaEntryHdr::tid) }
     }
 }
@@ -280,16 +295,40 @@ fn ensure_gc_inval() {
         CACHE_CX.set(s);
     }
 }
-fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) -> *mut u8 {
-    unsafe {
-        let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_rs_r3_cache_create_context(name.as_ptr(), &mut cx, &mut eb);
-        sift_cache_register(kind);
-        if with_inval {
+pub(crate) enum CacheKind {
+    Chains,
+    Granules,
+    Frames,
+    Blocks,
+}
+impl CacheKind {
+    pub(crate) fn init(self) -> Result<(), SiftError> {
+        let (name, kind) = match self {
+            Self::Chains => (c"sift cache f2 table chains", &CC_KIND.0),
+            Self::Granules => (c"sift cache f2 table granules", &GC_G_KIND.0),
+            Self::Frames => (c"sift cache f2 table frames", &GC_F_KIND.0),
+            Self::Blocks => (c"sift cache f2 table row pack blocks", &GC_B_KIND.0),
+        };
+        let cx = unsafe {
+            sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+                sift_rs_r3_cache_create_context(name.as_ptr(), out, eb)
+            })
+        }?;
+        unsafe { sift_cache_register(kind) };
+        if matches!(self, Self::Chains) {
+            unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
+        } else {
             ensure_gc_inval();
         }
-        cx.cast()
+        let mut state = CACHE_CX.get();
+        match self {
+            Self::Chains => state.cc_cx = cx,
+            Self::Granules => state.gc_g_cx = cx,
+            Self::Frames => state.gc_f_cx = cx,
+            Self::Blocks => state.gc_b_cx = cx,
+        }
+        CACHE_CX.set(state);
+        Ok(())
     }
 }
 unsafe fn make_unkept_cx(
@@ -305,13 +344,6 @@ fn cache_relation(rel: &HostRel) -> (RelFileLocator, u32) {
     let mut hash = 0;
     unsafe { sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), &mut hash, ptr::null_mut()) };
     (RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }, hash)
-}
-pub unsafe fn cc_init_host() {
-    let cx = init_cache_kind(c"sift cache f2 table chains", &CC_KIND.0, false);
-    let mut s = CACHE_CX.get();
-    s.cc_cx = cx.cast();
-    CACHE_CX.set(s);
-    unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
 }
 /// Without the callback the chain cache would keep a context that is gone.
 pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), SiftError> {
@@ -376,13 +408,12 @@ pub(crate) unsafe fn cc_stamp_read_try(rel: &HostRel, blk: u32) -> Result<CPageS
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
-        let stamp = stamp_of_page(page, blk);
+        let stamp = stamp_of_page(&*page.cast(), blk);
         sift_f2_pg_buf_unlock_release(buf);
         Ok(stamp)
     }
 }
-pub unsafe fn cc_pd_set_probe_rel(log: *mut u8, rel: &HostRel) {
-    let l = unsafe { &mut *log.cast::<PendDelLogRs>() };
+pub(crate) fn cc_pd_set_probe_rel(l: &mut PendDelLogRs, rel: &HostRel) {
     if let Some(p) = l.probe.as_mut() {
         p.rel = rel.as_ptr();
     }
@@ -434,7 +465,7 @@ pub(crate) unsafe fn cc_pd_load_try(
                     let result = probe.probe.push_page(blk, records, pd.nrecs);
                     let flags = pd.flags;
                     let next = pd.next_blk;
-                    let st = stamp_of_page(page, blk);
+                    let st = stamp_of_page(&*page.cast(), blk);
                     sift_f2_pg_buf_unlock_release(buf);
                     if let Err(fault) = result {
                         let why = match fault {
@@ -455,7 +486,7 @@ pub(crate) unsafe fn cc_pd_load_try(
                     blk = next;
                 }
                 probe.probe.seal(reverse);
-                sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr());
+                sift_f2_pg_point(c"sift-pend-del-loaded");
                 log.probe = Some(probe);
                 stable = true;
             } else {
@@ -488,9 +519,9 @@ pub(crate) unsafe fn cc_pd_load_try(
                     let mut buf = 0i32;
                     let mut page = ptr::null_mut();
                     sift_f2_pg_blk_read_try(rel.as_ptr(), last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
-                    stamp = stamp_of_page(page, last_blk);
+                    stamp = stamp_of_page(&*page.cast(), last_blk);
                     sift_f2_pg_buf_unlock_release(buf);
-                    sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr());
+                    sift_f2_pg_point(c"sift-pend-del-loaded");
                     is_stable = sift_pend_del_stamp(rel.as_ptr(), e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
@@ -552,31 +583,13 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
         let end = p_bytes.add(SIFT_PAGE_HDR_SIZE + used);
         let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
         let mut rec_ptr = ptr::null();
-        let mut h: CSiftColDeltaEntryHdr = FromZeros::new_zeroed();
+        let mut h = CSiftColDeltaEntryHdr::default();
         sift_col_delta_recs_init_hdrs(&mut recs, start, end);
         while sift_col_delta_recs_next(&mut recs, &mut rec_ptr, ptr::from_mut(&mut h).cast()) {
-            if l.n == l.room {
-                let next_room = (l.room.max(0) as usize).saturating_mul(2).max(16);
-                let n_cur = l.n.max(0) as usize;
-                match cx_resize_array(&*l.cx, l.headers, n_cur, next_room) {
-                    Ok(p) => l.headers = p,
-                    Err(e) => {
-                        l.err = Some(e);
-                        return false;
-                    }
-                }
-                let headers = sift_pg_base::guard::opt_slice(l.headers, n_cur);
-                if let Err(e) = l.ix.reserve(&*l.cx, next_room, headers.iter().map(|h| Some(h.tid()))) {
-                    l.err = Some(e);
-                    return false;
-                }
-                l.room = next_room as i32;
+            if let Err(error) = l.append(h) {
+                l.err = Some(error);
+                return false;
             }
-            let tid = h.tid();
-            let idx = l.n;
-            *l.headers.add(idx as usize) = h;
-            l.n += 1;
-            l.ix.add(tid, idx);
         }
         CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
         let mut eb = SiftErrBuf::default();
@@ -604,13 +617,12 @@ pub(crate) unsafe fn cc_cd_follow_try(
             head_mask: ptr::null_mut(),
         };
         let reader = sift_col_delta_disk_reader(&mut dr);
-        let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
+        let mut r = CSiftColDeltaWatchRead::default();
         let mut ext = false;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = run_cd_watch_read(e, &a, t, &reader, l, &mut r, &mut ext);
         if res.is_ok() && l.err.is_none() && ext {
             sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
-            sift_col_delta_watch_release(&mut r);
         }
         drop(_old_mcxt);
         if let Some(e) = l.err.take() {
@@ -633,21 +645,30 @@ fn run_cd_watch_read(
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_rs_watch_read_run(WatchReadRunReq {
-            manifest_blk: e.manifest_blk,
-            manifest_gen: e.manifest_gen,
-            tail_blk: partentry_disk_tail_blk(e),
-            anchor: ptr::from_ref(a),
-            entries: t.cd_entries.cast(),
-            w: &log.watch,
-            prune: ptr::null(),
-            reader: ptr::from_ref(reader),
-            read_page_try: sift_pg_cd_watch_read_page_try,
-            visit_try: sift_pg_cd_watch_visit_try,
-            visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
-            visit_arg: ptr::from_mut(log).cast(),
-            r,
-            ok_out,
-        })
+        let result = sift_rs_watch_read_run(
+            WatchReadRunReq {
+                manifest_blk: e.manifest_blk,
+                manifest_gen: e.manifest_gen,
+                tail_blk: partentry_disk_tail_blk(e),
+                anchor: a,
+                entries: (!t.cd_entries.is_null())
+                    .then(|| sift_pg_base::guard::opt_slice(t.cd_entries.cast(), a.npages as usize)),
+                w: log.watch,
+                prune: None,
+                reader,
+            },
+            |blk, page, used| {
+                sift_pg_cd_watch_visit_try(
+                    (cc_cd_idx_pg_cb as *mut u8).cast(),
+                    ptr::from_mut(log).cast(),
+                    blk,
+                    page.as_ptr().cast(),
+                    used,
+                )
+            },
+        )?;
+        *ok_out = result.is_some();
+        *r = result.unwrap_or_default();
+        Ok(())
     }
 }

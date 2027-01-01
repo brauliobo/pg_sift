@@ -74,7 +74,7 @@ pub const SIFT_CSET_PRES_K: u8 = 3;
 pub const SIFT_CSET_PLIST_K: u8 = 4;
 pub const SIFT_CSET_RUNS_K: u8 = 5;
 pub(crate) use crate::consts::SIFT_CRUN_HDR;
-pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES};
+pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_PROBES};
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{

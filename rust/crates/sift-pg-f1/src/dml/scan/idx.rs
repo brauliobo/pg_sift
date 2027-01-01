@@ -1,14 +1,13 @@
 use crate::dml::core::{nvblocks_rs, store_tuple_free_rs};
 use crate::dml::fetch::{BuildRules, IndexedAs};
 use crate::dml::gscan_exec::gscan_want_rs;
-use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
+use crate::dml::leaf::{SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::exec::{scan_store_rs, sift_tbl_scan_begin, sift_tbl_scan_end};
 use crate::dml::scan::reader::build_verdict;
 use crate::dml::scan::{SiftTblScan, rv_to_c};
 use crate::table::common::tbl_pg_val;
-use crate::table::f2::leaf::tbl_q;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -87,8 +86,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             loop {
-                let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
-                let bulk_rows = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 5) as u32;
+                let (no_vis, bulk_rows) = crate::table::f2::leaf_fast::bitmap_settings();
                 let found =
                     s.in_context(|s| s.run_engine(Some(slot), None, |eng, host| eng.bitmap_emit(host, no_vis)))?;
                 if found {
@@ -171,10 +169,14 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             } else {
                 start_blockno.wrapping_add(numblocks)
             };
-            let init = crate::table::f2::tuple::index_build(table_rel, index_info.as_ptr(), scan_in.cast())?;
+            let init = crate::table::f2::tuple::index_build(
+                &*table_rel,
+                &*index_info.as_ptr(),
+                scan_in.cast::<sift_pg_base::sys::pg::TableScanDescData>().as_ref(),
+            )?;
             let (estate, econtext, slot, snapshot, index_attrs) =
                 (init.estate, init.context, init.slot, init.snapshot, init.attrs);
-            let (temp_snap, mvcc, oldest) = (init.temporary != 0, init.mvcc != 0, init.oldest as u32);
+            let (temp_snap, mvcc, oldest) = (init.temporary, init.mvcc, init.oldest);
             let scan_raw = if scan_in.is_null() {
                 sift_tbl_scan_begin(table_rel, snapshot.as_ref(), 0, None, None, 1 | 4)
             } else {
@@ -210,7 +212,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         None => build_verdict(&mut table, &rv, rules)?,
                     };
                     if entry.is_some_and(|entry| entry.broken) {
-                        crate::table::f2::tuple::broken_chain(index_info.as_ptr())?;
+                        crate::table::f2::tuple::broken_chain(&mut *index_info.as_ptr());
                     }
                     if verdict == 0 {
                         continue;

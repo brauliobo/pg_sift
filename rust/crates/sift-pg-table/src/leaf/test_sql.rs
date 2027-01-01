@@ -26,15 +26,17 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
 use sift_pg_base::pg::vacuum::{VacuumIndexes, VacuumRel};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_table_am::vm_sweep::{VmOrphanSeen, VmVacuumOpts};
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
-unsafe fn write_report(dst: *mut u8, cap: usize, text: &str) {
-    if cap != 0 {
-        unsafe { sift_pg_base::guard::write_cstr(dst, &text.as_bytes()[..text.len().min(cap - 1)]) };
+fn write_report(dst: &mut [core::mem::MaybeUninit<u8>], text: &str) {
+    if !dst.is_empty() {
+        let n = text.len().min(dst.len() - 1);
+        dst[..n].write_copy_of_slice(&text.as_bytes()[..n]);
+        dst[n].write(0);
     }
 }
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
@@ -83,7 +85,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
         LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
     }
     let s = format!("{} refs {} granules {} staged {} rows", probe.refs, probe.granules, probe.staged, probe.rows);
-    unsafe { write_report(out_buf.cast(), cap, &s) };
+    unsafe { write_report(sift_pg_base::guard::opt_slice_mut(out_buf.cast(), cap), &s) };
 }
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     rel: *mut HostRel,
@@ -147,7 +149,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
             }
             let s =
                 format!("{} refs {} granules {} staged {} rows", probe.refs, probe.granules, probe.staged, probe.rows);
-            unsafe { write_report(out_buf.cast(), cap, &s) };
+            unsafe { write_report(sift_pg_base::guard::opt_slice_mut(out_buf.cast(), cap), &s) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
@@ -161,12 +163,11 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
 ) -> SiftStatus {
     {
         let _f = || {
-            let rel = test_open_rel(oid, 1, false)?;
-            let cloc = crate::leaf::file_locator(unsafe { &*rel });
+            let rel = test_open_rel(oid, LockMode::ACCESS_SHARE, false)?;
+            let cloc = crate::leaf::file_locator(&rel);
             let sloc =
                 sift_shm::RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
             let floor = sift_rs_shm_tid_lease_floor(&sloc, next_vb as u64);
-            test_close_rel(rel, 1);
             let floor = floor?;
             unsafe { *out = floor.map_or(-1, |floor| floor as i64) };
             Ok(())
@@ -243,13 +244,11 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut HostRel, sift_host::SiftError> {
-    let mut io = CSiftF2PgIo { a: oid, b: lock, b0: true, b1: req, ..Default::default() };
+fn test_open_rel(oid: u32, lock: LockMode, req: bool) -> Result<OpenRel, sift_host::SiftError> {
+    let mut io = CSiftF2PgIo { a: oid, b: lock.as_raw() as u32, b1: req, ..Default::default() };
     c_op(34, &mut io)?;
-    Ok(io.p1.cast())
-}
-fn test_close_rel(rel: *mut HostRel, lock: u32) {
-    let _ = c_op(35, &mut CSiftF2PgIo { p1: rel.cast(), b: lock, ..Default::default() });
+    unsafe { OpenRel::from_raw(io.p1.cast(), lock) }
+        .ok_or_else(|| sift_host::SiftError::invariant("missing test relation"))
 }
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     rel: *mut HostRel,
@@ -340,9 +339,9 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
 ) -> SiftStatus {
     unsafe {
         let f = || {
-            let rel = test_open_rel(oid, 1, true)?;
+            let rel = test_open_rel(oid, LockMode::ACCESS_SHARE, true)?;
             let res = (|| -> Result<bool, sift_host::SiftError> {
-                let store = store_open_impl(rel)?;
+                let store = store_open_impl(rel.as_ptr())?;
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(
                     &*rel,
@@ -360,7 +359,6 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
                 }
                 Ok(f)
             })();
-            test_close_rel(rel, 1);
             *out_found = res?;
             Ok(())
         };
@@ -370,22 +368,28 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
 pub unsafe extern "C" fn sift_rs_test_set_next_vblock(oid: u32, next_vb: u64, err: *mut SiftErrBuf) -> SiftStatus {
     {
         let _f = || {
-            let rel = test_open_rel(oid, 8, false)?;
+            let rel = test_open_rel(oid, LockMode::ACCESS_EXCLUSIVE, false)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
-                col_meta_update_raw(unsafe { &*rel }, |m| {
+                col_meta_update_raw(&rel, |m| {
                     m.next_vblock = next_vb;
                     true
                 })?;
                 let mut loc = sift_abi::ffi::CRelFileLocator::default();
                 unsafe {
-                    crate::leaf::sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+                    crate::leaf::sift_f2_pg_rel_info(
+                        rel.as_ptr(),
+                        &mut loc,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    );
                     crate::host::sift_lease_vblock_forget(&*ptr::from_ref(&loc).cast())?;
                 }
-                let store = store_open_impl(rel)?;
-                unsafe { sift_tbl_f2_tid_reset(store.cast()) };
+                let store = store_open_impl(rel.as_ptr())?;
+                unsafe { sift_tbl_f2_tid_reset(&*store) };
                 Ok(())
             })();
-            test_close_rel(rel, 0);
+            rel.keep_lock();
             res
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
@@ -399,9 +403,9 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let rel = test_open_rel(oid, 6, true)?;
+            let rel = test_open_rel(oid, LockMode::SHARE_ROW_EXCLUSIVE, true)?;
             let res = (|| -> Result<i64, sift_host::SiftError> {
-                let old_x = crate::leaf::vm_oldest_xid(rel.as_ref())?;
+                let old_x = crate::leaf::vm_oldest_xid(Some(&rel))?;
                 let horizon = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
                 let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
@@ -413,15 +417,13 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                         let ce: CSiftPartitionEntry = core::ptr::read(ptr::from_ref(e).cast());
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
                         if do_gc {
-                            let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
-                            let r = sift_rs_col_delta_gc(rel, ce.part_id, ce.key_lo.as_ptr(), horizon, &mut gc);
+                            let r = sift_rs_col_delta_gc(rel.as_ptr(), ce.part_id, &ce.key_lo, horizon);
                             drop(_mcxt);
                             pg_mcxt_reset(work);
-                            r?;
-                            bytes += gc.bytes_written as i64;
+                            bytes += r?.bytes_written as i64;
                         } else {
                             let b = sift_tbl_cd_test_classify_entry(
-                                rel,
+                                rel.as_ptr(),
                                 ptr::from_ref(&ce).cast(),
                                 CFullTransactionId { value: horizon },
                             );
@@ -437,7 +439,6 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                 let _ = SIFT_BOUND_BYTES;
                 Ok(bytes)
             })();
-            test_close_rel(rel, 6);
             *out_bytes = res?;
             Ok(())
         };
@@ -453,21 +454,21 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let rel = test_open_rel(oid, 1, false)?;
+            let rel = test_open_rel(oid, LockMode::ACCESS_SHARE, false)?;
             let res = (|| -> Result<i64, sift_host::SiftError> {
                 let s = sift_pg_base::guard::cstr_or_empty(step);
                 let mut w = crate::leaf::scan::CSiftScanWork::default();
                 sift_rs_test_last_scan_work(&mut w);
                 let val = match s {
                     "estimate" => {
-                        let est = sift_tbl_f2_parallelscan_estimate(rel);
+                        let est = sift_tbl_f2_parallelscan_estimate(rel.as_ptr());
                         LAST_PAR_BYTES.store(est, Ordering::Relaxed);
                         est as i64
                     }
                     "initialize" => {
                         let est = LAST_PAR_BYTES.load(Ordering::Relaxed);
                         let mut buf = vec![0u8; est.max(8)];
-                        let got = sift_tbl_f2_parallelscan_initialize(rel, buf.as_mut_ptr().cast());
+                        let got = sift_tbl_f2_parallelscan_initialize(rel.as_ptr(), buf.as_mut_ptr().cast());
                         got as i64
                     }
                     "directory_pages" => w.directory_pages as i64,
@@ -483,7 +484,6 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
                 };
                 Ok(val)
             })();
-            test_close_rel(rel, 1);
             *out_val = res?;
             Ok(())
         };
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
         "windows={} refs={} units={} claims={} reads={} skipped={} rewinds={} rescans={}",
         w.windows, w.parts, w.units, w.claims, w.reads, w.skipped, w.rewinds, w.rescans
     );
-    unsafe { write_report(buf.cast(), cap, &s) };
+    unsafe { write_report(sift_pg_base::guard::opt_slice_mut(buf.cast(), cap), &s) };
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_1_test_sql: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([

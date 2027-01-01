@@ -1,28 +1,50 @@
 use crate::am::util::{
-    rebind_one_leaf, rebind_read_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf, val_alloc_leaf, val_arm_leaf,
-    val_run_scan_leaf, wake_built_index_leaf,
+    rebind_one_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf, val_alloc_leaf, val_run_scan_leaf,
+    wake_built_index_leaf,
 };
-use crate::common::{XACT_EVENT_PRE_COMMIT, loc_eq, tbl_pg_val, tbl_pg_void};
-use crate::f2::leaf::{
-    GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_NOTE, sift_db_has_extension, sift_maint_here_available,
-    tbl_q,
-};
+use crate::common::{XACT_EVENT_PRE_COMMIT, tbl_pg_val, tbl_pg_void};
+use crate::f2::leaf::{GetTopTransactionIdIfAny, sift_db_has_extension, sift_maint_here_available};
+#[cfg(feature = "testing")]
+use crate::f2::tuple::BuildSnapshotRs;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use core::ptr::NonNull;
 use sift_col_api::HostRelId;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::{TableScanDescData, ValidateIndexState};
 use sift_shm::RelFileLocator;
 use sift_table_am::utility::DeferredDerivedQueue;
-#[derive(Copy, Clone, Debug)]
-struct ValidationEntry {
-    handle: *mut c_void,
-    portal: *mut c_void,
-    heap: u32,
-    index: u32,
-    heap_file: RelFileLocator,
-    index_file: RelFileLocator,
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ValidationKey {
+    pub portal: NonNull<c_void>,
+    pub heap: u32,
+    pub index: u32,
+    pub heap_file: RelFileLocator,
+    pub index_file: RelFileLocator,
+}
+#[derive(Debug)]
+pub struct ValidationBuilds<H>(Vec<(ValidationKey, H)>);
+impl<H> Default for ValidationBuilds<H> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+impl<H> ValidationBuilds<H> {
+    pub fn remember(&mut self, key: ValidationKey, handle: H) {
+        self.0.push((key, handle));
+    }
+    pub fn find(&self, key: ValidationKey) -> Option<&H> {
+        self.0.iter().rev().find(|(k, _)| *k == key).map(|(_, h)| h)
+    }
+    pub fn take(&mut self, key: ValidationKey) -> Option<H> {
+        let i = self.0.iter().rposition(|(k, _)| *k == key)?;
+        Some(self.0.remove(i).1)
+    }
+    pub fn forget(&mut self, matches: impl Fn(&H) -> bool) {
+        self.0.retain(|(_, h)| !matches(h));
+    }
 }
 #[derive(Clone, Debug)]
 pub struct RebuiltIndex {
@@ -36,7 +58,7 @@ struct TblUtilityState {
     reindex_active: bool,
     reindex_oids: Vec<u32>,
     deferred: DeferredDerivedQueue,
-    validations: Vec<ValidationEntry>,
+    validations: ValidationBuilds<crate::f2::pg::ValidationBuild>,
 }
 sift_pg_base::pg_backend_local! {
     static UTIL: RefCell<TblUtilityState> = RefCell::new(TblUtilityState::default());
@@ -89,46 +111,6 @@ pub fn sift_rs_util_defer_add(oid: u32) -> bool {
 pub fn defer_derived_drain() -> Vec<u32> {
     UTIL.with(|cell| cell.borrow_mut().deferred.finish().into_iter().map(|id| id.0).collect())
 }
-/* ---- Concurrent validation build registry ---- */
-pub fn sift_rs_util_val_remember(
-    handle: *mut c_void,
-    portal: *mut c_void,
-    heap: u32,
-    index: u32,
-    heap_file: RelFileLocator,
-    index_file: RelFileLocator,
-) {
-    UTIL.with(|cell| {
-        cell.borrow_mut().validations.push(ValidationEntry { handle, portal, heap, index, heap_file, index_file });
-    });
-}
-pub fn sift_rs_util_val_find(
-    portal: *mut c_void,
-    heap: u32,
-    index: u32,
-    heap_file: RelFileLocator,
-    index_file: RelFileLocator,
-) -> *mut c_void {
-    UTIL.with(|cell| {
-        let st = cell.borrow();
-        st.validations
-            .iter()
-            .rev()
-            .find(|e| {
-                e.portal == portal
-                    && e.heap == heap
-                    && e.index == index
-                    && loc_eq(e.heap_file, heap_file)
-                    && loc_eq(e.index_file, index_file)
-            })
-            .map_or(ptr::null_mut(), |e| e.handle)
-    })
-}
-pub fn sift_rs_util_val_forget(handle: *mut c_void) {
-    UTIL.with(|cell| {
-        cell.borrow_mut().validations.retain(|e| e.handle != handle);
-    });
-}
 /* ---- Rust-to-Rust orchestration helpers for `table_utility.rs` ---- */
 pub fn wake_built_index(oid: u32) -> Result<(), SiftError> {
     wake_built_index_leaf(oid)
@@ -137,11 +119,11 @@ pub fn wake_reindex_begin() -> bool {
     if !(sift_db_has_extension() && sift_maint_here_available()) || !sift_rs_util_reindex_begin() {
         return false;
     }
-    let _ = tbl_q(Q_UTIL_REINDEX_CB, ptr::null(), ptr::null(), 1);
+    crate::f2::leaf::reindex_callback(true);
     true
 }
 pub fn wake_reindex_end() {
-    let _ = tbl_q(Q_UTIL_REINDEX_CB, ptr::null(), ptr::null(), 0);
+    crate::f2::leaf::reindex_callback(false);
     sift_rs_util_reindex_end();
 }
 pub fn defer_derived_begin() -> bool {
@@ -176,12 +158,14 @@ pub fn rebind_read(concurrent: bool) -> Result<Vec<RebuiltIndex>, SiftError> {
         return Ok(out);
     }
     let arg = (&raw mut out).cast();
-    rebind_read_leaf(rebind_push_cb, arg)?;
+    crate::f2::pg::read_policies(c"tier_policies".as_ptr(), (rebind_push_cb as *mut u8).cast(), arg)?;
     Ok(out)
 }
 pub fn rebind_rebuilt(items: &[RebuiltIndex]) -> Result<(), SiftError> {
     for b in items {
-        rebind_one_leaf(b.relid, b.table, b.nsp, b.name.as_ptr())?;
+        let name = core::ffi::CStr::from_bytes_until_nul(&b.name)
+            .map_err(|_| SiftError::corrupt_data("unterminated rebuilt index name"))?;
+        rebind_one_leaf(b.relid, b.table, b.nsp, name)?;
     }
     Ok(())
 }
@@ -217,12 +201,7 @@ pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
         })
     };
 }
-type ValKey = (*mut c_void, u32, u32, RelFileLocator, RelFileLocator);
-unsafe fn fetch_val_key(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> Option<ValKey> {
-    let (key, valid) = unsafe { validation_key(heap, index) };
-    valid.then_some(key)
-}
-unsafe fn validation_key(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> (ValKey, bool) {
+fn validation_key(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, require_heap: bool) -> Option<ValidationKey> {
     use crate::types::rd_at;
     use sift_pg_base::sys::pg_layout;
     unsafe extern "C" {
@@ -236,11 +215,19 @@ unsafe fn validation_key(heap: *mut sift_abi::HostRel, index: *mut sift_abi::Hos
             db_oid: rd_at(r, l.relation_db),
             rel_number: rd_at(r, l.relation_number),
         };
-        let am: *const c_void = rd_at(heap, l.relation_am);
-        (
-            (ActivePortal, rd_at(heap, l.relation_id), rd_at(index, l.relation_id), locator(heap), locator(index)),
-            !ActivePortal.is_null() && am == GetHeapamTableAmRoutine(),
-        )
+        let heap = heap.as_ptr();
+        let index = index.as_ptr();
+        let portal = NonNull::new(ActivePortal)?;
+        if require_heap && rd_at::<*const c_void>(heap, l.relation_am) != GetHeapamTableAmRoutine() {
+            return None;
+        }
+        Some(ValidationKey {
+            portal,
+            heap: rd_at(heap, l.relation_id),
+            index: rd_at(index, l.relation_id),
+            heap_file: locator(heap),
+            index_file: locator(index),
+        })
     }
 }
 pub unsafe extern "C" fn sift_concurrent_validation_remember(
@@ -250,11 +237,11 @@ pub unsafe extern "C" fn sift_concurrent_validation_remember(
 ) {
     unsafe {
         tbl_pg_void(heap, || {
-            let Some((portal, h_oid, i_oid, hf, ixf)) = fetch_val_key(heap, index) else {
+            let Some(key) = validation_key(&*heap, &*index, true) else {
                 return Ok(());
             };
-            let handle = val_alloc_leaf(scan.cast())?;
-            sift_rs_util_val_remember(handle, portal, h_oid, i_oid, hf, ixf);
+            let handle = val_alloc_leaf(PgRef::from_raw(scan))?;
+            UTIL.with(|cell| cell.borrow_mut().validations.remember(key, handle));
             Ok(())
         })
     };
@@ -265,27 +252,23 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
 ) -> bool {
     unsafe {
         tbl_pg_val(heap, || {
-            let Some((portal, h_oid, i_oid, hf, ixf)) = fetch_val_key(heap, index) else {
+            let Some(key) = validation_key(&*heap, &*index, true) else {
                 return Ok(false);
             };
-            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, hf, ixf);
-            if handle.is_null() {
+            let Some(_handle) = UTIL.with(|cell| cell.borrow().validations.find(key).map(|b| b.build)) else {
                 return Ok(false);
-            }
+            };
             #[cfg(feature = "testing")]
-            let blks = crate::host::sift_f2_validation_heap_blocks(heap)? as i64;
-            #[cfg(not(feature = "testing"))]
-            let blks = 0i64;
-            let _ = tbl_q(Q_UTIL_VAL_NOTE, heap.cast(), handle.cast(), blks);
+            (*_handle.cast::<BuildSnapshotRs>()).note(&*heap)?;
             Ok(true)
         })
     }
 }
 pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::HostRel) {
-    unsafe { tbl_pg_void(heap, || val_arm_leaf(heap)) };
+    unsafe { tbl_pg_void(heap, || crate::f2::pg::validation_begin(heap)) };
 }
 pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
-    sift_rs_util_val_forget(handle);
+    UTIL.with(|cell| cell.borrow_mut().validations.forget(|b| b.build.cast() == handle));
 }
 pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     heap: *mut sift_abi::HostRel,
@@ -296,9 +279,12 @@ pub unsafe extern "C" fn sift_tbl_val_validate_scan(
 ) {
     unsafe {
         tbl_pg_void(heap, || {
-            let ((portal, h_oid, i_oid, hf, ixf), _) = validation_key(heap, index);
-            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, hf, ixf);
-            val_run_scan_leaf(heap, index, info.cast(), snapshot, state.cast(), handle)
+            let handle = validation_key(&*heap, &*index, false)
+                .and_then(|key| UTIL.with(|cell| cell.borrow_mut().validations.take(key)))
+                .ok_or_else(|| SiftError::corrupt_data("missing concurrent validation build"))?;
+            let info = PgRef::from_raw(info).ok_or_else(|| SiftError::corrupt_data("missing validation index"))?;
+            let state = PgRef::from_raw(state).ok_or_else(|| SiftError::corrupt_data("missing validation state"))?;
+            val_run_scan_leaf(&*heap, &*index, info, &*snapshot, state, handle)
         })
     };
 }

@@ -31,7 +31,11 @@ macro_rules! ddl_tramp {
 
 ddl_tramp! { out
     sift_tbl_f2_options_unapplied_c(rel: *mut sift_abi::HostRel) [rel = rel] -> (bool, false) => |out| { *out = crate::am::ops_upgrade::sift_rs_tbl_f2_options_unapplied(&*rel)?; Ok(()) };
-    sift_tbl_f2_row_ends_c(rel: *mut sift_abi::HostRel, tid: u64, xmin: *mut u32, cmin: *mut u32, xmax: *mut u32, cmax: *mut u32) [rel = rel] -> (bool, false) => |out| crate::am::ops_upgrade::sift_rs_tbl_f2_row_ends(rel, tid, xmin, cmin, xmax, cmax, out);
+    sift_tbl_f2_row_ends_c(rel: *mut sift_abi::HostRel, tid: u64, xmin: *mut u32, cmin: *mut u32, xmax: *mut u32, cmax: *mut u32) [rel = rel] -> (bool, false) => |out| {
+    let row = crate::row::orch::read_row_state_inner(&*rel, tid)?;
+    (*xmin,*cmin,*xmax,*cmax,*out)=(row.xmin,row.cmin,row.xmax,row.cmax,row.found);
+    Ok(())
+    };
     sift_tbl_f2_build_col_remap(store: *const crate::types::CSiftF2Store, rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, cx: *mut sift_abi::HostMemCtx) [rel = rel] -> (*const crate::types::CSiftColRemap, ptr::null()) => |out| { *out = crate::leaf::aux::def_build_col_remap_try(&*store, &*rel, &*part, sift_pg_base::pg::McxtRef::from_raw(cx))?.map_or(ptr::null(), ptr::from_ref); Ok(()) };
 }
 
@@ -52,12 +56,11 @@ ddl_tramp! { void
         let stmt = PgRef::from_raw(stmt).ok_or_else(|| sift_host::SiftError::invalid("null AlterTableStmt"))?;
         crate::f2::ddl::sift_rs_tbl_f2_ddl_before(&*rel, stmt)
     };
-    sift_tbl_f2_ddl_after(rel: *mut sift_abi::HostRel, parsetree: *mut sift_abi::PgNode) [rel = rel] => crate::leaf::ddl::ddl_after_try(&*rel, parsetree.cast());
+    sift_tbl_f2_ddl_after(rel: *mut sift_abi::HostRel, parsetree: *mut sift_abi::PgNode) [rel = rel] => crate::leaf::ddl::ddl_after_try(&*rel, PgRef::from_raw(parsetree));
 }
 
-pub unsafe fn sift_tbl_f2_paths_ready(rel: *mut sift_abi::HostRel, store: *mut crate::types::CSiftF2Store) -> bool {
-    // SAFETY: caller passes valid relation and store pointers.
-    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::aux::pth_ready_try(&*rel, &*store)) }
+pub fn sift_tbl_f2_paths_ready(rel: &sift_abi::HostRel, store: &crate::types::CSiftF2Store) -> bool {
+    unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::aux::pth_ready_try(rel, store)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
     // SAFETY: caller passes valid relation pointer.
@@ -127,11 +130,7 @@ pub extern "C" fn sift_tbl_v2_init() {
 }
 pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
     // SAFETY: runs table upgrade for `relid`.
-    unsafe {
-        crate::common::tbl_pg_out(ptr::null_mut(), false, |out| {
-            crate::am::ops_upgrade::sift_rs_upgrade_table(relid, out)
-        })
-    }
+    unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || crate::am::ops_upgrade::sift_rs_upgrade_table(relid)) }
 }
 pub unsafe extern "C" fn sift_tbl_blob_read(
     rel: *mut sift_abi::HostRel,

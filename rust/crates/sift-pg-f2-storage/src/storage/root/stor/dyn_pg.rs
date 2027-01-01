@@ -11,7 +11,7 @@ use crate::f2::storage::granule::core::{
     sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_open_part, sift_rs_granule_strs_range,
     sift_rs_granule_tags,
 };
-use crate::f2::storage::granule::part::write_abi::{CPartColIdentity, CPartIn, CSecInput};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::part::base::format_abi::CDynProbe;
 use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, stor_store_info};
 use crate::f2::storage::store::store_open_impl;
@@ -207,16 +207,11 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 && !ss.data.is_null()
                 && ss.len >= 4
             {
-                let mut nids: c_int = 0;
-                let mut ids_raw = ptr::null();
-                { sift_rs_tbl_f2_schema_identities(ss.data.cast(), ss.len, &mut nids, &mut ids_raw) }?;
-                let ids = ids_raw.cast::<CPartColIdentity>();
-                if !ids.is_null() {
+                if let Some(ids) =
+                    sift_rs_tbl_f2_schema_identities(sift_pg_base::guard::opt_slice(ss.data.cast(), ss.len as usize))?
+                {
                     jsonb_col = -1;
-                    for (p, id) in { sift_pg_base::guard::opt_slice(ids, (nids.min(pin_ncols)).max(0) as usize) }
-                        .iter()
-                        .enumerate()
-                    {
+                    for (p, id) in ids.iter().take(pin_ncols.max(0) as usize).enumerate() {
                         if i32::from(id.attnum) == jsonb_att
                             && id.path_hash16 == 0
                             && u32::from(id.phys_kind) == SIFT_CELL_STR

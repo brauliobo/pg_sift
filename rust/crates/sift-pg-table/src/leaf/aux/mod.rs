@@ -3,7 +3,7 @@ use sift_pg_base::pg::externs::sift_r3_host_now_us;
 use sift_pg_base::pg::{McxtOps, PgMemCtx, RelFields};
 use sift_pg_base::zero::FromZeros;
 mod paths;
-use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
+use crate::am::ops_upgrade::CR3MetaPeek;
 use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
@@ -20,8 +20,7 @@ use crate::host::{
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::ddl::ddl_build_col_map_try;
-use crate::leaf::{CSiftF2PgIo, c_op, cell_of_datum, def_pth_op, tbl_extra, upg_op};
-use crate::row::orch::read_row_state_inner;
+use crate::leaf::{CSiftF2PgIo, c_op, cell_of_datum, def_pth_op, tbl_extra};
 use crate::types::{CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftColRemap};
 use crate::types::{CSiftF2Store, CSiftPartTailView};
 use core::ffi::{c_char, c_int, c_void};
@@ -38,8 +37,8 @@ use sift_pg_base::abi::consts_shared::{
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_col::compress::{sift_colz_available, sift_colz_decompress};
-use sift_pg_core::sys::root::extent::sift_ext_vec_add;
 use std::ffi::CString;
 #[inline]
 pub fn scan_rel(sc: &sift_abi::HostScan) -> &HostRel {
@@ -63,24 +62,23 @@ pub fn ops_has_unkeyed_part(rel: &HostRel) -> bool {
     unsafe { sift_f2_inspect_partitions(rel, true, Some(ops_unkeyed_cb), ptr::from_mut(&mut unkeyed).cast()) };
     unkeyed
 }
-pub unsafe fn ops_row_state_read_try(rel: &HostRel, tid: u64, o: &mut CR3RowState) -> Result<(), sift_host::SiftError> {
-    let rs = unsafe { read_row_state_inner(rel, tid)? };
-    *o = CR3RowState { found: rs.found, xmin: rs.xmin, cmin: rs.cmin, xmax: rs.xmax, cmax: rs.cmax };
-    Ok(())
+pub fn upg_open_try(relid: u32) -> Result<OpenRel, SiftError> {
+    let mut io = CSiftF2PgIo { a: 1, b: relid, ..Default::default() };
+    c_op(130, &mut io)?;
+    unsafe { OpenRel::from_raw(io.p1.cast(), LockMode::ACCESS_EXCLUSIVE) }
+        .ok_or_else(|| SiftError::invariant("missing upgrade target"))
 }
-/* ---- Upgrade host hooks ---- */
-pub unsafe fn upg_open_try(relid: u32) -> Result<*mut HostRel, sift_host::SiftError> {
-    let (p, _) = upg_op(1, relid, ptr::null_mut(), 0)?;
-    Ok(p.cast())
+fn upgrade_meta(rel: &HostRel, op: u32) -> Result<u64, SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: op, ..Default::default() };
+    c_op(130, &mut io)?;
+    Ok(io.u0)
 }
-pub unsafe fn upg_peek_try(rel: &HostRel, out: &mut CR3MetaPeek) -> Result<(), sift_host::SiftError> {
-    let (_, packed) = upg_op(2, 0, rel.as_ptr(), 0)?;
-    *out = CR3MetaPeek { status: (packed >> 32) as i32, major: packed as u16 };
-    Ok(())
+pub fn upg_peek_try(rel: &HostRel) -> Result<CR3MetaPeek, SiftError> {
+    let packed = upgrade_meta(rel, 2)?;
+    Ok(CR3MetaPeek { status: (packed >> 32) as i32, major: packed as u16 })
 }
-pub unsafe fn upg_resolve_major_try(rel: &HostRel, out: &mut u16) -> Result<(), sift_host::SiftError> {
-    *out = upg_op(3, 0, rel.as_ptr(), 0)?.1 as u16;
-    Ok(())
+pub fn upg_resolve_major_try(rel: &HostRel) -> Result<u16, SiftError> {
+    Ok(upgrade_meta(rel, 3)? as u16)
 }
 pub fn upg_corrupt_try(rel: &HostRel, msg: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
     crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), msg)
@@ -105,31 +103,27 @@ fn fmt_size_pretty(bytes: u64) -> String {
     format!("{} TB", (gb + 512) / 1024)
 }
 use crate::host::sift_r3_host_pstrdup_in_cur;
-pub unsafe fn upg_left_as_is_try(rel: *mut HostRel, why: *const c_char) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (rname, w) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(why));
-        if let Ok(msg) = CString::new(format!("sift_table \"{rname}\" {w}")) {
-            sift_tbl_f2_pg_log(18, msg.as_ptr());
-        }
-        c_op(35, &mut CSiftF2PgIo { p1: rel.cast(), b0: true, ..Default::default() })
+pub fn upg_left_as_is_try(rel: &HostRel) {
+    let name = unsafe { cstr_str(sift_r3_host_rel_name(rel.as_ptr())) };
+    if let Ok(msg) = CString::new(format!("sift_table \"{name}\" is already on Format 2.0")) {
+        unsafe { sift_tbl_f2_pg_log(18, msg.as_ptr()) };
     }
 }
-pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    let oid = crate::leaf::rel_id(unsafe { &*rel });
-    let name = unsafe { cstr_str(sift_r3_host_rel_name(rel)) }.to_owned();
-    let mut sz0 = CSiftF2PgIo { p0: rel.cast(), ..Default::default() };
-    c_op(6, &mut sz0)?;
-    let before = u64::from(sz0.a) * 8192;
-    let oldest = crate::leaf::vm_oldest_xid(unsafe { rel.as_ref() })?;
+fn relation_bytes(rel: &HostRel) -> Result<u64, SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() };
+    c_op(6, &mut io)?;
+    Ok(u64::from(io.a) * 8192)
+}
+pub fn upg_execute_try(rel: OpenRel) -> Result<(), SiftError> {
+    let oid = crate::leaf::rel_id(&rel);
+    let name = unsafe { cstr_str(sift_r3_host_rel_name(rel.as_ptr())) }.to_owned();
+    let before = relation_bytes(&rel)?;
+    let oldest = crate::leaf::vm_oldest_xid(Some(&rel))?;
     let t0 = unsafe { sift_r3_host_now_us() };
-    let (_, rows_bits) = upg_op(7, oid, rel, oldest)?;
-    let rows = f64::from_bits(rows_bits);
-    let mut ro = CSiftF2PgIo { a: oid, ..Default::default() };
-    c_op(34, &mut ro)?;
-    let mut sz1 = CSiftF2PgIo { p0: ro.p1, ..Default::default() };
-    c_op(6, &mut sz1)?;
-    let _ = c_op(35, &mut CSiftF2PgIo { p1: ro.p1, ..Default::default() });
-    let after = u64::from(sz1.a) * 8192;
+    let mut io = CSiftF2PgIo { p0: rel.into_raw().cast(), a: 7, b: oid, u0: oldest, ..Default::default() };
+    c_op(130, &mut io)?;
+    let rows = f64::from_bits(io.u0);
+    let after = relation_bytes(&*OpenRel::<HostRel>::open(oid, LockMode::NO_LOCK)?)?;
     let ms = (unsafe { sift_r3_host_now_us() } - t0) as f64 / 1000.0;
     if let Ok(msg) = CString::new(format!(
         "sift_table \"{name}\" upgraded to Format 2.0 ({} rows, {} -> {}, {ms:.1} ms)",

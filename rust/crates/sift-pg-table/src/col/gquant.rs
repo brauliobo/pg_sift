@@ -36,39 +36,27 @@ pub fn sift_gq_encode(keys: &[i64], q: u32, buf: &mut Vec<u8>) -> u32 {
     encode_gq_sh_to_vec(buf, keys, if tgt >= 2 { 63 - tgt.leading_zeros() } else { 0 })
 }
 #[inline]
-unsafe fn gq_bits(b: *const u8, pos: u32, w: u32) -> u32 {
-    if w == 0 {
-        return 0;
-    }
-    let mut x = 0u64;
-    unsafe {
-        sift_pg_base::guard::copy_opt(b.add((pos >> 3) as usize), (&raw mut x).cast::<u8>(), 8);
-    }
-    let mask = if w == 32 { u64::from(u32::MAX) } else { (1u64 << w) - 1 };
-    ((x >> (pos & 7)) & mask) as u32
+fn gq_bits(b: &[u8], pos: u32, w: u32) -> u32 {
+    let mut word = [0u8; 8];
+    let tail = &b[(pos >> 3) as usize..];
+    let n = tail.len().min(8);
+    word[..n].copy_from_slice(&tail[..n]);
+    ((u64::from_le_bytes(word) >> (pos & 7)) & ((1u64 << w) - 1)) as u32
 }
-#[inline]
-unsafe fn gq_patch(b: *const u8, p: usize, w: u32, d: &mut [u32; SIFT_GQ_MB]) -> bool {
-    unsafe {
-        let s = b.add(p + 1 + 4 * (w as usize));
-        let (n, e) = (usize::from(*s), u32::from(*s.add(1)));
-        for k in 0..n {
-            let pos = usize::from(*s.add(2 + k));
-            if pos >= SIFT_GQ_MB {
-                return false;
-            }
-            if w < 32 {
-                let patch = gq_bits(s.add(2 + n), (k as u32) * e, e);
-                d[pos] |= patch << w;
-            }
+fn gq_patch(b: &[u8], p: usize, w: u32, d: &mut [u32; SIFT_GQ_MB]) -> bool {
+    let s = &b[p + 1 + 4 * w as usize..];
+    let (n, e) = (usize::from(s[0]), u32::from(s[1]));
+    for (k, &pos) in s[2..2 + n].iter().enumerate() {
+        let Some(slot) = d.get_mut(usize::from(pos)) else { return false };
+        if w < 32 {
+            *slot |= gq_bits(&s[2 + n..], k as u32 * e, e) << w;
         }
-        true
     }
+    true
 }
-#[inline]
-unsafe fn gq_unpack_scalar(pl: *const u8, w: u32, d: &mut [u32; SIFT_GQ_MB]) {
+fn gq_unpack_scalar(pl: &[u8], w: u32, d: &mut [u32; SIFT_GQ_MB]) {
     for (i, di) in d.iter_mut().enumerate() {
-        *di = if w == 0 { 0 } else { unsafe { gq_bits(pl, (i as u32) * w, w) } };
+        *di = gq_bits(pl, i as u32 * w, w);
     }
 }
 #[inline(never)]
@@ -96,13 +84,13 @@ unsafe extern "C" fn gq_decode_scalar(
                 return false;
             };
             let mut d = [0u32; SIFT_GQ_MB];
-            gq_unpack_scalar(b.add(p + 1), w, &mut d);
+            gq_unpack_scalar(&bytes[p + 1..], w, &mut d);
             if (bytes[p] & 0x80) != 0 {
-                if !(gq_patch(b, p, w, &mut d)) {
+                if !(gq_patch(bytes, p, w, &mut d)) {
                     return false;
                 }
             }
-            for (i, &di) in d.iter().enumerate() {
+            for (i, &di) in d.iter().take(m as usize - j * SIFT_GQ_MB).enumerate() {
                 q = q.wrapping_add(di);
                 let val = (first as u64).wrapping_add(u64::from(q) << sh) as i64;
                 kmin.add(j * SIFT_GQ_MB + i).write(val);
@@ -208,8 +196,8 @@ unsafe extern "C" fn gq_decode_avx2(
                 return false;
             };
             let w_us = w as usize;
-            if w_us > GQ_WSIMD {
-                gq_unpack_scalar(b.add(p + 1), w, &mut d_buf.0);
+            if w_us > GQ_WSIMD || p + 1 + 3 * w_us + 16 > bytes.len() {
+                gq_unpack_scalar(&bytes[p + 1..], w, &mut d_buf.0);
             } else if w == 0 {
                 d_buf.0.fill(0);
             } else {
@@ -224,7 +212,7 @@ unsafe extern "C" fn gq_decode_avx2(
                 }
             }
             if (bytes[p] & 0x80) != 0 {
-                if !(gq_patch(b, p, w, &mut d_buf.0)) {
+                if !(gq_patch(bytes, p, w, &mut d_buf.0)) {
                     return false;
                 }
             }
@@ -242,8 +230,16 @@ unsafe extern "C" fn gq_decode_avx2(
                     _mm256_sll_epi64(_mm256_cvtepu32_epi64(_mm256_extracti128_si256::<1>(x)), shc),
                     vfirst,
                 );
-                _mm256_storeu_si256(kmin.add(j * SIFT_GQ_MB + g * 8).cast::<__m256i>(), lo);
-                _mm256_storeu_si256(kmin.add(j * SIFT_GQ_MB + g * 8 + 4).cast::<__m256i>(), hi);
+                let idx = j * SIFT_GQ_MB + g * 8;
+                if idx + 8 <= m as usize {
+                    _mm256_storeu_si256(kmin.add(idx).cast(), lo);
+                    _mm256_storeu_si256(kmin.add(idx + 4).cast(), hi);
+                } else if idx < m as usize {
+                    let mut tail = [0i64; 8];
+                    _mm256_storeu_si256(tail.as_mut_ptr().cast(), lo);
+                    _mm256_storeu_si256(tail.as_mut_ptr().add(4).cast(), hi);
+                    sift_pg_base::guard::write_slice(kmin.add(idx), &tail[..m as usize - idx]);
+                }
             }
             p += used;
         }
@@ -264,10 +260,20 @@ pub extern "C" fn sift_gq_decode_for(level: c_int) -> SiftGqDecode {
     let _ = level;
     gq_decode_scalar
 }
-pub unsafe fn sift_gq_decode(b: *const u8, len: u32, m: u32, first: i64, kmin: *mut i64, sh: *mut u32) -> bool {
-    let active = sift_simd::cpu_state().active_level() as i32;
-    let dec = sift_gq_decode_for(active);
-    unsafe { dec(b, len, m, first, kmin, sh) }
+pub fn sift_gq_decode(bytes: &[u8], first: i64, kmin: &mut [i64]) -> Option<u32> {
+    let dec = sift_gq_decode_for(sift_simd::cpu_state().active_level() as i32);
+    let mut shift = 0;
+    unsafe {
+        dec(
+            bytes.as_ptr(),
+            bytes.len().try_into().ok()?,
+            kmin.len().try_into().ok()?,
+            first,
+            kmin.as_mut_ptr(),
+            &mut shift,
+        )
+    }
+    .then_some(shift)
 }
 pub extern "C" fn sift_gq_kmax(kmin: i64, sh: u32) -> i64 {
     let w: u64 = if sh >= 63 { i64::MAX as u64 } else { (1u64 << sh) - 1 };

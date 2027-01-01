@@ -1,7 +1,6 @@
 use crate::common::{TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err};
 use crate::host::sift_mem_budget_bytes;
-use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, sift_key_from_tid};
-use crate::host::{key_order_check_rs, key_order_notice_rs};
+use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot};
 use crate::host::{sift_maint_busy, sift_rel_label};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::host::{sift_vacuum_rewrite_budget, sift_vacuum_rewrite_cap};
@@ -12,28 +11,23 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::pg::externs::{
-    CacheMemoryContext, GetCurrentSubTransactionId, IsInParallelMode, bms_free, bms_is_member,
-};
+use sift_pg_base::pg::externs::{CacheMemoryContext, GetCurrentSubTransactionId, IsInParallelMode, bms_is_member};
 pub use sift_pg_base::pg::server::ActiveSnapshotSet;
 use sift_pg_base::sys::{self, pg_layout};
-use sift_pg_sys::pg::{GetOldestMultiXactId, GetOuterUserId, SetCurrentStatementStartTimestamp};
+use sift_pg_sys::pg::{GetOuterUserId, SetCurrentStatementStartTimestamp};
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 = ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
-use crate::types::RELPERSISTENCE_TEMP;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_pg_base::abi::consts::{BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET};
+use sift_pg_base::abi::consts::{PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET};
 use sift_pg_base::abi::consts_shared::PG_LOG;
-pub static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
+use sift_pg_base::pg::RelFields;
+static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TBL_COALESCE: AtomicBool = AtomicBool::new(false);
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 unsafe extern "C" {
     static IsBinaryUpgrade: bool;
     static IsUnderPostmaster: bool;
-    static TransactionXmin: u32;
-    static TopMemoryContext: *mut sift_abi::HostMemCtx;
-    static CurrentMemoryContext: *mut sift_abi::HostMemCtx;
     static max_parallel_maintenance_workers: c_int;
     static sift_async_maintenance: bool;
     static mut sift_vacuum_parallel_workers: c_int;
@@ -63,171 +57,104 @@ unsafe extern "C" {
 }
 use sift_pg_base::pg::externs::{GetCurrentTimestamp, RecoveryInProgress};
 #[inline]
-fn f1_guc_val(idx: usize, kind: i64) -> u64 {
+pub(crate) fn f1_default_bool(idx: usize) -> bool {
     unsafe {
-        match (kind, idx) {
-            (0, 1) => u64::from(sift_tbl_wide_rows),
-            (0, 2) => u64::from(sift_tbl_inline_promote),
-            (0, 3) => u64::from(sift_tbl_async_promote),
-            (0, 5) => u64::from(sift_tbl_hot_update),
-            (0, 6) => u64::from(sift_tbl_bulk_groups),
-            (0, 7) => u64::from(sift_col_table_lookup),
-            (0, 8) => u64::from(sift_col_table_key_table),
-            (0, 11) => u64::from(sift_tbl_auto_defrag),
-            (0, 14) => u64::from(sift_tbl_auto_defrag_coalesce),
-            (0, 15) => u64::from(sift_tbl_auto_defrag_indexes),
-            (1, 0) => u64::from(sift_tbl_write_buffer_limit as u32),
-            (1, 4) => u64::from(sift_tbl_backpressure as u32),
-            (1, 10) => u64::from(sift_tbl_dead_rewrite_pct as u32),
-            (1, 12) => u64::from(sift_tbl_auto_defrag_free_pct as u32),
-            (1, 13) => u64::from(sift_tbl_auto_defrag_budget as u32),
-            (2, 9) => sift_tbl_compression_spec as usize as u64,
-            (2, 16) => c"".as_ptr() as usize as u64,
+        match idx {
+            1 => sift_tbl_wide_rows,
+            2 => sift_tbl_inline_promote,
+            3 => sift_tbl_async_promote,
+            5 => sift_tbl_hot_update,
+            6 => sift_tbl_bulk_groups,
+            7 => sift_col_table_lookup,
+            8 => sift_col_table_key_table,
+            11 => sift_tbl_auto_defrag,
+            14 => sift_tbl_auto_defrag_coalesce,
+            15 => sift_tbl_auto_defrag_indexes,
+            _ => false,
+        }
+    }
+}
+pub(crate) fn f1_default_i32(idx: usize) -> i32 {
+    unsafe {
+        match idx {
+            0 => sift_tbl_write_buffer_limit,
+            4 => sift_tbl_backpressure,
+            10 => sift_tbl_dead_rewrite_pct,
+            12 => sift_tbl_auto_defrag_free_pct,
+            13 => sift_tbl_auto_defrag_budget,
             _ => 0,
         }
     }
 }
-pub unsafe fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
-    if let Some(v) = unsafe { crate::f2::tuple::fast_q_ext(op, p0, p1, i0) } {
-        return Some(v);
+
+pub(crate) fn f1_default_text(idx: usize) -> std::borrow::Cow<'static, core::ffi::CStr> {
+    let compression = unsafe { sift_tbl_compression_spec };
+    if idx == 9 && !compression.is_null() {
+        std::borrow::Cow::Owned(unsafe { core::ffi::CStr::from_ptr(compression) }.to_owned())
+    } else {
+        std::borrow::Cow::Borrowed(c"")
     }
+}
+pub(crate) fn f2_defaults() -> (i32, bool) {
+    unsafe { (sift_dead_rewrite_pct, sift_async_maintenance) }
+}
+pub(crate) fn is_binary_upgrade() -> bool {
+    unsafe { IsBinaryUpgrade }
+}
+pub(crate) fn vacuum_workers() -> i32 {
+    unsafe { sift_vacuum_parallel_workers }
+}
+pub(crate) fn set_vacuum_workers(count: i32) {
+    unsafe { sift_vacuum_parallel_workers = count }
+}
+pub fn max_segments() -> i32 {
+    unsafe { sift_tbl_max_segments }
+}
+pub fn load_from_copy() -> bool {
+    SIFT_TBL_LOAD_FROM_COPY.load(Ordering::Relaxed)
+}
+pub fn set_load_from_copy(value: bool) {
+    SIFT_TBL_LOAD_FROM_COPY.store(value, Ordering::Relaxed)
+}
+pub fn set_coalesce(value: bool) {
+    SIFT_TBL_COALESCE.store(value, Ordering::Relaxed)
+}
+pub fn bitmap_settings() -> (bool, u32) {
+    #[cfg(feature = "testing")]
     unsafe {
-        Some(match op {
-            1 => {
-                let rd_rel: *const u8 = rd_at(p0, pg_layout().relation_class);
-                rd_rel.add(pg_layout().class_name) as usize as u64
-            }
-            2 => {
-                let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
-                u64::from(rd_at::<u32>(rd_rel, pg_layout().class_namespace))
-            }
-            3 => u64::from(rd_at::<u32>(p0, pg_layout().relation_id)),
-            4 | 5 => {
-                if p0.is_null() {
-                    0
-                } else {
-                    u64::from(rd_at::<u32>(p0, pg_layout().heap_len))
-                }
-            }
-            12 => u64::from(sift_dead_rewrite_pct as u32) | (u64::from(sift_async_maintenance) << 32),
-            13 => {
-                if i0 < 0 {
-                    rd_at::<usize>(p0, crate::types::OPTS) as u64
-                } else {
-                    f1_guc_val((i0 & 31) as usize, i0 >> 8)
-                }
-            }
-            14 => u64::from(IsBinaryUpgrade),
-            17 => rd_at::<usize>(p0, pg_layout().scan_rel) as u64,
-            18 => rd_at::<usize>(p0, pg_layout().scan_snapshot) as u64,
-            27 => i64::from(sift_vacuum_parallel_workers) as u64,
-            28 => {
-                sift_vacuum_parallel_workers = i0 as i32;
-                0
-            }
-            29 => {
-                wr_at::<*const c_void>(p0.cast_mut(), pg_layout().alter_cmds, p1.cast());
-                0
-            }
-            30 => {
-                if p0.is_null() {
-                    0
-                } else {
-                    u64::from(rd_at::<c_int>(p0, pg_layout().list_length) as u32)
-                }
-            }
-            31 => {
-                let elems: *const u64 = rd_at(p0, pg_layout().list_elements);
-                (*elems.add(i0 as usize)) & 0xFFFF_FFFF
-            }
-            32 => {
-                let elems: *const u64 = rd_at(p0, pg_layout().list_elements);
-                *elems.add(i0 as usize)
-            }
-            203 => match i0 {
-                0 => u64::from(rd_at::<c_int>(p0, crate::types::NSEGS) as u32),
-                1 => rd_at::<u64>(p0, crate::types::META_NEXT_VB),
-                _ => u64::from(rd_at::<u32>(p0, crate::types::VERSION)),
-            },
-            204 => {
-                let lo = i0 & 0xFF;
-                match lo {
-                    0 => BLCKSZ as u64,
-                    1 => u64::from(sift_tbl_max_segments as u32),
-                    2 => u64::from(SIFT_TBL_LOAD_FROM_COPY.load(Ordering::Relaxed)),
-                    4 => {
-                        #[cfg(feature = "testing")]
-                        {
-                            u64::from(sift_test_bitmap_no_visible)
-                        }
-                        #[cfg(not(feature = "testing"))]
-                        {
-                            0
-                        }
-                    }
-                    5 => {
-                        #[cfg(feature = "testing")]
-                        {
-                            u64::from(sift_test_bitmap_bulk_rows as u32)
-                        }
-                        #[cfg(not(feature = "testing"))]
-                        {
-                            50
-                        }
-                    }
-                    100 => {
-                        SIFT_TBL_LOAD_FROM_COPY.store((i0 >> 8) != 0, Ordering::Relaxed);
-                        0
-                    }
-                    101 => {
-                        SIFT_TBL_COALESCE.store((i0 >> 8) != 0, Ordering::Relaxed);
-                        0
-                    }
-                    _ => 0,
-                }
-            }
-            209 => {
-                if i0 == 7 {
-                    rd_at::<usize>(p0, pg_layout().scan_rel) as u64
-                } else {
-                    rd_at::<usize>(p0, pg_layout().f1_scan_rs) as u64
-                }
-            }
-            210 => sift_key_from_tid(p0.byte_add(pg_layout().heap_self).cast()),
-            211 => u64::from(TransactionXmin),
-            213 => match i0 {
-                3 => {
-                    let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
-                    let local = rd_at::<u8>(rd_rel, pg_layout().class_relpersistence) == RELPERSISTENCE_TEMP;
-                    let ok = IsUnderPostmaster
-                        && !IsInParallelMode()
-                        && ActiveSnapshotSet()
-                        && !local
-                        && max_parallel_maintenance_workers > 0;
-                    u64::from(ok) | ((max_parallel_maintenance_workers as u64) << 1)
-                }
-                5 => u64::from(RecoveryInProgress()),
-                6 => u64::from(ActiveSnapshotSet()),
-                _ => TopMemoryContext as usize as u64,
-            },
-            214 => match i0 {
-                1 => CurrentMemoryContext as usize as u64,
-                5 => {
-                    #[cfg(feature = "testing")]
-                    if sift_test_vacuum_batch_bytes > 0 {
-                        return Some(sift_test_vacuum_batch_bytes as u64);
-                    }
-                    (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2) as u64
-                }
-                6 => u64::from(sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress()),
-                9 => {
-                    let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
-                    u64::from(rd_at::<u32>(rd_rel, pg_layout().class_am) == BTREE_AM_OID)
-                }
-                _ => u64::from(GetOldestMultiXactId()),
-            },
-            _ => return None,
-        })
+        (sift_test_bitmap_no_visible, sift_test_bitmap_bulk_rows as u32)
+    }
+    #[cfg(not(feature = "testing"))]
+    (false, 50)
+}
+pub fn load_workers(rel: &sift_abi::HostRel) -> (bool, i32) {
+    unsafe {
+        let n = max_parallel_maintenance_workers;
+        (IsUnderPostmaster && !IsInParallelMode() && ActiveSnapshotSet() && !rel.is_temporary() && n > 0, n & 0x7fff)
+    }
+}
+pub fn vacuum_batch_bytes() -> u64 {
+    #[cfg(feature = "testing")]
+    unsafe {
+        if sift_test_vacuum_batch_bytes > 0 {
+            return sift_test_vacuum_batch_bytes as u64;
+        }
+    }
+    (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2) as u64
+}
+pub fn async_maintenance() -> bool {
+    unsafe { sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress() }
+}
+pub fn relation_cname(relation: &sift_abi::HostRel) -> &core::ffi::CStr {
+    unsafe {
+        let class = (*relation.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_rel;
+        core::ffi::CStr::from_ptr((*class).relname.data.as_ptr())
+    }
+}
+pub(crate) fn relation_namespace(relation: &sift_abi::HostRel) -> u32 {
+    unsafe {
+        let class = (*relation.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_rel;
+        (*class).relnamespace.into()
     }
 }
 fn parse_bool_pg(s: &str) -> Option<bool> {
@@ -248,34 +175,17 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
     }
     None
 }
-pub unsafe fn external_attr(index: i64, desc: *mut sift_abi::PgTupleDesc, datum: u64) -> Result<u64, SiftError> {
+pub unsafe fn external_attr(index: usize, desc: &sift_abi::PgTupleDesc, datum: u64) -> bool {
     unsafe {
-        let att_p = sys::pg_tupdesc_full_attr(desc.cast(), index as usize);
+        let att_p = sys::pg_tupdesc_full_attr(desc.as_ptr().cast(), index);
         let attlen: i16 = sys::pg_att_len(att_p);
         let p = core::ptr::with_exposed_provenance::<u8>(datum as usize);
-        Ok(u64::from(attlen == -1 && !p.is_null() && *p == 0x01))
+        attlen == -1 && !p.is_null() && *p == 0x01
     }
-}
-pub unsafe fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(bms_is_member((index as i32) + 8, attrs.cast()))) }
-}
-pub unsafe fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        bms_free(attrs.cast());
-        Ok(())
-    }
-}
-pub fn key_order_check(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<u64, SiftError> {
-    key_order_check_rs(relation, spec).map(|p| p as usize as u64)
-}
-pub fn key_order_notice(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<(), SiftError> {
-    key_order_notice_rs(relation, spec)
 }
 pub fn ignored_option(relation: &sift_abi::HostRel, input_option: &core::ffi::CStr) -> Result<(), SiftError> {
     let opt = input_option.to_string_lossy();
-    let rname = unsafe {
-        cstr_str(rd_at::<*const u8>(relation.as_ptr(), pg_layout().relation_class).add(pg_layout().class_name).cast())
-    };
+    let rname = relation_name(relation);
     emit_pg_msg(
         PG_NOTICE as i64,
         &format!("option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"),
@@ -389,10 +299,13 @@ pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
         Ok(output)
     }
 }
-pub unsafe fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta, SiftError> {
+pub unsafe fn delete_item_meta(
+    index: usize,
+    state: &sift_abi::handles::TmIndexDeleteOp,
+) -> Result<DeleteItemMeta, SiftError> {
     unsafe {
         let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
-        let d_p = deltids.add((index as usize) * pg_layout().size_tm_indexdelete);
+        let d_p = deltids.add(index * pg_layout().size_tm_indexdelete);
         let tid = rd_at::<CItemPointerData>(d_p, pg_layout().del_tid);
         let id = rd_at::<u16>(d_p, pg_layout().del_id) as usize;
         let status: *const u8 = rd_at(state, pg_layout().del_status);
@@ -405,18 +318,17 @@ pub unsafe fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteI
     }
 }
 pub unsafe fn mark_deleted(
-    index: i64,
-    state: *mut c_void,
+    index: usize,
+    state: &mut sift_abi::handles::TmIndexDeleteOp,
     dead: u64,
     input_xmax: u64,
     current: u64,
 ) -> Result<MarkDeleted, SiftError> {
     unsafe {
         let mut output: MarkDeleted = Default::default();
-        let ds = state;
+        let ds = ptr::from_mut(state);
         let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-        let id =
-            rd_at::<u16>(deltids.add((index as usize) * pg_layout().size_tm_indexdelete), pg_layout().del_id) as usize;
+        let id = rd_at::<u16>(deltids.add(index * pg_layout().size_tm_indexdelete), pg_layout().del_id) as usize;
         let status: *mut u8 = rd_at(ds, pg_layout().del_status);
         let kd_p = status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
         let kd = (*kd_p != 0) || (dead != 0);
@@ -427,11 +339,8 @@ pub unsafe fn mark_deleted(
         Ok(output)
     }
 }
-pub unsafe fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        wr_at::<c_int>(state, pg_layout().del_count, count as i32);
-        Ok(())
-    }
+pub unsafe fn set_delete_count(count: i32, state: &mut sift_abi::handles::TmIndexDeleteOp) {
+    unsafe { wr_at::<c_int>(ptr::from_mut(state), pg_layout().del_count, count) };
 }
 #[derive(Debug, Default)]
 pub struct PageMeta {
@@ -535,8 +444,7 @@ pub fn tuple_attr(number: i64, desc: &sift_abi::PgTupleDesc) -> Result<TupleAttr
     }
 }
 pub fn relation_name(relation: &sift_abi::HostRel) -> &str {
-    let name = super::leaf::tbl_q_cstr(super::leaf::Q_REL_NAME, relation.as_ptr().cast(), ptr::null(), 0);
-    unsafe { cstr_str(name) }
+    relation_cname(relation).to_str().unwrap_or_default()
 }
 pub fn relation_desc(relation: &sift_abi::HostRel) -> &sift_abi::PgTupleDesc {
     unsafe { &*rd_at::<*mut sift_abi::PgTupleDesc>(relation.as_ptr(), pg_layout().relation_desc) }
@@ -544,8 +452,8 @@ pub fn relation_desc(relation: &sift_abi::HostRel) -> &sift_abi::PgTupleDesc {
 pub fn natts(desc: &sift_abi::PgTupleDesc) -> usize {
     unsafe { sys::pg_tupdesc_natts(desc.as_ptr().cast()) as usize }
 }
-pub unsafe fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(bms_is_member((number as i32) + 7, attrs.cast()))) }
+pub fn attr_member(number: usize, attrs: &sift_pg_sys::pg::Bitmapset) -> bool {
+    unsafe { bms_is_member(number as i32 + 7, ptr::from_ref(attrs).cast()) }
 }
 pub fn outer_user() -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(GetOuterUserId())) }
@@ -558,13 +466,10 @@ pub struct DdlEvent {
     pub kind: u64,
     pub at_end: u64,
 }
-pub unsafe fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
+pub fn ddl_event(fc: &sift_abi::HostCallInfo) -> Result<DdlEvent, SiftError> {
     unsafe {
         let mut output: DdlEvent = Default::default();
-        let ev = match crate::f2::pg::event_trigger(&*fc.cast()) {
-            Ok(r) => r,
-            Err(e) => return Err(e),
-        };
+        let ev = crate::f2::pg::event_trigger(fc)?;
         if !ev.ok {
             return Err(raise_pg_err(
                 TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
@@ -609,7 +514,8 @@ pub struct DdlCommand {
     pub partition: *mut c_void,
     pub kind: u64,
 }
-pub unsafe fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
+pub unsafe fn ddl_command(command: &sift_abi::PgNode) -> DdlCommand {
+    let command = ptr::from_ref(command);
     unsafe {
         let mut output: DdlCommand = Default::default();
         let st: c_int = rd_at(command, pg_layout().cmd_type);
@@ -627,7 +533,7 @@ pub unsafe fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError>
         } else {
             0
         };
-        Ok(output)
+        output
     }
 }
 pub fn table_cache(relation: &sift_abi::HostRel) -> Result<TableCache, SiftError> {

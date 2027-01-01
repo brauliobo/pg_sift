@@ -12,9 +12,7 @@ use super::types::{
     pg_free, pin_gdir, run_store, scan_mask_empty,
 };
 use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
-use crate::f2::storage::abi::structs::{
-    CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::build::scan::sift_f2_bound_excludes;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::l0::delvec::api::sift_dv_mask64;
@@ -71,17 +69,17 @@ pub(crate) unsafe fn store_part_att_bloom(p_ptr: *mut CSiftStorePart, want_bloom
         let view_ptr =
             if !s.view.is_null() { s.view } else { crate::host::sift_col_delta_scan_view(s.delta.cast()).cast() };
         let (tv, ver) = if let Some(view) = view_ptr.as_ref() {
-            (crate::host::sift_col_delta_view_tail(view_ptr.cast(), p.e.cast()).cast(), view.manifest_version)
+            (crate::host::sift_col_delta_view_tail(&*view_ptr.cast(), &*p.e.cast()), view.manifest_version)
         } else {
-            (ptr::null(), 0)
+            (None, 0)
         };
         let mut tvis = s.tvis;
-        sift_pg_table::cd::io::sift_rs_col_delta_part_att_bloom(
-            o.rel,
-            p.e.cast(),
+        sift_pg_table::leaf::cd_exec::cdi_part_att_bloom_try(
+            &*o.rel,
+            &*p.e.cast(),
             tv,
-            p.d.cast(),
-            (&raw mut tvis).cast(),
+            &*p.d.cast(),
+            &mut *(&raw mut tvis).cast(),
             ver,
             want_bloom,
         )
@@ -697,9 +695,12 @@ pub(crate) unsafe fn part_new(
         let owned = pg_alloc0(scx, size_of::<OwnedStorePart>())?.cast::<OwnedStorePart>();
         (*owned).desc = *d;
         let p = &raw mut (*owned).part;
-        let tv_op_tail = super::op_dispatch_scan::delta_tail(view.cast_mut().cast(), e.cast_mut().cast())?;
-        let has_cd = if !tv_op_tail.is_null() {
-            (*tv_op_tail.cast::<CSiftPartTailView>()).has_col_delta
+        let tail = view
+            .cast::<sift_pg_table::types::CSiftPlanSnapshot>()
+            .as_ref()
+            .and_then(|v| crate::host::sift_col_delta_view_tail(v, &*e.cast()));
+        let has_cd = if let Some(tail) = tail {
+            tail.has_col_delta
         } else if view.is_null() && ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
             ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
         } else {

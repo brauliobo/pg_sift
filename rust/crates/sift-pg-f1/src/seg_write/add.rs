@@ -327,19 +327,16 @@ unsafe fn add_runs(
             let offs = opt_slice_mut(a.off, nsb + 2);
             let had = a.blobs.len as usize;
             offs[nsb] = had as u64;
-            if sift_crun_build(sdef, col, addr.map_or(ptr::null(), <[u64]>::as_ptr), heads, (&raw mut a.blobs).cast())?
+            let addresses = if heads { addr.unwrap_or_default() } else { &[] };
+            if let Some(run) = sift_crun_build(sdef, col, addresses)
+                && (!w.pagg.table || run.len() <= left)
             {
-                let len = (a.blobs.len as usize) - had;
-                if w.pagg.table && len > left {
-                    a.blobs.len = had as i32;
-                } else {
-                    left -= len.min(left);
-                    a.any = true;
-                    w.anyruns = true;
-                    let hdr = &opt_slice(a.blobs.data.cast::<u8>(), had + 3)[had..];
-                    w.anyheads |= hdr[2] != 0;
-                    a.kinds |= if hdr[0] == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT };
-                }
+                si_append((&raw mut a.blobs).cast(), &run)?;
+                left = left.saturating_sub(run.len());
+                a.any = true;
+                w.anyruns = true;
+                w.anyheads |= run[2] != 0;
+                a.kinds |= if run[0] == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT };
             }
             offs[nsb + 1] = a.blobs.len as u64;
         }

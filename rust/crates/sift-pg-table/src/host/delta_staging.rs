@@ -201,11 +201,7 @@ rs_unsafe fn sift_rs_col_delta_part_map_take(
     part_gen: u64,
     ngranules: u32,
     out: *mut *mut CSiftColDeltaPartMap) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_rs_col_delta_stage_by_part(
-    st: *const CSiftColDeltaStage,
-    pressure: bool,
-    nlive: *mut c_int,
-    out_ord: *mut *mut c_int) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_col_delta_stage_by_part(stage: &CSiftColDeltaStage,pressure:bool)->Result<Vec<c_int>,sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage,
     i: c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_source_begin(

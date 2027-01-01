@@ -187,9 +187,7 @@ impl ScanUnit<'_> {
             return Ok(false);
         }
         let mut ords = vec![0u32; ((last - first) as usize).max(1)];
-        let entries = if rows.is_empty() { ptr::null() } else { rows[first as usize * width..].as_ptr() };
-        // SAFETY: the entries from `first` to `last` are in `rows`, and `ords` has room for each.
-        if !unsafe { sift_crun_entries(run, entries, first, last - first, ords.as_mut_ptr()) } {
+        if !sift_crun_entries(run, &rows, first, &mut ords[..(last - first) as usize]) {
             return Err(SiftError::corrupt_index("The sorted run entries are not rows of their unit."));
         }
         let mut mask = vec![0u64; bits.len()];

@@ -381,14 +381,11 @@ impl<'a> VacuumRun<'a> {
             self.orphans_gone = !self.entries_left && orphans.is_some_and(|orphans| orphans.complete);
         }
         self.progress.phase(VacuumPhase::VacuumTable);
-        let rel = self.raw();
-        // SAFETY: the table is open.
-        unsafe {
-            if self.limits.aggressive {
-                guard(|| sift_tbl_rowlock_clear_lockers(rel))?;
-            }
-            self.goal.oldest_mxact = guard(|| sift_tbl_rowlock_vacuum_mxid(rel, self.goal.oldest_mxact))?;
+        let rel = self.table.rel.handle();
+        if self.limits.aggressive {
+            guard(|| sift_tbl_rowlock_clear_lockers(rel))?;
         }
+        self.goal.oldest_mxact = guard(|| sift_tbl_rowlock_vacuum_mxid(rel, self.goal.oldest_mxact))?;
         if self.truncate {
             self.reclaim(true)?;
         }

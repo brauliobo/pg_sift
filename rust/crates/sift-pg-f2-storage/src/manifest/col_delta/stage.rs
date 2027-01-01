@@ -11,7 +11,7 @@ use core::ptr;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, split_record};
 use sift_host::SiftError;
-use sift_pg_base::pg::xact;
+
 /* ---- per-transaction stage ---- */
 const RECORDS_NAME: &core::ffi::CStr = c"sift staged column delta records";
 #[inline]
@@ -314,40 +314,33 @@ pub unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, par
     if ent.used { ent.bytes } else { 0 }
 }
 pub unsafe fn sift_rs_col_delta_stage_by_part(
-    st: *const CSiftColDeltaStage,
+    stage: &CSiftColDeltaStage,
     pressure: bool,
-    nlive: *mut c_int,
-    out_ord: *mut *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Vec<c_int>, sift_host::SiftError> {
     unsafe {
-        let stage = &*st;
-        let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
-        let ord: *mut c_int = try_alloc(xact::current_context(), cap, false, false)?.cast();
-        let mut live = 0usize;
+        let mut ord = Vec::new();
+        ord.try_reserve_exact(stage.n as usize)
+            .map_err(|_| sift_host::SiftError::oom("allocating column delta order", String::new()))?;
         let mut largest = 0u64;
         for i in 0..stage.n {
             let it = &*stage.items.add(i as usize);
-            let bytes = if pressure { sift_col_delta_stage_part_bytes(st, it.part_id) } else { 0 };
+            let bytes = if pressure { sift_col_delta_stage_part_bytes(stage, it.part_id) } else { 0 };
             if it.rec.is_null() {
                 continue;
             }
             if bytes > largest {
-                live = 0;
+                ord.clear();
                 largest = bytes;
             }
             if bytes == largest {
-                *ord.add(live) = i;
-                live += 1;
+                ord.push(i);
             }
         }
-        let ord_slice = sift_pg_base::guard::opt_slice_mut(ord, live);
-        sift_host::sort::sort_by(&mut ord_slice[..], &mut |&a, &b| {
+        sift_host::sort::sort_by(&mut ord, &mut |&a, &b| {
             let (ia, ib) = ((*stage.items.add(a as usize)).part_id, (*stage.items.add(b as usize)).part_id);
             ia.cmp(&ib).then_with(|| a.cmp(&b))
         });
-        *nlive = live as i32;
-        *out_ord = ord;
-        Ok(())
+        Ok(ord)
     }
 }
 fn stage_forget_index(stage: &mut CSiftColDeltaStage) {

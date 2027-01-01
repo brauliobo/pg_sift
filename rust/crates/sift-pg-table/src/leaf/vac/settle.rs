@@ -97,15 +97,10 @@ fn fold_column_updates(
     rewrite: &[u64],
 ) -> Result<Vec<u64>, PgError> {
     let mut gens = rewrite.to_vec();
-    gens.resize(parts.len().max(1), 0);
-    // SAFETY: the list has room for every part.
-    let count = guard(|| unsafe {
+    guard(|| unsafe {
         cd_phase_visit(2);
-        let listed = (parts.as_ptr().cast(), parts.len() as c_int);
-        let (entry, out) = (ptr::from_ref(entry).cast(), gens.as_mut_ptr());
-        sift_rs_col_delta_fold_gens(table.raw(), entry, listed, horizon, fold_short, out, rewrite.len() as c_int)
+        sift_rs_col_delta_fold_gens(table.raw(), entry, parts, horizon, fold_short, &mut gens)
     })??;
-    gens.truncate(count.max(0) as usize);
     Ok(gens)
 }
 

@@ -1,17 +1,17 @@
 use crate::am::vm_recycle::CSiftVmClearRange;
 use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::f2::dml::sift_tbl_tid_written;
-use crate::f2::pend_probe::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::host::sift_shm_tid_vm_changes;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::HostRel;
 use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::pg_entry;
 use sift_shm::RelFileLocator;
+use sift_table_am::cache_util_engine::{vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask};
 use sift_table_f2::vm::state::{VmClearTracker, VmDesiredMeta, vm_merge_ranges, vm_orphan_hash};
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
 sift_pg_base::pg_backend_local! {
@@ -36,14 +36,6 @@ use crate::leaf::vm::{
     vmo_visit,
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
-/* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
-pub fn sift_rs_vm_merge_ranges(ranges: &mut [CSiftVmClearRange], n: c_int) -> c_int {
-    if n <= 0 {
-        return 0;
-    }
-    let slice = ranges;
-    vm_merge_ranges(slice) as i32
-}
 pub fn sift_rs_vm_clear_batch_invalidate() {
     VM_CLEAR.with(|cell| cell.borrow_mut().invalidate_batch());
 }
@@ -53,33 +45,29 @@ pub fn sift_rs_vm_clear_batch_hit(loc: RelFileLocator, xid: u64, vblock: u32) ->
 pub fn sift_rs_vm_clear_batch_mark(vblock: u32) {
     VM_CLEAR.with(|cell| cell.borrow_mut().batch_mark(vblock));
 }
-pub unsafe fn sift_rs_vm_orphan_read_val(c: *const COrphanCount, seen: *mut CSiftVmOrphanSeen) {
-    if let (Some(cnt), Some(out)) = unsafe { (c.as_ref(), seen.as_mut()) } {
-        out.orphans = cnt.orphans.load(Ordering::Relaxed);
-        out.swept = cnt.swept.load(Ordering::Relaxed) != 0;
-        out.made = cnt.made;
+impl COrphanCount {
+    pub fn snapshot(&self) -> CSiftVmOrphanSeen {
+        CSiftVmOrphanSeen {
+            orphans: self.orphans.load(Ordering::Relaxed),
+            swept: self.swept.load(Ordering::Relaxed) != 0,
+            made: self.made,
+        }
+    }
+    pub fn add(&self) {
+        self.orphans.fetch_add(1, Ordering::Relaxed);
+    }
+    pub fn clear(&self, seen: CSiftVmOrphanSeen) -> bool {
+        if self.made != seen.made {
+            return false;
+        }
+        self.swept.store(1, Ordering::Relaxed);
+        self.orphans.compare_exchange(seen.orphans, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 }
-pub unsafe fn sift_rs_vm_orphan_add_val(c: *const COrphanCount) {
-    if let Some(cnt) = unsafe { c.as_ref() } {
-        cnt.orphans.fetch_add(1, Ordering::Relaxed);
-    }
-}
-pub unsafe fn sift_rs_vm_orphan_clear_val(c: *const COrphanCount, seen: *const CSiftVmOrphanSeen) -> bool {
-    let (Some(cnt), Some(s)) = (unsafe { (c.as_ref(), seen.as_ref()) }) else {
-        return false;
-    };
-    if cnt.made != s.made {
-        return false;
-    }
-    cnt.swept.store(1, Ordering::Relaxed);
-    cnt.orphans.compare_exchange(s.orphans, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
-}
-/* ---- Direct C-ABI VM clear, orphan, and metapage exports ---- */
-fn vm_can_clear(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
+fn vm_can_clear(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let mut status = 0;
-        (vmc_can_clear_try(&*rel, &mut status))?;
+        (vmc_can_clear_try(rel, &mut status))?;
         if status == 2 {
             let name = cstr_str(sift_pg_tbl_rel_name(rel.as_ptr()));
             return Err(raise_pg_err(
@@ -92,10 +80,10 @@ fn vm_can_clear(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
         Ok(status == 1)
     }
 }
-fn vm_lock_writer(rel: &sift_abi::HostRel, stripe: u32) -> Result<(), SiftError> {
+fn vm_lock_writer(rel: &HostRel, stripe: u32) -> Result<(), SiftError> {
     unsafe {
         let (mut loc, mut newly_locked) = (RelFileLocator::default(), false);
-        vmc_lock_stripe_try(&*rel, stripe, &mut loc, &mut newly_locked)?;
+        vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
         if newly_locked {
             let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
             let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
@@ -121,53 +109,57 @@ pub fn sift_tbl_vm_clear_release_cb(is_top_level: bool) -> Result<(), SiftError>
     }
     Ok(())
 }
-pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
+pub fn sift_tbl_vm_clear(rel: &HostRel, vblock: u32) {
     unsafe {
-        tbl_pg_void(rel, || {
-            if !vm_can_clear(&*rel)? {
+        tbl_pg_void(rel.as_ptr(), || {
+            if !vm_can_clear(rel)? {
                 return Ok(());
             }
             let (mut xid, mut loc) = (0u64, RelFileLocator::default());
-            vmc_clear_one_try(&*rel, vblock, &mut xid, &mut loc, 0)?;
+            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
             let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
-            vm_lock_writer(&*rel, stripe)?;
+            vm_lock_writer(rel, stripe)?;
             if sift_rs_vm_clear_batch_hit(loc, xid, vblock) {
                 return Ok(());
             }
-            vmc_clear_one_try(&*rel, vblock, &mut xid, &mut loc, 1)?;
+            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;
             sift_rs_vm_clear_batch_mark(vblock);
             Ok(())
         });
     }
 }
-pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut sift_abi::HostRel, ranges: *mut CSiftVmClearRange, n: c_int) {
-    if n <= 0 {
+pub fn sift_tbl_vm_clear_ranges(rel: &HostRel, ranges: &mut [CSiftVmClearRange]) {
+    if ranges.is_empty() {
         return;
     }
     unsafe {
-        tbl_pg_void(rel, || {
-            if !vm_can_clear(&*rel)? {
+        tbl_pg_void(rel.as_ptr(), || {
+            if !vm_can_clear(rel)? {
                 return Ok(());
             }
-            let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n.max(0) as usize), n);
-            let smask = sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
+            let merged = vm_merge_ranges(ranges);
+            let pairs: Vec<_> = ranges[..merged].iter().map(|r| (r.lo, r.hi)).collect();
+            let smask = vm_clear_ranges_stripe_mask(&pairs);
             for s in 0..SIFT_VM_LOCK_SLOTS {
                 if (smask & (1u32 << s)) != 0 {
-                    vm_lock_writer(&*rel, s)?;
+                    vm_lock_writer(rel, s)?;
                 }
             }
-            let mut map = VmClear::begin(&*rel)?;
-            sift_rs_f2_vm_clear_pages(opt_slice(ranges.cast(), merged.max(0) as usize), |base, words| {
-                map.page(base, words)
-            })
+            let mut map = VmClear::begin(rel)?;
+            for (base, words) in vm_clear_ranges_page_batches(&pairs) {
+                if !map.page(base, &words)? {
+                    break;
+                }
+            }
+            Ok(())
         });
     }
 }
 unsafe extern "C" fn orphan_add_cb(val: *mut c_void, _arg: *mut c_void) {
-    unsafe { sift_rs_vm_orphan_add_val(val.cast()) };
+    unsafe { (*val.cast::<COrphanCount>()).add() };
 }
 unsafe extern "C" fn orphan_read_cb(val: *mut c_void, arg: *mut c_void) {
-    unsafe { sift_rs_vm_orphan_read_val(val.cast(), arg.cast()) };
+    unsafe { *arg.cast::<CSiftVmOrphanSeen>() = (*val.cast::<COrphanCount>()).snapshot() };
 }
 struct OrphanClearArg {
     seen: CSiftVmOrphanSeen,
@@ -176,7 +168,7 @@ struct OrphanClearArg {
 unsafe extern "C" fn orphan_clear_cb(val: *mut c_void, arg: *mut c_void) {
     unsafe {
         let a = &mut *arg.cast::<OrphanClearArg>();
-        a.cleared = sift_rs_vm_orphan_clear_val(val.cast(), &a.seen);
+        a.cleared = (*val.cast::<COrphanCount>()).clear(a.seen);
     }
 }
 pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
@@ -205,11 +197,11 @@ pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
         sift_tbl_vm_orphan_note(relid);
     }
 }
-pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut sift_abi::HostRel) -> CSiftVmOrphanSeen {
+pub fn sift_tbl_vm_orphan_read(rel: &HostRel) -> CSiftVmOrphanSeen {
     let mut seen = CSiftVmOrphanSeen::default();
     unsafe {
         let db = vmo_my_db();
-        let relid = vmo_relid(&*rel);
+        let relid = vmo_relid(rel);
         let h = vm_orphan_hash(db, relid);
         if vmo_ensure(db, relid, h) {
             let _ = vmo_visit(db, relid, h, false, orphan_read_cb, (&raw mut seen).cast());
@@ -217,24 +209,24 @@ pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut sift_abi::HostRel) -> CSiftVmOrp
     }
     seen
 }
-pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut sift_abi::HostRel, seen: CSiftVmOrphanSeen) -> bool {
+pub fn sift_tbl_vm_orphan_clear(rel: &HostRel, seen: CSiftVmOrphanSeen) -> bool {
     if seen.made == 0 {
         return false;
     }
     let mut a = OrphanClearArg { seen, cleared: false };
     unsafe {
         let db = vmo_my_db();
-        let relid = vmo_relid(&*rel);
+        let relid = vmo_relid(rel);
         let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), false, orphan_clear_cb, (&raw mut a).cast());
     }
     a.cleared
 }
-pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
+pub fn sift_vm_mark_orphans(rel: &HostRel) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;
     unsafe {
-        tbl_pg_void(rel, || {
+        tbl_pg_void(rel.as_ptr(), || {
             vm_store_try(
-                &*rel,
+                rel,
                 VmDesiredMeta {
                     enable_vm: false,
                     counts: false,
@@ -248,9 +240,7 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
         });
     }
 }
-pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut sift_abi::HostRel) {
-    unsafe {
-        sift_tbl_vm_orphan_note(vmo_relid(&*rel));
-        sift_vm_mark_orphans(rel);
-    }
+pub fn sift_tbl_vm_note_orphans(rel: &HostRel) {
+    sift_tbl_vm_orphan_note(vmo_relid(rel));
+    sift_vm_mark_orphans(rel);
 }

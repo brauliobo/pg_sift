@@ -13,7 +13,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
 use crate::f2::storage::l0::rows::SlabGranules;
-use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
+use crate::host::CSiftColDeltaDiskReader;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::{u16_at, u32_at};
@@ -34,35 +34,9 @@ struct CDeltaWriterOps {
     _rest: [*const c_void; 3],
 }
 use super::delta_reader::sift_f2_delta_ops;
+use super::pg_op::{sift_cd_pg_stage_peek_route, sift_cd_pg_upd_tuple_info};
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
-#[inline]
-unsafe fn sift_col_delta_load_chain_view(
-    rel: &HostRel,
-    e: &CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CCdPrune,
-    ver: u64,
-    chain: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-    recycled: *mut bool,
-) -> bool {
-    unsafe {
-        crate::host::sift_col_delta_load_chain_view(sift_pg_table::leaf::cd_disk::SiftColDeltaLoadChainViewArgs {
-            rel: rel.as_ptr(),
-            e,
-            tv_p: tv,
-            r: reader,
-            pr: prune.cast(),
-            smv: ver,
-            c: chain,
-            wo: why_out,
-            ro: recycled,
-        })
-    }
-}
-use super::pg_op::{sift_cd_pg_stage_peek_route, sift_cd_pg_upd_tuple_info};
 pub(crate) unsafe fn sift_cd_pg_part_spec_clone_try(
     src: *const CSiftPartSpec,
     cx: *mut sift_abi::HostMemCtx,
@@ -159,7 +133,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                     part_gen,
                     &mut captured,
                 ) {
-                    return true;
+                    return Ok(true);
                 }
                 &raw const captured
             } else {
@@ -176,10 +150,27 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                     head_mask: ptr::null_mut(),
                 };
                 let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
-                *loaded = sift_col_delta_load_chain_view(rel, &*e, tail, &reader, prune, ver, chain, why_out, recycled);
+                use crate::host::ChainRead;
+                *loaded = match crate::host::read_chain_view(
+                    rel,
+                    &*e,
+                    &*tail,
+                    &reader,
+                    prune.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
+                    ver,
+                    &mut *chain,
+                )? {
+                    ChainRead::Empty => false,
+                    ChainRead::Loaded => true,
+                    ChainRead::Invalid { reason, recycled: was_recycled } => {
+                        *why_out = reason.as_ptr();
+                        *recycled = was_recycled;
+                        true
+                    }
+                };
             }
-            false
-        })?;
+            Ok::<_, SiftError>(false)
+        })??;
         drop(_read);
         if moved { Err(super::cd_serial_err(rel, false, (*e).part_id)) } else { Ok(()) }
     }

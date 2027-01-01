@@ -8,8 +8,7 @@ use crate::cd::foreign::{CForeignHostOps, sift_rs_foreign_set_host_ops};
 use crate::cd::xlog::{CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr};
 use crate::common::{SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
 use crate::host::{
-    pg_mcxt_reset, sift_cache_resync_context, sift_col_delta_page_append, sift_f2_pred_sets_new, sift_mem_release_os,
-    sift_part_tail_apply, sift_r3_mcxt_current,
+    pg_mcxt_reset, sift_cache_resync_context, sift_col_delta_page_append, sift_mem_release_os, sift_part_tail_apply,
 };
 use crate::host::{sift_cache_create_context, sift_cache_room};
 use crate::host::{sift_f2_key_plan, sift_f2_store_rel};
@@ -70,7 +69,7 @@ unsafe fn foreign_host_resync_cx() {
 unsafe fn foreign_host_reset_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
-        let bytes = unsafe { crate::leaf::cd_mcxt_allocated(cx.cast()) };
+        let bytes = unsafe { crate::leaf::cd_mcxt_allocated(&*cx.cast()) };
         unsafe {
             pg_mcxt_reset(cx.cast());
             sift_cache_resync_context(cx.cast());
@@ -98,7 +97,7 @@ pub extern "C" fn sift_rs_cd_touched_foreign_install() {
 pub unsafe extern "C" fn sift_rs_cdxl_apply(page: *mut u8, dpage: *mut u8, b: *const CSiftColDeltaBatch) {
     unsafe {
         if !sift_col_delta_page_append(page, b) {
-            cd_invariant_fail(c"a column delta batch that fit the page did not".as_ptr());
+            cd_invariant_fail(c"a column delta batch that fit the page did not");
         }
         if !dpage.is_null() {
             sift_cddir_page_widen_last(dpage.cast(), b);
@@ -116,7 +115,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         let pt = &*tpage.add(SIFT_PAGE_HDR_SIZE).cast::<CSiftPartTailPageData>();
         let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&pt.col_delta).cast());
         if !cd_anchor_sane(&a) {
-            cd_invariant_fail(c"PartTail column delta anchor is invalid during CDDIR append".as_ptr());
+            cd_invariant_fail(c"PartTail column delta anchor is invalid during CDDIR append");
         }
         let upd = cddir_apply_tail_anchor(
             AnchorXidState { flags: a.flags, min_xid: a.min_xid, max_xid: a.max_xid },
@@ -127,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         a.delta_head_blkno = upd.delta_head_blkno;
         a.npages = upd.npages;
         (a.flags, a.min_xid, a.max_xid) = (upd.flags, upd.min_xid, upd.max_xid);
-        let opq = crate::leaf::cd_page_opaque_lsn(tpage.cast());
+        let opq = crate::leaf::cd_page_opaque_lsn(&*tpage.cast());
         let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
         tset.pgen = opq.part_gen;
         tset.tail_seq = pt.tail_seq + 1;
@@ -163,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             let nh = &*nh_p;
             if v2 {
                 sift_cddir_cov_page_init(
-                    dpage.cast(),
+                    &mut *dpage.cast(),
                     nh.page_gen,
                     nh.part_id,
                     nh.next_dir_blk,
@@ -181,13 +180,11 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
         }
         if (rec.flags & SIFT_XL_CDDIR_PREFIX) != 0 {
             let nh = &*nh_p;
-            let fp = dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
-            fp.write_unaligned(fp.read_unaligned() | 1);
-            dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().write_unaligned(nh.prefix as u32);
+            crate::leaf::cd_disk::set_dir_prefix(&mut *dpage.cast(), Some(nh.prefix as u32));
         }
         if v2 {
             sift_cddir_cov_page_append(
-                dpage.cast(),
+                &mut *dpage.cast(),
                 sift_pg_base::guard::opt_slice(ents, usize::from(rec.nentries)),
                 sift_pg_base::guard::opt_slice(cov, ncov as usize),
                 rec.prev_total_delta_pages,
@@ -218,8 +215,6 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
 ) -> *const c_void {
     unsafe {
         let st = &*st_p;
-        let cx = sift_r3_mcxt_current();
-        let psets = sift_f2_pred_sets_new(cx, npreds);
         let f = sift_f2_store_rel(st_p.cast());
         let mut keys: CF2KeySet = FromZeros::new_zeroed();
         let mut tw: CF2TimeWin = FromZeros::new_zeroed();
@@ -235,14 +230,11 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
             );
         }
         let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
-        sift_rs_f2_prune_new(
-            (preds, psets.cast(), npreds),
-            bloom,
-            ptr::from_ref(&f).cast(),
-            ptr::from_ref(&keys).cast(),
-            ptr::from_ref(&tw).cast(),
-            ptr::from_ref(&plan),
-        )
+        crate::common::tbl_pg_ptr(rel, || {
+            let predicates = sift_pg_base::guard::opt_slice(preds.cast(), npreds as usize);
+            let prune = sift_rs_f2_prune_new(predicates, bloom, f, keys, tw, plan)?;
+            Ok(ptr::from_ref(prune).cast_mut().cast())
+        })
     }
 }
 #[unsafe(no_mangle)]

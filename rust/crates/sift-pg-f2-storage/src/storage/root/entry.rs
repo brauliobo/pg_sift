@@ -273,15 +273,15 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                 }
                 let res = (|| -> Result<u32, sift_host::SiftError> {
                     let schema = raw.cast::<u8>();
+                    let Some(ids) = crate::host::sift_rs_tbl_f2_schema_identities(sift_pg_base::guard::opt_slice(
+                        schema,
+                        len as usize,
+                    ))?
+                    else {
+                        return Ok(0);
+                    };
                     let (h0, h1) =
                         (ptr::read_unaligned(schema.cast::<u16>()), ptr::read_unaligned(schema.add(2).cast::<u16>()));
-                    let mut nids: c_int = 0;
-                    let mut ids_ptr = ptr::null();
-                    crate::host::sift_rs_tbl_f2_schema_identities(schema.cast(), len, &mut nids, &mut ids_ptr)?;
-                    let ids = ids_ptr.cast::<i16>();
-                    if ids.is_null() {
-                        return Ok(0);
-                    }
                     let nsort = usize::from(h1 & 0x00FF);
                     if nsort > SIFT_KEY_ORDER_MAX {
                         return Err(corrupt_err(format!("The schema section of a part sorts by {nsort} columns.")));
@@ -291,12 +291,12 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                     let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
                     for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
                         let c = ptr::read_unaligned(sort.add(k * 2).cast::<u16>()) as usize;
-                        if c >= nids as usize {
+                        if c >= ids.len() {
                             return Err(corrupt_err(
                                 "The schema section of a part sorts by a column it does not have.",
                             ));
                         }
-                        let (attnum, flags) = (ptr::read_unaligned(ids.byte_add(c * 8)), *sort.add(nsort * 2 + k));
+                        let (attnum, flags) = (ids[c].attnum, *sort.add(nsort * 2 + k));
                         *slot = key_column(attnum, flags);
                     }
                     Ok(compute_key_sig(&cols[..nsort]))

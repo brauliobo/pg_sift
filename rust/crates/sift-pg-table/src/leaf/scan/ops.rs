@@ -1,30 +1,30 @@
 use crate::leaf::scan::*;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sc_begin_try(
-    rel: &sift_abi::HostRel,
+pub unsafe fn sc_begin_try<'a>(
+    rel: &'a sift_abi::HostRel,
     snap: Option<&sift_abi::HostSnap>,
     nk: c_int,
-    k: *mut c_void,
-    pscan: *mut crate::leaf::scan_prune::CSiftTblF2Parallel,
+    k: Option<PgRef<'_, sift_pg_base::sys::pg::ScanKeyData>>,
+    pscan: Option<PgRef<'_, CSiftTblF2Parallel>>,
     fl: u32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<PgRef<'a, sift_abi::HostScan>, SiftError> {
     let by_ord = (fl & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
     let store = store_open_impl(rel.as_ptr())?;
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
     let cx = unsafe { alloc_exact_mcxt(&*cur, c"sift f2 scan") }?;
-    let rowcx = crate::leaf::alloc_mcxt(unsafe { &*cx }, c"sift f2 scan row")?;
+    let rowcx = crate::leaf::alloc_mcxt(cx, c"sift f2 scan row")?;
     let state = ScanStateRs {
         rel: rel.as_ptr(),
         snap: ptr::null_mut(),
         flags: fl,
-        par: pscan.cast(),
+        par: pscan.map_or(ptr::null_mut(), PgRef::as_ptr),
         store,
-        cx: cx.cast(),
+        cx: cx.as_ptr().cast(),
         rowcx: rowcx.cast(),
         slabs: ptr::null_mut(),
         work: CSiftScanWork::default(),
         parallel_read: false,
-        window: if by_ord || !pscan.is_null() { Some(Box::new(FromZeros::new_zeroed())) } else { None },
+        window: if by_ord || pscan.is_some() { Some(Box::new(FromZeros::new_zeroed())) } else { None },
         cursor: None,
         root: CScanRoot::default(),
         view: ptr::null(),
@@ -66,17 +66,18 @@ pub unsafe fn sc_begin_try(
         fg_sampled: false,
         fg_t0: 0,
     };
-    let (raw_rs, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, state) }?;
-    let (shell, active_snap) = unsafe { scan_shell_alloc(rel, snap, fl, nk, k, pscan.cast(), raw_rs.cast()) }?;
+    let (raw_rs, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), state) }?;
+    let state = unsafe { PgRef::from_raw(raw_rs) }.ok_or_else(|| SiftError::invariant("missing scan state"))?;
+    let (shell, active_snap) = unsafe { scan_shell_alloc(rel, snap, fl, nk, k, pscan, state) }?;
     let rs = unsafe { &mut *raw_rs };
-    rs.snap = active_snap;
+    rs.snap = active_snap.as_ptr();
     unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
     unsafe { sift_rs_tbl_f2_vis_begin(&mut rs.vis.borrow_mut(), rel, &*rs.snap) };
     unsafe {
         sift_rs_col_delta_scan_begin(
             rel.as_ptr(),
             rs.vis.as_ptr().cast(),
-            cx,
+            cx.as_ptr(),
             false,
             ptr::from_mut(&mut rs.delta).cast(),
         )
@@ -85,18 +86,18 @@ pub unsafe fn sc_begin_try(
     if (fl & SO_TYPE_ANALYZE) == 0 {
         rs.fg_sampled = pacer_fg_sample(&mut rs.fg_t0);
     }
-    if !pscan.is_null() {
-        rs.root = unsafe { (*pscan).root };
+    if let Some(par) = pscan {
+        rs.root = unsafe { (*par.as_ptr()).lock.read().root };
     } else if by_ord {
         rs.cursor = Some(Box::new(FromZeros::new_zeroed()));
         sc_cap_root(rs)?;
     }
-    Ok(shell.cast())
+    Ok(shell)
 }
 pub unsafe fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let Some(s) = (unsafe { scan_shell_rs(sc).cast::<ScanStateRs>().as_mut() }) else {
-        return Ok(());
-    };
+    let state =
+        unsafe { crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) };
+    let Some(s) = (unsafe { state.as_mut() }) else { return Ok(()) };
     if s.window.is_some() {
         LAST_SCAN_WORK.set(s.work);
     }
@@ -152,17 +153,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
             s.span_lo = 0;
         }
     }
-    let mut stype = 0;
-    unsafe {
-        sift_f2_pg_snap_info(
-            s.snap.cast(),
-            &mut stype,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
+    let stype = unsafe { crate::leaf::snap_type_of(&*s.snap) };
     loop {
         while !s.loaded || {
             s.r = unsafe { scan_next_selected(&s.sel, i32::from((*s.gb).nrows), s.r, step) };
@@ -257,7 +248,16 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
         let g_ref = unsafe { &*gb };
         let map = if g_ref.pin.is_null() { ptr::null() } else { unsafe { (*g_ref.pin).col_map } };
         let gm_eff = if !gm.is_null() { gm } else { g_ref.patch_arg };
-        unsafe { fill_slot_missing_attrs(&*s.rel, &*s.store, map, sl, gm_eff.cast_mut(), row) }?;
+        unsafe {
+            fill_slot_missing_attrs(
+                &*s.rel,
+                &*s.store,
+                map.cast::<crate::common::CSiftF2ColMap>().as_ref(),
+                sl,
+                gm_eff.cast::<crate::types::CSiftColDeltaGranMap>().as_ref(),
+                row,
+            )
+        }?;
         if reloc {
             unsafe { sift_f2_gbuf_unref(gb.cast()) };
         }

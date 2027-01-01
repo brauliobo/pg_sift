@@ -22,8 +22,6 @@ pub const Q_ROW_SCAN_SNAP: u32 = 18;
 
 pub const Q_UTIL_REINDEX_CB: u32 = 24;
 
-pub const Q_UTIL_VAL_NOTE: u32 = 26;
-
 pub const Q_UTIL_GET_VAC_WK: u32 = 27;
 
 pub const Q_UTIL_SET_VAC_WK: u32 = 28;

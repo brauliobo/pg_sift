@@ -18,7 +18,6 @@ use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
 use crate::table::col::api::SiftColSchema;
 use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -223,19 +222,12 @@ pub(crate) fn row_tuple_rs(
     })();
     drop(_old_mcxt);
     fill_res?;
-    let relid = tbl_q(Q_REL_OID, g.rel.as_ptr().cast(), ptr::null(), 0);
-    let tup = unsafe {
-        crate::table::f2::tuple::form_index_tuple(
-            ptr::from_ref(g.desc).cast_mut(),
-            g.values.as_mut_ptr().cast(),
-            g.isnull.as_mut_ptr().cast(),
-            tid,
-            relid as u32,
-        )
-    }?;
+    let relid = u64::from(crate::table::leaf::rel_id(g.rel));
+    let tup =
+        unsafe { crate::table::f2::tuple::form_index_tuple(g.desc, &mut g.values, &mut g.isnull, tid, relid as u32) }?;
     mcxt_reset(Some(g.rowcxt))?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
-    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(sift_pg_base::pg::borrow::PgRef::from_raw(tup.cast())) }
+    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup)) }
 }
 fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.
@@ -567,14 +559,8 @@ pub(crate) fn gscan_want_rs(
     gs: &mut GscanState<'_>,
     want: Option<&sift_pg_sys::pg::Bitmapset>,
 ) -> Result<(), SiftError> {
-    gs.want = want
-        .map(|attrs| {
-            let raw = ptr::from_ref(attrs).cast_mut().cast();
-            (1..=gs.natts)
-                .map(|col| unsafe { crate::table::f2::leaf_fast::attr_member(col as i64, raw) }.map(|v| v != 0))
-                .collect::<Result<Vec<_>, SiftError>>()
-        })
-        .transpose()?;
+    gs.want =
+        want.map(|attrs| (1..=gs.natts).map(|col| crate::table::f2::leaf_fast::attr_member(col, attrs)).collect());
     Ok(())
 }
 pub(crate) fn gscan_cursor_rs(gs: &GscanState<'_>) -> (u32, CItemPointerData, u32) {

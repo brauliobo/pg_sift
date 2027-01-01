@@ -5,7 +5,7 @@ use crate::dml::core::{ensure_init_rs, refresh};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::heap_tuple::TupleRef;
-use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
+use crate::dml::leaf::{SIFT_TBL_KEY_MAX, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::scan::SiftTblScan;
 use crate::dml::scan::exec::scan_next_stored_rs;
@@ -13,7 +13,7 @@ use crate::dml::seg_layout::layout_adopt_rs;
 use crate::dml::vac::VacOracle;
 use crate::host::sift_mem_budget_bytes;
 use crate::table::common::tbl_pg_void;
-use crate::table::f2::leaf::{heap_freetuple, tbl_q};
+use crate::table::f2::leaf::heap_freetuple;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -48,13 +48,9 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 let mut keep = |rv: &CSiftTblRowVer| counter.classify(&mut oracle, rv.key, rv.flags, rv.xmin);
                 let mut bulk = BulkWriter::begin(new_table, new_st)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
-                let mode = if !old_index.is_none() {
-                    if tbl_q(
-                        Q_F1_VAC_FIELDS,
-                        old_index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr).cast(),
-                        ptr::null(),
-                        9,
-                    ) != 0
+                let mode = if let Some(old_index) = old_index {
+                    if sift_pg_base::pg::RelFields::access_method(old_index)
+                        == sift_pg_base::abi::consts::BTREE_AM_OID
                     {
                         1
                     } else {
@@ -121,9 +117,14 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             )?;
                         }
                     }
-                    let out_slot = crate::table::f2::tuple::sort_finish(old_table, scan.cast(), sort, in_slot.cast())?;
+                    let sorted = crate::table::f2::tuple::sort_finish(
+                        old_table,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(scan.cast())
+                            .ok_or_else(|| SiftError::invariant("missing copy scan"))?,
+                        ks,
+                    )?;
                     loop {
-                        let gt = crate::table::f2::pg::get_slot(sort.cast(), out_slot.cast())?;
+                        let gt = crate::table::f2::pg::get_slot(sorted.sort, sorted.slot)?;
                         if !gt.ok {
                             break;
                         }
@@ -134,7 +135,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                         r?;
                     }
-                    crate::table::f2::tuple::drop_sort(sort, out_slot.cast())?;
+                    crate::table::f2::tuple::drop_sort(sorted)?;
                 } else if !bulk.copy_from(old_table, old_st, &mut keep)? {
                     let scan = crate::table::f2::pg::begin_scan(old_table.as_ptr().cast(), ptr::null_mut(), false)?;
                     while let Some(rv) = scan_next_stored_rs(&mut *scan.cast::<SiftTblScan<'_>>())? {
@@ -152,7 +153,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
             *tups_recently_dead = counter.tups_recently_dead;
             res?;
             *xid_cutoff = oldest_xmin;
-            *multi_cutoff = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 10) as u32;
+            *multi_cutoff = sift_pg_sys::pg::GetOldestMultiXactId();
             Ok(())
         });
     }
@@ -197,14 +198,10 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                         Ok(Some(addr))
                     };
                     let m = crate::table::f2::pg::root_sort(table_rel.as_ptr().cast(), snapshot.as_ptr())?;
-                    let (mine, put, rows, scan) = (m.sort, m.input, m.output, m.scan);
-                    loop {
-                        let s = crate::table::f2::tuple::next_row(scan.cast(), slot)?;
-                        if s.found == 0 {
-                            break;
-                        }
-                        let rk = oracle.chain_root(s.key)?;
-                        crate::table::f2::tuple::put_root(mine.cast(), put.cast(), rk, s.key)?;
+                    let (mine, rows, scan) = (m.sort, m.output, m.scan);
+                    while let Some(key) = crate::table::f2::tuple::next_row(&*scan.cast(), &*slot)? {
+                        let rk = oracle.chain_root(key)?;
+                        crate::table::f2::tuple::put_root(&m, rk, key)?;
                         state.htups += 1.0;
                     }
                     crate::table::f2::pg::finish_scan(scan, mine)?;
@@ -234,15 +231,11 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                             own,
                         )?;
                     }
-                    crate::table::f2::tuple::drop_roots(put.cast(), rows.cast(), mine.cast())?;
+                    crate::table::f2::tuple::drop_roots(m)?;
                 } else {
                     let scan = crate::table::f2::pg::begin_scan(table_rel.as_ptr().cast(), snapshot.as_ptr(), true)?;
-                    loop {
-                        let s = crate::table::f2::tuple::next_row(scan.cast(), slot)?;
-                        if s.found == 0 {
-                            break;
-                        }
-                        let rk = oracle.chain_root(s.key)?;
+                    while let Some(key) = crate::table::f2::tuple::next_row(&*scan.cast(), &*slot)? {
+                        let rk = oracle.chain_root(key)?;
                         let missing = !have.contains(rk);
                         state.htups += 1.0;
                         if missing {

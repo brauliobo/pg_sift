@@ -1,11 +1,5 @@
-use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
-use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
-use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::{
-    SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_CHAIN_MASK,
-};
-use core::ffi::{c_char, c_void};
-use core::ptr;
+use crate::common::{SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDPG_CHAIN_MASK};
+
 use sift_pg_base::abi::consts_shared::{SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION};
 const SIFT_CDPG_KNOWN: u16 = 0x003F;
 #[repr(C)]
@@ -25,27 +19,13 @@ pub struct CHeadMaskInfo {
     pub chain_mask: u32,
 }
 sift_pg_base::from_zeros!(CHeadMaskInfo);
-use crate::leaf::cd_exec::{
-    cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try, cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try,
-    cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try, cdi_load_pruned_try as sift_r3_cdi_load_pruned_try,
-    cdi_part_att_bloom_try as sift_r3_cdi_part_att_bloom_try, cdi_plan_try as sift_r3_cdi_plan_try,
-    cdi_read_captured_try as sift_r3_cdi_read_captured_try, cdi_stage_plan_try as sift_r3_cdi_stage_plan_try,
-};
-const _: () = {
-    let _ = (
-        SIFT_CDLA_INDEXED_DIR,
-        core::mem::size_of::<CSiftColDeltaBatch>(),
-        core::mem::size_of::<CSiftColDeltaAnchor>(),
-        ptr::null::<c_char>(),
-    );
-};
+use crate::leaf::cd_exec::{cdi_fresh_entry_try, cdi_head_mask_read_try};
 pub unsafe fn sift_rs_col_delta_head_mask(
-    d: *mut c_void,
-    tv: *const c_void,
-    mask_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+    d: &mut super::api_io::CSiftColDeltaDiskReader,
+    tv: &crate::types::CSiftPartTailView,
+) -> Result<u32, sift_host::SiftError> {
     let mut info = CHeadMaskInfo::default();
-    unsafe { sift_r3_cdi_head_mask_read_try(d.cast(), tv.cast(), &mut info) }?;
+    unsafe { cdi_head_mask_read_try(d, tv, &mut info) }?;
     let mask = if info.has_tv_mask {
         info.tv_mask
     } else if info.has_tv_entries || !info.sum_ok {
@@ -72,88 +52,12 @@ pub unsafe fn sift_rs_col_delta_head_mask(
     } else {
         u32::MAX
     };
-    unsafe { *mask_out = mask };
-    Ok(())
-}
-pub unsafe fn sift_rs_col_delta_read_captured_chain(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
-    smv: u64,
-    prune: *const CSiftColDeltaPrune,
-    chain: *mut CSiftColDeltaChain,
-    loaded_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_read_captured_try(rel.cast(), entry.cast(), tv.cast(), smv, prune, chain, loaded_out) }?;
-    Ok(())
-}
-pub unsafe fn sift_rs_col_delta_load_chain(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    smv: u64,
-    chain: *mut CSiftColDeltaChain,
-    loaded_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_load_pruned_try(rel.cast(), entry.cast(), smv, ptr::null(), chain, loaded_out) }?;
-    Ok(())
-}
-pub unsafe fn sift_rs_col_delta_load_map_pruned(
-    rel: *mut sift_abi::HostRel,
-    part_view: (*const c_void, *const c_void),
-    prune: *const CSiftColDeltaPrune,
-    ngranules: u32,
-    vis: *mut c_void,
-    smv: u64,
-    settled: *mut bool,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe {
-        sift_r3_cdi_load_map_pruned_try(
-            rel.cast(),
-            (part_view.0.cast(), part_view.1.cast()),
-            prune,
-            ngranules,
-            vis,
-            smv,
-            settled,
-        )
-    }
-}
-pub unsafe fn sift_rs_col_delta_part_att_bloom(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
-    part: *const sift_abi::handles::SiftPart,
-    vis: *mut c_void,
-    ver: u64,
-    inputs: u64,
-) -> Result<u64, sift_host::SiftError> {
-    unsafe { sift_r3_cdi_part_att_bloom_try(rel.cast(), entry.cast(), tv.cast(), part.cast(), vis.cast(), ver, inputs) }
-}
-pub unsafe fn sift_rs_col_delta_plan(
-    rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    loc: *const c_void,
-    old: *mut c_void,
-    new: *mut c_void,
-    plan: *mut sift_pg_base::sys::pg::Plan,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_plan_try(&*rel, store, loc.cast(), old.cast(), new, plan.cast()) }?;
-    Ok(())
-}
-pub unsafe fn sift_rs_col_delta_stage_plan(
-    rel: *mut sift_abi::HostRel,
-    plan: *const sift_pg_base::sys::pg::Plan,
-    cid: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_stage_plan_try(&*rel, plan.cast(), cid) }?;
-    Ok(())
+    Ok(mask)
 }
 pub unsafe fn sift_rs_col_delta_fresh_entry(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    out_entry: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_fresh_entry_try(&*rel, part_id, key_lo, out_entry) }?;
-    Ok(())
+    key_lo: &[u8; 40],
+) -> Result<crate::types::CSiftPartitionEntry, sift_host::SiftError> {
+    cdi_fresh_entry_try(unsafe { &*rel }, part_id, Some(key_lo))
 }

@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
                 flags[i] = c.kll;
                 ks[i] = c.k;
             }
-            { sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr()) }?;
+            { sift_rs_col_sketch_validate(&flags[..n as usize], &ks[..n as usize]) }?;
             *n_out = n;
             Ok(())
         })();

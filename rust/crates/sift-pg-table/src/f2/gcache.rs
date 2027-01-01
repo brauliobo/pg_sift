@@ -8,6 +8,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_STR};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::CacheRelLocator;
 use sift_table_am::gcache::{
@@ -60,7 +61,7 @@ pub(super) fn to_fkey(k: FKey) -> FrameCacheKey {
 pub(super) fn to_bkey(k: BKey) -> BlockCacheKey {
     BlockCacheKey { locator: to_loc(k.locator), part_gen: k.part_gen, header_blk: k.header_blk, blk: k.blk }
 }
-pub(super) type HostGSlot = GranuleSlot<*mut CSiftF2GranuleBuf, *const CSiftF2PartPin, *mut CF2GcEntry>;
+pub(crate) type HostGSlot = GranuleSlot<*mut CSiftF2GranuleBuf, *const CSiftF2PartPin, *mut CF2GcEntry>;
 pub(crate) type HostFSlot = FrameSlot<*mut u32, *mut c_char, *mut f64>;
 pub(super) type HostBSlot = BlockSlot<*mut c_void>;
 pub(super) type HostGCache = GCacheCore<
@@ -86,25 +87,31 @@ pub(super) enum FrameState {
 sift_pg_base::pg_backend_local! {
     pub(super) static GC: RefCell<HostGCache> = RefCell::new(HostGCache::new());
 }
+pub(super) fn ensure_cache(
+    kind: CacheKind,
+    initialized: impl Fn(&mut HostGCache) -> &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    if !GC.with(|c| *initialized(&mut c.borrow_mut())) {
+        kind.init()?;
+        GC.with(|c| *initialized(&mut c.borrow_mut()) = true);
+    }
+    Ok(())
+}
 pub(super) use crate::leaf::cache::gc_b_drop_unkept;
-pub(super) use crate::leaf::cache::gc_b_init as sift_r3_gc_b_init;
 pub(super) use crate::leaf::cache::gc_b_key as sift_r3_gc_b_key;
-pub(super) use crate::leaf::cache::gc_b_read_cached_try as sift_r3_gc_b_read_cached_try;
-pub(super) use crate::leaf::cache::gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try;
 pub(super) use crate::leaf::cache::gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try;
 pub(super) use crate::leaf::cache::gc_f_inflate_try as sift_r3_gc_f_inflate_try;
-pub(super) use crate::leaf::cache::gc_f_init as sift_r3_gc_f_init;
 pub(super) use crate::leaf::cache::gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try;
 pub(super) use crate::leaf::cache::gc_f_key as sift_r3_gc_f_key;
-pub(super) use crate::leaf::cache::{gc_f_drop_unkept, gc_f_free_bufs};
 pub(super) use crate::leaf::cache::{
-    gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key, gc_g_load_lazy_try, gc_g_oldest_tick,
+    CacheKind, gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_key, gc_g_load_lazy_try, gc_g_oldest_tick,
 };
+pub(super) use crate::leaf::cache::{gc_f_drop_unkept, gc_f_free_bufs};
 pub(super) use crate::leaf::cache::{gc_g_release_hold, gc_g_set_idle_cb, gc_g_track_uncached, gc_g_victim};
 #[inline]
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
     if let Some(s) = slot {
-        unsafe { gc_g_drop_entry(s.c_entry, s.gb) };
+        unsafe { gc_g_drop_entry(s) };
     }
 }
 #[inline]
@@ -165,7 +172,7 @@ pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) {
     }
 }
 pub extern "C" fn sift_rs_gc_g_oldest(_ctx: *mut c_void) -> u64 {
-    unsafe { gc_g_oldest_tick() }
+    gc_g_oldest_tick()
 }
 pub extern "C" fn sift_rs_gc_g_evict_one(_ctx: *mut c_void) -> bool {
     let victim = GC.with(|c| {
@@ -243,20 +250,18 @@ pub fn sift_rs_f2_gcache_has(rel: &HostRel, store: &CSiftF2Store, pin: &CSiftF2P
         st.g_inited && st.g_get(&key).is_some_and(|s| ptr::eq(s.pin, pin))
     })
 }
-pub unsafe fn sift_rs_f2_gcache_get(
+pub unsafe fn sift_rs_f2_gcache_get<'a>(
     rel: &HostRel,
     store: &CSiftF2Store,
-    pin: *mut CSiftF2PartPin,
+    pin: &'a CSiftF2PartPin,
     g: u32,
-) -> Result<*mut CSiftF2GranuleBuf, sift_host::SiftError> {
+) -> Result<PgRef<'a, CSiftF2GranuleBuf>, sift_host::SiftError> {
     unsafe {
-        if GC.with(|c| !core::mem::replace(&mut c.borrow_mut().g_inited, true)) {
-            gc_g_init();
-        }
+        ensure_cache(CacheKind::Granules, |cache| &mut cache.g_inited)?;
         let cache_limit = sift_cache_limit_bytes();
         let limit = retained_granule_bytes(cache_limit);
-        let (raw_key, relhash) = gc_g_key(rel, &*pin, g, store.schema_hash);
-        let uncached = (*pin).uncached.get();
+        let (raw_key, relhash) = gc_g_key(rel, pin, g, store.schema_hash);
+        let uncached = pin.uncached.get();
         let key = to_gkey(raw_key);
         if !uncached {
             let lookup = GC.with(|c| {
@@ -273,12 +278,13 @@ pub unsafe fn sift_rs_f2_gcache_get(
             if let Some(cached_gb) = lookup.0 {
                 let gb = sift_f2_gbuf_ref(cached_gb.cast());
                 g_evict_to(limit, 0, None);
-                return Ok(gb.cast());
+                return PgRef::from_raw(gb.cast())
+                    .ok_or_else(|| sift_host::SiftError::invariant("missing cached granule"));
             }
         }
         g_evict_to(limit, 0, None);
         let gb = gc_g_load_lazy_try(rel, store, pin, g)?;
-        let entry_bytes = gc_g_bytes(&*gb);
+        let entry_bytes = gc_g_bytes(&*gb.as_ptr());
         g_evict_to(limit, entry_bytes, None);
         let local_room = cache_limit != 0
             && !uncached
@@ -289,12 +295,16 @@ pub unsafe fn sift_rs_f2_gcache_get(
             return Ok(gb);
         }
         let c_entry = gc_g_adopt_and_attach_try(raw_key, gb)?;
-        let displaced =
-            GC.with(|c| c.borrow_mut().g_insert(key, HostGSlot { relhash, gb, pin, bytes: entry_bytes, c_entry }));
+        let displaced = GC.with(|c| {
+            c.borrow_mut().g_insert(
+                key,
+                HostGSlot { relhash, gb: gb.as_ptr(), pin, bytes: entry_bytes, c_entry: c_entry.as_ptr() },
+            )
+        });
         drop_g_slot(displaced);
         let committed = sift_cache_commit();
         if committed {
-            gc_g_set_idle_cb(c_entry, &mut *gb);
+            gc_g_set_idle_cb(c_entry, &mut *gb.as_ptr());
         } else {
             let removed = GC.with(|c| c.borrow_mut().g_remove(&key));
             drop_g_slot(removed);

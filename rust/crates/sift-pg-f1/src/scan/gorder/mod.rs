@@ -33,7 +33,11 @@ use sift_host::SiftError;
 unsafe fn text_order(a: (*const c_char, u32), b: (*const c_char, u32), collation: u32) -> Result<Ordering, SiftError> {
     let order = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_table::col::gorder::meta::sift_cgord_str_order(a.0, a.1, b.0, b.1, collation)
+            sift_pg_table::col::gorder::meta::sift_cgord_str_order(
+                sift_pg_base::guard::opt_slice(a.0.cast(), a.1 as usize),
+                sift_pg_base::guard::opt_slice(b.0.cast(), b.1 as usize),
+                collation,
+            )
         })
     }?;
     Ok((order as i64).cmp(&0))

@@ -223,15 +223,12 @@ pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool,
 pub unsafe fn blob_read_extents_try(
     rel: &sift_abi::HostRel,
     page_gen: u64,
-    exts: *const CSiftExtent,
-    ne: u16,
-    slen: u32,
-    dst: *mut u8,
-    done_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+    exts: &[CSiftExtent],
+    dst: &mut [u8],
+) -> Result<usize, sift_host::SiftError> {
     unsafe {
-        let (mut done, target) = (0u64, u64::from(slen));
-        for &ex in opt_slice(exts, usize::from(ne)) {
+        let (mut done, target) = (0usize, dst.len());
+        for &ex in exts {
             for b in 0..ex.nblocks {
                 if done >= target {
                     break;
@@ -244,7 +241,7 @@ pub unsafe fn blob_read_extents_try(
                     crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
                 }
                 let blk = ex.start + b;
-                let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
+                let n = (target - done).min(SIFT_PAGE_PAYLOAD as usize);
                 let (mut buf, mut page) = (0i32, ptr::null_mut());
                 (sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
                 let exp = sift_f2_pg_page_expect_try(rel.as_ptr(), page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
@@ -253,7 +250,7 @@ pub unsafe fn blob_read_extents_try(
                     return Err(e);
                 }
                 let pd_lower = page.add(12).cast::<u16>().read_unaligned();
-                let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
+                let used = usize::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
                 if used < n {
                     sift_f2_pg_buf_unlock_release(buf);
                     let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
@@ -261,62 +258,46 @@ pub unsafe fn blob_read_extents_try(
                         .unwrap_or_default();
                     crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
                 }
-                sift_pg_base::guard::copy_opt(page.add(SIFT_PAGE_HDR_SIZE), dst.add(done as usize), n as usize);
+                dst[done..done + n].copy_from_slice(opt_slice(page.add(SIFT_PAGE_HDR_SIZE), n));
                 sift_f2_pg_buf_unlock_release(buf);
-                done += u64::from(n);
+                done += n;
             }
         }
-        *done_out = done;
-        Ok(())
+        Ok(done)
     }
 }
 pub unsafe fn blob_decompress_datum_try(
     rel: &sift_abi::HostRel,
-    stored: *const u8,
-    slen: u32,
+    stored: &[u8],
     rlen: u32,
     is_lz4: bool,
     cx: sift_pg_base::pg::McxtRef<'_>,
-    out: *mut usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(cx.as_ptr(), ptr::null_mut(), rlen as usize, 8, false, &mut eb);
-        if raw.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        if !is_lz4 {
-            sift_pg_base::guard::copy_opt(stored, raw.cast(), rlen as usize);
-        } else {
-            if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
-                return Err(raise_pg_err(
-                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                    "wide blob requires LZ4 compression support",
-                    None,
-                    None,
-                ));
-            }
-            if !(sift_colz_decompress(
-                c_int::from(SIFT_CC_ALG_LZ4),
-                stored.cast(),
-                slen as usize,
-                raw.cast(),
-                rlen as usize,
-            )) {
-                let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
-                let msg =
-                    CString::new(format!("a wide value of table \"{rname}\" does not decompress")).unwrap_or_default();
-                crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
-            }
-        }
-        *out = raw as usize;
-        Ok(())
+) -> Result<usize, sift_host::SiftError> {
+    if !is_lz4 {
+        return Ok(crate::leaf::helpers::copy_bytes_in_cx(cx, stored)? as usize);
     }
-}
-pub unsafe fn blob_ext_vec_add_try(
-    r: *mut crate::leaf::CExtVec,
-    e: *const CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_ext_vec_add(r.cast(), e.cast()) };
-    Ok(())
+    let raw = crate::leaf::alloc_cx(cx, rlen as usize, false)?;
+    unsafe {
+        if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                "wide blob requires LZ4 compression support",
+                None,
+                None,
+            ));
+        }
+        if !(sift_colz_decompress(
+            c_int::from(SIFT_CC_ALG_LZ4),
+            stored.as_ptr().cast(),
+            stored.len(),
+            raw.cast(),
+            rlen as usize,
+        )) {
+            let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
+            let msg =
+                CString::new(format!("a wide value of table \"{rname}\" does not decompress")).unwrap_or_default();
+            crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
+        }
+    }
+    Ok(raw as usize)
 }

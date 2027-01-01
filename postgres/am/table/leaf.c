@@ -84,8 +84,6 @@ F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 #endif
 	} else if (io->a == 4)
 		io->p1 = TopTransactionContext;
-	else if (io->a == 5)
-		io->cp1 = SIFT_MODULE_VERSION;
 }
 F2_LEAF(bool, sift_f2_pg_xid_nonmvcc_sees, (Snapshot s, TransactionId xid, bool ins)) { return sift_xid_nonmvcc_sees(s, xid, ins); }
 F2_LEAF(void, sift_f2_pg_rel_info, (Relation rel, RelFileLocator *loc, Oid *relid, uint32 *relhash, uint8 *flags)) {
@@ -258,7 +256,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			else {
 				FormIndexDatum(ii, sl, es, vals, isn);
 				if (io->a == 0)
-					((IndexBuildCallback) io->cp0)((Relation) io->cp1, &sl->tts_tid, vals, isn, io->b1, (void *) (uintptr_t) io->u0);
+					((IndexBuildCallback) io->cp0)((Relation) io->cp1, &sl->tts_tid, vals, isn, io->b1, io->p0);
 				else {
 					SIFT_POINT("sift-tbl-validate-insert");
 					index_insert((Relation) io->cp1, vals, isn, &sl->tts_tid, rel, ii->ii_Unique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO, false, ii);
@@ -375,13 +373,11 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 				s = bms_add_member(s, ((const int16 *) io->cp1)[i] - FirstLowInvalidHeapAttributeNumber);
 			io->p1 = s;
 		} else if (op == 34) {
-			Oid oid = io->b0 ? sift_rel_must_exist((Oid) io->a) : (Oid) io->a;
+			Oid oid = sift_rel_must_exist((Oid) io->a);
 			io->p1 = relation_open(oid, (LOCKMODE) io->b);
 			if (io->b1)
 				sift_tbl_require((Relation) io->p1);
-		} else if (op == 35)
-			relation_close((Relation) io->p1, io->b0 ? AccessExclusiveLock : (LOCKMODE) io->b);
-		else if (op == 37) {
+		} else if (op == 37) {
 			List *cmds = ((AlterTableStmt *) io->p1)->cmds;
 			io->b0 = (int) io->a < list_length(cmds);
 			if (io->b0) {
@@ -649,11 +645,8 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			io->p1 = GetActiveSnapshot();
 			io->a = GetCurrentCommandId(false);
 			io->b1 = IsolationIsSerializable();
-		} else if (op == 207 && io->a == 1)
-			RelationClose((Relation) io->p1);
-		else if (op == 207)
-			io->p1 = io->a == 0	  ? (void *) sift_relation_get(io->b)
-					 : io->a == 2 ? (void *) GlobalVisTestFor(rel)
+		} else if (op == 207)
+			io->p1 = io->a == 2 ? (void *) GlobalVisTestFor(rel)
 					 : io->a == 5 ? (void *) SnapshotSelf
 								  : (void *) SnapshotAny;
 		else if (op == 219)

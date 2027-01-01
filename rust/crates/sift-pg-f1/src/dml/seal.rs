@@ -98,14 +98,9 @@ impl RowShredder {
             if natts > self.values.len() || natts + 1 != layout.view().leaf.len() {
                 return Err(SiftError::invariant("tuple descriptor does not match the writer layout"));
             }
-            let (values, nulls) = (self.values.as_mut_ptr().cast(), self.nulls.as_mut_ptr().cast());
             unsafe {
-                crate::table::f2::tuple::deform_heap(
-                    tuple.as_ptr().cast(),
-                    ptr::from_ref(desc).cast_mut(),
-                    values,
-                    nulls,
-                )
+                let values = sift_pg_base::guard::opt_slice_mut(self.values.as_mut_ptr().cast(), natts);
+                crate::table::f2::tuple::deform_heap(&*tuple.as_ptr(), desc, values, &mut self.nulls)
             }?;
         }
         let row = match source {
@@ -260,7 +255,7 @@ impl<'a> Sealer<'a> {
         let generation = unsafe { sift_store_new_gen(rel.as_ptr()) };
         let target =
             NonNull::new(host::write_begin(rel.as_ptr(), 1)?).ok_or_else(|| SiftError::invariant("missing target"))?;
-        unsafe { host::write_expect(target.as_ptr().cast(), self.spec.expect) }?;
+        unsafe { host::write_expect(&mut *target.as_ptr(), self.spec.expect) };
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
         // SAFETY: the open target, policy and context outlive the writer.

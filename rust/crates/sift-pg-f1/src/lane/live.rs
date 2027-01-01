@@ -448,14 +448,13 @@ pub unsafe extern "C" fn sift_seg_read_header(
 pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_int) -> c_int {
     unsafe {
         let s = &*snap;
-        dir_clear_order_rs(
-            {
-                let ptr: *const SiftSegEntryC = s.segs_ptr().cast();
-                opt_slice(ptr, s.nsegs.max(0) as usize)
-            },
-            s.nsegs,
-            order,
-        )
+        let entries: &[SiftSegEntryC] = opt_slice(s.segs_ptr().cast(), s.nsegs.max(0) as usize);
+        let mut n = 0;
+        for i in dir_clear_order_rs(entries) {
+            order.add(n).write(i);
+            n += 1;
+        }
+        n as c_int
     }
 }
 #[unsafe(no_mangle)]

@@ -11,7 +11,7 @@ use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColD
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_matches};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
 use crate::table::col::setsum::sift_cset_keys;
-use crate::table::col::setsum_query::sift_cset_matches;
+use crate::table::col::setsum_query::matches_keys;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
@@ -56,7 +56,7 @@ pub(super) unsafe fn verify_set(seg: Segment<'_>, c: c_int, u: u32, col: &SiftCP
         }
         let mut keys = Vec::new();
         sift_cset_keys(col, &mut keys);
-        if !sift_cset_matches(&s, keys.as_ptr(), keys.len() as u32) {
+        if !matches_keys(&s, &keys) {
             return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
@@ -78,7 +78,7 @@ pub(super) unsafe fn verify_run(
         }
         let blob = run_blob(seg, at, &r)?;
         let def = &seg.columns()[c as usize];
-        if !sift_crun_matches(def, col, keys.as_ptr(), blob.as_ptr(), blob.len() as u32) {
+        if !sift_crun_matches(def, col, keys, &blob) {
             return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())

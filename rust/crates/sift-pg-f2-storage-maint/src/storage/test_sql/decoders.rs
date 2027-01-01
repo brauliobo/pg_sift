@@ -176,13 +176,11 @@ fn row_pack_case(rel: &HostRel, mode: i32, check: bool) -> Result<(), SiftError>
         }
         let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_ROW_PACK, &s)];
         let (_, part) = write_part_desc(rel.as_ptr(), 1, 1, 1, &secs)?;
-        let blk = sift_pg_table::row::orch::row_pack_read_block_rs(rel, &*part.cast(), 0)?;
-        let mut row_ptr = ptr::null_mut();
-        crate::guard::call_host(|eb| sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, eb))?;
-        let mut cell = [0u64; 5];
-        {
-            let _ = sift_row_pack_cell(row_ptr, 0, cell.as_mut_ptr().cast());
-        }
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let cx = McxtRef::from_raw(ptr::null_mut());
+        let blk = sift_pg_table::row::orch::row_pack_read_block_rs(cx, rel, &*part.cast(), 0)?;
+        let row = sift_rs_row_pack_row(cx, sift_pg_table::row::pack_read::RowPackBlock::read(&blk)?, 0)?;
+        let _ = sift_row_pack_cell(&row, 0, &mut Default::default());
         Ok(())
     }
 }

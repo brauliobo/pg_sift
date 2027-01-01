@@ -37,9 +37,7 @@ pub(crate) fn gorder_strrank(seg: Segment<'_>, col: c_int, s: &[u8], after: bool
     let (collid, hi) = (gr.hdr.collid, gr.nstr);
     Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| {
         let rstr = leaf_str(seg, gr, col, mid as u32)?;
-        let cmp = unsafe {
-            sift_cgord_str_order(rstr.as_ptr().cast(), rstr.len() as u32, s.as_ptr().cast(), s.len() as u32, collid)
-        };
+        let cmp = sift_cgord_str_order(rstr, s, collid);
         Ok(if after { cmp <= 0 } else { cmp < 0 })
     })? as u32)
 }
@@ -235,7 +233,7 @@ pub(crate) fn gord_seek_seek(
         let mut pg = plain_leaf(seg, col)?;
         let pcol = col - seg.columns().len() as c_int;
         // SAFETY: `s` is initialized and `pos` holds `SIFT_CGORD_CAP`.
-        unsafe { sift_cgord_pos_decode(&s, b, pos.as_mut_ptr()) };
+        unsafe { sift_cgord_pos_decode(&s, b, &mut pos) };
         let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
             let (k, _) = unsafe { plain_get(seg, &mut pg, pcol, pos[mid] as u64)? };
             Ok(if after { k <= key } else { k < key })

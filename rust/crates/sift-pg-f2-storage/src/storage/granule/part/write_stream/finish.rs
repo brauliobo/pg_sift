@@ -311,14 +311,13 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
                 let mut pack = None;
                 if idx_tbl && w.level > 0 && input.nrows >= SIFT_TID_HASH_MIN_ROWS as i32 {
                     let mut data = sift_pg_col::common::init_strinfo()?;
-                    unsafe {
-                        sift_pg_base::host_result!(sift_pg_table::row::pack::sift_rs_row_pack_build(
-                            rows.cast(),
+                    has_row_pack = unsafe {
+                        sift_pg_table::row::pack::sift_rs_row_pack_build(
+                            rows.cast::<sift_pg_table::row::pack::SiftRowsHeadC>().as_ref(),
                             w.gdata.len,
-                            (&raw mut data).cast(),
-                            &mut has_row_pack
-                        ))?;
-                    }
+                            &mut *(&raw mut data).cast(),
+                        )
+                    }?;
                     if has_row_pack {
                         pack = Some(data);
                     }

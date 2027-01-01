@@ -1,200 +1,52 @@
-use crate::am::opts::opts_op_impl;
+use crate::am::opts::{Edit, change_option, config_get_rs, opt_rel_open, opt_require_any_priv, parse_bool_rs};
 use crate::common::{
     TABLE_ERR_INVALID_PARAM, TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::row::cost_opts::{
-    sift_rs_tbl_f1_opt_check_int, sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_int_text, sift_rs_tbl_f1_opt_name,
-    sift_rs_tbl_f2_check_compression, sift_rs_tbl_f2_option_default, sift_rs_tbl_f2_option_kind,
-};
-use core::ffi::{c_char, c_int, c_void};
+use crate::f2::leaf::F1_OPT_META;
+use crate::f2::{leaf_fast, pg};
+use crate::row::cost_opts::{sift_rs_tbl_f1_opt_check_int, sift_rs_tbl_f1_opt_find};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-const F2_OPT_TEXT: u8 = 0;
-const F2_OPT_BOOL: u8 = 1;
-const F2_OPT_PCT: u8 = 2;
-const F2_OPT_KB: u8 = 3;
-const F2_OPT_MB: u8 = 4;
-const F2_OPT_L0: u8 = 5;
-const F2_OPT_SCALE: u8 = 6;
-const F2_DOC_KINDS: [u8; 13] = [
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_PCT,
-    F2_OPT_BOOL,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_TEXT,
-    F2_OPT_L0,
-    F2_OPT_SCALE,
-];
-const F2_HID_KINDS: [u8; 13] = [
-    F2_OPT_KB,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-    F2_OPT_PCT,
-    F2_OPT_MB,
-    F2_OPT_BOOL,
-    F2_OPT_BOOL,
-];
-use crate::am::opts::SIFT_TBLOPT_N;
+use sift_pg_base::pg::LockMode;
+use sift_table_f1::options::{OPTION_NAMES, format_int_text};
+use std::borrow::Cow;
+use std::ffi::{CStr, CString};
+
 const SIFT_TBLOPT_COMPRESSION: c_int = 9;
 const SIFT_TBLOPT_KEY_ORDER: c_int = 16;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct COptsOp {
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub p2: *mut c_void,
-    pub cp0: *const c_char,
-    pub cp1: *const c_char,
-    pub i0: c_int,
-    pub i1: c_int,
-    pub i2: c_int,
-    pub u32_0: u32,
-    pub b0: bool,
-    pub b1: bool,
-    pub _pad: [u8; 2],
-}
-impl Default for COptsOp {
-    fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            cp0: ptr::null(),
-            cp1: ptr::null(),
-            i0: 0,
-            i1: 0,
-            i2: 0,
-            u32_0: 0,
-            b0: false,
-            b1: false,
-            _pad: [0; 2],
-        }
-    }
-}
-use self::opts_op_impl as opts_op;
-fn f2_option_check_rs(
-    name: &core::ffi::CStr,
-    value: &core::ffi::CStr,
-) -> Result<Result<c_int, &'static core::ffi::CStr>, SiftError> {
-    unsafe {
-        let k = sift_rs_tbl_f2_option_kind(name.as_ptr());
-        if k < 0 {
-            return Ok(Err(c"no such option"));
-        }
-        let kind = if k < 100 { F2_DOC_KINDS[k as usize] } else { F2_HID_KINDS[(k - 100) as usize] };
-        let mut vio = COptsOp { cp0: value.as_ptr(), i0: c_int::from(kind), ..Default::default() };
-        opts_op(1, &mut vio)?;
-        if !vio.b0 {
-            return Ok(Err(c"the value does not fit the type of the option"));
-        }
-        if k == 0 && !sift_rs_tbl_f2_check_compression(value.as_ptr()) {
-            return Ok(Err(
-                c"compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"",
-            ));
-        }
-        Ok(Ok(k))
-    }
-}
-pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
-    rel: *mut HostRel,
-    name: *const c_char,
-    value: *const c_char,
-    why: *mut *const c_char,
-) -> bool {
-    unsafe {
-        tbl_pg_val(rel, || {
-            let name_cs = if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) };
-            let val_cs = if value.is_null() { c"" } else { core::ffi::CStr::from_ptr(value) };
-            let k = match f2_option_check_rs(name_cs, val_cs)? {
-                Ok(k) => k,
-                Err(reason) => {
-                    *why = reason.as_ptr();
-                    return Ok(false);
-                }
-            };
-            let vstr = val_cs.to_str().unwrap_or("");
-            if (k == 1 && vstr != "off" && vstr != "auto")
-                || (k == 5 && vstr != "off")
-                || (k == 6 && vstr != "off" && vstr != "auto" && vstr != "auto:")
-                || k == 8
-                || k == 9
-                || k == 10
-            {
-                let mut sio = COptsOp { cp0: val_cs.as_ptr(), i0: k, ..Default::default() };
-                opts_op(2, &mut sio)?;
-                if !sio.b0 {
-                    *why = sio.cp1;
-                    return Ok(false);
-                }
-            }
-            let nstr = cstr_str(name);
-            if nstr == "key_order" || nstr == "scope" || nstr == "sketches" || nstr == "preagg" {
-                let mut cio = COptsOp { p0: rel.cast(), cp0: value, i0: k, ..Default::default() };
-                opts_op(3, &mut cio)?;
-                if !cio.b0 {
-                    *why = cio.cp1;
-                    return Ok(false);
-                }
-            }
-            if nstr == "paths" {
-                let mut pio = COptsOp { p0: rel.cast(), cp0: value, ..Default::default() };
-                opts_op(4, &mut pio)?;
-            }
-            if k >= 100 {
-                let mut nio = COptsOp { p0: rel.cast(), cp0: name, ..Default::default() };
-                opts_op(5, &mut nio)?;
-            }
-            Ok(true)
-        })
-    }
-}
 pub unsafe extern "C" fn sift_tbl_f2_option_default(name: *const c_char, setting: *mut *const c_char) -> *mut c_char {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let mut gio = COptsOp::default();
-            opts_op(6, &mut gio)?;
-            Ok(sift_rs_tbl_f2_option_default(name, gio.i0, gio.b0, setting))
+            let (pct, auto) = leaf_fast::f2_defaults();
+            let def = sift_table_f2::options::option_default(cstr_str(name), pct, auto);
+            let guc = match def.cluster_setting {
+                Some("sift.dead_rewrite_pct") => c"sift.dead_rewrite_pct".as_ptr(),
+                Some("sift.async_maintenance") => c"sift.async_maintenance".as_ptr(),
+                _ => ptr::null(),
+            };
+            sift_pg_base::guard::write_opt(setting, guc);
+            crate::common::pg_strdup_in(ptr::null_mut(), def.value.as_bytes())
         })
     }
 }
-pub fn f1_opt_require_rs(name: &core::ffi::CStr) -> Result<c_int, SiftError> {
-    unsafe {
-        let id = sift_rs_tbl_f1_opt_find(name.as_ptr());
-        if id >= 0 {
-            return Ok(id);
-        }
-        let mut names = String::new();
-        for i in 0..SIFT_TBLOPT_N as i32 {
-            if i > 0 {
-                names.push_str(", ");
-            }
-            names.push_str(cstr_str(sift_rs_tbl_f1_opt_name(i)));
-        }
-        let nm = name.to_str().unwrap_or("");
-        Err(raise_pg_err(
-            TABLE_ERR_UNDEFINED_OBJECT,
-            &format!("\"{nm}\" is not a per-table option of a sift_table"),
-            None,
-            Some(&format!("The options are: {names}.")),
-        ))
+pub fn f1_opt_require_rs(name: &CStr) -> Result<c_int, SiftError> {
+    let id = sift_rs_tbl_f1_opt_find(name);
+    if id >= 0 {
+        return Ok(id);
     }
+    let names = OPTION_NAMES.map(|n| n.to_string_lossy()).join(", ");
+    let nm = name.to_str().unwrap_or("");
+    Err(raise_pg_err(
+        TABLE_ERR_UNDEFINED_OBJECT,
+        &format!("\"{nm}\" is not a per-table option of a sift_table"),
+        None,
+        Some(&format!("The options are: {names}.")),
+    ))
 }
 fn f1_opt_invalid_err(id: c_int, value: &str, detail: Option<&str>) -> SiftError {
-    let nm = unsafe { cstr_str(sift_rs_tbl_f1_opt_name(id)) };
+    let nm = OPTION_NAMES[id as usize].to_string_lossy();
     raise_pg_err(
         TABLE_ERR_INVALID_PARAM,
         &format!("invalid value for the option \"{nm}\" of a sift_table: \"{value}\""),
@@ -202,72 +54,72 @@ fn f1_opt_invalid_err(id: c_int, value: &str, detail: Option<&str>) -> SiftError
         None,
     )
 }
-fn f1_opt_check_rs(id: c_int, value: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
-    unsafe {
-        let val_str = value.to_str().unwrap_or("");
-        let mut io = COptsOp { cp0: value.as_ptr(), i0: id, ..Default::default() };
-        opts_op(7, &mut io)?;
-        let kind = io.i0; // 0=bool, 1=int, 2=string
-        if kind == 0 {
-            if !io.b0 {
-                return Err(f1_opt_invalid_err(id, val_str, None));
+fn f1_opt_check_rs<'a>(id: c_int, value: &'a CStr) -> Result<Cow<'a, CStr>, SiftError> {
+    let val = value.to_str().unwrap_or("");
+    let (kind, unit, min, max) = F1_OPT_META[id as usize];
+    match kind {
+        0 => {
+            let (ok, on) = parse_bool_rs(value)?;
+            if !ok {
+                return Err(f1_opt_invalid_err(id, val, None));
             }
-            let mut dio = COptsOp { cp0: if io.b1 { c"on".as_ptr() } else { c"off".as_ptr() }, ..Default::default() };
-            opts_op(8, &mut dio)?;
-            return Ok(dio.p0.cast());
+            Ok(Cow::Borrowed(if on { c"on" } else { c"off" }))
         }
-        if kind == 1 {
-            if !io.b0 {
-                let d = if io.cp1.is_null() { None } else { Some(cstr_str(io.cp1)) };
-                return Err(f1_opt_invalid_err(id, val_str, d));
+        1 => {
+            let parsed = pg::parse_integer(value.as_ptr(), unit as i32)?;
+            if !parsed.ok {
+                let hint = unsafe { sift_pg_base::guard::opt_cstr(parsed.hint.cast()) };
+                return Err(f1_opt_invalid_err(id, val, hint));
             }
-            let (v, min_v, max_v) = (io.i1, io.i2, io.u32_0 as i32);
-            let unit_kind = io.p1 as usize as i32;
-            if let Err(det) = sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v) {
-                return Err(f1_opt_invalid_err(id, val_str, Some(&det)));
+            sift_rs_tbl_f1_opt_check_int(id, parsed.value, min, max as i32)
+                .map_err(|detail| f1_opt_invalid_err(id, val, Some(&detail)))?;
+            let text = CString::new(format_int_text(parsed.value, unit as i32))
+                .map_err(|_| SiftError::invariant("integer option contains NUL"))?;
+            Ok(Cow::Owned(text))
+        }
+        _ => {
+            if id == SIFT_TBLOPT_COMPRESSION {
+                pg::validate_compression(value.as_ptr())?
             }
-            return Ok(sift_rs_tbl_f1_opt_int_text(v, unit_kind));
+            Ok(Cow::Borrowed(value))
         }
-        if id == SIFT_TBLOPT_COMPRESSION {
-            let mut cio = COptsOp { cp0: value.as_ptr(), ..Default::default() };
-            opts_op(9, &mut cio)?;
-        }
-        let mut dio = COptsOp { cp0: value.as_ptr(), ..Default::default() };
-        opts_op(8, &mut dio)?;
-        Ok(dio.p0.cast())
     }
 }
 pub unsafe extern "C" fn sift_tbl_f1_option_default(name: *const c_char, setting: *mut *const c_char) -> *mut c_char {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             *setting = ptr::null();
-            let id = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
-            let mut io = COptsOp { i0: id, ..Default::default() };
-            opts_op(10, &mut io)?;
-            if io.i0 == 1 { Ok(sift_rs_tbl_f1_opt_int_text(io.i1, io.i2)) } else { Ok(io.p0.cast()) }
+            let id = f1_opt_require_rs(if name.is_null() { c"" } else { CStr::from_ptr(name) })? as usize;
+            let (kind, unit, _, _) = F1_OPT_META[id];
+            match kind {
+                0 => crate::common::pg_strdup_in(
+                    ptr::null_mut(),
+                    if leaf_fast::f1_default_bool(id) { b"on" } else { b"off" },
+                ),
+                1 => {
+                    let text = format_int_text(leaf_fast::f1_default_i32(id), unit as i32);
+                    crate::common::pg_strdup_in(ptr::null_mut(), text.as_bytes())
+                }
+                _ => crate::common::pg_strdup_in(ptr::null_mut(), leaf_fast::f1_default_text(id).to_bytes()),
+            }
         })
     }
+}
+fn edit_lock(paths: bool) -> LockMode {
+    if paths { LockMode::ACCESS_EXCLUSIVE } else { LockMode::SHARE_UPDATE_EXCLUSIVE }
 }
 pub unsafe extern "C" fn sift_tbl_set_option_rs(relid: u32, name: *const c_char, val: *const c_char) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let nstr = cstr_str(name);
-            let mut oio = COptsOp {
-                u32_0: relid,
-                b0: nstr == "paths",
-                cp0: c"sift.table_set_option()".as_ptr(),
-                ..Default::default()
-            };
-            opts_op(11, &mut oio)?;
-            let (rel, has_check_set) = (oio.p0, oio.b1);
-            let mut id: c_int = -1;
-            let mut eff_name = name;
-            let canon: *mut c_char = if has_check_set {
+            let name = if name.is_null() { c"" } else { CStr::from_ptr(name) };
+            let value = if val.is_null() { c"" } else { CStr::from_ptr(val) };
+            let (rel, _, check) = opt_rel_open(relid, Some(c"sift.table_set_option()"), edit_lock(name == c"paths"))?;
+            if check {
+                let ops = pg::format_ops(rel.as_ptr())?;
                 let mut why: *const c_char = ptr::null();
-                let mut cio = COptsOp { p0: rel, cp0: name, cp1: val, p1: (&raw mut why).cast(), ..Default::default() };
-                opts_op(12, &mut cio)?;
-                if !cio.b0 {
-                    let rname = cstr_str(sift_r3_host_rel_name(rel.cast()));
+                if !pg::option_check(ops, rel.as_ptr(), name.as_ptr(), val, (&raw mut why).cast())? {
+                    let nstr = name.to_str().unwrap_or("");
+                    let rname = leaf_fast::relation_name(&rel);
                     let w = cstr_str(why);
                     return Err(raise_pg_err(
                         TABLE_ERR_INVALID_PARAM,
@@ -276,64 +128,52 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(relid: u32, name: *const c_char,
                         None,
                     ));
                 }
-                val.cast_mut()
-            } else {
-                id = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
-                eff_name = sift_rs_tbl_f1_opt_name(id);
-                if id == SIFT_TBLOPT_KEY_ORDER {
-                    let mut kio = COptsOp { p0: rel, cp0: val, ..Default::default() };
-                    opts_op(13, &mut kio)?;
-                    kio.p1.cast()
-                } else {
-                    f1_opt_check_rs(id, if val.is_null() { c"" } else { core::ffi::CStr::from_ptr(val) })?
+                return change_option(relid, Edit::Set(name, value));
+            }
+            let id = f1_opt_require_rs(name)?;
+            let key = OPTION_NAMES[id as usize];
+            if id == SIFT_TBLOPT_KEY_ORDER {
+                let canonical = crate::host::key_order_check_rs(&rel, value)?;
+                if canonical.is_null() {
+                    return Err(SiftError::invariant("missing key order"));
                 }
-            };
-            let mut wio = COptsOp {
-                p0: rel,
-                u32_0: relid,
-                cp0: eff_name,
-                cp1: canon,
-                b0: id == SIFT_TBLOPT_KEY_ORDER,
-                ..Default::default()
-            };
-            opts_op(14, &mut wio)?;
-            Ok(())
-        });
+                let canonical = CStr::from_ptr(canonical);
+                change_option(relid, Edit::Set(key, canonical))?;
+                crate::host::key_order_notice_rs(&rel, canonical)
+            } else {
+                change_option(relid, Edit::Set(key, &f1_opt_check_rs(id, value)?))
+            }
+        })
     }
+}
+fn require_option(rel: &HostRel, known: bool, name: &CStr) -> Result<(), SiftError> {
+    if !known {
+        f1_opt_require_rs(name)?;
+    } else if !pg::option_known(pg::format_ops(rel.as_ptr())?, name.as_ptr())? {
+        let nm = name.to_str().unwrap_or("");
+        return Err(raise_pg_err(
+            TABLE_ERR_UNDEFINED_OBJECT,
+            &format!("\"{nm}\" is not a per-table option of a sift_table"),
+            None,
+            None,
+        ));
+    }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_char) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let is_paths = name.is_null() || cstr_str(name) == "paths";
-            let mut oio = COptsOp {
-                u32_0: relid,
-                b0: is_paths,
-                cp0: c"sift.table_reset_option()".as_ptr(),
-                ..Default::default()
-            };
-            opts_op(11, &mut oio)?;
-            let rel = oio.p0;
-            if !name.is_null() {
-                if !oio.b0 {
-                    let _ = f1_opt_require_rs(core::ffi::CStr::from_ptr(name))?;
-                } else {
-                    let mut kio = COptsOp { p0: rel, cp0: name, ..Default::default() };
-                    opts_op(15, &mut kio)?;
-                    if !kio.b0 {
-                        let nm = cstr_str(name);
-                        return Err(raise_pg_err(
-                            TABLE_ERR_UNDEFINED_OBJECT,
-                            &format!("\"{nm}\" is not a per-table option of a sift_table"),
-                            None,
-                            None,
-                        ));
-                    }
-                }
+            let name = (!name.is_null()).then(|| CStr::from_ptr(name));
+            let paths = name.is_none_or(|n| n == c"paths");
+            let (rel, known, _) = opt_rel_open(relid, Some(c"sift.table_reset_option()"), edit_lock(paths))?;
+            if let Some(key) = name {
+                require_option(&rel, known, key)?
             }
-            let mut dio = COptsOp { p0: rel, u32_0: relid, cp0: name, b0: is_paths, ..Default::default() };
-            opts_op(16, &mut dio)?;
-            Ok(())
-        });
+            if paths && config_get_rs(relid, c"paths")?.is_some() {
+                pg::paths_changed(pg::format_ops(rel.as_ptr())?, rel.as_ptr())?;
+            }
+            change_option(relid, Edit::Reset(name))
+        })
     }
 }
 pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
@@ -343,20 +183,19 @@ pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
 ) -> *mut sift_abi::handles::Varlena {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let mut io = COptsOp { u32_0: relid, cp0: name, b0: effective, ..Default::default() };
-            opts_op(17, &mut io)?;
-            if io.i0 == 1 {
-                let _ = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
-            } else if io.i0 == 2 {
-                let nm = cstr_str(name);
-                return Err(raise_pg_err(
-                    TABLE_ERR_UNDEFINED_OBJECT,
-                    &format!("\"{nm}\" is not a per-table option of a sift_table"),
-                    None,
-                    None,
-                ));
+            let name = if name.is_null() { c"" } else { CStr::from_ptr(name) };
+            let (rel, known, _) = opt_rel_open(relid, None, LockMode::ACCESS_SHARE)?;
+            require_option(&rel, known, name)?;
+            opt_require_any_priv(&rel)?;
+            if let Some(stored) = config_get_rs(relid, name)? {
+                return pg::option_text(stored.as_ptr());
             }
-            Ok(io.p0)
+            if !effective {
+                return Ok(ptr::null_mut());
+            }
+            let mut setting: *const c_char = ptr::null();
+            let d = pg::option_default(pg::format_ops(rel.as_ptr())?, name.as_ptr(), (&raw mut setting).cast())?;
+            if d.is_null() { Ok(ptr::null_mut()) } else { pg::option_text(d) }
         })
         .cast()
     }

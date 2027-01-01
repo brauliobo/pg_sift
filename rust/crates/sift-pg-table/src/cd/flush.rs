@@ -1,7 +1,7 @@
+use crate::cd::maint::sift_rs_cdf_stage_by_part_blocks;
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 use crate::types::CTxnStage;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
@@ -10,7 +10,7 @@ static REENCODES: AtomicU64 = AtomicU64::new(0);
 static PARTLIST_READS: AtomicU64 = AtomicU64::new(0);
 use crate::leaf::cd_maint::{
     CdfFlushPartReq, cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
-    cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
+    cdf_flush_part_try as sift_r3_cdf_flush_part_try,
 };
 pub extern "C" fn sift_rs_test_cd_reencodes() -> i64 {
     REENCODES.swap(0, Ordering::Relaxed) as i64
@@ -18,52 +18,23 @@ pub extern "C" fn sift_rs_test_cd_reencodes() -> i64 {
 pub extern "C" fn sift_rs_test_cd_partlist_reads() -> i64 {
     PARTLIST_READS.swap(0, Ordering::Relaxed) as i64
 }
-unsafe fn regroup_stage_blocks(
-    cd: *mut c_void,
-    pressure: bool,
-    ord: &mut *mut c_int,
-    nlive: &mut c_int,
-    pages: &mut *mut u32,
-    npages: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    {
-        unsafe {
-            crate::cd::maint::sift_rs_cdf_stage_by_part_blocks(
-                cd.cast(),
-                pressure,
-                cd_is_serializable(),
-                ord,
-                nlive,
-                pages,
-                npages,
-            )
-        }
-    }
-}
 pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
     st_ptr: *mut CTxnStage,
-    cd: *mut c_void,
+    cd: &mut crate::types::CSiftColDeltaStage,
     pressure: bool,
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ord = ptr::null_mut();
-        let mut nlive: c_int = 0;
-        let mut pages = ptr::null_mut();
-        let mut npages: c_int = 0;
-        regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
+        let (mut ord, mut pages) = sift_rs_cdf_stage_by_part_blocks(cd, pressure, cd_is_serializable())?;
         let mut regroups = 0;
-        let mut lo = 0;
-        loop {
-            if lo >= nlive {
-                break;
-            }
+        let mut lo = 0usize;
+        while let Some(&first) = ord.get(lo) {
             sift_pg_base::pg::check_interrupts()?;
-            let part_id = cdf_item_part_id(cd.cast_const().cast(), ord, lo);
+            let part_id = (*cd.items.add(first as usize)).part_id;
             let hi =
-                (lo..nlive).find(|&i| cdf_item_part_id(cd.cast_const().cast(), ord, i) != part_id).unwrap_or(nlive);
+                (lo..ord.len()).find(|&i| (*cd.items.add(ord[i] as usize)).part_id != part_id).unwrap_or(ord.len());
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;
@@ -71,10 +42,8 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 rel: &*rel,
                 store_p: store,
                 ts: st_ptr,
-                cd_p: cd.cast(),
-                ord,
-                lo,
-                hi,
+                cd,
+                ord: &ord[lo..hi],
                 next_u64: next,
                 mo: &mut moved,
                 re: &mut reenc,
@@ -99,23 +68,12 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                     None,
                 ));
             }
-            cdf_conflict_in_try(&*rel, pages, npages)?;
-            crate::c::sift_host_free(ord);
-            ord = ptr::null_mut();
-            regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
+            cdf_conflict_in_try(&*rel, &pages)?;
+            (ord, pages) = sift_rs_cdf_stage_by_part_blocks(cd, pressure, cd_is_serializable())?;
             lo = 0;
         }
-        cdf_compact_stage_try(cd.cast(), pressure)?;
-        cdf_conflict_in_try(&*rel, pages, npages)?;
+        cdf_compact_stage_try(cd, pressure)?;
+        cdf_conflict_in_try(&*rel, &pages)?;
         Ok(())
     }
-}
-pub unsafe fn sift_rs_col_delta_stage_event(
-    rel: *mut HostRel,
-    st_ptr: *mut CTxnStage,
-    ev: c_int,
-    sub: u32,
-    parent: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cdf_stage_event_try(rel.as_ref(), st_ptr, ev, sub, parent) }
 }

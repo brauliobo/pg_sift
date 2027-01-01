@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
+use super::{SiftErrBuf, SiftError, SiftStatus};
 use sift_pg_base::pg::server as pg_server;
 use sift_pg_base::sys::pg::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
 
@@ -32,9 +32,10 @@ pg_call!(virtual_minimal(
 pg_call!(virtual_clear(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_virtual_clear);
 pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
 #[inline]
-pub unsafe fn chunk_context(in_arg: *mut c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `sift_r3_host_mcxt_chunk_ctx` returns the chunk memory context for `in_arg`.
-    Ok(unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(in_arg.cast()).cast() })
+pub unsafe fn chunk_context<T>(chunk: &T) -> sift_pg_base::pg::McxtRef<'_> {
+    let cx =
+        unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(core::ptr::from_ref(chunk).cast_mut().cast()) };
+    unsafe { &*cx }
 }
 pg_call!(column_expr(
     in_relation: *mut sift_abi::HostRel,

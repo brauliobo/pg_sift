@@ -1,17 +1,17 @@
 #[cfg(not(all(feature = "testing", feature = "host-pg")))]
 use crate::host_helpers::host_limit;
-use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
-use core::ffi::{c_char, c_int};
+use crate::host_helpers::host_strdup_bytes;
+use core::ffi::CStr;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_KEY_ORDER_MAX};
 use sift_col_am::dispatch::{SiftColSqlFn, SqlAcl};
 use sift_col_am::options::{SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX};
 use sift_col_api::ident_take;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 unsafe extern "C" {
-    fn sift_r3_f1_limit_get(name: *const c_char, def: i64) -> i64;
+    fn sift_r3_f1_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
 }
 #[inline]
 pub fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
@@ -87,75 +87,68 @@ fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>,
     let flags = (if desc { SIFT_KEY_DESC as u8 } else { 0 }) | (if nf { SIFT_KEY_NULLS_FIRST as u8 } else { 0 });
     Ok(Some((name, flags)))
 }
-pub unsafe fn sift_rs_key_order_parse(
-    text: *const c_char,
-    items: *mut CSiftKeyOrderItem,
-    n_out: *mut c_int,
+pub fn sift_rs_key_order_parse(
+    text: &CStr,
+    items: &mut [CSiftKeyOrderItem],
     table: bool,
-    syntax_err_out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let bytes = {
-            *n_out = 0;
-            *syntax_err_out = ptr::null();
-            cstr_bytes(text)
-        };
-        let max_cols =
-            opt_limit(if table { c"tbl_key_order_cols" } else { c"key_order_cols" }, SIFT_KEY_ORDER_MAX as i64)
-                as usize;
-        let mut count = 0usize;
-        let mut rest = bytes;
-        loop {
-            let mut quoted = false;
-            let split = rest
-                .iter()
-                .position(|&b| {
-                    if b == b'"' {
-                        quoted = !quoted;
-                    }
-                    !quoted && b == b','
-                })
-                .unwrap_or(rest.len());
-            if count >= max_cols {
-                if table {
-                    return Err(SiftError::limit(
-                        format!("key_order names more than {max_cols} columns"),
-                        format!("Name at most {max_cols} columns in key_order."),
-                    ));
+) -> Result<Result<usize, &'static CStr>, SiftError> {
+    let bytes = text.to_bytes();
+    let max_cols =
+        opt_limit(if table { c"tbl_key_order_cols" } else { c"key_order_cols" }, SIFT_KEY_ORDER_MAX as i64) as usize;
+    let mut count = 0usize;
+    let mut rest = bytes;
+    loop {
+        let mut quoted = false;
+        let split = rest
+            .iter()
+            .position(|&b| {
+                if b == b'"' {
+                    quoted = !quoted;
                 }
-                return Err(SiftError::limit_with_detail(
-                    format!("key_order lists more than {max_cols} columns"),
-                    format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
+                !quoted && b == b','
+            })
+            .unwrap_or(rest.len());
+        if count >= max_cols {
+            if table {
+                return Err(SiftError::limit(
+                    format!("key_order names more than {max_cols} columns"),
+                    format!("Name at most {max_cols} columns in key_order."),
                 ));
             }
-            let Some((name, flags)) = parse_key_order_item(&rest[..split], table)? else {
-                *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();
-                return Ok(());
-            };
-            let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
-            items.add(count).write(CSiftKeyOrderItem { name: c_name, flags });
-            count += 1;
-            *n_out = count as i32;
-            if split >= rest.len() {
-                return Ok(());
-            }
-            rest = &rest[split + 1..];
+            return Err(SiftError::limit_with_detail(
+                format!("key_order lists more than {max_cols} columns"),
+                format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
+            ));
         }
+        let Some((name, flags)) = parse_key_order_item(&rest[..split], table)? else {
+            return Ok(Err(KEY_ORDER_SYNTAX));
+        };
+        let item = items.get_mut(count).ok_or_else(|| SiftError::invariant("key order output buffer too short"))?;
+        let name = unsafe { host_strdup_bytes(ptr::null_mut(), name.as_bytes()) };
+        if name.is_null() {
+            return Err(SiftError::oom("out of memory", String::new()));
+        }
+        *item = CSiftKeyOrderItem { name, flags };
+        count += 1;
+        if split >= rest.len() {
+            return Ok(Ok(count));
+        }
+        rest = &rest[split + 1..];
     }
 }
-pub unsafe fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
-    let Ok(mut rest) = core::str::from_utf8(unsafe { cstr_bytes(value) }) else {
-        return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
+pub fn sift_skip_index_syntax(value: &CStr) -> Option<&'static CStr> {
+    let Ok(mut rest) = value.to_str() else {
+        return Some(c"an item is 'column: bloom' or 'column: trigram'");
     };
     while !rest.is_empty() {
         let Ok((name, after_name)) = ident_take(rest, ":,") else {
-            return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
+            return Some(c"an item is 'column: bloom' or 'column: trigram'");
         };
         let Some(after_colon) = after_name.strip_prefix(':') else {
-            return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
+            return Some(c"an item is 'column: bloom' or 'column: trigram'");
         };
         if name.is_empty() {
-            return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
+            return Some(c"an item is 'column: bloom' or 'column: trigram'");
         }
         let after_ws = after_colon.trim_start_matches(|c: char| c.is_ascii_whitespace());
         let after_kind = if let Some(s) = after_ws.strip_prefix("bloom") {
@@ -163,65 +156,54 @@ pub unsafe fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
         } else if let Some(s) = after_ws.strip_prefix("trigram") {
             s
         } else {
-            return c"the kind of a skipping index is bloom or trigram".as_ptr();
+            return Some(c"the kind of a skipping index is bloom or trigram");
         };
         let after_kw = after_kind.trim_start_matches(|c: char| c.is_ascii_whitespace());
         if let Some(next) = after_kw.strip_prefix(',') {
             if next.is_empty() {
-                return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
+                return Some(c"an item is 'column: bloom' or 'column: trigram'");
             }
             rest = next;
         } else if !after_kw.is_empty() {
-            return c"the items are separated by commas".as_ptr();
+            return Some(c"the items are separated by commas");
         } else {
             break;
         }
     }
-    ptr::null()
+    None
 }
-pub unsafe fn sift_col_paths_auto(opt: *const c_char) -> bool {
-    let bytes = unsafe { cstr_bytes(opt) };
-    bytes == b"auto" || bytes.starts_with(b"auto:")
+pub fn sift_col_paths_auto(opt: &CStr) -> bool {
+    opt == c"auto" || opt.to_bytes().starts_with(b"auto:")
 }
-pub unsafe fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
-    unsafe {
-        let bytes = cstr_bytes(opt);
-        if bytes == b"auto" {
-            return c"".as_ptr();
-        }
-        if bytes.starts_with(b"auto:") {
-            let off = 5 + bytes[5..].iter().position(|&b| b != b' ').unwrap_or(bytes.len() - 5);
-            return opt.add(off);
-        }
-        opt
+pub fn sift_rs_col_paths_strip(opt: &CStr) -> &CStr {
+    if opt == c"auto" {
+        return c"";
+    }
+    if let Some(rest) = opt.to_bytes().strip_prefix(b"auto:") {
+        return &opt[5 + rest.iter().take_while(|&&b| b == b' ').count()..];
+    }
+    opt
+}
+pub fn sift_rs_col_key_cut_strip(v: &CStr) -> &CStr {
+    match v.to_bytes() {
+        b"auto" | b"off" => c"",
+        [b'a', b'u', b't', b'o', b':', ..] => &v[5..],
+        _ => v,
     }
 }
-pub unsafe fn sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char {
-    unsafe {
-        let bytes = cstr_bytes(v);
-        if bytes.starts_with(b"auto:") {
-            return v.add(5);
-        }
-        if bytes == b"auto" || bytes == b"off" {
-            return c"".as_ptr();
-        }
-        v
+pub fn sift_rs_col_sketch_validate(flags: &[bool], ks: &[u16]) -> Result<(), SiftError> {
+    let n = flags.len();
+    if n != ks.len() {
+        return Err(SiftError::invariant("sketch flags and accuracy lengths differ"));
     }
-}
-pub unsafe fn sift_rs_col_sketch_validate(
-    n: u32,
-    kll_flags: *const bool,
-    k_vals: *const u16,
-) -> Result<(), sift_host::SiftError> {
     let max_kll = opt_limit(c"kll_cols", SIFT_F2_KLL_MAX_COLS as i64) as u32;
-    if n > 2 * max_kll {
+    if n > 2 * max_kll as usize {
         return Err(SiftError::limit(
             format!("sketches names {n} columns, at most {}", 2 * max_kll),
             "Name fewer columns in the sketches option.",
         ));
     }
     let k_max = opt_limit(c"kll_k_max", SIFT_KLL_K_MAX as i64) as u32;
-    let (flags, ks) = unsafe { (opt_slice(kll_flags, n as usize), opt_slice(k_vals, n as usize)) };
     let mut nkll = 0u32;
     for (&is_kll, &k_val) in flags.iter().zip(ks.iter()) {
         if is_kll {

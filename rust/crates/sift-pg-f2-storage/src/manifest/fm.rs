@@ -176,9 +176,12 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
     out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     *out_why = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_table::cd::api::sift_cddir_chain_read(anchor.cast(), reader.cast(), prune.cast(), out.cast())
-        })?
+        sift_pg_table::cd::maint::sift_rs_cddir_chain_read_full(
+            &*anchor.cast(),
+            &*reader.cast(),
+            prune.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
+            &mut *out.cast(),
+        )?
     };
     Ok(())
 }
@@ -204,7 +207,11 @@ pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
                 (false, true, false, false)
             } else if ((*o).visible)((*o).ctx, l.xid, l.cid) {
                 (false, false, true, false)
-            } else if sift_pg_table::cd::epq::sift_epq_ack_matches(loc.cast(), tid, cid, last.cast()) {
+            } else if loc
+                .cast::<sift_shm::RelFileLocator>()
+                .as_ref()
+                .is_some_and(|loc| sift_pg_table::cd::epq::sift_epq_ack_matches(loc, tid, cid, &*last.cast()))
+            {
                 (false, false, false, true)
             } else {
                 (false, false, false, false)

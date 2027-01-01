@@ -10,6 +10,7 @@ use sift_abi::col::{
 };
 use sift_abi::hash::fmix64;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_col::host::types::SetSummary;
 use sift_shred::hash::sift_fib64;
 pub const SIFT_CSET_EXACT: u8 = 1;
 pub const SIFT_CSET_BLOOM: u8 = 2;
@@ -52,9 +53,9 @@ pub fn bloom_add(bits: &mut [u8], nbits: u64, k: u32, key: i64) {
     }
 }
 #[inline]
-pub unsafe fn bloom_has(s: &SiftCSetC, key: i64) -> bool {
+pub(super) fn bloom_has(s: &SetSummary<'_>, key: i64) -> bool {
     let h = fmix64(key as u64);
-    let data = unsafe { sift_pg_base::guard::opt_slice(s.data, (s.nbits.div_ceil(8)) as usize) };
+    let data = s.data;
     for j in 0..u32::from(s.aux) {
         let b = bloom_bit(h, j, s.nbits) as usize;
         if ((data[b >> 3] >> (b & 7)) & 1) == 0 {
@@ -100,9 +101,9 @@ fn push_head(out: &mut Vec<u8>, kind: u8, aux: u8, n: u32, v: u64) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 #[inline]
-pub unsafe fn pres_word(s: &SiftCSetC, w: u64) -> u64 {
+pub(super) fn pres_word(s: &SetSummary<'_>, w: u64) -> u64 {
     let off = (w as usize) * 8;
-    let b = unsafe { sift_pg_base::guard::opt_slice(s.data, off + 8) };
+    let b = s.data;
     u64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
 }
 #[inline]
@@ -125,33 +126,33 @@ fn runs_get(bytes: &[u8], w: u8, i: u32) -> u64 {
     }
 }
 #[inline]
-pub const fn runs_ws(s: &SiftCSetC) -> u8 {
+pub const fn runs_ws(s: &SetSummary<'_>) -> u8 {
     1u8 << (s.aux & 3)
 }
 #[inline]
-pub const fn runs_wl(s: &SiftCSetC) -> u8 {
+pub const fn runs_wl(s: &SetSummary<'_>) -> u8 {
     1u8 << ((s.aux >> 2) & 3)
 }
 #[inline]
-pub const fn runs_nr(s: &SiftCSetC) -> u32 {
-    s.dlen / (runs_ws(s) as u32 + runs_wl(s) as u32)
+pub const fn runs_nr(s: &SetSummary<'_>) -> u32 {
+    s.data.len() as u32 / (runs_ws(s) as u32 + runs_wl(s) as u32)
 }
 #[inline]
-pub unsafe fn runs_start(s: &SiftCSetC, i: u32) -> u64 {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+pub(super) fn runs_start(s: &SetSummary<'_>, i: u32) -> u64 {
+    let bytes = s.data;
     runs_get(bytes, runs_ws(s), i)
 }
 #[inline]
-pub unsafe fn runs_last(s: &SiftCSetC, i: u32) -> u64 {
+pub(super) fn runs_last(s: &SetSummary<'_>, i: u32) -> u64 {
     let nr = runs_nr(s) as usize;
     let ws = runs_ws(s);
     let wl = runs_wl(s);
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+    let bytes = s.data;
     runs_get(bytes, ws, i) + runs_get(&bytes[nr * usize::from(ws)..], wl, i)
 }
 #[inline]
-pub unsafe fn exact_at(s: &SiftCSetC, i: u32) -> u64 {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+pub(super) fn exact_at(s: &SetSummary<'_>, i: u32) -> u64 {
+    let bytes = s.data;
     runs_get(bytes, s.aux, i)
 }
 pub unsafe fn sift_cset_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {

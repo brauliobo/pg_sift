@@ -12,7 +12,7 @@ pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
 use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
+use sift_pg_table::col::api::{SiftArrImg, SiftArrStep};
 use sift_shred::has_high_byte;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]
@@ -22,21 +22,6 @@ fn arr_phase_visit(which: c_int) {
 #[cfg(not(all(feature = "host-pg", feature = "testing")))]
 #[inline]
 fn arr_phase_visit(_which: c_int) {}
-const SIFT_ARR_BAD: i32 = -1;
-use crate::consts::ARRAY_END;
-const SIFT_ARR_VALUE: i32 = 2;
-/// C-ABI mirror of `SiftArrImg` (`src/col/arr_img.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftArrImg {
-    pub p: *const u8,
-    pub len: u64,
-    pub pos: u64,
-    pub idx: u32,
-    pub nitems: u32,
-    pub nullmap: *const u8,
-    pub kind: u32,
-}
 /// C-ABI mirror of `SiftArrQuery` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -330,8 +315,10 @@ pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: 
             return SIFT_LIKE_MAYBE;
         }
         let qr = &mut *q;
-        let mut a = CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
-        if !sift_arr_img_open(ptr::from_mut(&mut a).cast(), qr.kind, img, img_len) || (contains && qr.has_null) {
+        let Some(mut a) = SiftArrImg::open(qr.kind, sift_pg_base::guard::opt_slice(img, img_len as usize)) else {
+            return SIFT_LIKE_MAYBE;
+        };
+        if contains && qr.has_null {
             return SIFT_LIKE_MAYBE;
         }
         if contains && qr.n == 0 {
@@ -342,20 +329,21 @@ pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: 
         }
         let seen = slice_from_raw_mut_opt(qr.seen, qr.n as usize);
         let gen_id = arr_match_next_gen(&mut qr.gen_id, seen);
-        let (mut hits, mut elen, mut ep, mut ev) = (0u32, 0u32, ptr::null(), 0i64);
-        let step = loop {
-            let st = sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut ev) as i32;
-            if st <= ARRAY_END {
-                break st;
-            }
-            let hit = if st == SIFT_ARR_VALUE { query_find(qr, ep, elen, ev) } else { -1 };
+        let mut hits = 0;
+        loop {
+            let hit = match a.step() {
+                SiftArrStep::Bad => return SIFT_LIKE_MAYBE,
+                SiftArrStep::End => return SIFT_LIKE_NO,
+                SiftArrStep::Null => continue,
+                SiftArrStep::Text(b) => query_find(qr, b.as_ptr(), b.len() as u32, 0),
+                SiftArrStep::Integer(v) => query_find(qr, ptr::null(), 0, v),
+            };
             if hit < 0 {
                 continue;
             }
             if !contains || arr_match_mark_seen(seen, gen_id, hit as usize, &mut hits, qr.n) {
                 return SIFT_LIKE_YES;
             }
-        };
-        if step == SIFT_ARR_BAD { SIFT_LIKE_MAYBE } else { SIFT_LIKE_NO }
+        }
     }
 }

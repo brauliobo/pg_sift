@@ -88,7 +88,7 @@ pub use f2::*;
 pub use pwt::*;
 pub use sift_pg_table::am::router::sift_tbl_is_f1_oid;
 pub use sift_pg_table::col::api::cschema_serialize_vec;
-pub use sift_pg_table::col_am::preds::{sift_like_longest_run, xtime_pair};
+pub use sift_pg_table::col_am::preds::xtime_pair;
 pub use stream::*;
 pub use sys::*;
 pub use vector_exec::*;

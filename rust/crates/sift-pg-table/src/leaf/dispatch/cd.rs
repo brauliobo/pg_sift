@@ -3,7 +3,7 @@ use sift_abi::HostSlot;
 use sift_f2_wire::page::{PgPageHeader, SiftPageOpaque, page_layout_ok, page_sum_ok, page_used};
 use sift_pg_base::guard::opt_slice;
 
-pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta};
+pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn};
 
 #[inline]
 pub fn cd_env_io() -> Result<CSiftF2PgIo, SiftError> {
@@ -64,28 +64,11 @@ pub fn cd_test_cddir_dsm_hit() {
 }
 
 #[inline]
-pub unsafe fn cd_delta_changes(p: *mut u8, b: u32) -> *const u8 {
-    unsafe { sift_cd_pg_delta_changes(p.cast(), b).cast() }
-}
-
-#[inline]
-pub unsafe fn cd_build_col_remap(store: *const CSiftF2Store, rel: &HostRel, part: *mut u8, mcxt: *mut u8) -> *mut u8 {
-    unsafe {
-        let host = &*(*store).host;
-        let Some(build_col_remap) = host.build_col_remap else {
-            return core::ptr::null_mut();
-        };
-        build_col_remap(store.cast(), rel.as_ptr().cast(), part.cast(), mcxt.cast()).cast_mut().cast()
-    }
-}
-
-#[inline]
-pub unsafe fn cd_attr_flags(extra: *const CSiftTblF2ExtraPrefix, attnum: u32) -> CdAttrFlags {
+pub unsafe fn cd_attr_flags(x: &CSiftTblF2ExtraPrefix, attnum: u32) -> CdAttrFlags {
     if attnum == 0 {
         return CdAttrFlags::default();
     }
     unsafe {
-        let x = &*extra;
         let m = (attnum as i32) + 7;
         CdAttrFlags {
             hot_blocking: sift_pg_base::pg::externs::bms_is_member(m, x.hot_blocking_attrs.cast()),
@@ -96,12 +79,14 @@ pub unsafe fn cd_attr_flags(extra: *const CSiftTblF2ExtraPrefix, attnum: u32) ->
 }
 
 #[inline]
-pub unsafe fn cd_num64_varlena(val: i64, scale: u8) -> Result<(*const u8, u32), SiftError> {
+pub fn cd_num64_varlena(val: i64, scale: u8) -> Result<(u64, u16), SiftError> {
     unsafe {
         let mut d = 0u64;
         sift_r3_rs_num64_datum(val, scale, &mut d)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
-        Ok((p.cast(), varlena_size_any(p)))
+        let first = *p;
+        let size = if first & 1 != 0 { u32::from(first >> 1) } else { p.cast::<u32>().read_unaligned() >> 2 };
+        Ok((d, size as u16))
     }
 }
 
@@ -121,47 +106,38 @@ pub unsafe fn cd_slot_patch_datum(
 }
 
 #[inline]
-pub unsafe fn cd_xlog_start_reg(
+pub fn with_cd_xlog_page(
     rel: &HostRel,
-    x: *mut CSiftXlog,
     is_new: bool,
     blk_or_buf: u32,
-) -> Result<*mut u8, SiftError> {
+    write: impl FnOnce(&mut [u8; BLCKSZ]),
+) -> Result<(), SiftError> {
+    let mut x = CSiftXlog::default();
     unsafe {
-        sift_f2_pg_xlog_start_try(rel.as_ptr(), x)?;
+        sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x)?;
         let buf = if is_new { blk_new_inner(rel, blk_or_buf)? } else { blk_or_buf as i32 };
         let flags = if is_new { GENERIC_XLOG_FULL_IMAGE } else { 0 };
         let mut pg = ptr::null_mut();
-        sift_f2_pg_xlog_register_try(x, buf, flags, &mut pg)?;
-        Ok(pg.cast())
+        sift_f2_pg_xlog_register_try(&mut x, buf, flags, &mut pg)?;
+        write(&mut *pg.cast());
     }
-}
-
-#[inline]
-pub unsafe fn cd_xlog_done(x: *mut CSiftXlog) -> Result<(), SiftError> {
-    unsafe { xlog_done_inner(&mut *x) }
-}
-
-#[inline]
-pub unsafe fn cd_newlog_catch_release(nl: *mut CSiftNewPageLog, b: u32) {
-    unsafe { sift_xlog_catch_release(&mut (*nl).x, b, 0) }
+    xlog_done_inner(&mut x)
 }
 
 #[inline]
 pub unsafe fn cd_page_expect_snap(
     rel: &HostRel,
-    pg: *mut u8,
+    pg: &[u8; BLCKSZ],
     blk: u32,
     pt: u16,
     part_id: u32,
     snap_manifest_ver: u64,
 ) -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_page_expect_snap_try(rel.as_ptr(), pg.cast(), blk, pt, 0, part_id, snap_manifest_ver) }
+    unsafe { sift_mf_pg_page_expect_snap_try(rel.as_ptr(), pg.as_ptr(), blk, pt, 0, part_id, snap_manifest_ver) }
 }
 
 #[inline]
-pub unsafe fn cd_page_inspect(pg: *const u8) -> CdPageInfo {
-    let page = unsafe { &*pg.cast::<[u8; BLCKSZ]>() };
+pub fn cd_page_inspect(page: &[u8; BLCKSZ]) -> CdPageInfo {
     let id = SiftPageOpaque::decode(page);
     CdPageInfo {
         layout_ok: page_layout_ok(page),
@@ -192,83 +168,14 @@ pub unsafe fn cd_bump_part_append_counters(rel: &HostRel, part_id: u32) {
 }
 
 #[inline]
-pub unsafe fn cd_newlog_page(nl: *mut CSiftNewPageLog, flags: u32) -> Result<*mut u8, SiftError> {
-    unsafe { newlog_page_inner(&mut *nl, flags) }
-}
-
-#[inline]
-pub unsafe fn cd_newlog_end(nl: *mut CSiftNewPageLog) -> Result<(), SiftError> {
-    unsafe { newlog_end_inner(&mut *nl) }
-}
-
-#[inline]
-pub unsafe fn cd_newlog_init(nl: *mut CSiftNewPageLog, rel: &HostRel) {
-    unsafe {
-        *nl = CSiftNewPageLog { index: rel.as_ptr(), x: CSiftXlog::default() };
-    }
-}
-
-#[inline]
-pub unsafe fn cd_page_opaque_lsn(pg: *const u8) -> CdPageOpaqueLsn {
-    let page = unsafe { &*pg.cast::<[u8; BLCKSZ]>() };
+pub fn cd_page_opaque_lsn(page: &[u8; BLCKSZ]) -> CdPageOpaqueLsn {
     let SiftPageOpaque { part_id, generation: part_gen, .. } = SiftPageOpaque::decode(page);
     CdPageOpaqueLsn { part_id, part_gen, lsn: PgPageHeader::decode(page).lsn() }
 }
 
 #[inline]
-pub unsafe fn cd_partmap_meta(pm: *const u8) -> CdPartMapMeta {
-    unsafe {
-        let pm = pm.cast::<u8>();
-        CdPartMapMeta {
-            part_gen: pm.add(8).cast::<u64>().read_unaligned(),
-            ndirty_granules: pm.add(32).cast::<u32>().read_unaligned(),
-            bytes: pm.add(128).cast::<usize>().read_unaligned(),
-        }
-    }
-}
-
-#[inline]
-pub fn cd_txn_stage_get_host(ts: &crate::types::CTxnStage) -> *mut u8 {
-    ts.host_stage
-}
-
-#[inline]
-pub fn cd_txn_stage_set_host(
-    ts: &mut crate::types::CTxnStage,
-    host_stage: *mut u8,
-    event: Option<crate::types::StageEventFn>,
-    holds_in: Option<crate::types::StageHoldsFn>,
-    stage_only: bool,
-) {
-    ts.host_stage = host_stage;
-    if !stage_only {
-        ts.host_event = event;
-        ts.host_holds_in = holds_in;
-    }
-}
-
-#[inline]
-pub unsafe fn cd_txn_stage_pending_op(ts: *mut u8, mode: u32, val: u32) {
-    unsafe {
-        let p = &mut (*ts.cast::<crate::types::CTxnStage>()).host_pending;
-        *p = if mode == 1 {
-            *p + 1
-        } else if mode == 2 {
-            val
-        } else {
-            0
-        };
-    }
-}
-
-#[inline]
-pub unsafe fn cd_mcxt_allocated(cx: *mut u8) -> usize {
-    unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) }
-}
-
-#[inline]
-pub unsafe fn cd_mcxt_delete_release(cx: *mut u8) {
-    unsafe { sift_mem_delete_release(cx.cast()) }
+pub fn cd_mcxt_allocated(cx: &sift_abi::HostMemCtx) -> usize {
+    unsafe { sift_r3_host_mcxt_allocated(cx.as_ptr(), true) }
 }
 
 #[inline]
@@ -286,18 +193,18 @@ pub fn cd_test_flag(name: &core::ffi::CStr) -> bool {
 #[inline]
 pub unsafe fn cd_stage_pack_cell(
     rel: &HostRel,
-    slot: *mut u8,
-    cell: *mut u8,
-    store: *const u8,
+    slot: &HostSlot,
+    cell: &mut sift_pg_base::abi::sift_types::CSiftCell,
+    store: &CSiftF2Store,
     attnum: u32,
     fits: bool,
 ) -> Result<bool, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 0,
         p0: rel.as_ptr().cast(),
-        p1: slot.cast(),
-        p2: cell.cast(),
-        cp0: store.cast(),
+        p1: slot.as_ptr().cast(),
+        p2: core::ptr::from_mut(cell).cast(),
+        cp0: core::ptr::from_ref(store).cast(),
         b: attnum,
         b0: fits,
         ..Default::default()
@@ -307,11 +214,8 @@ pub unsafe fn cd_stage_pack_cell(
 }
 
 #[inline]
-pub unsafe fn cd_has_after_update_triggers(
-    rel: &HostRel,
-    extra: *const CSiftTblF2ExtraPrefix,
-) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { a: 1, p0: rel.as_ptr().cast(), p1: extra as *mut _, b: 0, ..Default::default() };
+pub fn cd_has_after_update_triggers(rel: &HostRel) -> Result<bool, SiftError> {
+    let mut io = CSiftF2PgIo { a: 1, p0: rel.as_ptr().cast(), ..Default::default() };
     pg_call(234, &mut io)?;
     Ok(io.b0)
 }
@@ -322,8 +226,8 @@ pub fn cd_note_phase(b: u32) {
 }
 
 #[inline]
-pub unsafe fn cd_snap_xid_in(snap: *mut u8, xid: u32) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { a: 1, p1: snap.cast(), b: xid, ..Default::default() };
+pub fn cd_snap_xid_in(snap: &sift_abi::HostSnap, xid: u32) -> Result<bool, SiftError> {
+    let mut io = CSiftF2PgIo { a: 1, p1: snap.as_ptr().cast(), b: xid, ..Default::default() };
     pg_call(220, &mut io)?;
     Ok(io.b0)
 }
@@ -335,50 +239,84 @@ pub fn cd_xid_did_abort(xid: u32) -> Result<bool, SiftError> {
     Ok(io.b0)
 }
 
-#[inline]
-pub unsafe fn cd_snap_meta(snap: *mut u8) -> Result<CSiftF2PgIo, SiftError> {
-    let sio = snap_details(unsafe { &*snap.cast() }, true);
-    Ok(CSiftF2PgIo {
-        u0: sio.xact_compl,
-        b0: sio.suboverflowed,
-        b: sio.xcnt,
-        c: sio.subxcnt as u32,
-        p2: sio.xip.cast(),
-        p3: sio.subxip.cast(),
-        ..Default::default()
-    })
-}
-
-pub unsafe fn cd_index_deltas(
+pub unsafe fn cd_index_deltas<'a>(
     rel: &HostRel,
-    cp0: *const u8,
-    cp1: *const u8,
-    a: u32,
+    store: &'a crate::types::CSiftF2Store,
+    attrs: &[i16],
     include_indexes: bool,
-) -> Result<*mut u8, SiftError> {
-    let mut bio = CSiftF2PgIo { p0: rel.as_ptr().cast(), cp1: cp1.cast(), a: 6, b: a, ..Default::default() };
+) -> Result<sift_pg_base::pg::borrow::PgSet<'a>, SiftError> {
+    let mut bio = CSiftF2PgIo {
+        p0: rel.as_ptr().cast(),
+        cp1: attrs.as_ptr().cast(),
+        a: 6,
+        b: attrs.len() as u32,
+        ..Default::default()
+    };
     pg_call(33, &mut bio)?;
     let mut s = bio.p1;
     if include_indexes {
         for oid in rel_index_oids(rel)? {
-            let mut sio =
-                CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: s, cp0: cp0.cast(), a: 5, b: oid, ..Default::default() };
+            let mut sio = CSiftF2PgIo {
+                p0: rel.as_ptr().cast(),
+                p1: s,
+                cp0: ptr::from_ref(store).cast(),
+                a: 5,
+                b: oid,
+                ..Default::default()
+            };
             pg_call(33, &mut sio)?;
             s = sio.p1;
         }
     }
-    Ok(s.cast())
+    Ok(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(s.cast()) })
 }
 
-pub unsafe fn cd_flush_bag_open(rel: &HostRel) -> Result<(*mut u8, *mut HostSlot, *mut HostSlot, usize), SiftError> {
-    let fs = make_single_slot(rel, true)?;
-    let vs = make_single_slot(rel, false)?;
-    let mut sub = CSiftF2PgIo { a: 0, p0: rel.as_ptr().cast(), p2: fs.cast(), p3: vs.cast(), ..Default::default() };
-    pg_call(236, &mut sub)?;
-    let vi = slot_inspect(unsafe { &*vs });
-    Ok((sub.p1.cast(), fs, vs, vi.natts as usize))
+pub(crate) struct FlushBag {
+    ctx: *mut core::ffi::c_void,
+    fetched: SingleSlot,
+    virtual_slot: SingleSlot,
 }
-
+impl FlushBag {
+    pub(crate) fn open(rel: &HostRel) -> Result<Self, SiftError> {
+        let fetched = make_single_slot(rel, true)?;
+        let virtual_slot = make_single_slot(rel, false)?;
+        let mut sub = CSiftF2PgIo {
+            a: 0,
+            p0: rel.as_ptr().cast(),
+            p2: fetched.as_ptr().cast(),
+            p3: virtual_slot.as_ptr().cast(),
+            ..Default::default()
+        };
+        pg_call(236, &mut sub)?;
+        Ok(Self { ctx: sub.p1, fetched, virtual_slot })
+    }
+    pub(crate) fn slots(&self) -> (&HostSlot, &HostSlot) {
+        (&self.fetched, &self.virtual_slot)
+    }
+    pub(crate) fn insert_indexes(&self) -> Result<(), SiftError> {
+        pg_call(
+            236,
+            &mut CSiftF2PgIo { a: 2, p1: self.ctx, p2: self.virtual_slot.as_ptr().cast(), ..Default::default() },
+        )
+    }
+    pub(crate) fn flush_indexes(&self) -> Result<(), SiftError> {
+        let mut info = CSiftF2PgIo { a: 4, p1: self.ctx, ..Default::default() };
+        pg_call(236, &mut info)?;
+        let idxs = info.p2.cast::<*mut HostRel>();
+        for &idx in unsafe { opt_slice(idxs, info.b as usize) } {
+            if unsafe { sift_stage_has_pending(idx.cast()) } {
+                unsafe { sift_r3_stage_flush_with_deletes(idx.cast())? };
+            }
+        }
+        Ok(())
+    }
+}
+impl Drop for FlushBag {
+    fn drop(&mut self) {
+        let _ = pg_call(236, &mut CSiftF2PgIo { a: 5, p1: self.ctx, ..Default::default() });
+        unsafe { sift_host_free(self.ctx) };
+    }
+}
 pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
     let fi = slot_inspect(fs);
     let vi = slot_inspect(vs);
@@ -393,33 +331,7 @@ pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(),
     slot_store_virtual_tuple(vs)
 }
 
-#[inline]
-pub unsafe fn cd_flush_bag_insert_indexes(fb_ctx: *mut u8, vs: &HostSlot) -> Result<(), SiftError> {
-    pg_call(236, &mut CSiftF2PgIo { a: 2, p1: fb_ctx.cast(), p2: vs.as_ptr().cast(), ..Default::default() })
-}
-
 pub unsafe fn cd_flush_bag_clear_slots(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
     c_op_dispatch(28, &mut CSiftF2PgIo { p1: fs.as_ptr().cast(), ..Default::default() })?;
     c_op_dispatch(28, &mut CSiftF2PgIo { p1: vs.as_ptr().cast(), ..Default::default() })
-}
-
-pub unsafe fn cd_flush_bag_flush_indexes(fb_ctx: *mut u8) -> Result<(), SiftError> {
-    let mut info = CSiftF2PgIo { a: 4, p1: fb_ctx.cast(), ..Default::default() };
-    pg_call(236, &mut info)?;
-    let idxs = info.p2.cast::<*mut u8>();
-    for &idx in unsafe { opt_slice(idxs, info.b as usize) } {
-        if unsafe { sift_stage_has_pending(idx.cast()) } {
-            unsafe { sift_r3_stage_flush_with_deletes(idx.cast())? };
-        }
-    }
-    Ok(())
-}
-
-pub unsafe fn cd_flush_bag_close(fb_ctx: *mut u8) {
-    let mut sub = CSiftF2PgIo { a: 5, p1: fb_ctx.cast(), ..Default::default() };
-    let _ = pg_call(236, &mut sub);
-    for p1 in [sub.p2, sub.p3] {
-        let _ = c_op_dispatch(11, &mut CSiftF2PgIo { p1, ..Default::default() });
-    }
-    unsafe { sift_host_free(fb_ctx) };
 }

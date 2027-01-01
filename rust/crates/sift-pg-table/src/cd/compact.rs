@@ -18,29 +18,7 @@ use crate::common::{SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_RUN_OUT_BYTES};
 use sift_pg_base::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 use sift_pg_base::abi::consts_shared::{FIRST_NORMAL_TRANSACTION_ID, FROZEN_TRANSACTION_ID, SIFT_CDENT_FLAG_SUBXID};
 const FIRST_COMMAND_ID: u32 = 0;
-/// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaEntryHdr {
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub tid_blk: u32,
-    pub tid_off: u16,
-    pub row_ordinal: u16,
-    pub rec_bytes: u16,
-    pub ncols: u8,
-    pub flags: u8,
-    pub xmin: u32,
-    pub cid: u32,
-}
-sift_pg_base::from_zeros!(CSiftColDeltaEntryHdr);
-const _: () = assert!(core::mem::size_of::<CSiftColDeltaEntryHdr>() == 32);
-impl CSiftColDeltaEntryHdr {
-    #[inline]
-    pub const fn tid(&self) -> u64 {
-        ((self.tid_blk as u64) << 16) | (self.tid_off as u64)
-    }
-}
+pub use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr as CSiftColDeltaEntryHdr;
 /// C-ABI mirror of `SiftColDeltaHorizon`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,12 +26,11 @@ pub struct CSiftColDeltaHorizon {
     pub ctx: *mut crate::types::CXidHorizonCache,
     pub status: unsafe extern "C" fn(*mut crate::types::CXidHorizonCache, u32, *mut u64) -> c_int,
 }
-/// C-ABI mirror of `SiftColDeltaCompactPlan`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+use super::fold_store::{PgFoldStore, sift_rs_fold_store_new};
+#[derive(Debug, Default)]
 pub struct CSiftColDeltaCompactPlan {
-    pub fate: *mut c_void,
-    pub want: *mut c_void,
+    pub fate: Vec<u8>,
+    pub want: Option<PgFoldStore>,
     pub nwant: c_int,
     pub ncarry: c_int,
     pub nfolded: c_int,
@@ -61,7 +38,19 @@ pub struct CSiftColDeltaCompactPlan {
     pub nrecords: c_int,
     pub stripped: u64,
 }
-sift_pg_base::from_zeros!(CSiftColDeltaCompactPlan);
+impl Drop for CSiftColDeltaCompactPlan {
+    fn drop(&mut self) {
+        if let Some(store) = &self.want {
+            if store.searches > 0 {
+                crate::leaf::cd_visit_id(27);
+            }
+            if store.splits > 0 {
+                crate::leaf::cd_visit_id(28);
+            }
+            crate::leaf::cd_visit_id(26);
+        }
+    }
+}
 /// C-ABI mirror of `SiftColDeltaPageSource`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,21 +60,14 @@ pub struct CSiftColDeltaPageSource {
     pub page: unsafe extern "C" fn(*mut c_void, c_int, *mut u32) -> *const c_char,
     pub skip: u32,
 }
-/// C-ABI mirror of `SiftColDeltaRemap`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaRemap {
-    pub ctx: *mut c_void,
-    pub locate: unsafe extern "C" fn(*mut c_void, u64, *mut u64, *mut u32, *mut u16) -> bool,
-}
 /// C-ABI mirror of `SiftColDeltaBatch`.
 pub use crate::types::CSiftColDeltaBatch;
 /// C-ABI mirror of `SiftColDeltaChain`.
 pub use crate::types::CSiftColDeltaChain;
 #[derive(Debug)]
-pub struct SiftColDeltaPassRs {
-    gens: Vec<u64>,
-    live: Vec<u64>,
+pub struct SiftColDeltaPassRs<'a> {
+    gens: &'a [u64],
+    live: &'a [u64],
     hz: CSiftColDeltaHorizon,
     fold_limit: u32,
     blocked: HashMap<(u64, u64), u64>,
@@ -93,10 +75,8 @@ pub struct SiftColDeltaPassRs {
 pub struct SiftColDeltaCarryRs {
     mm: HashMap<u64, (u64, u32, u16)>,
     page: CSiftColDeltaBatch,
-    run_opaque: *mut c_void,
+    run: crate::types::CSiftColDeltaRun,
     next: u64,
-    emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
-    emit_ctx: *mut c_void,
 }
 impl core::fmt::Debug for SiftColDeltaCarryRs {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -135,8 +115,7 @@ impl SeenPatchesRs {
     }
 }
 use crate::leaf::cd_disk::{
-    cdc_batch_add_try, cdc_decode_col_attnums, cdc_decode_move_tid, cdc_emit_try, cdc_fate_free,
-    cdc_page_recs_begin_try, cdc_page_room, cdc_run_feed, cdc_run_free, cdc_run_new, cdc_seen_cap, cdc_want_add,
+    cdc_batch_add, cdc_decode_move_tid, cdc_page_recs_begin_try, cdc_page_room, cdc_run_feed, cdc_run_new, cdc_seen_cap,
 };
 #[inline]
 fn in_sorted(v: &[u64], x: u64) -> bool {
@@ -152,54 +131,26 @@ fn class_of(eligible: bool, st: c_int, rewritten: bool) -> c_int {
     }
     if st == SIFT_H_COMMITTED_OLD && eligible { SIFT_CDC_FOLD } else { SIFT_CDC_CARRY_REMAP }
 }
-pub unsafe fn sift_col_delta_pass_begin(
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
+pub fn sift_col_delta_pass_begin<'a>(
+    gens: &'a [u64],
+    live: &'a [u64],
     hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
-) -> *mut SiftColDeltaPassRs {
-    unsafe {
-        let g = if !gens.is_null() && ngens > 0 {
-            sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize).to_vec()
-        } else {
-            Vec::new()
-        };
-        let l = if !live.is_null() && nlive > 0 {
-            sift_pg_base::guard::opt_slice(live, nlive.max(0) as usize).to_vec()
-        } else {
-            Vec::new()
-        };
-        let hz_copy = *hz;
-        Box::into_raw(Box::new(SiftColDeltaPassRs {
-            gens: g,
-            live: l,
-            hz: hz_copy,
-            fold_limit,
-            blocked: HashMap::new(),
-        }))
-    }
-}
-pub unsafe fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p) };
+) -> SiftColDeltaPassRs<'a> {
+    SiftColDeltaPassRs { gens, live, hz: *hz, fold_limit, blocked: HashMap::new() }
 }
 pub unsafe fn sift_col_delta_pass_class(
-    p: &mut SiftColDeltaPassRs,
-    rec: *const u8,
+    pass: &mut SiftColDeltaPassRs<'_>,
+    h: &CSiftColDeltaEntryHdr,
     seq: u32,
-    settled: &mut bool,
-    fxid: &mut u64,
-) -> c_int {
+) -> (c_int, bool, u64) {
     unsafe {
-        let (pass, h) = (p, ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()));
-        *settled = false;
-        if !in_sorted(&pass.live, h.part_gen) {
-            return SIFT_CDC_DROP;
+        if !in_sorted(pass.live, h.part_gen) {
+            return (SIFT_CDC_DROP, false, 0);
         }
-        let st = (pass.hz.status)(pass.hz.ctx, h.xmin, fxid);
-        *settled = st == SIFT_H_COMMITTED_OLD;
-        let mut cls = class_of(seq < pass.fold_limit, st, in_sorted(&pass.gens, h.part_gen));
+        let mut fxid = 0;
+        let st = (pass.hz.status)(pass.hz.ctx, h.xmin, &mut fxid);
+        let mut cls = class_of(seq < pass.fold_limit, st, in_sorted(pass.gens, h.part_gen));
         let key = (h.part_gen, (u64::from(h.granule_id) << 16) | u64::from(h.row_ordinal & !63));
         let bit = 1u64 << (h.row_ordinal % 64);
         if cls == SIFT_CDC_CARRY_REMAP {
@@ -207,7 +158,7 @@ pub unsafe fn sift_col_delta_pass_class(
         } else if cls == SIFT_CDC_FOLD && pass.blocked.get(&key).is_some_and(|&bits| (bits & bit) != 0) {
             cls = SIFT_CDC_CARRY_REMAP;
         }
-        cls
+        (cls, st == SIFT_H_COMMITTED_OLD, fxid)
     }
 }
 #[inline]
@@ -240,42 +191,18 @@ fn stream_records_impl(
     plan: &mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pass = sift_col_delta_pass_begin(
-            gens.as_ptr(),
-            gens.len() as c_int,
-            live.as_ptr(),
-            live.len() as c_int,
-            hz,
-            fold_limit,
-        );
-        struct PassGuard(*mut SiftColDeltaPassRs);
-        impl Drop for PassGuard {
-            fn drop(&mut self) {
-                unsafe { sift_col_delta_pass_end(self.0) };
-            }
-        }
-        let _pg = PassGuard(pass);
-        *plan = CSiftColDeltaCompactPlan {
-            fate: ptr::null_mut(),
-            want: ptr::null_mut(),
-            nwant: 0,
-            ncarry: 0,
-            nfolded: 0,
-            ndropped: 0,
-            nrecords: 0,
-            stripped: 0,
-        };
+        let mut pass = sift_col_delta_pass_begin(gens, live, hz, fold_limit);
+        *plan = CSiftColDeltaCompactPlan::default();
         let mut fates: Vec<u8> = Vec::new();
         let mut seq = 0u32;
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
-            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
+            let page = cdc_page_recs_begin_try(src, i)?;
+            let n = page.offsets.len() as u32;
             for k in 0..n {
-                let rec = recs.add(*offs.add(k as usize) as usize);
+                let rec = page.get(k as usize).as_ptr();
                 let h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
-                let mut fxid = 0u64;
-                let mut settled = false;
-                let cls = sift_col_delta_pass_class(&mut *pass, rec, seq, &mut settled, &mut fxid);
+                let (cls, settled, fxid) = sift_col_delta_pass_class(&mut pass, &h, seq);
                 if cls == SIFT_CDC_DROP {
                     plan.ndropped += 1;
                 } else if cls == SIFT_CDC_FOLD {
@@ -299,12 +226,10 @@ fn stream_records_impl(
                 }
                 seq += 1;
             }
-            crate::c::sift_host_free(recs);
-            crate::c::sift_host_free(offs);
         }
         plan.nrecords = seq as i32;
         if plan.ncarry == 0 {
-            plan.fate = Box::into_raw(Box::new(fates)).cast::<c_void>();
+            plan.fate = fates;
             return Ok(());
         }
         let seen_cap = cdc_seen_cap() as usize;
@@ -313,7 +238,8 @@ fn stream_records_impl(
         let mut attnums = [0i16; 64];
         for i in (0..src.npages).rev() {
             sift_pg_base::pg::check_interrupts()?;
-            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
+            let page = cdc_page_recs_begin_try(src, i)?;
+            let n = page.offsets.len() as u32;
             end_seq -= n;
             for k in (0..n).rev() {
                 let cur_seq = (end_seq + k) as usize;
@@ -321,11 +247,15 @@ fn stream_records_impl(
                 if (f & FATE_MASK) == FATE_GONE {
                     continue;
                 }
-                let rec = recs.add(*offs.add(k as usize) as usize);
+                let rec = page.get(k as usize).as_ptr();
                 let h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
                 if (f & FATE_SETTLED) != 0 && h.ncols > 0 && (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) == 0 {
-                    let nc = usize::from(h.ncols).min(attnums.len());
-                    cdc_decode_col_attnums(rec, h.rec_bytes, h.ncols, attnums.as_mut_ptr());
+                    let nc = usize::from(h.ncols);
+                    if nc > attnums.len()
+                        || !super::exec::sift_rs_cdc_decode_col_attnums(page.get(k as usize), &mut attnums[..nc])
+                    {
+                        return Err(sift_host::SiftError::corrupt_data("invalid column delta attributes"));
+                    }
                     let sp = seen.get_or_insert_with(|| SeenPatchesRs::new(seen_cap));
                     let mut overwritten = true;
                     for &attnum in &attnums[..nc] {
@@ -345,13 +275,17 @@ fn stream_records_impl(
                     }
                 }
                 if (f & FATE_MASK) == FATE_MOVES {
-                    cdc_want_add(plan, h.tid());
+                    let store = plan.want.get_or_insert_with(|| {
+                        crate::leaf::cd_visit_id(25);
+                        sift_rs_fold_store_new()
+                    });
+                    if store.want_add(h.tid())? {
+                        plan.nwant += 1;
+                    }
                 }
             }
-            crate::c::sift_host_free(recs);
-            crate::c::sift_host_free(offs);
         }
-        plan.fate = Box::into_raw(Box::new(fates)).cast();
+        plan.fate = fates;
         Ok(())
     }
 }
@@ -366,84 +300,66 @@ pub fn sift_rs_col_delta_compact_stream(
 ) -> Result<(), sift_host::SiftError> {
     stream_records_impl(src, gens, live, hz, fold_limit, freeze, plan)
 }
-pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
-    unsafe {
-        if plan.is_null() {
-            return;
+pub unsafe fn sift_col_delta_carry_begin() -> SiftColDeltaCarryRs {
+    let run = cdc_run_new();
+    SiftColDeltaCarryRs { mm: HashMap::new(), page: crate::types::CSiftColDeltaBatch::default(), run, next: 0 }
+}
+impl Drop for SiftColDeltaCarryRs {
+    fn drop(&mut self) {
+        unsafe {
+            sift_col_delta_batch_free(&mut self.page);
         }
-        let p = &mut *plan;
-        if !p.fate.is_null() {
-            sift_pg_base::guard::drop_raw_box(p.fate.cast::<Vec<u8>>());
-            p.fate = ptr::null_mut();
-        }
-        cdc_fate_free(plan);
-        *plan = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_col_delta_carry_begin(
-    emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
-    emit_ctx: *mut c_void,
-) -> *mut SiftColDeltaCarryRs {
-    let run_opaque = unsafe { cdc_run_new() };
-    Box::into_raw(Box::new(SiftColDeltaCarryRs {
-        mm: HashMap::new(),
-        page: crate::types::CSiftColDeltaBatch::default(),
-        run_opaque,
-        next: 0,
-        emit,
-        emit_ctx,
-    }))
-}
-pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
-    unsafe {
-        let Some(mut b) = sift_pg_base::guard::take_raw_box(c) else {
-            return;
-        };
-        sift_col_delta_batch_free((&raw mut b.page));
-        cdc_run_free(b.run_opaque);
-    }
-}
-fn carry_put(c: &mut SiftColDeltaCarryRs, next: u64, mut rest: &[u8]) -> Result<(), sift_host::SiftError> {
+fn carry_put(
+    emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
+    c: &mut SiftColDeltaCarryRs,
+    next: u64,
+    mut rest: &[u8],
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let room = cdc_page_room();
         while !rest.is_empty() {
             let h = ptr::read_unaligned(rest.as_ptr().cast::<CSiftColDeltaEntryHdr>());
             if c.page.nentries > 0 && c.page.nbytes + u32::from(h.rec_bytes) > room {
-                cdc_emit_try(c.emit, c.emit_ctx, &mut c.page)?;
+                emit(&mut c.page)?;
+                sift_col_delta_batch_free(&mut c.page);
                 c.page = crate::types::CSiftColDeltaBatch::default();
             }
-            cdc_batch_add_try(&mut c.page, next, rest.as_ptr())?;
-            rest = &rest[usize::from(h.rec_bytes)..];
+            let (rec, tail) = rest.split_at(usize::from(h.rec_bytes));
+            cdc_batch_add(&mut c.page, next, rec);
+            rest = tail;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_delta_carry_feed(
+    emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
     c: &mut SiftColDeltaCarryRs,
-    plan: &CSiftColDeltaCompactPlan,
+    fates: &[u8],
     src: &CSiftColDeltaPageSource,
     next: u64,
-    remap: *const CSiftColDeltaRemap,
+    mut remap: Option<&mut PgFoldStore>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fates: &[u8] = if plan.fate.is_null() { &[] } else { (&*plan.fate.cast::<Vec<u8>>()).as_slice() };
         c.next = next;
         let mut seq = 0usize;
         let mut buf = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
-            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
+            let page = cdc_page_recs_begin_try(src, i)?;
+            let n = page.offsets.len() as u32;
             for k in 0..n {
                 let f = fate_of(fates, seq);
                 seq += 1;
                 if (f & FATE_MASK) == FATE_GONE {
                     continue;
                 }
-                let rec = recs.add(*offs.add(k as usize) as usize);
+                let rec = page.get(k as usize).as_ptr();
                 let mut h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
                 let rlen = usize::from(h.rec_bytes);
-                sift_pg_base::guard::copy_opt(rec, buf.as_mut_ptr(), rlen);
+                buf[..rlen].copy_from_slice(page.get(k as usize));
                 if (f & FATE_FREEZE) != 0 {
                     h.xmin = FROZEN_TRANSACTION_ID;
                     h.cid = FIRST_COMMAND_ID;
@@ -452,53 +368,39 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
                 }
                 if (f & FATE_MASK) == FATE_MOVES {
                     let tid = h.tid();
-                    let new_tid = cdc_decode_move_tid(buf.as_ptr(), &h);
-                    let mut located = false;
-                    if !remap.is_null() {
-                        let rm = &*remap;
-                        located = (rm.locate)(rm.ctx, tid, &mut h.part_gen, &mut h.granule_id, &mut h.row_ordinal);
-                    }
-                    if !located && let Some(&(pg, gr, rw)) = c.mm.get(&tid) {
-                        h.part_gen = pg;
-                        h.granule_id = gr;
-                        h.row_ordinal = rw;
-                        located = true;
-                    }
-                    if !located {
-                        continue;
-                    }
+                    let new_tid = cdc_decode_move_tid(&buf, &h);
+                    let placed = if let Some(store) = remap.as_deref_mut() {
+                        crate::leaf::cd_fold::cd_phase_visit(7);
+                        store.lookup_placed(tid)?
+                    } else {
+                        None
+                    };
+                    let Some(location) = placed.or_else(|| c.mm.get(&tid).copied()) else { continue };
+                    (h.part_gen, h.granule_id, h.row_ordinal) = location;
                     if new_tid != 0 {
                         c.mm.insert(new_tid, (h.part_gen, h.granule_id, h.row_ordinal));
                     }
                     ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h);
                 }
-                let produced = cdc_run_feed(c.run_opaque, buf.as_ptr(), out.as_mut_ptr()) as usize;
-                carry_put(c, next, &out[..produced])?;
+                let produced = cdc_run_feed(&mut c.run, Some(&buf), &mut out);
+                carry_put(emit, c, next, produced)?;
             }
-            crate::c::sift_host_free(recs);
-            crate::c::sift_host_free(offs);
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_carry_end(c_ptr: *mut SiftColDeltaCarryRs) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_delta_carry_end(
+    emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
+    mut c: SiftColDeltaCarryRs,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let c = &mut *c_ptr;
         let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
-        let produced = cdc_run_feed(c.run_opaque, ptr::null(), out.as_mut_ptr()) as usize;
+        let produced = cdc_run_feed(&mut c.run, None, &mut out);
         let next = c.next;
-        let res = carry_put(c, next, &out[..produced]);
-        if let Err(e) = res {
-            sift_col_delta_carry_free(c_ptr);
-            return Err(e);
+        carry_put(emit, &mut c, next, produced)?;
+        if c.page.nentries > 0 {
+            emit(&mut c.page)?;
         }
-        if c.page.nentries > 0
-            && let Err(e) = cdc_emit_try(c.emit, c.emit_ctx, &mut c.page)
-        {
-            sift_col_delta_carry_free(c_ptr);
-            return Err(e);
-        }
-        sift_col_delta_carry_free(c_ptr);
         Ok(())
     }
 }

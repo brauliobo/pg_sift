@@ -5,8 +5,7 @@ use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 pub(crate) const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 use crate::leaf::slot_fetch::{
-    KeptFrames, SlStoreSourceReq, fetch_one, ft_store_locked_step_try, sl_gbuf_tid_pin_gran, sl_store_source_try,
-    with_tx_fetch,
+    KeptFrames, SlStoreSourceReq, fetch_one, ft_store_locked_step_try, granule_tid, sl_store_source_try, with_tx_fetch,
 };
 #[derive(Copy, Clone, Debug)]
 pub struct SlotStoreTarget<'a> {
@@ -27,17 +26,15 @@ pub unsafe fn sift_rs_f2_slot_store(
     row: u16,
     frames: Option<KeptFrames<'_>>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pin = ptr::null_mut();
-    let mut gran = 0u32;
-    let mut tid = 0u64;
-    unsafe { sl_gbuf_tid_pin_gran(delta.gb.cast(), row, &mut pin, &mut gran, &mut tid) };
+    let gb = unsafe { &*delta.gb.cast::<crate::types::CSiftF2GranuleBuf>() };
+    let tid = granule_tid(gb, row)?;
     unsafe {
         sl_store_source_try(SlStoreSourceReq {
             slot: target.slot,
             rel: target.rel,
             store: target.store,
-            pin,
-            gid: gran,
+            pin: gb.pin.cast(),
+            gid: gb.granule_id,
             rw: row,
             blk: ptr::null(),
             br: 0,

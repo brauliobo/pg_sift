@@ -17,8 +17,6 @@ use crate::table::common::{
     TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err,
     tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
-use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -153,7 +151,7 @@ pub(crate) fn rec_row(
 ) -> Result<CSiftTblRowVer, SiftError> {
     let rv = rec_version(tid, &rec.head);
     let mut tuple = rec_tuple(pages, rec, generation, rv.key)?;
-    tuple.place(tid, tbl_q(Q_REL_OID, pages.rel().as_raw().cast(), ptr::null(), 0) as u32);
+    tuple.place(tid, crate::table::leaf::rel_id(unsafe { &*pages.rel().as_raw() }));
     Ok(CSiftTblRowVer { tuple: Some(tuple), ..rv })
 }
 pub(crate) fn store_tuple_free_rs(slot: &mut HostSlot, tup: HeapTuple) -> Result<(), SiftError> {

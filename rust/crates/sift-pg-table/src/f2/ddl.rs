@@ -1,6 +1,5 @@
 use crate::common::{TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use crate::f2::engines::CPartColId;
 use sift_abi::HostRel;
 use sift_pg_base::abi::consts_shared::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
 use sift_pg_base::pg::RelFields;
@@ -10,55 +9,59 @@ const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
 use crate::leaf::ddl::ddl_before_try;
 use sift_abi::align::align8;
-pub unsafe fn sift_rs_tbl_f2_schema_identities(
-    schema: *const c_char,
-    len: u64,
-    n_out: *mut c_int,
-    out: *mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let len_us = len as usize;
-        if schema.is_null() || len_us < 4 {
-            return Err(crate::leaf::aux::damage_other(
-                "the schema section of a part of a sift_table is shorter than its header",
-            ));
-        }
-        let bytes = sift_pg_base::guard::opt_slice(schema.cast::<u8>(), len_us);
-        let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
-        let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
-        if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
-            *out = ptr::null();
-            return Ok(());
-        }
-        let nsort = usize::from(flags & 0x00FF);
-        let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
-        if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
-            off = align8(off);
-            if off + 2 > len_us {
-                return Err(crate::leaf::aux::damage_other(
-                    "the schema section of a part of a sift_table is shorter than its promotions",
-                ));
-            }
-            let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
-            off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
-        }
-        off = align8(off);
-        if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
-            return Err(crate::leaf::aux::damage_other(
-                "the schema section of a part of a sift_table is shorter than its columns",
-            ));
-        }
-        *n_out = c_int::from(ncols);
-        *out = schema.add(off).cast();
-        Ok(())
+pub fn sift_rs_tbl_f2_schema_identities(bytes: &[u8]) -> Result<Option<Vec<CPartColId>>, sift_host::SiftError> {
+    let len_us = bytes.len();
+    if len_us < 4 {
+        return Err(crate::leaf::aux::damage_other(
+            "the schema section of a part of a sift_table is shorter than its header",
+        ));
     }
+    let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
+    let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
+    if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
+        return Ok(None);
+    }
+    let nsort = usize::from(flags & 0x00FF);
+    let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
+    if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
+        off = align8(off);
+        if off + 2 > len_us {
+            return Err(crate::leaf::aux::damage_other(
+                "the schema section of a part of a sift_table is shorter than its promotions",
+            ));
+        }
+        let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
+        off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
+    }
+    off = align8(off);
+    if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
+        return Err(crate::leaf::aux::damage_other(
+            "the schema section of a part of a sift_table is shorter than its columns",
+        ));
+    }
+    let records = &bytes[off..off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE];
+    Ok(Some(
+        records
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&[a, b, phys_kind, phys_hint, phys_scale, flags, h, l]| CPartColId {
+                attnum: i16::from_ne_bytes([a, b]),
+                phys_kind,
+                phys_hint,
+                phys_scale,
+                flags,
+                path_hash16: u16::from_ne_bytes([h, l]),
+            })
+            .collect(),
+    ))
 }
 pub unsafe fn sift_rs_tbl_f2_ddl_before(
     rel: &HostRel,
     stmt: PgRef<'_, AlterTableStmt>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let e = ddl_before_try(rel, stmt.as_ptr().cast())?;
+        let e = ddl_before_try(rel, stmt)?;
         if e.kind == 0 {
             return Ok(());
         }

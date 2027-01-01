@@ -18,13 +18,13 @@ use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_INSERT, SIFT_TBL
 use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_int;
-use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 use sift_pg_sys::pg::{ItemPointerSet, MinimalTupleData, TM_FailureData, TupleTableSlot};
 use sift_table_f1::core_gscan_engine::{
@@ -140,7 +140,7 @@ fn claim_for_change(
 }
 fn is_published(t: &F1Table<'_>) -> Result<bool, SiftError> {
     // SAFETY: the table is open.
-    unsafe { check_publication_res(t.rel()) }
+    unsafe { check_publication_res(&*t.rel()) }
 }
 fn check_conflict(t: &F1Table<'_>) -> Result<(), SiftError> {
     host::check_conflict(t.rel(), ptr::null_mut(), INVALID_BLOCK_NUMBER)
@@ -159,30 +159,31 @@ fn delete(
     if published {
         t.read_tuple(tid, row)?;
         // SAFETY: the table is open, and the row has its tuple.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_DELETE as i32, ptr::null_mut(), row.tuple_ref()?.as_ptr()) }?;
+        log_change(t.host(), SIFT_TBL_ACT_DELETE as i32, None, unsafe { PgRef::from_raw(row.tuple_ref()?.as_ptr()) })?;
     }
     host::count_delete(t.rel())
 }
 /// The minimal tuple of a slot, freed when it is a copy, tied to the slot's lifetime otherwise.
-struct SlotTuple<'s> {
-    tuple: NonNull<MinimalTupleData>,
+pub(super) struct SlotTuple<'s> {
+    tuple: PgRef<'s, MinimalTupleData>,
+    pub(super) slot: &'s mut HostSlot,
     copied: bool,
-    _slot: PhantomData<&'s HostSlot>,
 }
 impl<'s> SlotTuple<'s> {
-    fn read(t: &F1Table<'_>, slot: &'s mut HostSlot) -> Result<Self, SiftError> {
-        let (tuple, copied) = detoast_slot_tuple_rs(t.rel(), ptr::from_mut(slot))?;
-        let tuple =
-            NonNull::new(tuple.cast()).ok_or_else(|| SiftError::invariant("detoast_slot_tuple returned null"))?;
-        Ok(Self { tuple, copied, _slot: PhantomData })
+    pub(super) fn read(rel: &HostRel, slot: &'s mut HostSlot) -> Result<Self, SiftError> {
+        let mt = detoast_slot_tuple_rs(rel, slot)?;
+        let tuple = unsafe { PgRef::from_raw(mt.tuple) }
+            .ok_or_else(|| SiftError::invariant("detoast_slot_tuple returned null"))?;
+        Ok(Self { tuple, slot, copied: mt.ok })
+    }
+    pub(super) fn minimal(&self) -> PgRef<'_, MinimalTupleData> {
+        self.tuple
     }
     fn as_ptr(&self) -> *mut MinimalTupleData {
         self.tuple.as_ptr()
     }
-    fn bytes(&self) -> &[u8] {
-        let t_len =
-            crate::table::f2::leaf::tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, self.as_ptr().cast(), ptr::null(), 0)
-                as usize;
+    pub(super) fn bytes(&self) -> &[u8] {
+        let t_len = unsafe { (*self.as_ptr()).t_len as usize };
         // SAFETY: `self.tuple` is a live minimal tuple of `t_len` bytes.
         unsafe { sift_pg_base::guard::opt_slice(self.as_ptr().cast::<u8>(), t_len) }
     }
@@ -210,10 +211,14 @@ fn is_hot(
         return Ok(false);
     }
     t.read_tuple(tid, row)?;
-    let attrs = indexed.attrs.cast();
-    Ok(unsafe {
-        crate::table::f2::tuple::hot_unchanged(t.host(), attrs, row.tuple_ref()?.as_ptr().cast(), new.as_ptr().cast())
-    }? != 0)
+    unsafe {
+        crate::table::f2::tuple::hot_unchanged(
+            t.host(),
+            indexed.attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref(),
+            &*row.tuple_ref()?.as_ptr(),
+            &*new.as_ptr(),
+        )
+    }
 }
 /// Appends the row of `slot` as the successor of `old`; true when the indexes need no entry.
 fn update(
@@ -224,7 +229,7 @@ fn update(
     cid: u32,
     published: bool,
 ) -> Result<bool, SiftError> {
-    let new = SlotTuple::read(t, slot)?;
+    let new = SlotTuple::read(t.host(), slot)?;
     let hot = is_hot(t, old, row, &new)?;
     let stamp = TombStamp { xid: host::current_xid()?, cid, kind: i32::from(SIFT_TOMB_UPDATE) };
     let flags = if hot { TOMB_HOT } else { 0 };
@@ -234,7 +239,9 @@ fn update(
     if published {
         t.read_tuple(old, row)?;
         // SAFETY: the table is open, and both tuples live.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.as_ptr(), row.tuple_ref()?.as_ptr()) }?;
+        log_change(t.host(), SIFT_TBL_ACT_UPDATE as i32, Some(new.minimal()), unsafe {
+            PgRef::from_raw(row.tuple_ref()?.as_ptr())
+        })?;
     }
     drop(new);
     // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.
@@ -293,10 +300,9 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
         return host::count_delete(t.rel());
     }
     t.flag_record(tid, 0, SIFT_TBL_REC_SPEC)?;
-    if is_published(t)? {
-        let tuple = SlotTuple::read(t, slot)?;
-        // SAFETY: the slot holds the row, and the table is open.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_INSERT as i32, tuple.as_ptr(), ptr::null_mut())? };
+    if check_publication_res(t.host())? {
+        let tuple = SlotTuple::read(t.host(), slot)?;
+        log_change(t.host(), SIFT_TBL_ACT_INSERT as i32, Some(tuple.minimal()), None)?;
     }
     Ok(())
 }

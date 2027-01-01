@@ -2,26 +2,23 @@ use crate::cd::bridge::CSiftColDeltaAnchor;
 use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::sift_col_delta_check_link;
-use crate::host_helpers::host_alloc;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+
+use core::ffi::{CStr, c_char, c_int};
+
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
+use crate::cd::dir_cov_pg::CSiftColDeltaPageReader;
 use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
-pub type TrailReadBlkTryFn =
-    unsafe fn(ctx: *mut c_void, blk: u32, dst: *mut c_char) -> Result<*const c_char, SiftError>;
-struct PgTrailHost {
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-}
-impl TrailHost for PgTrailHost {
+struct PgTrailHost<'a>(&'a CSiftColDeltaPageReader);
+impl TrailHost for PgTrailHost<'_> {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         crate::pg::check_interrupts()
     }
     fn read_and_check_page(&mut self, blk: u32, dst: &mut [u8]) -> Result<Option<&'static CStr>, SiftError> {
-        let why = unsafe { (self.read_fn)(self.read_ctx, blk, dst.as_mut_ptr().cast::<c_char>())? };
+        let why =
+            unsafe { crate::leaf::cd_fold::cd_trail_read_blk_try(self.0, blk, dst.as_mut_ptr().cast::<c_char>())? };
         Ok(unsafe { crate::common::finish_page_check(dst, why) })
     }
     fn check_link(&self, page: &[u8], depth: i32, prev_blk: u32) -> Option<&'static CStr> {
@@ -34,40 +31,24 @@ impl TrailHost for PgTrailHost {
 pub unsafe fn sift_rs_trail_open(
     part_id: u64,
     anchor: &CSiftColDeltaAnchor,
-    entries: *const DirEntry,
+    entries: Option<&[DirEntry]>,
     dir_blks: &[u32],
-    pre: *const TrailState,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-) -> Result<(*mut c_void, *const c_char), SiftError> {
-    let (anc, ent_blks_opt, d_blks, pre_ref) = unsafe {
-        let a = *anchor;
-        let walk_a = WalkAnchor {
-            magic: a.magic,
-            version: a.version,
-            npages: a.npages,
-            delta_head_blkno: a.delta_head_blkno,
-            flags: a.flags,
-            pad: a.pad,
-        };
-        let eb_opt = if !entries.is_null() {
-            Some(opt_slice(entries, usize::from(a.npages)).iter().map(|e| e.blkno).collect::<Vec<u32>>())
-        } else {
-            None
-        };
-        let db = dir_blks.to_vec();
-        let pr = pre.cast::<TrailState>().as_ref();
-        (walk_a, eb_opt, db, pr)
+    pre: Option<&TrailState>,
+    reader: &CSiftColDeltaPageReader,
+) -> Result<(TrailState, Option<&'static CStr>), SiftError> {
+    let a = *anchor;
+    let walk_a = WalkAnchor {
+        magic: a.magic,
+        version: a.version,
+        npages: a.npages,
+        delta_head_blkno: a.delta_head_blkno,
+        flags: a.flags,
+        pad: a.pad,
     };
-    let mut trail = Box::new(TrailState::new(part_id));
-    let mut host = PgTrailHost { read_fn, read_ctx };
-    if let Some(why) = trail.finish_open(&mut host, anc, ent_blks_opt.as_deref(), d_blks, pre_ref)? {
-        return Ok((ptr::null_mut(), why.as_ptr()));
-    }
-    Ok((Box::into_raw(trail).cast(), ptr::null()))
-}
-pub unsafe fn sift_rs_trail_free(ptr: *mut TrailState) {
-    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
+    let blks = entries.map(|entries| entries.iter().map(|e| e.blkno).collect::<Vec<u32>>());
+    let mut trail = TrailState::new(part_id);
+    let why = trail.finish_open(&mut PgTrailHost(reader), walk_a, blks.as_deref(), dir_blks.to_vec(), pre)?;
+    Ok((trail, why))
 }
 #[derive(Copy, Clone, Debug)]
 pub struct TrailPageRead {
@@ -82,120 +63,25 @@ impl Default for TrailPageRead {
     }
 }
 pub unsafe fn sift_rs_trail_read_page(
-    ptr: *mut TrailState,
+    trail: &mut TrailState,
     idx: c_int,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-) -> Result<TrailPageRead, sift_host::SiftError> {
-    unsafe {
-        let Some(trail) = ptr.cast::<TrailState>().as_mut() else {
-            return Ok(TrailPageRead::default());
-        };
-        let mut host = PgTrailHost { read_fn, read_ctx };
-        let i = idx.max(0) as usize;
-        match trail.read_page_at(&mut host, i)? {
-            Ok(nrec) => {
-                let meta = trail.meta_at(i);
-                Ok(TrailPageRead {
-                    page: trail.page_buf.as_ptr().cast::<c_char>(),
-                    nrec,
-                    first_seq: meta.first_seq,
-                    why: ptr::null(),
-                })
-            }
-            Err(why) => Ok(TrailPageRead { why: why.as_ptr(), ..TrailPageRead::default() }),
+    reader: &CSiftColDeltaPageReader,
+) -> Result<TrailPageRead, SiftError> {
+    let mut host = PgTrailHost(reader);
+    let i = idx.max(0) as usize;
+    match trail.read_page_at(&mut host, i)? {
+        Ok(nrec) => {
+            let meta = trail.meta_at(i);
+            Ok(TrailPageRead {
+                page: trail.page_buf.as_ptr().cast::<c_char>(),
+                nrec,
+                first_seq: meta.first_seq,
+                why: ptr::null(),
+            })
         }
+        Err(why) => Ok(TrailPageRead { why: why.as_ptr(), ..TrailPageRead::default() }),
     }
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct TrailInfo {
-    pub npages: c_int,
-    pub ndir: c_int,
-    pub from: c_int,
-    pub nrecords: u32,
-    pub head_gen: u64,
-    pub min_xid: u64,
-    pub min_xid_hidden: bool,
-    pub prefix_held: bool,
-}
-pub unsafe fn sift_rs_trail_info(ptr: *const TrailState) -> TrailInfo {
-    let Some(t) = (unsafe { ptr.cast::<TrailState>().as_ref() }) else {
-        return TrailInfo::default();
-    };
-    TrailInfo {
-        npages: t.pages.len() as c_int,
-        ndir: t.dir_blks.len() as c_int,
-        from: t.from as c_int,
-        nrecords: t.nrecords,
-        head_gen: t.head_gen,
-        min_xid: t.min_xid,
-        min_xid_hidden: t.min_xid_hidden,
-        prefix_held: t.prefix_held,
-    }
-}
-pub fn sift_rs_trail_set_from(t: Option<&mut TrailState>, from: c_int) {
-    if let Some(t) = t {
-        t.from = from.max(0) as usize;
-    }
-}
-pub unsafe fn sift_rs_trail_page_meta(ptr: *const TrailState, idx: c_int, nrec_out: &mut u32) -> u32 {
-    let Some(t) = (unsafe { ptr.cast::<TrailState>().as_ref() }) else {
-        return u32::MAX;
-    };
-    let Some(m) = t.pages.get(idx.max(0) as usize) else {
-        return u32::MAX;
-    };
-    *nrec_out = m.nrecords;
-    m.blk
-}
-pub unsafe fn sift_rs_trail_dir_blk_at(ptr: *const TrailState, idx: c_int) -> u32 {
-    unsafe { ptr.cast::<TrailState>().as_ref() }
-        .and_then(|t| t.dir_blks.get(idx.max(0) as usize).copied())
-        .unwrap_or(u32::MAX)
-}
-pub unsafe fn sift_rs_trail_extents(
-    ptr: *const TrailState,
-    from: c_int,
-    count: c_int,
-    n_out: &mut c_int,
-) -> *mut CSiftExtent {
-    unsafe {
-        let Some(t) = ptr.cast::<TrailState>().as_ref() else {
-            *n_out = 0;
-            return ptr::null_mut();
-        };
-        let start = from.max(0) as usize;
-        let len = if count > 0 {
-            (count as usize).min(t.pages.len().saturating_sub(start))
-        } else {
-            t.pages.len().saturating_sub(start)
-        };
-        let alloc_n = len.max(1);
-        let buf = host_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftExtent>(), 4, false).cast::<CSiftExtent>();
-        if buf.is_null() {
-            return ptr::null_mut();
-        }
-        for i in 0..len {
-            buf.add(i).write(CSiftExtent { start: t.pages[start + i].blk, nblocks: 1 });
-        }
-        *n_out = len as c_int;
-        buf
-    }
-}
-pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const TrailState, ndir_out: &mut c_int) -> *mut u32 {
-    unsafe {
-        let Some(t) = ptr.cast::<TrailState>().as_ref() else {
-            *ndir_out = 0;
-            return ptr::null_mut();
-        };
-        *ndir_out = t.dir_blks.len() as c_int;
-        if t.dir_blks.is_empty() {
-            return ptr::null_mut();
-        }
-        let buf = host_alloc(ptr::null_mut(), t.dir_blks.len() * size_of::<u32>(), 4, false).cast::<u32>();
-        if !buf.is_null() {
-            sift_pg_base::guard::copy_opt(t.dir_blks.as_ptr(), buf, t.dir_blks.len());
-        }
-        buf
-    }
+pub fn sift_rs_trail_extents(t: &TrailState, from: usize, count: usize) -> Vec<CSiftExtent> {
+    t.pages.iter().skip(from).take(count).map(|p| CSiftExtent { start: p.blk, nblocks: 1 }).collect()
 }

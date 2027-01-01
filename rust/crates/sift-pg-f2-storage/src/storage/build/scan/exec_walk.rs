@@ -75,10 +75,7 @@ fn sink_leaves_patched(
             snap_manifest_ver: ver,
             head_mask: ptr::null_mut(),
         };
-        let mut head_mask = u32::MAX;
-        unsafe {
-            sift_pg_table::cd::io::sift_rs_col_delta_head_mask((&raw mut d).cast(), tv_ptr.cast(), &mut head_mask)?;
-        }
+        let head_mask = unsafe { sift_pg_table::cd::io::sift_rs_col_delta_head_mask(&mut d, &*tv_ptr.cast())? };
         if (head_mask & ((want_bloom | (want_bloom >> 32)) as u32)) == 0 {
             return Ok(false);
         }

@@ -1,47 +1,28 @@
 use crate::leaf::am::*;
-pub unsafe fn am_rewrite_rows_try(
-    o: *mut c_void,
-    n: *mut c_void,
-    ox: u32,
-    out: *mut f64,
-) -> Result<(), sift_host::SiftError> {
-    let r = rw_run(unsafe { &*o.cast() }, unsafe { &*n.cast() }, ox, false)?;
-    unsafe { *out = r.live + r.recently_dead };
-    Ok(())
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::sys::pg::ValidateIndexState;
+pub fn am_rewrite_rows_try(old: &HostRel, new: &HostRel, oldest: u32) -> Result<f64, SiftError> {
+    let r = rw_run(old, new, oldest, false)?;
+    Ok(r.live + r.recently_dead)
 }
-pub unsafe fn am_copy_for_cluster_try(
-    o: *mut c_void,
-    n: *mut c_void,
-    ox: u32,
-    cutoffs: (*mut u32, *mut u32),
-    counts: (*mut f64, *mut f64, *mut f64),
-) -> Result<(), sift_host::SiftError> {
-    let (xc, mc) = cutoffs;
-    let (nt, tv, td) = counts;
-    let mut info = CSiftF2PgIo { p0: o, ..Default::default() };
+pub fn am_copy_for_cluster_try(old: &HostRel, new: &HostRel, oldest: u32) -> Result<(u32, f64, f64, f64), SiftError> {
+    let mut info = CSiftF2PgIo { p0: old.as_ptr().cast(), ..Default::default() };
     c_op(9, &mut info)?;
-    let r = rw_run(unsafe { &*o.cast() }, unsafe { &*n.cast() }, ox, info.c == SIFT_FORMAT2_MAJOR as u32)?;
+    let r = rw_run(old, new, oldest, info.c == SIFT_FORMAT2_MAJOR as u32)?;
     c_op(9, &mut info)?;
-    unsafe {
-        *xc = ox;
-        *mc = info.b;
-        *nt = r.live + r.recently_dead;
-        *tv = r.vacuumed;
-        *td = r.recently_dead;
-    }
-    Ok(())
+    Ok((info.b, r.live + r.recently_dead, r.vacuumed, r.recently_dead))
 }
 pub unsafe fn am_index_build_try(
-    rels: (*mut c_void, *mut c_void, *mut c_void),
+    rels: (&HostRel, &HostRel, PgRef<'_, sift_abi::PgIndexInfo>),
     flags: (bool, bool),
     blk_range: (u32, u32),
-    cb: (*const c_void, *mut c_void),
-    mut sc: *mut sift_abi::HostScan,
+    mut insert: impl FnMut(&mut CSiftF2PgIo) -> Result<(), SiftError>,
+    scan: Option<PgRef<'_, sift_abi::HostScan>>,
 ) -> Result<f64, sift_host::SiftError> {
-    let (tr, ir, ii) = rels;
+    let (tr, ir, ii) = (rels.0.as_ptr().cast(), rels.1.as_ptr().cast(), rels.2.as_ptr().cast());
+    let mut sc = scan.map_or(ptr::null_mut(), PgRef::as_ptr);
     let (allow_sync, progress) = flags;
     let (sb, nb) = blk_range;
-    let (cb_p, cs) = cb;
     let mut setup = CSiftF2PgIo { p0: tr, p1: ii, p2: ir, ..Default::default() };
     c_op(17, &mut setup)?;
     let (es, sl, pred, conc, ja, report_ok) = (setup.p3, setup.p4, setup.p2, setup.b0, !setup.b0 && setup.b1, setup.b2);
@@ -58,7 +39,7 @@ pub unsafe fn am_index_build_try(
                 c_op(20, &mut rs)?;
                 reg_snap = rs.p1;
             }
-            unsafe { sift_f2_pg_point(c"sift-tbl-index-build-snapshot".as_ptr()) };
+            sift_f2_pg_point(c"sift-tbl-index-build-snapshot");
             let mut sc_io = CSiftF2PgIo {
                 p0: tr,
                 p1: reg_snap,
@@ -102,20 +83,9 @@ pub unsafe fn am_index_build_try(
                 rep = rt;
             }
             let alive = !ja || unsafe { sift_tbl_f2_scan_row_alive(scan) };
-            let mut ins_io = CSiftF2PgIo {
-                p0: tr,
-                p1: es,
-                p2: pred,
-                p3: ii,
-                p4: sl,
-                cp0: cb_p,
-                cp1: ir,
-                u0: cs as usize as u64,
-                a: 0,
-                b1: alive,
-                ..Default::default()
-            };
-            c_op(19, &mut ins_io)?;
+            let mut ins_io =
+                CSiftF2PgIo { p1: es, p2: pred, p3: ii, p4: sl, cp1: ir, a: 0, b1: alive, ..Default::default() };
+            insert(&mut ins_io)?;
         }
         if pr && rt > rep {
             c_op(22, &mut CSiftF2PgIo { i0: rt - rep, ..Default::default() })?;
@@ -137,12 +107,14 @@ pub unsafe fn am_index_build_try(
     Ok(rt as f64)
 }
 pub unsafe fn am_index_validate_try(
-    tr: *mut c_void,
-    ir: *mut c_void,
-    ii: *mut c_void,
-    sn: *mut c_void,
-    st_in: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    table: &HostRel,
+    index: &HostRel,
+    info: PgRef<'_, sift_abi::PgIndexInfo>,
+    snap: &sift_abi::HostSnap,
+    state: PgRef<'_, ValidateIndexState>,
+) -> Result<(), SiftError> {
+    let (tr, ir, ii) = (table.as_ptr().cast(), index.as_ptr().cast(), info.as_ptr().cast());
+    let st_in = state.as_ptr().cast();
     let mut setup = CSiftF2PgIo { p0: tr, p1: ii, p2: ir, ..Default::default() };
     c_op(17, &mut setup)?;
     let (es, sl, pred, is_derived) = (setup.p3, setup.p4, setup.p2, setup.a != 0);
@@ -150,10 +122,10 @@ pub unsafe fn am_index_validate_try(
         let _ = c_op(18, &mut CSiftF2PgIo { p1: ii, p2: es, p3: sl, ..Default::default() });
         return Ok(());
     }
-    let mut sc_io = CSiftF2PgIo { p0: tr, p1: sn, a: 0, ..Default::default() };
+    let mut sc_io = CSiftF2PgIo { p0: tr, p1: snap.as_ptr().cast(), a: 0, ..Default::default() };
     c_op(12, &mut sc_io)?;
     let sc = sc_io.p2.cast::<sift_abi::HostScan>();
-    let nb = crate::leaf::page_smp::virtual_blocks(unsafe { &*tr.cast::<sift_abi::HostRel>() })?;
+    let nb = crate::leaf::page_smp::virtual_blocks(table)?;
     let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
     let mut bmp = F2ValidateBitmap::new(nb, bd);
     let step = bmp.step;

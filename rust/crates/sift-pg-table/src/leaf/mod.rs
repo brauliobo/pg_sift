@@ -197,14 +197,15 @@ pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, *const c_char), S
 }
 pub unsafe fn stage_add_packed(
     rel: &HostRel,
-    ts: *mut crate::types::CTxnStage,
-    key: *const u8,
+    ts: &mut crate::types::CTxnStage,
+    key: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
     tid: u64,
     by: crate::types::CStageBy,
-    cells: *const c_void,
-    elems: *const c_void,
+    cells: &[sift_pg_base::abi::sift_types::CSiftCell],
+    elems: &[*mut sift_pg_base::abi::sift_types::CSiftCell],
 ) -> Result<(), SiftError> {
-    unsafe { crate::host::sift_r3_stage_add(rel.as_ptr(), ts, key, tid, by, cells.cast(), elems.cast()) }
+    let groups = if elems.is_empty() { core::ptr::null() } else { elems.as_ptr().cast() };
+    unsafe { crate::host::sift_r3_stage_add(rel.as_ptr(), ts, key.as_ptr(), tid, by, cells.as_ptr().cast(), groups) }
 }
 pub unsafe fn cd_cb_read_try(
     fn_ptr: *mut c_void,
@@ -245,21 +246,25 @@ pub unsafe fn cd_cb_bool_try(
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
-fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut io = CSiftF2PgIo { a: kind, p1: resource, ..Default::default() };
-    crate::leaf::dispatch::pg_call(125, &mut io)?;
-    Ok(io.p2)
+use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin};
+use sift_pg_base::pg::borrow::PgRef;
+enum Hold<'a> {
+    Granule(PgRef<'a, CSiftF2GranuleBuf>),
+    Pin(PgRef<'a, CSiftF2PartPin>),
+    SharedGranule(PgRef<'a, CSiftF2GranuleBuf>),
 }
-fn hold_gbuf_ref(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
-    hold_resource(2, gb)
+fn hold(resource: Hold<'_>) -> Result<(), SiftError> {
+    let (a, p1) = match resource {
+        Hold::Granule(g) => (0, g.as_ptr().cast()),
+        Hold::Pin(pin) => (1, pin.as_ptr().cast()),
+        Hold::SharedGranule(g) => (2, g.as_ptr().cast()),
+    };
+    crate::leaf::dispatch::pg_call(125, &mut CSiftF2PgIo { a, p1, ..Default::default() })
 }
-#[inline]
-pub fn hold_gbuf_try(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
-    hold_resource(0, gb)
-}
-#[inline]
-pub fn hold_pin_try(pin: *mut c_void) -> Result<*mut c_void, SiftError> {
-    hold_resource(1, pin)
+fn hold_location(loc: &CSiftF2Loc) -> Result<(), SiftError> {
+    let gb =
+        unsafe { PgRef::from_raw(loc.gb.cast()) }.ok_or_else(|| SiftError::invariant("missing location granule"))?;
+    hold(Hold::Granule(gb))
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -357,23 +362,8 @@ pub fn cd_callback_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 }
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]
-pub unsafe fn sift_f2_pg_snap_info(
-    s: *mut c_void,
-    snap_type: *mut c_int,
-    curcid: *mut u32,
-    xmin: *mut u32,
-    xmax: *mut u32,
-    spec_tok: *mut u32,
-) {
-    unsafe { crate::leaf::dispatch::snap_info_raw(s, snap_type, curcid, xmin, xmax, spec_tok) };
-}
-#[inline]
-pub unsafe fn sift_f2_pg_snap_set_dirty(s: *mut c_void, xmin: u32, xmax: u32, spec_tok: u32) {
-    unsafe { crate::leaf::dispatch::snap_set_dirty_raw(s, xmin, xmax, spec_tok) };
-}
-#[inline]
-pub unsafe fn sift_f2_pg_point(name: *const c_char) {
-    let mut io = CSiftF2PgIo { a: 0, cp0: name.cast(), ..Default::default() };
+pub fn sift_f2_pg_point(name: &core::ffi::CStr) {
+    let mut io = CSiftF2PgIo { a: 0, cp0: name.as_ptr().cast(), ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
@@ -391,12 +381,6 @@ pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
     let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.p1
-}
-#[inline]
-pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
-    let mut io = CSiftF2PgIo { a: 5, ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
-    io.cp1.cast()
 }
 enum Serializable<'a> {
     Needed(&'a sift_abi::HostSnap),
@@ -435,11 +419,6 @@ pub fn pd_lock_page(rel: &HostRel, blk: u32, pid: u32) -> Result<i32, SiftError>
 }
 pub fn vm_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     c_op(221, io)
-}
-pub fn upg_op(op: c_int, relid: u32, rel: *mut HostRel, u0: u64) -> Result<(*mut c_void, u64), SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.cast(), a: op as u32, b: relid, u0, ..Default::default() };
-    c_op(130, &mut io)?;
-    Ok((io.p1, io.u0))
 }
 pub fn def_pth_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     c_op(131, io)

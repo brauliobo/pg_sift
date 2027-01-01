@@ -1,5 +1,5 @@
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
-use crate::leaf::slot_fetch::fetch_rel;
+use crate::leaf::slot_fetch::F2FetchShell;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -34,9 +34,9 @@ slot_vac_tramp! { out
 
 slot_vac_tramp! { void
     #[unsafe(no_mangle)]
-    sift_tbl_f2_index_fetch_reset(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_reset_try(&mut *data.cast());
+    sift_tbl_f2_index_fetch_reset(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = (*data.cast::<F2FetchShell>()).rel] => crate::leaf::slot_fetch::ft_index_reset_try(&mut *data.cast());
     #[unsafe(no_mangle)]
-    sift_tbl_f2_index_fetch_end(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_end_try(data.cast());
+    sift_tbl_f2_index_fetch_end(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = (*data.cast::<F2FetchShell>()).rel] => { crate::leaf::slot_fetch::ft_index_end(data.cast::<F2FetchShell>().read()); Ok(()) };
 }
 
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
@@ -44,9 +44,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
 ) -> *mut sift_pg_sys::pg::IndexFetchTableData {
     // SAFETY: caller passes valid relation handle.
     unsafe {
-        crate::common::tbl_pg_out(rel, ptr::null_mut(), |out| {
-            crate::leaf::slot_fetch::ft_index_begin_try(&*rel, core::ptr::from_mut(out).cast())
-        })
+        crate::common::tbl_pg_val(rel, || Ok(crate::leaf::slot_fetch::ft_index_begin_try(&*rel)?.as_ptr().cast()))
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
@@ -57,8 +55,8 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
 ) -> c_int {
     // SAFETY: caller passes valid fetch data, snapshot, and offmask.
     unsafe {
-        crate::common::tbl_pg_val(fetch_rel(data.cast()).cast(), || {
-            let f = (*data.cast::<crate::leaf::slot_fetch::F2FetchShell>()).state();
+        crate::common::tbl_pg_val((*data.cast::<F2FetchShell>()).rel, || {
+            let f = (*data.cast::<F2FetchShell>()).state();
             crate::leaf::slot_fetch::ft_filter_page_try(f, &*snap, vblock, &mut *offmask.cast())
         })
     }
@@ -73,10 +71,10 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
 ) -> bool {
     // SAFETY: caller passes valid fetch scan, tid, snapshot, and slot.
     unsafe {
-        let rel = fetch_rel(scan.cast()).cast::<sift_abi::HostRel>();
+        let rel = (*scan.cast::<F2FetchShell>()).rel;
         crate::common::tbl_pg_val(rel, || {
             let packed = item_ptr_bound_pack(*tid);
-            let fetch = (*scan.cast::<crate::leaf::slot_fetch::F2FetchShell>()).state();
+            let fetch = (*scan.cast::<F2FetchShell>()).state();
             let found = crate::leaf::slot_fetch::fetch_one(fetch, packed, &*snap, &*slot)?;
             *call_again = false;
             crate::leaf::slot_fetch::ft_index_finish_try(
@@ -96,8 +94,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
 ) -> u64 {
     // SAFETY: caller passes valid fetch scan and tid pointer.
     unsafe {
-        crate::common::tbl_pg_out(fetch_rel(scan.cast()).cast(), 0u64, |out| {
-            crate::leaf::slot_fetch::ft_fetch_order_try(scan.cast(), item_ptr_bound_pack(*tid), out)
-        })
+        let rel = (*scan.cast::<F2FetchShell>()).rel;
+        crate::common::tbl_pg_val(rel, || crate::leaf::slot_fetch::ft_fetch_order_try(&*rel, item_ptr_bound_pack(*tid)))
     }
 }

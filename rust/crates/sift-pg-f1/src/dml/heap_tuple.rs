@@ -1,6 +1,5 @@
 //! Heap tuples that rows of a table are read into.
-use crate::dml::leaf::Q_F1_TUP_FIELDS;
-use crate::table::f2::leaf::{heap_freetuple, tbl_q};
+use crate::table::f2::leaf::heap_freetuple;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -47,7 +46,7 @@ impl HeapTuple {
         unsafe { self.0.as_ref() }
     }
     pub(crate) fn key(&self) -> u64 {
-        tbl_q(Q_F1_TUP_FIELDS, self.0.as_ptr().cast(), ptr::null(), 0)
+        unsafe { (&raw const self.as_data().t_self).cast::<CItemPointerData>().read() }.to_u64()
     }
     /// Says which row of which table the tuple is.
     pub(crate) fn place(&mut self, tid: CItemPointerData, relid: u32) {

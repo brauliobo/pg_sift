@@ -1,5 +1,4 @@
 use super::*;
-use core::ffi::c_void;
 use sift_pg_base::pg::RelFields;
 /* ---- Fast-intent host hooks ---- */
 fn fi_gucs() -> CSiftF2PgIo {
@@ -43,64 +42,35 @@ pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     *out = crate::leaf::lock_cur_xid()?;
     Ok(())
 }
-pub fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
-    *out = crate::leaf::lock_latest_snap()?.cast();
-    Ok(())
-}
 pub unsafe fn lrow_stage_flush_try(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe { sift_r3_stage_flush(rel.as_ptr()) }
 }
 pub unsafe fn lrow_state_and_res_try(
     rel: &sift_abi::HostRel,
     tid: u64,
-    initial: *const c_void,
+    initial: Option<&crate::types::CSiftF2Loc>,
     cid: u32,
     tmfd: &mut CTmFailureData,
-    part_id: &mut u64,
-    res: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rs = row_state_at_inner(rel, tid, initial)?;
-        *part_id = rs.part_id;
-        *res = sift_row_state_result(&rs, cid, tmfd, tid);
-        sift_f2_pg_point(c"sift-lock-row-read".as_ptr());
-        Ok(())
-    }
+) -> Result<(u64, c_int), sift_host::SiftError> {
+    let rs = unsafe { row_state_at_inner(rel, tid, initial) }?;
+    let result = sift_row_state_result(&rs, cid, tmfd, tid);
+    sift_f2_pg_point(c"sift-lock-row-read");
+    Ok((rs.part_id, result))
 }
 pub unsafe fn lrow_part_count_try(rel: &sift_abi::HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
     let n = unsafe { row_part_count_inner(rel)? };
     *out = n;
     Ok(())
 }
-pub unsafe fn lrow_2pc_probe_try(
+pub fn lrow_2pc_probe_try(
     rel: &sift_abi::HostRel,
     dbid: u32,
     relid: u32,
     tid: u64,
     mode: c_int,
     tmfd: &mut CTmFailureData,
-    res: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let r = if sift_esc_prepared_locks_possible(rel.as_ptr())? {
-            lock_2pc_probe(dbid, relid, tid, mode, tmfd)?
-        } else {
-            TM_OK
-        };
-        *res = r;
-        Ok(())
-    }
-}
-pub unsafe fn lrow_locked_result_try(
-    rel: &sift_abi::HostRel,
-    tid: u64,
-    cid: u32,
-    raised: bool,
-    delta_snap: *mut c_void,
-    tmfd: &mut CTmFailureData,
-    locked: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked) }
+    if sift_esc_prepared_locks_possible(rel)? { lock_2pc_probe(dbid, relid, tid, mode, tmfd) } else { Ok(TM_OK) }
 }
 pub unsafe fn lrow_drop_overflow_try(
     rel: &sift_abi::HostRel,
@@ -207,7 +177,7 @@ pub const fn t1_spec_range_key(lo: u64) -> u64 {
     lo | 0xFFFF
 }
 pub fn t1_point_prepare_rows() {
-    unsafe { sift_f2_pg_point(c"sift-rowlock-prepare-rows".as_ptr()) };
+    sift_f2_pg_point(c"sift-rowlock-prepare-rows");
 }
 /* ---- Escalation helpers ---- */
 pub fn log_warning(text: String) {
@@ -221,14 +191,10 @@ pub fn esc_reset_txn_cx() {
         unsafe { sift_shm_host_mcxt_delete(cx.cast()) };
     }
 }
-pub unsafe fn esc_rel_ids(rel: &sift_abi::HostRel, loc: *mut RelFileLocator, db: &mut u32, rid: &mut u32) {
+pub fn esc_rel_ids(rel: &sift_abi::HostRel) -> (RelFileLocator, u32, u32) {
     let cloc = crate::leaf::file_locator(rel);
     let lr = rel.lock_id();
-    unsafe {
-        *loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-        *db = lr.dbId;
-        *rid = lr.relId;
-    }
+    (RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number }, lr.dbId, lr.relId)
 }
 pub fn esc_max_prepared() -> c_int {
     fi_gucs().u2 as c_int

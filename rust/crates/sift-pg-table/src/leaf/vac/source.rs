@@ -6,7 +6,7 @@ use crate::host::{
     pg_free, sift_f2_pin_unhold, sift_r3_pin_dv_granule, sift_r3_pin_granule_tids, sift_r3_pin_open, sift_source_begin,
     sift_source_close, sift_source_next, sift_xid_horizon_init, sift_xid_horizon_status,
 };
-use crate::leaf::hold_pin_try;
+use crate::leaf::{Hold, hold};
 use crate::types::{
     CDvGran, CDvXmaxEntry, CGranuleDesc, CSiftF2PartPin, CSiftSourceCursor, CSiftSourcePage, CXidHorizonCache,
 };
@@ -86,7 +86,10 @@ impl<'a> PinnedPart<'a> {
         let pin = guard(|| unsafe {
             let part = ptr::from_ref(part).cast();
             sift_r3_pin_open(table.raw(), table.store, part, part_id as u32, true, &raw mut pin)?;
-            hold_pin_try(pin)
+            let held = sift_pg_base::pg::borrow::PgRef::from_raw(pin.cast())
+                .ok_or_else(|| sift_host::SiftError::invariant("missing vacuum pin"))?;
+            hold(Hold::Pin(held))?;
+            Ok::<_, sift_host::SiftError>(held.as_ptr())
         })??;
         Ok(Self { table, pin: pin.cast() })
     }

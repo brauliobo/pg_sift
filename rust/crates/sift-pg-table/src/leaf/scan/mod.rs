@@ -25,12 +25,13 @@ use crate::host::{
 };
 pub use crate::leaf::scan::ops::*;
 use crate::leaf::scan::window::*;
+use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::scan_prune::{pr_granule_try, pr_part, pr_rows_try, pr_slab, sp_freeze_parts, sp_reinit};
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_TBL_ROWS_PER_VBLOCK, alloc_exact_mcxt, c_op, fill_slot_missing_attrs, gbuf_load_or_open_sliced,
-    hold_gbuf_try, hold_pin_try, host_now_us, pacer_fg_record, pacer_fg_sample, read_stream_next_block,
-    scan_shell_alloc, scan_shell_end, scan_shell_end_bitmap, scan_shell_rs, scan_shell_set_snap, sift_f2_pg_slot_tid,
-    sift_f2_pg_snap_info, struct_epoch_hold,
+    CSiftF2PgIo, Hold, SIFT_TBL_ROWS_PER_VBLOCK, alloc_exact_mcxt, c_op, fill_slot_missing_attrs,
+    gbuf_load_or_open_sliced, hold, host_now_us, pacer_fg_record, pacer_fg_sample, read_stream_next_block,
+    scan_shell_alloc, scan_shell_end, scan_shell_end_bitmap, scan_shell_set_snap, sift_f2_pg_slot_tid,
+    struct_epoch_hold,
 };
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
@@ -47,6 +48,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_table_am::ddl_vac_engine::scan_next_selected;
 use sift_table_am::vac_runs_engine::F2ParImageQueue;
 use std::rc::Rc;
@@ -154,7 +156,9 @@ impl F2ScanPin {
                 &mut raw,
             )
         }?;
-        Ok(Self { raw: hold_pin_try(raw)?.cast() })
+        let pin = unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| SiftError::invariant("missing opened pin"))?;
+        hold(Hold::Pin(pin))?;
+        Ok(Self { raw: pin.as_ptr() })
     }
     pub(super) fn as_ptr(&self) -> *mut CSiftF2PartPin {
         self.raw
@@ -168,11 +172,11 @@ impl Drop for F2ScanPin {
         unsafe { sift_f2_pin_unhold(self.raw.cast()) };
     }
 }
-struct ScanStateRs {
+pub(crate) struct ScanStateRs {
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     flags: u32,
-    par: *mut c_void,
+    par: *mut CSiftTblF2Parallel,
     store: *mut CSiftF2Store,
     cx: *mut sift_abi::HostMemCtx,
     rowcx: *mut sift_abi::HostMemCtx,
@@ -234,10 +238,10 @@ fn part_tid_excludes(d: &CSiftPartDesc, mintid: u64, maxtid: u64) -> bool {
     d.tid_max != 0 && (d.tid_max < mintid || d.tid_min > maxtid)
 }
 unsafe fn scan_rs(sc: &sift_abi::HostScan) -> &ScanStateRs {
-    unsafe { &*scan_shell_rs(sc).cast::<ScanStateRs>() }
+    unsafe { &*crate::types::rd_at::<*const ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) }
 }
 unsafe fn scan_rs_mut(sc: &mut sift_abi::HostScan) -> &mut ScanStateRs {
-    unsafe { &mut *scan_shell_rs(sc).cast::<ScanStateRs>() }
+    unsafe { &mut *crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) }
 }
 unsafe extern "C" fn sc_par_xend(_e: c_int, _a: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
@@ -254,15 +258,13 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     unsafe { sift_r3_stage_flush_with_deletes(rel.as_ptr()) }?;
     let cx =
         unsafe { alloc_exact_mcxt(&*crate::leaf::sift_f2_pg_top_xact_cx().cast(), c"sift table parallel scan units") }?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<ParImage, SiftError> {
         let store = store_open_impl(rel.as_ptr())?;
         let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
         let mut view = ptr::null();
-        let mut fr = false;
-        unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, store.cast(), &mut fr) }?;
-        if fr {
-            view = unsafe { sift_f2_parallel_view(rel, store, cx.cast()) };
+        if unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }? {
+            view = unsafe { sift_f2_parallel_view(rel, store, cx.as_ptr().cast()) };
             let v = unsafe { &*view };
             for i in 0..v.npartitions() {
                 let np = v.partition_nparts(i);
@@ -272,13 +274,13 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
                     .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));
             }
         }
-        Ok(ParImage { view, cx: cx.cast(), bytes })
+        Ok(ParImage { view, cx: cx.as_ptr().cast(), bytes })
     })();
     drop(_old_mcxt);
     let im = match res {
         Ok(v) => v,
         Err(e) => {
-            unsafe { pg_mcxt_delete(cx.cast()) };
+            unsafe { pg_mcxt_delete(cx.as_ptr().cast()) };
             return Err(e);
         }
     };
@@ -297,15 +299,12 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     PAR_IMAGES.with(|q| q.borrow_mut().push(rid, subid, im));
     Ok(bytes)
 }
-pub unsafe fn sc_par_init_try(
-    rel: &HostRel,
-    pscan: *mut crate::leaf::scan_prune::CSiftTblF2Parallel,
-) -> Result<usize, SiftError> {
+pub unsafe fn sc_par_init_try(rel: &HostRel, pscan: PgRef<'_, CSiftTblF2Parallel>) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let Some(im) = PAR_IMAGES.with(|q| q.borrow_mut().take_rel(rid)) else {
         return Err(SiftError::invariant("sc_par_init_try: null ParImage"));
     };
-    crate::leaf::par_scan_init(rel, unsafe { &mut *pscan })?;
+    crate::leaf::par_scan_init(rel, unsafe { &mut *pscan.as_ptr() })?;
     if !im.view.is_null() {
         unsafe { sp_freeze_parts(rel, pscan, &*im.view, im.bytes) }?;
     } else {
@@ -313,11 +312,10 @@ pub unsafe fn sc_par_init_try(
         let _ = unsafe { struct_epoch_hold(rel, &*cur) };
         let mut root = crate::f2::scan_prune::CScanRoot::default();
         unsafe { crate::leaf::scan_prune::sp_read_root_try(rel, &mut root) }?;
-        let par = unsafe { &mut *pscan };
-        par.root = root;
+        unsafe { (*pscan.as_ptr()).lock.lock().root = root };
     }
     unsafe {
-        sp_reinit(&mut *pscan);
+        sp_reinit(&*pscan.as_ptr());
         pg_mcxt_delete(im.cx);
     }
     Ok(im.bytes)

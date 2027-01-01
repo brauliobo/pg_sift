@@ -1,10 +1,10 @@
 use crate::host_helpers::{si_append, si_reset};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_host::{Host, SiftError};
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::c::CAbiHost;
@@ -105,44 +105,30 @@ fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
     tags.iter().all(|&t| t == 0)
 }
 #[inline]
-fn col_str_of(col: &SiftColInC, r: usize) -> (*const u8, u32) {
+fn inline_str(col: &SiftColInC, r: usize) -> Option<&[u8]> {
     unsafe {
-        if !col.s.is_null() {
-            ((*col.s.add(r)).cast::<u8>(), *col.slen.add(r))
+        if !col.tag.is_null() && *col.tag.add(r) != 0 {
+            return None;
+        }
+        let (bytes, len) = if !col.s.is_null() {
+            (*col.s.add(r), *col.slen.add(r))
         } else {
             let code = *col.dcode.add(r) as usize;
             let pd = &*col.pdict;
-            ((*pd.p.add(code)).cast::<u8>(), *pd.len.add(code))
-        }
+            (*pd.p.add(code), *pd.len.add(code))
+        };
+        (len as usize <= SIFT_ROW_PACK_INLINE_MAX).then(|| sift_pg_base::guard::opt_slice(bytes.cast(), len as usize))
     }
 }
 pub unsafe fn sift_rs_row_pack_build(
-    rows: *const SiftRowsHeadC,
+    rows: Option<&SiftRowsHeadC>,
     granules_len: u64,
-    out: *mut c_void,
-    built_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *built_out = false;
-            if !out.is_null() {
-                *built_out = row_pack_build_inner(rows, granules_len, out.cast())?;
-            }
-            Ok(())
-        })
-    }
-}
-unsafe fn row_pack_build_inner(
-    rows: *const SiftRowsHeadC,
-    granules_len: u64,
-    dst: *mut sift_pg_base::sys::pg::StringInfoData,
+    dst: &mut sift_pg_base::sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if rows.is_null() {
+        let Some(r) = rows else {
             return Ok(false);
-        }
-        let r = &*rows;
+        };
         if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
             return Ok(false);
         }
@@ -237,19 +223,12 @@ unsafe fn row_pack_build_inner(
                 raw[fixed_at..fixed_at + 2].copy_from_slice(&fixed_bytes.to_le_bytes());
                 for (c, col) in col_ins.iter().enumerate() {
                     if col.kind == SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
-                        let (sp, slen) = col_str_of(col, row_idx);
-                        let ext_tag = !col.tag.is_null() && *col.tag.add(row_idx) != 0;
-                        let is_ext = ext_tag || (slen as usize) > SIFT_ROW_PACK_INLINE_MAX;
-                        let stored = if is_ext {
-                            has_wide = true;
-                            SIFT_ROW_PACK_EXT_SENTINEL
+                        if let Some(bytes) = inline_str(col, row_idx) {
+                            raw.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+                            raw.extend_from_slice(bytes);
                         } else {
-                            slen as u16
-                        };
-                        raw.extend_from_slice(&stored.to_le_bytes());
-                        if !is_ext && slen > 0 {
-                            let sbytes = sift_pg_base::guard::opt_slice(sp, slen as usize);
-                            raw.extend_from_slice(sbytes);
+                            has_wide = true;
+                            raw.extend_from_slice(&SIFT_ROW_PACK_EXT_SENTINEL.to_le_bytes());
                         }
                     }
                 }
@@ -301,7 +280,7 @@ unsafe fn row_pack_build_inner(
             }
         }
         if !built {
-            si_reset(dst.cast());
+            si_reset(core::ptr::from_mut(dst).cast());
             return Ok(false);
         }
         let flags = if has_wide { SIFT_RPACK_FLAG_HAS_WIDE } else { SIFT_RPACK_FLAG_NONE };

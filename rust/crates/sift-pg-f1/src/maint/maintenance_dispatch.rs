@@ -277,7 +277,16 @@ pub(crate) unsafe fn reap_overflow_begin(
             ord: ord_p.cast(),
             scx,
         }));
-        let n = crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, ord_p.cast());
+        let order = crate::table::col::live::dir_clear_order_rs(sift_pg_base::guard::opt_slice(
+            segs.cast(),
+            nsegs.max(0) as usize,
+        ));
+        let mut n = 0;
+        for i in order {
+            ord_p.cast::<c_int>().add(n).write(i);
+            n += 1;
+        }
+        let n = n as c_int;
         Ok(Some((scx, segs, ord_p.cast(), n, fc.1, h.cast())))
     }
 }

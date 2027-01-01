@@ -197,12 +197,6 @@ pub use sift_pg_table::cd::api_io::sift_col_delta_load_chain;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::api_io::sift_col_delta_point;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::cd::api_io::sift_col_delta_scan_attach;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_table::cd::api_io::sift_col_delta_scan_begin;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_table::cd::api_io::sift_col_delta_scan_granule;
-#[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::api_io::sift_col_delta_stage_event;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::api_io::{SiftColDeltaFoldGensArgs, sift_col_delta_fold_gens};
@@ -214,6 +208,12 @@ pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_tail;
 pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_view;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::scan::sift_col_delta_scan_view;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_rs_col_delta_scan_attach;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_rs_col_delta_scan_begin;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_rs_col_delta_scan_granule;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::f2::api_cache::sift_f2_gcache_get;
 #[cfg(feature = "host-pg")]
@@ -237,11 +237,11 @@ pub use sift_pg_table::f2::gcache::sift_rs_f2_gcache_has;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_disk::sift_col_delta_view_tail;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::leaf::cd_disk::{SiftColDeltaLoadChainViewArgs, sift_col_delta_load_chain_view};
-#[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_exec::sift_col_delta_disk_reader;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_exec::sift_col_delta_ops_make;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_exec::{ChainRead, read_chain_view};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_fold::sift_col_delta_patch_widened;
 #[cfg(feature = "host-pg")]

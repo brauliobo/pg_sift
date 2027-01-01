@@ -53,12 +53,8 @@ pub unsafe fn cdict_sort(dr: &mut SiftCDictC) {
         }
     }
 }
-pub unsafe fn sift_csorted_bound(s: *const SiftCSortedC, c: *const SiftColValueC, after: bool) -> u32 {
+unsafe fn sift_csorted_bound(sr: &SiftCSortedC, cr: &SiftColValueC, after: bool) -> u32 {
     unsafe {
-        if s.is_null() || c.is_null() {
-            return 0;
-        }
-        let (sr, cr) = (&*s, &*c);
         sift_host::sort::partition_point_usize(0, sr.n as usize, |m| {
             let mut len = 0u32;
             let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
@@ -67,18 +63,9 @@ pub unsafe fn sift_csorted_bound(s: *const SiftCSortedC, c: *const SiftColValueC
         }) as u32
     }
 }
-pub unsafe fn sift_csorted_range(
-    s: *const SiftCSortedC,
-    op: c_int,
-    c: *const SiftColValueC,
-    from: &mut u32,
-    to: &mut u32,
-) {
+unsafe fn sift_csorted_range(s: &SiftCSortedC, op: c_int, c: &SiftColValueC) -> core::ops::Range<u32> {
     unsafe {
-        if s.is_null() || c.is_null() {
-            return;
-        }
-        let sr = &*s;
+        let sr = s;
         let (f, t) = match op as u32 {
             SIFT_COL_CMP_LT => (0, sift_csorted_bound(s, c, false)),
             SIFT_COL_CMP_LE => (0, sift_csorted_bound(s, c, true)),
@@ -94,8 +81,7 @@ pub unsafe fn sift_csorted_range(
                 (start, end)
             }
         };
-        *from = f;
-        *to = t;
+        f..t
     }
 }
 unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char {
@@ -253,16 +239,15 @@ pub unsafe extern "C" fn sift_cdict_match(
             return count;
         }
         let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: core::ptr::from_ref(dr).cast() };
-        let mut from = 0u32;
-        let mut to = 0u32;
-        sift_csorted_range(&order, op, c, &mut from, &mut to);
-        for i in from..to {
+        let range = sift_csorted_range(&order, op, &*c);
+        let count = range.end - range.start;
+        for i in range {
             let code = *dr.sorted.add(i as usize);
             if let Some(w) = words.get_mut((code >> 6) as usize) {
                 *w |= 1u64 << (code & 63);
             }
         }
-        to - from
+        count
     }
 }
 pub unsafe extern "C" fn sift_cdict_str(d: *const SiftCDictC, code: u32, len: *mut u32) -> *const c_char {

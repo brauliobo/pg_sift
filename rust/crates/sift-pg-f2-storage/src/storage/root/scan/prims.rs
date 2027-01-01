@@ -285,7 +285,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         if granule >= (*(*pin).part).hdr().ngranules || row >= (*(*pin).gdir.add(granule as usize)).nrows {
             return Err(sift_host::SiftError::corrupt_data("sift: a column delta names a row outside its granule"));
         }
-        let gb = crate::host::sift_rs_f2_gcache_get(rel, store, pin, granule)?.cast();
+        let gb = crate::host::sift_rs_f2_gcache_get(rel, store, &*pin, granule)?.as_ptr().cast();
         loc.gb = gb;
         let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
             crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel.as_ptr(), pg.0, granule, out)

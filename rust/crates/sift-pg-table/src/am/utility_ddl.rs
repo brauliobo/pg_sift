@@ -1,14 +1,14 @@
 use crate::am::util::{
     alter_idx_leaf_step, alter_idx_lock_col_leaf, alter_idx_lock_part_leaf, alter_idx_scan_leaf,
-    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf, oid_action_leaf,
-    prepare_drop_indexes_leaf,
+    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf, lock_renamed_index,
+    prepare_drop_indexes_leaf, rename_column_base, sync_created_index,
 };
 use crate::am::utility::wake_built_index;
 use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
-use crate::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg::Node;
 pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
 pub use sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL;
 #[derive(Copy, Clone, Debug, Default)]
@@ -43,13 +43,13 @@ pub struct CEvTrigInfo {
 }
 fn alter_derived_tree(
     oid: u32,
-    stmt: *mut sift_pg_base::sys::pg::AlterTableStmt,
-    cmds: *mut sift_abi::PgList,
+    stmt: PgRef<'_, Node>,
+    cmds: PgListRef<'_, Node>,
     rebind: bool,
     tuning: bool,
 ) -> Result<(), SiftError> {
     let mut children: Vec<u32> = Vec::new();
-    alter_tree_step_leaf(oid, stmt.cast(), cmds.cast(), rebind, tuning, &mut children)?;
+    alter_tree_step_leaf(oid, stmt, cmds, rebind, tuning, &mut children)?;
     for child in children {
         alter_derived_tree(child, stmt, cmds, rebind, tuning)?;
     }
@@ -86,8 +86,14 @@ fn alter_index_options(
                 Some("Create a new derived index with the desired definition."),
             ));
         }
-        alter_derived_tree(locked_oid, stmt.as_ptr().cast(), sc.opts_list.cast(), sc.rebind, sc.tuning)?;
-        let _ = tbl_q(Q_UTIL_ALTER_SET_CMDS, stmt.as_ptr().cast(), sc.rem_list.cast(), 0);
+        alter_derived_tree(
+            locked_oid,
+            stmt,
+            unsafe { PgListRef::from_raw(sc.opts_list.cast()) },
+            sc.rebind,
+            sc.tuning,
+        )?;
+        unsafe { (*stmt.as_ptr().cast::<sift_pg_sys::pg::AlterTableStmt>()).cmds = sc.rem_list.cast() };
         return Ok(());
     }
     if before {
@@ -106,14 +112,17 @@ fn alter_index_options(
     }
     alter_idx_leaf_step(sc.relid, false, sc.rebind, sc.tuning)
 }
-pub fn derived_ddl_dispatch(fcinfo: &sift_abi::HostCallInfo, prepared_drop: *const c_void) -> Result<bool, SiftError> {
+pub fn derived_ddl_dispatch(
+    fcinfo: &sift_abi::HostCallInfo,
+    prepared_drop: Option<PgRef<'_, Node>>,
+) -> Result<bool, SiftError> {
     let ev = evtrig_info_leaf(fcinfo)?;
     if !ev.valid {
         return Ok(true);
     }
     let ev_stmt = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ev.stmt.cast()) };
-    if ev.kind == 1 && ev.stmt.cast_const() != prepared_drop && !ev.concurrent {
-        prepare_drop_indexes_leaf(ev_stmt, ptr::null_mut())?;
+    if ev.kind == 1 && ev_stmt != prepared_drop && !ev.concurrent {
+        prepare_drop_indexes_leaf(ev_stmt, None)?;
     } else if ev.kind == 2 {
         if let Some(stmt) = ev_stmt {
             alter_index_options(stmt, ev.before)?;
@@ -121,30 +130,29 @@ pub fn derived_ddl_dispatch(fcinfo: &sift_abi::HostCallInfo, prepared_drop: *con
     } else if ev.kind == 3 {
         if ev.before {
             if ev.rename_oid != INVALID_OID && ev.rename_owns_col {
-                let _ = oid_action_leaf(1, ev.rename_oid, false, ptr::null_mut())?;
+                lock_renamed_index(ev.rename_oid)?;
             }
         } else {
             let mut ix: Vec<u32> = Vec::new();
-            ddl_indexes_leaf(c"ALTER INDEX".as_ptr(), &mut ix)?;
+            ddl_indexes_leaf(c"ALTER INDEX", &mut ix)?;
             for oid in ix {
-                let _ = oid_action_leaf(2, oid, false, ptr::null_mut())?;
+                rename_column_base(oid)?;
             }
         }
     }
     if !ev.before && ev.kind == 4 {
         if ev.is_derived || ev.is_col_am {
             let mut ix: Vec<u32> = Vec::new();
-            ddl_indexes_leaf(c"CREATE INDEX".as_ptr(), &mut ix)?;
+            ddl_indexes_leaf(c"CREATE INDEX", &mut ix)?;
             for oid in ix {
-                let is_part =
-                    oid_action_leaf(3, oid, ev.is_derived && ev.inh, (usize::from(ev.is_derived) as *mut u8).cast())?;
+                let is_part = sync_created_index(oid, ev.is_derived, ev.inh)?;
                 if is_part || ev.concurrent {
                     wake_built_index(oid)?;
                 }
             }
         }
     } else if !ev.before {
-        let _ = oid_action_leaf(4, INVALID_OID, false, ev.stmt)?;
+        crate::f2::pg::partition_ddl(ev.stmt.cast())?;
     }
     Ok(false)
 }

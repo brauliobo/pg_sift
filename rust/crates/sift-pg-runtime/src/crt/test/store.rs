@@ -50,11 +50,11 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::space_ops::{sift_rs_f1_maint_truncate, sift_rs_f1_space_budget};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use crate::table::col::live::SiftLive2HeaderDataC;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
     pub(crate) use sift_abi::{HostCallInfo, HostRel};
+    pub(crate) use sift_f1_store::live::SiftLive2HeaderDataC;
 }
 pub(super) use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS};
 pub(super) use crate::abi::engine::SIFT_META_SIZE;

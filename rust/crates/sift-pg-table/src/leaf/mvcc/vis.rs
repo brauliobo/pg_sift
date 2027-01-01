@@ -26,15 +26,13 @@ pub unsafe fn vis_deletes_try(
     pdel: Option<&CSiftPendDelIndex>,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, sift_host::SiftError> {
-    let (pin, granule, nrows) = (g.pin, g.granule_id, usize::from(g.nrows));
+    let nrows = usize::from(g.nrows);
     let stype = unsafe { snap_type_of(&*vr.snap) };
     let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
     let dirty = stype == SNAPSHOT_DIRTY;
-    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { DirtySnap::default() };
+    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { (0, 0, 0) };
     let res = (|| -> Result<u16, SiftError> {
-        let dvg =
-            if pin.is_null() { ptr::null() } else { unsafe { pin_dv_granule_res(&*vr.rel, pin.cast(), granule)? } };
-        if let Some(dvg) = unsafe { dvg.as_ref() } {
+        if let Some(dvg) = unsafe { pin_dv_granule_res(&*vr.rel, g)? } {
             if fast {
                 let mut del = [0u64; SIFT_DV_MASK_WORDS];
                 if unsafe { sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) } > 0 {
@@ -51,10 +49,9 @@ pub unsafe fn vis_deletes_try(
             }
         }
         if let Some(px) = pdel
-            && !pin.is_null()
+            && !g.pin.is_null()
         {
-            let tidx = unsafe { pin_tidx_res(&*vr.rel, pin.cast())? };
-            let ti = unsafe { &*tidx.add(granule as usize) };
+            let ti = unsafe { pin_tidx_res(&*vr.rel, g)? };
             if pdel_idx_may_hit_granule(px, ti) {
                 let tids = unsafe { gbuf_tids_res(g)? };
                 for (r, &tid) in tids.iter().enumerate() {
@@ -149,10 +146,9 @@ unsafe extern "C" fn filt_gran_cb(
             if snap_type_of(&*vr.snap) == SNAPSHOT_MVCC
                 && !g.pin.is_null()
                 && ins_all_vis(vr, g)
-                && pin_dv_granule_res(&*vr.rel, g.pin.cast(), g.granule_id)?.is_null()
+                && pin_dv_granule_res(&*vr.rel, g)?.is_none()
             {
-                let tidx = pin_tidx_res(&*vr.rel, g.pin.cast())?;
-                let ti = &*tidx.add(g.granule_id as usize);
+                let ti = pin_tidx_res(&*vr.rel, g)?;
                 if ix.is_none_or(|px| !pdel_idx_may_hit_granule(px, ti))
                     && sift_rs_f2_dense_vblock_mark(ti.tid_min, ti.tid_max, g.nrows, f.vb, f.seen)
                 {
@@ -214,7 +210,7 @@ unsafe extern "C" fn chk_vis_cb(_rel: *mut c_void, tid: u64, loc: *const CSiftF2
     unsafe {
         let p = &mut *arg.cast::<PtVisCtx<'_>>();
         let v = &mut *p.vis.borrow_mut();
-        sift_f2_pg_point(c"sift-fetch-located".as_ptr());
+        sift_f2_pg_point(c"sift-fetch-located");
         let l = &*loc;
         let res = if snap_type_of(&*v.snap) == SNAPSHOT_DIRTY {
             match dirty_ins_res(v, &*l.gb.cast(), l.row, &l.entry, tid) {
@@ -256,7 +252,7 @@ pub unsafe fn locate_visible_res(
                 && chg_vis(&mut vis.borrow_mut(), xm, cm, false)?
             {
                 if stype == SNAPSHOT_DIRTY {
-                    sift_f2_pg_snap_set_dirty(snap.as_ptr().cast(), 0, 0, 0);
+                    snap_set_dirty(snap, 0, 0, 0);
                 }
                 return Ok(false);
             }
@@ -310,8 +306,7 @@ pub unsafe fn locate_visible_res(
             sift_f2_gbuf_unref((*loc).gb);
             (*loc).gb = ptr::null_mut();
         } else if hold_gb {
-            let held = hold_gbuf_try((*loc).gb)?;
-            (*loc).gb = held;
+            hold_location(&*loc)?;
         }
         Ok(p.vis_ok)
     }
@@ -320,8 +315,7 @@ pub unsafe fn tuple_satisfies_try(
     rel: &sift_abi::HostRel,
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut store = store_open_impl(rel.as_ptr())?.cast();
     let tid = sift_f2_pg_slot_tid(slot);
     let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -344,6 +338,5 @@ pub unsafe fn tuple_satisfies_try(
     if ok && !wait {
         unsafe { sift_f2_gbuf_unref(loc.gb) };
     }
-    unsafe { *ok_out = ok };
-    Ok(())
+    Ok(ok)
 }

@@ -7,9 +7,9 @@ use crate::dml::core_gscan::{
 };
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
-    LOAD_RING_UNITS, LOAD_SB_ROWS, LOAD_SBS, Q_F1_GUC_VAL, Q_F1_LOAD_FIELDS, SIFT_SB_PAGES, SIFT_TBL_MAX_OFF,
-    SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_ROOM_STEPS,
-    SIFT_TBL_SETTLE_STEPS, SIFT_TBL_VBLOCKS_SB,
+    LOAD_RING_UNITS, LOAD_SB_ROWS, LOAD_SBS, SIFT_SB_PAGES, SIFT_TBL_MAX_OFF, SIFT_TBL_OPT_BACKPRESSURE,
+    SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_ROOM_STEPS, SIFT_TBL_SETTLE_STEPS,
+    SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::load_ring::{
     CLoadRec, CLoadRun, LoadRingLeader, SIFT_ACTIVE_LOCK_BLKNO, SIFT_BUDGET_MAINT_MEM, SIFT_LOAD_LOCK_BLKNO,
@@ -25,7 +25,6 @@ use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{ROW_EXCL_LOCK, f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err, tbl_pg_void};
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -121,9 +120,7 @@ fn drop_load_relid_rs(relid: u32) -> Result<(), SiftError> {
     load_reg_forget(relid).map_or(Ok(()), LoadState::close)
 }
 fn load_groups_rs(rel: &HostRel, st: &F1TblRel) -> c_int {
-    let info = tbl_q(Q_F1_LOAD_FIELDS, rel.as_ptr().cast(), ptr::null(), 3);
-    let can = (info & 1) != 0;
-    let max_workers = ((info >> 1) & 0x7FFF) as c_int;
+    let (can, max_workers) = crate::table::f2::leaf_fast::load_workers(rel);
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let wbuf_kb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
     sift_rs_f1_load_groups(can, max_workers, maint_mem, wbuf_kb)
@@ -136,7 +133,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
         let mut room = 0;
         for tries in 0..=LOAD_ROOM_TRIES {
             refresh(rel, st)?;
-            let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+            let max_segs = crate::table::f2::leaf_fast::max_segments();
             if st.dir_nsegs() >= max_segs - 2 || st.dir_backpressure() {
                 let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
                 let steps = if f1_opt_int_rs(st.options(), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
@@ -318,7 +315,7 @@ fn load_put_row_rs(
             hasnull = true;
             continue;
         }
-        let is_ext = unsafe { crate::table::f2::leaf_fast::external_attr(a as i64, desc, d) }? != 0;
+        let is_ext = unsafe { crate::table::f2::leaf_fast::external_attr(a, descriptor, d) };
         if is_ext {
             if !used_flat {
                 ld.flat[..ld.natts].copy_from_slice(&values[..ld.natts]);
@@ -419,7 +416,7 @@ fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-        let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100);
+        crate::table::f2::leaf_fast::set_load_from_copy(false);
         if !matches!(ev, 0 | 2 | 4 | 5 | 6) {
             return;
         }
@@ -472,15 +469,15 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
 }
 pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Result<bool, SiftError> {
     let rel_ptr = rel.as_ptr();
-    let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+    let relid = crate::table::leaf::rel_id(rel);
     if let Some(wanted) = with_load_state(relid, |ld| !load_refused_c_rs(ld)) {
         return Ok(wanted);
     }
     let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
-    let in_rec = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 5) != 0;
+    let in_rec = unsafe { sift_pg_base::pg::externs::RecoveryInProgress() };
     let refused = in_rec || bulk_refusal_rs(rel)?.is_some();
     let ring_ok = if !refused {
-        tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 2) != 0 && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
+        crate::table::f2::leaf_fast::load_from_copy() && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
     } else {
         false
     };
@@ -542,8 +539,7 @@ pub(crate) fn load_row_rs(
     cid: u32,
     tid_out: &mut CItemPointerData,
 ) -> Result<(), SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+    let relid = crate::table::leaf::rel_id(rel);
     let (vals_usize, isnull_sl) = row.slices();
     let descriptor = super::seal::descriptor(rel);
     let desc = ptr::from_ref(descriptor).cast_mut();
@@ -623,11 +619,11 @@ pub(crate) fn load_row_rs(
     .ok_or_else(|| SiftError::invariant("missing load state for relation"))?
 }
 pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
-    let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
+    let relid = crate::table::leaf::rel_id(rel);
     let Some(mut ld) = load_reg_take_relid(relid)? else {
         return Ok(());
     };
-    let active_snap = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 6) != 0;
+    let active_snap = unsafe { sift_pg_base::pg::server::ActiveSnapshotSet() };
     let res = if ld.refused { Ok(()) } else { flush_load_rs(&mut ld, rel, active_snap) };
     let _ = ld.close();
     res

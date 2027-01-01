@@ -133,9 +133,10 @@ pub unsafe fn sift_drop_clear_vm(
         }
         let ranges = pg_alloc(ptr::null_mut(), (ngens.max(1) as usize) * 8, false);
         let nranges = sift_drop_vm_ranges(parts.cast(), np, gens, ngens, ranges.cast());
-        crate::host::sift_tbl_vm_clear_ranges(rel.as_ptr(), ranges.cast(), nranges);
+        let spans = sift_pg_base::guard::opt_slice_mut(ranges.cast(), nranges as usize);
+        crate::host::sift_tbl_vm_clear_ranges(rel, spans);
         if nranges > 0 && sift_f2v_drop_vm_note_eligible(rel) {
-            crate::host::sift_tbl_vm_note_orphans(rel.as_ptr());
+            crate::host::sift_tbl_vm_note_orphans(rel);
         }
         pg_free(ranges);
     }

@@ -28,14 +28,19 @@ pub(crate) fn unit_presence(seg: Segment<'_>, col: c_int, u: u32) -> Result<Opti
             // SAFETY: the list has room for all members of the set, whose bytes are in `blob`.
             let keys = unsafe {
                 let keys: *mut i64 = host_alloc(ptr::null_mut(), (set.n as usize).max(1) * 8, 8, false).cast();
-                sift_cset_members(&set, keys);
+                for (i, key) in sift_cset_members(&set).enumerate() {
+                    keys.add(i).write(key);
+                }
                 keys
             };
             Some(SiftCPresenceC { nkeys: set.n, keys, ..Default::default() })
         }
-        SIFT_CSET_PRES_K => {
-            Some(SiftCPresenceC { wbase: set.base / 64, nwords: set.nbits / 64, words: set.data, ..Default::default() })
-        }
+        SIFT_CSET_PRES_K => Some(SiftCPresenceC {
+            wbase: set.base / 64,
+            nwords: set.nbits / 64,
+            words: set.data.as_ptr(),
+            ..Default::default()
+        }),
         _ => None,
     })
 }
@@ -83,7 +88,7 @@ pub(crate) fn key_table(seg: Segment<'_>, col: c_int) -> Result<Option<&SiftCHis
 /// The bytes of the run that is `at` in the stream.
 pub(crate) fn run_blob(seg: Segment<'_>, at: u64, run: &SiftCRunC) -> Result<Vec<u8>, SiftError> {
     // SAFETY: the run is a reference.
-    let mut blob = vec![0u8; unsafe { sift_crun_total(run) } as usize];
+    let mut blob = vec![0u8; sift_crun_total(run) as usize];
     seg.read(at, &mut blob)?;
     Ok(blob)
 }

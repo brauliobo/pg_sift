@@ -1,11 +1,9 @@
 use crate::cd::compact::CSiftColDeltaChain;
-use crate::cd::dir_cov_pg::{
-    CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
-};
+use crate::cd::dir_cov_pg::{CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries};
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
-use crate::common::host_err;
+
 use crate::host::sift_rs_col_delta_batch_add;
 use crate::host::{sift_col_delta_run_feed, sift_col_delta_run_init};
 use crate::host::{sift_rs_col_delta_stage_by_part, sift_rs_col_delta_stage_release};
@@ -13,7 +11,7 @@ use crate::host_helpers::{host_alloc, host_free};
 use crate::types::CSiftColDeltaStage;
 use crate::types::{CSiftColDeltaBatch as FmBatch, CSiftColDeltaRun};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -26,65 +24,27 @@ unsafe fn read_hdr(rec: *const u8) -> SiftColDeltaEntryHdr {
     unsafe { ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()) }
 }
 pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
-    cd: *mut CSiftColDeltaStage,
+    stage: &CSiftColDeltaStage,
     pressure: bool,
     serializable: bool,
-    ord_out: &mut *mut c_int,
-    nlive_out: &mut c_int,
-    pages_out: &mut *mut u32,
-    npages_out: &mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<(Vec<c_int>, Vec<u32>), SiftError> {
     unsafe {
-        let mut ord = ptr::null_mut();
-        let mut nlive: c_int = 0;
-        sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)?;
-        let mut pgs: *mut u32 = ptr::null_mut();
-        let mut npages: c_int = 0;
-        if nlive > 0 && serializable && !ord.is_null() {
-            let n = nlive as usize;
-            let mut blks: Vec<u32> = {
-                let stage = &*cd;
-                let ord_slice = opt_slice(ord, n);
-                let mut v = Vec::with_capacity(n);
-                for &idx in ord_slice {
-                    let rec = (*stage.items.add(idx as usize)).rec;
-                    v.push(read_hdr(rec).tid_blk);
-                }
-                v
-            };
-            let uniq = sift_abi::sorted::sort_dedup(&mut blks);
-            {
-                let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
-                if buf.is_null() {
-                    return Err(SiftError::oom("out of memory allocating serializable conflict blocks", String::new()));
-                }
-                if uniq > 0 {
-                    sift_pg_base::guard::copy_opt(blks.as_ptr(), buf, uniq);
-                }
-                pgs = buf;
-                npages = uniq as i32;
-            }
+        let order = sift_rs_col_delta_stage_by_part(stage, pressure)?;
+        let mut pages = Vec::new();
+        if serializable {
+            pages.extend(order.iter().map(|&idx| read_hdr((*stage.items.add(idx as usize)).rec).tid_blk));
+            let n = sift_abi::sorted::sort_dedup(&mut pages);
+            pages.truncate(n);
         }
-        *ord_out = ord;
-        *nlive_out = nlive;
-        *pages_out = pgs;
-        *npages_out = npages;
-        Ok(())
+        Ok((order, pages))
     }
 }
-pub unsafe fn sift_rs_cdf_run_fast_check(
-    cd: *const CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    manifest_gen: u64,
-) -> bool {
-    if cd.is_null() || ord.is_null() || manifest_gen == 0 {
+pub unsafe fn sift_rs_cdf_run_fast_check(stage: &CSiftColDeltaStage, ord: &[c_int], manifest_gen: u64) -> bool {
+    if manifest_gen == 0 {
         return false;
     }
     unsafe {
-        let stage = &*cd;
-        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
+        for &idx in ord {
             let idx = idx as usize;
             let it = &*stage.items.add(idx);
             if !it.rec.is_null() && it.manifest_gen != manifest_gen {
@@ -94,55 +54,28 @@ pub unsafe fn sift_rs_cdf_run_fast_check(
     }
     true
 }
-pub unsafe fn sift_rs_cdf_run_gens_in(
-    cd: *const CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    live_gens: *const u64,
-    nlive: c_int,
-) -> bool {
-    if cd.is_null() || ord.is_null() {
-        return true;
-    }
-    let (live, rec_gens) = unsafe {
-        let stage = &*cd;
-        let mut rg = Vec::with_capacity((hi - lo).max(0) as usize);
-        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
-            let idx = idx as usize;
-            let rec = (*stage.items.add(idx)).rec;
-            if !rec.is_null() {
-                rg.push(read_hdr(rec).part_gen);
-            }
-        }
-        (opt_slice(live_gens, nlive.max(0) as usize), rg)
-    };
+pub unsafe fn sift_rs_cdf_run_gens_in(stage: &CSiftColDeltaStage, ord: &[c_int], live: &[u64]) -> bool {
+    let rec_gens: Vec<_> = ord
+        .iter()
+        .filter_map(|&idx| unsafe {
+            let rec = (*stage.items.add(idx as usize)).rec;
+            (!rec.is_null()).then(|| read_hdr(rec).part_gen)
+        })
+        .collect();
     chain::partition_gens_cover_all(live, &rec_gens)
 }
 pub unsafe fn sift_rs_cdf_build_batch(
-    cd: *const CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
+    stage: &CSiftColDeltaStage,
+    ord: &[c_int],
     next_fxid: u64,
-    batch: *mut FmBatch,
+    batch: &mut FmBatch,
 ) -> Result<(), SiftError> {
     let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
     unsafe {
         let mut run: CSiftColDeltaRun = FromZeros::new_zeroed();
         sift_col_delta_run_init(&mut run);
-        let stage = &*cd;
-        for k in lo.max(0)..=hi.max(lo) {
-            let rec = if k < hi {
-                let idx = *ord.add(k as usize) as usize;
-                let r = (*stage.items.add(idx)).rec;
-                if r.is_null() {
-                    continue;
-                }
-                r
-            } else {
-                ptr::null()
-            };
+        let records = ord.iter().map(|&idx| (*stage.items.add(idx as usize)).rec.cast_const()).filter(|p| !p.is_null());
+        for rec in records.chain(core::iter::once(ptr::null())) {
             let n = sift_col_delta_run_feed(&mut run, rec, out.as_mut_ptr()) as usize;
             let mut rest = &out[..n];
             while !rest.is_empty() {
@@ -154,15 +87,10 @@ pub unsafe fn sift_rs_cdf_build_batch(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdf_release_run(
-    cd: *mut CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cdf_release_run(cd: &mut CSiftColDeltaStage, ord: &[c_int]) -> Result<(), SiftError> {
     unsafe {
-        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
-            if !(*(*cd).items.add(idx as usize)).rec.is_null() {
+        for &idx in ord {
+            if !(*cd.items.add(idx as usize)).rec.is_null() {
                 sift_rs_col_delta_stage_release(cd, idx)?;
             }
         }
@@ -170,63 +98,44 @@ pub unsafe fn sift_rs_cdf_release_run(
     Ok(())
 }
 pub unsafe fn sift_rs_cdf_split_fallback(
-    cd: *mut CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
+    cd: &mut CSiftColDeltaStage,
+    ord: &[c_int],
     rem: u32,
-    sp_out: &mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<usize, SiftError> {
     unsafe {
-        let sp = {
-            let stage = &*cd;
-            chain::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
-                let idx = *ord.add(k) as usize;
-                !(*stage.items.add(idx)).rec.is_null()
-            }) as i32
-        };
-        sift_rs_cdf_release_run(cd, ord, lo, sp)?;
-        *sp_out = sp;
-        Ok(())
+        let sp = chain::fallback_split_point(0, ord.len(), rem, |k| !(*cd.items.add(ord[k] as usize)).rec.is_null());
+        sift_rs_cdf_release_run(cd, &ord[..sp])?;
+        Ok(sp)
     }
 }
 pub unsafe fn sift_rs_cddir_chain_read_full(
-    anchor: *const Anchor,
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CSiftColDeltaPrune,
-    out: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
+    anchor: &Anchor,
+    reader: &CSiftColDeltaPageReader,
+    prune: Option<&CSiftColDeltaPrune>,
+    out: &mut CSiftColDeltaChain,
+) -> Result<*const c_char, SiftError> {
     unsafe {
-        *why_out = ptr::null();
-        let res = sift_rs_cddir_read_dir_chain(anchor, reader, 0, true, true)?;
-        (*out).dir_blks = res.dir_blks;
-        (*out).ndir = res.ndir;
-        let (ents, cov, ncov, comp) = (res.entries, res.cov, res.ncov, res.cov_complete);
-        let mut why = res.why;
-        if !why.is_null() {
-            *why_out = why;
-            return Ok(());
+        let res = sift_rs_cddir_read_dir_chain(anchor, reader, true)?;
+        out.dir_blks = res.dir_blks;
+        out.ndir = res.ndir;
+        if !res.why.is_null() {
+            return Ok(res.why);
         }
-        let npages = i32::from((*anchor).npages);
-        let st2 = if comp {
-            sift_rs_cddir_read_entries_cov((ents, npages), (cov, ncov), reader, prune, out, &mut why, &mut eb)
-        } else {
-            sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
-        };
-        if !cov.is_null() {
-            host_free(cov);
+        let result = sift_rs_cddir_read_entries(
+            opt_slice(res.entries, usize::from(anchor.npages)),
+            res.cov_complete.then(|| opt_slice(res.cov, res.ncov as usize)),
+            reader,
+            prune,
+            out,
+        );
+        if !res.cov.is_null() {
+            host_free(res.cov);
         }
-        if !ents.is_null() {
-            host_free(ents);
+        if !res.entries.is_null() {
+            host_free(res.entries);
         }
-        if st2 != SiftStatus::Ok {
-            return Err(host_err(st2, &eb));
-        }
-        *why_out = why;
+        result
     }
-    Ok(())
 }
 unsafe fn collect_page_checked(
     col: &mut crate::types::CSiftColDeltaCollector,

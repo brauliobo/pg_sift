@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-use crate::hooks::sift_like_longest_run;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
@@ -491,10 +490,10 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
             if tag_of(k.cast()) == TAG_CONST && ((nodes::constant(k.cast())[2] >> 32) & 1) == 0 {
                 let k0 = nodes::constant(k.cast());
                 let tx = catalog::packed_bytes(k0[3])?;
-                let mut run = vec![0u8; tx.1 as usize + 1];
-                let n = unsafe { sift_like_longest_run(u2p(tx.0), tx.1 as c_int, run.as_mut_ptr().cast()) };
-                if n >= SIFT_LIKE_INFIX_MIN {
-                    let pat = escape_like_infix(&run[..n as usize]);
+                let input = unsafe { sift_pg_base::guard::opt_slice(u2p::<u8>(tx.0), tx.1 as usize) };
+                let (_, run) = sift_shred::like::parse_like_shape(input, Some(b'\\'));
+                if run.len() >= SIFT_LIKE_INFIX_MIN as usize {
+                    let pat = escape_like_infix(&run);
                     let txt =
                         crate::plan::host::pg::text_with_len(pat.as_ptr() as *mut PgNode, (pat.len() as u64) as i64)?;
                     let mc = make_const(TEXTOID, -1, k0[2] as u32, -1, (txt) as usize as u64, false, false)?;

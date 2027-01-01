@@ -1,5 +1,4 @@
 pub mod col_opts;
-pub mod entry;
 pub mod leaf;
 pub mod ops_upgrade;
 pub mod opts;

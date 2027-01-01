@@ -1,5 +1,4 @@
 use crate::leaf::cd_disk::*;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn disk_append_head_cb(
     ctx: *mut c_void,
@@ -25,7 +24,7 @@ unsafe extern "C" fn disk_dir_data_head_cb(ctx: *mut c_void, dh: u32) -> u32 {
     }
 }
 fn flush_new_pages(d: &mut DiskChainRs) -> Result<(), SiftError> {
-    unsafe { crate::leaf::cd_newlog_end(d.new_pages.as_mut_ptr().cast()) }
+    crate::host::newlog_end_inner(&mut d.new_pages)
 }
 unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -> u32 {
     unsafe {
@@ -33,39 +32,30 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
         let (pid, rel) = ((*d.entry).part_id as u32, d.rel);
         crate::common::tbl_pg_val(rel, || {
             flush_new_pages(d)?;
-            let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES as usize] = FromZeros::new_zeroed();
-            let (mut cov, mut ncov) = (ptr::null_mut(), 0u32);
             let mut dr =
                 CSiftColDeltaDiskReader { rel, part_id: pid, snap_manifest_ver: 0, head_mask: ptr::null_mut() };
             let r = sift_col_delta_disk_reader(&mut dr);
-            let mut lo = CFullTransactionId { value: 0 };
-            let mut hi = CFullTransactionId { value: 0 };
-            let why =
-                sift_cddir_cov_promote_entries(dh, np, &r, ent.as_mut_ptr(), (&mut cov, &mut ncov), (&mut lo, &mut hi));
-            if !why.is_null() {
-                let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
-                return Err(cd_corrupt_err(&*rel, &format!("{ws} (partition {pid}).")));
-            }
+            let crate::cd::dir_io::Promotion { entries, coverage, lo, hi } =
+                crate::cd::dir_io::promote_entries(dh, np, &r, &*rel, pid)?;
+            let ncov = coverage.len() as u32;
             let blk = sift_fsm_alloc_meta_page(&*rel);
             let gen_id = sift_manifest_new_gen(rel, 1);
             let v2 = sift_rs_cddir_promote_fits_v2(np, ncov);
             fmt_dir_pg_gen(DirPageGenSpec {
-                rel,
+                rel: &*rel,
                 blk,
                 gen_id,
                 pid,
                 next: INVALID_BLOCK_NUMBER,
                 pb: 0,
                 pfx: 0,
-                f: ent.as_ptr(),
-                nf: np,
+                entries: &entries,
                 v2,
-                c: cov,
-                nc: ncov,
-                lo: lo.value,
-                hi: hi.value,
+                coverage: &coverage,
+                lo,
+                hi,
             })?;
-            sift_pg_base::guard::free_opt(cov);
+
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
             }
@@ -84,29 +74,28 @@ unsafe extern "C" fn disk_dir_add_cb(
     let rel = d.rel;
     let pid = unsafe { (*d.entry).part_id as u32 };
     let is_idx = crate::leaf::rel_is_index(unsafe { &*rel });
-    let mut dc = DiskDirCtx { d, pid, hbuf: 0, tbuf: 0 };
-    let mut head = dh;
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::cd_visit_id(11);
-            crate::leaf::cd_newlog_end(d.new_pages.as_mut_ptr().cast())?;
+            flush_new_pages(d)?;
             d.tail_committed = false;
-            sift_rs_disk_dir_add(DiskDirAddReq {
-                ctx: ptr::from_mut(&mut dc).cast(),
-                rel,
-                op_fn: dd_op_rs,
+            let result = sift_rs_disk_dir_add(DiskDirAddReq {
+                rel: &*rel,
                 part_id: pid,
                 is_index: is_idx,
                 dh,
-                blks,
-                parts,
-                n,
-                alloc_blks: opt_slice(d.alloc_blks.as_ptr(), (d.alloc_blks.len() as i32).max(0) as usize),
+                blks: opt_slice(blks, n.max(0) as usize),
+                parts: opt_slice(parts, n.max(0) as usize),
+                alloc_blks: &d.alloc_blks,
                 has_capture: !d.capture.is_null(),
                 tail_blk: d.tail_blk,
-                head_out: &mut head,
             })?;
-            Ok(head)
+            d.tail_committed = result.tail_committed;
+            if result.replaced_head && dh != INVALID_BLOCK_NUMBER {
+                d.replace_blks.push(dh);
+            }
+            d.alloc_blks.extend(result.created_blks.into_iter().filter(|&blk| blk != INVALID_BLOCK_NUMBER));
+            Ok(result.new_head)
         })
     }
 }
@@ -142,7 +131,7 @@ unsafe extern "C" fn disk_new_page_cb(
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
             }
-            let page: *mut u8 = crate::leaf::cd_newlog_page(d.new_pages.as_mut_ptr().cast(), blk)?;
+            let page: *mut u8 = crate::host::newlog_page_inner(&mut d.new_pages, blk)?;
             sift_col_delta_page_init(page, gen_id, pid, prev, depth);
             let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>();
             let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>();
@@ -204,38 +193,17 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
         });
     }
 }
-pub unsafe fn cdio_append_in_place_try(
-    d_p: *mut DiskChainRs,
-    h: u32,
-    dh: u32,
-    b: *mut CSiftColDeltaBatch,
-    next: u64,
-    whole: bool,
-    ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { &mut *d_p };
-    let res = append_in_place_rs(d, h, dh, unsafe { &mut *b }, next, whole)?;
-    *ok = res;
-    Ok(())
+pub unsafe fn cdio_dir_newest_data_try(d: &DiskChainRs, dh: u32) -> Result<u32, SiftError> {
+    unsafe { cddir_newest_data_rs(&*d.rel, (*d.entry).part_id as u32, dh) }
 }
-pub unsafe fn cdio_dir_newest_data_try(
-    d_p: *mut DiskChainRs,
-    dh: u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { &*d_p };
-    let pid = unsafe { (*d.entry).part_id as u32 };
-    let blk = cddir_newest_data_rs(unsafe { &*d.rel }, pid, dh)?;
-    *out = blk;
-    Ok(())
-}
-pub unsafe fn sift_col_delta_disk_writer(d_p: *mut DiskChainRs) -> CSiftColDeltaWriter {
-    let d = unsafe { &mut *d_p };
-    unsafe { crate::leaf::cd_newlog_init(d.new_pages.as_mut_ptr().cast(), &*d.rel) };
+pub unsafe fn sift_col_delta_disk_writer(d: &mut DiskChainRs) -> CSiftColDeltaWriter {
     d.tail_blk = if d.capture.is_null() { partentry_disk_tail_blk(unsafe { &*d.entry }) } else { INVALID_BLOCK_NUMBER };
     d.tail_committed = false;
+    disk_writer(d)
+}
+pub(crate) fn disk_writer(d: &mut DiskChainRs) -> CSiftColDeltaWriter {
     CSiftColDeltaWriter {
-        ctx: d_p.cast(),
+        ctx: ptr::from_mut(d).cast(),
         append_head: disk_append_head_cb,
         dir_data_head: disk_dir_data_head_cb,
         dir_promote: disk_dir_promote_cb,

@@ -5,6 +5,7 @@ use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
 use crate::am::wal::check_publication_res;
 use crate::cd::foreign::sift_col_delta_foreign_forget;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_ANY};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 use crate::f2::api_cache::sift_f2_gcache_forget;
 use crate::f2::defaults_paths::sift_rs_tbl_f2_check_ncols;
 use crate::host::{
@@ -21,11 +22,12 @@ use crate::leaf::{
 use crate::lock::tier1::sift_tbl_rowlock_forget_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
 use crate::types::{CPendDelRec, CSiftPartitionEntry};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{BLCKSZ, FROZEN_XID};
 use sift_host::SiftError;
@@ -61,9 +63,6 @@ struct RewriteCounts {
     vacuumed: f64,
     recently_dead: f64,
 }
-pub fn dml_blcksz() -> c_int {
-    BLCKSZ as i32
-}
 unsafe fn forget_file(rel: &HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
@@ -75,11 +74,17 @@ unsafe fn forget_file(rel: &HostRel) {
 }
 pub unsafe fn am_set_new_filelocator_try(
     rel: &HostRel,
-    nl: *const c_void,
+    nl: &CRelFileLocator,
     pers: c_char,
-    fx: *mut u32,
-    mm: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(u32, u32), SiftError> {
+    if BLCKSZ != 8192 {
+        return Err(raise_pg_err(
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
+            "sift_table needs BLCKSZ 8192",
+            Some(&format!("This server has BLCKSZ {BLCKSZ}.")),
+            Some("Use a PostgreSQL build with the default 8 kB block size."),
+        ));
+    }
     let natts = crate::leaf::aux::rel_natts(rel)?;
     let mut live = 0;
     for a in 1..=natts {
@@ -90,27 +95,23 @@ pub unsafe fn am_set_new_filelocator_try(
         }
     }
     sift_rs_tbl_f2_check_ncols(rel, live)?;
-    let _ = unsafe { check_publication_res(rel.as_ptr())? };
+    check_publication_res(rel)?;
     sift_xact_touch();
-    let mut io = CSiftF2PgIo { cp0: nl, a: pers as u8 as u32, ..Default::default() };
+    let mut io = CSiftF2PgIo { cp0: ptr::from_ref(nl).cast(), a: pers as u8 as u32, ..Default::default() };
     c_op(1, &mut io)?;
-    unsafe {
-        *fx = io.a;
-        *mm = io.b;
-    }
     unsafe { sift_r3_stage_flush_with_deletes(rel.as_ptr()) }?;
     unsafe { sift_r3_stage_discard(rel.as_ptr()) }?;
     sift_fsm_cache_discard_rel(rel);
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
         manifest_invalidate(&sloc)?;
-        sift_xact_track_file(nl.cast());
+        sift_xact_track_file(ptr::from_ref(nl).cast());
     }
     if pers != RELPERSISTENCE_TEMP as c_char {
-        let mut init_io = CSiftF2PgIo { cp0: nl, a: pers as u8 as u32, ..Default::default() };
+        let mut init_io = CSiftF2PgIo { cp0: ptr::from_ref(nl).cast(), a: pers as u8 as u32, ..Default::default() };
         c_op(2, &mut init_io)?;
     }
-    Ok(())
+    Ok((io.a, io.b))
 }
 pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { forget_file(rel) };
@@ -120,30 +121,29 @@ pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError>
     c_op(2, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() })?;
     let store = store_open_impl(rel.as_ptr())?;
     unsafe {
-        sift_tbl_f2_tid_reset(store.cast());
+        sift_tbl_f2_tid_reset(&*store);
         sift_tbl_vm_lease_release(rel.as_ptr());
     }
     c_op(4, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() })?;
     Ok(())
 }
-pub unsafe fn am_copy_data_try(rel: &HostRel, nl: *const c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_stage_flush_with_deletes(rel.as_ptr())?;
         forget_file(rel);
-        c_op(5, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), cp0: nl, ..Default::default() })?;
+        c_op(5, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), cp0: ptr::from_ref(nl).cast(), ..Default::default() })?;
         Ok(())
     }
 }
-pub unsafe fn am_estimate_size_try(
-    rel: &HostRel,
-    aw: *mut i32,
-    pg: *mut u32,
-    tp: *mut f64,
-    av: *mut f64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn am_estimate_size_try(rel: &HostRel, widths: Option<&mut [i32]>) -> Result<(u32, f64, f64), SiftError> {
+    let mut av = 0.0;
     let (mut u1, mut u2) = (0u32, 0u32);
-    unsafe { sift_tbl_vm_fractions(rel.as_ptr(), 0, &mut u1, &mut u2, av) };
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: aw.cast(), ..Default::default() };
+    unsafe { sift_tbl_vm_fractions(rel.as_ptr(), 0, &mut u1, &mut u2, &mut av) };
+    let mut io = CSiftF2PgIo {
+        p0: rel.as_ptr().cast(),
+        p1: widths.map_or(ptr::null_mut(), |a| a.as_mut_ptr().cast()),
+        ..Default::default()
+    };
     c_op(6, &mut io)?;
     let nblks = io.a;
     let mut rows = 0u64;
@@ -154,11 +154,7 @@ pub unsafe fn am_estimate_size_try(
             rows = io.i0 as u64;
         }
     }
-    unsafe {
-        *tp = rows as f64;
-        *pg = if rows == 0 { 0 } else { nblks.max(1) };
-    }
-    Ok(())
+    Ok((if rows == 0 { 0 } else { nblks.max(1) }, rows as f64, av))
 }
 fn rw_seen_all(oldest: u32, x: u32) -> bool {
     x < FIRST_NORMAL_XID || sift_abi::xid::xid_precedes(x, oldest)
@@ -279,7 +275,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
                 if v2 {
                     let loc = sift_tbl_f2_scan_location(&*sc.cast());
                     let tid = sift_f2_pg_slot_tid(slot);
-                    let rs = sift_row_state_at(ot, tid, ptr::from_ref(&loc).cast());
+                    let rs = sift_row_state_at(ot, tid, &loc);
                     let xm_fl = if rs.xmax != 0 { sift_f2_pg_xid_flags(rs.xmax) } else { 0 };
                     let xm = if rs.xmax != 0 && (xm_fl & 0b101) != 0 { rs.xmax } else { 0 };
                     if xm != 0 && (rw_seen_all(r.oldest, xm) || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0)) {
@@ -287,7 +283,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
                         continue;
                     }
                     let sa = crate::leaf::snapshot_any()?;
-                    let mut ins = sift_row_version_at(ot, tid, sa.as_ptr(), ptr::from_ref(&loc).cast(), rs);
+                    let mut ins = sift_row_version_at(ot, tid, sa.as_ptr(), &loc, rs);
                     rw_put_ver(&mut r, slot, ins.xmin, ins.cmin, xm, rs.cmax)?;
                     r.hide.clear();
                     if xm != 0 {
@@ -323,7 +319,7 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
                         };
                         c_op(15, &mut f_io)?;
                         let sn = f_io.p2;
-                        ins = sift_row_version_at(ot, tid, sn.cast(), ptr::from_ref(&loc).cast(), rs);
+                        ins = sift_row_version_at(ot, tid, sn.cast(), &loc, rs);
                         rw_put_ver(&mut r, &*before.cast(), ins.xmin, ins.cmin, rep.xmin, rep.cmin)?;
                         sift_pg_base::guard::free_opt(sn);
                     }

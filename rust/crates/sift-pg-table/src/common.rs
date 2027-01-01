@@ -26,8 +26,6 @@ pub use sift_pg_base::guard::err_from_buf;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
-use sift_shm::RelFileLocator;
-#[cfg(feature = "host-pg")]
 use sift_table_f2::lock::RowLockKey;
 #[cfg(feature = "host-pg")]
 use std::ffi::CString;
@@ -177,23 +175,12 @@ pub struct CSiftMxMembers {
     pub n: i32,
 }
 #[cfg(feature = "host-pg")]
-pub const SIFT_ASK_MAX: usize = 32;
-#[cfg(feature = "host-pg")]
-pub const SIFT_ASK_ROUNDS: i32 = 4;
-#[repr(C)]
+pub use sift_table_f2::lock::mxid::{SIFT_ASK_MAX, SIFT_ASK_ROUNDS};
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXidAsk {
     pub rel: *mut sift_abi::HostRel,
-    pub n: i32,
-    pub nq: i32,
-    pub rounds: i32,
-    pub xid: [u32; SIFT_ASK_MAX],
-    pub state: [u8; SIFT_ASK_MAX],
-    pub q: [u32; SIFT_ASK_MAX],
-    pub gone_q: u64,
-    pub gone_fxid: u64,
-    pub gone: bool,
+    pub answers: sift_table_f2::lock::mxid::XidAskBuf,
 }
 /// What taking a row lock needs from outside the stripe of the row.
 #[cfg(feature = "host-pg")]
@@ -229,12 +216,7 @@ pub fn unsupported_format_major_err(kind: &str, major: u16, ver: &str, hint: &st
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn router_ops_or_err<T>(
-    kind: &str,
-    major: u16,
-    table: &[(u16, *const T)],
-    hint: &str,
-) -> Result<*const T, SiftError> {
+pub fn router_ops_or_err<T: Copy>(kind: &str, major: u16, table: &[(u16, T)], hint: &str) -> Result<T, SiftError> {
     for &(m, ops) in table {
         if m == major {
             return Ok(ops);
@@ -373,11 +355,6 @@ pub unsafe fn rs_out<T: Copy>(
     // SAFETY: delegates to `pg_rs_call`.
     unsafe { crate::types::pg_rs_call(rel, |eb| f(&mut out, eb)) };
     out
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub const fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn init_page_recs<'a>(

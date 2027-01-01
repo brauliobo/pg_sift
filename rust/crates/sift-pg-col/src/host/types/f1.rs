@@ -548,3 +548,12 @@ pub struct SiftColPreStatsC {
     pub sunits: f64,
     pub sgroups: f64,
 }
+#[derive(Debug, Copy, Clone)]
+pub struct SetSummary<'c> {
+    pub kind: u8,
+    pub aux: u8,
+    pub n: u32,
+    pub base: i64,
+    pub nbits: u64,
+    pub data: &'c [u8],
+}

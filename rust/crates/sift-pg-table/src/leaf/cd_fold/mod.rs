@@ -6,29 +6,21 @@ use sift_pg_col::gran::chunk_api::{sift_part_granule_dir, sift_part_read_tids};
 mod api;
 #[cfg(feature = "testing")]
 use crate::cd::api::sift_col_delta_sorted_gens;
-use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_replace_segment_release_valid;
 use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource};
 #[cfg(feature = "testing")]
-use crate::cd::compact::{
-    CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class, sift_col_delta_pass_end,
-};
+use crate::cd::compact::{CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class};
 use crate::cd::delta_events::sift_tbl_cd_foreign_writers_into;
-use crate::cd::dir_cov::{sift_cddir_cov_page_room, sift_cddir_page_is_v2};
-use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader};
-use crate::cd::fold_engine::CPartDensityIn;
+
+use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader};
+
 use crate::cd::foreign::CSiftColDeltaEntryHdr as ForeignEntryHdr;
 use crate::cd::foreign::{sift_rs_foreign_evict_one, sift_rs_foreign_oldest};
-use crate::cd::orch::{
-    sift_col_delta_chain_out_begin, sift_col_delta_chain_out_disk, sift_col_delta_chain_out_feed,
-    sift_col_delta_chain_out_free, sift_col_delta_chain_out_seal, sift_col_delta_disk_abort,
-    sift_col_delta_disk_finish,
-};
+use crate::cd::orch::CarryChain;
 use crate::cd::point::CSiftColDeltaTarget;
-use crate::cd::trail::{
-    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents, sift_rs_trail_info,
-};
+use crate::cd::trail::sift_rs_trail_extents;
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::common::pg_alloc_in;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE, SNAPSHOT_MVCC,
 };
@@ -49,13 +41,13 @@ use crate::leaf::cd_disk::{
 };
 use crate::leaf::cd_exec::{CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add};
 pub use crate::leaf::cd_fold::api::*;
-use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info};
+use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info};
 use crate::rows::{FoldRows, kind_code};
 #[cfg(feature = "testing")]
 use crate::types::CSiftColDeltaRecs;
 use crate::types::{
-    CCacheKind, CGranuleDesc, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf, CSiftPartTailView,
-    CSiftPartitionEntry, CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CGranuleDesc, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf, CSiftPartitionEntry,
+    CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -64,7 +56,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
-use sift_abi::format::SIFT_PART_EXT_REMOTE;
+
 use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -72,7 +64,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_base::zero::FromZeros;
@@ -80,18 +72,18 @@ use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::group_payload::fold_group;
-unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
+unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch> {
     let n = it.n.max(0) as usize;
     if n == 0 {
-        return ptr::null();
+        return None;
     }
     if n == 1 {
         if it.at[0] == it.end[0] {
-            return ptr::null();
+            return None;
         }
         let p = it.at[0];
         it.at[0] = unsafe { p.add(1) };
-        return p;
+        return Some(unsafe { *p });
     }
     let mut best: Option<usize> = None;
     for i in 0..n {
@@ -107,9 +99,7 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
             }
         };
     }
-    let Some(bi) = best else {
-        return ptr::null();
-    };
+    let bi = best?;
     let winner = it.at[bi];
     let wk = unsafe { ((*winner).attnum, (*winner).row_ordinal) };
     it.at[bi] = unsafe { it.at[bi].add(1) };
@@ -122,7 +112,7 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
             it.at[i] = unsafe { it.at[i].add(1) };
         }
     }
-    winner
+    Some(unsafe { *winner })
 }
 sift_pg_base::pg_backend_local! {
     static FOREIGN_REGISTERED: Cell<bool> = const { Cell::new(false) };
@@ -153,162 +143,81 @@ pub unsafe fn cd_trail_read_blk_try(
 ) -> Result<*const c_char, sift_host::SiftError> {
     unsafe { crate::leaf::cd_cb_read_try((r.read as *mut u8).cast(), r.ctx, blk, dst) }
 }
-pub unsafe fn cd_entry_part_id(e: *const CSiftPartitionEntry) -> u64 {
-    unsafe { (*e).part_id }
-}
 #[derive(Debug)]
-pub struct CdFoEnvOpenReq<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub rel: *mut HostRel,
-    pub parts: *const c_void,
-    pub np: c_int,
-    pub hz_u64: u64,
-    pub out_store: &'a0 mut *mut c_void,
-    pub out_ncols: &'a1 mut c_int,
-    pub out_cx: &'a2 mut *mut sift_abi::HostMemCtx,
-    pub out_hc: &'a3 mut *mut c_void,
-    pub out_hz: *mut CSiftColDeltaHorizon,
-    pub out_parts: &'a4 mut *mut c_void,
-    pub out_pe: &'a5 mut *mut c_void,
+pub struct FoldEnv {
+    pub store: *mut crate::types::CSiftF2Store,
+    pub ncols: c_int,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub hz: CSiftColDeltaHorizon,
+    pub parts: *mut CSiftPartDesc,
+    pub pre_entry: *mut CSiftPartitionEntry,
 }
-pub unsafe fn cd_fo_env_open(
-    CdFoEnvOpenReq {
-        rel,
-        parts,
-        np,
-        hz_u64,
-        out_store,
-        out_ncols,
-        out_cx,
-        out_hc,
-        out_hz,
-        out_parts,
-        out_pe,
-    }: CdFoEnvOpenReq<'_, '_, '_, '_, '_, '_>,
-) {
-    unsafe {
-        crate::common::tbl_pg_void(rel, || {
-            let st = store_open_impl(rel)?;
-            let mut eb = SiftErrBuf::default();
-            let hc = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), size_of::<CXidHorizonCache>(), 8, true, &mut eb);
-            sift_xid_horizon_init(hc.cast(), CFullTransactionId { value: hz_u64 });
-            let n_copy = np.max(1) as usize;
-            let pc = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                n_copy * size_of::<CSiftPartDesc>(),
-                8,
-                false,
-                &mut eb,
-            );
-            if np > 0 {
-                sift_pg_base::guard::copy_opt(
-                    parts.cast::<u8>(),
-                    pc.cast::<u8>(),
-                    (np.max(0) as usize) * size_of::<CSiftPartDesc>(),
-                );
-            }
-            let pe =
-                sift_host_alloc(ptr::null_mut(), ptr::null_mut(), size_of::<CSiftPartitionEntry>(), 8, true, &mut eb);
-            *out_store = st.cast();
-            *out_ncols = (*st).ncols;
-            *out_cx = sift_r3_mcxt_current();
-            *out_hc = hc.cast();
-            *out_hz = CSiftColDeltaHorizon { ctx: hc.cast(), status: sift_col_delta_horizon_status };
-            *out_parts = pc.cast();
-            *out_pe = pe.cast();
-            Ok(())
-        });
-    }
+pub fn cd_fo_env_open(rel: &HostRel, parts: &[CSiftPartDesc], hz: CFullTransactionId) -> Result<FoldEnv, SiftError> {
+    let store = store_open_impl(rel.as_ptr())?;
+    let cx = unsafe { sift_r3_mcxt_current() };
+    let hz = cd_horizon(hz)?;
+    let copy = pg_alloc_in(cx, size_of_val(parts).max(size_of::<CSiftPartDesc>()), false)?.cast();
+    unsafe { sift_pg_base::guard::write_slice(copy, parts) };
+    let pre_entry = pg_alloc_in(cx, size_of::<CSiftPartitionEntry>(), true)?.cast();
+    Ok(FoldEnv { store, ncols: unsafe { (*store).ncols }, cx, hz, parts: copy, pre_entry })
 }
-unsafe fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
+unsafe fn cd_fo_leaf(s: &crate::types::CSiftF2Store, a: i16) -> c_int {
     if a == SIFT_CD_ATT_TID_REMAP {
         return -1;
     }
-    let s = unsafe { &*store_p };
     let host_kind = unsafe { *s.host.cast::<c_int>() };
     if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { unsafe { *s.att_first.add(a as usize) } }
 }
-#[derive(Debug)]
-struct FoGrpCtx {
-    folded_leaf: *mut bool,
-    ncols: c_int,
-}
-unsafe extern "C" fn cd_fo_grp_cb(l: u16, _k: c_int, _ie: bool, _ei: u32, _ec: u32, _c: *const c_void, a: *mut c_void) {
-    let g = unsafe { &*a.cast::<FoGrpCtx>() };
-    if c_int::from(l) < g.ncols {
-        unsafe { *g.folded_leaf.add(usize::from(l)) = true };
+unsafe extern "C" fn cd_fo_grp_cb(
+    l: u16,
+    _k: u32,
+    _ie: bool,
+    _ei: u32,
+    _ec: u32,
+    _c: *const sift_pg_base::abi::sift_types::CSiftCell,
+    arg: *mut c_void,
+) {
+    let folded = unsafe { &mut *arg.cast::<&mut [bool]>() };
+    if let Some(leaf) = folded.get_mut(usize::from(l)) {
+        *leaf = true;
     }
 }
-pub unsafe fn cd_fo_open_hook_try(
-    store: *const crate::types::CSiftF2Store,
-    fl: *mut bool,
-    ncols: c_int,
-    is_pace: bool,
-    pt: *const c_void,
-    attnum: i16,
-    leaf_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    if is_pace {
-        unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
-        sift_f2_pace_pages(1);
-        unsafe { sift_r3_l0_pace_pay_try() }?;
-    } else if !pt.is_null() {
-        let mut g = FoGrpCtx { folded_leaf: fl, ncols };
-        unsafe {
-            sift_cdi_walk_group(
-                pt.cast(),
-                core::ptr::read(ptr::from_ref(&(cd_fo_grp_cb as *const u8)).cast()),
-                ptr::from_mut(&mut g).cast(),
-            )
-        };
-    } else {
-        unsafe { *leaf_out = cd_fo_leaf(store, attnum) };
+pub fn cd_fo_pace() -> Result<(), SiftError> {
+    unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
+    sift_f2_pace_pages(1);
+    unsafe { sift_r3_l0_pace_pay_try() }
+}
+pub unsafe fn cd_fo_mark_leaves(
+    store: &crate::types::CSiftF2Store,
+    mut folded: &mut [bool],
+    patch: &CSiftColDeltaPatch,
+) {
+    if patch.flags & SIFT_CDCOL_GROUP_REPLACE != 0 {
+        unsafe { sift_cdi_walk_group(patch, cd_fo_grp_cb, ptr::from_mut(&mut folded).cast()) };
+    } else if let Some(leaf) = folded.get_mut(unsafe { cd_fo_leaf(store, patch.attnum) } as usize) {
+        *leaf = true;
     }
-    Ok(())
 }
 #[derive(Debug)]
 pub struct CdFoApplyGranReq<'a> {
     pub rel: *mut HostRel,
-    pub store_p: *const crate::types::CSiftF2Store,
+    pub store: &'a crate::types::CSiftF2Store,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub parts_p: *const CSiftPartDesc,
-    pub nparts: c_int,
+    pub parts: &'a [CSiftPartDesc],
     pub part_id: u64,
     pub pg: u64,
     pub r0: u32,
-    pub it: *mut CSiftColDeltaPatchIter,
+    pub it: &'a mut CSiftColDeltaPatchIter,
     pub rows: &'a mut dyn FoldRows,
     pub rel_ext: *mut *mut CSiftExtent,
     pub nrel: *mut c_int,
-    pub remap_gen: *mut u64,
-    pub remap: *mut *const c_void,
+    pub scales: &'a mut Option<(u64, Vec<i16>)>,
 }
 pub unsafe fn cd_fo_apply_gran(
-    CdFoApplyGranReq {
-        rel,
-        store_p,
-        cx,
-        parts_p,
-        nparts,
-        part_id,
-        pg,
-        r0,
-        it,
-        rows,
-        rel_ext,
-        nrel,
-        remap_gen,
-        remap,
-    }: CdFoApplyGranReq<'_>,
+    CdFoApplyGranReq { rel, store, cx, parts, part_id, pg, r0, it, rows, rel_ext, nrel, scales }: CdFoApplyGranReq<'_>,
 ) -> Result<(), SiftError> {
-    let parts = unsafe { opt_slice(parts_p, nparts.max(0) as usize) };
-    loop {
-        let at = unsafe { patch_iter_next(&mut *it) };
-        if at.is_null() {
-            break;
-        }
-        let mut pt = unsafe { *at };
-        let lf = unsafe { cd_fo_leaf(store_p, pt.attnum) };
+    while let Some(mut pt) = unsafe { patch_iter_next(it) } {
+        let lf = unsafe { cd_fo_leaf(store, pt.attnum) };
         if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
             continue;
         }
@@ -320,18 +229,25 @@ pub unsafe fn cd_fo_apply_gran(
             fold_group(rows.grouped()?, pt.row_ordinal.into(), payload, |_| true)?;
         } else if lf >= 0 {
             if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != kind_code(rows.kind(lf as usize)) {
-                if unsafe { *remap_gen } != pg {
-                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-                    let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
-                    let part = unsafe { sift_part_open(rel, header_blk, pg, part_id as u32) };
-                    unsafe {
-                        *remap = crate::leaf::cd_build_col_remap(store_p.cast(), &*rel, part.cast(), cx.cast()).cast();
-                        *remap_gen = pg;
+                let values = match scales {
+                    Some((generation, values)) if *generation == pg => values,
+                    _ => {
+                        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+                        let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
+                        let part = unsafe { sift_part_open(rel, header_blk, pg, part_id as u32) };
+                        let build = unsafe { (*store.host).build_col_remap }
+                            .ok_or_else(|| SiftError::invariant("column remapping unavailable during numeric fold"))?;
+                        let remap = unsafe { build(store, rel, part, cx).as_ref() }
+                            .ok_or_else(|| SiftError::invariant("missing column remap during numeric fold"))?;
+                        let values = unsafe { opt_slice(remap.num64_scale, remap.ncols as usize) };
+                        &mut scales.insert((pg, values.to_vec())).1
                     }
-                }
-                let sc =
-                    unsafe { *(*(*remap).cast::<crate::types::CSiftColRemap>()).num64_scale.add(lf as usize) } as u8;
-                sift_col_delta_patch_widen(&mut pt, sc);
+                };
+                let sc = values
+                    .get(lf as usize)
+                    .and_then(|&s| u8::try_from(s).ok())
+                    .ok_or_else(|| SiftError::invariant("missing numeric scale for widened column"))?;
+                sift_col_delta_patch_widen(&mut pt, sc)?;
             }
             if let Some(old) = unsafe { fold_value(rows, lf as usize, &pt) }? {
                 let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
@@ -357,7 +273,7 @@ struct PlaceMatch<'a> {
 unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
     let m = unsafe { &mut *arg.cast::<PlaceMatch<'_>>() };
     if let Some(slot) = m.out.get_mut(m.n) {
-        *slot = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row, pad: 0 };
+        *slot = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row };
         m.n += 1;
     } else {
         m.twice = true;
@@ -459,13 +375,8 @@ pub unsafe fn cd_fo_place_leaf(
                         let pos = want.partition_point(|&x| x < t);
                         if pos < want.len() && want[pos] == t {
                             if let Some(slot) = pl.get_mut(npl) {
-                                *slot = CPlaced {
-                                    tid: t,
-                                    part_gen: d.part_gen,
-                                    granule_id: g_idx as u32,
-                                    row: r as u16,
-                                    pad: 0,
-                                };
+                                *slot =
+                                    CPlaced { tid: t, part_gen: d.part_gen, granule_id: g_idx as u32, row: r as u16 };
                                 npl += 1;
                             } else {
                                 twice = true;
@@ -481,9 +392,8 @@ pub unsafe fn cd_fo_place_leaf(
     }
     Ok((npl, twice))
 }
-pub unsafe fn cd_fo_finish_disk(d_p: *mut DiskChainRs, _pub_ok: bool, ho: u32) {
-    let d = unsafe { &mut *d_p };
-    unsafe { crate::leaf::cd_newlog_catch_release(d.new_pages.as_mut_ptr().cast(), ho) };
+pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
+    unsafe { crate::host::sift_xlog_catch_release(&mut d.new_pages.x, ho, 0) };
 }
 pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
     if has_out && npages > 0 && crate::leaf::cd_test_flag(c"compact_fold_prepared") {
@@ -527,8 +437,7 @@ pub unsafe fn cd_fo_commit_edit(
         }
     }
 }
-pub unsafe fn cd_fo_hz_reinit(hc_p: *mut CXidHorizonCache) {
-    let hc = unsafe { &mut *hc_p };
+pub fn cd_fo_hz_reinit(hc: &mut CXidHorizonCache) {
     let hz = hc.horizon;
     unsafe { sift_xid_horizon_init(hc, hz) };
 }

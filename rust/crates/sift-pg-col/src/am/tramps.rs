@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_col_is_scope_journal(index: *mut sift_abi::HostRel
 pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {
         let v = option_text(&*index, 22).0.or_else(|| option_text(&*index, 26).0).unwrap_or(c"");
-        sift_rs_col_key_cut_strip(v.as_ptr())
+        sift_rs_col_key_cut_strip(v).as_ptr()
     }
 }
 pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::HostRel) -> bool {

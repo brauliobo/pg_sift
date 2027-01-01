@@ -1,8 +1,8 @@
-use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, raise_pg_err, tbl_pg_void};
 use crate::leaf::vac::{UpdatesLeft, fold_all_column_updates};
 use crate::leaf::vm::maint_step_info;
 use core::ffi::{c_char, c_int};
-use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
@@ -28,30 +28,24 @@ pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
     maint_step_info(cap, &mut active, &mut spent, &mut bytes);
     tbl_vacuum_tid_limit(active, spent, bytes, cap, nindexes)
 }
-pub unsafe fn fold_col_deltas_res(
-    rel: *mut sift_abi::HostRel,
-    operation: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if let Some(left) = fold_all_column_updates(VacuumRel::new(rel))? {
-            let op = cstr_str(operation);
-            let name = cstr_str(sift_pg_tbl_rel_name(rel));
-            let remote = left == UpdatesLeft::InObjectStorage;
-            let msg = if remote {
-                format!("cannot {op} \"{name}\" while a part in object storage has column updates")
-            } else {
-                format!("cannot {op} \"{name}\" while a transaction may still read its column updates")
-            };
-            let hint = if remote {
-                "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them."
-            } else {
-                "Retry once the transactions that updated or read the table have ended."
-            };
-            return Err(raise_pg_err(TABLE_ERR_OBJ_NOT_PREREQ, &msg, None, Some(hint)));
-        }
-        Ok(())
+pub fn fold_col_deltas_res(rel: &sift_abi::HostRel, op: &str) -> Result<(), sift_host::SiftError> {
+    if let Some(left) = fold_all_column_updates(unsafe { VacuumRel::new(rel.as_ptr()) })? {
+        let name = rel.name();
+        let remote = left == UpdatesLeft::InObjectStorage;
+        let msg = if remote {
+            format!("cannot {op} \"{name}\" while a part in object storage has column updates")
+        } else {
+            format!("cannot {op} \"{name}\" while a transaction may still read its column updates")
+        };
+        let hint = if remote {
+            "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them."
+        } else {
+            "Retry once the transactions that updated or read the table have ended."
+        };
+        return Err(raise_pg_err(TABLE_ERR_OBJ_NOT_PREREQ, &msg, None, Some(hint)));
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(rel: *mut sift_abi::HostRel, operation: *const c_char) {
-    unsafe { tbl_pg_void(rel, || fold_col_deltas_res(rel, operation)) };
+    unsafe { tbl_pg_void(rel, || fold_col_deltas_res(&*rel, crate::common::cstr_str(operation))) };
 }

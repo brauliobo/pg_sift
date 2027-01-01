@@ -9,8 +9,8 @@ use crate::seg::{
     cgord_anchors, cgord_chunk_rows, seg_corrupt,
 };
 use crate::table::col::gorder::dec::{
-    SiftCgordDecodeAddrsArgs, SiftCgordDecodeArgs, SiftCgordDecodeCompactArgs, sift_cgord_decode,
-    sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys, sift_cgord_group_bounds,
+    SiftCgordDecodeArgs, sift_cgord_decode, sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
+    sift_cgord_group_bounds,
 };
 pub(crate) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
 use crate::table::col::gorder::read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
@@ -18,7 +18,7 @@ use crate::table::col::gorder::seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
 use crate::table::col::gquant::sift_gq_kmax;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
+
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::palloc_aligned_in_checked;
@@ -121,36 +121,33 @@ pub(crate) fn compact_load(
     let anc = cgord_anchor_bytes(nan) as usize;
     let mut raw = vec![0u8; front + anc + SIFT_COL_PAD];
     seg.read(g.at + u64::from(d.off), &mut raw[..front + anc])?;
-    // SAFETY: `raw` holds `front + anc + SIFT_COL_PAD` bytes; `buf` arrays hold `SIFT_CGORD_CAP >= m`.
-    let (ok, bounds_ok) = unsafe {
-        let ok = sift_cgord_decode_compact(SiftCgordDecodeCompactArgs {
-            kb: raw.as_ptr(),
-            klen: d.klen,
-            ab: raw.as_ptr().add(klen8),
-            alen: d.alen,
-            pad: d.pad,
-            m,
-            first: d.first,
-            w: m,
-            kmin: if keys { buf.kmin.as_mut_ptr() } else { ptr::null_mut() },
-            sh: &mut buf.sh,
-            addr: buf.addr.as_mut_ptr(),
-        });
-        buf.exact.fill(0);
-        let bounds_ok = !keys
-            || nan == 0
-            || sift_cgord_group_bounds(
-                buf.kmin.as_mut_ptr(),
-                buf.key.as_mut_ptr(),
-                buf.exact.as_mut_ptr(),
-                m,
+    let mlen = m as usize;
+    buf.exact.fill(0);
+    let shift = sift_cgord_decode_compact(
+        &raw[..d.klen as usize],
+        &raw[klen8..klen8 + d.alen as usize],
+        d.pad,
+        d.first,
+        keys.then_some(&mut buf.kmin[..mlen]),
+        &mut buf.addr[..mlen],
+    );
+    if let Some(sh) = shift {
+        if keys {
+            buf.sh = sh;
+        }
+    }
+    if shift.is_none()
+        || (keys
+            && nan != 0
+            && !sift_cgord_group_bounds(
+                &mut buf.kmin[..mlen],
+                &mut buf.key,
+                &mut buf.exact,
                 d.first,
-                raw.as_ptr().add(front),
+                &raw[front..front + anc],
                 nan,
-            );
-        (ok, bounds_ok)
-    };
-    if !ok || !bounds_ok {
+            ))
+    {
         return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
     }
     buf.at = c * g.hdr.crows;
@@ -231,16 +228,12 @@ pub(crate) fn gorder_head(
     // SAFETY: `buf` holds `klen8 + alen8 + SIFT_COL_PAD` bytes; `key`/`addr` have room for `m`.
     let ok = unsafe {
         sift_cgord_decode(SiftCgordDecodeArgs {
-            kb: buf.as_ptr(),
-            klen: d.klen,
-            ab: buf.as_ptr().add(klen8),
-            alen: d.alen,
+            kb: &buf[..d.klen as usize],
+            ab: &buf[klen8..klen8 + d.alen as usize],
             pad: d.pad,
-            m,
             first: d.first,
-            w: m,
-            key: key.as_mut_ptr(),
-            addr: addr.as_mut_ptr(),
+            key: &mut key[..m as usize],
+            addr: &mut addr[..m as usize],
         })
     };
     if !ok {
@@ -272,8 +265,9 @@ pub(crate) fn gord_window(
     let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
     seg.read(g.at + u64::from(d.off), &mut raw[..klen8 + alen8])?;
     if !same || buf.cm < e {
-        // SAFETY: `raw` holds `klen8` key bytes; `buf.key` holds `SIFT_CGORD_CAP >= e`.
-        unsafe { sift_cgord_decode_keys(raw.as_ptr(), d.klen, m, e, buf.key.as_mut_ptr()) };
+        if !sift_cgord_decode_keys(&raw[..d.klen as usize], m, &mut buf.key[..e as usize]) {
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
+        }
         gord_decoded(e);
         buf.cm = e;
     }
@@ -298,22 +292,9 @@ pub(crate) fn decode_addrs_chunk(
     a1: u32,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `ab` holds `align8(d.alen) + SIFT_COL_PAD` bytes; `buf.key`/`buf.addr` hold `SIFT_CGORD_CAP >= a1`.
-    let ok = unsafe {
-        sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs {
-            ab: ab.as_ptr(),
-            alen: d.alen,
-            pad: d.pad,
-            m,
-            key: buf.key.as_ptr(),
-            a0,
-            a1,
-            addr: buf.addr.as_mut_ptr(),
-        })
-    };
-    if !ok {
-        return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
-    }
+    let n = a1 as usize;
+    *a0 = sift_cgord_decode_addrs(&ab[..d.alen as usize], d.pad, m, &buf.key[..n], *a0, &mut buf.addr[..n])
+        .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")))?;
     Ok(())
 }
 pub(crate) fn gord_fill(
@@ -371,13 +352,11 @@ pub(crate) unsafe fn gord_grp_read(
         gr.gfirst = seg.read_one(at)?;
         gr.gfirst_ok = true;
     }
-    let (mut off, mut len) = (0u64, 0u32);
-    // SAFETY: `gr.hdr` is valid; `out` has room for `out.len()` groups.
-    unsafe {
-        sift_cgord_grp_span(&gr.hdr, i, out.len() as u32, &mut off, &mut len);
-        let mut win = vec![0u8; len as usize];
-        seg.read(at + off, &mut win)?;
-        sift_cgord_grp_unpack(&gr.hdr, gr.gfirst, i, out.len() as u32, win.as_ptr(), out.as_mut_ptr());
+    let (off, len) = sift_cgord_grp_span(&gr.hdr, i, out.len() as u32);
+    let mut win = vec![0u8; len];
+    seg.read(at + off, &mut win)?;
+    if !sift_cgord_grp_unpack(&gr.hdr, gr.gfirst, i, &win, out) {
+        return Err(seg_corrupt("The global order has descending group offsets."));
     }
     Ok(())
 }

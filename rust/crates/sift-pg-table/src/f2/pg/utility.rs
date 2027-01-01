@@ -65,7 +65,7 @@ pg_call!(slot_attrs(
     in_slot: *mut sift_abi::HostSlot
 ) -> SlotAttrs {
     natts: i32,
-    values: *mut u64,
+    values: *mut usize,
     nulls: *mut bool,
     desc: *mut sift_abi::PgTupleDesc
 } => sift_table_pg_slot_attrs);
@@ -120,23 +120,23 @@ pg_call!(removable(globalvisstate: *mut GlobalVisState, in_xid: u32) -> bool => 
 pg_call!(pack_context() -> *mut sift_abi::HostMemCtx => sift_table_pg_pack_context);
 #[derive(Debug, Default)]
 pub struct IndexDeleteInfo {
-    pub visibility: *mut c_void,
+    pub visibility: *mut GlobalVisState,
     pub count: i32,
+    pub bottomup: bool,
+    pub space: i32,
 }
 #[inline]
 pub unsafe fn index_delete_info(
     in_relation: &sift_abi::HostRel,
-    tm_indexdeleteop: *mut c_void,
+    state: &mut TmIndexDeleteOp,
 ) -> Result<IndexDeleteInfo, SiftError> {
-    let mut output: IndexDeleteInfo = Default::default();
+    let mut output = IndexDeleteInfo::default();
     unsafe {
-        sift_table_pg_index_delete_info(
-            in_relation.as_ptr(),
-            tm_indexdeleteop.cast(),
-            (&raw mut output.visibility).cast(),
-            &mut output.count,
-        )
-    };
+        sift_table_pg_index_delete_info(in_relation.as_ptr(), state, &mut output.visibility, &mut output.count);
+        let layout = sift_pg_base::sys::pg_layout();
+        output.bottomup = crate::types::rd_at(core::ptr::from_ref(state), layout.del_bottomup);
+        output.space = crate::types::rd_at(core::ptr::from_ref(state), layout.del_space);
+    }
     Ok(output)
 }
 pg_call!(reindex_ready(in_oid: u32, in_xid: u32) -> bool => sift_table_pg_reindex_ready);

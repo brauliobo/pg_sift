@@ -2,7 +2,7 @@ use crate::col::api::SiftColDef;
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
 use crate::views::CDictView;
-use core::cell::RefCell;
+
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
@@ -163,32 +163,16 @@ pub unsafe fn cdict_release(dr: &mut SiftCDictC) {
         dr.bytes = host_realloc(dr.bytes.cast(), dr.bytescap).cast::<u8>();
     }
 }
-sift_pg_base::pg_backend_local! {
-    static LEAF_LABEL_BUF: RefCell<[u8; 256]> = const { RefCell::new([0u8; 256]) };
-}
-pub unsafe fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_char {
+pub unsafe fn sift_cleaf_label(leaf: Option<&SiftColDef>) -> String {
     unsafe {
-        if leaf.is_null() {
-            return c"a sift_col column".as_ptr();
-        }
-        let lr = &*leaf;
-        if lr.name.is_null() {
-            return c"a sift_col column".as_ptr();
-        }
+        let Some(lr) = leaf.filter(|l| !l.name.is_null()) else { return "a sift_col column".to_owned() };
         let name = String::from_utf8_lossy(cstr_bytes(lr.name));
         let path = String::from_utf8_lossy(cstr_bytes(lr.path));
-        let formatted = if path.is_empty() {
+        if path.is_empty() {
             format!("the sift_col column \"{name}\"")
         } else {
             format!("the sift_col column \"{name}\", path {path}")
-        };
-        LEAF_LABEL_BUF.with(|cell| {
-            let mut buf = cell.borrow_mut();
-            let take = formatted.len().min(buf.len() - 1);
-            buf[..take].copy_from_slice(&formatted.as_bytes()[..take]);
-            buf[take] = 0;
-            buf.as_ptr().cast::<c_char>()
-        })
+        }
     }
 }
 #[unsafe(no_mangle)]
@@ -206,7 +190,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         let max_value = host_limit(c"string_bytes", SIFT_COL_MAX_VALUE as i64).max(0) as u64;
         let hint = "Leave the column out of the index, or index left(column, N) or a hash of it.";
         if u64::from(len) > max_value {
-            let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(dr.leaf)));
+            let label = sift_cleaf_label(dr.leaf.as_ref());
             let msg = format!("a value of {len} bytes does not fit {label} (at most {max_value} bytes)");
             write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
             return u32::MAX;
@@ -215,7 +199,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         if let Some(code) = cdict_intern(dr, slice, max_value) {
             return code;
         }
-        let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(dr.leaf)));
+        let label = sift_cleaf_label(dr.leaf.as_ref());
         let msg = format!("the strings of one unit of {label} exceed {max_value} bytes");
         write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
         u32::MAX
@@ -294,19 +278,8 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
         i64::from(slot) - 1
     }
 }
-pub unsafe fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> *mut SiftCDictC {
-    unsafe {
-        let d_ptr = sift_cdict_create(mcxt.as_ptr());
-        if d_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let d = &mut *d_ptr;
-        host_free(d.off);
-        d.n = n;
-        d.cap = n.max(DICT_MINCAP);
-        d.off = host_alloc(mcxt.as_ptr(), (d.cap as usize + 1) * 4, 4, false).cast::<u32>();
-        d_ptr
-    }
+pub unsafe fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> Option<&mut SiftCDictC> {
+    unsafe { super::dict_parse::ParsedDict::new(Some(mcxt), n, 0) }.map(super::dict_parse::ParsedDict::into_mut)
 }
 pub unsafe fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
     unsafe {

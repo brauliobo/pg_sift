@@ -7,7 +7,7 @@ use crate::table::col::dict::{
     SiftCDictC, SiftColValueC, cdict_release, cdict_reset, sift_cdict_create, sift_cdict_find, sift_cleaf_label,
     sift_rs_cdict_intern,
 };
-use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc};
+use crate::table::host_helpers::{host_alloc, host_realloc};
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -341,7 +341,7 @@ pub(crate) fn vals_put_var_inner(
         let bytes = if isnull { &[] } else { bytes };
         let len = bytes.len() as u32;
         if u64::from(start) + u64::from(len) > (i32::MAX as u64) {
-            let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(leaf)));
+            let label = sift_cleaf_label(Some(leaf));
             return Err(SiftError::limit(
                 format!("the variable-length values of one unit of {label} exceed 2 GB"),
                 "Leave the column out of the index, or index left(column, N) or a hash of it.",

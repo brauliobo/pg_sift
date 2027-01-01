@@ -20,7 +20,6 @@ use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -563,7 +562,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: &HostRel, out_st: &mut co
             let l = layout_of_rs(host, tr)?;
             let sv = l.view().schema;
             let nunits = (tr.dir_next_vb() / u64::from(SIFT_SB_PAGES) + 1) as f64;
-            let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0);
+            let relid = u64::from(crate::table::leaf::rel_id(&rel));
             let tab = crate::table::f2::pg::tuple_stats(rel.as_ptr(), relid as u32)?;
             let dead = f64::from_bits(tab.dead.to_bits());
             let nrows = f64::from_bits(tab.tuples.to_bits()).max(0.0);

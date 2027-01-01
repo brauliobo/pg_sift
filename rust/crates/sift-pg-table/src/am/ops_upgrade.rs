@@ -6,23 +6,14 @@ use sift_abi::HostRel;
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-use std::ffi::CString;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CR3RowState {
-    pub found: bool,
-    pub xmin: u32,
-    pub cmin: u32,
-    pub xmax: u32,
-    pub cmax: u32,
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3MetaPeek {
     pub status: c_int,
     pub major: u16,
 }
 use crate::leaf::aux::{
-    ops_has_unkeyed_part, ops_row_state_read_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try,
-    upg_peek_try, upg_resolve_major_try,
+    ops_has_unkeyed_part, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try, upg_peek_try,
+    upg_resolve_major_try,
 };
 use crate::leaf::cd_fold::sift_col_delta_fold_install;
 use crate::leaf::lock::sift_tbl_f2_locks_init;
@@ -34,26 +25,6 @@ pub fn sift_rs_tbl_f2_options_unapplied(rel: &HostRel) -> Result<bool, sift_host
     let store = unsafe { &*crate::host::store_open_impl(rel.as_ptr())? };
     Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
         || (!store.paths.is_null() && !unsafe { crate::leaf::aux::pth_ready_try(rel, store)? }))
-}
-pub unsafe fn sift_rs_tbl_f2_row_ends(
-    rel: *mut HostRel,
-    tid: u64,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    xmax: *mut u32,
-    cmax: *mut u32,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut rs = CR3RowState::default();
-        (ops_row_state_read_try(&*rel, tid, &mut rs))?;
-        *xmin = rs.xmin;
-        *cmin = rs.cmin;
-        *xmax = rs.xmax;
-        *cmax = rs.cmax;
-        *found_out = rs.found;
-        Ok(())
-    }
 }
 pub unsafe fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> c_int {
     if att < 1 || att > store.natts || store.path_first.is_null() {
@@ -92,14 +63,13 @@ pub fn sift_rs_tbl_v2_init() {
     }
     crate::f2::scan_prune::sift_rs_tbl_f2_prune_init();
 }
-pub unsafe fn sift_rs_upgrade_table(relid: u32, upgraded_out: *mut bool) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_upgrade_table(relid: u32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = upg_open_try(relid)?;
-        let mut peek = CR3MetaPeek::default();
-        upg_peek_try(&*rel, &mut peek)?;
+        let peek = upg_peek_try(&rel)?;
         if peek.status == SIFT_FMT_OTHER as i32 {
             let (rname, mver) =
-                (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(crate::leaf::sift_f2_pg_module_version()));
+                (cstr_str(sift_r3_host_rel_name(rel.as_ptr())), cstr_str(crate::common::sift_r3_module_version()));
             return Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
@@ -111,19 +81,13 @@ pub unsafe fn sift_rs_upgrade_table(relid: u32, upgraded_out: *mut bool) -> Resu
             ));
         }
         if peek.status == SIFT_FMT_BAD as i32 {
-            let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
-            upg_corrupt_try(&*rel, &msg)?;
+            upg_corrupt_try(&rel, c"Block 0 is not a metapage.")?;
         }
-        let mut major = 0u16;
-        upg_resolve_major_try(&*rel, &mut major)?;
-        if major == SIFT_FORMAT2_MAJOR {
-            let why = CString::new("is already on Format 2.0").unwrap_or_default();
-            upg_left_as_is_try(rel, why.as_ptr())?;
-            *upgraded_out = false;
-            return Ok(());
+        if upg_resolve_major_try(&rel)? == SIFT_FORMAT2_MAJOR {
+            upg_left_as_is_try(&rel);
+            return Ok(false);
         }
         upg_execute_try(rel)?;
-        *upgraded_out = true;
-        Ok(())
+        Ok(true)
     }
 }

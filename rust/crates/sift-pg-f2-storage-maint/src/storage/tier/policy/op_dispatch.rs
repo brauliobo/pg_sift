@@ -209,7 +209,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.b0 = part_has_col_delta(a.rel, a.e);
                 }
                 20 => {
-                    a.b0 = crate::host::sift_tbl_decoded(a.rel);
+                    a.b0 = crate::host::sift_tbl_decoded(&*a.rel);
                 }
                 21 => {
                     a.p0 = crate::f2::storage::store::sift_f2_store_open(a.rel).cast();

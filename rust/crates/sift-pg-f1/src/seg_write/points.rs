@@ -22,7 +22,7 @@ use crate::table::col::api::SIFT_COLT_NUMERIC;
 use crate::table::col::dict_ser::sift_cdict_blocks_extra;
 use crate::table::col::gorder::meta::{
     SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text, sift_cgord_pay,
-    sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
+    sift_cgord_rows, sift_cgord_text_order,
 };
 use crate::table::col::gorder::read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
 use crate::table::col::gorder::{
@@ -146,13 +146,14 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
         !pay.complete
     }
 }
+fn order_head(ob: &OrdBlock) -> &[u8] {
+    unsafe { opt_slice(ob.tab.head.data.cast(), ob.tab.head.len.max(0) as usize) }
+}
+fn order_header(ob: &OrdBlock) -> Option<SiftCGOrdHdrC> {
+    sift_cgord_head(order_head(ob), blob_len(&ob.tab))
+}
 fn gord_plain_whole(ob: &OrdBlock) -> bool {
-    if ob.nch == 0 {
-        return false;
-    }
-    let mut h = SiftCGOrdHdrC::default();
-    let ok = unsafe { sift_cgord_head(ob.tab.head.data.cast(), blob_len(&ob.tab), &mut h) };
-    ok && h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0
+    ob.nch != 0 && order_header(ob).is_some_and(|h| h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0)
 }
 fn sets_from_arrays(
     w: &ColSegWriter,
@@ -222,9 +223,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     plain: if use_plain { &pl } else { ptr::null() },
                     out: &mut a.ob[slot].tab,
                 })?;
-                let mut h = SiftCGOrdHdrC::default();
-                let is_compact =
-                    sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h) && h.quant != 0;
+                let is_compact = order_header(&a.ob[slot]).is_some_and(|h| h.quant != 0);
                 w.anycompact |= is_compact;
             }
         } else {
@@ -243,8 +242,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
             a.ob[slot].nvals = a.n;
             if text {
                 let dict = *w.dict.add(c);
-                let order = sift_cgord_text_order(dict, w.pagg.gorder_coll[c]);
-                let rank = sift_cgord_text_ranks(order, (*dict).n);
+                let (order, rank) = sift_cgord_text_order(&*dict, w.pagg.gorder_coll[c]);
                 w.anytextord = true;
                 let tperm_base = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !w.inexact;
                 #[cfg(feature = "testing")]
@@ -252,9 +250,8 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 #[cfg(not(feature = "testing"))]
                 let tperm = tperm_base;
                 a.tperm = tperm;
-                sift_rs_eset_seal(vals, Some(opt_slice(rank, (*dict).n as usize)))?;
+                sift_rs_eset_seal(vals, Some(&rank))?;
                 sift_rs_eset_seal(nulls, None)?;
-                host_free(rank);
                 sift_esrc_open(&mut src, vals, nulls)?;
                 sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
                     src: (&raw mut src).cast(),
@@ -263,7 +260,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     nnull: a.nn,
                     d: dict,
                     collid: w.pagg.gorder_coll[c],
-                    order,
+                    order: order.as_ptr(),
                     dense,
                     perm: false,
                     out: &mut a.ob[slot].tab,
@@ -290,7 +287,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                         nnull: a.nn,
                         d: dict,
                         collid: w.pagg.gorder_coll[c],
-                        order,
+                        order: order.as_ptr(),
                         dense,
                         perm: true,
                         out: &mut codes,
@@ -304,7 +301,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                         a.tperm = false;
                     }
                 }
-                host_free(order);
+
                 w.anytextperm |= a.tperm;
             } else {
                 let layout = if a.ends || def.col_type == SIFT_COLT_NUMERIC {
@@ -326,9 +323,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     out: &mut a.ob[slot].tab,
                 })?;
                 sift_esrc_close(&mut src);
-                let mut h = SiftCGOrdHdrC::default();
-                let has_hdr = sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h);
-                if has_hdr {
+                if let Some(h) = order_header(&a.ob[slot]) {
                     a.ob[slot].nent = h.entries;
                     a.ob[slot].nvals = h.values;
                     w.anyends |= h.vtotal != 0;
@@ -338,9 +333,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
             sift_eset_free(vals);
             sift_eset_free(nulls);
         }
-        let mut h = SiftCGOrdHdrC::default();
-        let has_seek = sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h)
-            && sift_cgord_has_seek(a.ob[slot].tab.head.data.cast(), &h);
+        let has_seek = order_header(&a.ob[slot]).is_some_and(|h| sift_cgord_has_seek(order_head(&a.ob[slot]), &h));
         w.anyseek |= has_seek;
         let rows_per_ch = sift_cgord_rows();
         a.ob[slot].nch = a.ob[slot].nent.div_ceil(rows_per_ch);

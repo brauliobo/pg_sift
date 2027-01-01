@@ -1,12 +1,11 @@
 use crate::cd::decoded::{self, DecodedPage, PageCopy, PageKey};
-use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPrune, sift_cddir_entry_wanted};
+use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPrune, sift_cddir_entry_wanted};
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
 pub use crate::types::CSiftColDeltaTarget;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::hash::SIFT_FIB64;
 use sift_host::SiftError;
@@ -85,12 +84,9 @@ sift_pg_base::pg_backend_local! {
     static RUN_CACHE: RefCell<RunCache> = RefCell::new(RunCache::default());
 }
 #[derive(Copy, Clone, Debug)]
-pub struct CPointTailView {
+pub struct CPointTailView<'a> {
     pub anchor: CSiftColDeltaAnchor,
-    pub cd_entries: *const CSiftColDeltaDirEntry,
-    pub cd_cov: *const CSiftCdCoverage,
-    pub ncd_cov: u32,
-    pub cd_cov_complete: bool,
+    pub cd_entries: Option<&'a [CSiftColDeltaDirEntry]>,
 }
 use crate::leaf::cd_exec::{
     cdp_chain_dir_try, cdp_check_page_try, cdp_decode_page_try, cdp_inc_v2_neg, cdp_note_build_run, cdp_note_matches,
@@ -152,25 +148,24 @@ struct Lookup<'a> {
     pages: ChainPages<'a>,
     reverse: bool,
     target: &'a mut CSiftColDeltaTarget,
-    ops: *const c_void,
-    collector: *mut c_void,
+    ops: &'a crate::leaf::cd_exec::CSiftColDeltaOps,
+    collector: Option<&'a mut crate::types::CSiftColDeltaCollector>,
 }
 impl Lookup<'_> {
     fn answered(&self) -> bool {
-        self.collector.is_null() && if self.reverse { self.target.part_gen != 0 } else { self.target.tid != 0 }
+        self.collector.is_none() && if self.reverse { self.target.part_gen != 0 } else { self.target.tid != 0 }
     }
     fn visit(&mut self, blk: u32, depth: u32) -> Result<PointCursor, SiftError> {
         sift_pg_base::pg::check_interrupts()?;
-        if !self.collector.is_null() {
+        if let Some(collector) = self.collector.as_deref_mut() {
             let cursor = self.pages.checked(blk, depth)?;
-            let page = self.pages.page.0.as_ptr().cast();
-            unsafe { cdp_visit_page_try(page, self.reverse, self.target, self.ops, self.collector) }?;
+            unsafe { cdp_visit_page_try(&self.pages.page, self.reverse, self.target, self.ops, collector) }?;
             return Ok(cursor);
         }
         let (cursor, page) = self.pages.decoded(blk, depth)?;
         let sought = *self.target;
         for rec in page.matches(self.reverse, &sought) {
-            if !unsafe { cdp_visible_try(self.ops, &rec) }? {
+            if !unsafe { cdp_visible_try(self.ops, rec.xmin, rec.cid) }? {
                 continue;
             }
             let found = &mut *self.target;
@@ -306,36 +301,31 @@ pub unsafe fn sift_rs_col_delta_point(
     collector: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut tvi = CPointTailView {
-            anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
-            cd_entries: ptr::null(),
-            cd_cov: ptr::null(),
-            ncd_cov: 0,
-            cd_cov_complete: false,
-        };
-        cdp_tv_info(tv.cast(), &mut tvi);
+        let tail = &*tv.cast::<crate::types::CSiftPartTailView>();
+        let tvi = cdp_tv_info(rel, part_id, tail)?;
         let target = *target_ptr;
         let reverse = target.part_gen == 0;
         let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
         let mut head_blk = INVALID_BLOCK_NUMBER;
         let pages = ChainPages::new(rel, part_id, ver);
-        let mut lookup = Lookup { pages, reverse, target: &mut *target_ptr, ops, collector };
-        let mut owned_dir = None;
+        let mut lookup = Lookup {
+            pages,
+            reverse,
+            target: &mut *target_ptr,
+            ops: &*ops.cast(),
+            collector: collector.cast::<crate::types::CSiftColDeltaCollector>().as_mut(),
+        };
+        let owned_dir;
         let mut wanted_pages: Option<(&[CSiftColDeltaDirEntry], Vec<usize>)> = None;
         if !reverse
             && tvi.anchor.npages > 0
-            && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+            && (tvi.cd_entries.is_some() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
         {
-            if tvi.cd_entries.is_null() {
-                owned_dir = Some(cdp_chain_dir_try(rel, part_id, ver, &tvi.anchor)?);
-            }
-            let (entries, cov, cov_complete) = match &owned_dir {
-                Some(dir) => (&dir.entries[..], &dir.cov[..], dir.cov_complete),
-                None => (
-                    opt_slice(tvi.cd_entries, usize::from(tvi.anchor.npages)),
-                    opt_slice(tvi.cd_cov, tvi.ncd_cov as usize),
-                    tvi.cd_cov_complete,
-                ),
+            let (entries, cov, cov_complete) = if let Some(entries) = tvi.cd_entries {
+                (entries, opt_slice(tail.cd_cov.cast(), tail.ncd_cov as usize), tail.cd_cov_complete)
+            } else {
+                owned_dir = cdp_chain_dir_try(rel, part_id, ver, &tvi.anchor)?;
+                (&owned_dir.entries[..], &owned_dir.cov[..], owned_dir.cov_complete)
             };
             head_blk = entries.last().map_or(INVALID_BLOCK_NUMBER, |e| e.blkno);
             if cov_complete {
@@ -345,14 +335,14 @@ pub unsafe fn sift_rs_col_delta_point(
                     by_granule: true,
                     granule_lo: granule,
                     granule_hi: granule,
-                    attnum_bloom: u64::from(collector.is_null()),
+                    attnum_bloom: u64::from(lookup.collector.is_none()),
                 };
                 let mut wanted = vec![0u8; entries.len()];
                 if tvi.anchor.npages > 0 {
                     cov_mark_pages(cov, target.part_gen, true, granule, granule, &mut wanted);
                 }
                 let wanted: Vec<usize> = (0..entries.len())
-                    .filter(|&i| wanted[i] != 0 && sift_cddir_entry_wanted(&entries[i], &prune))
+                    .filter(|&i| wanted[i] != 0 && sift_cddir_entry_wanted(&entries[i], Some(&prune)))
                     .collect();
                 if wanted.is_empty() {
                     cdp_inc_v2_neg();
@@ -376,7 +366,7 @@ pub unsafe fn sift_rs_col_delta_point(
             row_hash(target.part_gen, target.granule_id, target.row_ordinal)
         };
         if head_blk == INVALID_BLOCK_NUMBER {
-            cdp_read_dir_head_try(rel, part_id, ver, tv.cast(), &mut head_blk)?;
+            head_blk = cdp_read_dir_head_try(rel, part_id, ver, &tvi)?;
         }
         let mut cur = lookup.visit(head_blk, u32::from(tvi.anchor.npages))?;
         while cur.left != 0 && !lookup.answered() {

@@ -1,14 +1,8 @@
+use crate::cd::gc_orch::cdfo_fold_gens_collect_rs;
+pub use crate::cd::gc_orch::sift_rs_col_delta_gc;
 pub use crate::cd::gc_orch::sift_rs_col_delta_oldest;
-use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs};
-use core::ffi::{c_int, c_void};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CFoldDensity {
-    pub part_gen: u64,
-    pub bytes: u64,
-    pub patches: u64,
-    pub remaps: u64,
-}
+use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
+use sift_table_f2::col_delta::fold_engine::FoldDensityItem;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaGc {
@@ -16,11 +10,7 @@ pub struct CSiftColDeltaGc {
     pub bytes_written: u64,
 }
 sift_pg_base::from_zeros!(CSiftColDeltaGc);
-pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
-    if rank.is_null() || n <= 1 {
-        return;
-    }
-    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(rank, n.max(0) as usize) };
+fn sort_density(slice: &mut [FoldDensityItem]) {
     sift_host::sort::sort_unstable_by(&mut slice[..], &mut |x, y| {
         let left = (x.patches as f64) * (y.bytes as f64);
         let right = (y.patches as f64) * (x.bytes as f64);
@@ -33,44 +23,19 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
         }
     });
 }
-pub unsafe fn sift_rs_col_delta_gc(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    oldest_fx: u64,
-    out: *mut CSiftColDeltaGc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out) }?;
-    Ok(())
-}
 pub unsafe fn sift_rs_col_delta_fold_gens(
     rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    parts_n: (*const c_void, c_int),
+    entry: &SiftPartitionEntry,
+    parts: &[SiftPartDesc],
     horizon: u64,
     fold_short: bool,
-    gens: *mut u64,
-    ngens: c_int,
-) -> Result<c_int, sift_host::SiftError> {
-    let (parts, nparts) = parts_n;
-    unsafe {
-        let (rank, nrank) = cdfo_fold_gens_collect_rs(rel, entry, parts, nparts, horizon, fold_short)?;
-        let mut cur_n = ngens;
-        if !rank.is_null() && nrank > 0 {
-            sift_rs_cdfo_sort_density(rank, nrank);
-            let slice = sift_pg_base::guard::opt_slice(rank, nrank.max(0) as usize);
-            let mut listed: std::collections::HashSet<u64> = std::collections::HashSet::new();
-            for k in 0..ngens.max(0) {
-                listed.insert(*gens.add(k as usize));
-            }
-            for d in slice {
-                if (d.patches != 0 || d.remaps != 0) && listed.insert(d.part_gen) {
-                    gens.add(cur_n as usize).write(d.part_gen);
-                    cur_n += 1;
-                }
-            }
-            crate::c::sift_host_free(rank);
-        }
-        Ok(cur_n)
-    }
+    gens: &mut Vec<u64>,
+) -> Result<(), sift_host::SiftError> {
+    let mut rank = unsafe { cdfo_fold_gens_collect_rs(rel, entry, parts, horizon, fold_short)? };
+    sort_density(&mut rank);
+    let mut listed: std::collections::HashSet<_> = gens.iter().copied().collect();
+    gens.extend(
+        rank.into_iter().filter(|d| (d.patches != 0 || d.remaps != 0) && listed.insert(d.part_gen)).map(|d| d.part_gen),
+    );
+    Ok(())
 }

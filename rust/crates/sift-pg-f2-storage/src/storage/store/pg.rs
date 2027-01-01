@@ -151,9 +151,9 @@ pub(crate) unsafe fn pg_col_delta_granule(
         return Ok(ptr::null());
     }
     unsafe {
-        pg_try(move || {
-            crate::host::sift_col_delta_scan_granule(delta.cast(), e.cast_mut().cast(), pin.cast(), g).cast()
-        })
+        let mut gm = ptr::null();
+        crate::host::sift_rs_col_delta_scan_granule(delta.cast(), e.cast(), pin.cast(), g, &mut gm)?;
+        Ok(gm.cast())
     }
 }
 

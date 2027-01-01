@@ -1,13 +1,13 @@
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    ARRAY_ELEMENT_VALUE, ARRAY_ITER_END, ARRAY_ITER_NULL, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
-    SCV_I32, SCV_I64, SIFT_ARR_TEXT, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_F64,
-    SVEC_I64, SVEC_STRVIEW, SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC, SiftSrcDictC,
-    SiftSrcVecC, SiftStrViewC, rd_filter_types_try,
+    ARRAY_ELEMENT_VALUE, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_TEXT,
+    SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
+    SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC,
+    rd_filter_types_try,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::table::col::api::SiftArrImg;
+use crate::table::col::api::{SiftArrImg, SiftArrStep};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
@@ -237,28 +237,21 @@ impl<'a> ChildOutput<'a> {
         }
         Ok(())
     }
-    fn put_image(&mut self, a: &mut SiftArrImg, mut at: usize, cx: McxtRef<'_>) -> Result<bool, SiftError> {
-        unsafe {
-            loop {
-                let mut ep = ptr::null();
-                let mut elen = 0;
-                let mut v = 0;
-                let step = crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as i32;
-                if step <= ARRAY_ITER_END {
-                    return Ok(step == ARRAY_ITER_END);
+    fn put_image(&mut self, mut a: SiftArrImg<'_>, mut at: usize, cx: McxtRef<'_>) -> Result<bool, SiftError> {
+        loop {
+            match (a.step(), &mut self.cells) {
+                (SiftArrStep::Bad, _) => return Ok(false),
+                (SiftArrStep::End, _) => return Ok(true),
+                (SiftArrStep::Null, _) => {
+                    at += 1;
+                    continue;
                 }
-                if step != ARRAY_ITER_NULL {
-                    self.valid[at >> 6] |= 1 << (at & 63);
-                    match &mut self.cells {
-                        Cells::Text(out) => out[at] = batch_text(cx, opt_slice(ep, elen as usize))?,
-                        Cells::Int(out) => out[at] = v,
-                        Cells::Float(_) => {
-                            return Err(SiftError::invariant("an array image contains integers or text"));
-                        }
-                    }
-                }
-                at += 1;
+                (SiftArrStep::Text(bytes), Cells::Text(out)) => out[at] = batch_text(cx, bytes)?,
+                (SiftArrStep::Integer(v), Cells::Int(out)) => out[at] = v,
+                _ => return Err(SiftError::invariant("an array image contains integers or text")),
             }
+            self.valid[at >> 6] |= 1 << (at & 63);
+            at += 1;
         }
     }
 }
@@ -266,19 +259,13 @@ fn with_image<T>(
     image: u32,
     head: &SiftSrcVecC,
     o: u32,
-    read: impl FnOnce(&mut SiftArrImg) -> Result<T, SiftError>,
+    read: impl FnOnce(SiftArrImg<'_>) -> Result<T, SiftError>,
 ) -> Result<Option<T>, SiftError> {
     unsafe {
         let code = ptr::read_unaligned(head.data.cast::<u32>().add(o as usize));
         let mut buf = None;
         let bytes = srcdict_lookup(&*head.dict, code, &mut buf)?;
-        let mut a = SiftArrImg::default();
-        if bit_at(head.ovf, o)
-            || !crate::table::col::api::sift_arr_img_open(&mut a, image, bytes.as_ptr(), bytes.len() as u32)
-        {
-            return Ok(None);
-        }
-        read(&mut a).map(Some)
+        SiftArrImg::open(image, bytes).filter(|_| !bit_at(head.ovf, o)).map(read).transpose()
     }
 }
 unsafe fn elems_batch<'a>(

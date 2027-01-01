@@ -17,13 +17,6 @@ pub struct CdPageOpaqueLsn {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CdPartMapMeta {
-    pub part_gen: u64,
-    pub ndirty_granules: u32,
-    pub bytes: usize,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
 pub struct CdAttrFlags {
     pub hot_blocking: bool,
     pub summarized: bool,

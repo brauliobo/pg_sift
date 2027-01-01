@@ -13,7 +13,7 @@ pub use dead::{DeadRowRule, row_id};
 pub use partitions::Partitions;
 pub use settle::{SettleLimits, UpdatesLeft, fold_all_column_updates, settle};
 
-use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_gc};
+use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::common::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::host::{
     part_tail_read_inner, read_parts_vec, sift_f2_compact_policy, sift_f2_step_budget, sift_f2_store_cut,
@@ -95,11 +95,8 @@ impl<'a> VacuumTable<'a> {
     }
 
     fn drop_old_column_updates(self, entry: &SiftPartitionEntry, horizon: u64) -> Result<(), PgError> {
-        let mut dropped = CSiftColDeltaGc::default();
         // SAFETY: the table is open, and the key outlives the call.
-        guard(|| unsafe {
-            sift_rs_col_delta_gc(self.raw(), entry.part_id, entry.key_lo.as_ptr(), horizon, &raw mut dropped)
-        })??;
+        guard(|| unsafe { sift_rs_col_delta_gc(self.raw(), entry.part_id, &entry.key_lo, horizon) })??;
         Ok(())
     }
 

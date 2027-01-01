@@ -52,7 +52,7 @@ pub static sift_tbl_v2_ops: SiftTableFormatOps = SiftTableFormatOps {
     tam: (&raw const sift_tbl_v2_methods),
     stages_rows: true,
     slot_getattr_single: Some(crate::f2::api_slot_vac::sift_f2_slot_getattr_single),
-    option_check_set: Some(crate::am::opts_orch::sift_tbl_f2_option_check_set),
+    option_check_set: Some(crate::am::opts::sift_tbl_f2_option_check_set),
     options_unapplied: Some(crate::f2::api_ddl::sift_tbl_f2_options_unapplied_c),
     option_known: Some(crate::row::cost_opts::sift_tbl_f2_option_known),
     option_names: Some(crate::am::opts::sift_tbl_f2_option_names_array),

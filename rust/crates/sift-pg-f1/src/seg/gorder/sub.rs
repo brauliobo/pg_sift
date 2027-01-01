@@ -20,9 +20,9 @@ use crate::seg::{
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::col::gorder::dec::{SiftCgordDecodeArgs, sift_cgord_decode};
 use crate::table::col::gorder::read::{
-    SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCgordSeekOpenArgs, sift_cgord_dirent, sift_cgord_grp_bytes, sift_cgord_head,
-    sift_cgord_perm_head, sift_cgord_pos_decode, sift_cgord_pos_open, sift_cgord_seek_decode, sift_cgord_seek_fence,
-    sift_cgord_seek_get, sift_cgord_seek_open, sift_cgord_str_get, sift_cgord_str_head,
+    SiftCGOrdSeekC, sift_cgord_dirent, sift_cgord_grp_bytes, sift_cgord_head, sift_cgord_perm_head,
+    sift_cgord_pos_decode, sift_cgord_pos_open, sift_cgord_seek_decode, sift_cgord_seek_fence, sift_cgord_seek_get,
+    sift_cgord_seek_open, sift_cgord_str_get, sift_cgord_str_head,
 };
 use crate::table::col::gorder::seek::SiftCGOrdDirC;
 use crate::table::host_helpers::host_free;
@@ -75,16 +75,15 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
     unsafe { sift_r3_sr_point(seg) };
     seg.read(gr.at, raw)?;
-    let mut h = SiftCGOrdHdrC::default();
     let ncols = seg.columns().len() as c_int;
-    if !unsafe { sift_cgord_head(raw.as_ptr(), gr.bytes, &mut h) }
-        || h.entries != gr.hdr.entries
-        || h.values != gr.hdr.values
-        || h.chunks != gr.hdr.chunks
-        || (h.gcol >= 0 && h.gcol >= ncols)
-    {
-        return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed header.")));
-    }
+    let h = sift_cgord_head(raw, gr.bytes)
+        .filter(|h| {
+            h.entries == gr.hdr.entries
+                && h.values == gr.hdr.values
+                && h.chunks == gr.hdr.chunks
+                && (h.gcol < 0 || h.gcol < ncols)
+        })
+        .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed header.")))?;
     let hd = memory.alloc(SegGOrdHeadC { hdr: h, gat: 0, dir: raw.as_mut_ptr(), cx, ents: ptr::null_mut() })?;
     gr.hdr = h;
     gr.dir = hd.dir;
@@ -137,11 +136,8 @@ pub(crate) unsafe fn gord_dirent(
                 seg.read(gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT, &mut one)?;
                 one.as_ptr()
             };
-        let mut d = SiftCGOrdDirC::default();
-        if !sift_cgord_dirent(ent_ptr, &gr.hdr, gr.bytes, c, &mut d) {
-            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed directory entry {c}.")));
-        }
-        Ok(d)
+        sift_cgord_dirent(sift_pg_base::guard::opt_slice(ent_ptr, SIFT_CGORD_DIRENT as usize), &gr.hdr, gr.bytes, c)
+            .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed directory entry {c}.")))
     }
 }
 pub(crate) unsafe fn gord_gat(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<u64, SiftError> {
@@ -170,17 +166,11 @@ pub(crate) fn gord_strs(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Res
     if gr.sbno == 0 && gr.nstr == 0 {
         let mut head = [0u8; 16];
         seg.read(sec, &mut head)?;
-        let mut nblk = 0u32;
-        // SAFETY: `head` has 16 bytes.
-        let ok = unsafe {
-            if gr.hdr.strperm {
-                sift_cgord_perm_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut gr.pbits)
-            } else {
-                sift_cgord_str_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut nblk)
-            }
-        };
-        if !ok {
-            return Err(seg_corrupt(format!("The strings of the global order of leaf {col} are malformed.")));
+        let malformed = || seg_corrupt(format!("The strings of the global order of leaf {col} are malformed."));
+        if gr.hdr.strperm {
+            (gr.nstr, gr.pbits) = sift_cgord_perm_head(&head, &gr.hdr).ok_or_else(malformed)?;
+        } else {
+            gr.nstr = sift_cgord_str_head(&head, &gr.hdr).ok_or_else(malformed)?;
         }
         gr.sbno = u32::MAX;
     }
@@ -263,18 +253,15 @@ pub(crate) fn leaf_str<'a>(seg: Segment<'_>, gr: &'a mut GOrdLeafC, col: c_int, 
     // SAFETY: `gr.sblk` holds `blk_cap + SIFT_CGORD_STR_MAX` bytes.
     unsafe {
         let str_out = gr.sblk.add(blk_cap).cast::<c_char>();
-        if !sift_cgord_str_get(
-            gr.sblk,
-            gr.sblen,
-            &mut gr.spos as *mut SiftCStrPosC,
+        let len_out = sift_cgord_str_get(
+            sift_pg_base::guard::opt_slice(gr.sblk, gr.sblen as usize),
+            &mut gr.spos,
             r % SIFT_CGORD_STR_BLK,
-            str_out,
-            &mut len_out,
-        ) {
-            return Err(seg_corrupt(format!(
-                "The strings of the global order of leaf {col} have a malformed block {b}."
-            )));
-        }
+            &mut *str_out.cast(),
+        )
+        .ok_or_else(|| {
+            seg_corrupt(format!("The strings of the global order of leaf {col} have a malformed block {b}."))
+        })?;
         Ok(sift_pg_base::guard::opt_slice(str_out.cast(), len_out as usize))
     }
 }
@@ -319,22 +306,12 @@ pub(crate) fn seek_load(
         unsafe { sift_r3_sr_point(seg) };
     }
     seg.read(g.at + u64::from(d.off), &mut raw[..kl + al])?;
-    // SAFETY: `raw` holds `kl + al + SIFT_COL_PAD` bytes.
-    let ok = unsafe {
-        if (d.pad & SIFT_CGORD_POS) != 0 {
-            sift_cgord_pos_open(s, raw.as_ptr(), d.klen, raw.as_ptr().add(kl), d.alen, m)
-        } else {
-            sift_cgord_seek_open(SiftCgordSeekOpenArgs {
-                s,
-                kb: raw.as_ptr(),
-                klen: d.klen,
-                ab: raw.as_ptr().add(kl),
-                alen: d.alen,
-                pad: d.pad,
-                m,
-                first: d.first,
-            })
-        }
+    let keys = &raw[..d.klen as usize];
+    let addrs = &raw[kl..kl + d.alen as usize];
+    let ok = if d.pad & SIFT_CGORD_POS != 0 {
+        sift_cgord_pos_open(s, keys, addrs, m)
+    } else {
+        sift_cgord_seek_open(s, keys, addrs, d.pad, m, d.first)
     };
     if !ok {
         return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
@@ -385,29 +362,18 @@ unsafe fn plain_load(
         pc.from = 0;
         pc.n = 0;
         pc.seek = (d.pad & SIFT_CGORD_SEEK) != 0;
+        let kb = sift_pg_base::guard::opt_slice(raw, d.klen as usize);
+        let ab = sift_pg_base::guard::opt_slice(raw.add(kl), d.alen as usize);
         let ok = if pc.seek {
-            sift_cgord_seek_open(SiftCgordSeekOpenArgs {
-                s: &mut pc.s,
-                kb: raw,
-                klen: d.klen,
-                ab: raw.add(kl),
-                alen: d.alen,
-                pad: d.pad,
-                m,
-                first: d.first,
-            })
+            sift_cgord_seek_open(&mut pc.s, kb, ab, d.pad, m, d.first)
         } else {
             sift_cgord_decode(SiftCgordDecodeArgs {
-                kb: raw,
-                klen: d.klen,
-                ab: raw.add(kl),
-                alen: d.alen,
+                kb,
+                ab,
                 pad: d.pad,
-                m,
                 first: d.first,
-                w: m,
-                key: pc.key.as_mut_ptr(),
-                addr: pc.addr.as_mut_ptr(),
+                key: &mut pc.key[..m as usize],
+                addr: &mut pc.addr[..m as usize],
             })
         };
         if !ok {
@@ -445,10 +411,8 @@ pub(crate) unsafe fn plain_get(
             plain_load(seg, pgr, pcol, c, pc)?;
         }
         if pc.seek {
-            let (mut k, mut a) = (0i64, 0u64);
-            if !sift_cgord_seek_get(&pc.s, pe, &mut k, &mut a) {
-                return Err(seg_corrupt(format!("The global order of leaf {pcol} has a malformed chunk {c}.")));
-            }
+            let (k, a) = sift_cgord_seek_get(&pc.s, pe)
+                .ok_or_else(|| seg_corrupt(format!("The global order of leaf {pcol} has a malformed chunk {c}.")))?;
             gord_decoded(1);
             return Ok((k, a));
         }
@@ -469,7 +433,7 @@ pub(crate) unsafe fn pos_resolve(
         let pcol = col - seg.columns().len() as c_int;
         let mut pos = [0i64; SIFT_CGORD_CAP];
         for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
-            sift_cgord_pos_decode(s, b, pos.as_mut_ptr());
+            sift_cgord_pos_decode(s, b, &mut pos);
         }
         for i in e0..e1 {
             let (k, a) = plain_get(seg, &mut pg, pcol, pos[i as usize] as u64)?;
@@ -523,7 +487,7 @@ pub(crate) fn seek_window(
 ) -> Result<(), SiftError> {
     let e1 = (b1 * SIFT_CGORD_SUB as u32).min(s.m);
     for b in b0..b1 {
-        if !unsafe { sift_cgord_seek_decode(s, b, buf.key.as_mut_ptr(), buf.addr.as_mut_ptr()) } {
+        if !unsafe { sift_cgord_seek_decode(s, b, &mut buf.key, &mut buf.addr) } {
             return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
     }

@@ -6,25 +6,20 @@ use sift_abi::SiftStatus;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 host_group! { table: TableHost {
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char;
+    safe sift_rs_col_key_cut_strip(v: &core::ffi::CStr) -> &core::ffi::CStr;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char;
+    safe sift_rs_col_paths_strip(opt: &core::ffi::CStr) -> &core::ffi::CStr;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_sketch_validate(
-        n: u32,
-        kll_flags: *const bool,
-        k_vals: *const u16) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_col_sketch_validate(flags: &[bool], ks: &[u16]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     safe sift_rs_col_sql_requires_maintain(sql_fn: i32) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_key_order_parse(
-        text: *const c_char,
-        items: *mut crate::host::types::CSiftKeyOrderItem,
-        n_out: *mut i32,
-        table: bool,
-        syntax_err_out: *mut *const c_char) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_key_order_parse(
+        text: &core::ffi::CStr,
+        items: &mut [crate::host::types::CSiftKeyOrderItem],
+        table: bool) -> Result<Result<usize, &'static core::ffi::CStr>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_skip_index_syntax(value: *const c_char) -> *const c_char;
+    safe sift_skip_index_syntax(value: &core::ffi::CStr) -> Option<&'static core::ffi::CStr>;
     raw_c sift_rs_cschema_create(
         mcxt: *mut HostMemCtx,
         defs: *const sift_pg_core::abi::SiftColDef,

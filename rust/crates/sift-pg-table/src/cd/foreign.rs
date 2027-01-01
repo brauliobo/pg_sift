@@ -23,40 +23,6 @@ pub struct CForeignHostOps {
     pub reset_cx: unsafe fn(),
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
 }
-impl From<&CSiftColDeltaEntryHdr> for ForeignEntryHdr {
-    #[inline]
-    fn from(h: &CSiftColDeltaEntryHdr) -> Self {
-        Self {
-            part_gen: h.part_gen,
-            granule_id: h.granule_id,
-            tid_blk: h.tid_blk,
-            tid_off: h.tid_off,
-            row_ordinal: h.row_ordinal,
-            rec_bytes: h.rec_bytes,
-            ncols: h.ncols,
-            flags: h.flags,
-            xmin: h.xmin,
-            cid: h.cid,
-        }
-    }
-}
-impl From<ForeignEntryHdr> for CSiftColDeltaEntryHdr {
-    #[inline]
-    fn from(h: ForeignEntryHdr) -> Self {
-        Self {
-            part_gen: h.part_gen,
-            granule_id: h.granule_id,
-            tid_blk: h.tid_blk,
-            tid_off: h.tid_off,
-            row_ordinal: h.row_ordinal,
-            rec_bytes: h.rec_bytes,
-            ncols: h.ncols,
-            flags: h.flags,
-            xmin: h.xmin,
-            cid: h.cid,
-        }
-    }
-}
 enum ForeignRuns {
     Pg { ptr: *mut ForeignRun, len: usize, cap: usize },
     Rust(Vec<ForeignRun>),
@@ -400,14 +366,14 @@ pub fn sift_rs_foreign_advance_seq(delta: u64) {
     });
 }
 pub fn sift_rs_foreign_keep(h: &CSiftColDeltaEntryHdr) {
-    let hdr = ForeignEntryHdr::from(h);
+    let hdr = h;
     let host = FOREIGN_HOST.with(Cell::get);
     let room_need = FOREIGN.with(|cell| {
         let fc = cell.borrow();
         let k = fc.active?;
         let log = fc.logs.get(&k)?;
         if let Some(last) = log.runs.as_slice().last()
-            && last.continues(&hdr, log.seq)
+            && last.continues(hdr, log.seq)
         {
             return None;
         }
@@ -423,7 +389,7 @@ pub fn sift_rs_foreign_keep(h: &CSiftColDeltaEntryHdr) {
         {
             let seq = log.seq;
             log.seq = log.seq.wrapping_add(1);
-            return log.keep(&hdr, seq, host);
+            return log.keep(hdr, seq, host);
         }
         false
     });
@@ -468,9 +434,8 @@ pub fn sift_rs_foreign_scan_writers(tid: u64, mut emit: impl FnMut(&CSiftColDelt
         };
         scan_matching_runs(log.runs.as_slice(), log.maxspan, tid)
     });
-    for &h in hdrs.as_slice() {
-        let ch = crate::cd::compact::CSiftColDeltaEntryHdr::from(h);
-        if emit(&ch) {
+    for h in hdrs.as_slice() {
+        if emit(h) {
             break;
         }
     }
@@ -507,19 +472,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
                 let (mut rec_ptr, mut row) = (ptr::null(), SiftColDeltaEntryHdr::default());
                 sift_col_delta_recs_init_hdrs(&mut recs, buf.as_ptr().add(off), buf.as_ptr().add(off + rec_bytes));
                 while sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut row) {
-                    let ch = CSiftColDeltaEntryHdr {
-                        part_gen: row.part_gen,
-                        granule_id: row.granule_id,
-                        tid_blk: row.tid_blk,
-                        tid_off: row.tid_off,
-                        row_ordinal: row.row_ordinal,
-                        rec_bytes: row.rec_bytes,
-                        ncols: row.ncols,
-                        flags: row.flags,
-                        xmin: row.xmin,
-                        cid: row.cid,
-                    };
-                    sift_rs_foreign_keep(&ch);
+                    sift_rs_foreign_keep(&row);
                 }
             }
             off += rec_bytes;

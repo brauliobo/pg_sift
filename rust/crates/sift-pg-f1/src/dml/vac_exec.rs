@@ -4,10 +4,10 @@ use crate::dml::c_prims::emit_pg_msg;
 use crate::dml::core::{close_wbuf, load_wbuf_rs, maint_lock, refresh};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
-    BLCKSZ, CSiftTblAbortScan, CSiftTblMaintain, DEFRAG_IDLE_TRIES, DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, Q_F1_GUC_VAL,
-    Q_F1_VAC_FIELDS, SIFT_SB_PAGES, SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG,
-    SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET, SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT,
-    SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES, SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES, wbuf_page_id,
+    BLCKSZ, CSiftTblAbortScan, CSiftTblMaintain, DEFRAG_IDLE_TRIES, DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, SIFT_SB_PAGES,
+    SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG, SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET,
+    SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT, SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES,
+    SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES, wbuf_page_id,
 };
 use crate::dml::maint_load::sift_rs_f1_vac_dead_over;
 use crate::dml::maint_orch::{promote_rs, settle_rs};
@@ -26,7 +26,7 @@ use crate::store::pages::{change_page, f1_pages};
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::tbl_pg_void;
-use crate::table::f2::leaf::{sift_tbl_is_table, tbl_q};
+use crate::table::f2::leaf::sift_tbl_is_table;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -142,7 +142,7 @@ fn relation_vacuum_rs(
     let init = crate::table::f2::pg::vacuum_cutoffs(rel_ptr, ptr::from_mut(params).cast())?;
     let (oldest_xmin, oldest_mxact) = (init.xmin, init.oldest);
     let start_ts = crate::table::f2::leaf_fast::timestamp()? as i64;
-    let budget = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 5);
+    let budget = crate::table::f2::leaf_fast::vacuum_batch_bytes();
     let (elevel, aggressive, do_trunc) = (init.level, init.aggressive, init.truncate);
     let mut batch = F1VacBatch::new(oldest_xmin, budget);
     let mut oracle = VacOracle::new(st);
@@ -315,7 +315,7 @@ pub(crate) fn maintain_rs(
         close_wbuf(rel, st, VACUUM_CLOSE_PAGES)?;
         r.promoted = promote_rs(rel, st, oldest, false)?;
         if clear {
-            let vbud = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 5);
+            let vbud = crate::table::f2::leaf_fast::vacuum_batch_bytes();
             let mut batch = F1VacBatch::new(oldest, vbud);
             st.tomb_sync_all_res(rel, true)?;
             group_dead_rs(rel, st, &mut batch, &|_| Ok(()))?;
@@ -367,7 +367,7 @@ pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftErr
     {
         return Ok(false);
     }
-    if tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 6) == 0 {
+    if !crate::table::f2::leaf_fast::async_maintenance() {
         return Ok(false);
     }
     let rel_ptr = rel.as_ptr();
@@ -389,7 +389,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
         return Ok(());
     }
     st.defrag_at.set(now);
-    if sift_rs_f1_maint_get_flag(1) != 0 || tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 6) == 0 {
+    if sift_rs_f1_maint_get_flag(1) != 0 || !crate::table::f2::leaf_fast::async_maintenance() {
         return Ok(());
     }
     refresh(rel, st)?;
@@ -485,7 +485,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
             sift_rs_f1_maint_set_flag(4, if budget > 0 { (budget as u64) << 20 } else { u64::MAX });
             if !settle_only {
                 let coal = f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
-                let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 101 | (i64::from(coal) << 8));
+                crate::table::f2::leaf_fast::set_coalesce(coal);
             }
             refresh(rel_ref, st)?;
             let entries = crate::table::f2::pg::tomb_entries(rel, st.dir_meta_ptr().cast())?;

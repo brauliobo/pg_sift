@@ -6,9 +6,9 @@ use crate::cd::dir_cov_pg::{
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::common::{sift_col_delta_check_link, sift_col_delta_page_check};
-use crate::host_helpers::{host_alloc, host_free};
+use crate::host_helpers::host_free;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
+
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -17,19 +17,17 @@ use sift_table_f2::col_delta::watch_exec::{
     WalkAnchor, WalkReverseHost, WatchDirEntry, WatchReadHost, WatchSnapshot, run_watch_read,
 };
 use sift_table_f2::col_delta::{WatchFields, WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields};
-/// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaWatchRead {
     pub manifest_blk: u32,
     pub manifest_gen: u64,
     pub tail_blk: u32,
     pub delta_head_blkno: u32,
-    pub last: *mut c_char,
+    pub head: Option<CSiftColDeltaHeadSeen>,
     pub last_blk: u32,
     pub skipped_bloom: u64,
 }
-sift_pg_base::from_zeros!(CSiftColDeltaWatchRead);
+
 #[inline]
 const fn to_raw_head(h: &CSiftColDeltaHeadSeen) -> WatchHeadSeenRaw {
     WatchHeadSeenRaw {
@@ -72,113 +70,73 @@ pub fn watch_matches(watch: &CSiftColDeltaWatch, now: WatchFields) -> bool {
     };
     watch_matches_fields(seen, now)
 }
-pub unsafe fn sift_col_delta_watch_cover(
-    w: *mut CSiftColDeltaWatch,
-    r: *const CSiftColDeltaWatchRead,
+pub fn sift_col_delta_watch_cover(
+    watch: &mut CSiftColDeltaWatch,
+    read: &CSiftColDeltaWatchRead,
     npages: c_int,
     blk: u32,
-    head: *const c_char,
+    page: &[u8],
     used: u32,
 ) {
-    let (Some(watch), Some(read), page) =
-        (unsafe { (w.as_mut(), r.as_ref(), opt_slice(head.cast::<u8>(), SIFT_RS_BLCKSZ)) })
-    else {
-        return;
-    };
-    let Some(seen) = watch_compute_head_seen(page, used) else {
-        return;
-    };
+    if let Some(head) = watch_compute_head_seen(page, used) {
+        watch_update(watch, read, npages, blk, from_raw_head(head));
+    }
+}
+fn watch_update(
+    watch: &mut CSiftColDeltaWatch,
+    read: &CSiftColDeltaWatchRead,
+    npages: c_int,
+    blk: u32,
+    head: CSiftColDeltaHeadSeen,
+) {
     watch.blk = blk;
     watch.manifest_blk = read.manifest_blk;
     watch.manifest_gen = read.manifest_gen;
     watch.tail_blk = read.tail_blk;
     watch.delta_head_blkno = read.delta_head_blkno;
-    watch.head = from_raw_head(seen);
+    watch.head = head;
     watch.npages = npages;
 }
-pub unsafe fn sift_rs_col_delta_watch_set(
-    w: *mut CSiftColDeltaWatch,
-    anchor_npages: c_int,
-    r: *const CSiftColDeltaWatchRead,
-) {
-    unsafe {
-        let Some(read) = r.as_ref() else {
-            return;
-        };
-        let page = opt_slice(read.last.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if page.is_empty() {
-            return;
-        }
-        let used = sift_f2_wire::page::page_used(page) as u32;
-        sift_col_delta_watch_cover(w, r, anchor_npages, read.last_blk, read.last, used);
+pub fn sift_rs_col_delta_watch_set(w: &mut CSiftColDeltaWatch, anchor_npages: c_int, read: &CSiftColDeltaWatchRead) {
+    if let Some(head) = read.head {
+        watch_update(w, read, anchor_npages, read.last_blk, head);
     }
 }
-pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
-    unsafe {
-        let Some(read) = r.as_mut() else {
-            return;
-        };
-        if !read.last.is_null() {
-            host_free(read.last);
-        }
-        *read = CSiftColDeltaWatchRead {
-            manifest_blk: 0,
-            manifest_gen: 0,
-            tail_blk: 0,
-            delta_head_blkno: 0,
-            last: ptr::null_mut(),
-            last_blk: 0,
-            skipped_bloom: 0,
-        };
-    }
+#[repr(align(8))]
+struct WatchPage([u8; SIFT_RS_BLCKSZ]);
+struct PgWatchReadHost<'a, F> {
+    anchor: &'a CSiftColDeltaAnchor,
+    reader: &'a CSiftColDeltaPageReader,
+    prune: Option<&'a CSiftColDeltaPrune>,
+    visit: F,
+    page: Box<WatchPage>,
 }
-pub type WatchReadPageTryFn =
-    unsafe fn(reader: *const CSiftColDeltaPageReader, blk: u32, dst: *mut c_char) -> Result<*const c_char, SiftError>;
-pub type WatchVisitTryFn = unsafe fn(
-    visit_fn: *mut c_void,
-    arg: *mut c_void,
-    blk: u32,
-    page: *const c_char,
-    from_used: u32,
-) -> Result<bool, SiftError>;
-struct PgWatchReadHost {
-    anchor: *const CSiftColDeltaAnchor,
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CSiftColDeltaPrune,
-    read_page_try: WatchReadPageTryFn,
-    visit_try: WatchVisitTryFn,
-    visit_fn: *mut c_void,
-    visit_arg: *mut c_void,
-    last_buf: *mut c_char,
-}
-impl WatchReadHost for PgWatchReadHost {
+impl<F: FnMut(u32, &[u8], u32) -> Result<bool, SiftError>> WatchReadHost for PgWatchReadHost<'_, F> {
     fn read_and_check_page(&mut self, blk: u32) -> Result<bool, SiftError> {
         unsafe {
-            let why = (self.read_page_try)(self.reader, blk, self.last_buf)?;
+            let why = crate::leaf::cd_fold::cd_trail_read_blk_try(self.reader, blk, self.page.0.as_mut_ptr().cast())?;
             if !why.is_null() {
                 return Ok(false);
             }
-            Ok(sift_col_delta_page_check(self.last_buf.cast()).is_null())
+            Ok(sift_col_delta_page_check(self.page.0.as_ptr().cast()).is_null())
         }
     }
     fn check_link(&self, depth: i32, prev_blk: u32) -> bool {
-        unsafe { sift_col_delta_check_link(self.last_buf.cast(), depth, prev_blk) }.is_null()
+        unsafe { sift_col_delta_check_link(self.page.0.as_ptr().cast(), depth, prev_blk) }.is_null()
     }
     fn current_page(&self) -> &[u8] {
-        unsafe { opt_slice(self.last_buf.cast::<u8>(), SIFT_RS_BLCKSZ) }
+        &self.page.0
     }
     fn visit_current(&mut self, blk: u32, from_used: u32) -> Result<bool, SiftError> {
-        unsafe { (self.visit_try)(self.visit_fn, self.visit_arg, blk, self.last_buf, from_used) }
+        (self.visit)(blk, &self.page.0, from_used)
     }
     fn entry_of_current_page(&self, blk: u32) -> WatchDirEntry {
-        unsafe {
-            let e = sift_cddir_entry_of_page(blk, self.last_buf);
-            let wanted = sift_cddir_entry_wanted(&e, self.prune);
-            WatchDirEntry { blkno: e.blkno, part_gen: e.part_gen, attnum_bloom: e.attnum_bloom, wanted }
-        }
+        let e = sift_cddir_entry_of_page(blk, &self.page.0);
+        let wanted = sift_cddir_entry_wanted(&e, self.prune);
+        WatchDirEntry { blkno: e.blkno, part_gen: e.part_gen, attnum_bloom: e.attnum_bloom, wanted }
     }
     fn read_indexed_entries(&mut self, start: i32) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
-        let res = unsafe { sift_rs_cddir_read_dir_chain(self.anchor, self.reader, 0, true, false)? };
+        let res = unsafe { sift_rs_cddir_read_dir_chain(self.anchor, self.reader, false)? };
         if !res.dir_blks.is_null() {
             unsafe { host_free(res.dir_blks) };
         }
@@ -189,7 +147,7 @@ impl WatchReadHost for PgWatchReadHost {
             }
             return Ok(None);
         }
-        let npages = unsafe { (*self.anchor).npages as usize };
+        let npages = self.anchor.npages as usize;
         let start_u = (start.max(0) as usize).min(npages);
         let out: Vec<WatchDirEntry> = unsafe {
             let slice = opt_slice(ents, npages);
@@ -208,123 +166,76 @@ impl WatchReadHost for PgWatchReadHost {
     }
 }
 #[derive(Debug)]
-pub struct WatchReadRunReq {
+pub struct WatchReadRunReq<'a> {
     pub manifest_blk: u32,
     pub manifest_gen: u64,
     pub tail_blk: u32,
-    pub anchor: *const CSiftColDeltaAnchor,
-    pub entries: *const DirEntry,
-    pub w: *const CSiftColDeltaWatch,
-    pub prune: *const CSiftColDeltaPrune,
-    pub reader: *const CSiftColDeltaPageReader,
-    pub read_page_try: WatchReadPageTryFn,
-    pub visit_try: WatchVisitTryFn,
-    pub visit_fn: *mut c_void,
-    pub visit_arg: *mut c_void,
-    pub r: *mut CSiftColDeltaWatchRead,
-    pub ok_out: *mut bool,
+    pub anchor: &'a CSiftColDeltaAnchor,
+    pub entries: Option<&'a [DirEntry]>,
+    pub w: CSiftColDeltaWatch,
+    pub prune: Option<&'a CSiftColDeltaPrune>,
+    pub reader: &'a CSiftColDeltaPageReader,
 }
 pub unsafe fn sift_rs_watch_read_run(
-    WatchReadRunReq {
+    WatchReadRunReq{manifest_blk,manifest_gen,tail_blk,anchor,entries,w:watch_ref,prune,reader}:WatchReadRunReq<'_>,
+    visit: impl FnMut(u32, &[u8], u32) -> Result<bool, SiftError>,
+) -> Result<Option<CSiftColDeltaWatchRead>, SiftError> {
+    let prune_part_gen = prune.map_or(0, |p| p.part_gen);
+    let cached_opt = entries.map(|slice| {
+        slice
+            .iter()
+            .map(|e| WatchDirEntry {
+                blkno: e.blkno,
+                part_gen: e.part_gen,
+                attnum_bloom: e.attnum_bloom,
+                wanted: sift_cddir_entry_wanted(e, prune),
+            })
+            .collect::<Vec<_>>()
+    });
+    let walk_anc = to_walk_anchor(anchor);
+    let snap = WatchSnapshot {
+        manifest_blk: watch_ref.manifest_blk,
+        manifest_gen: watch_ref.manifest_gen,
+        tail_blk: watch_ref.tail_blk,
+        delta_head_blkno: watch_ref.delta_head_blkno,
+        npages: watch_ref.npages,
+        blk: watch_ref.blk,
+        head: to_raw_head(&watch_ref.head),
+    };
+    if !walk_anc.is_sane()
+        || !walk_anc.has_chain()
+        || i32::from(walk_anc.npages) < snap.npages
+        || (snap.npages > 0 && snap.tail_blk != tail_blk)
+    {
+        return Ok(None);
+    }
+    let mut host = PgWatchReadHost { anchor, reader, prune, visit, page: Box::new(WatchPage([0; SIFT_RS_BLCKSZ])) };
+    let res = run_watch_read(
+        &mut host,
         manifest_blk,
         manifest_gen,
         tail_blk,
-        anchor,
-        entries,
-        w,
-        prune,
-        reader,
-        read_page_try,
-        visit_try,
-        visit_fn,
-        visit_arg,
-        r,
-        ok_out,
-    }: WatchReadRunReq,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = {
-            let (a, wr) = (*anchor, *w);
-            *r = CSiftColDeltaWatchRead {
-                manifest_blk,
-                manifest_gen,
-                tail_blk,
-                delta_head_blkno: a.delta_head_blkno,
-                last: ptr::null_mut(),
-                last_blk: 0,
-                skipped_bloom: 0,
-            };
-            let pr_gen = prune.as_ref().map_or(0, |p| p.part_gen);
-            let cached = if !entries.is_null() {
-                let slice = opt_slice(entries, a.npages as usize);
-                Some(
-                    slice
-                        .iter()
-                        .map(|e| WatchDirEntry {
-                            blkno: e.blkno,
-                            part_gen: e.part_gen,
-                            attnum_bloom: e.attnum_bloom,
-                            wanted: sift_cddir_entry_wanted(e, prune),
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            } else {
-                None
-            };
-            (a, wr, &mut *r, pr_gen, cached)
-        };
-        let walk_anc = to_walk_anchor(&anc);
-        let snap = WatchSnapshot {
-            manifest_blk: watch_ref.manifest_blk,
-            manifest_gen: watch_ref.manifest_gen,
-            tail_blk: watch_ref.tail_blk,
-            delta_head_blkno: watch_ref.delta_head_blkno,
-            npages: watch_ref.npages,
-            blk: watch_ref.blk,
-            head: to_raw_head(&watch_ref.head),
-        };
-        if !walk_anc.is_sane()
-            || !walk_anc.has_chain()
-            || i32::from(walk_anc.npages) < snap.npages
-            || (snap.npages > 0 && snap.tail_blk != tail_blk)
-        {
-            *ok_out = false;
-            return Ok(());
-        }
-        let last_buf = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
-        if last_buf.is_null() {
-            return Err(SiftError::oom("out of memory allocating watch read page buffer", String::new()));
-        }
-        read_out.last = last_buf;
-        let mut host =
-            PgWatchReadHost { anchor, reader, prune, read_page_try, visit_try, visit_fn, visit_arg, last_buf };
-        let res = run_watch_read(
-            &mut host,
-            manifest_blk,
-            manifest_gen,
-            tail_blk,
-            walk_anc,
-            &snap,
-            !prune.is_null(),
-            prune_part_gen,
-            cached_opt.as_deref(),
-        );
-        match res {
-            Ok(outcome) => {
-                read_out.last_blk = outcome.last_blk;
-                read_out.skipped_bloom = outcome.skipped_bloom;
-                if !outcome.ok {
-                    sift_col_delta_watch_release(r);
-                }
-                *ok_out = outcome.ok;
-                Ok(())
-            }
-            Err(e) => {
-                sift_col_delta_watch_release(r);
-                Err(e)
-            }
-        }
+        walk_anc,
+        &snap,
+        prune.is_some(),
+        prune_part_gen,
+        cached_opt.as_deref(),
+    );
+    let outcome = res?;
+    if !outcome.ok {
+        return Ok(None);
     }
+    let page = host.current_page();
+    let head = watch_compute_head_seen(page, sift_f2_wire::page::page_used(page) as u32).map(from_raw_head);
+    Ok(Some(CSiftColDeltaWatchRead {
+        manifest_blk,
+        manifest_gen,
+        tail_blk,
+        delta_head_blkno: anchor.delta_head_blkno,
+        head,
+        last_blk: outcome.last_blk,
+        skipped_bloom: outcome.skipped_bloom,
+    }))
 }
 pub type WalkReadTryFn = unsafe fn(
     reader: *const CSiftColDeltaPageReader,

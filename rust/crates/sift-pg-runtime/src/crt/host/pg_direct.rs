@@ -133,7 +133,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_request_worker(p0: *mut HostRel, u0: u64) -> () => { crate::maint::core_ops_req::sift_maint_request_worker(p0, if u0 != 0 { 2 } else { 0 }); };
     pub(crate) sift_crt_pg_spool_write(p0: *mut SiftSpool, p1: *const u8, u0: u64) -> () => sift_pg_core::sys::runtime::spool::sift_spool_write(p0.cast(), p1, u0 as usize);
     pub(crate) sift_crt_pg_init_catalog() -> () => { let _ = crate::crt::catalog_callbacks::sift_catalog(); };
-    pub(crate) sift_crt_pg_check_table(p0: *mut SiftCheck, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(p0, u0 as u32);
+    pub(crate) sift_crt_pg_check_table(p0: *mut SiftCheck, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(&*p0, u0 as u32);
     pub(crate) sift_crt_pg_check_col(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_col::am::connection_api::sift_col_check(p0.as_mut(), u0 as u32, u1 != 0);
     pub(crate) sift_crt_pg_check_bm25(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0, u0 as u32, u1 != 0);
     pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) -> () => sift_pg_f1::store::directory_exports::sift_dir_publish(&*(*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, &*p1.cast(), p0.as_ref());

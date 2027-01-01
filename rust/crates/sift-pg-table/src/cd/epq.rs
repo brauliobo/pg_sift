@@ -34,16 +34,8 @@ pub fn sift_rs_epq_scope_gone(scope_id: u64, prev_scope_id: u64) {
 pub fn sift_rs_epq_ack_record(loc: RelFileLocator, tid: u64, cid: u32, seen: CSiftColDeltaLast) -> bool {
     EPQ.with(|cell| cell.borrow_mut().record(loc, tid, cid, seen.into()))
 }
-pub unsafe fn sift_epq_ack_matches(
-    loc: *const RelFileLocator,
-    tid: u64,
-    cid: u32,
-    last: *const CSiftColDeltaLast,
-) -> bool {
-    let (Some(&l), Some(&la)) = (unsafe { (loc.as_ref(), last.as_ref()) }) else {
-        return false;
-    };
-    EPQ.with(|cell| cell.borrow().matches(l, tid, cid, la.into()))
+pub fn sift_epq_ack_matches(loc: &RelFileLocator, tid: u64, cid: u32, last: &CSiftColDeltaLast) -> bool {
+    EPQ.with(|cell| cell.borrow().matches(*loc, tid, cid, (*last).into()))
 }
 fn drop_ack_entry(loc: RelFileLocator, tid: u64, cid: u32, unscoped: bool) {
     EPQ.with(|cell| cell.borrow_mut().drop_ack(loc, tid, cid, unscoped));

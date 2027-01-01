@@ -4,10 +4,7 @@ use crate::table::col::gorder::meta::sift_cgord_str_order;
 use core::cmp::Ordering as Order;
 /// The order of two strings of the merged keys under their collation.
 pub(super) fn str_order(a: &[u8], b: &[u8], collid: u32) -> Order {
-    // SAFETY: both slices are live for the call.
-    let c =
-        unsafe { sift_cgord_str_order(a.as_ptr().cast(), a.len() as u32, b.as_ptr().cast(), b.len() as u32, collid) };
-    c.cmp(&0)
+    sift_cgord_str_order(a, b, collid).cmp(&0)
 }
 fn order(h: &MergeHead, a: &Cur, b: &Cur, text: bool) -> Order {
     let directed = |o: Order| if h.desc { o.reverse() } else { o };

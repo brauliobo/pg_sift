@@ -14,10 +14,9 @@ use crate::host::{
 pub use crate::leaf::mvcc::vis::*;
 use crate::leaf::{
     CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS,
-    SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, dvd_part_takes, hold_gbuf_try, pdel_idx_has,
+    SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, dvd_part_takes, hold_location, pdel_idx_has,
     pdel_idx_may_hit_granule, ser_op, sift_f2_pg_gate, sift_f2_pg_phase_visit_tbl, sift_f2_pg_point,
-    sift_f2_pg_slot_tid, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags,
-    sift_f2_pg_xid_nonmvcc_sees,
+    sift_f2_pg_slot_tid, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
 use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
@@ -32,60 +31,9 @@ const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
 const SIFT_F2_GATE_LOCATE_VISIBLE: c_int = 73;
 use crate::leaf::cache::find_pending_delete;
 use crate::leaf::lock::wait_staged as sift_tbl_f2_wait_staged;
-#[derive(Copy, Clone, Default)]
-struct DirtySnap {
-    xmin: u32,
-    xmax: u32,
-    tok: u32,
-}
-#[inline]
-fn snap_type_of(snap: &sift_abi::HostSnap) -> c_int {
-    let mut ty = 0;
-    unsafe {
-        sift_f2_pg_snap_info(
-            snap.as_ptr().cast(),
-            &mut ty,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-    }
-    ty
-}
-#[inline]
-fn snap_curcid_of(snap: &sift_abi::HostSnap) -> u32 {
-    let mut cid = 0;
-    unsafe {
-        sift_f2_pg_snap_info(
-            snap.as_ptr().cast(),
-            ptr::null_mut(),
-            &mut cid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-    }
-    cid
-}
-#[inline]
-fn dsave(snap: &sift_abi::HostSnap) -> DirtySnap {
-    let mut d = DirtySnap::default();
-    unsafe {
-        sift_f2_pg_snap_info(
-            snap.as_ptr().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut d.xmin,
-            &mut d.xmax,
-            &mut d.tok,
-        );
-    }
-    d
-}
-#[inline]
-fn drest(snap: &sift_abi::HostSnap, d: DirtySnap) {
-    unsafe { sift_f2_pg_snap_set_dirty(snap.as_ptr().cast(), d.xmin, d.xmax, d.tok) };
+use crate::leaf::{snap_curcid_of, snap_dirty as dsave, snap_set_dirty, snap_type_of};
+fn drest(snap: &sift_abi::HostSnap, (xmin, xmax, tok): (u32, u32, u32)) {
+    snap_set_dirty(snap, xmin, xmax, tok);
 }
 #[inline]
 fn xid_is_normal(xid: u32) -> bool {
@@ -121,20 +69,28 @@ unsafe fn gbuf_tids_res(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftError> {
     Ok(unsafe { sift_pg_base::guard::opt_slice(ptr_out, usize::from(gb.nrows)) })
 }
 #[inline]
-unsafe fn pin_dv_granule_res(
+unsafe fn pin_dv_granule_res<'a>(
     rel: &HostRel,
-    pin: *mut c_void,
-    gid: u32,
-) -> Result<*const crate::types::CDvGran, SiftError> {
-    sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
-        sift_r3_pin_dv_granule(rel.as_ptr(), pin, gid, output)
-    })
-}
-#[inline]
-unsafe fn pin_tidx_res(rel: &HostRel, pin: *mut c_void) -> Result<*const CSiftTidIndexEntry, SiftError> {
+    g: &'a CSiftF2GranuleBuf,
+) -> Result<Option<&'a crate::types::CDvGran>, SiftError> {
+    if g.pin.is_null() {
+        return Ok(None);
+    }
     let mut out = ptr::null();
-    unsafe { sift_r3_pin_tidx(rel.as_ptr(), pin, &mut out) }?;
-    Ok(out.cast())
+    unsafe {
+        sift_r3_pin_dv_granule(rel.as_ptr(), g.pin.cast(), g.granule_id, &mut out)?;
+        Ok(out.as_ref())
+    }
+}
+unsafe fn pin_tidx_res<'a>(rel: &HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
+    let mut out = ptr::null();
+    unsafe {
+        let count = (*(*g.pin).part).hdr().ngranules as usize;
+        sift_r3_pin_tidx(rel.as_ptr(), g.pin.cast(), &mut out)?;
+        sift_pg_base::guard::opt_slice(out.cast(), count)
+            .get(g.granule_id as usize)
+            .ok_or_else(|| SiftError::corrupt_other_data("granule outside the TID index"))
+    }
 }
 #[inline]
 fn cnt_sel(sel: &[u64]) -> u16 {
@@ -214,8 +170,7 @@ unsafe fn dirty_dead_res(
                 (*g.pin).dv_current.set(false);
             }
         }
-        let dvg = if g.pin.is_null() { ptr::null() } else { pin_dv_granule_res(&*v.rel, g.pin.cast(), g.granule_id)? };
-        if let Some(dv) = dvg.as_ref()
+        if let Some(dv) = pin_dv_granule_res(&*v.rel, g)?
             && dv_dead_res(v, dv, r)?
         {
             return Ok(true);
@@ -231,11 +186,11 @@ unsafe fn dirty_ins_res(
     tid: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_f2_pg_snap_set_dirty(v.snap.cast(), 0, 0, 0);
+        snap_set_dirty(&*v.snap, 0, 0, 0);
         if !row_ins_res(v, g, r)? {
             return Ok(false);
         }
-        sift_tbl_rowlock_dirty_probe(&*v.rel, tid, ptr::from_ref(e).cast(), v.snap.cast())?;
+        sift_tbl_rowlock_dirty_probe(&*v.rel, tid, e, v.snap.cast())?;
         Ok(true)
     }
 }
@@ -250,8 +205,7 @@ pub(crate) unsafe fn row_vis_res(
     deletes: RowDeletes<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let dvg =
-            if g.pin.is_null() { None } else { pin_dv_granule_res(&*v.rel, g.pin.cast(), g.granule_id)?.as_ref() };
+        let dvg = pin_dv_granule_res(&*v.rel, g)?;
         let tid = gbuf_tids_res(g)?[usize::from(r)];
         if !row_ins_res(v, g, r)? {
             return Ok(false);
@@ -286,24 +240,24 @@ pub unsafe fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> bool {
     }
     unsafe { chg_vis(vr, xmin, cid, true).unwrap_or(false) }
 }
-pub unsafe fn pending_index_head_res(
-    rel: &HostRel,
+pub unsafe fn pending_index_head_res<'a>(
+    rel: &'a HostRel,
     pid: u64,
     head: u32,
     snap: &sift_abi::HostSnap,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
     unsafe {
         let staged = sift_stage_peek(rel.as_ptr()).as_ref().map_or(&[][..], |stage| &stage.dels[..]);
         let stype = snap_type_of(snap);
         if (head == INVALID_BLOCK_NUMBER && staged.is_empty()) || stype == SNAPSHOT_ANY {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut v: CSiftTblVis = FromZeros::new_zeroed();
         let ds = dsave(snap);
         sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
         let mut n: c_int = 0;
         let mut recs = ptr::null_mut();
-        let res = (|| -> Result<*mut c_void, SiftError> {
+        let res = (|| -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
             if head != INVALID_BLOCK_NUMBER {
                 sift_r3_pend_del_read_chain(
                     rel.as_ptr(),
@@ -332,11 +286,11 @@ pub unsafe fn pending_index_head_res(
                 }
             }
             if dead.is_empty() {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let mut idx = ptr::null_mut();
             sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as i32, &mut idx)?;
-            Ok(idx)
+            Ok(sift_pg_base::pg::borrow::PgRef::from_raw(idx.cast()))
         })();
         if !recs.is_null() {
             crate::host::pg_free(recs.cast());
@@ -353,7 +307,7 @@ pub unsafe fn vis_inserts_try(
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, SiftError> {
     let dirty = unsafe { snap_type_of(&*vr.snap) } == SNAPSHOT_DIRTY;
-    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { DirtySnap::default() };
+    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { (0, 0, 0) };
     let nrows = g.nrows as usize;
     let res = (|| -> Result<u16, SiftError> {
         unsafe {

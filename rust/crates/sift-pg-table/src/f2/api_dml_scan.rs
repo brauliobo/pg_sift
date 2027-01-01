@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::TmFailureData;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::{
     BulkInsertStateData, ParallelTableScanDescData, ScanKeyData, TableScanDescData, ValidateIndexState,
 };
@@ -35,19 +36,27 @@ macro_rules! dml_tramp {
 dml_tramp! { void
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_set_new_filelocator(rel: *mut sift_abi::HostRel, newloc: *const sift_abi::ffi::CRelFileLocator, persistence: c_char, freeze_xid: *mut u32, minmulti: *mut u32) [rel = rel] =>
-        crate::am::entry::sift_rs_tbl_f2_relation_set_new_filelocator(rel, newloc.cast(), persistence, freeze_xid, minmulti);
+        { (*freeze_xid,*minmulti) = crate::leaf::am::am_set_new_filelocator_try(&*rel,&*newloc,persistence)?; Ok(()) };
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_nontransactional_truncate(rel: *mut sift_abi::HostRel) [rel = rel] =>
         crate::leaf::am::am_truncate_try(&*rel);
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_copy_data(rel: *mut sift_abi::HostRel, newloc: *const sift_abi::ffi::CRelFileLocator) [rel = rel] =>
-        crate::leaf::am::am_copy_data_try(&*rel, newloc.cast());
+        crate::leaf::am::am_copy_data_try(&*rel, &*newloc);
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_estimate_size(rel: *mut sift_abi::HostRel, attr_widths: *mut i32, pages: *mut u32, tuples: *mut f64, allvisfrac: *mut f64) [rel = rel] =>
-        crate::leaf::am::am_estimate_size_try(&*rel, attr_widths, pages, tuples, allvisfrac);
+        {
+            let widths = if attr_widths.is_null() { None } else {
+                Some(sift_pg_base::guard::opt_slice_mut(attr_widths, crate::leaf::aux::rel_natts(&*rel)? as usize))
+            };
+            (*pages,*tuples,*allvisfrac) = crate::leaf::am::am_estimate_size_try(&*rel,widths)?;
+            Ok(())
+        };
     #[unsafe(no_mangle)]
     sift_tbl_f2_index_validate_scan(tbl: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, snap: *mut sift_abi::HostSnap, state: *mut ValidateIndexState) [rel = tbl.cast()] =>
-        crate::am::entry::sift_rs_tbl_f2_index_validate_scan(tbl.cast(), idx, info.cast(), snap, state.cast());
+        crate::leaf::am::am_index_validate_try(&*tbl,&*idx,
+            PgRef::from_raw(info).ok_or_else(|| sift_host::SiftError::invariant("missing index metadata"))?, &*snap,
+            PgRef::from_raw(state).ok_or_else(|| sift_host::SiftError::invariant("missing validation state"))?);
     #[unsafe(no_mangle)]
     sift_tbl_f2_tuple_insert(rel: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot, cid: u32, options: c_int, _bistate: *mut BulkInsertStateData) [rel = rel] =>
         crate::leaf::dml::dml_tuple_insert_try(&*rel, &*slot, cid, options);
@@ -71,10 +80,16 @@ dml_tramp! { void
 dml_tramp! { val
     #[unsafe(no_mangle)]
     sift_tbl_f2_index_build_range_scan(tbl: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, allow_sync: bool, _anyvisible: bool, progress: bool, start_blk: u32, numblks: u32, cb: *const c_void, cb_state: *mut c_void, scan: *mut sift_abi::HostScan) [rel = tbl.cast()] -> f64 =>
-        crate::leaf::am::am_index_build_try((tbl.cast(), idx.cast(), info.cast()), (allow_sync, progress), (start_blk, numblks), (cb, cb_state), scan);
+        crate::leaf::am::am_index_build_try(
+            (&*tbl, &*idx, PgRef::from_raw(info).ok_or_else(|| sift_host::SiftError::invariant("missing index metadata"))?),
+            (allow_sync, progress), (start_blk, numblks), |io| {
+                io.cp0 = cb;
+                io.p0 = cb_state;
+                crate::leaf::c_op(19,io)
+            }, PgRef::from_raw(scan));
     #[unsafe(no_mangle)]
     sift_tbl_f2_parallelscan_initialize(rel: *mut sift_abi::HostRel, pscan: *mut ParallelTableScanDescData) [rel = rel] -> usize =>
-        crate::leaf::scan::sc_par_init_try(&*rel, pscan.cast());
+        crate::leaf::scan::sc_par_init_try(&*rel, PgRef::from_raw(pscan.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing parallel descriptor"))?);
     #[unsafe(no_mangle)]
     sift_tbl_f2_tuple_tid_valid(scan: *mut sift_abi::HostScan, tid: *const CItemPointerData) [rel = sift_pg_tbl_scan_rel(&*scan).as_ptr()] -> bool => {
         let t = *tid;
@@ -96,13 +111,10 @@ pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
     // SAFETY: caller passes valid cluster copy handles.
     unsafe {
         crate::common::tbl_pg_void(old_tbl.cast(), || {
-            crate::leaf::am::am_copy_for_cluster_try(
-                old_tbl.cast(),
-                new_tbl.cast(),
-                oldest,
-                (xid_cutoff, multi_cutoff),
-                (num_tuples, tups_vac, tups_dead),
-            )
+            (*multi_cutoff, *num_tuples, *tups_vac, *tups_dead) =
+                crate::leaf::am::am_copy_for_cluster_try(&*old_tbl, &*new_tbl, oldest)?;
+            *xid_cutoff = oldest;
+            Ok(())
         })
     }
 }
@@ -120,7 +132,15 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     // SAFETY: caller passes valid tuple delete arguments.
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_delete_try(&*rel, tid, cid, snap.cast(), cross, (wait, moving), tmfd.cast())
+            crate::leaf::dml::dml_tuple_delete_try(
+                &*rel,
+                *tid,
+                cid,
+                snap.as_ref(),
+                cross.as_ref(),
+                (wait, moving),
+                (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(Default::default()),
+            )
         })
     }
 }
@@ -142,12 +162,16 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::dml::dml_tuple_update_try(
                 &*rel,
-                otid,
+                *otid,
                 &*slot,
                 cid,
-                (snap.cast(), cross),
+                (snap.as_ref(), cross.as_ref()),
                 wait,
-                (tmfd.cast(), lockmode, upd_idx),
+                (
+                    (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(Default::default()),
+                    &mut *lockmode.cast(),
+                    &mut *upd_idx.cast(),
+                ),
             )
         })
     }
@@ -231,9 +255,7 @@ pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
 ) -> f64 {
     // SAFETY: caller passes valid old/new table relations.
     unsafe {
-        crate::common::tbl_pg_out(old_tbl.cast(), 0.0f64, |out| {
-            crate::leaf::am::am_rewrite_rows_try(old_tbl.cast(), new_tbl.cast(), oldest, out)
-        })
+        crate::common::tbl_pg_val(old_tbl.cast(), || crate::leaf::am::am_rewrite_rows_try(&*old_tbl, &*new_tbl, oldest))
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
@@ -244,9 +266,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
 ) -> bool {
     // SAFETY: caller passes valid relation, tid, snapshot, and slot pointers.
     unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::leaf::dml::dml_fetch_row_scoped_try(&*rel, tid, snap, &*slot, out)
-        })
+        crate::common::tbl_pg_val(rel, || crate::leaf::dml::dml_fetch_row_scoped_try(&*rel, *tid, &*snap, &*slot))
     }
 }
 #[unsafe(no_mangle)]
@@ -255,7 +275,7 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_reinitialize(
     pscan: *mut ParallelTableScanDescData,
 ) {
     // SAFETY: `pscan` is a valid parallel scan descriptor.
-    unsafe { crate::leaf::scan_prune::sp_reinit(&mut *pscan.cast()) }
+    unsafe { crate::leaf::scan_prune::sp_reinit(&*pscan.cast()) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     rel: *mut sift_abi::HostRel,
@@ -268,7 +288,15 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     // SAFETY: caller passes valid scan_begin arguments.
     unsafe {
         crate::common::tbl_pg_ptr(rel, || {
-            crate::leaf::scan::sc_begin_try(&*rel, snap.as_ref(), nkeys, key.cast(), pscan.cast(), flags)
+            crate::leaf::scan::sc_begin_try(
+                &*rel,
+                snap.as_ref(),
+                nkeys,
+                PgRef::from_raw(key),
+                PgRef::from_raw(pscan.cast()),
+                flags,
+            )
+            .map(PgRef::as_ptr)
         })
         .cast()
     }

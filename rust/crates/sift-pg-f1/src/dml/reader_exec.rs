@@ -29,7 +29,6 @@ use crate::store_run::sel::sift_srcsel_rows_left;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_sync_at;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -154,7 +153,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSr
             let leaves =
                 pg_alloc_in(ptr::null_mut(), nleaves.max(1) * size_of::<SiftSrcLeafC>(), true)?.cast::<SiftSrcLeafC>();
             lay.write(SiftSrcLayoutC {
-                heapoid: tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32,
+                heapoid: crate::table::leaf::rel_id(&rel),
                 is_table: true,
                 natts,
                 attexprs: attexprs.cast(),
@@ -239,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
                 let reg_snap = crate::table::f2::pg::register_snapshot(snapshot.as_ptr())?;
-                let relid = tbl_q(Q_REL_OID, heap.as_ptr().cast(), ptr::null(), 0);
+                let relid = u64::from(crate::table::leaf::rel_id(&heap));
                 let mut sel = ZERO_SEL;
                 let _ = crate::dml::stor_direct::init_selection(&mut sel, mcxt, relid)?;
                 crate::table::f2::pg::count_scan(heap.as_ptr())?;

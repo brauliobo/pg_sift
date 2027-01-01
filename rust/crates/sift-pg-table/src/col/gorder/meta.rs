@@ -7,7 +7,7 @@ use crate::col::gorder::read::SIFT_CGORD_ROWS;
 use crate::col::gorder::read::SIFT_CGORD_ROWS_FINE;
 use crate::col::ktab::SIFT_COL_MAX_COLS;
 use crate::col::runs::{resolve_leaf_list_c, sift_crun_leaf_ok};
-use crate::host_helpers::{cstr_bytes, host_alloc, host_strdup_bytes};
+use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -207,55 +207,37 @@ fn cmp_bytes(a: &[u8], b: &[u8]) -> c_int {
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_cgord_str_order(a: *const c_char, la: u32, b: *const c_char, lb: u32, collid: u32) -> c_int {
-    unsafe {
-        if let Some(compare) = load_cgord_strcmp() {
-            let result = compare(a, la, b, lb, collid);
-            if result != 0 {
-                return result;
-            }
+pub fn sift_cgord_str_order(a: &[u8], b: &[u8], collid: u32) -> c_int {
+    if let Some(compare) = load_cgord_strcmp() {
+        let result = unsafe { compare(a.as_ptr().cast(), a.len() as u32, b.as_ptr().cast(), b.len() as u32, collid) };
+        if result != 0 {
+            return result;
         }
-        cmp_bytes(opt_slice(a.cast::<u8>(), la as usize), opt_slice(b.cast::<u8>(), lb as usize))
     }
+    cmp_bytes(a, b)
 }
-pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
-    unsafe {
-        if d.is_null() {
-            return ptr::null_mut();
-        }
-        let dr = &*d;
-        let n = dr.n as usize;
-        let mut ents: Vec<(*const c_char, u32, u32)> = Vec::with_capacity(n);
-        for code in 0..dr.n {
-            let mut slen = 0u32;
-            let sp = sift_cdict_str(d, code, &mut slen);
-            ents.push((sp, slen, code));
-        }
-        sift_host::sort::sort_unstable_by(&mut ents[..], &mut |&(pa, la, _), &(pb, lb, _)| {
-            let c = sift_cgord_str_order(pa, la, pb, lb, collid);
-            c.cmp(&0)
-        });
-        let order = host_alloc(ptr::null_mut(), (n + 1) * 4, 4, false).cast::<u32>();
-        if !order.is_null() {
-            for (r, &(_, _, code)) in ents.iter().enumerate() {
-                order.add(r).write(code);
-            }
-        }
-        order
-    }
-}
-pub unsafe fn sift_cgord_text_ranks(order: *const u32, nstr: u32) -> *mut i64 {
-    unsafe {
-        let n = nstr as usize;
-        let rank = host_alloc(ptr::null_mut(), (n + 1) * 8, 8, false).cast::<i64>();
-        if rank.is_null() || order.is_null() {
-            return rank;
-        }
-        for (r, &code) in opt_slice(order, n).iter().enumerate() {
-            rank.add(code as usize).write(r as i64);
-        }
-        rank
-    }
+pub unsafe fn sift_cgord_text_order(d: &SiftCDictC, collid: u32) -> (Vec<u32>, Vec<i64>) {
+    let mut entries: Vec<_> = (0..d.n)
+        .map(|code| {
+            let mut len = 0;
+            let bytes = unsafe {
+                let p = sift_cdict_str(d, code, &mut len);
+                opt_slice(p.cast(), len as usize)
+            };
+            (bytes, code)
+        })
+        .collect();
+    sift_host::sort::sort_unstable_by(&mut entries, &mut |a, b| sift_cgord_str_order(a.0, b.0, collid).cmp(&0));
+    let mut ranks = vec![0; entries.len()];
+    let order = entries
+        .into_iter()
+        .enumerate()
+        .map(|(rank, (_, code))| {
+            ranks[code as usize] = rank as i64;
+            code
+        })
+        .collect();
+    (order, ranks)
 }
 fn approx_lg2(mut x: f64) -> f64 {
     if x < 1.0 {

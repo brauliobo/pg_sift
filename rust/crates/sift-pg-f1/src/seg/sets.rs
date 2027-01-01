@@ -14,13 +14,13 @@ use crate::seg::points::bit_test;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
 use crate::seg::{
-    HLL_DENSE, HLL_LIST, LeafBlobs, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX,
-    SIFT_CSET_PROBES, SegPriv, as_cells, head_cached, seg_corrupt,
+    HLL_DENSE, HLL_LIST, LeafBlobs, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_PROBES, SegPriv, as_cells, head_cached,
+    seg_corrupt,
 };
 use crate::table::col::api::SiftColDef;
 use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
-use crate::table::col::setsum::{SiftCSetC, sift_cset_leaf_ok};
-use crate::table::col::setsum_query::{sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span};
+use crate::table::col::setsum::sift_cset_leaf_ok;
+use crate::table::col::setsum_query::{open_set as parse_set, sift_cset_may_hold, sift_cset_members, sift_cset_span};
 use core::cell::Cell;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
@@ -227,17 +227,8 @@ pub(crate) fn unit_run(seg: Segment<'_>, col: c_int, u: u32) -> Result<Option<(S
     Ok(Some((run, at)))
 }
 /// The small-set summary in `blob`, which points into it.
-pub(crate) fn open_set(blob: &[u8], col: c_int, u: u32) -> Result<SiftCSetC, SiftError> {
-    let mut set = SiftCSetC::default();
-    // SAFETY: the bytes are those of `blob`.
-    if !unsafe { sift_cset_open(blob.as_ptr(), blob.len() as u32, &mut set) } {
-        return Err(seg_corrupt(format!("The small-set summary of leaf {col} in unit {u} is malformed.")));
-    }
-    Ok(set)
-}
-fn summary(blob: &[u8], col: c_int, u: u32) -> Result<SetSummary<'_>, SiftError> {
-    let SiftCSetC { kind, aux, n, base, nbits, .. } = open_set(blob, col, u)?;
-    Ok(SetSummary { kind, aux, n, base, nbits, data: &blob[SIFT_CSET_HDR..] })
+pub(crate) fn open_set(blob: &[u8], col: c_int, u: u32) -> Result<SetSummary<'_>, SiftError> {
+    parse_set(blob).ok_or_else(|| seg_corrupt(format!("The small-set summary of leaf {col} in unit {u} is malformed.")))
 }
 pub(super) enum SetProbe<'a> {
     Range(i64, i64),
@@ -265,26 +256,22 @@ impl<'a> SetProbe<'a> {
         }
     }
     fn may_pass(&self, set: SetSummary<'_>) -> bool {
-        let SetSummary { kind, aux, n, base, nbits, data } = set;
-        let s = &SiftCSetC { kind, aux, n, base, nbits, data: data.as_ptr(), dlen: data.len() as u32 };
-        // SAFETY: the summary borrows the validated payload through the probe.
-        unsafe {
-            match *self {
-                Self::Range(lo, hi) => sift_cset_may_hold(s, lo, hi),
-                Self::Codes(ref keys) => keys.iter().any(|&v| sift_cset_may_hold(s, v, v)),
-                Self::Keys(keys) => {
-                    let (mut lo, mut hi) = (0, 0);
-                    let span = sift_cset_span(s, &mut lo, &mut hi);
-                    let start = if span { keys.partition_point(|&v| v < lo) } else { 0 };
-                    keys[start..].iter().take_while(|&&v| !span || v <= hi).any(|&v| sift_cset_may_hold(s, v, v))
-                }
-                Self::Bitmap(bits, n) if s.kind == SIFT_CSET_EXACT_K => {
-                    let mut member = [0i64; SIFT_CSET_LIMIT_MAX as usize];
-                    sift_cset_members(s, member.as_mut_ptr());
-                    member[..s.n as usize].iter().any(|&m| (m as u64) < u64::from(n) && bit_test(bits, m as u32))
-                }
-                Self::Bitmap(..) => true,
+        let s = &set;
+        match *self {
+            Self::Range(lo, hi) => sift_cset_may_hold(s, lo, hi),
+            Self::Codes(ref keys) => keys.iter().any(|&v| sift_cset_may_hold(s, v, v)),
+            Self::Keys(keys) => {
+                let span = sift_cset_span(s);
+                let start = span.map_or(0, |(lo, _)| keys.partition_point(|&v| v < lo));
+                keys[start..]
+                    .iter()
+                    .take_while(|&&v| span.is_none_or(|(_, hi)| v <= hi))
+                    .any(|&v| sift_cset_may_hold(s, v, v))
             }
+            Self::Bitmap(bits, n) if s.kind == SIFT_CSET_EXACT_K => {
+                sift_cset_members(s).any(|m| (m as u64) < u64::from(n) && bit_test(bits, m as u32))
+            }
+            Self::Bitmap(..) => true,
         }
     }
 }
@@ -339,7 +326,7 @@ fn probe_unit(
 ) -> Result<Option<bool>, SiftError> {
     let Some(open) = open else {
         let blob = SETS.blob(seg, col, u)?;
-        return if blob.is_empty() { Ok(None) } else { Ok(Some(probe.may_pass(summary(&blob, col, u)?))) };
+        return if blob.is_empty() { Ok(None) } else { Ok(Some(probe.may_pass(open_set(&blob, col, u)?))) };
     };
     let i = u as usize;
     let slot = &open.units[i];
@@ -350,7 +337,7 @@ fn probe_unit(
             if blob.is_empty() {
                 return Ok(None);
             }
-            let set = summary(blob, col, u)?;
+            let set = open_set(blob, col, u)?;
             slot.set(Some(set));
             set
         }

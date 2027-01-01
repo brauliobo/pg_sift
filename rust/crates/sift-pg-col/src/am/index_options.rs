@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                     flags[i] = cols[i].kll;
                     ks[i] = cols[i].k;
                 }
-                sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())?;
+                sift_rs_col_sketch_validate(&flags[..n as usize], &ks[..n as usize])?;
             }
             15 => {
                 let vb = sift_pg_base::cstr::cstr_bytes(v);
@@ -194,7 +194,10 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 e = sift_preagg_buckets_parse(v, ptr::null(), false, &mut decl);
             }
             18 | 19 => e = sift_cpoint_syntax(v),
-            21 => e = sift_skip_index_syntax(v),
+            21 => {
+                e = sift_skip_index_syntax(if v.is_null() { c"" } else { core::ffi::CStr::from_ptr(v) })
+                    .map_or(ptr::null(), core::ffi::CStr::as_ptr)
+            }
             22 if !v.is_null() => match sift_conn_parse(core::ffi::CStr::from_ptr(v)) {
                 Ok(sp) => crate::host::f1::sift_conn_specs_free(sp),
                 Err(why) => e = why.as_ptr(),
@@ -253,10 +256,10 @@ pub fn sift_r3_opt_key_order_parse_try(
     text: &CStr,
     items: &mut [CSiftKeyOrderItem; sift_abi::format::SIFT_KEY_ORDER_MAX],
 ) -> Result<(c_int, *const c_char), SiftError> {
-    let (mut n, mut err) = (0, ptr::null());
-    // SAFETY: the parser has room for the full key order and both outputs.
-    unsafe { sift_rs_key_order_parse(text.as_ptr(), items.as_mut_ptr(), &mut n, false, &mut err) }?;
-    Ok((n, err))
+    Ok(match sift_rs_key_order_parse(text, items, false)? {
+        Ok(n) => (n as c_int, ptr::null()),
+        Err(why) => (0, why.as_ptr()),
+    })
 }
 pub unsafe fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *const c_char, *mut c_char) {
     let fields = unsafe { access::sift_cm_option_fields(ptr::from_mut(o).cast()) };

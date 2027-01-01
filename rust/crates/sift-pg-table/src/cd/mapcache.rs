@@ -236,7 +236,7 @@ pub(super) unsafe fn slot_settled_for(
             return Ok(res);
         }
         for &xid in &s.writers.recent {
-            if mc_xid_in_snap(xid, vis.cast())? {
+            if mc_xid_in_snap(xid, &*vis.cast::<crate::types::CSiftTblVis>())? {
                 return Ok(false);
             }
         }
@@ -255,7 +255,7 @@ pub(super) unsafe fn slot_hit(
     if let Some(t) = tail {
         return s.tail_blk == t.tail_blk
             && s.tail_seq == t.tail_seq
-            && unsafe { sift_col_delta_watch_matches(&s.watch, entry, &t.anchor) };
+            && unsafe { sift_col_delta_watch_matches(&s.watch, &*entry.cast(), &t.anchor) };
     }
     s.tail_blk == info.disk_tail_blk
         && s.watch.manifest_blk == info.manifest_blk
@@ -283,9 +283,14 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
         if xmin != s.last {
             s.last = xmin;
             let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);
-            if let Err(error) =
-                mc_xid_settled_status(s.vis.cast(), xmin, &mut is_cur, &mut in_prog, &mut xstat, &mut aborted)
-            {
+            if let Err(error) = mc_xid_settled_status(
+                &mut *s.vis.cast::<crate::types::CSiftTblVis>(),
+                xmin,
+                &mut is_cur,
+                &mut in_prog,
+                &mut xstat,
+                &mut aborted,
+            ) {
                 s.error.get_or_insert(error);
                 s.last_settled = false;
                 return false;

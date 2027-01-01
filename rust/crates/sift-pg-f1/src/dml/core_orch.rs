@@ -5,7 +5,7 @@ use crate::dml::c_prims::{dir_off, rd_at, rel_off, sift_host_mcxt_register_cb};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::leaf::{
-    CSiftTblSeg, Q_F1_GUC_VAL, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_TBL_OPT_BACKPRESSURE,
+    CSiftTblSeg, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_TBL_OPT_BACKPRESSURE,
     SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::table::{
@@ -18,7 +18,7 @@ use crate::store::host::rel_name_string;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{SiftTblOptsRs, f1_opt_int_rs, f1_opts_load_rs};
 use crate::table::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, pg_alloc_in, raise_pg_err};
-use crate::table::f2::leaf::{pfree, tbl_q};
+use crate::table::f2::leaf::pfree;
 use crate::table::f2::leaf_fast::table_cache;
 use crate::table::f2::pg as host;
 use crate::tomb::abi::CSiftTombLog;
@@ -254,12 +254,12 @@ impl F1TblRel {
         if bp <= 0 {
             return false;
         }
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
+        let max_segs = crate::table::f2::leaf_fast::max_segments();
         self.dir_nsegs() * 100 > max_segs * bp
     }
     #[inline]
     pub(crate) fn dir_pressure(&self) -> bool {
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
+        let max_segs = crate::table::f2::leaf_fast::max_segments();
         self.dir_nsegs() * 2 >= max_segs
     }
     #[inline]
@@ -362,8 +362,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
-    let opts = NonNull::new(f1_opts_load_rs(relid, cxt.cast())?)
-        .ok_or_else(|| SiftError::invariant("missing table options"))?;
+    let opts = NonNull::from(f1_opts_load_rs(relid, cxt_ref)?);
     let state = raw.cast::<F1TblRel>();
     // SAFETY: initialize the non-null fields before borrowing the zeroed relcache allocation.
     let st = unsafe {

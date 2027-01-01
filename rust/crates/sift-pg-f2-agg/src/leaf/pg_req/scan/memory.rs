@@ -42,7 +42,7 @@ pg_try_status_fns! {
         ptr::write(p_1.cast(), v);
     };
     pub(crate) sift_pg_f2scan_col_index_oid_engine(u32_0: u32, i32_1: *mut i32) => *i32_1 = sift_pg_col::am::index_api::sift_col_index_oid_engine(u32_0) as i32;
-    pub(crate) sift_pg_f2scan_tbl_f2_paths_ready(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, b_0: *mut bool) => *b_0 = sift_pg_table::f2::api_ddl::sift_tbl_f2_paths_ready(p_0, p_1.cast());
+    pub(crate) sift_pg_f2scan_tbl_f2_paths_ready(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, b_0: *mut bool) => *b_0 = sift_pg_table::f2::api_ddl::sift_tbl_f2_paths_ready(&*p_0, &*p_1.cast());
     pub(crate) sift_pg_f2scan_stage_dead(p_0: *mut sift_abi::HostRel, p_1: *mut *mut u64, p_2: *mut sift_abi::HostSnap, i32_1: *mut i32) => *p_1 = sift_pg_f2_storage::storage::l0::ops::stage::api::sift_stage_dead(p_0, p_2, i32_1);
     pub(crate) sift_pg_f2scan_stage_has_pending(p_0: *mut sift_abi::HostRel, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::l0::ops::stage::stage_exports::sift_stage_has_pending(p_0);
     pub(crate) sift_pg_f2scan_f2_staged_index(p_0: *mut u64, p_1: *mut *mut sift_abi::handles::SiftPendDelIndex, i32_1: i32) => *p_1 = sift_pg_f2_storage::storage::root::entry::sift_f2_staged_index(p_0, i32_1).cast();

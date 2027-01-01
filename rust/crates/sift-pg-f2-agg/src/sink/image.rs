@@ -1,19 +1,18 @@
-use crate::consts::ARRAY_END;
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view, sift_f2e_pg_pull_read_and_patch_images,
 };
 use crate::sink::slice::make_strview;
-use crate::source::predicate_sets::CSiftArrImg;
-use core::ffi::{c_char, c_int, c_void};
+
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
 use sift_pg_base::pg::mem::alloc_typed_in;
-use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
+use sift_pg_table::col::api::{SiftArrImg, SiftArrStep};
 use sift_vec::VEC_PAD;
-const ARRAY_NULL: i32 = 1;
+
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/granule.h`).
 pub use sift_pg_base::abi::sift_types::CSiftStrCell;
 #[derive(Copy, Clone, Debug)]
@@ -37,25 +36,25 @@ unsafe fn put_elems(
     valid: *mut u64,
 ) -> bool {
     unsafe {
-        let mut a = CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
-        let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
-        let _ = sift_arr_img_open(ptr::from_mut(&mut a).cast(), kind, img.p.cast::<u8>(), img.len);
-        let step = loop {
-            let st = sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut v) as i32;
-            if st <= ARRAY_END {
-                break st;
-            }
-            if st != ARRAY_NULL {
-                bit_set(valid, at);
-                if kind == SIFT_ARR_TEXT {
-                    *sval.add(at as usize) = make_strview(ep.cast::<c_char>(), elen);
-                } else {
+        let Some(mut a) = SiftArrImg::open(kind, sift_pg_base::guard::opt_slice(img.p.cast(), img.len as usize)) else {
+            return false;
+        };
+        loop {
+            match a.step() {
+                SiftArrStep::Bad => return false,
+                SiftArrStep::End => return true,
+                SiftArrStep::Null => {}
+                SiftArrStep::Text(bytes) => {
+                    bit_set(valid, at);
+                    *sval.add(at as usize) = make_strview(bytes.as_ptr().cast(), bytes.len() as u32);
+                }
+                SiftArrStep::Integer(v) => {
+                    bit_set(valid, at);
                     *ival.add(at as usize) = v;
                 }
             }
             at += 1;
-        };
-        step == ARRAY_END
+        }
     }
 }
 unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {
@@ -95,14 +94,19 @@ pub unsafe fn sift_f2_pull_image_elems(
             if tags[r] == 0 && imgs[r].isnull {
                 continue;
             }
-            let mut a =
-                CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
-            let opened = tags[r] == 0
-                && sift_arr_img_open(ptr::from_mut(&mut a).cast(), iv.image_kind, imgs[r].p.cast::<u8>(), imgs[r].len);
-            if !opened || a.nitems > u32::MAX - total {
+            let Some(a) = (tags[r] == 0)
+                .then(|| {
+                    SiftArrImg::open(
+                        iv.image_kind,
+                        sift_pg_base::guard::opt_slice(imgs[r].p.cast(), imgs[r].len as usize),
+                    )
+                })
+                .flatten()
+                .filter(|a| a.nitems <= u32::MAX - total)
+            else {
                 bit_set(iv.poison, r as u32);
                 continue;
-            }
+            };
             bit_set(doc_valid, r as u32);
             *lengths.add(r) = a.nitems;
             total += a.nitems;

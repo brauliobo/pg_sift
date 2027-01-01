@@ -22,26 +22,22 @@ pub use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
 pub use sift_pg_col::host::types::SiftColSchema;
-/// C-ABI mirror of `SiftArrImg` in `src/col/arr_img.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftArrImg {
-    pub p: *const u8,
-    pub len: u64,
-    pub pos: u64,
-    pub idx: u32,
+#[derive(Debug)]
+pub struct SiftArrImg<'a> {
+    bytes: &'a [u8],
+    pos: u64,
+    idx: u32,
     pub nitems: u32,
-    pub nullmap: *const u8,
-    pub kind: u32,
+    nullmap: Option<&'a [u8]>,
+    kind: u32,
 }
-/// C-ABI mirror of `SiftArrStep` in `src/col/arr_img.h`.
-#[repr(i32)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum SiftArrStep {
-    Bad = -1,
-    End = 0,
-    Null = 1,
-    Value = 2,
+#[derive(Debug, Eq, PartialEq)]
+pub enum SiftArrStep<'a> {
+    Bad,
+    End,
+    Null,
+    Text(&'a [u8]),
+    Integer(i64),
 }
 pub const SIFT_COLT_END: u8 = 23;
 const SIFT_TBL_F2_MAX_COLS: i64 = 1600;
@@ -449,85 +445,79 @@ fn elem_type_ok(kind: u32, oid: u32) -> bool {
         oid == ARR_OID_INT8
     }
 }
-pub unsafe fn sift_arr_img_open(a: *mut SiftArrImg, kind: u32, img: *const u8, img_len: u32) -> bool {
-    unsafe {
-        if cfg!(target_endian = "big") || a.is_null() || img.is_null() || u64::from(img_len) < ARR_HDR {
-            return false;
+impl<'a> SiftArrImg<'a> {
+    pub fn open(kind: u32, bytes: &'a [u8]) -> Option<Self> {
+        if cfg!(target_endian = "big") || bytes.len() < ARR_HDR as usize {
+            return None;
         }
-        let bytes = opt_slice(img, img_len as usize);
         if (bytes[0] & 3) != 0 {
-            return false;
+            return None;
         }
         let vl = u64::from(u32_at(bytes, 0) >> 2);
-        if vl < ARR_HDR || vl > u64::from(img_len) {
-            return false;
+        if vl < ARR_HDR || vl > bytes.len() as u64 {
+            return None;
         }
         let ndim = u32_at(bytes, 4) as i32;
         let dataoff = u32_at(bytes, 8) as i32;
         let elemtype = u32_at(bytes, 12);
         if !(0..=ARR_MAXDIM).contains(&ndim) || !elem_type_ok(kind, elemtype) {
-            return false;
+            return None;
         }
-        let out = &mut *a;
-        *out = SiftArrImg { p: img, len: vl, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind };
+        let mut out = Self { bytes: &bytes[..vl as usize], pos: 0, idx: 0, nitems: 0, nullmap: None, kind };
         if ndim == 0 {
-            return true;
+            return Some(out);
         }
         let hdr = ARR_HDR + 8 * (ndim as u64);
         if hdr > vl {
-            return false;
+            return None;
         }
         let mut nitems = 1u64;
         for d in 0..(ndim as usize) {
             let dim = u32_at(bytes, ARR_HDR as usize + 4 * d) as i32;
             if dim < 0 {
-                return false;
+                return None;
             }
             let Some(prod) = nitems.checked_mul(dim as u64) else {
-                return false;
+                return None;
             };
             if prod > i32::MAX as u64 {
-                return false;
+                return None;
             }
             nitems = prod;
         }
         out.nitems = nitems as u32;
         if dataoff != 0 {
             if dataoff < 0 || (dataoff as u64) < hdr + nitems.div_ceil(8) || (dataoff as u64) > vl {
-                return false;
+                return None;
             }
-            out.nullmap = img.add(hdr as usize);
+            out.nullmap = Some(&bytes[hdr as usize..dataoff as usize]);
             out.pos = dataoff as u64;
         } else {
             out.pos = align8_u64(hdr);
         }
-        true
+        Some(out)
     }
-}
-pub unsafe fn sift_arr_img_next(a: *mut SiftArrImg, p: *mut *const u8, len: *mut u32, v: &mut i64) -> SiftArrStep {
-    unsafe {
-        if a.is_null() {
-            return SiftArrStep::Bad;
-        }
-        let st = &mut *a;
+    pub fn step(&mut self) -> SiftArrStep<'a> {
+        let st = self;
         if st.idx >= st.nitems {
             return SiftArrStep::End;
         }
-        if !st.nullmap.is_null() {
+        if let Some(map) = st.nullmap {
             let byte_idx = (st.idx >> 3) as usize;
-            let b = *st.nullmap.add(byte_idx);
+            let b = map[byte_idx];
             if ((b >> (st.idx & 7)) & 1) == 0 {
                 st.idx += 1;
                 return SiftArrStep::Null;
             }
         }
         st.idx += 1;
-        let bytes = opt_slice(st.p, st.len as usize);
+        let bytes = st.bytes;
+        let len = bytes.len() as u64;
         if st.kind == SIFT_ARR_TEXT {
-            if st.pos < st.len && bytes[st.pos as usize] == 0 {
+            if st.pos < len && bytes[st.pos as usize] == 0 {
                 st.pos = align4(st.pos);
             }
-            if st.pos >= st.len {
+            if st.pos >= len {
                 return SiftArrStep::Bad;
             }
             let pos = st.pos as usize;
@@ -538,7 +528,7 @@ pub unsafe fn sift_arr_img_next(a: *mut SiftArrImg, p: *mut *const u8, len: *mut
                 }
                 (t, 1usize)
             } else {
-                if st.pos + 4 > st.len {
+                if st.pos + 4 > len {
                     return SiftArrStep::Bad;
                 }
                 let hdr = u32_at(bytes, pos);
@@ -551,35 +541,23 @@ pub unsafe fn sift_arr_img_next(a: *mut SiftArrImg, p: *mut *const u8, len: *mut
                 }
                 (t, 4usize)
             };
-            if st.pos + total > st.len {
+            if st.pos + total > len {
                 return SiftArrStep::Bad;
             }
-            *p = st.p.add(pos + hdr_len);
-            *len = (total as u32) - (hdr_len as u32);
             st.pos += total;
-            return SiftArrStep::Value;
+            return SiftArrStep::Text(&bytes[pos + hdr_len..st.pos as usize]);
         }
         let w: u64 = if st.kind == SIFT_ARR_INT4 { 4 } else { 8 };
-        if st.pos + w > st.len {
+        if st.pos + w > len {
             return SiftArrStep::Bad;
         }
         let pos = st.pos as usize;
-        let val = if st.kind == SIFT_ARR_INT4 {
-            i64::from(i32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]))
-        } else {
-            i64::from_le_bytes([
-                bytes[pos],
-                bytes[pos + 1],
-                bytes[pos + 2],
-                bytes[pos + 3],
-                bytes[pos + 4],
-                bytes[pos + 5],
-                bytes[pos + 6],
-                bytes[pos + 7],
-            ])
-        };
-        *v = val;
         st.pos += w;
-        SiftArrStep::Value
+        let val = if st.kind == SIFT_ARR_INT4 {
+            i64::from(u32_at(bytes, pos) as i32)
+        } else {
+            sift_abi::bytes::i64_at(bytes, pos)
+        };
+        SiftArrStep::Integer(val)
     }
 }

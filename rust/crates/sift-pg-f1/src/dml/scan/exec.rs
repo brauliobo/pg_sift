@@ -23,7 +23,7 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
+use crate::table::f2::leaf::pfree;
 use crate::tomb::entry::sift_tomb_sync_at;
 use crate::xact;
 use core::ffi::{c_int, c_void};
@@ -134,7 +134,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) ->
             let nunits = u64::from(pages) + next_vb / u64::from(SIFT_SB_PAGES) + 1;
             let img = F1ParImage { nunits, nwbuf: u64::from(pages), dir, entries, segs };
             let total = img.total_bytes();
-            let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
+            let relid = crate::table::leaf::rel_id(&rel);
             PAR_IMAGES.with(|q| q.borrow_mut().push((relid, img)));
             Ok(total)
         })
@@ -148,7 +148,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(
     // SAFETY: PostgreSQL passes an open relation and a DSM buffer sized by `sift_tbl_parallelscan_estimate`.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
-            let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
+            let relid = crate::table::leaf::rel_id(&rel);
             let img = PAR_IMAGES.with(|q| {
                 let mut v = q.borrow_mut();
                 v.iter().position(|(r, _)| *r == relid).map(|i| v.remove(i).1)
@@ -162,7 +162,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_parallelscan_initialize(
                 ));
             };
             let len = img.total_bytes();
-            crate::table::f2::pg::init_parallel(pscan.as_ptr().cast(), rel)?;
+            crate::table::f2::pg::init_parallel(&mut *pscan.as_ptr().cast(), &*rel);
             let par = &mut *pscan.as_ptr();
             par.next.store(0, Ordering::Relaxed);
             par.nunits = img.nunits;
@@ -265,10 +265,10 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, true)?.cast::<PageBytes>();
             let scan = raw.cast::<SiftTblScan<'_>>();
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
-            let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
+            let chunk_cx = crate::table::f2::pg::chunk_context(&*raw.cast::<core::mem::MaybeUninit<SiftTblScan<'_>>>());
             bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
             if let Err(err) =
-                sift_pg_base::host_result!(sift_host_mcxt_register_cb(chunk_cx.cast(), scan_rs_drop_cb, bx.cast()))
+                sift_pg_base::host_result!(sift_host_mcxt_register_cb(chunk_cx.as_ptr().cast(), scan_rs_drop_cb, bx.cast()))
             {
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);
@@ -349,8 +349,8 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_rescan(
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
 
             scan_close_state_rs(s, true)?;
-            let cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
-            let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+            let cx = crate::table::f2::pg::chunk_context(s);
+            let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
             scan_open_state_rs(s)
         });
     }
@@ -363,12 +363,12 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     if s.g.is_some() {
         return s.gscan_mut();
     }
-    let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast()) }?;
+    let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(s) };
     let desc = s.desc.ok_or_else(|| SiftError::invariant("missing scan descriptor"))?;
     let snap = snap_override.or_else(|| s.snap_opt());
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
     let g_res = unsafe {
-        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.as_ptr());
         gscan_begin_rs(s.host_rel(), desc, s.st, GroupDirectory::Scan(dir), snap)
     };
     s.g = Some(g_res?);

@@ -10,9 +10,9 @@ use crate::seg::sets::{SETS, unit_run};
 use crate::seg::sets_exports::run_blob;
 use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_entries, sift_crun_head, sift_crun_matches};
+use crate::table::col::setsum::sift_cset_keys;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
-use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
-use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
+use crate::table::col::setsum_query::{matches_keys, open_set};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -81,9 +81,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
             let pcol = column.column(&raw_keys);
             let mut keys = Vec::new();
             sift_cset_keys(&pcol, &mut keys);
-            let mut s = SiftCSetC::default();
-            if sift_cset_open(orig.as_ptr(), len, &raw mut s) {
-                let sv = s;
+            if let Some(sv) = open_set(&orig) {
                 d.intact += 1;
                 if sv.kind == SIFT_CSET_EXACT {
                     d.kinds[0] += 1;
@@ -91,13 +89,13 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                 if sv.kind == SIFT_CSET_BLOOM {
                     d.kinds[1] += 1;
                 }
-                if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
+                if matches_keys(&sv, &keys) {
                     d.matching += 1;
                 }
             }
             for l in 0..len {
                 d.cut += 1;
-                if sift_cset_open(copy.as_ptr(), l, &raw mut s) {
+                if open_set(&copy[..l as usize]).is_some() {
                     d.cut_accepted += 1;
                 }
             }
@@ -114,10 +112,9 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                     }
                     copy[i] = vbyte;
                     d.damaged += 1;
-                    if sift_cset_open(copy.as_ptr(), len, &raw mut s) {
+                    if let Some(sv) = open_set(&copy) {
                         d.accepted += 1;
-                        let sv = s;
-                        if sift_cset_matches(&sv, keys.as_ptr(), keys.len() as u32) {
+                        if matches_keys(&sv, &keys) {
                             d.missed += 1;
                         }
                     }
@@ -172,7 +169,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                     continue;
                 }
                 d.named += 1;
-                if sift_cset_open(copy.as_ptr(), test_len, &raw mut s) {
+                if open_set(&copy[..test_len as usize]).is_some() {
                     d.named_accepted += 1;
                 }
             }
@@ -217,7 +214,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
             }
             if sift_crun_head(&orig, len, r.n).is_some() {
                 d.intact += 1;
-                if sift_crun_matches(def, &pcol, addr.as_ptr(), orig.as_ptr(), len) {
+                if sift_crun_matches(def, &pcol, &addr, &orig) {
                     d.matching += 1;
                 }
             }
@@ -236,15 +233,9 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                     copy[i] = vbyte;
                     d.damaged += 1;
                     if let Some(r2v) = sift_crun_head(&copy, len, r.n) {
-                        if sift_crun_entries(
-                            &r2v,
-                            copy.as_ptr().add(SIFT_CRUN_HDR as usize),
-                            0,
-                            r2v.n,
-                            ords.as_mut_ptr(),
-                        ) {
+                        if sift_crun_entries(&r2v, &copy[SIFT_CRUN_HDR as usize..], 0, &mut ords[..r2v.n as usize]) {
                             d.accepted += 1;
-                            if sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len) {
+                            if sift_crun_matches(def, &pcol, &addr, &copy) {
                                 d.missed += 1;
                             }
                         }

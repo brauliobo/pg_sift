@@ -132,7 +132,7 @@ impl CSiftRowLockTable {
                 self.chunks_out.fetch_add(u32::from(at != 0), Ordering::SeqCst);
             }
         }
-        unsafe { sift_f2_pg_point(c"sift-rowlock-spare-taken".as_ptr()) };
+        sift_f2_pg_point(c"sift-rowlock-spare-taken");
         SPARE.get() != 0
     }
     pub fn chunks_out(&self) -> u32 {

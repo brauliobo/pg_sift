@@ -4,14 +4,13 @@ use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{
     LOAD_MAX_GROUPS, LOAD_MAX_UNITS, LOAD_PARALLEL_BYTES, LOAD_PUBLISH, LOAD_RING_ROOM, LOAD_RING_UNITS, LOAD_SBS,
-    Q_F1_GUC_VAL, SIFT_SB_PAGES, SIFT_TBL_MAX_OFF, SIFT_TBL_VBLOCKS_SB,
+    SIFT_SB_PAGES, SIFT_TBL_MAX_OFF, SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::maint_load::{sift_rs_f1_load_ring_nslots, sift_rs_f1_load_share_units};
 use crate::dml::seal::{RowSource, SealSpec, Sealer};
 use crate::host::{sift_mem_budget_bytes, sift_wait_event};
 use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -285,7 +284,7 @@ pub(crate) fn publish_groups(rel: &HostRel, segs: &[CSiftSegEntry]) -> Result<()
     })
 }
 pub(crate) fn ring_room(st: &F1TblRel, pending: c_int) -> bool {
-    let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+    let max_segs = crate::table::f2::leaf_fast::max_segments();
     !st.dir_backpressure() && st.dir_nsegs() + pending + LOAD_RING_ROOM <= max_segs
 }
 /// Writes group `g` of the rows of a load into a segment.
@@ -420,7 +419,7 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
         crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_PUBLISH as i32)?;
         crate::table::f2::pg::lock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
         st.reload_dir(rel);
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+        let max_segs = crate::table::f2::leaf_fast::max_segments();
         if st.dir_nsegs() + rl.segs.len() as c_int > max_segs - 2 || st.dir_backpressure() {
             let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
             pub_ok = false;
@@ -471,7 +470,7 @@ pub(crate) fn ring_start(
                 mapping.header.as_ptr().add(1).cast::<CLoadSlot>().write_bytes(0, ns as usize);
                 mapping.header.as_mut()
             };
-            let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+            let relid = crate::table::leaf::rel_id(rel);
             rg.common.fill(0);
             rg.common[..4].copy_from_slice(&relid.to_ne_bytes());
             crate::table::f2::pg::cv_init(&rg.cv)?;
@@ -556,7 +555,7 @@ pub(crate) fn par_run_groups(
             let sh_rows = unsafe {
                 sift_pg_base::guard::write_slice(mapping.parts.as_ptr().cast::<CSiftSegEntry>(), &segs);
                 let sh = &mut *sh_ptr;
-                let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+                let relid = crate::table::leaf::rel_id(rel);
                 sh.run = *r;
                 sh.run.common.fill(0);
                 sh.run.common[..4].copy_from_slice(&relid.to_ne_bytes());
