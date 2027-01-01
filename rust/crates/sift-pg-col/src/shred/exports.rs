@@ -16,9 +16,7 @@ pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
 
 pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
     // SAFETY: C caller transfers ownership of `sh` (or passes null).
-    if let Some(sh) = unsafe { sh.as_ref() } {
-        sh.free_mcxt();
-    }
+    unsafe { super::abi::OwnedShred::from_raw(sh) };
 }
 
 pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {

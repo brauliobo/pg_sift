@@ -381,19 +381,6 @@ impl<'a> Iterator for JbArrayIter<'a> {
     }
 }
 
-pub unsafe fn sift_r3_shred_ctx_create(
-    parent: *mut HostMemCtx,
-    _name: *const c_char,
-    cached: bool,
-    small: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: `parent` is null or a valid PostgreSQL `MemoryContext`.
-    host_out(ptr::null_mut(), |o, eb| unsafe { values::sift_cm_shred_ctx_create(small, parent.cast(), cached, o, eb) })
-        .map(|p| p.cast())
-}
-pub unsafe fn sift_r3_shred_ctx_delete(cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
-}
 pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset(cx) };
 }

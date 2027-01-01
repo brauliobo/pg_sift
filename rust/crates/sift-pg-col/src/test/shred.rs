@@ -108,10 +108,11 @@ pub unsafe fn sift_rs_test_shred(
     unsafe {
         let spec = parse_spec(spec_text)?;
         let lim = CSiftShredLimits { max_elems, max_bytes, max_keys: 0 };
-        let mut sh = CSiftShred::create(spec, Some(&lim), false)?;
+        let mut owner = CSiftShred::create(spec, Some(&lim), false)?;
+        let sh = owner.in_place();
         let mut rsi = ptr::null_mut();
         host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
-        sift_rs_shred_jsonb(&mut sh, jb)?;
+        sift_rs_shred_jsonb(sh, jb)?;
         let sp_ref = sh.spec();
         for (c, cd) in sp_ref.cols.iter().enumerate() {
             let g = cd.group as usize;
@@ -131,7 +132,7 @@ pub unsafe fn sift_rs_test_shred(
                     None
                 };
                 let st = cv.state[i];
-                let val_s = if st == SIFT_SHRED_VALUE { Some(render_value(&sh, cd, &cv.val[i])) } else { None };
+                let val_s = if st == SIFT_SHRED_VALUE { Some(render_value(sh, cd, &cv.val[i])) } else { None };
                 put_shred_row(
                     rsi.cast(),
                     "col",
@@ -180,7 +181,8 @@ pub unsafe fn sift_rs_test_shred_payloads(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = parse_spec(spec_text)?;
-        let mut sh = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec, None, false)?;
+        let sh = owner.in_place();
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         sh.enable_jsonb_payloads();
         sh.begin()?;
@@ -189,7 +191,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
         sh.clear_event();
         let att_bytes = sift_pg_base::cstr::cstr_bytes(attname);
         if sh.key(att_bytes)? != ShredKeyAction::Skip {
-            sift_rs_shred_value_rc(&mut sh, jb, None)?;
+            sift_rs_shred_value_rc(sh, jb, None)?;
         }
         sh.leave();
         sh.finish()?;
@@ -224,14 +226,15 @@ pub unsafe fn sift_rs_test_shred_recheck(
             }
         };
         let spec = parse_spec(spec_text)?;
-        let mut sh = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec, None, false)?;
+        let sh = owner.in_place();
         let cur = sift_cpg_mcxt_current();
         let rc = CSiftShredRecheck::create(cur, spec)?;
         rc.fill_col_modes(mode_byte);
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         rc.begin();
         sh.begin()?;
-        sift_rs_shred_value_rc(&mut sh, jb, Some(rc))?;
+        sift_rs_shred_value_rc(sh, jb, Some(rc))?;
         sh.finish()?;
         let err_msg = rc.error_data().map(|ed| {
             let mp = sift_cpg_errdata_msg(ed.cast_const());
@@ -241,7 +244,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         for (c, cd) in sp_ref.cols.iter().enumerate() {
             let cv = sh.col(c, 1);
             let st = cv.state[0];
-            let val_s = if st == SIFT_SHRED_VALUE { render_value(&sh, cd, &cv.val[0]) } else { String::new() };
+            let val_s = if st == SIFT_SHRED_VALUE { render_value(sh, cd, &cv.val[0]) } else { String::new() };
             let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
             let nulls = [false, false, st != SIFT_SHRED_VALUE, err_msg.is_none()];
             let vals = [
@@ -264,9 +267,10 @@ where
 {
     unsafe {
         let spec = parse_spec(spec_text)?;
-        let mut sh = CSiftShred::create(spec, None, false)?;
+        let mut owner = CSiftShred::create(spec, None, false)?;
+        let sh = owner.in_place();
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
-        f(&mut sh, rsi.cast())
+        f(sh, rsi.cast())
     }
 }
 pub unsafe fn sift_rs_test_shred_summary(

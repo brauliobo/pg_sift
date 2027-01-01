@@ -7,9 +7,9 @@ pub use sift_shred::shred_abi_consts::*;
 use crate::host::table::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use crate::host::types::{CSiftShredNode, CSiftShredSpec, SiftCDictC};
 use crate::views::{ShredNodeView, ShredSpecView};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::ManuallyDrop;
-use core::ops::{Deref, DerefMut};
+use core::ops::Deref;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::AtomicBool;
 use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN};
@@ -137,14 +137,14 @@ impl CSiftShredFrame {
 pub type PayFn = unsafe extern "C" fn(ev: *const c_void, len: *mut u32) -> *const c_char;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftShred {
     spec: *const CSiftShredSpec,
     pub(super) doc: CSiftShredDoc,
     dict: *mut SiftCDictC,
     pub(super) limits: CSiftShredLimits,
-    mcxt: *mut HostMemCtx,
-    dict_cx: *mut HostMemCtx,
+    mcxt: ShredContext,
+    dict_cx: Option<ShredContext>,
     frames: *mut CSiftShredFrame,
     nframes: c_int,
     maxframes: c_int,
@@ -187,6 +187,18 @@ pub struct ShredColView<'a> {
 pub struct OwnedShred(NonNull<CSiftShred>);
 
 impl OwnedShred {
+    /// # Safety
+    /// The caller gives back a pointer from into_raw exactly once, or null.
+    pub(super) unsafe fn from_raw(sh: *mut CSiftShred) -> Option<Self> {
+        NonNull::new(sh).map(Self)
+    }
+
+    /// # Safety
+    /// Do not move or swap the record. Its own context holds its storage.
+    pub(crate) unsafe fn in_place(&mut self) -> &mut CSiftShred {
+        unsafe { self.0.as_mut() }
+    }
+
     #[inline]
     pub fn into_raw(self) -> *mut CSiftShred {
         ManuallyDrop::new(self).0.as_ptr()
@@ -202,25 +214,15 @@ impl Deref for OwnedShred {
     }
 }
 
-impl DerefMut for OwnedShred {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut CSiftShred {
-        // SAFETY: `self` has exclusive ownership of `self.0`.
-        unsafe { self.0.as_mut() }
-    }
-}
-
 impl Drop for OwnedShred {
     fn drop(&mut self) {
-        // SAFETY: `self.0` owns `self.mcxt`, which also holds `self.0` itself.
-        ctx_delete(unsafe { self.0.as_ref().mcxt });
+        // SAFETY: move the owner out before deletion frees the shredder and its child context.
+        drop(unsafe { (&raw const (*self.0.as_ptr()).mcxt).read() });
     }
 }
 
 #[cfg(feature = "host-pg")]
-use crate::shred::host::{
-    sift_r3_shred_call_pay_fn, sift_r3_shred_ctx_create, sift_r3_shred_ctx_delete, sift_r3_shred_limit,
-};
+use crate::shred::host::{sift_r3_shred_call_pay_fn, sift_r3_shred_limit};
 
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
@@ -239,58 +241,70 @@ pub const fn is_numeric(ty: c_int) -> bool {
 pub const fn is_textual(ty: c_int) -> bool {
     ty == SIFT_SHRED_TEXT || ty == SIFT_SHRED_ASTEXT
 }
-fn host_alloc_or_grow(mcxt: *mut HostMemCtx, p: *mut u8, size: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: allocates in `mcxt` or reallocates `p` with host error capture in `eb`.
-    let q = unsafe {
-        if p.is_null() {
-            sift_host_alloc(mcxt, ptr::null_mut(), size.max(1), 8, zero, &mut eb)
+#[derive(Debug)]
+#[repr(transparent)]
+struct ShredContext(NonNull<HostMemCtx>);
+
+impl ShredContext {
+    fn create(parent: Option<&Self>, cached: bool) -> Result<Self, SiftError> {
+        let small = parent.is_some();
+        let parent = parent.map_or(ptr::null_mut(), |cx| cx.0.as_ptr());
+        #[cfg(feature = "host-pg")]
+        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
+            crate::leaves::values::sift_cm_shred_ctx_create(small, parent.cast(), cached, o, eb)
+        })?
+        .cast();
+        #[cfg(not(feature = "host-pg"))]
+        let raw = {
+            let name = if small {
+                c"sift shred keys"
+            } else if cached {
+                c"sift cache shred"
+            } else {
+                c"sift shred"
+            };
+            unsafe { AllocSetContextCreate(parent, name.as_ptr(), 0, 0, 0) }
+        };
+        NonNull::new(raw)
+            .map(Self)
+            .ok_or_else(|| SiftError::oom("out of memory creating shredder context", String::new()))
+    }
+
+    fn alloc<T>(&self, count: usize, zero: bool) -> Result<*mut T, SiftError> {
+        let bytes = count.checked_mul(size_of::<T>()).ok_or_else(pay_limit_err)?;
+        let mut eb = SiftErrBuf::default();
+        let q = unsafe { sift_host_alloc(self.0.as_ptr(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
+        if q.is_null() { Err(err_from_buf(SiftStatus::from_u32(eb.status), &eb)) } else { Ok(q.cast()) }
+    }
+
+    unsafe fn regrow<T>(&self, buf: &mut *mut T, count: usize) -> Result<(), SiftError> {
+        if buf.is_null() {
+            *buf = self.alloc(count, false)?;
         } else {
-            sift_host_realloc(p, ptr::null_mut(), size.max(1), &mut eb)
+            let bytes = count.checked_mul(size_of::<T>()).ok_or_else(pay_limit_err)?;
+            let mut eb = SiftErrBuf::default();
+            // SAFETY: the caller owns the allocation and passes its only live pointer.
+            let q = unsafe { sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes.max(1), &mut eb) };
+            if q.is_null() {
+                return Err(err_from_buf(SiftStatus::from_u32(eb.status), &eb));
+            }
+            *buf = q.cast();
         }
-    };
-    if q.is_null() { Err(err_from_buf(SiftStatus::from_u32(eb.status), &eb)) } else { Ok(q) }
-}
-fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    host_alloc_or_grow(cx, ptr::null_mut(), bytes, zero)
-}
-fn regrow(mcxt: *mut HostMemCtx, p: *mut u8, size: usize) -> Result<*mut u8, SiftError> {
-    host_alloc_or_grow(mcxt, p, size, false)
+        Ok(())
+    }
 }
 
-fn ctx_create(parent: *mut HostMemCtx, name: &CStr, cached: bool, small: bool) -> Result<*mut HostMemCtx, SiftError> {
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `parent` is null or a valid `MemoryContext`; `name` is a valid C string.
-    {
-        unsafe { sift_r3_shred_ctx_create(parent, name.as_ptr(), cached, small) }
+impl Drop for ShredContext {
+    fn drop(&mut self) {
+        #[cfg(feature = "host-pg")]
+        unsafe {
+            sift_pg_base::pg::mcxt::pg_mcxt_delete(self.0.as_ptr())
+        };
+        #[cfg(not(feature = "host-pg"))]
+        unsafe {
+            crate::abi::externs::MemoryContextDelete(self.0.as_ptr().cast())
+        };
     }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (cached, small);
-        // SAFETY: `AllocSetContextCreate` is provided by `sqlite/host/host.c`.
-        let out = unsafe { AllocSetContextCreate(parent, name.as_ptr(), 0, 0, 0) };
-        if out.is_null() {
-            Err(SiftError::oom("out of memory creating shredder context", String::new()))
-        } else {
-            Ok(out)
-        }
-    }
-}
-
-pub(super) fn ctx_delete(cx: *mut HostMemCtx) {
-    if cx.is_null() {
-        return;
-    }
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `cx` was created by `sift_r3_shred_ctx_create`.
-    unsafe {
-        sift_r3_shred_ctx_delete(cx)
-    };
-    #[cfg(not(feature = "host-pg"))]
-    // SAFETY: `cx` was created by `AllocSetContextCreate`.
-    unsafe {
-        crate::abi::externs::MemoryContextDelete(cx.cast())
-    };
 }
 
 fn call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
@@ -341,22 +355,12 @@ fn pay_limit_err() -> SiftError {
     )
 }
 
-fn pay_grow(
-    mcxt: *mut HostMemCtx,
-    p: *mut u8,
-    cap: &mut u32,
-    min: usize,
-    need: usize,
-    w: usize,
-) -> Result<*mut u8, SiftError> {
-    let limit = PG_MAX_ALLOC_SIZE / w;
+fn pay_capacity<T>(cap: u32, min: usize, need: usize) -> Result<usize, SiftError> {
+    let limit = PG_MAX_ALLOC_SIZE / size_of::<T>();
     if need > limit {
         return Err(pay_limit_err());
     }
-    let grown = min.max((*cap as usize) * 2).max(need).min(limit);
-    let q = regrow(mcxt, p, grown * w)?;
-    *cap = grown as u32;
-    Ok(q)
+    Ok(min.max((cap as usize) * 2).max(need).min(limit))
 }
 
 fn release_buf<T>(buf: &mut *mut T, cap: &mut u32, retain: u32) {
@@ -488,36 +492,27 @@ impl CSiftShred {
         if spec.is_null() {
             return Err(SiftError::invalid("null shred spec"));
         }
-        let cx = ctx_create(ptr::null_mut(), if cached { c"sift cache shred" } else { c"sift shred" }, cached, false)?;
-        let res = (|| -> Result<OwnedShred, SiftError> {
-            let sh_ptr = alloc_in(cx, core::mem::size_of::<CSiftShred>(), true)?.cast::<CSiftShred>();
-            // SAFETY: `sh_ptr` is freshly zero-allocated in `cx`; `spec` is valid by caller contract.
-            unsafe {
-                let sh = &mut *sh_ptr;
-                sh.mcxt = cx;
-                sh.spec = spec;
-                sh.limits.max_elems = limits
-                    .and_then(|l| (l.max_elems != 0).then_some(l.max_elems))
-                    .unwrap_or_else(|| shred_limit_u32(0, SIFT_SHRED_DEFAULT_ELEMS));
-                sh.limits.max_bytes =
-                    limits.and_then(|l| (l.max_bytes != 0).then_some(l.max_bytes)).unwrap_or(SIFT_SHRED_DEFAULT_BYTES);
-                sh.limits.max_keys = limits
-                    .and_then(|l| (l.max_keys != 0).then_some(l.max_keys))
-                    .unwrap_or_else(|| shred_limit_u32(1, SIFT_SHRED_DEFAULT_KEYS));
-                let sp = &*spec;
-                sh.doc.col =
-                    alloc_in(cx, sp.ncols.max(0) as usize * core::mem::size_of::<CSiftShredCol>(), true)?.cast();
-                sh.doc.grp =
-                    alloc_in(cx, sp.ngroups.max(0) as usize * core::mem::size_of::<CSiftShredGroup>(), true)?.cast();
-                sh.frames = alloc_in(cx, MAX_FRAMES * core::mem::size_of::<CSiftShredFrame>(), false)?.cast();
-                sh.maxframes = MAX_FRAMES as i32;
-            }
-            NonNull::new(sh_ptr).map(OwnedShred).ok_or_else(|| SiftError::invariant("null shredder allocation"))
-        })();
-        if res.is_err() {
-            ctx_delete(cx);
-        }
-        res
+        let cx = ShredContext::create(None, cached)?;
+        let raw = cx.alloc::<Self>(1, true)?;
+        // SAFETY: initialize the only non-zeroable field before borrowing the record.
+        unsafe { (&raw mut (*raw).mcxt).write(cx) };
+        let mut owner = OwnedShred(NonNull::new(raw).ok_or_else(|| SiftError::invariant("null shredder allocation"))?);
+        let sh = unsafe { owner.in_place() };
+        let sp = unsafe { &*spec };
+        sh.spec = spec;
+        sh.limits.max_elems = limits
+            .and_then(|l| (l.max_elems != 0).then_some(l.max_elems))
+            .unwrap_or_else(|| shred_limit_u32(0, SIFT_SHRED_DEFAULT_ELEMS));
+        sh.limits.max_bytes =
+            limits.and_then(|l| (l.max_bytes != 0).then_some(l.max_bytes)).unwrap_or(SIFT_SHRED_DEFAULT_BYTES);
+        sh.limits.max_keys = limits
+            .and_then(|l| (l.max_keys != 0).then_some(l.max_keys))
+            .unwrap_or_else(|| shred_limit_u32(1, SIFT_SHRED_DEFAULT_KEYS));
+        sh.doc.col = sh.mcxt.alloc(sp.ncols.max(0) as usize, true)?;
+        sh.doc.grp = sh.mcxt.alloc(sp.ngroups.max(0) as usize, true)?;
+        sh.frames = sh.mcxt.alloc(MAX_FRAMES, false)?;
+        sh.maxframes = MAX_FRAMES as i32;
+        Ok(owner)
     }
 
     pub fn spec(&self) -> ShredSpecView<'_> {
@@ -527,17 +522,13 @@ impl CSiftShred {
     pub const fn doc(&self) -> &CSiftShredDoc {
         &self.doc
     }
-    pub const fn mcxt_ptr(&self) -> *mut HostMemCtx {
-        self.mcxt
-    }
-    pub(super) fn free_mcxt(&self) {
-        ctx_delete(self.mcxt);
+    #[cfg(feature = "host-pg")]
+    pub(super) fn context(&self) -> &HostMemCtx {
+        unsafe { self.mcxt.0.as_ref() }
     }
     pub fn reset_keys(&mut self) {
-        if !self.dict_cx.is_null() {
-            ctx_delete(self.dict_cx);
-            (self.dict_cx, self.dict) = (ptr::null_mut(), ptr::null_mut());
-        }
+        self.dict = ptr::null_mut();
+        self.dict_cx = None;
     }
     pub fn text_bytes(&self) -> &[u8] {
         // SAFETY: `self.doc.text` has `self.doc.ntext` initialized bytes.
@@ -737,7 +728,7 @@ impl CSiftShred {
         if self.doc.text.is_null() || need > u64::from(self.doc.textcap) {
             let cap =
                 4096u64.max(u64::from(self.doc.textcap) * 2).min(u64::from(self.limits.max_bytes)).max(need) as u32;
-            self.doc.text = regrow(self.mcxt, self.doc.text.cast(), cap as usize)?.cast();
+            unsafe { self.mcxt.regrow(&mut self.doc.text, cap as usize)? };
             self.doc.textcap = cap;
         }
         let off = self.doc.ntext;
@@ -751,16 +742,17 @@ impl CSiftShred {
     }
 
     pub(super) fn intern_key(&mut self, key: &[u8]) -> Result<u32, SiftError> {
-        if self.dict_cx.is_null() {
-            self.dict_cx = ctx_create(self.mcxt, c"sift shred keys", false, true)?;
-        }
+        let cx = match &self.dict_cx {
+            Some(cx) => cx,
+            None => self.dict_cx.insert(ShredContext::create(Some(&self.mcxt), false)?),
+        };
         let len = key.len() as u32;
         let max_kb = shred_limit_u32(2, SIFT_SHRED_MAX_KEY_BYTES as u32);
         let mut eb = SiftErrBuf::default();
         // SAFETY: `dict_cx` is valid; `dict` is initialized if null; `key` is readable for `len` bytes.
         let code = unsafe {
             if self.dict.is_null() {
-                self.dict = sift_cdict_create(self.dict_cx);
+                self.dict = sift_cdict_create(cx.0.as_ptr());
             }
             let id = sift_cdict_find(self.dict, key.as_ptr().cast(), len);
             if id >= 0 {
@@ -791,13 +783,13 @@ impl CSiftShred {
             let doc_cols = opt_slice_mut(self.doc.col, sp.cols.len());
             for &ci in sp.group_cols(g) {
                 let col = &mut doc_cols[ci as usize];
-                col.state = regrow(self.mcxt, col.state.cast(), cap_sz)?.cast();
-                col.tag = regrow(self.mcxt, col.tag.cast(), cap_sz)?.cast();
-                col.val = regrow(self.mcxt, col.val.cast(), cap_sz * core::mem::size_of::<CSiftShredVal>())?.cast();
+                self.mcxt.regrow(&mut col.state, cap_sz)?;
+                self.mcxt.regrow(&mut col.tag, cap_sz)?;
+                self.mcxt.regrow(&mut col.val, cap_sz)?;
             }
             let gr = &mut opt_slice_mut(self.doc.grp, sp.groups.len())[g];
             if sp.groups[g].kind == SIFT_SHRED_MAP {
-                gr.keyid = regrow(self.mcxt, gr.keyid.cast(), cap_sz * core::mem::size_of::<u32>())?.cast();
+                self.mcxt.regrow(&mut gr.keyid, cap_sz)?;
             }
             gr.cap = cap;
         }
@@ -814,9 +806,9 @@ impl CSiftShred {
             }
             let cap = grown_cap(gr.pcap, need);
             let cap_sz = cap as usize;
-            gr.end = regrow(self.mcxt, gr.end.cast(), cap_sz * core::mem::size_of::<u32>())?.cast();
-            gr.lstate = regrow(self.mcxt, gr.lstate.cast(), cap_sz)?.cast();
-            gr.ltag = regrow(self.mcxt, gr.ltag.cast(), cap_sz)?.cast();
+            self.mcxt.regrow(&mut gr.end, cap_sz)?;
+            self.mcxt.regrow(&mut gr.lstate, cap_sz)?;
+            self.mcxt.regrow(&mut gr.ltag, cap_sz)?;
             gr.pcap = cap;
         }
         Ok(())
@@ -894,11 +886,11 @@ impl CSiftShred {
         let base = 64u32.max(self.doc.pay_ht_cap);
         let need = self.doc.npay.saturating_mul(2);
         let cap = if need <= base { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) };
-        let new_ht =
-            regrow(self.mcxt, self.doc.pay_ht.cast(), cap as usize * core::mem::size_of::<u32>())?.cast::<u32>();
-        // SAFETY: `new_ht` has `cap` writable `u32` slots.
-        unsafe { opt_slice_mut(new_ht, cap as usize).fill(0) };
-        (self.doc.pay_ht, self.doc.pay_ht_cap) = (new_ht, cap);
+        unsafe {
+            self.mcxt.regrow(&mut self.doc.pay_ht, cap as usize)?;
+            opt_slice_mut(self.doc.pay_ht, cap as usize).fill(0);
+        }
+        self.doc.pay_ht_cap = cap;
         for i in 0..self.doc.npay {
             self.doc.pay_ht_insert(i);
         }
@@ -927,19 +919,12 @@ impl CSiftShred {
             return Err(pay_limit_err());
         }
         if self.doc.npay == self.doc.paycap {
-            let mut cap = self.doc.paycap;
-            let q = pay_grow(
-                self.mcxt,
-                self.doc.pay.cast(),
-                &mut cap,
-                16,
-                self.doc.npay as usize + 1,
-                core::mem::size_of::<CSiftShredPay>(),
-            )?;
-            (self.doc.pay, self.doc.paycap) = (q.cast(), cap);
+            let cap = pay_capacity::<CSiftShredPay>(self.doc.paycap, 16, self.doc.npay as usize + 1)?;
+            unsafe { self.mcxt.regrow(&mut self.doc.pay, cap)? };
+            self.doc.paycap = cap as u32;
         }
         if len >= PAY_STANDALONE_MIN {
-            let copy = alloc_in(self.mcxt, len as usize, false)?.cast::<c_char>();
+            let copy = self.mcxt.alloc::<c_char>(len as usize, false)?;
             // SAFETY: `bytes` and `copy` are non-overlapping buffers of `len` bytes.
             unsafe {
                 copy_opt(bytes, copy, len as usize);
@@ -951,9 +936,9 @@ impl CSiftShred {
         } else {
             let need_text = self.doc.npaytext as usize + len as usize;
             if need_text > self.doc.paytextcap as usize {
-                let mut cap = self.doc.paytextcap;
-                let q = pay_grow(self.mcxt, self.doc.paytext.cast(), &mut cap, 256, need_text, 1)?;
-                (self.doc.paytext, self.doc.paytextcap) = (q.cast(), cap);
+                let cap = pay_capacity::<c_char>(self.doc.paytextcap, 256, need_text)?;
+                unsafe { self.mcxt.regrow(&mut self.doc.paytext, cap)? };
+                self.doc.paytextcap = cap as u32;
             }
             // SAFETY: `paytext` has room for `need_text` and `pay` has room for `npay + 1`.
             unsafe {

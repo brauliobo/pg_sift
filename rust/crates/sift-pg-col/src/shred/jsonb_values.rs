@@ -128,15 +128,16 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     // SAFETY: caller guarantees `mcxt` and `spec` are valid and outlive the returned shredder.
     unsafe {
         let cx = McxtRef::from_raw(mcxt);
-        let mut sh = cx.switch(|| CSiftShred::create(spec.cast_const(), None, true))?;
+        let mut owner = cx.switch(|| CSiftShred::create(spec.cast_const(), None, true))?;
+        let sh = owner.in_place();
         if sh.spec().groups.iter().skip(1).any(|grp| grp.kind == SIFT_SHRED_MAP) {
-            let (sh_mcxt, sh_ptr) = (sh.mcxt_ptr(), ptr::from_mut(&mut *sh));
+            let (sh_mcxt, sh_ptr) = (sh.context().as_ptr(), ptr::from_mut(sh));
             pg_try(|eb| values::sift_cm_jsonb_shred_ensure(sh_mcxt.cast(), sh_ptr.cast(), eb))?;
         }
         if keep_payloads {
             sh.enable_jsonb_payloads();
         }
-        Ok(sh.into_raw().cast())
+        Ok(owner.into_raw().cast())
     }
 }
 
