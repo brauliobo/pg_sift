@@ -231,7 +231,7 @@ pub struct PartViewRef<'a> {
 
 /// One entry of the section directory of an open part.
 #[derive(Copy, Clone, Debug)]
-pub struct Section<'a> {
+pub struct PartSection<'a> {
     part: PartViewRef<'a>,
     entry: &'a CSecDirEntry,
     at: usize,
@@ -297,10 +297,10 @@ impl<'a> PartViewRef<'a> {
 
     /// Binary-searches the sorted section directory by `tag`.
     #[inline]
-    pub fn section(&self, tag: u16) -> Option<Section<'a>> {
+    pub fn section(&self, tag: u16) -> Option<PartSection<'a>> {
         let dir = self.secdir();
         let at = dir.binary_search_by_key(&tag, |e| e.tag).ok()?;
-        Some(Section { part: *self, entry: &dir[at], at })
+        Some(PartSection { part: *self, entry: &dir[at], at })
     }
 
     #[inline]
@@ -440,7 +440,7 @@ impl<'a> PartViewRef<'a> {
     }
 }
 
-impl<'a> Section<'a> {
+impl<'a> PartSection<'a> {
     #[inline]
     pub const fn part(&self) -> PartViewRef<'a> {
         self.part

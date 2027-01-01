@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
     SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader};
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::shred_dyn::{
     sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64, sift_rs_dyn_find_subcol,
@@ -239,7 +239,7 @@ fn corrupt_stream_byte(rel: &HostRel, part: PartViewRef<'_>, phys: u64) -> Resul
     let payload = SIFT_PAGE_PAYLOAD as u64;
     corrupt_wal_byte(rel.as_ptr(), part.page_block(phys / payload), (phys % payload) as usize)
 }
-fn corrupt_sec_offset(rel: &HostRel, sec: Section<'_>, rel_off: u64) -> Result<bool, SiftError> {
+fn corrupt_sec_offset(rel: &HostRel, sec: PartSection<'_>, rel_off: u64) -> Result<bool, SiftError> {
     let (part, entry) = (sec.part(), sec.entry());
     let inline = (entry.flags & SIFT_SEC_FLAG_INLINE) != 0;
     if rel_off >= entry.len || (inline && part.is_packed()) {
@@ -252,11 +252,11 @@ fn corrupt_sec_offset(rel: &HostRel, sec: Section<'_>, rel_off: u64) -> Result<b
     }
     Ok(true)
 }
-fn find_blocked_sec(part: PartViewRef<'_>) -> Option<Section<'_>> {
+fn find_blocked_sec(part: PartViewRef<'_>) -> Option<PartSection<'_>> {
     let blocked = part.secdir().iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)?;
     part.section(blocked.tag)
 }
-fn read_sec_pod<T: Copy>(rel: &HostRel, sec: Section<'_>, rel_off: usize) -> Result<T, SiftError> {
+fn read_sec_pod<T: Copy>(rel: &HostRel, sec: PartSection<'_>, rel_off: usize) -> Result<T, SiftError> {
     let (part, entry) = (sec.part(), sec.entry());
     let mut buf = vec![0u8; size_of::<T>()];
     if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {

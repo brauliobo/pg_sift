@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::plain::{Plain, records_as_bytes_mut};
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::wide::{wide_read_bytes, wide_read_ranges};
@@ -188,7 +188,7 @@ impl<'a> PartViewRef<'a> {
     }
 }
 
-impl<'a> Section<'a> {
+impl<'a> PartSection<'a> {
     fn has_flag(&self, flag: u16) -> bool {
         (self.entry().flags & flag) != 0
     }

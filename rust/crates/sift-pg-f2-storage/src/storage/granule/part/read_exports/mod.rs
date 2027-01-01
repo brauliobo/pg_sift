@@ -9,7 +9,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, sift_r3_mcxt_current,
 };
 use crate::f2::storage::abi::plain::Plain;
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::dec::{

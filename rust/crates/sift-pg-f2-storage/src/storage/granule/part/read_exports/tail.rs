@@ -90,7 +90,7 @@ fn vers_base<'a>(part: PartViewRef<'a>, dir: &[CGranuleDesc]) -> Result<&'a [u64
     let bases = keep_records(part.context(), &bases)?;
     Ok(kept.get_or_init(|| bases))
 }
-fn compact_vers<'a>(rel: &HostRel, sec: Section<'a>, total_rows: u64) -> Result<CompactVers<'a>, SiftError> {
+fn compact_vers<'a>(rel: &HostRel, sec: PartSection<'a>, total_rows: u64) -> Result<CompactVers<'a>, SiftError> {
     let kept = &part_aux(sec.part())?.compact_vers;
     if let Some(vers) = kept.get() {
         return Ok(*vers);
@@ -119,7 +119,7 @@ fn compact_vers<'a>(rel: &HostRel, sec: Section<'a>, total_rows: u64) -> Result<
 }
 fn read_compact_vers(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     vers: CompactVers<'_>,
     before: u64,
     g: u32,
@@ -207,7 +207,7 @@ pub unsafe fn sift_r3_part_read_vers(
     }
     Ok(())
 }
-fn strides<'a>(rel: &HostRel, sec: Section<'a>) -> Result<Strides<'a>, SiftError> {
+fn strides<'a>(rel: &HostRel, sec: PartSection<'a>) -> Result<Strides<'a>, SiftError> {
     let kept = &part_aux(sec.part())?.strides;
     if let Some(strides) = kept.get() {
         return Ok(*strides);

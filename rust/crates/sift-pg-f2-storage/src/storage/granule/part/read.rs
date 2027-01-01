@@ -3,7 +3,7 @@ use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::storage::abi::plain::Plain;
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err};
 use crate::f2::storage::granule::part::{
@@ -94,7 +94,7 @@ impl<'a> StrDict<'a> {
 /// strings with their offsets to `out` if it is given.
 fn str_chunks(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     e: &CDictsEntry,
     mut out: Option<(&mut [u32], &mut [u8])>,
     capacity: usize,
@@ -151,7 +151,7 @@ fn str_chunks(
 }
 fn read_str_dict(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dst: &HostMemCtx,
     e: &CDictsEntry,
     d: &mut CPartDict,
@@ -230,7 +230,7 @@ fn keep_bytes(cx: &HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, SiftError> {
 /// Reads and decodes one dictionary into `cx`.
 pub(super) fn read_dict(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     cx: &HostMemCtx,
     e: &CDictsEntry,
     mut d: CPartDict,
@@ -541,7 +541,7 @@ pub(super) fn read_granule_into(
     read_granule_ranges(rel, part, &mut ranges, rec)
 }
 /// The section of the granules if the granule `gd` lies in it.
-pub fn granule_section<'a>(part: PartViewRef<'a>, gd: &CGranuleDesc) -> Option<Section<'a>> {
+pub fn granule_section<'a>(part: PartViewRef<'a>, gd: &CGranuleDesc) -> Option<PartSection<'a>> {
     part.section(SEC_GRANULES).filter(|sec| {
         range_within(gd.data_off, u64::from(gd.data_len), sec.entry().len)
             && granule_hdrlen(part) <= gd.data_len

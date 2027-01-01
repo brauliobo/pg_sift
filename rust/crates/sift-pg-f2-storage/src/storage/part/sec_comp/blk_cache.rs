@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::Section;
+use crate::f2::storage::abi::PartSection;
 use crate::f2::storage::abi::base::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
 };
@@ -201,7 +201,7 @@ pub(super) fn current_budget() -> usize {
 }
 
 #[inline]
-pub(super) fn key_prefix(rel: &HostRel, sec: Section<'_>) -> Option<SfbsBlockKey> {
+pub(super) fn key_prefix(rel: &HostRel, sec: PartSection<'_>) -> Option<SfbsBlockKey> {
     let (part, entry) = (sec.part(), sec.entry());
     if part.read_uncached() {
         return None;

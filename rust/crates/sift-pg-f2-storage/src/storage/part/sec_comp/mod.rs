@@ -7,7 +7,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_meta_upgrade_minor_try,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err, unsupported_err};
 use core::cell::Cell;
 use core::ffi::c_int;
@@ -306,7 +306,7 @@ fn decompress(tag: u16, alg: u16, comp: &[u8], dst: &mut [u8]) -> Result<(), sif
 /// Decodes the block `blk` into `dst`, which has its decoded length.
 fn decode_one_block(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dir: &CSecBlockDir,
     blk: u32,
     dst: &mut [u8],
@@ -344,7 +344,7 @@ fn decode_one_block(
 /// Decodes `blk` into the slot of the directory that was not used for the longest time and hands it to `f`.
 fn with_decoded_block<T>(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dir: &CSecBlockDir,
     blk: u32,
     f: impl FnOnce(&[u8]) -> T,
@@ -441,7 +441,7 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
 }
 fn decode_small_compressed_section(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dst: &mut Vec<u8>,
 ) -> Result<bool, sift_host::SiftError> {
     let sr = sec.entry();

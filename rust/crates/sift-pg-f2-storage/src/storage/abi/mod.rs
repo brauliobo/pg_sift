@@ -25,7 +25,7 @@ pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 #[cfg(feature = "host-pg")]
-pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartViewRef, Section};
+pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartSection, PartViewRef};
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

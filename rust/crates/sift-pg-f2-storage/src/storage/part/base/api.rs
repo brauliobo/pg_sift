@@ -3,7 +3,7 @@
 //! In all of them `part` is open, see [`PartViewRef::from_ptr`]; `sec` points to an entry of its section
 //! directory; `rel` is the open index; a destination takes as many bytes as the call reads.
 use crate::f2::storage::abi::base::{CExtent, CSecDirEntry};
-use crate::f2::storage::abi::{PartViewRef, Section};
+use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::{corrupt_err, pg_rs_call_out, scope_alloc};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::wide::wide_read_bytes;
@@ -24,7 +24,7 @@ pub(crate) unsafe fn open_part<'a>(part: *const CSiftPart) -> Result<PartViewRef
 pub(crate) unsafe fn section_of<'a>(
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
-) -> Result<Section<'a>, SiftError> {
+) -> Result<PartSection<'a>, SiftError> {
     let (part, tag) = unsafe { (open_part(part)?, (*sec).tag) };
     part.section(tag).ok_or_else(|| corrupt_err(format!("The part has no section 0x{tag:04x}.")))
 }

@@ -5,7 +5,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 
 /// The first `N` stored bytes of the section, for the header named `kind_name`.
-fn read_hdr<const N: usize>(rel: &HostRel, sec: Section<'_>, kind_name: &str) -> Result<[u8; N], SiftError> {
+fn read_hdr<const N: usize>(rel: &HostRel, sec: PartSection<'_>, kind_name: &str) -> Result<[u8; N], SiftError> {
     if sec.entry().len < N as u64 {
         return Err(corrupt_err(format!("Section 0x{:04x} has a truncated {kind_name} header.", sec.entry().tag)));
     }
@@ -13,7 +13,7 @@ fn read_hdr<const N: usize>(rel: &HostRel, sec: Section<'_>, kind_name: &str) ->
     sec.read_stored(rel, 0, &mut hdr)?;
     Ok(hdr)
 }
-fn read_blocked_hdr(rel: &HostRel, sec: Section<'_>) -> Result<SiftSecBlockHdr, SiftError> {
+fn read_blocked_hdr(rel: &HostRel, sec: PartSection<'_>) -> Result<SiftSecBlockHdr, SiftError> {
     let hdr = SiftSecBlockHdr::decode(&read_hdr::<{ SiftSecBlockHdr::WIRE_SIZE }>(rel, sec, "blocked")?)?;
     validate_blocked_hdr(sec.entry(), &hdr)?;
     Ok(hdr)
@@ -21,7 +21,7 @@ fn read_blocked_hdr(rel: &HostRel, sec: Section<'_>) -> Result<SiftSecBlockHdr, 
 /// Reads and checks the block directory of `sec` into one allocation in `cx`.
 pub(crate) fn blocked_dir_open(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     cx: &HostMemCtx,
 ) -> Result<*const CSecBlockDir, SiftError> {
     let sr = sec.entry();
@@ -82,12 +82,12 @@ pub(crate) fn blocked_dir_open(
     unsafe { dir.write(opened) };
     Ok(dir)
 }
-fn block_key(rel: &HostRel, sec: Section<'_>, dir: &CSecBlockDir, budget: usize) -> Option<SfbsBlockKey> {
+fn block_key(rel: &HostRel, sec: PartSection<'_>, dir: &CSecBlockDir, budget: usize) -> Option<SfbsBlockKey> {
     if budget >= dir.hdr.block_size as usize { blk_cache::key_prefix(rel, sec) } else { None }
 }
 pub(crate) fn blocked_read_slice(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dir: &CSecBlockDir,
     mut off: u64,
     mut dst: &mut [u8],
@@ -192,7 +192,7 @@ pub(crate) fn try_with_part_sec_slice<T>(
 /// All bytes of a blocked section, decoded into `cx`.
 pub(crate) fn blocked_decompress_all(
     rel: &HostRel,
-    sec: Section<'_>,
+    sec: PartSection<'_>,
     dir: &CSecBlockDir,
     cx: &HostMemCtx,
 ) -> Result<*mut [u8], SiftError> {
@@ -218,7 +218,7 @@ pub(crate) fn blocked_decompress_all(
     Ok(data)
 }
 /// Reads every byte of a blocked section and compares all of its checksums.
-pub(crate) fn check_blocked_section(rel: &HostRel, sec: Section<'_>) -> Result<(), SiftError> {
+pub(crate) fn check_blocked_section(rel: &HostRel, sec: PartSection<'_>) -> Result<(), SiftError> {
     let sr = sec.entry();
     if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
         let mut h = Crc32cHasher::new();
@@ -246,7 +246,7 @@ pub(crate) fn check_blocked_section(rel: &HostRel, sec: Section<'_>) -> Result<(
     checked
 }
 /// The length of a section after decompression, read from its header alone.
-pub fn section_decoded_size(rel: &HostRel, sec: Section<'_>) -> Result<u64, SiftError> {
+pub fn section_decoded_size(rel: &HostRel, sec: PartSection<'_>) -> Result<u64, SiftError> {
     let sr = sec.entry();
     if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
         return Ok(read_blocked_hdr(rel, sec)?.raw_len);
