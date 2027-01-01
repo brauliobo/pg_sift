@@ -1,4 +1,5 @@
-use super::io_stream;
+use super::{io_meta, io_stream};
+use crate::crt::meta_peek::SIFT_FORMAT2_MAJOR;
 use super::pg;
 use super::pg_syms::{
     ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
@@ -10,7 +11,13 @@ use crate::crt::host::{misc, shm_budget};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_host::pg_consts::{SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
+use sift_maint::sched::request::CMaintReq;
+use sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::rel::OpenRel;
+use sift_pg_base::pg::types::LockMode;
 sift_pg_base::pg_backend_local! {
     pub(crate) static PREV_GUARD_START: Cell<Option<ExecStartHook>> = const { Cell::new(None) };
     pub(crate) static PREV_OA_HOOK: Cell<Option<ObjectAccessHook>> = const { Cell::new(None) };
@@ -50,12 +57,51 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
         }
     })
 }
+/// Looks at one index or table for maintenance it is owed; a derived index says so in `is_derived`.
+fn rescan_one(relid: u32, is_derived: &mut bool) -> Result<(), SiftError> {
+    let Some(rel) = <OpenRel>::existing(relid, LockMode::ACCESS_SHARE)? else { return Ok(()) };
+    let index = rel.as_ptr().cast();
+    // SAFETY: the relation stays open until `rel` is dropped.
+    unsafe {
+        if sift_quarantine_needs_mark(index) {
+            crate::maint::runtime::enqueue(&CMaintReq {
+                db: crate::maint::my_db_id(),
+                rel: relid,
+                kind: SIFT_MK_QUARANTINE_MARK,
+                tier: SIFT_MAINT_TIER_DEFAULT,
+                ..Default::default()
+            });
+            return Ok(());
+        }
+        if super::pg_syms::sift_am_oid_is_derived(super::leaf::q_sql::sql_rel_am(&rel)) {
+            *is_derived = true;
+            let mut restart = false;
+            pg::sift_crt_pg_derived_wants_restart(index, &mut restart)?;
+            if restart {
+                let _ = pg::sift_crt_pg_derived_request(index);
+            }
+            return Ok(());
+        }
+        if io_meta::peek_meta_page(&rel)?.major == SIFT_FORMAT2_MAJOR {
+            pg::sift_crt_pg_rescan(index)?;
+        }
+        Ok(())
+    }
+}
 pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     relid: u32,
     is_derived: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::write_res(err, crate::crt::host::leaf::op::rescan_one_body(relid, is_derived)) }
+    let mut derived = false;
+    let res = rescan_one(relid, &mut derived);
+    // SAFETY: C passes no flag or a writable one, and a writable error buffer.
+    unsafe {
+        if derived {
+            sift_pg_base::guard::write_opt(is_derived, true);
+        }
+        super::write_res(err, res)
+    }
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,

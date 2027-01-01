@@ -1,12 +1,10 @@
 use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
-use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    GetSessionUserId, MyDatabaseId, MyProcPid, read_stream_end, sift_catalog, sift_directory_inspect_ops, sift_dsm_try,
-    sift_f1_table_inspect_ops, sift_f2_inspect_ops, work_mem,
+    GetSessionUserId, MyDatabaseId, MyProcPid, read_stream_end, sift_catalog, sift_dsm_try, work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
@@ -14,15 +12,13 @@ use crate::csys::dsmreg_entry::sift_dsm_find;
 use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::ffi::CStr;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic;
-use sift_abi::ffi::CRelFileLocator;
 use sift_f1_store::wire;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::upd;
-use sift_pg_f2_storage::storage::meta::plan;
 use sift_pg_sys::pg::GetUserId;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 sift_pg_base::pg_backend_local! {
@@ -232,66 +228,6 @@ pub(crate) fn prog_test_gate() -> u64 {
 }
 pub(crate) fn may_read_stats() -> u64 {
     unsafe { u64::from(sift_pg_sys::pg::has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS)) }
-}
-pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut o = [0u64; 5];
-        pg::sift_crt_pg_dir_info(p0.cast(), o.as_mut_ptr().cast());
-        #[repr(C)]
-        struct CSnapOut {
-            segs: *const u8,
-            nsegs: i32,
-            nchain: i32,
-            chain: *const u32,
-            version: u32,
-            hwm: u32,
-            next_gen: u64,
-        }
-        let out = &mut *p1.cast::<CSnapOut>();
-        out.segs = ptr::with_exposed_provenance(o[0] as usize);
-        out.nsegs = (o[1] & 0xFFFF_FFFF) as i32;
-        out.nchain = (o[1] >> 32) as i32;
-        out.chain = ptr::with_exposed_provenance(o[2] as usize);
-        out.version = (o[3] & 0xFFFF_FFFF) as u32;
-        out.hwm = (o[3] >> 32) as u32;
-        out.next_gen = o[4];
-        0
-    }
-}
-pub(crate) fn meta_test_f1() -> u64 {
-    #[cfg(feature = "testing")]
-    unsafe {
-        u64::from(crate::crt::host::pg_syms::sift_test_create_format1)
-    }
-    #[cfg(not(feature = "testing"))]
-    {
-        0
-    }
-}
-pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
-        let out = &mut *p1.cast::<CMetaRelInfoOut>();
-        out.oid = o[0];
-        out.loc = CRelFileLocator { spc_oid: o[1], db_oid: o[2], rel_number: o[3] };
-        out.rk = (o[4] & 0xFF) as u8 as c_char;
-        out.pers = ((o[4] >> 8) & 0xFF) as u8 as c_char;
-        out.has_storage = ((o[4] >> 16) & 1) != 0;
-        0
-    }
-}
-pub(crate) unsafe fn meta_ops_ptrs(p0: *mut u8) -> u64 {
-    unsafe {
-        let ptrs = sift_pg_base::guard::opt_slice_mut(p0.cast::<*const u8>(), 3);
-        ptrs[0] = (&raw const sift_f2_inspect_ops).cast();
-        ptrs[1] = (&raw const sift_f1_table_inspect_ops).cast();
-        ptrs[2] = (&raw const sift_directory_inspect_ops).cast();
-        0
-    }
-}
-pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe { u64::from(plan::sift_col_meta_plan_cache_peek(p0.cast(), p1.cast())) }
 }
 pub(crate) fn test_max_extents() -> u64 {
     const SIFT_MAX_EXTENTS_WORD: u64 = wire::SIFT_MAX_EXTENTS as u64;
