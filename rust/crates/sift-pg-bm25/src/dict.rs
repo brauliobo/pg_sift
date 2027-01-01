@@ -62,9 +62,7 @@ fn guarded_visit(
     term: &[u8],
     info: &SiftTermInfo,
 ) -> Result<bool, SiftError> {
-    guarded(|| {
-        sift_pg_base::ffi_catch_or!(Err(SiftError::invariant("sift: a dictionary visitor panicked")), visit(term, info))
-    })
+    guarded(|| visit(term, info))
 }
 
 impl SegDict {

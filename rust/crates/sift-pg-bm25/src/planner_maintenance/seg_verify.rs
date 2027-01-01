@@ -247,6 +247,14 @@ impl VerifyCtx {
     }
 }
 
+fn held_postings(held: &mut HeldRows, batch: PostingBatch<'_>) -> Result<(), SiftError> {
+    sift_pg_base::fault_point!();
+    for (&key, &tf) in batch.keys.iter().zip(batch.tf) {
+        held.bf.add(held.th, key, tf);
+    }
+    Ok(())
+}
+
 /// The rows and postings that the index holds.
 #[derive(Debug)]
 struct HeldRows {
@@ -320,10 +328,7 @@ impl crate::livestream::SegmentSink for HeldRows {
         Ok(())
     }
     fn postings(&mut self, batch: PostingBatch<'_>) -> Result<(), SiftError> {
-        for (&key, &tf) in batch.keys.iter().zip(batch.tf) {
-            self.bf.add(self.th, key, tf);
-        }
-        Ok(())
+        held_postings(self, batch)
     }
 }
 

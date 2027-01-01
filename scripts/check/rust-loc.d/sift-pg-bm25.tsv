@@ -1,4 +1,4 @@
-56984
+56986
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
@@ -8,3 +8,4 @@
 +2	bm25: use parallel build memory before spilling and enforce dictionary block limits
 +2	plan: prepare path candidates before adding them to relations
 +1	lint: keep join registries free of cleanup-callback borrows
++2	bug fix: sift.verify reaches held_postings and keeps the injected fault text
