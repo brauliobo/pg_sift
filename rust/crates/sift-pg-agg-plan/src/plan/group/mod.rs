@@ -11,6 +11,5 @@ pub mod genkeys;
 pub mod node;
 #[cfg(feature = "host-pg")]
 pub mod order;
-pub mod rawkey;
 #[cfg(feature = "host-pg")]
 pub mod root;

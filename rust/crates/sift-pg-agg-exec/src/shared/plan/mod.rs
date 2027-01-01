@@ -14,7 +14,6 @@ pub mod group_distinct_u64;
 pub mod group_du64_grouped;
 #[cfg(feature = "host-pg")]
 pub mod group_order;
-pub mod group_rawkey;
 pub mod ir_shape_refuse;
 #[cfg(feature = "host-pg")]
 pub mod join_series;

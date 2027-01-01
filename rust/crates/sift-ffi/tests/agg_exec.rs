@@ -33,7 +33,6 @@ use sift_pg_agg_plan::plan::group::du64_grouped::{
     sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop,
     sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare,
 };
-use sift_pg_agg_plan::plan::group::rawkey::raw_key_code;
 use sift_pg_agg_plan::plan::order::tdigest::{
     SiftTDigest, sift_tdigest_add, sift_tdigest_add_batch_f64, sift_tdigest_count, sift_tdigest_decode,
     sift_tdigest_disc, sift_tdigest_encode, sift_tdigest_encoded_size, sift_tdigest_free, sift_tdigest_init,
