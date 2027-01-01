@@ -1,3 +1,8 @@
+#[path = "common/frame.rs"]
+mod frame;
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::c_void;
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -30,6 +35,21 @@ use sift_pg_agg_exec::win::tseries::{
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts, SVEC_I64};
 use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
 
+thread_local! {
+    static FAIL_AT: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    static LIVE: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+#[test]
+fn partial_mask_allocations_are_released_on_error() {
+    for step in 1..=2 {
+        FAIL_AT.set(step);
+        let result = unsafe { sift_fmasks_create(ptr::null_mut(), 2) };
+        assert_eq!(result, Err(sift_host::SiftError::oom("mask allocation failed", "")));
+        assert_eq!(LIVE.get(), 0);
+    }
+}
+
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]
@@ -39,8 +59,15 @@ pub unsafe extern "C" fn sift_host_alloc(
     bytes: usize,
     align: usize,
     zero: bool,
-    _err: *mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    if FAIL_AT.get() > 0 {
+        FAIL_AT.set(FAIL_AT.get() - 1);
+        if FAIL_AT.get() == 0 {
+            unsafe { (*err).set(sift_abi::SiftStatus::ErrOom, "mask allocation failed", "", "") };
+            return ptr::null_mut();
+        }
+    }
     let a = align.max(16);
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
@@ -54,6 +81,7 @@ pub unsafe extern "C" fn sift_host_alloc(
         let user = raw.add(a);
         ptr::write(user.sub(16).cast::<usize>(), total);
         ptr::write(user.sub(8).cast::<usize>(), a);
+        LIVE.set(LIVE.get() + 1);
         user.cast()
     }
 }
@@ -67,6 +95,7 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
     }
     // SAFETY: `ptr_arg` was returned by `sift_host_alloc` above.
     unsafe {
+        LIVE.set(LIVE.get() - 1);
         let user = ptr_arg.cast::<u8>();
         let total = ptr::read(user.sub(16).cast::<usize>());
         let a = ptr::read(user.sub(8).cast::<usize>());
@@ -176,6 +205,9 @@ fn filter_pivot_transpose_and_union() {
         part.all_active = false;
         part.n_active = 4;
         part.mask[0] = 0x0f;
+        FAIL_AT.set(1);
+        assert_eq!(fm.slice(&part), Err(sift_host::SiftError::oom("mask allocation failed", "")));
+        assert_eq!(LIVE.get(), 2);
         fm.slice(&part).unwrap();
         assert_eq!(fm.rows(), &[3, 2, 1, 0, 0, 0, 0, 0]);
         part.mask[0] = 0xf0;
@@ -373,8 +405,8 @@ fn ht_fused_radix_dedup_and_drain() {
     // SAFETY: `fd` is valid.
     unsafe {
         assert!(sift_fused_bytes(fd) > 0);
-        assert!(sift_fused_add(fd, 1, 100, 0b01));
-        assert!(sift_fused_add(fd, 1, 100, 0b10));
+        assert!(sift_fused_add(fd, 1, 100, 0b01).unwrap());
+        assert!(sift_fused_add(fd, 1, 100, 0b10).unwrap());
         let gids = [1u32, 2, 2];
         let vals = [100u64, 200, 200];
         let masks = [0b100u64, 0b001, 0b010];
@@ -402,7 +434,7 @@ fn ht_fused_radix_dedup_and_drain() {
         assert!(!fd.is_null());
         sift_fused_set_stats(fd, &mut st);
         for i in 0..1024u64 {
-            assert!(sift_fused_add(fd, 0, i % 512, 1u64 << (i & 7)));
+            assert!(sift_fused_add(fd, 0, i % 512, 1u64 << (i & 7)).unwrap());
         }
         let mut it = CSiftFusedIter::default();
         sift_fused_iter_init_ex(fd, &mut it, false, 128);
@@ -555,8 +587,6 @@ fn filter_reach_preserves_active_rows_and_short_circuits_or() {
     }
 }
 
-#[path = "../../sift-pg-base/tests/common/no_server.rs"]
-mod no_server;
 #[path = "common/try_call.rs"]
 mod try_call;
 
