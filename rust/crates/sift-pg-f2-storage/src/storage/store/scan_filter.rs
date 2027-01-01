@@ -620,8 +620,7 @@ pub(crate) unsafe fn store_granule_prune_impl(
         false
     };
     let all_patched = pv.sv.delta.is_none() && p.has_col_delta;
-    let mut host =
-        StorePruneHost { p, g, nrows: u32::from(pin_gdir(pv.pin, g).nrows), all_patched, patches: None, exc: &[] };
+    let mut host = StorePruneHost { p, g, nrows, all_patched, patches: None, exc: &[] };
     let shape = PruneShape {
         leaves: unsafe { pv.read.view(np, 0, 0) }.leaves,
         nzones: pv.sv.opts.nzones.max(0) as usize,

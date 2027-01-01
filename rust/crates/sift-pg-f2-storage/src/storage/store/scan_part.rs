@@ -264,10 +264,8 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
             let exc_blk = if leaf < 0 {
                 true
             } else {
-                let cdef =
-                    crate::f2::storage::abi::ColSchemaRef::from_ptr(store.schema).and_then(|sv| sv.col(col as usize));
-                let part = (*pin).part_ptr();
-                pg_exc_blocks_pred(&*rel, &mut *pin, &*part, cdef, pr, exc_slice, g, leaf)?
+                let cdef = pv.sv.schema.and_then(|sv| sv.col(col as usize));
+                pg_exc_blocks_pred(&*rel, pin, pv.part()?, cdef, pr, exc_slice, g, leaf)?
             };
             s.offer_zones.add(k).write(zptr.cast());
             s.offer_exceptions.add(k).write(exc_blk);
@@ -290,7 +288,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
             && sift_vis_granule_inserts_settled(&*p.d.cast(), gd, sift_vis_snap_xmin(o.snap));
         let offer = CSiftF2GranOffer {
             rel,
-            part: (*pin).part_ptr(),
+            part: pin.part_ptr(),
             desc: p.d.cast(),
             schema: store.schema.cast(),
             g,
