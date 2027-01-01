@@ -173,7 +173,6 @@
 20	fn	promote_slab_to_gflat
 5	fn	push_i64
 4	fn	rank_lsd_radix_sort_64
-10	fn	run_distinct_key_of_row
 4	fn	run_union_partials
 10	fn	sort_dedup
 5	struct	CSiftAsofHit

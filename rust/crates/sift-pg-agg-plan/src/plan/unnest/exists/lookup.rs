@@ -162,8 +162,7 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
-        let callback = (strip_nulling_cb as *mut u8).cast();
-        return host_pg::mutate_query(n.cast(), callback, (&raw mut nested).cast(), 0);
+        return host_pg::mutate_query(n.cast(), (strip_nulling_cb as *mut u8).cast(), (&raw mut nested).cast(), 0);
     }
     mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ptr::from_mut(c).cast())
 }
