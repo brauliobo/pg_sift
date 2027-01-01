@@ -568,6 +568,8 @@
 10	fn	sift_rs_pb_walk_step
 10	fn	sift_rs_rank_restore
 10	fn	sift_rs_stats_index_advice
+5	fn	sift_rs_stats_rollup_miss
+3	fn	sift_rs_stats_rollup_needs_advice
 3	fn	sift_rs_tourn_rewind
 9	fn	sift_rs_vcal_date_trunc
 6	fn	sift_star_chunks

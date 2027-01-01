@@ -283,7 +283,6 @@
 22	fn	filter_compressed
 2	fn	find
 2	fn	fmt
-8	fn	fmt_count
 3	fn	from
 16	fn	from
 16	fn	from

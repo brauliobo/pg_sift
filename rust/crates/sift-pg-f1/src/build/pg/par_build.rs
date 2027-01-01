@@ -14,9 +14,9 @@ use crate::build::pg::ops::{
     pg_rel_nblocks, pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
 };
 use crate::build::pg::run::{colb_begin, colb_end, colb_free, colb_scan_sb};
-use crate::build::sift_r3_bld_init_meta;
 use crate::build::ranges::sift_rs_colb_publish;
 use crate::build::run::sift_rs_colb_budget;
+use crate::build::sift_r3_bld_init_meta;
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::leaf::pg;
 use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};

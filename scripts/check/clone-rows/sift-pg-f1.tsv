@@ -166,7 +166,6 @@
 9	fn	make_test
 3	fn	meas_views_ref
 4	fn	memo_find_clone
-8	fn	merge_slices
 2	fn	next_row_raw
 6	fn	note_inserter
 14	fn	of
@@ -262,6 +261,7 @@
 17	fn	sift_live2_bounds_header
 4	fn	sift_live2_dirty
 4	fn	sift_live_clear
+4	fn	sift_r3_conn_tags_fill_cb
 9	fn	sift_r3_sr_read_ranges
 9	fn	sift_r3_sw_begin
 13	fn	sift_rs_cchunk_decode_f8
@@ -290,7 +290,6 @@
 15	fn	sift_rs_f1_rdr_unit_head
 15	fn	sift_rs_f1_source_open
 15	fn	sift_rs_f1_zone_scan_table
-10	fn	sift_rs_f1a2_col_unit_hists_sql
 10	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
 2	fn	sift_rs_unit_spare_oldest
@@ -375,7 +374,6 @@
 19	struct	SiftCKeyedWalkC
 5	struct	SiftCWbufKeysC
 22	struct	SiftCardStatsViewC
-8	struct	SiftCcScanTermsC
 5	struct	SiftClusterZoneC
 23	struct	SiftColCardStatsC
 5	struct	SiftColPageHeadC

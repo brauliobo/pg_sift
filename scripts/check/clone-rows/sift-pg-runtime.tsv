@@ -68,16 +68,8 @@
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update
-7	fn	sift_cc_decode_a
-7	fn	sift_cc_decode_f8_a
-8	fn	sift_cc_decode_head_a
-9	fn	sift_cc_decode_off32_a
-8	fn	sift_cc_decode_sel_a
-7	fn	sift_cc_decode_u32_a
 7	fn	sift_cc_encode_strs_dict
-8	fn	sift_cc_filter_a
-8	fn	sift_cc_filter_member_a
-8	fn	sift_cc_get_a
+14	fn	sift_cc_filter_member_a
 5	fn	sift_change_owner
 14	fn	sift_col_numeric_wide_key
 10	fn	sift_create_index
