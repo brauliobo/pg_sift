@@ -24,7 +24,7 @@ source "$(dirname "$0")/ccache-env.sh"
 
 declare -A VERSION=([19]=19.0 [18]=18.7 [17]=17.11)
 declare -A SHA256=([18.7]=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd [17.11]=dd27f2b3c59e73ed14aa3324901242bf69a032a6347805f274e6260322d42979 [19.0]=a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d)
-CONTRIB="amcheck pg_walinspect pg_buffercache dblink pg_visibility"
+CONTRIB="amcheck pg_walinspect pg_buffercache dblink pg_visibility pageinspect"
 
 VALGRIND=${PG_ASSERT_VALGRIND:-}
 INJECT=${PG_ASSERT_INJECT:-}
