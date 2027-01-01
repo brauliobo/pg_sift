@@ -378,7 +378,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         ),
                         42 => {
                             let leaf = fcinfo.args().value::<i32>(1);
-                            host_result!(sift_rs_test_col_zones(rsi.cast(), src.cast(), leaf, qtcbs.cast()))
+                            sift_rs_test_col_zones(&mut *rsi.cast(), &mut *src.cast(), leaf, &*qtcbs.cast())
                         }
                         43 => {
                             let leaf = fcinfo.args().value::<i32>(1);
@@ -415,14 +415,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                             Ok(())
                         }
                         _ => {
-                            let (mut u, mut jn) = (0i64, 0i64);
-                            host_result!(sift_rs_test_col_zone_flags(
-                                src.cast(),
-                                ncols,
-                                &mut u,
-                                &mut jn,
-                                qtcbs.cast()
-                            ))?;
+                            let (u, jn) = sift_rs_test_col_zone_flags(&mut *src.cast(), ncols, &*qtcbs.cast())?;
                             out_d = f1t_result_row(fcinfo, &[u as usize, jn as usize], &[false; 2])?;
                             Ok(())
                         }

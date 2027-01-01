@@ -250,7 +250,7 @@ impl UnnestParticipant {
                 return sift_rs_f1_par_plan(
                     self.heap.as_ref(),
                     self.index.as_ref(),
-                    self.u.snap,
+                    self.u.snap.as_ref(),
                     McxtRef::from_raw(self.cx),
                     &mut *to.out.cast(),
                 );

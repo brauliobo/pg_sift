@@ -4,6 +4,7 @@ use crate::abi::ws::{
     SiftUnitZoneC,
 };
 use crate::abi::ws::{par_end_try, par_morsel_begin_try, par_morsel_try, par_unmatched_try};
+use crate::abi::ws::{zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals};
 use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
@@ -25,11 +26,9 @@ use crate::scan::SiftColRangeC;
 use crate::store::eng_tbl::{sift_f1_idx_key_leaf, sift_f1_idx_preagg};
 use crate::store_run::batch::sift_rs_f1_granules;
 use crate::store_run::open::sift_rs_f1_close;
-use crate::store_run::par::{sift_rs_f1_par_begin, sift_rs_f1_par_plan_cb, sift_rs_f1_par_zones};
-use crate::store_run::zone::{
-    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run, sift_rs_f1_zone_scan_table,
-};
-use crate::store_run::{sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema, sift_rs_f1_stats};
+use crate::store_run::par::{F1ParScanC, sift_rs_f1_par_plan_cb, sift_rs_f1_par_zones};
+use crate::store_run::zone::{check_zone_scan, f1_key_scan_impl};
+use crate::store_run::{sift_rs_f1_leaf_holds, sift_rs_f1_schema, sift_rs_f1_stats};
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -37,7 +36,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftAggSource;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
     unsafe {
@@ -164,21 +163,35 @@ b3_idx_tramp! {
 }
 
 b3_misc_tramp! { rel
-    sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] =>
-        sift_rs_f1_zone_scan_table(spec.cast(), g.cast(), rel, quals.cast(), snap, nskip, stats.cast(), star, next_chunk, chunk_arg);
-    sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] =>
-        sift_rs_f1_zone_scan_run(spec.cast(), g.cast(), index, keys.cast(), nkeys, snap, nskip, router, stats.cast(), star, next_chunk, chunk_arg);
-    sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] =>
-        sift_rs_f1_zone_scan_arms(cohort.cast(), arms.cast(), heap, index, keys.cast(), nkeys, snap);
+    sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] => {
+        check_zone_scan(&*rel, true, nskip, false)?;
+        let (clauses, estate) = zone_table_quals(quals.cast());
+        zone_fold_run_try(spec, g.cast(), &*rel, true, clauses, estate, stats.cast(), star, snap, ptr::null(), next_chunk, chunk_arg)
+    };
+    sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] => {
+        check_zone_scan(&*index, false, nskip, !router.is_null())?;
+        let scan = f1_key_scan_impl(&*index, sift_pg_base::guard::opt_slice(keys.cast(), nkeys.max(0) as usize),
+            spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>().as_ref(), star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref())?;
+        let quals = zone_scankey_quals_try(&*index, keys.cast(), nkeys)?;
+        zone_fold_run_try(spec, g.cast(), &*index, false, quals, ptr::null_mut(), stats.cast(), star, snap, &scan, next_chunk, chunk_arg)
+    };
+    sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] => {
+        let scan = if let Some(rel) = index.as_ref() {
+            f1_key_scan_impl(rel, sift_pg_base::guard::opt_slice(keys.cast(), nkeys.max(0) as usize), None, None)?
+        } else {
+            sift_pg_base::zero::FromZeros::new_zeroed()
+        };
+        zone_scan_arms_try(cohort.cast(), arms.cast(), heap.as_ref(), index.as_ref(), keys.cast(), nkeys, snap, &scan)
+    };
 }
 
 b3_misc_tramp! { pub_out
     #[unsafe(no_mangle)]
-    sift_b3_f1_schema(relid: u32, is_table: bool, out: *mut SiftStoreSchemaC) -> (bool, false) => |ok| sift_rs_f1_schema(relid, is_table, out, ok);
+    sift_b3_f1_schema(relid: u32, is_table: bool, out: *mut SiftStoreSchemaC) -> (bool, false) => |ok| { out.write(sift_rs_f1_schema(relid, is_table)?); *ok = true; Ok(()) };
     #[unsafe(no_mangle)]
-    sift_b3_f1_stats(relid: u32, is_table: bool, out: *mut SiftStoreStatsC) -> (bool, false) => |ok| sift_rs_f1_stats(relid, is_table, out, ok);
+    sift_b3_f1_stats(relid: u32, is_table: bool, out: *mut SiftStoreStatsC) -> (bool, false) => |ok| { out.write(sift_rs_f1_stats(relid, is_table)?); *ok = true; Ok(()) };
     #[unsafe(no_mangle)]
-    sift_b3_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> (bool, false) => |ok| sift_rs_f1_leaf_holds(relid, is_table, att, cls, ok);
+    sift_b3_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> (bool, false) => |ok| { *ok = sift_rs_f1_leaf_holds(relid, is_table, att, cls)?; Ok(()) };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -199,20 +212,45 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     // SAFETY: caller passes valid parallel agg scan arguments.
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_f1_par_begin(
-                spec.cast(),
+            if index.is_null() == quals.is_null() {
+                return Err(crate::common::invariant_err(
+                    "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals",
+                ));
+            }
+            let agg = &*spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>();
+            agg.check_counts()?;
+            let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
+            let key_scan = if let Some(rel) = index.as_ref() {
+                f1_key_scan_impl(
+                    rel,
+                    sift_pg_base::guard::opt_slice(keys.cast(), nkeys.max(0) as usize),
+                    Some(agg),
+                    star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+                )?
+            } else {
+                sift_pg_base::zero::FromZeros::new_zeroed()
+            };
+            let scan = F1ParScanC {
+                spec: spec.cast(),
                 heap,
                 index,
-                keys.cast_mut(),
+                keys: keys.cast_mut().cast(),
                 nkeys,
-                quals.cast(),
+                quals,
                 snap,
-                stats.cast(),
+                stats,
                 star,
                 emit,
                 emit_arg,
-                out,
-            )
+                cx,
+                view: ptr::null(),
+                fold: ptr::null_mut(),
+                src: ptr::null_mut(),
+                key_scan,
+                cube: ptr::null_mut(),
+            };
+            *out = ptr::from_mut(McxtRef::from_raw(scan.cx).alloc(scan)?).cast();
+            Ok(())
         })
     }
 }
@@ -233,7 +271,18 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     // SAFETY: caller passes valid scan, plan, and out pointers.
     unsafe {
         pg_global::result_out(false, |ok| {
-            *ok = sift_rs_f1_par_zones(&*scan.cast(), &*plan, attno, out)?;
+            let plan = &*plan;
+            let ngran = if plan.nrefs > 0 {
+                (*plan.refs.cast::<sift_pg_agg_exec::abi::par::CSiftParPartHdr>()).ngranules
+            } else {
+                0
+            };
+            *ok = sift_rs_f1_par_zones(
+                &*scan.cast(),
+                plan,
+                attno,
+                sift_pg_base::guard::opt_slice_mut(out.cast(), ngran as usize),
+            )?;
             Ok(())
         })
     }
@@ -241,13 +290,14 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
 pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     heap: *mut HostRel,
     indexqual: *mut c_void,
-    jsonqual: *mut c_void,
+    _jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
 ) -> *mut c_void {
     // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
-        pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
-            sift_rs_f1_zone_compile_quals(heap, indexqual.cast(), jsonqual.cast(), McxtRef::from_raw(cx), out, eb)
+        pg_result_out(heap, ptr::null_mut(), |out| {
+            *out = crate::abi::ws::zone_compile_quals_try(&*heap, indexqual.cast(), cx)?.cast();
+            Ok(())
         })
     }
 }
@@ -257,12 +307,24 @@ pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut SiftAggSource, out: *mut
 }
 pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
     // SAFETY: caller passes valid source pointer.
-    unsafe { pg_global::result(|| sift_rs_f1_close(base.cast())) };
+    unsafe {
+        pg_global::result(|| {
+            sift_rs_f1_close(
+                sift_pg_base::pg::PgBox::from_raw(base.cast())
+                    .ok_or_else(|| sift_host::SiftError::invariant("a closing Format 1 scan has a source"))?,
+            )
+        })
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
     // SAFETY: checks whether F1 owns `relid`.
-    unsafe { pg_global::call_out(false, |out, eb| sift_rs_f1_owns_rel(relid, is_table, out, eb)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            *out = crate::abi::ws::f1_owns_rel_try(relid, is_table)?;
+            Ok(())
+        })
+    }
 }
 /// C-ABI mirror of `SiftF1ReaderOps` (41 function pointers).
 #[repr(C)]

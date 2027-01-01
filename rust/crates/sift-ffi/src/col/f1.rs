@@ -1,3 +1,5 @@
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::McxtOps;
 pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::F1Host {
     #[cfg(feature = "host-pg")]
     sift_col_returns_str: crate::f1::amscan::core::sift_col_returns_str,
@@ -305,51 +307,48 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
                                  rows_out,
                                  total_out,
                                  cbs| unsafe {
-        crate::f1::store_run::test_query::sift_rs_test_col_pagg_fold(
-            crate::f1::store_run::test_query::SiftRsTestColPaggFoldArgs {
-                src,
-                sc,
-                dim,
-                meas,
-                unitcx,
-                units_out,
-                answered_out,
-                ng_out,
-                rows_out,
-                total_out,
-                cbs,
-            },
-        )
+        let (units, answered, ng, rows, total) = crate::f1::store_run::test_query::sift_rs_test_col_pagg_fold(
+            &mut *src.cast(),
+            &*sc,
+            dim,
+            meas,
+            sift_pg_base::pg::McxtRef::from_raw(unitcx),
+            &*cbs,
+        )?;
+        units_out.write(units);
+        answered_out.write(answered);
+        ng_out.write(ng);
+        rows_out.write(rows);
+        total_out.write(total);
+        Ok(())
     },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_col_tids: |rsi, src, top, ntop, grp, ngrp, flags, sb_shift, cbs| unsafe {
+        let rows = sift_pg_base::pg::borrow::PgRef::from_raw(rsi.cast())
+            .ok_or_else(|| sift_host::SiftError::invariant("a query test has a result set"))?;
         crate::f1::store_run::test_query::sift_rs_test_col_tids(
-            crate::f1::store_run::test_query::SiftRsTestColTidsArgs {
-                rsi,
-                src,
-                top,
-                ntop,
-                grp,
-                ngrp,
-                flags,
-                sb_shift,
-                cbs,
-            },
+            rows,
+            &mut *src.cast(),
+            sift_pg_base::guard::opt_slice(top, ntop.max(0) as usize),
+            sift_pg_base::guard::opt_slice(grp, ngrp.max(0) as usize),
+            flags,
+            sb_shift,
+            &*cbs,
         )
     },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_col_types: |rsi, src, ncols, leaf, tagmask, deftag, mixed, cbs| unsafe {
+        let rows = sift_pg_base::pg::borrow::PgRef::from_raw(rsi.cast())
+            .ok_or_else(|| sift_host::SiftError::invariant("a query test has a result set"))?;
         crate::f1::store_run::test_query::sift_rs_test_col_types(
-            crate::f1::store_run::test_query::SiftRsTestColTypesArgs {
-                rsi,
-                src,
-                ncols,
-                leaf,
-                tagmask,
-                deftag,
-                mixed,
-                cbs,
-            },
+            rows,
+            &mut *src.cast(),
+            ncols,
+            leaf,
+            tagmask,
+            deftag,
+            mixed,
+            &*cbs,
         )
     },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -358,34 +357,32 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     sift_rs_test_col_zones: crate::f1::store_run::test_query::sift_rs_test_col_zones,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_parse_query: |sc, text, mcxt, cbs, out_top, out_ntop, out_grp, out_ngrp, out_gpreds| unsafe {
-        crate::f1::store_run::test_query::sift_rs_test_parse_query(
-            crate::f1::store_run::test_query::SiftRsTestParseQueryArgs {
-                sc,
-                text,
-                mcxt,
-                cbs,
-                out_top,
-                out_ntop,
-                out_grp,
-                out_ngrp,
-                out_gpreds,
-            },
-        )
+        let q = crate::f1::store_run::test_query::sift_rs_test_parse_query(
+            &*sc,
+            sift_pg_base::guard::cstr_or_empty(text),
+            sift_pg_base::pg::McxtRef::from_raw(mcxt),
+            &*cbs,
+        )?;
+        out_top.write(q.top.as_mut_ptr());
+        out_ntop.write(q.top.len() as i32);
+        out_grp.write(q.groups.as_mut_ptr());
+        out_ngrp.write(q.groups.len() as i32);
+        out_gpreds.write(q.predicates.as_ptr().cast_mut());
+        Ok(())
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_col_read_lanes: crate::f1::store_run::widescan::sift_rs_col_read_lanes,
-    #[cfg(feature = "host-pg")]
     sift_rs_colw_test: |def, typid, op, nvals, vals, isnull, mcxt, t| unsafe {
-        crate::f1::store_run::widescan::sift_rs_colw_test(crate::f1::store_run::widescan::SiftRsColwTestArgs {
-            def,
+        let n = nvals.max(0) as usize;
+        t.write(Default::default());
+        crate::f1::store_run::widescan::sift_rs_colw_test(
+            &*def,
             typid,
             op,
-            nvals,
-            vals,
-            isnull,
-            mcxt,
-            t,
-        })
+            sift_pg_base::guard::opt_slice(vals, n),
+            sift_pg_base::guard::opt_slice(isnull, n),
+            sift_pg_base::pg::McxtRef::from_raw(mcxt),
+            &mut *t,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_rs_cwbuf_arena_gc: crate::f1::wbuf::arena::ops::sift_rs_cwbuf_arena_gc,

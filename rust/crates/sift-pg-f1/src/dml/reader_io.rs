@@ -384,7 +384,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
                     u64::from(types),
                 )?;
             }
-            Ok(sift_srcsel_rows_left(bits, u.nrow as u32))
+            Ok(sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, (u.nrow as usize).div_ceil(64))))
         })
     }
 }

@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
         if !handled {
             return Ok(false);
         }
-        *left = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
+        *left = sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, ((*unit).nrow as usize).div_ceil(64)));
         Ok(true)
     }
 }
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
             types,
             sift_pg_base::guard::opt_slice_mut(bits, selection_len(&r.sel, &r.unit)),
         )?;
-        Ok(sift_srcsel_rows_left(bits, (*unit).nrow as u32))
+        Ok(sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, ((*unit).nrow as usize).div_ceil(64))))
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(

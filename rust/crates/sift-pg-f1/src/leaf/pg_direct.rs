@@ -48,7 +48,7 @@ pub(crate) mod raw_direct {
             u64::from(crate::engine::pg::src_docs::sift_f1_src_filter_types(src, &*ptr2.cast(), types as u32, mask))
         };
         pub(crate) f1_src_put_f8_int(ptr: *mut SiftF1Src, num: i64, num2: i64, value: f64) -> ((), ()) => crate::engine::pg::src_docs::sift_f1_src_put_f8_int(ptr.cast::<crate::abi::src::SiftF1SrcC>().as_mut(), num as c_int, num2 as c_int, value);
-        pub(crate) f1_att_leaf(lay: *const SiftSrcLayout, col: i64) -> (*mut SiftSrcLeaf, ptr::null_mut()) => crate::store_run::sift_f1_att_leaf(lay.cast(), col as c_int).cast::<sift_abi::handles::SiftSrcLeaf>().cast_mut();
+        pub(crate) f1_att_leaf(lay: *const SiftSrcLayout, col: i64) -> (*mut SiftSrcLeaf, ptr::null_mut()) => crate::store_run::sift_f1_att_leaf(&*lay.cast(), col as c_int).map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut().cast());
         pub(crate) col_choices_say(ptr: *mut HostRel) -> ((), ()) => crate::build::pg::choices_par::sift_col_choices_say(&*ptr);
         pub(crate) cdict_match(ptr: *mut SiftCDict, op: i64, c_val: *const SiftColValue, lut: *mut u64) -> ((), ()) => { sift_pg_table::col::dict_order::sift_cdict_match(ptr.cast(), op as c_int, c_val.cast(), 1, lut); };
         pub(crate) cgord_str_order(ptr: *const c_char, alen: u64, ptr2: *const c_char, blen: u64, collid: u64) -> (u64, 0) => sift_pg_table::col::gorder::meta::sift_cgord_str_order(ptr, alen as u32, ptr2, blen as u32, collid as u32) as i64 as u64;

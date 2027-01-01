@@ -313,7 +313,7 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
                 srcsel_read_impl(&r.sel, &r.unit, leaf + (k as i32), vk)?;
             }
             w.cxt = r.cxt;
-            srcwide_build_impl(w, &*def, v.as_ptr(), v[0].n)?;
+            srcwide_build_impl(w, &*def, &v[..nlanes])?;
             r.wseq += 1;
             *r.dict.add(idx) = SiftSrcDictC {
                 id: (core::ptr::without_provenance::<u8>((0x7000_0000_0000_0000u64 + r.wseq) as usize)).cast(),

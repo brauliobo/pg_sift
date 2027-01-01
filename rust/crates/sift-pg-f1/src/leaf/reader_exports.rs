@@ -1,3 +1,4 @@
+use crate::abi::ws::src_fetch_row_try;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftF1RangeC, SiftParPlanC};
 use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::SiftColPruneC;
@@ -7,7 +8,6 @@ use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::point_scope::{sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members};
 use crate::scan::read::ops::sift_rs_col_read;
 use crate::scan::source::ops::{SiftRsColBeginZonesArgs, sift_rs_col_begin_zones, sift_rs_col_rescan};
-use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
 use crate::store_run::prune::f1_source_range_impl;
@@ -19,7 +19,14 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe fn sift_colw_sel_copy(unit: *const SiftColUnitC, base: *const SiftColSelC) -> *mut SiftColSelC {
-    unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_colw_sel_copy(&*unit, &*base, o)) }
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |o| {
+            let sel = sift_rs_colw_sel_copy(&*unit, &*base)?;
+            *o = sift_pg_base::pg::mem::alloc_typed::<SiftColSelC>(1, false)?;
+            (*o).write(sel);
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_colw_ovf_rows(unit: *const SiftColUnitC, col: c_int, sel: *const SiftColSelC, out: *mut u64) {
     unsafe {
@@ -118,7 +125,7 @@ pub unsafe extern "C" fn sift_f1_source_range(
     range: *const SiftF1RangeC,
     cube: *const sift_abi::handles::SiftF1UnitSink,
 ) {
-    unsafe { pg_global::result(|| f1_source_range_impl(&*base.cast(), &*range, cube.cast())) };
+    unsafe { pg_global::result(|| f1_source_range_impl(&*base.cast(), &*range, cube.as_ref())) };
 }
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
@@ -129,7 +136,7 @@ pub unsafe extern "C" fn sift_f1_par_plan(
 ) {
     unsafe {
         pg_result(index, || {
-            sift_rs_f1_par_plan(heap.as_ref(), index.as_ref(), snap, McxtRef::from_raw(cx), &mut *out.cast())
+            sift_rs_f1_par_plan(heap.as_ref(), index.as_ref(), snap.as_ref(), McxtRef::from_raw(cx), &mut *out.cast())
         })
     };
 }
@@ -142,12 +149,24 @@ pub unsafe extern "C" fn sift_f1_src_fetch(
     values: *mut usize,
     isnull: *mut bool,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |o| sift_rs_f1_src_fetch(base.cast(), tag, attnos, n, values, isnull, o)) }
+    unsafe {
+        pg_global::result_out(false, |o| {
+            *o = src_fetch_row_try(base.cast(), tag, attnos, n, values, isnull)?;
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_open_reader(
     s: *mut sift_abi::handles::SiftF1Src,
     range: *const SiftF1RangeC,
 ) -> *mut c_void {
-    unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_f1_open_reader(&*s.cast(), range.as_ref(), o)) }
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |o| {
+            let source = &mut *s.cast();
+            sift_rs_f1_open_reader(source, range.as_ref())?;
+            *o = source.src.cast();
+            Ok(())
+        })
+    }
 }

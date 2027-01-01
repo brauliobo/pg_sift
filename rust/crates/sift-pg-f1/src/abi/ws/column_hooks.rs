@@ -48,31 +48,6 @@ pub(crate) use crate::scan::read::ops::sift_rs_col_group_offsets;
 pub(crate) use crate::scan::unit::seg::sift_rs_col_zone;
 pub(crate) use crate::wbuf::core_wbuf::sift_rs_cwbuf_invalidate_plans;
 #[inline]
-pub unsafe fn cseg_prune_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    col: c_int,
-    t: &SiftCTestC,
-    keep: *mut u64,
-    from: u32,
-    to: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = crate::seg::segment::Segment::from_raw(seg);
-        let words = (to.min(s.nsb) as usize).div_ceil(64);
-        crate::seg::hooks::seg_checked(s, |s| {
-            crate::seg::prune::prune_units(
-                s,
-                col,
-                t,
-                sift_pg_base::guard::opt_slice_mut(keep, words),
-                from..to,
-                &mut [],
-                true,
-            )
-        })
-    }
-}
-#[inline]
 pub unsafe fn cseg_zone_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,

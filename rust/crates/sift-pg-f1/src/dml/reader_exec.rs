@@ -689,7 +689,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
                 u64::from(negate),
             )?;
             if ok {
-                *left = sift_srcsel_rows_left(bits, u.nrow as u32);
+                *left = sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, (u.nrow as usize).div_ceil(64)));
             }
             Ok(ok)
         })

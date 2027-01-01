@@ -4,7 +4,7 @@ use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::{SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::leaf::pg;
 use crate::scan::view_mem::sift_col_view_export;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -67,16 +67,6 @@ pub(crate) unsafe fn ctest_make_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::ctest_make(def.cast(), dict.cast(), p.cast(), t.cast(), err) }.0
-}
-#[inline]
-pub(crate) fn cseg_meta(
-    seg: &sift_pg_col::host::types::SiftColSegmentC,
-    schema_out: &mut *const SiftColSchema,
-    nsb_out: &mut u32,
-) {
-    let s = seg;
-    *schema_out = s.schema;
-    *nsb_out = s.nsb;
 }
 /// The alternatives of a shape test: each is a list of predicates that all have to hold.
 ///

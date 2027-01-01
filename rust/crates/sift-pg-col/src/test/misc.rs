@@ -1,4 +1,4 @@
-use crate::host::f1::{sift_rs_col_read_lanes, sift_rs_test_parse_query};
+use crate::host::f1::sift_rs_test_parse_query;
 pub(super) use crate::host::sys::sift_shred_spec_parse;
 use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
@@ -390,7 +390,9 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 };
                 let mut lanes = [<SiftColVecC as FromZeros>::new_zeroed(); 4];
                 if vlanes > 1 {
-                    sift_rs_col_read_lanes(uref, leaf, sref, lanes.as_mut_ptr().cast())?;
+                    for (i, lane) in lanes[..vlanes as usize].iter_mut().enumerate() {
+                        host_result!(sift_rs_col_read(uref, leaf + i as i32, sref, lane))?;
+                    }
                 }
                 for r in 0..cnt {
                     let mut buf = Vec::<u8>::new();

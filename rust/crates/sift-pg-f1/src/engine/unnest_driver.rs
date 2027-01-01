@@ -52,15 +52,10 @@ impl TupleSink for ElementSink<'_, '_> {
             batch.put(row, Some(Value::Int(code)));
             return Ok(());
         };
-        let slot = batch.text_slot(row);
-        unsafe {
-            crate::store_run::elem::f1_strview_impl(
-                McxtRef::from_raw(self.scratch.as_ptr()),
-                slot,
-                dict.raw(),
-                code as u32,
-            )
-        }
+        *batch.text_slot(row) = unsafe {
+            crate::store_run::elem::f1_strview_impl(McxtRef::from_raw(self.scratch.as_ptr()), dict.raw(), code as u32)?
+        };
+        Ok(())
     }
     fn flush(&mut self, states: &[Acc], n: usize) -> Result<(), SiftError> {
         let mut vectors = [zero_vec(); SIFT_AGG_XELEM_COLS];

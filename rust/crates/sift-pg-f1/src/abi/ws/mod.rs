@@ -15,7 +15,6 @@ pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS,
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 pub use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 use crate::core::SiftCZoneC;
-use crate::core::ctest::SiftCTestC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};

@@ -87,8 +87,17 @@ impl ElementScan {
         scan.tid_range = spec.tids.is_some();
         (scan.tid_lo, scan.tid_hi) = spec.tids.unwrap_or_default();
         // SAFETY: the caller keeps what `scan` points to alive.
-        let base =
-            unsafe { f1_source_open_impl(McxtRef::from_raw(cur_mcxt()), snap, spec.input, spec.quals, Some(&scan))? };
+        let base = unsafe {
+            f1_source_open_impl(
+                McxtRef::from_raw(cur_mcxt()),
+                snap.as_ref(),
+                spec.input,
+                spec.quals.as_ref(),
+                Some(&scan),
+            )?
+            .into_raw()
+            .cast()
+        };
         let ncols = spec.input.ncols.max(0) as usize;
         Ok(Self { base, batch: FromZeros::new_zeroed(), ncols, nelems: spec.elems.len() })
     }
@@ -118,7 +127,9 @@ impl ElementScan {
         // SAFETY: `base` is the open source of this scan, which ends here.
         unsafe {
             sift_rs_f1_granules(&*self.base.cast(), &mut counts)?;
-            sift_rs_f1_close(self.base.cast())?;
+            let source = sift_pg_base::pg::PgBox::from_raw(self.base.cast())
+                .ok_or_else(|| SiftError::invariant("an open element scan has a source"))?;
+            sift_rs_f1_close(source)?;
         }
         Ok(counts)
     }

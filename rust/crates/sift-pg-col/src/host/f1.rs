@@ -521,22 +521,18 @@ host_group! { f1: F1Host {
         mixed: bool,
         cbs: *const crate::host::types::QueryTestCbs) -> Result<(), sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    raw_c sift_rs_test_col_zone_flags(
-        src: *mut sift_abi::HostColSource,
+    raw sift_rs_test_col_zone_flags(
+        src: &mut sift_abi::HostColSource,
         ncols: i32,
-        units_out: *mut i64,
-        jnull_out: *mut i64,
-        cbs: *const crate::host::types::QueryTestCbs,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        cbs: &crate::host::types::QueryTestCbs
+    ) -> Result<(i64,i64),sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    raw_c sift_rs_test_col_zones(
-        rsi: *mut c_void,
-        src: *mut sift_abi::HostColSource,
+    raw sift_rs_test_col_zones(
+        rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
+        src: &mut sift_abi::HostColSource,
         leaf: i32,
-        cbs: *const crate::host::types::QueryTestCbs,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        cbs: &crate::host::types::QueryTestCbs
+    ) -> Result<(),sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_parse_query(
         sc: *const crate::host::types::SiftColSchema,
@@ -548,11 +544,6 @@ host_group! { f1: F1Host {
         out_grp: *mut *mut crate::host::types::SiftColGroupPredC,
         out_ngrp: *mut i32,
         out_gpreds: *mut *mut crate::host::types::SiftColPredC) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_col_read_lanes(unit: *const crate::host::types::SiftColUnitC,
-        col: i32,
-        sel: *const crate::host::types::SiftColSelC,
-        vecs: *mut crate::host::types::SiftColVecC) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_colw_test(def: *const sift_pg_core::abi::SiftColDef,
         typid: u32,

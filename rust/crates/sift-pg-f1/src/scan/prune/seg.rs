@@ -15,7 +15,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
         let n = npreds.max(0) as usize;
         let preds_sl = opt_slice(preds, n);
         for pi in preds_sl {
-            if sift_colw_is_wide_pred(cols.add(pi.col as usize), pi) {
+            if sift_colw_is_wide_pred(&*cols.add(pi.col as usize), pi) {
                 return Ok(false);
             }
             if (flags & SIFT_COLO_POINTS) != 0 && (flags & SIFT_COLO_POINT_ROWS) == 0 {

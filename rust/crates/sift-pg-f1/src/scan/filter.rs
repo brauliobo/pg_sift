@@ -213,7 +213,7 @@ pub(crate) unsafe fn filter_impl(
                     invariant_fail_try(c"sift_col: element column requires group filters".as_ptr(), eb)
                 }));
             }
-            if sift_colw_is_wide_pred(def, &*pi) {
+            if sift_colw_is_wide_pred(&*def, &*pi) {
                 if !colw_filter_impl(&*unit, pi, &mut *sel)? {
                     return Ok(false);
                 }
