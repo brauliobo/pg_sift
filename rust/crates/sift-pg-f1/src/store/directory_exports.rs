@@ -2,8 +2,7 @@ use crate::store::fl::{store_removable_rs, try_freelist_walk, try_store_free_sta
 use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
-    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr, meta_ptr, try_lock_meta,
-    try_meta_update,
+    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr, try_lock_meta, try_meta_update,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
@@ -45,8 +44,8 @@ pub fn sift_store_meta_flags(index: &sift_abi::HostRel) -> Result<u32, SiftError
     if try_rel_nblocks(index)? == 0 {
         return Ok(0);
     }
-    let b = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    Ok(unsafe { ptr::read_unaligned(meta_ptr(buf_page_info(b.buf).page).add(SIFT_META_OFF_FLAGS).cast::<u32>()) })
+    let b = try_lock_meta(index, PG_BUF_SHARE as i32)?;
+    Ok(sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_FLAGS))
 }
 pub unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool {
     unsafe {
@@ -55,10 +54,10 @@ pub unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32)
                 return Ok(());
             }
             let (b, p) = try_read_buf(&*index, SIFT_METAPAGE_BLKNO, 1, PG_BUF_SHARE)?;
-            let _guard = LockedBuf::new(b, p);
-            let m = meta_ptr(p);
-            let magic = ptr::read_unaligned(m.add(SIFT_META_OFF_MAGIC).cast::<u32>());
-            let fl = ptr::read_unaligned(m.add(SIFT_META_OFF_FLAGS).cast::<u32>());
+            let guard = LockedBuf::new(b, p);
+            let m = &guard.bytes()[SIFT_PAGE_DATA_OFFSET..];
+            let magic = sift_abi::bytes::u32_at(m, SIFT_META_OFF_MAGIC);
+            let fl = sift_abi::bytes::u32_at(m, SIFT_META_OFF_FLAGS);
             *out = magic == SIFT_MAGIC && (fl & flag) != 0;
             Ok(())
         })

@@ -60,9 +60,6 @@ fn reusable(index: &HostRel, safexid: u64, horizon: &mut u64) -> Result<bool, Si
     }
     Ok(safexid < *horizon)
 }
-fn take_free(index: &HostRel, blk: u32, idx: i32, n: u32) -> Result<u32, SiftError> {
-    unsafe { sift_f1c_take_free_try(index, blk, idx, n) }
-}
 pub(crate) fn extend_rel(
     index: &HostRel,
     metabuf: i32,
@@ -113,7 +110,7 @@ fn pick_and_take_free(
     got: &mut u32,
 ) -> Result<u32, SiftError> {
     let (mut best_blk, mut best_idx, mut best_nblocks, mut best_start, mut best_safexid) =
-        (INVALID_BLOCK_NUMBER, -1i32, 0u32, 0u32, 0u64);
+        (INVALID_BLOCK_NUMBER, None, 0u32, 0u32, 0u64);
     let mut horizon = 0u64;
     try_freelist_walk(index, metabuf, |blk, exts| {
         walk_reusable_extents(
@@ -124,7 +121,7 @@ fn pick_and_take_free(
             |e| e.nblocks >= min,
             |blk, i, e| {
                 let better = if limit != INVALID_BLOCK_NUMBER {
-                    space_fits(e, min, limit) && (best_idx < 0 || e.start < best_start)
+                    space_fits(e, min, limit) && (best_idx.is_none() || e.start < best_start)
                 } else if e.nblocks >= want {
                     best_nblocks < want || e.start < best_start
                 } else {
@@ -132,7 +129,7 @@ fn pick_and_take_free(
                 };
                 if better {
                     best_blk = blk;
-                    best_idx = i as i32;
+                    best_idx = Some(i);
                     best_nblocks = e.nblocks;
                     best_start = e.start;
                     best_safexid = e.safexid;
@@ -141,18 +138,16 @@ fn pick_and_take_free(
             },
         )
     })?;
-    if check_exclusive && is_space_exclusive() && limit != INVALID_BLOCK_NUMBER && best_idx < 0 {
+    if check_exclusive && is_space_exclusive() && limit != INVALID_BLOCK_NUMBER && best_idx.is_none() {
         return Err(invariant_err("sift: relocation reservation no longer fits below its planned end"));
     }
-    if best_idx < 0 {
-        return Ok(INVALID_BLOCK_NUMBER);
-    }
+    let Some(best_idx) = best_idx else { return Ok(INVALID_BLOCK_NUMBER) };
     let avail = if check_exclusive { best_nblocks } else { best_nblocks.min(limit - best_start) };
     *got = want.min(avail);
     if best_safexid != 0 && !is_space_exclusive() {
         sift_f1c_wal_conflict_try(index, best_blk, best_safexid)?;
     }
-    take_free(index, best_blk, best_idx, *got)
+    sift_f1c_take_free_try(index, best_blk, best_idx, *got)
 }
 pub(crate) fn reuse_blocks(
     index: &HostRel,
@@ -370,6 +365,6 @@ pub(crate) fn rewrite_chain(index: &HostRel, metabuf: i32, c: &mut RsFreeChain, 
         sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
     }
     sift_f1c_write_fl_chain_try(index, &blks, &c.ext, INVALID_BLOCK_NUMBER)?;
-    unsafe { sift_f1c_meta_set_fl_hwm_try(index, metabuf, blks[0], trim, newhwm)? };
+    sift_f1c_meta_set_fl_hwm_try(index, metabuf, blks[0], trim, newhwm)?;
     Ok(newhwm)
 }

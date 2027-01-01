@@ -39,20 +39,13 @@ pub(crate) fn try_store_update(
         pg_leaf!(StoreGate; n0: 1, b0: pending).try_call()?;
         #[cfg(feature = "testing")]
         pg_leaf!(StoreGate; n0: 4).try_call()?;
-        let mb_guard = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
+        let mb_guard = try_lock_meta(index, PG_BUF_EXCL as i32)?;
         let mb = mb_guard.buf;
-        let db_guard = if publish {
-            LockedBuf::new(try_lock_dir(index, PG_BUF_EXCL as i32)?, ptr::null_mut())
-        } else {
-            LockedBuf::invalid()
-        };
+        let db_guard = if publish { try_lock_dir(index, PG_BUF_EXCL as i32)? } else { LockedBuf::invalid() };
         let db = db_guard.buf;
         #[cfg(feature = "testing")]
         pg_leaf!(StoreGate; n0: 5, b0: false).try_call()?;
-        let db_chained = publish
-            && dir_is_chained(
-                &(&*buf_page_info(db).page.cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..],
-            );
+        let db_chained = publish && dir_is_chained(&db_guard.bytes()[SIFT_PAGE_DATA_OFFSET..]);
         if (pending || (db_chained && !chg.immediate && !sp_excl)) && safexid == 0 {
             safexid = crate::store::host::ReadNextFullTransactionId();
         }
@@ -180,9 +173,7 @@ pub(crate) fn try_store_update(
                 sift_rs_f1_prepare_free(index, mb, &release, safexid, &mut plan)?;
             }
             fl_guard.buf = plan.flbuf;
-            let live = meta_ptr(buf_page_info(mb).page).cast::<CSiftF1MetaPage>();
-            (*meta).high_water = (*live).high_water;
-            (*meta).freelist_head = (*live).freelist_head;
+            ((*meta).high_water, (*meta).freelist_head) = crate::store::fl::f1c_meta_hwm_head(mb);
             if plan.flbuf != INVALID_BUFFER {
                 fp = try_xlog_register(&mut update.wal, plan.flbuf, 0)?;
             }

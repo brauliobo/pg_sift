@@ -4,7 +4,7 @@ use crate::store::ops::prelude::*;
 use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP, SIFT_META_OFF_ANALYZER_HASH,
     SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
-    dir_is_chained, dir_ptr, fl_used, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
+    dir_is_chained, fl_used, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
 };
 use crate::store::upd_run::try_store_update;
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
@@ -65,7 +65,7 @@ pub(crate) fn f1c_write_fl_chain_rs(
     }
     Ok(())
 }
-pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
+pub(crate) fn f1c_meta_set_fl_hwm_rs(
     index: &sift_abi::HostRel,
     metabuf: i32,
     new_head: u32,
@@ -87,10 +87,10 @@ pub(crate) fn f1c_live_rewrite_page_rs(
     head: &[u8],
 ) -> Result<bool, SiftError> {
     let (buf, page) = try_read_buf(index, blk, 0, PG_BUF_EXCL)?;
-    let _guard = LockedBuf::new(buf, page);
+    let guard = LockedBuf::new(buf, page);
     let nb = nbytes as usize;
     let mut image = [0u8; SIFT_PAGE_PAYLOAD];
-    let current = unsafe { &*page.cast::<[u8; SIFT_BLCKSZ]>() };
+    let current = guard.bytes();
     image[..nb].copy_from_slice(&current[SIFT_PAGE_DATA_OFFSET..][..nb]);
     image[..head.len()].copy_from_slice(head);
     let info = buf_page_info(buf);
@@ -216,8 +216,8 @@ pub(crate) fn f1c_dir_has_page_rs(
     Ok(found)
 }
 pub(crate) fn dir_read_segs_rs(index: &sift_abi::HostRel) -> Result<Directory, SiftError> {
-    let b = LockedBuf::new(try_lock_dir_alone(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-    let d_page = unsafe { &*buf_page_info(b.buf).page.cast::<sift_abi::bytes::PageBytes>() };
+    let b = try_lock_dir_alone(index, PG_BUF_SHARE as i32)?;
+    let d_page = b.bytes();
     let d_slice = &d_page[SIFT_PAGE_DATA_OFFSET..];
     if dir_is_chained(d_slice) {
         drop(b);
@@ -273,7 +273,7 @@ pub(crate) fn f1c_rekey_layout_rs(index: &sift_abi::HostRel, hash: u32) -> Resul
     update_dir(index, 0, |dir| dir.meta.analyzer_hash = hash)
 }
 pub(crate) fn f1c_new_gen_rs(index: &sift_abi::HostRel) -> Result<u64, SiftError> {
-    let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
+    let mb = try_lock_meta(index, PG_BUF_EXCL as i32)?;
     let mut generation = 0u64;
     try_xlog_edit_one(index, mb.buf, 0, |mp| {
         generation = u64_at(mp, SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_NEXT_GEN);
@@ -285,7 +285,7 @@ pub(crate) fn f1c_new_gen_rs(index: &sift_abi::HostRel) -> Result<u64, SiftError
 pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |b| {
-            *b = try_lock_meta(&*index, mode)?;
+            *b = try_lock_meta(&*index, mode)?.into_raw().0;
             Ok(())
         })
     }
@@ -293,8 +293,8 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
 pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
     unsafe {
         pg_result_out(index, 0u32, |v| {
-            let b = LockedBuf::new(try_lock_dir_alone(&*index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-            *v = ptr::read_unaligned(dir_ptr(buf_page_info(b.buf).page).cast::<u32>());
+            let b = try_lock_dir_alone(&*index, PG_BUF_SHARE as i32)?;
+            *v = sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET);
             Ok(())
         })
     }

@@ -1,4 +1,3 @@
-use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) mod prelude {
     pub(crate) use crate::c::sift_host_free;
     pub(crate) use crate::common::LockedBuf;
@@ -164,13 +163,13 @@ fn lock_checked_special(
     ptype: u32,
     mode: i32,
     check: impl FnOnce(&sift_abi::bytes::PageBytes, u32) -> Result<(), SiftError>,
-) -> Result<i32, SiftError> {
+) -> Result<LockedBuf, SiftError> {
     let (b, p) = try_read_checked_meta_or_dir(index, blk, ptype, mode)?;
     let guard = LockedBuf::new(b, p);
-    check(unsafe { &*p.cast() }, buf_page_info(b).used)?;
-    Ok(guard.into_raw().0)
+    check(guard.bytes(), buf_page_info(b).used)?;
+    Ok(guard)
 }
-pub fn try_lock_meta(index: &sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
+pub(crate) fn try_lock_meta(index: &sift_abi::HostRel, mode: i32) -> Result<LockedBuf, SiftError> {
     lock_checked_special(index, SIFT_METAPAGE_BLKNO, META_PAGE_TYPE, mode, |p, used| {
         sift_rs_f1_check_meta_payload(
             index,
@@ -183,32 +182,27 @@ pub fn try_lock_meta(index: &sift_abi::HostRel, mode: i32) -> Result<i32, SiftEr
         )
     })
 }
-pub(crate) fn try_lock_dir(index: &sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
+pub(crate) fn try_lock_dir(index: &sift_abi::HostRel, mode: i32) -> Result<LockedBuf, SiftError> {
     lock_checked_special(index, SIFT_DIRECTORY_BLKNO, SIFT_PT_DIRECTORY, mode, |p, used| {
         sift_rs_f1_check_dir_payload(index, p, used)
     })
 }
-pub(crate) fn try_lock_dir_alone(index: &sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
-    unsafe {
-        let nblks = try_rel_nblocks(index)?;
-        if nblks <= SIFT_DIRECTORY_BLKNO {
-            let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
-            UnlockReleaseBuffer(mb);
-        }
-        let (b, p) = try_read_buf(index, SIFT_DIRECTORY_BLKNO, 1, mode as u32)?;
-        let guard = LockedBuf::new(b, p);
-        let info = buf_page_info(b);
-        let ptype = ptr::read_unaligned(p.add(SIFT_BLCKSZ - 16).cast::<u16>());
-        if info.layout_ok && u32::from(ptype) == SIFT_PT_DIRECTORY {
-            try_check_page(index, b, SIFT_PT_DIRECTORY, 0)?;
-            sift_rs_f1_check_dir_payload(index, &*p.cast(), info.used)?;
-            return Ok(guard.into_raw().0);
-        }
-        drop(guard);
-        let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
-        UnlockReleaseBuffer(mb);
-        try_lock_dir(index, mode)
+pub(crate) fn try_lock_dir_alone(index: &sift_abi::HostRel, mode: i32) -> Result<LockedBuf, SiftError> {
+    if try_rel_nblocks(index)? <= SIFT_DIRECTORY_BLKNO {
+        drop(try_lock_meta(index, PG_BUF_SHARE as i32)?);
     }
+    let (b, p) = try_read_buf(index, SIFT_DIRECTORY_BLKNO, 1, mode as u32)?;
+    let guard = LockedBuf::new(b, p);
+    let info = buf_page_info(b);
+    let page = guard.bytes();
+    if info.layout_ok && u32::from(sift_page::page::SiftPageOpaque::decode(page).page_type) == SIFT_PT_DIRECTORY {
+        try_check_page(index, b, SIFT_PT_DIRECTORY, 0)?;
+        sift_rs_f1_check_dir_payload(index, page, info.used)?;
+        return Ok(guard);
+    }
+    drop(guard);
+    drop(try_lock_meta(index, PG_BUF_SHARE as i32)?);
+    try_lock_dir(index, mode)
 }
 fn promote_corrupt_index(index: &sift_abi::HostRel, err: SiftError) -> SiftError {
     if let sift_host::SiftErrorKind::CorruptIndex { msg } = err.kind() {
@@ -224,45 +218,44 @@ pub(crate) fn try_dir_read(
     with_meta: bool,
     keys: Option<&sift_abi::range::SiftKeyRange>,
 ) -> Result<Directory, SiftError> {
-    unsafe {
-        let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-        let db = LockedBuf::new(try_lock_dir(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-        let m_info = buf_page_info(mb.buf);
-        let d_info = buf_page_info(db.buf);
-        let d_page = &*d_info.page.cast::<sift_abi::bytes::PageBytes>();
-        let data = &d_page[SIFT_PAGE_DATA_OFFSET..];
-        let dir = if !dir_is_chained(data) {
-            Directory::flat(data)?
-        } else {
-            let version = sift_abi::bytes::u32_at(data, 0);
-            let root = sift_abi::bytes::u32_at(data, 8);
-            let result = match keys {
-                Some(keys) => read_directory_chain(index, root, u64::from(version), Some(keys)).map(std::rc::Rc::new),
-                None => load_directory_chain(index, root, u64::from(version)),
-            };
-            let chain = match result {
-                Ok(chain) => chain,
-                Err(e) => {
-                    drop(db);
-                    drop(mb);
-                    return Err(promote_corrupt_index(index, e));
-                }
-            };
-            Directory::from_entries(
-                version,
-                &chain.segs,
-                &chain.blocks,
-                keys.is_some() && chain.segs.len() < chain.nall as usize,
-            )?
+    let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
+    let db = try_lock_dir(index, PG_BUF_SHARE as i32)?;
+    let data = &db.bytes()[SIFT_PAGE_DATA_OFFSET..];
+    let mut dir = if !dir_is_chained(data) {
+        Directory::flat(data)?
+    } else {
+        let version = sift_abi::bytes::u32_at(data, 0);
+        let root = sift_abi::bytes::u32_at(data, 8);
+        let result = match keys {
+            Some(keys) => read_directory_chain(index, root, u64::from(version), Some(keys)).map(std::rc::Rc::new),
+            None => load_directory_chain(index, root, u64::from(version)),
         };
-        if with_meta {
-            copy_meta_into(&mut *dir.0, &*m_info.page.cast(), m_info.used);
-        }
-        Ok(dir)
+        let chain = match result {
+            Ok(chain) => chain,
+            Err(e) => {
+                drop(db);
+                drop(mb);
+                return Err(promote_corrupt_index(index, e));
+            }
+        };
+        Directory::from_entries(
+            version,
+            &chain.segs,
+            &chain.blocks,
+            keys.is_some() && chain.segs.len() < chain.nall as usize,
+        )?
+    };
+    if with_meta {
+        dir.copy_meta(&mb);
     }
+    Ok(dir)
 }
 pub(crate) struct Directory(*mut CSiftDirSnapshot);
 impl Directory {
+    fn copy_meta(&mut self, mb: &LockedBuf) {
+        // SAFETY: this directory owns its snapshot and the guard pins the metadata page.
+        unsafe { copy_meta_into(&mut *self.0, mb.bytes(), buf_page_info(mb.buf).used) };
+    }
     pub(crate) fn read(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
         try_dir_read(rel, true, None)
     }
@@ -343,14 +336,12 @@ pub(crate) unsafe fn try_dir_reload(
         let cur = *slot;
         let mut same = false;
         if !cur.is_null() {
-            let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-            let db = LockedBuf::new(try_lock_dir(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-            let d = dir_ptr(buf_page_info(db.buf).page);
-            let ver = ptr::read_unaligned(d.cast::<u32>());
+            let mb = try_lock_meta(index, PG_BUF_SHARE as i32)?;
+            let db = try_lock_dir(index, PG_BUF_SHARE as i32)?;
+            let ver = sift_abi::bytes::u32_at(db.bytes(), SIFT_PAGE_DATA_OFFSET);
             same = ver == (*cur).version;
             if same {
-                let mi = buf_page_info(mb.buf);
-                copy_meta_into(&mut *cur, &*mi.page.cast(), mi.used);
+                copy_meta_into(&mut *cur, mb.bytes(), buf_page_info(mb.buf).used);
             }
         }
         if !same {
@@ -377,7 +368,7 @@ pub unsafe fn try_meta_update(
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
+        let mb = try_lock_meta(index, PG_BUF_EXCL as i32)?;
         let mut update = PendingUpdate::start(index)?;
         let mp = try_xlog_register(&mut update.wal, mb.buf, 0)?;
         if buf_page_info(mb.buf).used < SIFT_META_SIZE as u32 {
