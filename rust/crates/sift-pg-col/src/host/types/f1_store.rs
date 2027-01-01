@@ -315,9 +315,8 @@ pub struct SegLeaf<'cx> {
     pub dict: *mut SiftCDictC,
     /// The context of a dictionary parsed for a maintenance read.
     pub stream_cx: *mut HostMemCtx,
-    /// Null after `look_checked`: the dictionary is not of the form that single entries are read from.
-    pub look: *mut DictLookC,
-    pub look_checked: bool,
+    /// Once inspected, a dictionary can support direct entry reads or require full parsing.
+    pub look: Option<Option<&'cx DictLookup>>,
     pub zones: Option<&'cx Zones<'cx>>,
     /// The records of an INT leaf over the groups of the superunit block.
     pub supers: Option<&'cx [SiftCSuperLeafC]>,
@@ -482,6 +481,15 @@ impl<'cx> PaggHeader<'cx> {
         self.offsets[at]
     }
 }
+/// The callback record stays at the start of the segment allocation.
+#[repr(C)]
+#[derive(Debug)]
+pub struct DictLookup {
+    pub record: UnsafeCell<DictLookC>,
+    pub access: RefCell<()>,
+}
+const _: () = assert!(offset_of!(DictLookup, record) == 0);
+const _: () = assert!(offset_of!(DictLookC, look) == 0);
 /// C-ABI mirror of `DictLook` (33528 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -5,8 +5,8 @@ use crate::seg::DictLookC;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict, dict_load, dict_look, dict_region, look_bytes, look_lazy_left,
-    sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, borrow_lookup, cseg_dict, dict_load, dict_look, dict_region, look_bytes,
+    look_lazy_left, lookup_entry, lookup_stub, sift_r3_set_lazy_view,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
@@ -16,6 +16,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::host::types::DictLookup;
 pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError> {
     if !seg.is_str(col) {
         return Ok(0);
@@ -23,12 +24,12 @@ pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError
     let (_, len) = dict_region(seg, col)?;
     Ok(len)
 }
-pub(super) enum DictPeekResult {
+pub(super) enum DictPeekResult<'s> {
     NotStr,
     Cached(*mut SiftCDictC),
-    Look(*mut DictLookC),
+    Look(Option<&'s DictLookup>),
 }
-pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeekResult, SiftError> {
+pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeekResult<'_>, SiftError> {
     if !seg.is_str(col) {
         return Ok(DictPeekResult::NotStr);
     }
@@ -41,18 +42,18 @@ pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeek
     if !cached.is_null() {
         return Ok(DictPeekResult::Cached(cached));
     }
-    Ok(DictPeekResult::Look(dict_look(seg, col)?))
+    Ok(DictPeekResult::Look(lookup_entry(seg, col)?))
 }
 pub(crate) fn dict_stream(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
     match dict_peek_or_look(seg, col)? {
         DictPeekResult::NotStr => return Ok(ptr::null_mut()),
         DictPeekResult::Cached(_) => {}
         DictPeekResult::Look(l) => {
-            // SAFETY: `l` is null or allocated in `seg.mcxt`.
-            if let Some(lr) = unsafe { l.as_mut() } {
+            if let Some(owner) = l {
+                let lr = borrow_lookup(owner);
                 let est = (lr.nbytes as usize) + ((lr.n as usize) + 1) * 4;
                 if est > DICT_STREAM_PARSE_MAX {
-                    return Ok(&mut lr.stub);
+                    return Ok(lookup_stub(owner));
                 }
             }
             // SAFETY: `seg.mcxt` is live; `cx` is stored in `leaf.stream_cx` and deleted by `cseg_dict_release`.
@@ -71,9 +72,7 @@ fn dict_look_has(seg: Segment<'_>, col: c_int, pred: impl FnOnce(&DictLookC) -> 
     if !seg.is_str(col) {
         return Ok(false);
     }
-    let look = dict_look(seg, col)?;
-    // SAFETY: `dict_look` returns null or a valid `DictLookC` allocated in `seg.mcxt`.
-    Ok(unsafe { look.as_ref() }.is_some_and(pred))
+    Ok(dict_look(seg, col)?.as_deref().is_some_and(pred))
 }
 pub(crate) fn dict_counted(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
     dict_look_has(seg, col, |lr| lr.cum_at != 0)
@@ -82,13 +81,10 @@ pub(crate) fn dict_hashed(seg: Segment<'_>, col: c_int) -> Result<bool, SiftErro
     dict_look_has(seg, col, |lr| lr.hash_at != 0)
 }
 pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool, SiftError> {
-    let DictPeekResult::Look(l) = dict_peek_or_look(seg, col)? else {
+    let DictPeekResult::Look(Some(owner)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
-    // SAFETY: `l` is null or allocated in `seg.mcxt`.
-    let Some(lr) = (unsafe { l.as_mut() }) else {
-        return Ok(false);
-    };
+    let mut lr = borrow_lookup(owner);
     if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
         return Ok(false);
     }
@@ -107,44 +103,41 @@ unsafe fn copy_entry(
     Ok(buf)
 }
 pub unsafe fn sift_rs_lazy_get(
-    gctx: *const DictLookC,
+    gctx: *const DictLookup,
     code: u32,
     len: *mut u32,
     buf: *mut c_char,
     out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let l = gctx as *mut DictLookC;
-        let lr = &*l;
+        let lr = &mut *borrow_lookup(&*gctx);
         let p = if !look_lazy_left(lr) {
             let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
             sift_cdict_str(d, code, len)
         } else {
-            copy_entry(&mut *l, code, &mut *len, buf)?
+            copy_entry(lr, code, &mut *len, buf)?
         };
         *out = p;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_dict_full(gctx: *const DictLookC, self_view: *mut SiftColDictC) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_dict_full(gctx: *const DictLookup, self_view: *mut SiftColDictC) -> Result<(), SiftError> {
     unsafe {
-        let (l, id) = (&*gctx, (&*self_view).id);
+        let (l, id) = (borrow_lookup(&*gctx), (&*self_view).id);
         let d = cseg_dict(Segment::from_raw(l.seg), l.col)?;
         sift_cdict_view(d, id, self_view);
         Ok(())
     }
 }
 pub(crate) unsafe fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: *mut SiftColDictC) -> Result<bool, SiftError> {
-    let DictPeekResult::Look(l) = dict_peek_or_look(seg, col)? else {
+    let DictPeekResult::Look(Some(look)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
-    // SAFETY: `l` is null or allocated in `seg.mcxt`; `view` is valid per caller.
-    unsafe {
-        if l.is_null() || !look_lazy_left(&*l) {
-            return Ok(false);
-        }
-        sift_r3_set_lazy_view(l, view);
+    if !look_lazy_left(&borrow_lookup(look)) {
+        return Ok(false);
     }
+    // SAFETY: the lookup lives in the segment context and the caller supplies the destination.
+    unsafe { sift_r3_set_lazy_view(ptr::from_ref(look).cast_mut().cast(), view) };
     Ok(true)
 }
 pub(crate) unsafe fn dict_get(
@@ -154,15 +147,11 @@ pub(crate) unsafe fn dict_get(
     len: &mut u32,
     buf: *mut c_char,
 ) -> Result<*const c_char, SiftError> {
-    let l = dict_look(seg, col)?;
-    let cached = !seg.leaf(col).dict.is_null();
-    // SAFETY: `seg` is open and `buf` has room for a dictionary entry.
-    unsafe {
-        if l.is_null() || cached {
-            let d = cseg_dict(seg, col)?;
-            Ok(sift_cdict_str(d, code, len))
-        } else {
-            copy_entry(&mut *l, code, len, buf)
-        }
+    if let Some(mut look) = dict_look(seg, col)?
+        && seg.leaf(col).dict.is_null()
+    {
+        return unsafe { copy_entry(&mut look, code, len, buf) };
     }
+    let d = cseg_dict(seg, col)?;
+    Ok(unsafe { sift_cdict_str(d, code, len) })
 }

@@ -59,7 +59,7 @@ unsafe fn read_perm(lr: &DictLookC, pos: u32) -> Result<u32, SiftError> {
             (*lr.bc).spent += DICT_READ_COST;
         }
         let mut code = [0u32; 1];
-        dict_perm_read(lr, pos, &mut code)?;
+        dict_perm_read(Segment::from_raw(lr.seg), lr, pos, &mut code)?;
         let code = code[0];
         if code >= lr.n {
             return Err(seg_corrupt(format!(

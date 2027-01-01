@@ -122,9 +122,7 @@ impl<'s> PointStream<'s> {
                 Some(ks) => &ks[*kpos..*kpos + k],
                 None => {
                     let mut codes = vec![0u32; k];
-                    let l = dict_look(self.seg, self.col)?;
-                    // SAFETY: `l` belongs to `self.seg`, which is open.
-                    unsafe { dict_perm_read(&*l, *pfrom + *kpos as u32, &mut codes)? };
+                    read_codes(self.seg, self.col, *pfrom + *kpos as u32, &mut codes)?;
                     codes.sort_unstable();
                     places.extend(codes.into_iter().map(i64::from));
                     &places
@@ -342,12 +340,14 @@ pub(crate) fn point_stream_open_places<'s>(
         },
     })?))
 }
+fn read_codes(seg: Segment<'_>, col: c_int, from: u32, codes: &mut [u32]) -> Result<(), SiftError> {
+    let look = dict_look(seg, col)?.ok_or_else(|| seg_corrupt(format!("Leaf {col} has no dictionary order.")))?;
+    dict_perm_read(seg, &look, from, codes)
+}
 pub(crate) fn dict_codes(seg: Segment<'_>, col: c_int, from: u32, to: u32, keys: &mut [i64]) -> Result<(), SiftError> {
     let k = (to - from) as usize;
     let mut codes = vec![0u32; k];
-    let l = dict_look(seg, col)?;
-    // SAFETY: `l` belongs to `seg`, which is open.
-    unsafe { dict_perm_read(&*l, from, &mut codes)? };
+    read_codes(seg, col, from, &mut codes)?;
     for (dst, &c) in keys.iter_mut().zip(&codes) {
         *dst = i64::from(c);
     }

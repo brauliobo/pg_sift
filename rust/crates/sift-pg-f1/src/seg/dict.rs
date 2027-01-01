@@ -15,6 +15,7 @@ use crate::seg::{
 use crate::table::col::dict::{SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid};
 use crate::table::col::dict_parse::sift_rs_cdict_parse;
 pub(crate) use crate::table::col::dict_ser::DICT_PLAIN;
+use core::cell::{RefCell, RefMut};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -22,6 +23,7 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::{McxtRef, palloc_aligned_in_checked};
+use sift_pg_col::host::types::DictLookup;
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
     DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
@@ -187,9 +189,7 @@ pub(super) unsafe fn look_bytes(lr: &mut DictLookC, code: u32) -> Result<&[u8], 
         Ok(bytes)
     }
 }
-pub(crate) unsafe fn dict_perm_read(lr: &DictLookC, from: u32, codes: &mut [u32]) -> Result<(), SiftError> {
-    // SAFETY: caller passes a `DictLookC` whose `seg` is an open segment.
-    let seg = unsafe { Segment::from_raw(lr.seg) };
+pub(super) fn dict_perm_read(seg: Segment<'_>, lr: &DictLookC, from: u32, codes: &mut [u32]) -> Result<(), SiftError> {
     if lr.perm_bits == 0 {
         return seg.read(lr.perm_at + u64::from(from) * 4, codes);
     }
@@ -204,16 +204,26 @@ pub(crate) unsafe fn dict_perm_read(lr: &DictLookC, from: u32, codes: &mut [u32]
     }
     Ok(())
 }
-fn seg_look_alloc(seg: Segment<'_>, col: c_int, kind: c_int) -> Result<&mut DictLookC, SiftError> {
-    let look = palloc_aligned_in_checked(seg.mcxt, size_of::<DictLookC>(), 128, true)?.cast::<DictLookC>();
-    // SAFETY: install the mandatory string callback before forming a reference to the record.
+fn seg_look_alloc(seg: Segment<'_>, col: c_int, kind: c_int) -> Result<&DictLookup, SiftError> {
+    let owner = palloc_aligned_in_checked(seg.mcxt, size_of::<DictLookup>(), 128, true)?.cast::<DictLookup>();
+    // SAFETY: initialize the callback and borrow state before exposing the pinned record.
     unsafe {
+        let look = owner.cast::<DictLookC>();
         sift_r3_set_dict_look(look, kind);
         (*look).seg = seg.as_ptr();
         (*look).col = col;
-        (*look).stub.look = &raw const (*look).look;
+        (*look).stub.look = owner.cast();
+        (&raw mut (*owner).access).write(RefCell::new(()));
+        Ok(&*owner)
     }
-    Ok(unsafe { &mut *look })
+}
+pub(super) fn borrow_lookup(owner: &DictLookup) -> RefMut<'_, DictLookC> {
+    // SAFETY: each reader and callback takes the same exclusive borrow before accessing the record.
+    RefMut::map(owner.access.borrow_mut(), |_| unsafe { &mut *owner.record.get() })
+}
+pub(super) fn lookup_stub(owner: &DictLookup) -> *mut SiftCDictC {
+    // SAFETY: the owner pins this field for the segment lifetime.
+    unsafe { &raw mut (*owner.record.get()).stub }
 }
 fn look_sig(seg: Segment<'_>, lr: &mut DictLookC, off: u64, len: u64, end: u64) -> Result<(), SiftError> {
     let at = off + (end - off).div_ceil(8) * 8;
@@ -235,31 +245,30 @@ fn look_sig(seg: Segment<'_>, lr: &mut DictLookC, off: u64, len: u64, end: u64) 
     lr.sig_lg = hdr[1];
     Ok(())
 }
-unsafe fn look_from_head(seg: Segment<'_>, col: c_int, bc: *mut SiftCBisectC) -> Result<*mut DictLookC, SiftError> {
-    unsafe {
-        let lr = seg_look_alloc(seg, col, 0)?;
-        let h = &(&*bc).head;
-        lr.n = h.n;
-        lr.fixed = h.fixed;
-        lr.nbytes = h.nbytes;
-        lr.boff_at = h.boff_at;
-        lr.blk_at = h.blk_at;
-        lr.blk_len = h.blk_len;
-        lr.perm_at = h.perm_at;
-        lr.perm_bits = h.perm_bits;
-        lr.cum_at = h.cum_at;
-        lr.hash_at = h.hash_at;
-        lr.blocked = true;
-        lr.blkno = u32::MAX;
-        lr.sig_at = h.sig_at;
-        lr.sig_lg = h.sig_lg;
-        lr.stub.n = lr.n;
-        lr.searchable = true;
-        lr.bc = bc.cast();
-        Ok(lr)
-    }
+fn look_from_head<'s>(seg: Segment<'s>, col: c_int, bc: &mut SiftCBisectC) -> Result<&'s DictLookup, SiftError> {
+    let owner = seg_look_alloc(seg, col, 0)?;
+    let lr = &mut *borrow_lookup(owner);
+    let h = &bc.head;
+    lr.n = h.n;
+    lr.fixed = h.fixed;
+    lr.nbytes = h.nbytes;
+    lr.boff_at = h.boff_at;
+    lr.blk_at = h.blk_at;
+    lr.blk_len = h.blk_len;
+    lr.perm_at = h.perm_at;
+    lr.perm_bits = h.perm_bits;
+    lr.cum_at = h.cum_at;
+    lr.hash_at = h.hash_at;
+    lr.blocked = true;
+    lr.blkno = u32::MAX;
+    lr.sig_at = h.sig_at;
+    lr.sig_lg = h.sig_lg;
+    lr.stub.n = lr.n;
+    lr.searchable = true;
+    lr.bc = ptr::from_mut(bc).cast();
+    Ok(owner)
 }
-fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64, bisect: bool) -> Result<*mut DictLookC, SiftError> {
+fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64) -> Result<Option<&DictLookup>, SiftError> {
     if len < DICT_HEAD as u64 {
         return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
     }
@@ -273,9 +282,10 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64, bisect: bool) -> Re
         DICT_BLOCKS if hashed => 1,
         DICT_BLOCKS => 2,
         DICT_PLAIN => 3,
-        _ => return Ok(ptr::null_mut()),
+        _ => return Ok(None),
     };
-    let lr = seg_look_alloc(seg, col, kind)?;
+    let owner = seg_look_alloc(seg, col, kind)?;
+    let lr = &mut *borrow_lookup(owner);
     lr.n = head[1];
     lr.stub.n = lr.n;
     if head[0] == DICT_PLAIN {
@@ -339,7 +349,7 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64, bisect: bool) -> Re
             };
             validate_dict_hash_and_sig(seg, lr, hashed, hash_at, off, len, end, col)?;
             lr.searchable = true;
-            if bisect && lr.n >= BISECT_MIN && head_cached() {
+            if lr.n >= BISECT_MIN && head_cached() {
                 // SAFETY: `seg` is an open segment; `sift_cseg_bisect` returns null or a cache entry.
                 let bc: *mut SiftCBisectC = unsafe { sift_cseg_bisect(seg.as_ptr().cast(), col).cast() };
                 if let Some(bcr) = unsafe { bc.as_mut() } {
@@ -373,7 +383,7 @@ fn look_at(seg: Segment<'_>, col: c_int, off: u64, len: u64, bisect: bool) -> Re
             validate_dict_hash_and_sig(seg, lr, hashed, hash_at, off, len, end, col)?;
         }
     }
-    Ok(lr)
+    Ok(Some(owner))
 }
 #[allow(clippy::too_many_arguments)]
 fn validate_dict_hash_and_sig(
@@ -396,27 +406,27 @@ fn validate_dict_hash_and_sig(
     }
     look_sig(seg, lr, off, len, end)
 }
-pub(crate) fn dict_look(seg: Segment<'_>, col: c_int) -> Result<*mut DictLookC, SiftError> {
-    let leaf = seg.leaf(col);
-    if leaf.look_checked {
-        return Ok(leaf.look);
-    }
-    seg.change_leaf(col, |leaf| leaf.look_checked = true);
+fn read_lookup(seg: Segment<'_>, col: c_int) -> Result<Option<&DictLookup>, SiftError> {
     if head_cached() {
-        // SAFETY: `seg` is an open segment; `sift_cseg_bisect_find` returns null or a cache entry.
-        let bc: *mut SiftCBisectC = unsafe { sift_cseg_bisect_find(seg.as_ptr().cast(), col).cast() };
-        if unsafe { bc.as_ref() }.is_some_and(|b| b.have_head) {
-            // SAFETY: `bc` is non-null and initialized.
-            let l = unsafe { look_from_head(seg, col, bc) }?;
-            seg.change_leaf(col, |leaf| leaf.look = l);
-            return Ok(l);
+        // SAFETY: the cache pins the bisect entry for this segment on the backend thread.
+        let cached = unsafe { sift_cseg_bisect_find(seg.as_ptr().cast(), col).cast::<SiftCBisectC>().as_mut() };
+        if let Some(bc) = cached.filter(|bc| bc.have_head) {
+            return look_from_head(seg, col, bc).map(Some);
         }
     }
     let (off, len) = dict_region(seg, col)?;
-    let sec_off = seg.section(SIFT_SEC_DICT).off;
-    let l = look_at(seg, col, sec_off + off, len, true)?;
-    seg.change_leaf(col, |leaf| leaf.look = l);
-    Ok(l)
+    look_at(seg, col, seg.section(SIFT_SEC_DICT).off + off, len)
+}
+pub(super) fn lookup_entry(seg: Segment<'_>, col: c_int) -> Result<Option<&DictLookup>, SiftError> {
+    if let Some(entry) = seg.leaf(col).look {
+        return Ok(entry);
+    }
+    let entry = read_lookup(seg, col)?;
+    seg.change_leaf(col, |leaf| leaf.look = Some(entry));
+    Ok(entry)
+}
+pub(super) fn dict_look(seg: Segment<'_>, col: c_int) -> Result<Option<RefMut<'_, DictLookC>>, SiftError> {
+    Ok(lookup_entry(seg, col)?.map(borrow_lookup))
 }
 #[inline]
 pub(crate) fn look_lazy_left(l: &DictLookC) -> bool {

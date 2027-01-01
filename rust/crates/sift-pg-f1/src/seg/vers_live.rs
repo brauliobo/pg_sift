@@ -3,9 +3,9 @@ use crate::abi::bm::{
 };
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
-use crate::host::sift_cseg_dict_peek;
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
-use crate::seg::dict::dict_look;
+use crate::seg::dict::borrow_lookup;
+use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
 use crate::seg::segment::Segment;
 use crate::seg::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
@@ -380,18 +380,5 @@ pub(crate) unsafe fn look_block(l: &mut DictLookC, b: u32) -> Result<(), SiftErr
     }
 }
 pub(crate) fn dict_inplace(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    if !seg.is_str(col) {
-        return Ok(false);
-    }
-    if seg.leaf(col).dict.is_null() {
-        // SAFETY: `seg` is an open segment.
-        let dict = unsafe { sift_cseg_dict_peek(seg.as_ptr().cast(), col).cast() };
-        seg.change_leaf(col, |leaf| leaf.dict = dict);
-    }
-    if !seg.leaf(col).dict.is_null() {
-        return Ok(false);
-    }
-    let look = dict_look(seg, col)?;
-    // SAFETY: `dict_look` returns null or a valid `DictLookC` allocated in the segment's context.
-    Ok(unsafe { look.as_ref() }.is_some_and(|lr| lr.blocked))
+    Ok(matches!(dict_peek_or_look(seg, col)?, DictPeekResult::Look(Some(look)) if borrow_lookup(look).blocked))
 }
