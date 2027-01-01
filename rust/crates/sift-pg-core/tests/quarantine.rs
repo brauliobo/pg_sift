@@ -6,6 +6,9 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use sift_pg_core::sys::runtime::quarantine::*;
 use sift_quarantine::types::QuarSkip;
+use std::sync::Mutex;
+
+static SESSION: Mutex<()> = Mutex::new(());
 
 const REASON: [u8; C_QUAR_REASON_LEN] = {
     let mut reason = [0; C_QUAR_REASON_LEN];
@@ -48,6 +51,7 @@ fn key(rel: u32) -> QuarKey {
 
 #[test]
 fn damage_read_during_recovery_does_not_take_the_index_out_of_service() {
+    let _session = SESSION.lock().unwrap();
     let damage = CQuarEntry { used: true, file: key(1), indexoid: 101, detections: 1, ..CQuarEntry::EMPTY };
     assert!(!QuarState::of(None).local);
     sift_rs_quar_record_local(damage, true);
@@ -61,18 +65,21 @@ fn damage_read_during_recovery_does_not_take_the_index_out_of_service() {
 
 #[test]
 fn the_first_skip_of_an_index_takes_its_cause() {
+    let _session = SESSION.lock().unwrap();
     assert!(quar_skip_local(key(2), 102, 10, QuarSkip::Write, false));
     quar_describe_local(key(2), 7, REASON);
     assert_eq!(quar_local_reason(key(2)), Some(REASON));
     assert!(!quar_local_persisted(key(2)));
     assert!(!quar_skip_local(key(2), 102, 20, QuarSkip::Scan, true));
     assert!(quar_local_persisted(key(2)));
-    with_quar_local(|local| {
+    let entry = with_quar_local(|local| {
         let entry = local[0];
         assert_eq!((entry.detected_at, entry.sqlerrcode), (10, 7));
         assert_eq!((entry.skipped_writes, entry.skipped_vacuums, entry.refused_scans), (1, 0, 1));
+        entry
     });
     assert_eq!(quar_local_reason(key(3)), None);
+    quar_reap(None, &[entry]);
 }
 
 #[test]
@@ -91,6 +98,7 @@ fn an_index_is_warned_about_once_a_minute() {
 
 #[test]
 fn a_session_reads_the_shared_table_only_after_a_change() {
+    let _session = SESSION.lock().unwrap();
     let table = shared_table();
     let is_out = |rel| {
         let before = TAKEN.get();
