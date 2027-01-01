@@ -12,7 +12,7 @@ use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::compile::scope_col_slot;
 use crate::plan::scope::keys_cube::KIND_PERIOD;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
     bms_is_member, expr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth, list_ptrs, p2u, raw,
     strip_relabel, tag, u2p,
@@ -349,7 +349,4 @@ pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
 }
 pub fn is_int_type(t: u32) -> bool {
     t == 20 || t == 21 || t == 23
-}
-pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
-    Ok(cat::eval_const(crate::pg::node_ptr(expr), like)?)
 }

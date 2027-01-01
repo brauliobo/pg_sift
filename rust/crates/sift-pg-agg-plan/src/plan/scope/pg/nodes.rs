@@ -353,10 +353,6 @@ pub fn rowcompareexpr_inputcollids(a: *mut PgNode) -> Result<u64, SiftError> {
     let n = a as *const PgNode;
     Ok(fd_get(n, FD_ROWCOMPAREEXPR_INPUTCOLLIDS))
 }
-pub fn arrayexpr_elements(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a as *const PgNode;
-    Ok(fd_get(n, FD_ARRAYEXPR_ELEMENTS))
-}
 pub fn fromexpr_fromlist_fields(a: u64) -> Result<(u64, *mut PgNode), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let fl = fd_get(n.cast(), FD_FROMEXPR_FROMLIST);

@@ -6,7 +6,6 @@ use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::lookup_map::map_each::{const_double, match_map_val_extract};
 use crate::plan::scope::periods::period_slot;
 use crate::plan::scope::pg::nodes::default_operator_strategy;
-use crate::plan::scope::pg_leaf::p2u;
 use crate::plan::scope::plan_path::{index_col, measure_of};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -35,14 +34,13 @@ pub enum Binned {
     MapValue,
 }
 /// The bins of the values, and the bin of a missing one.
-const VALUE_BINS: i32 = 31;
 const NULL_BIN: i32 = 32;
 
 /// The measure that `expr` reads, with the cuts between its bins.
 fn binned(plan: &mut ScopePlan<'_>, of: Binned, expr: Option<Expr<'_>>) -> Result<Option<(i32, [f64; 2])>, SiftError> {
     let Some(expr) = expr else { return Ok(None) };
     if of == Binned::MapValue {
-        let is_value = plan.map_has_cuts && match_map_val_extract(plan, p2u(expr.as_ptr()))?.is_some();
+        let is_value = plan.map_has_cuts && match_map_val_extract(plan, expr)?.is_some();
         return Ok(is_value.then_some((-1, plan.map_cuts)));
     }
     let measure = measure_of(plan, expr.as_ptr().cast())?;
@@ -53,7 +51,7 @@ fn binned(plan: &mut ScopePlan<'_>, of: Binned, expr: Option<Expr<'_>>) -> Resul
 pub fn bin_filter(plan: &mut ScopePlan<'_>, of: Binned, filter: Expr<'_>) -> Result<Option<BinFilter>, SiftError> {
     if let Some(test) = filter.cast::<NullTest>().filter(|test| !test.argisrow()) {
         let null = if of == Binned::MapValue { 0 } else { NULL_BIN };
-        let bins = if test.nulltesttype() == NullTestType::IS_NULL { null } else { VALUE_BINS };
+        let bins = if test.nulltesttype() == NullTestType::IS_NULL { null } else { NULL_BIN - 1 };
         return Ok(binned(plan, of, test.arg())?.map(|(measure, _)| BinFilter { measure, bins }));
     }
     if let Some((OperatorKind::Call, call)) = filter.operator() {

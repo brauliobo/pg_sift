@@ -8,7 +8,8 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::raw;
 use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_sys::pg::Const;
+use sift_pg_base::pg::{exprs, nodes::OperatorKind};
+use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, Var};
 use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 /// The relations of a query over the members of a document: the one that lists them, the one with the periods and the others.
@@ -204,8 +205,9 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: *mut sift_abi::PgNode, require_var: b
 }
 pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> Result<u64, SiftError> {
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
-    let sub = replace_map_key(expr, map_relid, kc)?;
-    eval_const_node(sub, expr)
+    let node = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(expr))? };
+    let sub = replace_map_key(node, map_relid, kc)?;
+    cat::eval_const(sub.as_ptr().cast(), expr)
 }
 pub fn map_prepare_cands(
     pl: &mut ScopePlan<'_>,
@@ -277,24 +279,19 @@ pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut sift_abi
     }
     Ok(u2p(row))
 }
-pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
-    let (t, b) = strip_relabel(n)?;
-    if t == 2 {
-        let kc = scope_pg::constant(b, 0)?;
-        if kc[0] == 0 && kc[1] as u32 == OID_TEXTARRAY {
-            return Ok(cat::tail::array_is_empty(kc[2])? != 0);
-        }
+fn is_empty_text_array(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    let Some(expr) = expr.and_then(exprs::unrelabeled) else { return Ok(false) };
+    if let Some(value) = expr.cast::<Const>().filter(|c| c.consttype() == OID_TEXTARRAY).and_then(|c| c.value()) {
+        return Ok(cat::tail::array_is_empty(value as u64)? != 0);
     }
-    Ok(t == 30 && list_len(nodes::arrayexpr_elements(crate::pg::node_ptr(b))?)? == 0)
+    Ok(expr.cast::<ArrayExpr>().is_some_and(|a| a.elements().is_empty()))
 }
-pub fn is_map_var(p: &ScopePlan<'_>, n: u64, attno: i16) -> Result<bool, SiftError> {
-    let (t, b) = strip_relabel(n)?;
-    if t != 1 {
-        return Ok(false);
-    }
-    let v0 = scope_pg::variable(b, 0)?;
-    let m_id = scope_pg::relation_base(raw(p.map_rel))?.0;
-    Ok(v0[0] == m_id && v0[1] as i16 == attno && v0[2] == 0)
+
+fn is_map_var(plan: &ScopePlan<'_>, expr: Option<PgRef<'_, Node>>, attno: i16) -> bool {
+    let Some(rel) = plan.map_rel else { return false };
+    expr.and_then(exprs::unrelabeled)
+        .and_then(PgRef::cast::<Var>)
+        .is_some_and(|v| v.varno() as u32 == rel.relid() && v.varattno() == attno && v.varlevelsup() == 0)
 }
 pub fn map_leaf_cast_ok_pg(p: &ScopePlan<'_>, typid: u32) -> Result<bool, SiftError> {
     let path = p.layout.meas_path[p.spec.map_slots[0] as usize];
@@ -305,62 +302,46 @@ pub fn map_leaf_cast_ok_pg(p: &ScopePlan<'_>, typid: u32) -> Result<bool, SiftEr
     let int_casts = p.documents().is_some_and(|documents| documents.exact_values && documents.int_casts);
     Ok(columns.get(path as usize - 1).is_some_and(|column| map_leaf_cast_ok(column.col_type.into(), typid, int_casts)))
 }
-pub fn match_map_val_extract(p: &ScopePlan<'_>, n: u64) -> Result<Option<u32>, SiftError> {
-    let (t, b) = strip_relabel(n)?;
-    if b == 0 {
-        return Ok(None);
+pub fn match_map_val_extract(p: &ScopePlan<'_>, expr: PgRef<'_, Node>) -> Result<Option<u32>, SiftError> {
+    let Some(expr) = exprs::unrelabeled(expr) else { return Ok(None) };
+    if !p.map_is_text
+        && let Some(call) = expr.cast::<FuncExpr>()
+    {
+        let ty = call.funcresulttype();
+        let numeric = matches!(
+            call.funcid(),
+            F_FLOAT8_JSONB | F_NUMERIC_JSONB | F_FLOAT4_JSONB | F_INT8_JSONB | F_INT4_JSONB | F_INT2_JSONB
+        );
+        return Ok((numeric
+            && call.args().len() == 1
+            && guc_snapshot()?.0 & 128 == 0
+            && is_map_var(p, call.args().get(0), 2)
+            && map_leaf_cast_ok_pg(p, ty)?)
+        .then_some(ty));
     }
-    let guc = guc_snapshot()?.0;
-    let null_cast_raises = (guc & 128) != 0;
-    if !p.map_is_text && t == 4 {
-        let fe = nodes::func_expr_fields(b)?;
-        if list_len(fe.0)? == 1 {
-            let fid = fe.1 as u32;
-            let rty = fe.2 as u32;
-            if matches!(
-                fid,
-                F_FLOAT8_JSONB | F_NUMERIC_JSONB | F_FLOAT4_JSONB | F_INT8_JSONB | F_INT4_JSONB | F_INT2_JSONB
-            ) && !null_cast_raises
-                && is_map_var(p, list_first(fe.0)?, 2)?
-                && map_leaf_cast_ok_pg(p, rty)?
-            {
-                return Ok(Some(rty));
-            }
-            return Ok(None);
-        }
-    }
-    if t != 12 {
-        return Ok(None);
-    }
-    let ci = nodes::coerce_via_io_fields(b)?;
-    let typid = ci.1 as u32;
-    let (it, inner) = strip_relabel(ci.0)?;
-    if inner == 0 || !map_leaf_cast_ok_pg(p, typid)? {
+    let Some(cast) = expr.cast::<CoerceViaIO>() else { return Ok(None) };
+    let typid = cast.resulttype();
+    let Some(inner) = cast.arg().and_then(exprs::unrelabeled) else { return Ok(None) };
+    if !map_leaf_cast_ok_pg(p, typid)? {
         return Ok(None);
     }
     if p.map_is_text {
-        return Ok(if is_map_var(p, inner, 2)? { Some(typid) } else { None });
+        return Ok(is_map_var(p, Some(inner), 2).then_some(typid));
     }
-    if it == 3 || it == 4 {
-        let (fn_id, args) = if it == 3 {
-            let op = nodes::op_expr_fields(inner)?;
-            (nodes::operator_info(op.1)? as u32, op.0)
-        } else {
-            let fe = nodes::func_expr_fields(inner)?;
-            (fe.1 as u32, fe.0)
-        };
-        let fname = unsafe { guard::cstr_or_empty(cat::tail::function_name(u64::from(fn_id))?.cast::<c_char>()) };
-        if fname == "jsonb_extract_path_text"
-            && list_len(args)? == 2
-            && is_map_var(p, list_first(args)?, 2)?
-            && is_empty_text_array(list_nth(args, 1)?)?
-            && map_leaf_cast_ok_pg(p, typid)?
-        {
-            let _ = F_JSONB_EXTRACT_PATH_TEXT;
-            return Ok(Some(typid));
-        }
-    }
-    Ok(None)
+    let (function, args) = if let Some((OperatorKind::Call, op)) = inner.operator() {
+        (nodes::operator_info(u64::from(op.opno()))? as u32, op.args())
+    } else if let Some(call) = inner.cast::<FuncExpr>() {
+        (call.funcid(), call.args())
+    } else {
+        return Ok(None);
+    };
+    let name = cat::tail::function_name(u64::from(function))?;
+    let name = unsafe { guard::cstr_or_empty(name.cast::<c_char>()) };
+    Ok((name == "jsonb_extract_path_text"
+        && args.len() == 2
+        && is_map_var(p, args.get(0), 2)
+        && is_empty_text_array(args.get(1))?)
+    .then_some(typid))
 }
 pub fn map_agg_inspect(
     p: &ScopePlan<'_>,
@@ -398,8 +379,12 @@ pub fn map_agg_inspect(
         let arg = nodes::target_entry_fields(list_first(ar.0)?)?.0;
         *kind_out = kr.1 as u32;
         *arg_expr_out = u2p(arg);
-        *arg_is_map_var_out = is_map_var(pl, arg, 1)? || is_map_var(pl, arg, 2)?;
-        if !*arg_is_map_var_out && let Some(ty) = match_map_val_extract(pl, arg)? {
+        let arg = unsafe { PgRef::<Node>::from_raw(u2p(arg)) };
+        *arg_is_map_var_out = is_map_var(pl, arg, 1) || is_map_var(pl, arg, 2);
+        if !*arg_is_map_var_out
+            && let Some(arg) = arg
+            && let Some(ty) = match_map_val_extract(pl, arg)?
+        {
             *arg_typid_out = ty;
         }
     }
