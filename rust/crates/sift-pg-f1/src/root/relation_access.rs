@@ -16,7 +16,7 @@ use crate::pagg::opt_parse::{
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
-use crate::root::pg_callbacks::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_cstr, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op};
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
 
@@ -38,6 +38,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::CItemPointerData;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 use std::sync::atomic::Ordering;
@@ -51,21 +52,17 @@ unsafe fn col_opt_err_rs(opt: &'static CStr, val: Option<&CStr>, err: &CStr) -> 
     }
     unsafe { pg_option_err(opt, val, err) }
 }
-#[inline]
-unsafe fn opt_cstr_ptr<'a>(p: *const c_char) -> Option<&'a CStr> {
-    (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) })
-}
 pub(crate) unsafe fn relops_init_prepare_rs(
     index: &HostRel,
-    r_p: *mut c_void,
-    names: *mut *mut c_char,
+    r: &sift_abi::handles::SiftColRel,
+    names: PgRef<'_, *mut c_char>,
 ) -> Result<(F1RelOptViewC, u32, u32, u32), SiftError> {
     unsafe {
-        let _r_cp = pg_leaf!(RootColumn; i32s_0: 1, p0: index.as_ptr(), p1: r_p, p2: names).try_run()?;
-        let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: r_p).try_run()?;
+        let _r_cp = pg_leaf!(RootColumn; i32s_0: 1, p0: index.as_ptr(), p1: r.as_ptr(), p2: names.as_ptr()).try_run()?;
+        let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: r.as_ptr()).try_run()?;
         let schema: *const SiftColSchema = r_rel.p3.cast();
         let pagg: *mut SiftCPaggSpecC = r_rel.p4.cast();
-        let names_c = names.cast::<*const c_char>();
+        let names_c = names.as_ptr().cast::<*const c_char>();
         let parsers: [(
             &'static CStr,
             i32,
@@ -82,19 +79,21 @@ pub(crate) unsafe fn relops_init_prepare_rs(
             (c"calendar_columns", 9, sift_cpagg_calendar_apply),
         ];
         let view = F1SchemaView::from_ptr(schema);
-        let col_names = crate::pagg::opt_parse::ColNames::from_raw(view, names_c);
+        let ncols = view.map_or(0, |v| v.cols().len());
+        let names_sl = opt_slice(names.as_ptr().cast::<Option<PgRef<'_, c_char>>>(), ncols);
+        let col_names = crate::pagg::opt_parse::ColNames::new(view, names_sl);
         for (opt_name, which, parse) in parsers {
-            let val = opt_str(index, which);
-            let val_s = opt_cstr_ptr(val).and_then(|c| c.to_str().ok());
+            let val = opt_cstr(index, which);
+            let val_s = val.and_then(|c| c.to_str().ok());
             let e = parse(val_s, view, col_names, pagg.as_mut());
             if !e.is_null() {
-                col_opt_err_rs(opt_name, opt_cstr_ptr(val), CStr::from_ptr(e))?;
+                col_opt_err_rs(opt_name, val, CStr::from_ptr(e))?;
             }
         }
-        let kc_val = opt_str(index, 10);
-        let kc_e = sift_cset_keys_parse(kc_val, schema, names_c, pagg.cast());
+        let kc_val = opt_cstr(index, 10);
+        let kc_e = sift_cset_keys_parse(kc_val.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pagg.cast());
         if !kc_e.is_null() {
-            col_opt_err_rs(c"key_columns", opt_cstr_ptr(kc_val), CStr::from_ptr(kc_e))?;
+            col_opt_err_rs(c"key_columns", kc_val, CStr::from_ptr(kc_e))?;
         }
         let r_opt = pg_leaf!(RootOptions; i32s_0: 0, p0: index.as_ptr()).try_run()?;
         let meta = rel_meta_info(index)?;
@@ -142,10 +141,11 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         let names_c = names.as_ptr();
         let names_mut = names_c.cast_mut().cast::<*mut c_char>();
         let n = sc.ncols();
-        let oac_opt = opt_str(index, 11);
-        let oac_list = sift_cpagg_auto_list(oac_opt, &mut pg.gorderauto);
+        let oac_opt = opt_cstr(index, 11);
+        let (oac_list, auto) = sift_cpagg_auto_list(oac_opt);
+        pg.gorderauto = auto;
         let e = sift_cpagg_leaf_list(
-            oac_list,
+            oac_list.as_ptr(),
             schema,
             names_c,
             pg.gorder.as_mut_ptr(),
@@ -153,7 +153,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             c"not an integer, date, timestamp, numeric or text column".as_ptr(),
         );
         if !e.is_null() {
-            col_opt_err_rs(c"order_array_columns", opt_cstr_ptr(oac_opt), CStr::from_ptr(e))?;
+            col_opt_err_rs(c"order_array_columns", oac_opt, CStr::from_ptr(e))?;
         }
         let sc_cols = opt_slice(sc.cols_ptr(), n);
         let names_sl = opt_slice(names_c, n);
@@ -164,14 +164,15 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
                 pg.gorder_coll[i] = r_att.u32s_1;
             }
         }
-        let ol_opt = opt_str(index, 12);
-        let e = sift_cgord_layout_parse(ol_opt, schema, names_c, pg.glayout.as_mut_ptr());
+        let ol_opt = opt_cstr(index, 12);
+        let e = sift_cgord_layout_parse(ol_opt.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pg.glayout.as_mut_ptr());
         if !e.is_null() {
-            col_opt_err_rs(c"order_layout", opt_cstr_ptr(ol_opt), CStr::from_ptr(e))?;
+            col_opt_err_rs(c"order_layout", ol_opt, CStr::from_ptr(e))?;
         }
-        let oag_opt = opt_str(index, 13);
-        let glist_p = sift_cpagg_auto_list(oag_opt, &mut pg.gorder_group_auto);
-        let glist_b = sift_pg_base::cstr::cstr_bytes(glist_p);
+        let oag_opt = opt_cstr(index, 13);
+        let (glist, auto) = sift_cpagg_auto_list(oag_opt);
+        pg.gorder_group_auto = auto;
+        let glist_b = glist.to_bytes();
         if !glist_b.is_empty() && glist_b != b"off" {
             let mut slice = glist_b;
             if pg.gorder_group_auto {
@@ -187,7 +188,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
                             c"not an integer, date or timestamp column".as_ptr(),
                         );
                         if !e.is_null() {
-                            col_opt_err_rs(c"order_array_group", opt_cstr_ptr(oag_opt), CStr::from_ptr(e))?;
+                            col_opt_err_rs(c"order_array_group", oag_opt, CStr::from_ptr(e))?;
                         }
                         pg.gorder_listed |= separator == b';';
                         slice = &slice[..pos];
@@ -205,7 +206,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
                 c"not an integer, date or timestamp column".as_ptr(),
             );
             if !e.is_null() {
-                col_opt_err_rs(c"order_array_group", opt_cstr_ptr(oag_opt), CStr::from_ptr(e))?;
+                col_opt_err_rs(c"order_array_group", oag_opt, CStr::from_ptr(e))?;
             }
             let mut ng = 0i32;
             for (i, &g) in grp.iter().enumerate().take(n) {
@@ -213,7 +214,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
                     if pg.gorder[i] {
                         let nm = sift_pg_base::guard::cstr_or_empty(names_sl[i]);
                         let msg = cstr_of(&format!("column \"{nm}\" is in order_array_columns"));
-                        pg_option_err(c"order_array_group", opt_cstr_ptr(oag_opt), &msg)?;
+                        pg_option_err(c"order_array_group", oag_opt, &msg)?;
                     }
                     pg.gorder_group = (i + 1) as c_int;
                     ng += 1;
@@ -221,13 +222,13 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             }
             if ng != 1 {
                 let msg = cstr_of(&format!("one column, not {ng}"));
-                pg_option_err(c"order_array_group", opt_cstr_ptr(oag_opt), &msg)?;
+                pg_option_err(c"order_array_group", oag_opt, &msg)?;
             }
         }
         let hll_opt = opt_str(index, 3);
         let r_h1 = pg_leaf!(RootColumn; i32s_0: 2, p0: hll_opt.cast_mut(), p1: schema.cast_mut(), p2: names_mut, p3: pg.hll.as_mut_ptr()).try_run()?;
         if !r_h1.p4.is_null() {
-            col_opt_err_rs(c"hll_columns", opt_cstr_ptr(hll_opt), CStr::from_ptr(r_h1.p4.cast()))?;
+            col_opt_err_rs(c"hll_columns", opt_cstr(index, 3), CStr::from_ptr(r_h1.p4.cast()))?;
         }
         let sk_opt = opt_str(index, 14);
         let mut cols = vec![SiftKllSpecCol { name: ptr::null(), len: 0, quoted: false, kll: false, k: 0 }; 512];
@@ -253,7 +254,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         let c_hll_sk = cstr_of(&hll_names);
         let r_h2 = pg_leaf!(RootColumn; i32s_0: 2, p0: c_hll_sk.as_ptr().cast_mut(), p1: schema.cast_mut(), p2: names_mut, p3: pg.hll.as_mut_ptr()).try_run()?;
         if !r_h2.p4.is_null() {
-            col_opt_err_rs(c"sketches", opt_cstr_ptr(sk_opt), CStr::from_ptr(r_h2.p4.cast()))?;
+            col_opt_err_rs(c"sketches", opt_cstr(index, 14), CStr::from_ptr(r_h2.p4.cast()))?;
         }
         for (id, key, columns) in
             [(1, c"point_tid_columns", pg.point_tid.as_mut_ptr()), (4, c"count_columns", pg.count.as_mut_ptr())]
@@ -261,7 +262,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             let opt = opt_str(index, id);
             let e = sift_cpoint_spec_parse(opt, schema, names_c, columns);
             if !e.is_null() {
-                col_opt_err_rs(key, opt_cstr_ptr(opt), CStr::from_ptr(e))?;
+                col_opt_err_rs(key, opt_cstr(index, id), CStr::from_ptr(e))?;
             }
         }
         Ok(())
@@ -302,7 +303,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                     "\"{ts}\" is not an integer, date, timestamp, numeric or float column of the index (at most {max_cut})"
                 ));
                 crate::pg::externs::pfree(tok.cast());
-                return pg_option_err(c"key_cut", opt_cstr_ptr(kc_opt), &msg);
+                return pg_option_err(c"key_cut", opt_cstr(index, 5), &msg);
             }
             {
                 let cur = *ncut;

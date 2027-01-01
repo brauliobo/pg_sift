@@ -124,11 +124,11 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     sift_rs_maint_wbuf_read_due_idx: crate::f1::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx,
     #[cfg(feature = "host-pg")]
     sift_rs_col_adopt_partitions: crate::f1::maint::ops::sift_rs_col_adopt_partitions,
-    sift_cpagg_auto_list: crate::f1::pagg::opt::sift_cpagg_auto_list,
+    sift_cpagg_auto_list: |opt, autolist| unsafe { let (list, auto) = crate::f1::pagg::opt::sift_cpagg_auto_list(opt.as_ref().map(|c| core::ffi::CStr::from_ptr(c))); sift_pg_base::guard::write_opt(autolist, auto); list.as_ptr() },
     sift_cpagg_leaf_list: crate::f1::pagg::opt::sift_cpagg_leaf_list,
     sift_cpagg_calendar_syntax: crate::f1::pagg::opt_parse::sift_cpagg_calendar_syntax,
     sift_cpagg_rollup_syntax: crate::f1::pagg::opt_parse::sift_cpagg_rollup_syntax,
-    sift_cpagg_rows_syntax: crate::f1::pagg::opt_parse::sift_cpagg_rows_syntax,
+    sift_cpagg_rows_syntax: |opt| unsafe { crate::f1::pagg::opt_parse::sift_cpagg_rows_syntax(sift_pg_base::guard::opt_cstr(opt)) },
     sift_cpagg_syntax: crate::f1::pagg::opt_parse::sift_cpagg_syntax,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     col_leaf_fold_check_impl: crate::f1::root::rel_cache_api::col_leaf_fold_check_impl,

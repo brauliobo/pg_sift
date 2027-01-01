@@ -7,7 +7,7 @@ use crate::pagg::types::{
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -41,26 +41,17 @@ pub(crate) fn meas_in_inner(s: F1SchemaView<'_>, m: &SiftColDef, parent: i16) ->
 pub(crate) fn rows_meas_ok(s: F1SchemaView<'_>, m: &SiftColDef) -> bool {
     meas_in_inner(s, m, -1) && m.store == SIFT_COLS_INT
 }
-pub unsafe fn sift_cpagg_auto_list(opt: *const c_char, autolist: *mut bool) -> *const c_char {
-    let mut p = if opt.is_null() { c"".as_ptr() } else { opt };
-    unsafe {
-        while *p == (b' ' as c_char) {
-            p = p.add(1);
-        }
-        let s = sift_pg_base::cstr::cstr_bytes(p);
-        let is_auto = s.starts_with(b"auto") && (s.len() == 4 || s[4] == b':' || s[4] == b' ');
-        sift_pg_base::guard::write_opt(autolist, is_auto);
-        if is_auto {
-            p = p.add(4);
-            while *p == (b' ' as c_char) {
-                p = p.add(1);
-            }
-            if *p == (b':' as c_char) {
-                p = p.add(1);
-            }
-        }
+/// The text after a leading `auto` or `auto:`, and whether one was there.
+pub fn sift_cpagg_auto_list(opt: Option<&CStr>) -> (&CStr, bool) {
+    let spaces = |s: &[u8]| s.iter().take_while(|&&b| b == b' ').count();
+    let mut text = opt.unwrap_or_default().to_bytes_with_nul();
+    text = &text[spaces(text)..];
+    let is_auto = text.starts_with(b"auto") && matches!(text[4], 0 | b':' | b' ');
+    if is_auto {
+        text = &text[4 + spaces(&text[4..])..];
+        text = text.strip_prefix(b":").unwrap_or(text);
     }
-    p
+    (CStr::from_bytes_with_nul(text).unwrap_or_default(), is_auto)
 }
 pub unsafe extern "C" fn sift_cpagg_leaf_list(
     opt: *const c_char,

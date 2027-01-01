@@ -106,6 +106,10 @@ pub(crate) unsafe fn opt_str(rel: &HostRel, which: i32) -> *const c_char {
     };
     r.p1.cast()
 }
+pub(crate) unsafe fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
+    let p = unsafe { opt_str(rel, which) };
+    (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) })
+}
 pub(crate) unsafe fn dir_read_snap(
     rel: &HostRel,
     kind: i32,

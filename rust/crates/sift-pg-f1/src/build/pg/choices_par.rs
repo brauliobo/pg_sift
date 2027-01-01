@@ -24,7 +24,7 @@ use crate::col::scope::decl::sift_rs_scope_coded;
 use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
 use crate::pagg::opt::sift_cpagg_auto_list;
-use crate::root::pg_callbacks::{cstr_of, opt_str, pg_notice, pstrdup, rel_meta_info};
+use crate::root::pg_callbacks::{cstr_of, opt_cstr, opt_str, pg_notice, pstrdup, rel_meta_info};
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::root::rel_cache_api::col_gorder_chunks_impl;
 use crate::root::rowkey::{row_key_on_impl, row_key_why_impl, sift_col_track_on};
@@ -261,8 +261,8 @@ pub(crate) fn auto_paths_opt(index: &HostRel) -> Result<Option<*const c_char>, S
 }
 pub(crate) fn point_tid_options(index: &HostRel) -> (*const c_char, *const c_char, *const c_char, bool, bool) {
     let opt = unsafe { opt_str(index, 1) };
-    let mut al = false;
-    let list = unsafe { sift_cpagg_auto_list(opt, &mut al) };
+    let (list, al) = sift_cpagg_auto_list(unsafe { opt_cstr(index, 1) });
+    let list = list.as_ptr();
     let rk = if row_key_on_impl(index) { unsafe { opt_str(index, 0) } } else { ptr::null() };
     let kc = unsafe { opt_str(index, 5) };
     let has_kc = !kc.is_null() && unsafe { *kc != 0 };
@@ -272,12 +272,11 @@ pub(crate) fn order_array_options(
     index: &HostRel,
 ) -> Result<(*const c_char, *const c_char, bool, bool, bool), SiftError> {
     let opt = unsafe { opt_str(index, 11) };
-    let (mut al, mut ga) = (false, false);
-    let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-    let grp = unsafe { sift_cpagg_auto_list(opt_str(index, 13), &mut ga) };
+    let al = sift_cpagg_auto_list(unsafe { opt_cstr(index, 11) }).1;
+    let (grp, ga) = sift_cpagg_auto_list(unsafe { opt_cstr(index, 13) });
     let ol = unsafe { opt_str(index, 12) };
     let explicit_layout = !ol.is_null() && unsafe { *ol != 0 };
-    Ok((opt, unsafe { pstrdup(core::ffi::CStr::from_ptr(grp))? }.cast_const(), al, ga, explicit_layout))
+    Ok((opt, unsafe { pstrdup(grp)? }.cast_const(), al, ga, explicit_layout))
 }
 pub(crate) fn row_key_choice(
     heap: Option<&HostRel>,

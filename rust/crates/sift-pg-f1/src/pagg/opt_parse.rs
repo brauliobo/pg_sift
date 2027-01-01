@@ -13,6 +13,8 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
+use sift_pg_base::guard::opt_cstr;
+use sift_pg_base::pg::borrow::PgRef;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
@@ -47,24 +49,21 @@ fn take_name(p: &mut &str) -> Result<String, String> {
     Ok(name)
 }
 #[derive(Copy, Clone)]
-pub(crate) struct ColNames<'a>(&'a [*const c_char]);
-impl ColNames<'_> {
+pub(crate) struct ColNames<'a>(&'a [Option<PgRef<'a, c_char>>]);
+impl<'a> ColNames<'a> {
     const EMPTY: Self = Self(&[]);
     #[cfg(feature = "host-pg")]
-    pub(crate) unsafe fn from_raw(s: Option<F1SchemaView<'_>>, names: *const *const c_char) -> Self {
-        match s {
-            Some(sr) if !names.is_null() => Self(unsafe { sift_pg_base::guard::opt_slice(names, sr.cols().len()) }),
-            _ => Self::EMPTY,
-        }
+    pub(crate) fn new(s: Option<F1SchemaView<'_>>, names: &'a [Option<PgRef<'a, c_char>>]) -> Self {
+        s.map_or(Self::EMPTY, |sr| Self(&names[..names.len().min(sr.cols().len())]))
     }
     #[cfg(feature = "host-pg")]
     pub(crate) fn as_ptr(self) -> *const *const c_char {
-        self.0.as_ptr()
+        self.0.as_ptr().cast()
     }
     fn find_scalar(self, s: F1SchemaView<'_>, name: &str) -> Option<usize> {
         for (i, d) in s.cols().iter().enumerate() {
             let np = *self.0.get(i)?;
-            if !np.is_null() && d.kind == SIFT_COLK_SCALAR && unsafe { cstr_bytes(np) } == name.as_bytes() {
+            if d.kind == SIFT_COLK_SCALAR && np.is_some_and(|np| unsafe { cstr_bytes(np.as_ptr()) } == name.as_bytes()) {
                 return Some(i);
             }
         }
@@ -679,12 +678,6 @@ fn parse_calendar(
         },
     )
 }
-unsafe fn opt_str<'a>(opt: *const c_char) -> Option<&'a str> {
-    if opt.is_null() {
-        return None;
-    }
-    core::str::from_utf8(unsafe { cstr_bytes(opt) }).ok()
-}
 fn res_to_c(r: Result<(), String>) -> *const c_char {
     match r {
         Ok(()) => ptr::null(),
@@ -701,7 +694,7 @@ pub(crate) fn sift_cpagg_spec_parse(
     res_to_c(parse_option(opt, s, names, spec))
 }
 pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char {
-    res_to_c(parse_option(unsafe { opt_str(opt) }, None, ColNames::EMPTY, None))
+    res_to_c(parse_option(unsafe { opt_cstr(opt) }, None, ColNames::EMPTY, None))
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_rollup_apply(
@@ -722,7 +715,7 @@ pub(crate) fn sift_cpagg_rollup_apply(
     res_to_c(parse_rollup_dims(raw, s, names, spec))
 }
 pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {
-    let Some(raw) = (unsafe { opt_str(opt) }) else {
+    let Some(raw) = (unsafe { opt_cstr(opt) }) else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
@@ -745,8 +738,8 @@ pub(crate) fn sift_cpagg_rows_apply(
     }
     apply_spec_opt(raw, s, names, spec, parse_rows)
 }
-pub unsafe fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
-    let Some(raw) = (unsafe { opt_str(opt) }) else {
+pub fn sift_cpagg_rows_syntax(opt: Option<&str>) -> *const c_char {
+    let Some(raw) = opt else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() {
@@ -780,7 +773,7 @@ pub(crate) fn sift_cpagg_calendar_apply(
     apply_spec_opt(raw, s, names, spec, parse_calendar)
 }
 pub unsafe extern "C" fn sift_cpagg_calendar_syntax(opt: *const c_char) -> *const c_char {
-    let Some(raw) = (unsafe { opt_str(opt) }) else {
+    let Some(raw) = (unsafe { opt_cstr(opt) }) else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() || is_word(raw, "auto") {
