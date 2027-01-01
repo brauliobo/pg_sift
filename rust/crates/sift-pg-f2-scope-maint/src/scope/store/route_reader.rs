@@ -98,7 +98,7 @@ impl SectionRead for RouteReaderHandle {
         let read = self.inner.read_range(
             off,
             dst,
-            |sec_off, buf| unsafe { read_sec(rel, &*part, &*sec, sec_off, buf) },
+            |sec_off, buf| unsafe { read_sec(rel, part, sec, sec_off, buf) },
             |src, buf| {
                 let mut ok = false;
                 unsafe { sift_pg_w5b_colz_zstd_decomp(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len(), &mut ok) }?;

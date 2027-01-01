@@ -203,7 +203,8 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 if s.part_gen == 0 || s.pruned.get() {
                     continue;
                 }
-                let old = sift_scope_absorbed_delta(p.absorbed_old.cast(), s.part_gen);
+                let previous = p.absorbed_old.map(|a| a.as_ref());
+                let old = sift_scope_absorbed_delta(previous.map_or(ptr::null(), ptr::from_ref), s.part_gen);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let mut pcv: Vec<SiftScopeAbsorbedCellC> = Vec::new();
                 let mut cnt = false;
@@ -281,11 +282,9 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 slot_res?;
                 a.seen = horizon_u64;
                 if cnt {
-                    let (wc, nw) = if old.is_null() {
-                        (ptr::null(), 0u32)
-                    } else {
-                        let (ao, od) = (&*p.absorbed_old.cast::<SiftScopeAbsorbedC>(), &*old);
-                        (ao.cells.add(od.off as usize).cast_const(), od.n as u32)
+                    let (wc, nw) = match (previous, old.as_ref()) {
+                        (Some(ao), Some(od)) => (ao.cells.add(od.off as usize).cast_const(), od.n as u32),
+                        _ => (ptr::null(), 0),
                     };
                     Phase::MovedRows.visit();
                     let moved = sift_rs_f2b_diff_absorbed_cells(
@@ -430,9 +429,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                 if !part_at_wm(d, meta.hdr.flags) {
                     return Ok(core::ops::ControlFlow::Continue(()));
                 }
-                let r = unsafe {
-                    sift_f2b_hook_absorbable_rows(&*(d as *const CSiftPartDesc), &*(&raw const a).cast(), hz)
-                };
+                let r = unsafe { sift_f2b_hook_absorbable_rows(&*(d as *const CSiftPartDesc), Some(&a), hz) };
                 if r == 0 {
                     return Ok(core::ops::ControlFlow::Continue(()));
                 }

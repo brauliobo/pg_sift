@@ -282,7 +282,7 @@ unsafe fn apply_meta(
             out.member_postings.set(rewrite_handoff_section(
                 &mut state.mpost_pool,
                 &mut state.has_mpost_pool,
-                &mut *state.pool_budget,
+                state.pool_budget,
                 |sw| rewrite_mpost(sw, old, plan),
             )?);
         }
@@ -290,7 +290,7 @@ unsafe fn apply_meta(
             out.ent_route.set(rewrite_handoff_section(
                 &mut state.ent_route_pool,
                 &mut state.has_ent_route_pool,
-                &mut *state.pool_budget,
+                state.pool_budget,
                 |sw| rewrite_ent_route(sw, old.ent_route.get(), plan),
             )?);
         }

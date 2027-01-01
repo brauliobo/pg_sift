@@ -138,7 +138,7 @@ pub(super) unsafe fn decode_node_block(
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
-                    &mut *direct_dst,
+                    direct_dst,
                     &mut dok,
                 )?;
                 if !dok {

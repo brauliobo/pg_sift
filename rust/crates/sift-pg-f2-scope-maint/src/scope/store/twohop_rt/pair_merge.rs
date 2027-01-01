@@ -126,12 +126,15 @@ pub fn live_members(
 /// # Safety
 /// Both are maps of one summary, and nothing uses `base` after this.
 pub(crate) unsafe fn sift_f2s_merge_pairs(
-    base: *mut SiftScopePairMapC,
+    base: Option<&mut SiftScopePairMapC>,
     edits: &SiftScopePairMapC,
     changed: &[i64],
     multiset: bool,
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
     Phase::MergePairs.visit();
+    let Some(base) = base else {
+        return Ok(core::ptr::null_mut());
+    };
     let memory = PairMemory::new(c"scope pairs", 4)?;
     let mut pairs = memory.lent().spool(Spooled::PairsAndKeys)?;
     // SAFETY: the caller answers for the maps.

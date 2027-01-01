@@ -137,18 +137,7 @@ unsafe fn coalesce_run(
         }
         if status.is_ok() {
             out.node.member_count = sum_members.min(u64::from(u32::MAX)) as u32;
-            let excl = if !c_excl.is_null() {
-                {
-                    let ex = &*c_excl;
-                    (
-                        if ex.all.row_count > 0 { ptr::from_ref(&ex.all) } else { ptr::null() },
-                        ptr::from_ref(&ex.months),
-                        ptr::from_ref(&ex.days),
-                    )
-                }
-            } else {
-                (ptr::null(), ptr::null(), ptr::null())
-            };
+            let excl = c_excl.as_ref().filter(|ex| ex.all.row_count > 0).map(|ex| (&ex.all, &ex.months, &ex.days));
             status = pg_bytes(1024).and_then(|mut blk| {
                 crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
                     &mut blk,

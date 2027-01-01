@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
                 i32::MIN,
                 i32::MAX,
                 crate::f2::cube::extrema::mm_all(),
-                &mut *days,
+                days,
                 &mut ok,
             );
         }

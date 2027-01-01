@@ -290,11 +290,7 @@ pub(crate) unsafe fn diff_parts(
                     d.kept_rows += nr;
                     d.nkept += 1;
                     let ab_r = if av_on {
-                        sift_f2b_hook_absorbable_rows(
-                            &*(pd as *const CSiftPartDesc),
-                            &*(&raw const av_rows).cast(),
-                            av_hz,
-                        )
+                        sift_f2b_hook_absorbable_rows(&*(pd as *const CSiftPartDesc), Some(&av_rows), av_hz)
                     } else {
                         0
                     };

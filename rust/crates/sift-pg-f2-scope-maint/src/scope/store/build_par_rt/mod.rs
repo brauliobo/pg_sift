@@ -463,7 +463,7 @@ pub(super) unsafe fn participate(
     format_handoff_name(&mut name_buf, pfx, who);
     unsafe {
         sift_handoff_writer_init(
-            &mut *out.cast(),
+            out.cast(),
             handoff_slot(sh, who).cast(),
             (*sh).handoff_slot,
             &mut *(*sh).fileset.as_mut_ptr().cast(),

@@ -438,12 +438,12 @@ impl RefreshInput<'_> {
             }
             parts.sibling_preagg = sp.cast();
             let (old_src, taken_src) = changed_sources(parts);
-            let abs_changed = parts.absorbed != parts.absorbed_old;
+            let abs_changed = ptr::NonNull::new(parts.absorbed.cast()) != parts.absorbed_old;
             spec.old_src = if abs_changed { &old_src } else { ptr::null() };
             spec.taken_src = if abs_changed { &taken_src } else { ptr::null() };
             spec.moves = !parts.moved.get().is_null();
             let src = sift_f2s_source(parts);
-            let chunk_dirty = refresh_object(old, &mut spec, &mut *pm, diff, changed, &src);
+            let chunk_dirty = refresh_object(old, &mut spec, pm, diff, changed, &src);
             parts.sibling_preagg = ptr::null_mut();
             sift_f2s_sibling_preagg_close(sp);
             rebuilt.close();
@@ -487,7 +487,7 @@ impl RefreshInput<'_> {
                         0,
                         nkeys,
                         spec.flags,
-                        &mut *old.chunk_reader.cast(),
+                        old.chunk_reader.cast(),
                         chunk_dirty,
                         false,
                         self.summary.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
@@ -545,12 +545,6 @@ impl ScopeBuild<'_> {
             sift_pg_w6a_note_full_build(c"full", mr.n.max(0) as u64);
         }
         built_ref
-    }
-}
-pub(crate) unsafe fn free_pair_maps(pairs: *mut SiftScopePairMapC, edits: *mut SiftScopePairMapC) {
-    unsafe {
-        spm_free(pairs);
-        spm_free(edits);
     }
 }
 pub(crate) fn handoff_cleanup(composed: bool, hplan: &mut CScopeHandoffPlan, handed_off: &mut SiftScopeMetaC) {

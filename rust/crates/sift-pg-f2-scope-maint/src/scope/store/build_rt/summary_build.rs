@@ -254,8 +254,8 @@ impl ScopeBuild<'_> {
                 storage,
                 sift_pg_base::pg::held(heap),
                 cfg,
-                &*pairs,
-                &mut *scan.input,
+                pairs,
+                scan.input,
                 sift_pg_base::pg::held(snap),
                 sort_bytes,
             );

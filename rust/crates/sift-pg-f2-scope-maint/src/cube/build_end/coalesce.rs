@@ -135,16 +135,7 @@ unsafe fn coalesce_end_run<'a>(
             }
             d.member_count = mcount_sum.min(u64::from(u32::MAX)) as u32;
             let top2_min = if sp.no_opt_streams { 2 } else { ext_top2_key_min(c_all.row_count) };
-            let excl = if !c_excl.is_null() {
-                let ex = &*c_excl;
-                (
-                    if ex.all.row_count > 0 { ptr::from_ref(&ex.all) } else { ptr::null() },
-                    ptr::from_ref(&ex.months),
-                    ptr::from_ref(&ex.days),
-                )
-            } else {
-                (ptr::null(), ptr::null(), ptr::null())
-            };
+            let excl = c_excl.as_ref().filter(|ex| ex.all.row_count > 0).map(|ex| (&ex.all, &ex.months, &ex.days));
             let mut blk = pg_bytes(1024)?;
             encode_coalesced_l1(
                 &mut blk,
@@ -195,7 +186,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
     c_all: &SiftScopeCubeAccC,
     c_months: &SiftScopeMonthTableC,
     c_days: *const SiftScopeDayTableC,
-    excl: (*const SiftScopeCubeAccC, *const SiftScopeMonthTableC, *const SiftScopeDayTableC),
+    excl: Option<(&SiftScopeCubeAccC, &SiftScopeMonthTableC, &SiftScopeDayTableC)>,
     top2_min: Option<u32>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -203,45 +194,24 @@ pub(crate) unsafe fn encode_coalesced_l1(
         if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
             ncmembers = sift_abi::sorted::sort_dedup(opt_slice_mut(cmembers, ncmembers as usize)) as u32;
         }
-        let (ea, em, ed) = excl;
         let (m_ptr, m_n) =
             if mode == SIFT_COAL_MEM_EXACT { (cmembers.cast_const(), ncmembers) } else { (ptr::null(), 0) };
         let (b_ptr, b_len) = if mode == SIFT_COAL_MEM_BLOOM { (bloom, bloom_len) } else { (ptr::null(), 0) };
-        match top2_min {
-            Some(t2) => sift_rs_f2a_l1_encode_full_ex(
-                blk,
-                &mut *d,
-                refs.as_ptr(),
-                nrefs,
-                m_ptr,
-                m_n,
-                b_ptr,
-                b_len,
-                c_all,
-                c_months,
-                c_days,
-                ea,
-                em,
-                ed,
-                t2,
-            ),
-            None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
-                blk,
-                &mut *d,
-                refs.as_ptr(),
-                nrefs,
-                m_ptr,
-                m_n,
-                b_ptr,
-                b_len,
-                c_all,
-                c_months,
-                c_days,
-                ea,
-                &*em,
-                &*ed,
-            ),
-        }
+        sift_rs_f2a_l1_encode_full_ex(
+            blk,
+            &mut *d,
+            refs.as_ptr(),
+            nrefs,
+            m_ptr,
+            m_n,
+            b_ptr,
+            b_len,
+            c_all,
+            c_months,
+            c_days,
+            excl,
+            top2_min.unwrap_or_else(|| ext_top2_key_min(c_all.row_count)),
+        )
     }
 }
 fn shift_end_node(cur: &mut EndNode, next: &mut EndNode) {

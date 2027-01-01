@@ -359,17 +359,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ..Default::default()
         };
         let mut new_blk = pg_bytes(1024)?;
-        let (ex_all, ex_mo, ex_day) = if !g.nd_ex.excl.is_null() {
-            let nex = &*g.nd_ex.excl;
-            (
-                if nex.all.row_count > 0 { ptr::from_ref(&nex.all) } else { ptr::null() },
-                ptr::from_ref(&nex.months),
-                ptr::from_ref(&nex.days),
-            )
-        } else {
-            (ptr::null(), ptr::null(), ptr::null())
-        };
-        sift_f2a_l1_encode_full(
+        let excl = g.nd_ex.excl.as_ref().filter(|e| e.all.row_count > 0);
+        sift_f2a_l1_encode_full_ex(
             &mut new_blk,
             &mut d,
             clean_refs.as_ptr(),
@@ -381,9 +372,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             &g.nd_all,
             &g.nd_mo,
             &g.nd_day,
-            ex_all,
-            &*ex_mo,
-            &*ex_day,
+            excl.map(|ex| (&ex.all, &ex.months, &ex.days)),
+            crate::cube::build_end::ext_top2_key_min(g.nd_all.row_count),
         )?;
         if members.is_null() {
             d.member_count = ndr.member_count;

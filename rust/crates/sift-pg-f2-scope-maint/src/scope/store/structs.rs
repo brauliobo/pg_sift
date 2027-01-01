@@ -165,7 +165,7 @@ pub struct CScopeParts {
     pub(crate) npair_changed: Cell<u32>,
     pub(crate) meta: *const SiftScopeMetaC,
     pub(crate) absorbed: *mut c_void,
-    pub(crate) absorbed_old: *mut c_void,
+    pub(crate) absorbed_old: Option<NonNull<crate::cube::abi::SiftScopeAbsorbedC>>,
     pub(crate) view: Cell<i32>,
     pub(crate) dim_plan: Cell<*const super::abi::CScopeDimPlan>,
     pub(crate) keys: ScopeKeys,

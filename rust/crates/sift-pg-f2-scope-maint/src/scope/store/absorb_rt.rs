@@ -55,7 +55,7 @@ pub(crate) fn part_at_wm(d: &CSiftPartDesc, flags: u32) -> bool {
 
 pub(crate) unsafe fn sift_f2b_hook_absorbable_rows(
     d_ptr: &CSiftPartDesc,
-    a_ptr: *const SiftScopeAbsorbedC,
+    previous: Option<&SiftScopeAbsorbedC>,
     horizon: u64,
 ) -> u64 {
     let d = d_ptr;
@@ -66,13 +66,18 @@ pub(crate) unsafe fn sift_f2b_hook_absorbable_rows(
     {
         return 0;
     }
-    let already = unsafe { sift_scope_absorbed_span_rows(a_ptr.cast(), d.part_gen, 0, u32::MAX) };
+    let already =
+        unsafe { sift_scope_absorbed_span_rows(previous.map_or(ptr::null(), ptr::from_ref), d.part_gen, 0, u32::MAX) };
     d.ndead - d.ndead.min(already)
 }
 
 pub(crate) fn sift_f2b_hook_view_absorbed(p_ptr: &CScopeParts) -> *const c_void {
     let p = p_ptr;
-    if p.view.get() == SIFT_F2S_VIEW_NEW { p.absorbed } else { p.absorbed_old }
+    if p.view.get() == SIFT_F2S_VIEW_NEW {
+        p.absorbed
+    } else {
+        p.absorbed_old.map_or(ptr::null_mut(), |p| p.as_ptr().cast())
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_view_counts_cells(
@@ -137,8 +142,8 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     let mut hz = 0u64;
     unsafe { sift_pg_horizon_u64(Some(rel), &mut hz) }?;
     let p = p_ptr;
-    if !p.absorbed_old.is_null() {
-        let ao = unsafe { &*p.absorbed_old.cast::<SiftScopeAbsorbedC>() };
+    let previous = p.absorbed_old.map(|a| unsafe { a.as_ref() });
+    if let Some(ao) = previous {
         a.nentries = ao.nentries;
         a.nrows = ao.nrows;
         let ent_sz = (a.nentries as usize).max(1) * size_of::<SiftScopeAbsorbedEntC>();
@@ -171,10 +176,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     }
     let hits = unsafe { &mut *hits_ptr };
     for s in p.base_slots() {
-        if s.part_gen == 0
-            || s.pruned.get()
-            || unsafe { sift_f2b_hook_absorbable_rows(&s.d, &*p.absorbed_old.cast(), hz) } == 0
-        {
+        if s.part_gen == 0 || s.pruned.get() || unsafe { sift_f2b_hook_absorbable_rows(&s.d, previous, hz) } == 0 {
             continue;
         }
         for g in s.phys_first..(s.phys_first + s.ng) {
@@ -186,7 +188,9 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
             }
             let dg = unsafe { &*dg_ptr };
             let mut na = 0u32;
-            let ao = unsafe { sift_scope_absorbed_rows(p.absorbed_old.cast(), s.part_gen, g, &mut na) };
+            let ao = unsafe {
+                sift_scope_absorbed_rows(previous.map_or(ptr::null(), ptr::from_ref), s.part_gen, g, &mut na)
+            };
             let mut settled = vec![false; dg.ndead.max(1) as usize];
             let rs = unsafe { sift_pg_xid_horizon_settled_batch(hz, dg_ptr, settled.as_mut_ptr()) };
             rs?;
@@ -279,7 +283,7 @@ impl super::structs::CScopeParts {
             };
             self.meta = meta;
             self.absorbed = absorbed.cast();
-            self.absorbed_old = absorbed.cast();
+            self.absorbed_old = ptr::NonNull::new(absorbed);
             Ok(())
         }
     }

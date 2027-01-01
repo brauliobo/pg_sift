@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 if dir.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             })?;
             sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize);
-            sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, &*old_dir, &mut *dir)?;
+            sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, old_dir, dir)?;
             let (mut enc_ptr, mut enc_len) = (ptr::null_mut(), 0u64);
             sift_rs_f2b_cow_encode(dir, &mut enc_len, &mut enc_ptr)?;
             let mut new_gen = 0u64;

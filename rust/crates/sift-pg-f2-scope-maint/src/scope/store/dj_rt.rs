@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
         close_res?;
         let mut base_part = ptr::null_mut();
         sift_pg_part_open(Some(rel), hdr.base_header_blk, hdr.base_part_gen, 0, &mut base_part)?;
-        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), &*base_part, err))
+        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), base_part, err))
     }
 }
 pub(crate) unsafe fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> {
