@@ -144,7 +144,7 @@ impl CPreaggKeyDict {
 pub struct CSiftPreaggScopeBind {
     pub mode: u32,
     pub scope_dim: c_int,
-    pub weights: *const c_void,
+    pub weights: *const sift_pg_base::abi::agg_types::CSiftScopeWeights,
 }
 /// C-ABI mirror of `SiftPreaggBindLayout` (`src/col/f2/journal.h`).
 #[repr(C)]

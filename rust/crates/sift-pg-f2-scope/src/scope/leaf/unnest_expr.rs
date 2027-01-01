@@ -1,14 +1,13 @@
 use crate::f2::scope::unnest::run::abi::CUnRun;
-use crate::host::{pg_list_len, pg_list_nth, pg_pfree};
+use crate::host::{pg_list_len, pg_list_nth};
 use crate::shared::CSiftAggPgExpr;
 use crate::shared::{CSiftAggSpec, CSiftAggStreamIn, CSiftBatchSel, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use leaf::custom_scan as scan;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
-use sift_pg_base::abi::consts_shared::C_COLLATION_OID;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_estate_open(u: *mut CUnRun, heap: *mut HostRel) -> Result<(), sift_host::SiftError> {
@@ -383,84 +382,4 @@ pub(crate) unsafe fn u_pg_json_arr_len(
         }
         status
     })
-}
-#[repr(C)]
-struct CSiftScopeWeightEntry {
-    member: usize,
-    count: u32,
-    _pad: u32,
-}
-#[repr(C)]
-struct CSiftScopeWeightsPrefix {
-    col: crate::shared::CSiftAggCol,
-    cmp: *mut c_void,
-    hash: *mut c_void,
-    entries: *const CSiftScopeWeightEntry,
-    mask: u32,
-    typlen: i16,
-    byval: bool,
-    sorted: *const i64,
-    nsorted: u32,
-}
-pub(crate) unsafe fn u_pg_scope_row_wanted(
-    w: *const c_void,
-    member: &CSiftVec,
-    row: u16,
-    err: &mut SiftErrBuf,
-) -> bool {
-    unsafe {
-        let wr = &*w.cast::<CSiftScopeWeightsPrefix>();
-        let v = match sift_pg_agg_plan::plan::node::datum::vec_datum_res(member, row, wr.col.typid, 0) {
-            Ok((v, false)) => v as usize,
-            Ok((_, true)) => return false,
-            Err(e) => {
-                {
-                    sift_pg_base::guard::write_error(err, &e)
-                };
-                return false;
-            }
-        };
-        let mut idx = if wr.hash.is_null() {
-            let mut x = v as u64;
-            x ^= x >> 33;
-            x = x.wrapping_mul(0xff51afd7ed558ccd);
-            x ^= x >> 33;
-            x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
-            x ^= x >> 33;
-            (x as u32) & wr.mask
-        } else {
-            let mut fc = leaf::primitives::DatumGetUint32::new(C_COLLATION_OID, wr.hash.cast(), v as u64);
-            if { fc.call(err) } != SiftStatus::Ok {
-                return false;
-            }
-            fc.oid0 & wr.mask
-        };
-        loop {
-            let e = &*wr.entries.add(idx as usize);
-            if e.count == 0 {
-                break;
-            }
-            let eq = if wr.hash.is_null() {
-                e.member == v
-            } else {
-                let mut fc =
-                    leaf::primitives::DatumGetInt32::new(C_COLLATION_OID, wr.cmp.cast(), e.member as u64, v as u64);
-                if { fc.call(err) } != SiftStatus::Ok {
-                    return false;
-                }
-                fc.index0 == 0
-            };
-            if eq {
-                break;
-            }
-            idx = (idx + 1) & wr.mask;
-        }
-        let wanted = (*wr.entries.add(idx as usize)).count != 0;
-        if !wr.byval && { (*member).ty() } != SVEC_DATUM {
-            {
-                pg_pfree((v as *mut u8).cast())
-            };
-        }
-        wanted
-    }
 }

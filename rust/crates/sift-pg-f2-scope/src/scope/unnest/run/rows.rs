@@ -12,11 +12,11 @@ use crate::shared::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
 use sift_f2_agg::unnest::exec::{count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask};
 use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
+use sift_pg_agg_plan::plan::scope::scan::row_weight;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -435,32 +435,24 @@ pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftE
     }
 }
 pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
-    crate::scope::leaf::call_host_init(false, |any_out, err| unsafe {
-        let w = (&*u.spec).scope_weights;
-        let sc_idx = u.scope_col as usize;
-        let member: *const CSiftVec = &opt_slice(b.col, sc_idx + 1)[sc_idx];
-        let words = (b.n as usize).div_ceil(64);
-        let mut any = 0u64;
-        for word in 0..words {
-            let mut kept = 0u64;
-            let mut bits = u.bs.mask[word];
+    unsafe {
+        let weights = &*(*u.spec).scope_weights;
+        let member = &opt_slice(b.col, u.scope_col as usize + 1)[u.scope_col as usize];
+        let member = sift_pg_agg_exec::views::VecView::with_len(member, b.n as usize);
+        let mut any = 0;
+        for (word, mask) in u.bs.mask[..(b.n as usize).div_ceil(64)].iter_mut().enumerate() {
+            let mut bits = *mask;
             while bits != 0 {
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
-                let row = (word as u16) * 64 + (bit as u16);
-                if u_pg_scope_row_wanted(w, &*member, row, err) {
-                    kept |= 1u64 << (row & 63);
-                }
-                if (&*err).status != 0 {
-                    return status_from_err(err);
+                if row_weight(weights, member, (word * 64 + bit as usize) as u16)? == 0 {
+                    *mask &= !(1u64 << bit);
                 }
             }
-            u.bs.mask[word] = kept;
-            any |= kept;
+            any |= *mask;
         }
-        *any_out = any != 0;
-        SiftStatus::Ok
-    })
+        Ok(any != 0)
+    }
 }
 pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {

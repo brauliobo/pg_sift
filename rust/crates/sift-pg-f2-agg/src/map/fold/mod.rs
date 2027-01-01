@@ -200,7 +200,7 @@ unsafe fn cell_acc_impl(
             }
         }
         if mr.scope_mult > 1 && meas != MAP_ROWS_COUNT {
-            let _ = sift_agg_scope_scale_acc(ptr::from_ref(agg).cast(), out, mr.scope_mult);
+            let _ = sift_agg_scope_scale_acc(agg, &mut *out, mr.scope_mult);
         }
         Ok(())
     }

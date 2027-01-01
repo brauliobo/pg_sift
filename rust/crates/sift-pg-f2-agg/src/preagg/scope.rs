@@ -3,12 +3,14 @@ use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::dist::sift_agg_preagg_find_dim_kind;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS};
 use crate::source::table_arms::sift_f2_agg_unit_weights;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftAggSpec;
 use sift_pg_agg_plan::plan::scope::scan::sift_agg_scope_weight_str;
+use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_weight_i64;
+use sift_pg_base::abi::agg_types::{CSiftAggSpec, CSiftScopeWeights};
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
 use sift_pg_f2_storage::host::GranuleOffer;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
@@ -32,7 +34,7 @@ const _: () = {
     assert!(size_of::<CSiftPreaggScopeBind>() == 16);
 };
 pub unsafe fn sift_agg_preagg_scope_bind(
-    weights: *const c_void,
+    weights: Option<&CSiftScopeWeights>,
     o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     raw_leaf: c_int,
@@ -43,9 +45,9 @@ pub unsafe fn sift_agg_preagg_scope_bind(
             return false;
         }
         *out = CSiftPreaggScopeBind { mode: SIFT_PSCOPE_NONE, scope_dim: -1, weights: ptr::null() };
-        if weights.is_null() {
+        let Some(weights) = weights else {
             return true;
-        }
+        };
         if cd.is_null() {
             return false;
         }
@@ -107,11 +109,10 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
             if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
                 return 0;
             }
-            let code = key as usize;
-            let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
-            sift_agg_scope_weight_str(sbr.weights.cast(), d.bytes.add(start as usize), (end - start) as i32)
+            let dict = sift_pg_agg_exec::views::DictView::new(d);
+            sift_agg_scope_weight_str(&*sbr.weights, dict.entry(key as usize))
         } else {
-            sift_agg_scope_weight_i64(sbr.weights.cast(), gr.keys[sd])
+            sift_agg_scope_weight_i64(&*sbr.weights, gr.keys[sd])
         };
         if sbr.mode == SIFT_PSCOPE_MEMBERSHIP { u32::from(w > 0) } else { w }
     }
@@ -129,5 +130,10 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
         return true;
     }
-    unsafe { crate::abi_readers::scope_scale_all(spec.cast(), acc, mult) }
+    unsafe {
+        let calls = &(*spec.cast::<CSiftAggSpec>()).calls;
+        calls.iter().enumerate().all(|(j, call)| {
+            call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT || sift_agg_scope_scale_acc(call, &mut *acc.add(j), mult)
+        })
+    }
 }

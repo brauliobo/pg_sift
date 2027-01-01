@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                 }
                 if sr.emit.is_some() && !sr.scope_member.is_null() {
                     sift_agg_scope_emit(
-                        spec.scope_weights.cast(),
+                        spec.scope_weights,
                         sr.scope_member.cast(),
                         bs_ptr,
                         sr.keyvec.slot(0).cast(),
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     }
                     let upd_res = if !sr.scope_member.is_null() {
                         sift_agg_scope_fold(
-                            spec.scope_weights.cast(),
+                            spec.scope_weights,
                             sr.scope_member.cast(),
                             group.as_ptr().cast(),
                             bs_ptr,

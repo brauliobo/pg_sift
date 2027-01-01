@@ -512,10 +512,8 @@ pub(crate) unsafe fn scan_setup_impl(
         sr.keyvec = ScanArray::zeroed_in(McxtRef::from_raw(cx), spec.keys.len())?;
         sr.argvec = ScanArray::zeroed_in(McxtRef::from_raw(cx), spec.vectors())?;
         setup_spec(sr, first, headerless)?;
-        if !spec.scope_weights.is_null() {
-            let sw = &*spec.scope_weights.cast::<sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights>();
-            let sc: CSiftAggCol = *ptr::from_ref(&sw.col).cast::<CSiftAggCol>();
-            let idx = col_for(sr, first, sc, false, AGG_DCAP_BLOCK, false, 0, headerless)?;
+        if let Some(sw) = spec.scope_weights.as_ref() {
+            let idx = col_for(sr, first, sw.col, false, AGG_DCAP_BLOCK, false, 0, headerless)?;
             sr.scope_member = ptr::from_ref(&sr.cols[idx].vec);
         }
         if sr.batch_cx.is_null() && sr.cols.iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM) {

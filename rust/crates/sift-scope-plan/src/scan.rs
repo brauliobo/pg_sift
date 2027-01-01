@@ -37,30 +37,16 @@ pub const fn scan_weight_mode(kind: u32, is_f64: bool, exact_float: bool) -> Sca
     }
 }
 
-/// Evaluates whether a batch fold needs extra weighted copies and whether cell scaling applies.
-#[inline]
-pub fn fold_agg_plan(
-    kinds: &[u32],
-    is_f64: &[bool],
-    exact_float: bool,
-    group_takes_cells: bool,
-) -> (bool /* need_extra */, bool /* can_scale */) {
-    let n = kinds.len().min(is_f64.len());
-    let mut need_extra = false;
-    let mut can_scale = group_takes_cells;
-    for i in 0..n {
-        match scan_weight_mode(kinds[i], is_f64[i], exact_float) {
+pub fn fold_agg_plan(modes: impl IntoIterator<Item = ScanWeightMode>, takes_cells: bool) -> ScanWeightMode {
+    let mut result = ScanWeightMode::Idempotent;
+    for mode in modes {
+        match mode {
             ScanWeightMode::Idempotent => {}
-            ScanWeightMode::Scalable => {
-                need_extra = true;
-            }
-            ScanWeightMode::Loop => {
-                need_extra = true;
-                can_scale = false;
-            }
+            ScanWeightMode::Scalable if takes_cells => result = ScanWeightMode::Scalable,
+            _ => return ScanWeightMode::Loop,
         }
     }
-    (need_extra, can_scale)
+    result
 }
 
 /// Finalizes a 64-bit hash (`sift_fmix64` in `src/core/cpu.h`).
@@ -127,49 +113,23 @@ pub fn build_extra_sel(n_raw: u16, active_mask: &[u64], weight: &[u32], extra_ma
     (n_active, last_row)
 }
 
-/// Weighs active rows against a sorted `i64` member slice (`scan.c::weigh_rows` sorted fast path).
-///
-/// Returns `(n_active, max_weight)`.
-pub fn weigh_rows_sorted(
+pub fn weigh_rows_sorted<T: Copy + Into<i64>>(
     sorted: &[i64],
-    n_raw: u16,
-    bs_mask: &[u64],
-    all_valid: bool,
-    member_valid: &[u64],
-    member_vals_i64: &[i64],
-    member_vals_i32: &[i32],
+    rows: impl Iterator<Item = usize>,
+    valid: impl Fn(usize) -> bool,
+    values: &[T],
     weight: &mut [u32],
     active_mask: &mut [u64],
-) -> (u16, u32) {
-    let nblocks = (n_raw as usize).div_ceil(64).min(active_mask.len());
-    for slot in active_mask.iter_mut().take(nblocks) {
-        *slot = 0;
-    }
-    let use_i32 = member_vals_i64.is_empty() && !member_vals_i32.is_empty();
-    let val_len = if use_i32 { member_vals_i32.len() } else { member_vals_i64.len() };
-    let mut n_active: u16 = 0;
-    let mut max_w: u32 = 0;
-    let limit = (n_raw as usize).min(weight.len()).min(val_len);
-    for r in 0..limit {
-        let blk = r >> 6;
-        let bit = 1u64 << (r & 63);
-        if blk < bs_mask.len() && (bs_mask[blk] & bit) != 0 {
-            let valid = all_valid || (blk < member_valid.len() && (member_valid[blk] & bit) != 0);
-            let key = if use_i32 { i64::from(member_vals_i32[r]) } else { member_vals_i64[r] };
-            let w = u32::from(valid && sorted_member_contains(sorted, key));
-            weight[r] = w;
-            if w != 0 {
-                if blk < active_mask.len() {
-                    active_mask[blk] |= bit;
-                }
-                n_active += 1;
-                if w > max_w {
-                    max_w = w;
-                }
-            }
+) -> u16 {
+    let mut count = 0;
+    for row in rows {
+        if valid(row) && sorted_member_contains(sorted, values[row].into()) {
+            weight[row] = 1;
+            active_mask[row >> 6] |= 1u64 << (row & 63);
+            count += 1;
         }
     }
-    (n_active, max_w)
+    count
 }
 
 /// Counts total `(member, key)` pairs (`scan.c::member_pairs`).

@@ -346,13 +346,14 @@ pub(crate) unsafe fn bind_cube(
         for c in 0..(sr.nfcols.max(0) as usize) {
             *pbr.fcol_dim.add(c) = -1;
         }
-        let sleaf = if !sr.scope_weights.is_null() {
-            let satt = (*sr.scope_weights.cast::<CSiftAggCol>()).attno;
+        let weights = sr.scope_weights.as_ref();
+        let sleaf = if let Some(weights) = weights {
+            let satt = weights.col.attno;
             if satt > 0 { *par.first.add(satt as usize) } else { -1 }
         } else {
             -1
         };
-        if !sift_agg_preagg_scope_bind(sr.scope_weights, o, cd, sleaf, pbr.scope.as_mut_ptr().cast()) {
+        if !sift_agg_preagg_scope_bind(weights, o, cd, sleaf, pbr.scope.as_mut_ptr().cast()) {
             return Ok(-1);
         }
         for i in 0..sr.keys.len() {

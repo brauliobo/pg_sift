@@ -360,12 +360,36 @@ pub struct CSiftAggPart {
     pub is_table: bool,
 }
 
+/// C-ABI mirror of `SiftScopeMemberWeight` (`src/agg/star/ffi.h`, size 16).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftScopeMemberWeight {
+    pub member: u64,
+    pub count: u32,
+    pub _pad: u32,
+}
+
+/// C-ABI mirror of `SiftScopeWeights` (`src/agg/star/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftScopeWeights {
+    pub col: CSiftAggCol,
+    pub cmp: *mut c_void,
+    pub hash: *mut c_void,
+    pub entries: *mut CSiftScopeMemberWeight,
+    pub mask: u32,
+    pub typlen: i16,
+    pub byval: bool,
+    pub sorted: *const i64,
+    pub nsorted: u32,
+}
+
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggSpec {
     pub cpu_rows: *const c_void,
-    pub scope_weights: *const c_void,
+    pub scope_weights: *const CSiftScopeWeights,
     pub relid: u32,
     pub is_table: bool,
     pub summary_alone: bool,
@@ -593,6 +617,7 @@ crate::from_zeros!(
     CSiftAggFunc,
     CSiftAggPart,
     CSiftAggSpec,
+    CSiftScopeWeights,
     CSiftVexprMaskIn,
     CSiftAggDerive,
     CSiftProjSpec,

@@ -3,8 +3,6 @@ use crate::source::totals;
 use crate::stats::colstat;
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
-use sift_abi::acc::Acc;
-#[cfg(feature = "host-pg")]
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
 use sift_abi::handles::SiftPart;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -343,25 +341,6 @@ pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mu
                 (*acc.add(j)).n = rows as i64;
             }
         }
-    }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn scope_scale_all(spec_p: *const CSiftAggSpec, acc_p: *mut Acc, mult: u32) -> bool {
-    unsafe {
-        use sift_abi::agg::SAGG_COUNT_DISTINCT;
-        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-        let s = &*spec_p.cast::<CSiftAggSpec>();
-        let accs = acc_p.cast::<sift_abi::acc::Acc>();
-        for j in 0..s.calls.len() {
-            let a = s.calls.as_ptr().add(j);
-            if (*a).kind == SAGG_COUNT_DISTINCT {
-                continue;
-            }
-            if !sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc(a.cast(), accs.add(j), mult) {
-                return false;
-            }
-        }
-        true
     }
 }
 #[cfg(feature = "host-pg")]

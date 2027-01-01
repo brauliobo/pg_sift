@@ -1,7 +1,7 @@
 pub(crate) use crate::f2::scope::leaf::unnest_expr::{
     u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc, u_pg_kexpr_open,
     u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate, u_pg_row_tests_eval,
-    u_pg_row_tests_open, u_pg_scope_row_wanted,
+    u_pg_row_tests_open,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_pairs::t_pg_node_pred;
 pub(crate) use crate::f2::scope::leaf::unnest_plan::{

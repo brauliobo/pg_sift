@@ -90,7 +90,7 @@
 1	postgres/exec/store/sections.c	CInspRelInfo	e7a2fb90a2e0	C mirror
 1	postgres/exec/store/sections.c	CInspScopeLens	7de33674b90f	C mirror
 1	postgres/exec/store/sections.c	F2eField	d4734584a1a5	C mirror
-1	postgres/include/agg/engine.h	CSiftAggSpec	bc64c09426e7	C mirror
+1	postgres/include/agg/engine.h	CSiftAggSpec	51f8c717ba14	C mirror
 1	postgres/include/agg/ext.h	CSiftAggExt	4b881a00e78c	C mirror
 1	postgres/include/agg/gen/gen.h	CSiftAggParWorkerStats	ee5ff1ab88c7	C mirror
 1	postgres/include/agg/planning.h	CSiftAggSource	6478e08c02e1	C mirror

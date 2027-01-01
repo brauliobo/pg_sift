@@ -462,8 +462,7 @@ impl<'p> ScopePlan<'p> {
         }
     }
 }
-pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
-pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
+pub use sift_pg_base::abi::agg_types::{CSiftScopeMemberWeight, CSiftScopeWeights};
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

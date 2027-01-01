@@ -590,18 +590,15 @@ impl ScopeScan {
             weights.entries =
                 exec::huge_zero(unsafe { PgRef::from_raw(exec::current_context()?) }, bytes as u64)?.cast();
             weights.mask = (slots - 1) as u32;
+            let entries = unsafe { sift_pg_base::guard::opt_slice_mut(weights.entries, slots) };
             let counts = members.weights().filter(|_| !spec.once);
             for (at, &value) in members.values().iter().enumerate() {
                 let count = counts.map_or(1, |counts| counts[at]);
-                let entry = CSiftScopeMemberWeight { member: value as u64, count, _pad: 0 };
-                let slot = weight_entry(&weights, value as u64)?;
-                // SAFETY: the table has more slots than members, so `slot` is one of them.
-                unsafe { *slot = entry };
+                let slot = unsafe { weight_slot(&weights, entries, value as u64)? };
+                entries[slot] = CSiftScopeMemberWeight { member: value as u64, count, _pad: 0 };
             }
             let weighted = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
-            // SAFETY: the copy has room for one plan.
-            unsafe { sift_pg_base::guard::copy_opt(scan, weighted, 1) };
-            exec::set_aggspec_scope_weights(weighted.cast(), (&raw const weights) as *mut PgNode)?;
+            unsafe { weighted.write(CSiftAggSpec { scope_weights: &weights, ..*scan }) };
             scan = weighted;
         }
         let mut input = source.scan;

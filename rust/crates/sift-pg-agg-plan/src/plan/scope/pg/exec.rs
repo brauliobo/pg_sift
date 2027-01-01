@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set};
 use crate::plan::host::fields::*;
 use crate::plan::host::{pg, snapshot};
 use core::ptr;
@@ -137,10 +137,6 @@ pub fn own(a: *mut PgNode, value0: *mut PgNode, value1: *mut PgNode) -> Result<(
 }
 pub fn scope_shell(a: NodeOpt<'_>, value0: u64, value1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::scope_shell(a.as_ptr(), value1.as_ptr(), i64::from(value0 != 0))
-}
-pub fn set_aggspec_scope_weights(a: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_SIFTAGGSPEC_SCOPE_WEIGHTS, value1);
-    Ok(())
 }
 pub fn runtime_keys(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(), SiftError> {
     pg::runtime_keys(a, b, value0 as i64)?;

@@ -11,8 +11,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 pub use sift_agg_exec::win_topn_abi_types::{
-    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftScopeMemberWeight, CSiftTextSlot, CSiftTournKey,
-    CSiftTournStats, CSiftWinFrameSpec, CSiftWinShapeFunc,
+    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftTextSlot, CSiftTournKey, CSiftTournStats,
+    CSiftWinFrameSpec, CSiftWinShapeFunc,
 };
 /// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]
@@ -291,20 +291,6 @@ pub struct CSiftCardStatsView {
     pub ensure_col: Option<unsafe extern "C" fn(*const CSiftCardStatsView, u32)>,
     _tail: [u8; 40],
 }
-/// C-ABI mirror of `SiftScopeWeights` (`src/agg/star/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeWeights<Col = CSiftAggCol> {
-    pub col: Col,
-    pub cmp: *mut c_void,
-    pub hash: *mut c_void,
-    pub entries: *mut CSiftScopeMemberWeight,
-    pub mask: u32,
-    pub typlen: i16,
-    pub byval: bool,
-    pub sorted: *const i64,
-    pub nsorted: u32,
-}
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 pub use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -448,6 +434,3 @@ pub struct CTwoArm {
 pub use crate::abi::vec::CSiftRecBuf;
 pub use crate::generic::eval::CAggGen;
 pub use crate::two::abi::{CTwoDim, CTwoPlan};
-
-// SAFETY: all fields accept all-zero bytes.
-unsafe impl<Col: sift_pg_base::zero::FromZeros> sift_pg_base::zero::FromZeros for CSiftScopeWeights<Col> {}

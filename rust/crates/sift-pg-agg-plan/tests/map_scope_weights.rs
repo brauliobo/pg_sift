@@ -15,9 +15,46 @@ fn weighted_map_fold_checks_every_aggregate_before_scaling() {
     calls[1].kind = SAGG_SUM;
     calls[1].arg.typid = 701;
     let mut spec = CSiftAggSpec::new_zeroed();
-    spec.scope_weights = core::ptr::from_ref(&weights).cast();
+    spec.scope_weights = &weights;
     // SAFETY: the calls live unchanged through both decisions.
     spec.calls = unsafe { CountedArray::from_raw(calls.as_ptr(), calls.len()).unwrap() };
     assert!(sift_agg_scope_spec_scalable(&spec, false));
     assert!(!sift_agg_scope_spec_scalable(&spec, true));
+}
+
+#[test]
+fn weighted_batches_choose_replay_for_frozen_groups_and_exact_sums() {
+    use sift_scope_plan::scan::{ScanWeightMode::*, fold_agg_plan};
+
+    for (modes, accepts_cells, expected) in [
+        ([Idempotent, Idempotent], false, Idempotent),
+        ([Scalable, Idempotent], true, Scalable),
+        ([Scalable, Idempotent], false, Loop),
+        ([Loop, Scalable], true, Loop),
+        ([Scalable, Loop], true, Loop),
+    ] {
+        assert_eq!(fold_agg_plan(modes, accepts_cells), expected);
+    }
+}
+
+#[test]
+fn sorted_members_respect_selection_and_nulls_across_mask_words() {
+    use sift_scope_plan::scan::weigh_rows_sorted;
+
+    let values = core::array::from_fn::<_, 67, _>(|row| row as i32 - 64);
+    for wide in [false, true] {
+        let mut weights = [0; 67];
+        let mut mask = [0; 2];
+        let members = [-64, -63, -1, 0, 2];
+        let rows = (0..67).filter(|&r| r != 1);
+        let valid = |r| r != 64;
+        let count = if wide {
+            weigh_rows_sorted(&members, rows, valid, &values.map(i64::from), &mut weights, &mut mask)
+        } else {
+            weigh_rows_sorted(&members, rows, valid, &values, &mut weights, &mut mask)
+        };
+        assert_eq!(count, 3);
+        assert_eq!(mask, [1 | (1 << 63), 4]);
+        assert_eq!(weights, core::array::from_fn(|r| u32::from(matches!(r, 0 | 63 | 66))));
+    }
 }

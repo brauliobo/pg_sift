@@ -1,7 +1,6 @@
-use crate::pg::NodeOpt;
-use sift_abi::PgNode;
 use sift_abi::acc::Acc;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_agg_exec::views::{SelView, VecView};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 mod cells;
@@ -9,12 +8,8 @@ mod cells;
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::guard;
-use crate::hooks::sift_agg_group_update_cells;
 use crate::plan::abi::scope::{CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col};
 use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MAX_KEYS};
-use crate::plan::host::client::fd_get;
-use crate::plan::host::fields::FD_SIFTAGGGROUP_SPEC;
-use crate::plan::host::invoke;
 use crate::plan::node::datum::vec_datum_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
@@ -22,7 +17,7 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u, pg_alloc_typed, pg_free,
     scope_pg_call, u2p,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_host::SiftError;
@@ -37,133 +32,98 @@ use sift_scope_plan::scan::{
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 pub use sift_pg_base::abi::agg_types::CScopeMemberArrays as CSiftScopeMembers;
 const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
-#[inline]
-fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51afd7ed558ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ceb9fe1a85ec53);
-    k ^ (k >> 33)
-}
 fn scope_cmp(cmp_finfo: u64, a: u64, b: u64) -> Result<i32, SiftError> {
     Ok(tail::compare_values(cmp_finfo, C_COLLATION_OID, a, b)? as i32)
 }
-pub fn weight_entry(w: *const CSiftScopeWeights, value: u64) -> Result<*mut CSiftScopeMemberWeight, SiftError> {
-    unsafe {
-        let wt = &*w;
-        let hash = if wt.hash.is_null() {
-            fmix64(value) as u32
-        } else {
-            tail::hash_value(PgRef::from_raw(wt.hash.cast()), value)? as u32
-        };
-        let mut i = hash & wt.mask;
-        loop {
-            let e = &crate::guard::opt_slice(wt.entries, wt.mask as usize + 1)[i as usize];
-            if e.count == 0 {
-                break;
-            }
-            let eq = if wt.hash.is_null() {
-                e.member == value
-            } else {
-                scope_cmp((wt.cmp) as usize as u64, e.member, value)? == 0
-            };
-            if eq {
-                break;
-            }
-            i = (i + 1) & wt.mask;
+unsafe fn weight_slot(
+    w: &CSiftScopeWeights,
+    entries: &[CSiftScopeMemberWeight],
+    value: u64,
+) -> Result<usize, SiftError> {
+    let hash = if w.hash.is_null() {
+        sift_abi::hash::fmix64(value) as u32
+    } else {
+        tail::hash_value(unsafe { PgRef::from_raw(w.hash.cast()) }, value)? as u32
+    };
+    let mut i = hash & w.mask;
+    loop {
+        let e = &entries[i as usize];
+        if e.count == 0 {
+            return Ok(i as usize);
         }
-        Ok(wt.entries.add(i as usize))
+        let found =
+            if w.hash.is_null() { e.member == value } else { scope_cmp(w.cmp as usize as u64, e.member, value)? == 0 };
+        if found {
+            return Ok(i as usize);
+        }
+        i = (i + 1) & w.mask;
     }
 }
-pub fn weight_lookup_nonbyval(w: *const CSiftScopeWeights, val: u64) -> Result<u32, SiftError> {
-    let e = weight_entry(w, val)?;
-    Ok(unsafe { (*e).count })
+pub(super) unsafe fn weight_lookup(w: &CSiftScopeWeights, value: u64) -> Result<u32, SiftError> {
+    unsafe {
+        let entries = guard::opt_slice(w.entries, w.mask as usize + 1);
+        Ok(entries[weight_slot(w, entries, value)?].count)
+    }
 }
-pub unsafe fn sift_agg_scope_weight_str(w: *const CSiftScopeWeights, s: *const c_char, len: c_int) -> u32 {
+pub unsafe fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> u32 {
     unsafe {
         scope_pg_call(0, || {
-            let td = tail::text_with_len(PgRef::from_raw(s as *mut PgNode), len as u64)?;
-            let cnt = (*weight_entry(w, (td) as usize as u64)?).count;
+            let td = tail::text_with_len(PgRef::from_raw(bytes.as_ptr().cast_mut().cast()), bytes.len() as u64)?;
+            let count = weight_lookup(w, td as usize as u64)?;
             pg_free(td)?;
-            Ok(cnt)
+            Ok(count)
         })
     }
 }
-fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
-    if v.all_valid {
-        return true;
-    }
-    let idx = (row >> 6) as usize;
-    unsafe { ((guard::opt_slice(v.valid_mut_ptr(), idx + 1)[idx] >> (row & 63)) & 1) != 0 }
-}
-fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
-    unsafe { v.int_at(row as usize) }
-}
-fn row_weight(w: *const CSiftScopeWeights, member: *const CSiftVec, row: u16) -> Result<u32, SiftError> {
+pub unsafe fn row_weight(wt: &CSiftScopeWeights, mv: VecView<'_>, row: u16) -> Result<u32, SiftError> {
     unsafe {
-        let (wt, mv) = (&*w, &*member);
         if !wt.sorted.is_null() {
-            if !vec_valid_at(mv, row) {
+            if !mv.is_valid(row as usize) {
                 return Ok(0);
             }
             let s = guard::opt_slice(wt.sorted, wt.nsorted as usize);
-            return Ok(u32::from(sorted_member_contains(s, vec_int_at(mv, row))));
+            return Ok(u32::from(sorted_member_contains(s, mv.int_at(row as usize))));
         }
-        let (value, is_null) = vec_datum_res(mv, row, wt.col.typid, 0)?;
+        let (value, is_null) = vec_datum_res(mv.raw(), row, wt.col.typid, 0)?;
         if is_null {
             return Ok(0);
         }
-        let cnt = (*weight_entry(w, value)?).count;
+        let cnt = weight_lookup(wt, value)?;
         if !wt.byval && mv.ty() != SVEC_DATUM {
             pg_free(crate::pg::node_ptr(value))?;
         }
         Ok(cnt)
     }
 }
-pub fn scan_weigh_rows(
-    w: *const CSiftScopeWeights,
-    member: *const CSiftVec,
-    bs: *const CSiftBatchSel,
-    weight: *mut u32,
-    active: *mut CSiftBatchSel,
+pub(super) unsafe fn scan_weigh_rows(
+    wt: &CSiftScopeWeights,
+    mv: &CSiftVec,
+    bsel: &CSiftBatchSel,
+    w_sl: &mut [u32; sift_vec::VEC_LEN],
+    active: &mut CSiftBatchSel,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let (wt, mv, bsel) = (&*w, &*member, &*bs);
-        let active = &mut *active;
-        *active = FromZeros::new_zeroed();
         active.n_raw = bsel.n_raw;
-        let n_raw = bsel.n_raw as usize;
-        let w_sl = guard::opt_slice_mut(weight, n_raw);
-        let a_mask = &mut active.mask;
-        if !wt.sorted.is_null() && (mv.ty() == SVEC_I64 || mv.ty() == SVEC_I32) {
+        let mv = VecView::with_len(mv, bsel.n_raw as usize);
+        let rows = SelView::new(bsel).iter_active();
+        if !wt.sorted.is_null() && matches!(mv.ty(), SVEC_I64 | SVEC_I32) {
             let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
-            let mv_valid = if mv.all_valid { &[] } else { guard::opt_slice(mv.valid_mut_ptr(), (n_raw + 63) / 64) };
-            let (na, mx) = if mv.ty() == SVEC_I64 {
-                let vals = {
-                    let ptr: *const i64 = mv.data_mut_ptr().cast();
-                    guard::opt_slice(ptr, n_raw)
-                };
-                weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, vals, &[], w_sl, a_mask)
+            let valid = |r| mv.is_valid(r);
+            active.n_active = if mv.ty() == SVEC_I64 {
+                weigh_rows_sorted(sorted, rows, valid, mv.i64s(), w_sl, &mut active.mask)
             } else {
-                let vals = {
-                    let ptr: *const i32 = mv.data_mut_ptr().cast();
-                    guard::opt_slice(ptr, n_raw)
-                };
-                weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, &[], vals, w_sl, a_mask)
+                weigh_rows_sorted(sorted, rows, valid, mv.i32s(), w_sl, &mut active.mask)
             };
-            active.n_active = na;
-            return Ok(mx);
+            return Ok(u32::from(active.n_active != 0));
         }
         let (mut max_w, mut n_act) = (0u32, 0u16);
-        for row in 0..bsel.n_raw {
-            if ((bsel.mask[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-                let rw = row_weight(w, member, row)?;
-                w_sl[row as usize] = rw;
-                if rw != 0 {
-                    a_mask[(row >> 6) as usize] |= 1u64 << (row & 63);
-                    n_act += 1;
-                    max_w = max_w.max(rw);
-                }
+        for row in rows {
+            let rw = row_weight(wt, mv, row as u16)?;
+            w_sl[row] = rw;
+            if rw != 0 {
+                active.mask[row >> 6] |= 1u64 << (row & 63);
+                n_act += 1;
+                max_w = max_w.max(rw);
             }
         }
         active.n_active = n_act;
@@ -171,110 +131,80 @@ pub fn scan_weigh_rows(
     }
 }
 fn scale_agg_cell(
-    a: *const CSiftAggCall,
-    acc: *mut Acc,
-    v: *const CSiftVec,
+    ac: &CSiftAggCall,
+    acc_r: &mut Acc,
+    v: Option<&CSiftVec>,
     r: u16,
     extra: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (ac, acc_r) = (&*a, &mut *acc);
-        let fl = cells::flags(ac, v.as_ref(), r)?;
-        let takes_nan = (fl & 1) != 0;
-        let sum_wide = (fl & 2) != 0;
-        let nan_row = (fl & 4) != 0;
-        let valid = (fl & 8) != 0;
-        if ac.kind == 0 || (valid && ac.kind == 1) {
-            acc_r.n = i64::from(extra);
-            return Ok(());
-        }
-        if !valid {
-            if takes_nan && nan_row {
-                if sum_wide {
-                    cells::set_nan(acc_r)?;
-                } else {
-                    acc_r.aux = i64::from(extra);
-                }
-            }
-            return Ok(());
-        }
-        let vec_r = &*v;
-        if vec_r.ty() == SVEC_F64 {
-            let mut cols = [0i64; 3];
-            if cells::fsum_add(ac, acc_r, vec_r, r, &mut cols)? >= 0 {
-                scale_fsum_cols(&mut cols, extra);
-                cells::fsum_set(acc_r, &cols)?;
-            }
-            acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
-        } else if sum_wide {
-            let mut step = Acc::default();
-            step.n = 1;
-            cells::add_row(&mut step, vec_r, r)?;
-            let mut m = extra;
-            while m != 0 {
-                if (m & 1) != 0 {
-                    cells::combine(acc_r, &step)?;
-                }
-                if m > 1 {
-                    let dbl = step;
-                    cells::combine(&mut step, &dbl)?;
-                }
-                m >>= 1;
-            }
-        } else {
-            let val = cells::narrow_int(vec_r, r)?;
-            let (lo, hi) = scale_i64_to_i128(val, extra);
-            cells::set_i128(acc_r, lo, hi)?;
-            acc_r.n = i64::from(extra);
-        }
-        Ok(())
+    let fl = cells::flags(ac, v, r)?;
+    let takes_nan = (fl & 1) != 0;
+    let sum_wide = (fl & 2) != 0;
+    let nan_row = (fl & 4) != 0;
+    let valid = (fl & 8) != 0;
+    if ac.kind == 0 || (valid && ac.kind == 1) {
+        acc_r.n = i64::from(extra);
+        return Ok(());
     }
+    if !valid {
+        if takes_nan && nan_row {
+            if sum_wide {
+                cells::set_nan(acc_r)?;
+            } else {
+                acc_r.aux = i64::from(extra);
+            }
+        }
+        return Ok(());
+    }
+    let vec_r = v.ok_or_else(|| SiftError::invariant("missing aggregate input for a valid scope row"))?;
+    if vec_r.ty() == SVEC_F64 {
+        let mut cols = [0i64; 3];
+        if cells::fsum_add(ac, acc_r, vec_r, r, &mut cols)? >= 0 {
+            scale_fsum_cols(&mut cols, extra);
+            cells::fsum_set(acc_r, &cols)?;
+        }
+        acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
+    } else if sum_wide {
+        let mut step = Acc::default();
+        step.n = 1;
+        cells::add_row(&mut step, vec_r, r)?;
+        let mut m = extra;
+        while m != 0 {
+            if (m & 1) != 0 {
+                cells::combine(acc_r, &step)?;
+            }
+            if m > 1 {
+                let dbl = step;
+                cells::combine(&mut step, &dbl)?;
+            }
+            m >>= 1;
+        }
+    } else {
+        let val = cells::narrow_int(vec_r, r)?;
+        let (lo, hi) = scale_i64_to_i128(val, extra);
+        cells::set_i128(acc_r, lo, hi)?;
+        acc_r.n = i64::from(extra);
+    }
+    Ok(())
 }
-pub fn scan_fold_scaled(
-    group: NodeOpt<'_>,
-    extra_bs: *const CSiftBatchSel,
+pub(super) fn scaled_cells<'a>(
+    spec: &CSiftAggSpec,
+    extra: &CSiftBatchSel,
     last_row: u16,
-    weight: *const u32,
-    keys: *const *mut CSiftVec,
-    args: *const *mut CSiftVec,
-) -> Result<(), SiftError> {
-    unsafe {
-        let sp_ptr = crate::pg::node_ptr(fd_get(group.as_ptr(), FD_SIFTAGGGROUP_SPEC));
-        let spec = &*sp_ptr.cast::<CSiftAggSpec>();
-        let naggs = spec.calls.len();
-        let exact_fl = (guc_snapshot()?.0 & 16) != 0;
-        let total_cells = (usize::from(last_row) + 1) * naggs;
-        let mut cells: Vec<Acc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
-        let ebs = &*extra_bs;
-        let weight = crate::guard::opt_slice(weight, usize::from(ebs.n_raw));
-        let arguments = crate::guard::opt_slice(args, naggs);
-        let nblocks = (usize::from(ebs.n_raw) + 63) / 64;
-        for block in 0..nblocks {
-            let mut rem = ebs.mask[block];
-            while rem != 0 {
-                let r = (block * 64 + rem.trailing_zeros() as usize) as u16;
-                rem &= rem - 1;
-                let row_base = usize::from(r) * naggs;
-                let w_extra = weight[usize::from(r)] - 1;
-                for j in 0..naggs {
-                    let agg_ptr = spec.calls.as_ptr().add(j);
-                    let agg = &*agg_ptr;
-                    let is_f64 = nodes::type_class(u64::from(agg.arg.typid))?[0] == 3;
-                    if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
-                        let arg_v = arguments[j];
-                        scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;
-                    }
-                }
+    weight: &[u32],
+    argument: impl Fn(usize) -> Option<&'a CSiftVec>,
+    exact: bool,
+) -> Result<Vec<Acc>, SiftError> {
+    let naggs = spec.calls.len();
+    let total_cells = (usize::from(last_row) + 1) * naggs;
+    let mut cells = vec![Acc::default(); total_cells.max(1)];
+    for row in SelView::new(extra).iter_active() {
+        for (j, agg) in spec.calls.iter().enumerate() {
+            let is_float = nodes::type_class(u64::from(agg.arg.typid))?[0] == 3;
+            if scan_weight_mode(agg.kind, is_float, exact) == sift_scope_plan::scan::ScanWeightMode::Scalable {
+                scale_agg_cell(agg, &mut cells[row * naggs + j], argument(j), row as u16, weight[row] - 1)?;
             }
         }
-        invoke::void_ptr_ptr_ptr_ptr_ptr(
-            sift_agg_group_update_cells as *mut PgNode,
-            group.as_ptr(),
-            extra_bs.cast_mut().cast(),
-            keys.cast_mut().cast(),
-            args.cast_mut().cast(),
-            cells.as_mut_ptr().cast(),
-        )?;
-        Ok(())
     }
+    Ok(cells)
 }

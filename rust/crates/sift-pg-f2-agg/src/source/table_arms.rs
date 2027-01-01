@@ -24,10 +24,10 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::table_dict_leaves_mask;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
-use sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights;
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
+use sift_pg_base::abi::agg_types::CSiftScopeWeights;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
@@ -42,13 +42,8 @@ struct CFoldCol {
     cls: c_int,
     scale: c_int,
 }
-pub(crate) unsafe fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
-    unsafe {
-        let Some(w) = w.cast::<CSiftScopeWeights>().as_ref() else {
-            return false;
-        };
-        !w.entries.is_null() && opt_slice(w.entries, w.mask as usize + 1).iter().all(|entry| entry.count <= 1)
-    }
+pub(crate) unsafe fn sift_f2_agg_unit_weights(w: &CSiftScopeWeights) -> bool {
+    unsafe { !w.entries.is_null() && opt_slice(w.entries, w.mask as usize + 1).iter().all(|entry| entry.count <= 1) }
 }
 pub(crate) unsafe fn sift_f2_agg_has_key(keys: *const c_void, nkeys: c_int, attno: i16) -> bool {
     unsafe {
@@ -142,11 +137,12 @@ unsafe fn scope_table_unit_quals(
     Ok(unsafe {
         let scan = &mut *s.cast::<CAggScan>();
         let spec = &*scan.spec;
-        let w = spec.scope_weights;
-        if !sift_f2_agg_unit_weights(w) {
+        let Some(weights) = spec.scope_weights.as_ref() else {
+            return Ok(false);
+        };
+        if !sift_f2_agg_unit_weights(weights) {
             return Ok(false);
         }
-        let weights = &*w.cast::<CSiftScopeWeights>();
         let (byval, attno, typid, scale, jleaf) =
             (weights.byval, weights.col.attno, weights.col.typid, weights.col.scale, weights.col.jleaf);
         if !byval || jleaf != 0 || scale != 0 || attno <= 0 {

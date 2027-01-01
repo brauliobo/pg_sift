@@ -13,7 +13,7 @@ use crate::abi::pg_leaves::{
     sift_pwt_keys, sift_pwt_search, sift_pwt_usage_size, string_to_node_try, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
-use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
+use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::group::abi::CSiftAggGroup;
 use crate::guard::run_ffi;
 use crate::host::sift_rs_par_scope_mergeable;
@@ -42,6 +42,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::abi::agg_types::{CSiftScopeMemberWeight, CSiftScopeWeights};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -209,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     }
                     w.entries = copy_entries;
                 }
-                sp_r.scope_weights = ptr::from_mut(w).cast();
+                sp_r.scope_weights = w;
             }
             let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
             let (relid, jsonqual, indexqual) = (sp_r.relid, sp_r.jsonqual, sp_r.indexqual);
@@ -361,7 +362,7 @@ pub unsafe fn sift_agg_par_run(
                     let mut pinfo = fast_workers(&*pcxt.cast());
                     let usage_sz = sift_pwt_usage_size();
                     let ub = (pinfo[0] as usize) * usage_sz;
-                    let wt = (*src_r.spec).scope_weights.cast::<CSiftScopeWeights>();
+                    let wt = (*src_r.spec).scope_weights;
                     let psrc = &*(*pn).sources;
                     let rtk_sz = rtk_size(psrc.rtkeys.cast(), psrc.nrt)?;
                     let snap_sz = c_try(|| EstimateSnapshotSpace((*pn).snap))?;

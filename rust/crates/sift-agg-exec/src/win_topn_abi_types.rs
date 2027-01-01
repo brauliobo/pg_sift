@@ -14,15 +14,6 @@ pub struct CSiftColCardStats {
     pub _tail: [u8; 472],
 }
 
-/// C-ABI mirror of `SiftScopeMemberWeight` (`src/agg/star/ffi.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeMemberWeight {
-    pub member: u64,
-    pub count: u32,
-    pub _pad: u32,
-}
-
 /// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`, size 2).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

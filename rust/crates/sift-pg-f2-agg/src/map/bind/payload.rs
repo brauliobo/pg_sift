@@ -133,9 +133,9 @@ unsafe fn bind_cubes_rs(
             let Some((nf_covered, mut fb)) = bind_dims_rs(mr, or, cd, &mut try_pb, &mut aggs)? else {
                 continue;
             };
-            if !mr_spec.scope_weights.is_null() {
+            if let Some(weights) = mr_spec.scope_weights.as_ref() {
                 let raw = u.scope_leaf();
-                if !sift_agg_preagg_scope_bind(mr_spec.scope_weights, or, cd, raw, ptr::addr_of_mut!(try_pb.scope)) {
+                if !sift_agg_preagg_scope_bind(Some(weights), or, cd, raw, ptr::addr_of_mut!(try_pb.scope)) {
                     continue;
                 }
             }

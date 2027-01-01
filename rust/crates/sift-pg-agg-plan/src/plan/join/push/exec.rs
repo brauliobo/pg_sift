@@ -239,7 +239,7 @@ fn push_scan(
     let fv = pg_var_info(fvar.as_ptr())?;
     let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
     weights.col = CSiftAggCol { attno: i32::from(fv.1), typid: fv.2, ..FromZeros::new_zeroed() };
-    weights.sorted = vals.as_ptr().cast_mut().cast();
+    weights.sorted = vals.as_ptr();
     weights.nsorted = vals.len() as u32;
     weights.byval = true;
     let mut spec: CSiftAggSpec = unsafe { *st.spec.cast::<CSiftAggSpec>() };
@@ -264,7 +264,7 @@ fn push_scan(
         let iql = crate::pg::node_ptr(list_append(list_copy(spec.indexqual.cast())?, q)?);
         spec.indexqual = iql.cast();
     } else {
-        spec.scope_weights = (&raw const weights).cast();
+        spec.scope_weights = &weights;
     }
     #[cfg(feature = "testing")]
     unsafe {

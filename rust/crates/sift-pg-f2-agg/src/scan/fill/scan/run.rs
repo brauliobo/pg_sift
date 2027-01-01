@@ -20,7 +20,6 @@ use sift_f2_agg::scan::plan::{SC_CUBES, SC_PAR, SC_PIN, SC_PREAGG, SC_STAT, agg_
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
-use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::error::pg_try;
@@ -190,9 +189,8 @@ pub(crate) unsafe fn scan_run(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut unit_spec: CSiftAggSpec;
-        let sw_ptr = (&*sr.spec).scope_weights;
-        if let Some(sw) = sw_ptr.cast::<CSiftScopeWeights>().as_ref()
-            && sift_f2_agg_unit_weights(sw_ptr.cast())
+        if let Some(sw) = (*sr.spec).scope_weights.as_ref()
+            && sift_f2_agg_unit_weights(sw)
             && sift_f2_agg_has_key(keys.cast(), nkeys, sw.col.attno as i16)
         {
             unit_spec = *sr.spec;

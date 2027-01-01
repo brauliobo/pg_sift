@@ -13,9 +13,8 @@ use sift_f2_agg::scan::plan::{AGG_DCAP_BLOCK, AGG_DCAP_FILTER};
 use sift_host::SiftError;
 use sift_pg_agg_exec::common::vec_takes_nan;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe;
-use sift_pg_agg_exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
+use sift_pg_agg_exec::expr_str::sift_vx_out_init_sized;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
-use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
 use sift_pg_base::pg::error::pg_try;
@@ -179,10 +178,8 @@ pub(crate) unsafe fn planned_col_slots(s: &CAggScan, first: *const c_int) -> Res
                 n += col_slots(s, first, &*vc)?;
             }
         }
-        if !spec.scope_weights.is_null() {
-            let sw = &*spec.scope_weights.cast::<CSiftScopeWeights>();
-            let sc: CSiftAggCol = *ptr::from_ref(&sw.col).cast::<CSiftAggCol>();
-            n += col_slots(s, first, &sc)?;
+        if let Some(sw) = spec.scope_weights.as_ref() {
+            n += col_slots(s, first, &sw.col)?;
         }
         for k in 0..(spec.nderive.max(0) as usize) {
             let d = &spec.derive[k];

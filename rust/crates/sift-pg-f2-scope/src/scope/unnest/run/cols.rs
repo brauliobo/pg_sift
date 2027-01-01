@@ -306,12 +306,8 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
                 return Err(e);
             }
         }
-        u.scope_col = if !spec.scope_weights.is_null() {
-            let sw_col = &*spec.scope_weights.cast::<CSiftAggCol>();
-            col_index(u, r, sw_col, false)?
-        } else {
-            -1
-        };
+        u.scope_col =
+            if let Some(weights) = spec.scope_weights.as_ref() { col_index(u, r, &weights.col, false)? } else { -1 };
         for k in 0..(u.ntests.max(0) as usize) {
             let xt = &x.test[k];
             for c in 0..(xt.ncmps.max(0) as usize) {
