@@ -374,7 +374,7 @@ pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, a
     if at_end {
         let top_xid = crate::leaf::lock_top_xid()? as u32;
         unsafe {
-            sift_col_delta_stage_normalize_top(stage, top_xid);
+            sift_col_delta_stage_normalize_top(&mut *stage, top_xid);
             sift_col_delta_stage_coalesce(stage)?;
         }
     }

@@ -328,12 +328,11 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
 }
 /// # Safety
 /// The view was parsed and its unit bytes outlive the slice.
-unsafe fn row_starts<'a>(v: &SiftCUnitViewC) -> &'a [u32] {
+pub(crate) unsafe fn row_starts(v: &SiftCUnitViewC) -> &[u32] {
     unsafe { opt_slice(v.rowstart, v.npages as usize + 1) }
 }
-fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
-    let rs = unsafe { row_starts(v) };
-    let (mut lo, mut hi) = (0u32, v.npages);
+fn row_page_inner(rs: &[u32], row: u32) -> u32 {
+    let (mut lo, mut hi) = (0u32, (rs.len() - 1) as u32);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
         if rs[mid as usize] <= row {
@@ -356,23 +355,20 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
                 return Ok(());
             }
             keyed_load_inner(&mut *v.cast_mut())?;
-            *page_out = row_page_inner(&*v, row);
+            *page_out = row_page_inner(row_starts(&*v), row);
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn sift_cunit_row_page_from(vr: &SiftCUnitViewC, p: u32, row: u32) -> u32 {
-    unsafe {
-        let rs = row_starts(vr);
-        if row < rs[p as usize + 1] {
-            return p;
-        }
-        if p + 1 < vr.npages && row < rs[p as usize + 2] {
-            return p + 1;
-        }
-        row_page_inner(vr, row)
+pub(crate) fn sift_cunit_row_page_from(rs: &[u32], p: u32, row: u32) -> u32 {
+    if row < rs[p as usize + 1] {
+        return p;
     }
+    if rs.get(p as usize + 2).is_some_and(|&end| row < end) {
+        return p + 1;
+    }
+    row_page_inner(rs, row)
 }
 pub unsafe extern "C" fn sift_rs_cunit_keys(
     v: *const SiftCUnitViewC,
@@ -549,7 +545,7 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
                 if k >= oslice.len() {
                     break;
                 }
-                p = sift_cunit_row_page_from(vr, p, oslice[k]);
+                p = sift_cunit_row_page_from(rs, p, oslice[k]);
                 let blk = u64::from(blocks[p as usize]) << 16;
                 let end = rs[p as usize + 1];
                 let mut prev = 0u32;

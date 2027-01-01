@@ -7,7 +7,7 @@ use crate::core::unit::{
     sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets,
 };
 use crate::core::unit_read::{
-    page_block, sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_offmask_at,
+    page_block, row_starts, sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_offmask_at,
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
 #[cfg(feature = "testing")]
@@ -271,9 +271,10 @@ impl VetCursor<'_> {
     fn next(&mut self) -> Result<bool, SiftError> {
         let nw = self.bits.len() as u32;
         while self.r < nw * 64 {
-            self.p = unsafe { sift_cunit_row_page_from(&self.cu.v, self.p, self.r) };
-            self.lo = unsafe { *self.cu.v.rowstart.add(self.p as usize) };
-            self.hi = unsafe { *self.cu.v.rowstart.add(self.p as usize + 1) };
+            let starts = unsafe { row_starts(&self.cu.v) };
+            self.p = sift_cunit_row_page_from(starts, self.p, self.r);
+            self.lo = starts[self.p as usize];
+            self.hi = starts[self.p as usize + 1];
             let blk = unsafe { page_block(&self.cu.v, self.cu.sb, self.p)? };
             self.blk = blk;
             let bit_idx = if self.cu.v.keyed { self.p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
