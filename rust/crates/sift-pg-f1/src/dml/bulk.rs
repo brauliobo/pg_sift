@@ -1,7 +1,7 @@
 //! Copies rows of a table into new segments, in the order they come in.
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::core::batch::SiftColRowC;
-use crate::dml::c_prims::mcxt_create_default;
+use crate::dml::c_prims::default_mcxt;
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh, wbuf_page_rs};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::schema_of_rs;
@@ -23,9 +23,9 @@ use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::pages::PgPages;
-use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_col::host::types::SiftColBatchC;
 use sift_table_f1::gcache_engine::F1BulkPlan;
 use sift_table_f1::promote_gscan_engine::plan_bulk_copy_segments;
@@ -112,23 +112,21 @@ impl<'r> BulkWriter<'r> {
         seg: &CSiftSegEntry,
         keep: &mut impl FnMut(&CSiftTblRowVer) -> Result<bool, SiftError>,
     ) -> Result<(), SiftError> {
-        let cx = mcxt_create_default(None)?;
-        // SAFETY: the context is new and outlives the segment and the batch.
-        let (_own, _cx) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx)) };
-        let mut seg = OpenSegment::open(old, seg, _own.as_ref().map(PgMemCtx::mcxt))?;
+        let owner = default_mcxt()?;
+        let cx = owner.mcxt();
+        // SAFETY: the owner outlives the segment, the batch and this guard.
+        let _cx = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
+        let mut seg = OpenSegment::open(old, seg, Some(cx))?;
         let batch: *mut SiftColBatchC =
-            host::batch_create(cx, ptr::from_ref(seg.get().schema().raw()).cast_mut().cast())?.cast();
+            host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema().raw()).cast_mut().cast())?.cast();
         // SAFETY: the new batch is exclusive to this copy.
         let batch = unsafe { &mut *batch };
         for unit in 0..seg.units().len() as u32 {
             cseg_decode_unit(seg.as_mut(), batch, u64::from(unit))?;
             // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
-            let (keys, xmin, cmin) = unsafe {
-                let b = &*batch;
-                let (rows, versions) = (b.nrows as usize, if b.hasver { b.nrows as usize } else { 0 });
-                (opt_slice(b.keys, rows), opt_slice(b.xmin, versions), opt_slice(b.cmin, versions))
-            };
-            for (r, &key) in keys.iter().enumerate() {
+            let view = unsafe { crate::abi::F1BatchView::from_ref(batch) };
+            let (xmin, cmin) = if batch.hasver { (view.xmin(), view.cmin()) } else { (&[][..], &[][..]) };
+            for (r, &key) in view.tids().iter().enumerate() {
                 let at = |versions: &[u32]| versions.get(r).copied().unwrap_or(0);
                 if !keep(&CSiftTblRowVer { key, xmin: at(xmin), cmin: at(cmin), ..CSiftTblRowVer::default() })? {
                     continue;

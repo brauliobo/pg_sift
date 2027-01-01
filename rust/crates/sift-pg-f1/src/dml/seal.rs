@@ -198,7 +198,7 @@ impl<'a> Sealer<'a> {
         unsafe { self.batch.as_mut() }
     }
     /// Makes the memory of the writer current until the guard goes.
-    pub(crate) fn enter(&self) -> PgMcxtGuard {
+    pub(crate) fn enter(&self) -> impl Drop + '_ {
         // SAFETY: the context goes with this value or its parent, after every guard of a caller.
         unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) }
     }
@@ -237,7 +237,8 @@ impl<'a> Sealer<'a> {
         if !core::mem::take(&mut self.pending) {
             return Ok(());
         }
-        let _cx = self.enter();
+        // SAFETY: only the writer changes during the switch, the context remains owned by self.
+        let _cx = unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) };
         if self.open.is_none() {
             self.open = Some(self.open_segment(rel)?);
         }
