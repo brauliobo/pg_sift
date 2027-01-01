@@ -80,8 +80,8 @@ pub(super) unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
         tbl_pg_void(rel.as_ptr(), || {
             crate::table::f2::pg::lock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
-                let mut seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
-                Ok(crate::dml::stor_direct::cseg_verify(seg.as_mut())? as i64)
+                let seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
+                Ok(crate::dml::stor_direct::cseg_verify(seg.get())? as i64)
             })();
             let _ = crate::table::f2::pg::unlock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
             tv.live += res?;
@@ -278,9 +278,9 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             if schema_of_rs(rel, st, e)?.hash != lhash {
                 continue;
             }
-            let mut s = OpenSegment::open(rel, e, Some(cx.mcxt()))?;
+            let s = OpenSegment::open(rel, e, Some(cx.mcxt()))?;
             ks.units += i64::from(s.units().len() as u32);
-            ks.rows += crate::dml::stor_direct::cseg_live_rows(s.as_mut())? as i64;
+            ks.rows += crate::dml::stor_direct::cseg_live_rows(s.get())? as i64;
             segs.push(s);
         }
         if def.store == SIFT_COLS_INT
@@ -289,7 +289,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             && ks.units > 0
             && !segs.is_empty()
         {
-            let seg_refs: Vec<&crate::dml::segment::Segment> = segs.iter().map(OpenSegment::get).collect();
+            let seg_refs: Vec<crate::seg::segment::Segment<'_>> = segs.iter().map(OpenSegment::get).collect();
             if let Some(point) = crate::dml::stor_direct::zone_point(i64::from(leaf_col), &seg_refs, ks.units as u64)? {
                 ks.known = true;
                 pt = point;
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                         let mut nl = [false; 12];
                         v[0] = e.generation as usize;
                         if e.kind == SIFT_SEG_IMMUTABLE {
-                            let mut seg = OpenSegment::open(&*rel, &e, None)?;
+                            let seg = OpenSegment::open(&*rel, &e, None)?;
                             let unf =
                                 seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved);
                             v[1] = text_datum("columns")?;
@@ -392,12 +392,12 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             v[4] = e.sb_lo as usize;
                             v[5] = e.sb_hi as usize;
                             v[6] = seg.units().len();
-                            let live = crate::dml::stor_direct::cseg_live_rows(seg.as_mut())?;
+                            let live = crate::dml::stor_direct::cseg_live_rows(seg.get())?;
                             v[7] = e.ndocs.saturating_sub(live) as usize;
                             v[8] = usize::from(e.format);
                             v[9] = usize::from(unf);
                             if unf {
-                                let (low, high) = crate::dml::stor_direct::version_range(seg.as_mut())?;
+                                let (low, high) = crate::dml::stor_direct::version_range(seg.get())?;
                                 v[10] = low as usize;
                                 v[11] = high as usize;
                             }
@@ -599,14 +599,14 @@ pub(crate) fn path_stats_rs(
         }
         for seg in segs.iter().filter(|seg| seg.kind == SIFT_SEG_IMMUTABLE) {
             let tmp = small_mcxt(c"sift_table path stats")?;
-            let mut s = OpenSegment::open(rel, seg, Some(tmp.mcxt()))?;
+            let s = OpenSegment::open(rel, seg, Some(tmp.mcxt()))?;
             let sres: Result<(), SiftError> = (|| {
                 for (k, d) in lcols.iter().enumerate() {
                     let Some(path) = view.schema.path(k) else { continue };
                     if d.attno <= 0 {
                         continue;
                     }
-                    let schema = s.get().schema();
+                    let schema = crate::abi::F1SchemaView::from_ref(s.get().schema());
                     for (j, ed) in schema.cols().iter().enumerate() {
                         if ed.attno == d.attno
                             && ed.kind == d.kind
@@ -614,7 +614,7 @@ pub(crate) fn path_stats_rs(
                             && ed.col_type == d.col_type
                             && schema.path(j) == Some(path)
                         {
-                            crate::dml::stor_direct::cseg_leaf_stats(j as i64, s.as_mut(), &mut buf[k])?;
+                            crate::dml::stor_direct::cseg_leaf_stats(j as i64, s.get(), &mut buf[k])?;
                             break;
                         }
                     }

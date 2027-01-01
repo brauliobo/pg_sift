@@ -27,7 +27,7 @@ pub(crate) fn schema_of_rs<'a>(
     }
     let cx = small_mcxt(c"sift_table segment layout")?;
     let seg = crate::dml::segment::OpenSegment::open(rel, seg_entry, Some(cx.mcxt()))?;
-    let seg_sc = seg.get().schema();
+    let seg_sc = crate::abi::F1SchemaView::from_ref(seg.get().schema());
     let hash = u64::from(seg_sc.raw().hash);
     let sc = match gcache_schema_by_hash(st, hash) {
         Some(sc) => sc,

@@ -87,10 +87,10 @@ fn with_cseg_in<T>(
     rel: &HostRel,
     e: &CSiftSegEntry,
     cx: &HostMemCtx,
-    f: impl FnOnce(&mut crate::dml::segment::Segment) -> Result<T, SiftError>,
+    f: impl FnOnce(crate::seg::segment::Segment<'_>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut seg = OpenSegment::open(rel, e, Some(cx))?;
-    f(seg.as_mut())
+    let seg = OpenSegment::open(rel, e, Some(cx))?;
+    f(seg.get())
 }
 pub(crate) fn group_bulkdelete_rs(
     rel: &HostRel,
@@ -152,8 +152,8 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
                 }
                 let nrows = seg.units()[u_idx].nrows;
                 let u = u_idx as u32;
-                let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
-                let dirty = crate::table::f2::pg::segment_dirty(ptr::from_mut(seg).cast(), u)?;
+                let sum = crate::seg::vers_live::version_summary(seg, u)?;
+                let dirty = crate::table::f2::pg::segment_dirty(seg.as_ptr().cast(), u)?;
                 let mut has_live = !dirty;
                 if !has_live {
                     crate::dml::stor_direct::cseg_live(seg, &mut live, u)?;
@@ -220,7 +220,7 @@ pub(crate) fn aborted_runs_rs(
                 while (scan.unit as usize) < nunits {
                     let u = scan.unit;
                     scan.unit += 1;
-                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
+                    let sum = crate::seg::vers_live::version_summary(seg, u)?;
                     if sum.any {
                         let nrows = seg.units()[u as usize].nrows;
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
@@ -230,7 +230,7 @@ pub(crate) fn aborted_runs_rs(
                             for [lo, hi] in aborted {
                                 runs.push((keys[lo], keys[hi]));
                             }
-                            let usb = crate::table::f2::pg::unit_sb(ptr::from_mut(seg).cast(), u)?;
+                            let usb = crate::table::f2::pg::unit_sb(seg.as_ptr().cast(), u)?;
                             *sb_lo = (*sb_lo).min(usb);
                             *sb_hi = (*sb_hi).max(usb);
                         }
@@ -270,7 +270,7 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
             with_cseg_in(rel, &e, cx_ref, |seg| {
                 for u in 0..seg.units().len() as u32 {
                     let rows = seg.units()[u as usize].nrows as usize;
-                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
+                    let sum = crate::seg::vers_live::version_summary(seg, u)?;
                     crate::dml::stor_direct::cseg_live(seg, &mut live, u)?;
                     if sum.any {
                         crate::dml::stor_direct::cseg_ver_unit(seg, &mut xm, &mut cm, u)?;
@@ -383,7 +383,7 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     Ok(0)
 }
 fn unit_versions(
-    seg: &mut crate::dml::segment::Segment,
+    seg: crate::seg::segment::Segment<'_>,
     unit: u32,
     xmin: &mut [u32],
     cmin: &mut [u32],

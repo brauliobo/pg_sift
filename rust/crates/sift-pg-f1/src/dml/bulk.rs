@@ -99,7 +99,7 @@ impl<'r> BulkWriter<'r> {
             }
             if target.kinds && u32::from(seg.format) < SIFT_COL_FORMAT_KINDS as u32 {
                 let _cx = self.out.enter();
-                if !cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_mut())? {
+                if !cseg_kinds_exact(OpenSegment::open(old, seg, None)?.get())? {
                     return Ok(false);
                 }
             }
@@ -116,13 +116,13 @@ impl<'r> BulkWriter<'r> {
         let cx = owner.mcxt();
         // SAFETY: the owner outlives the segment, the batch and this guard.
         let _cx = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
-        let mut seg = OpenSegment::open(old, seg, Some(cx))?;
+        let seg = OpenSegment::open(old, seg, Some(cx))?;
         let batch: *mut SiftColBatchC =
-            host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema().raw()).cast_mut().cast())?.cast();
+            host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema()).cast_mut().cast())?.cast();
         // SAFETY: the new batch is exclusive to this copy.
         let batch = unsafe { &mut *batch };
         for unit in 0..seg.units().len() as u32 {
-            cseg_decode_unit(seg.as_mut(), batch, u64::from(unit))?;
+            cseg_decode_unit(seg.get(), batch, u64::from(unit))?;
             // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
             let view = unsafe { crate::abi::F1BatchView::from_ref(batch) };
             let (xmin, cmin) = if batch.hasver { (view.xmin(), view.cmin()) } else { (&[][..], &[][..]) };

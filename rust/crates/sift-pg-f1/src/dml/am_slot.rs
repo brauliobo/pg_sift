@@ -680,14 +680,14 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         let segs = st.dir_segs_copy();
                         fn walk_imm_segs<F>(rel: &HostRel, segs: &[CSiftSegEntry], mut f: F) -> Result<(), SiftError>
                         where
-                            F: FnMut(&mut crate::dml::segment::Segment) -> Result<(), SiftError>,
+                            F: FnMut(crate::seg::segment::Segment<'_>) -> Result<(), SiftError>,
                         {
                             for e in segs {
                                 if e.kind != SIFT_SEG_IMMUTABLE {
                                     continue;
                                 }
-                                let mut seg = crate::dml::segment::OpenSegment::open(rel, e, None)?;
-                                f(seg.as_mut())?;
+                                let seg = crate::dml::segment::OpenSegment::open(rel, e, None)?;
+                                f(seg.get())?;
                             }
                             Ok(())
                         }
@@ -696,7 +696,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             let mut grains = [0i64; 4];
                             let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
                             let wr = walk_imm_segs(&*rel, &segs, |seg| {
-                                let (nsb, sc) = (seg.units().len() as u32, ptr::from_ref(seg.schema().raw()));
+                                let (nsb, sc) = (seg.units().len() as u32, ptr::from_ref(seg.schema()));
                                 for u in 0..nsb {
                                     if which == 3 {
                                         if damage.blobs >= i64::from(iarg0) {
@@ -718,7 +718,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                         continue;
                                     };
                                     let mut h = SiftCHistC::new_zeroed();
-                                    if !sift_cpagg_decode(sc.cast(), cb, cb.len() as u32, cx.cast(), &mut h) {
+                                    if !sift_cpagg_decode(sc.cast(), &cb, cb.len() as u32, cx.cast(), &mut h) {
                                         continue;
                                     }
                                     let mut any = false;
@@ -758,7 +758,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         } else if which == 5 {
                             let mut bytes = 0i64;
                             walk_imm_segs(&*rel, &segs, |seg| {
-                                bytes += crate::dml::stor_direct::cseg_preagg_bytes(seg)? as i64;
+                                bytes += crate::seg::pagg::pagg_bytes(seg)?.rest as i64;
                                 Ok(())
                             })?;
                             Ok(bytes)

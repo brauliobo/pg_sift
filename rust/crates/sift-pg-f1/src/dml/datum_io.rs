@@ -210,11 +210,11 @@ pub(crate) fn row_in_rs(
     let (values, isnull) = datums.slices();
     let sv = lr.schema;
     let schema = sv.raw();
-    let nc = schema.ncols.max(0) as usize;
+    let nc = schema.ncols();
     let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
     let elem_arr =
         pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?.cast::<*mut SiftColValueC>();
-    let mut row = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
+    let mut row = SiftColRowC { tid, ncols: schema.ncols_raw(), val: val_arr, elem: elem_arr };
     let na = lr.leaf.len() - 1;
     // SAFETY: the new allocation contains nc zeroed column values.
     let val_sl = unsafe { opt_slice_mut(val_arr, nc) };

@@ -427,12 +427,12 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                     match ck.kind {
                         1 => rv = ev.relation,
                         2 => {
-                            let id = u64::from(crate::table::f2::pg::range_oid(ck.partition.cast())?);
-                            crate::dml::stor_direct::col_track_rechain(id)?;
+                            let id = crate::table::f2::pg::range_oid(ck.partition.cast())?;
+                            crate::track::track::sift_rs_col_track_rechain(id)?;
                         }
                         3 => {
-                            let id = u64::from(crate::table::f2::pg::range_oid(ev.relation.cast())?);
-                            crate::dml::stor_direct::col_track_rechain(id)?;
+                            let id = crate::table::f2::pg::range_oid(ev.relation.cast())?;
+                            crate::track::track::sift_rs_col_track_rechain(id)?;
                         }
                         _ => {}
                     }

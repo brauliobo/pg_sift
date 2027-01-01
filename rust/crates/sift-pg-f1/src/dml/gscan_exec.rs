@@ -236,10 +236,12 @@ pub(crate) fn row_tuple_rs(
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
     unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
 }
-fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(&mut crate::dml::segment::Segment, u32)> {
+fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
     let (mut seg, mut index) = (ptr::null_mut(), 0);
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.
-    unsafe { sift_col_unit_ref(unit, &mut seg, &mut index).then(|| (&mut *seg.cast(), index)) }
+    unsafe {
+        sift_col_unit_ref(unit, &mut seg, &mut index).then(|| (crate::seg::segment::Segment::from_raw(seg), index))
+    }
 }
 fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
     if g.cache_sb == sb {
@@ -273,7 +275,7 @@ fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
                 }
                 let (mut xmin, mut cmin) = (Vec::new(), Vec::new());
                 if let Some((seg, useg)) = stored_segment(&mut unit) {
-                    if crate::dml::stor_direct::cseg_ver_sum(seg, useg)?.any {
+                    if crate::seg::vers_live::version_summary(seg, useg)?.any {
                         // SAFETY: `seg` is open until `cseg_close` below.
                         let nrows = seg.units()[useg as usize].nrows as usize;
                         xmin.resize(nrows, 0);
@@ -453,12 +455,10 @@ pub(crate) unsafe fn gscan_begin_rs(
                 unsafe { &*cxt.cast() },
                 u64::from(sbs),
             )?;
-            // SAFETY: `sc` is a live `SiftColSchema`.
-            let sv = unsafe { F1SchemaView::from_ref(sc) };
+            let sv = F1SchemaView::from_ref(sc);
             let cols = sv.cols();
             let atts: Vec<c_int> = cols.iter().map(|d| i32::from(d.attno)).collect();
-            // SAFETY: `d.path` is null or a valid C string in `sc`.
-            let hp: Vec<bool> = cols.iter().map(|d| !d.path.is_null() && unsafe { *d.path != 0 }).collect();
+            let hp: Vec<bool> = (0..cols.len()).map(|i| sv.path(i).is_some()).collect();
             let mut leaf = vec![-1; natts + 1];
             let exc = sift_rs_f1_gscan_src_map(natts as c_int, &atts, &hp, cols.len() as c_int, &mut leaf);
             sources.push(GroupSrc { src, schema: sv, leaf, exc });
@@ -761,7 +761,7 @@ impl F1GScanNavHost for GscanState<'_> {
         self.usum = VerSum::default();
         let mut state = VerState::All;
         if let Some((seg, uu)) = stored_segment(&mut self.unit) {
-            self.usum = crate::dml::stor_direct::cseg_ver_sum(seg, uu)?;
+            self.usum = crate::seg::vers_live::version_summary(seg, uu)?;
             state = unit_inserts(self.rel, self.snapshot, &self.usum)?;
         }
         self.hidden = state == VerState::None;
