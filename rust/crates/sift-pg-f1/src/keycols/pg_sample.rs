@@ -181,13 +181,13 @@ unsafe fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> 
                 continue;
             }
             let (is_int, elem_type) = match element {
-                INT2OID => (true, c"int2"),
-                INT4OID => (true, c"int4"),
-                INT8OID => (true, c"int8"),
-                _ => (false, c"text"),
+                INT2OID => (true, "int2"),
+                INT4OID => (true, "int4"),
+                INT8OID => (true, "int8"),
+                _ => (false, "text"),
             };
             columns.push(ArrayColumn {
-                found: ArrCandResC { idx, hatt, is_int, elem_type: elem_type.as_ptr(), ..ArrCandResC::default() },
+                found: ArrCandResC { idx, hatt, is_int, elem_type, ..ArrCandResC::default() },
                 arrays: vec![0; ARR_SET_SLOTS],
                 elements: vec![0; ARR_SET_SLOTS],
             });
@@ -200,7 +200,7 @@ pub(crate) unsafe fn array_sample(
     heap: &HostRel,
     index: &HostRel,
     stretches: &[Range<u32>],
-    sample: *const CSiftColSample,
+    sample: Option<&CSiftColSample>,
 ) -> Result<Vec<ArrCandResC>, SiftError> {
     let mut columns = unsafe { array_columns(index)? };
     if columns.is_empty() {
@@ -209,7 +209,7 @@ pub(crate) unsafe fn array_sample(
     let mut reader = unsafe { HeapSample::new(heap, c"sift array sample row")? };
     // SAFETY: a sample holds live rows of this heap, and the closures own no value.
     unsafe {
-        if let Some(sample) = sample.as_ref() {
+        if let Some(sample) = sample {
             let stored = opt_slice(sample.rows, sample.nrows.max(0) as usize);
             let rows = stored.len().min(ARR_SAMPLE_ROWS);
             let tuples = (0..rows).map(|row| stored[row * stored.len() / rows].tuple.cast());
@@ -250,5 +250,9 @@ pub unsafe extern "C" fn sift_col_auto_paths(
     index: *mut HostRel,
     sample: *const sift_abi::handles::SiftColSample,
 ) {
-    unsafe { pg_result(index, || crate::keycols::cube::sift_rs_col_auto_paths(&*heap, &*index, sample.cast())) };
+    unsafe {
+        pg_result(index, || {
+            crate::keycols::cube::sift_rs_col_auto_paths(&*heap, &*index, sample.cast::<CSiftColSample>().as_ref())
+        })
+    };
 }

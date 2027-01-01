@@ -29,7 +29,7 @@ use crate::wbuf::batches::cache::sift_cwbuf_batches_forget;
 use crate::wbuf::lookup::sift_cwbuf_lookup_forget;
 use crate::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
 use core::ffi::c_int;
-use core::ptr;
+
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -92,13 +92,13 @@ impl F1IndexBuild {
             crate::build::SIFT_TEST_COL_MERGE_SLICES.store(0, Ordering::Relaxed);
             peak_begin();
         }
-        let mut chosen = false;
+        let chosen;
         unsafe {
             sift_rs_col_auto_arrlen(index)?;
-            sift_rs_col_auto_paths(heap, index, ptr::null())?;
+            sift_rs_col_auto_paths(heap, index, None)?;
             sift_rs_col_auto_cube(heap, index)?;
             sift_rs_col_auto_rows(heap, index)?;
-            sift_rs_col_auto_keys(heap, index, &mut chosen)?;
+            chosen = sift_rs_col_auto_keys(heap, index)?;
             sift_rs_col_auto_gorder(heap, index, true)?;
             row_key_prepare_impl(heap, index)?;
             sift_rs_col_track_check(heap.as_ptr(), index.as_ptr())?;

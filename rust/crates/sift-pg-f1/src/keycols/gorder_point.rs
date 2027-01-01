@@ -6,9 +6,9 @@ pub(super) use crate::keycols::pg::{
     sift_r3_kc_text_loc_cmp,
 };
 use crate::keycols::{
-    auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl, set_opt,
-    sift_col_format_minor, sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac, sift_r3_kc_est_index_bytes,
-    sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
+    auto_list_body, is_entity_impl, point_key_impl, scope_key_impl, set_opt, sift_col_format_minor,
+    sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno,
+    sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
 };
 use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
@@ -31,6 +31,7 @@ pub(super) use sift_f1_store::keycols_gorder_point_records::{
     POINT_AUTO_ORDER_ROW, POINT_AUTO_ORDER_SPEEDUP, POINT_AUTO_ROW, POINT_AUTO_UNIT_ROWS, SIFT_CGORD_ENDS_LEAVES,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::cstr_or_empty;
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
     let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS as f64);
     let groups = ndist * (1.0 - (-seg / ndist.max(1.0)).exp());
@@ -67,10 +68,10 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
 }
 pub(crate) unsafe fn arrays_open(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
-        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr()))
-            .unwrap_or_default();
-        if let Some(ref o) = opt {
+        let opt = crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr());
+        let gopt = cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr())).to_owned();
+        if !opt.is_null() {
+            let o = cstr_or_empty(opt);
             let (_, auto_o) = auto_list_body(o);
             if !auto_o {
                 return Ok(false);
@@ -90,11 +91,10 @@ pub(crate) unsafe fn auto_gorder_impl(
         if layout && super::kc_opt_flags(index).ko_auto {
             set_opt(index, c"key_order", None)?;
         }
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
-        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr()))
-            .unwrap_or_default();
-        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index.as_ptr())).unwrap_or_default();
-        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index.as_ptr())).unwrap_or_default();
+        let has_order = !crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()).is_null();
+        let gopt = cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr())).to_owned();
+        let ko = cstr_or_empty(crate::col::am::tramps::sift_col_options_key_order(index.as_ptr())).to_owned();
+        let kc = cstr_or_empty(crate::col::am::tramps::sift_col_options_key_cut(index.as_ptr())).to_owned();
         let keyorder = layout && ko.is_empty() && gopt != "off" && (super::kc_opt_flags(index).kc_auto || kc == "off");
         if !arrays_open(index)? {
             return Ok(());
@@ -131,7 +131,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 continue;
             }
             let point = if !cut && cr >= GORD_AUTO_CORR {
-                if let Some(pcr) = point_key_impl(heap, index, rel.schema, d)? {
+                if let Some(pcr) = point_key_impl(heap, index, &*rel.schema, d)? {
                     cr = pcr;
                     true
                 } else {
@@ -237,9 +237,9 @@ pub(crate) unsafe fn auto_gorder_impl(
                 if cr >= GORD_AUTO_CORR || ndistinct < GORD_GROUP_DISTINCT || rows / ndistinct < GORD_GROUP_DEPTH {
                     continue;
                 }
-                let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
-                let (bt_oid, _) = sift_r3_kc_group_btree(heap, index, hatt)?;
-                let asked = group_named(&gopt, name) || bt_oid != 0;
+                let name = sift_r3_kc_leaf_name(index, d.attno);
+                let btree = sift_r3_kc_group_btree(heap, index, hatt)?;
+                let asked = group_named(&gopt, name) || btree.is_some();
                 if !asked && !is_entity_impl(heap, hatt, name)? {
                     continue;
                 }
@@ -308,7 +308,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                     ctime = Some(c);
                     cnd = super::kc_col_stats(heap, hatt)?.map_or(0.0, |(v, _, _)| v);
                 }
-                let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+                let name = sift_r3_kc_leaf_name(index, d.attno);
                 let scoped = scope.as_deref() == Some(name);
                 if is_time || !(scoped || is_entity_impl(heap, hatt, name)?) {
                     continue;
@@ -365,18 +365,18 @@ pub(crate) unsafe fn auto_gorder_impl(
         if let Some(tk) = tkey {
             let tk_name = {
                 let d = &(*rel.schema).cols()[tk];
-                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                sift_r3_kc_leaf_name(index, d.attno)
             };
             let v = if let Some(g) = egrp {
                 let g_name = {
                     let d = &(*rel.schema).cols()[g];
-                    cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                    sift_r3_kc_leaf_name(index, d.attno)
                 };
                 format!("auto: {g_name}, {tk_name}")
             } else {
                 format!("auto: {tk_name}")
             };
-            if opt.is_some() {
+            if has_order {
                 set_opt(index, c"order_array_columns", None)?;
             }
             if !gopt.is_empty() {
@@ -403,14 +403,14 @@ pub(crate) unsafe fn auto_gorder_impl(
         if let Some(g) = grp {
             let g_name = {
                 let d = &(*rel.schema).cols()[g];
-                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                sift_r3_kc_leaf_name(index, d.attno)
             };
             let mut v = format!("auto: {g_name}");
             for (&lf, &go) in pick.iter().zip(gonly.iter()) {
                 if go {
                     let nm = {
                         let d = &(*rel.schema).cols()[lf];
-                        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                        sift_r3_kc_leaf_name(index, d.attno)
                     };
                     v.push_str(&format!(", {nm}"));
                 }
@@ -421,7 +421,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 if gsel[i] && fit[i] && c.leaf != g {
                     let nm = {
                         let d = &(*rel.schema).cols()[c.leaf];
-                        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                        sift_r3_kc_leaf_name(index, d.attno)
                     };
                     if n > 0 {
                         v.push(',');
@@ -435,7 +435,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             set_opt(index, c"order_array_group", Some("auto"))?;
         }
         if pick.is_empty() {
-            if opt.is_some() {
+            if has_order {
                 set_opt(index, c"order_array_columns", Some("auto"))?;
             }
             return Ok(());
@@ -445,7 +445,7 @@ pub(crate) unsafe fn auto_gorder_impl(
         for (i, &lf) in pick.iter().enumerate() {
             let nm = {
                 let d = &(*rel.schema).cols()[lf];
-                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                sift_r3_kc_leaf_name(index, d.attno)
             };
             if i > 0 {
                 v.push_str(", ");

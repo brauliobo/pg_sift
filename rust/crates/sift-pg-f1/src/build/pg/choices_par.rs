@@ -13,7 +13,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostCallInfo, HostRel, SiftErrBuf};
+use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
 
 use crate::build::choices::{sift_rs_col_choices_say, sift_rs_col_index_choices, sift_rs_help};
@@ -23,7 +23,6 @@ use crate::build::pg::spill::colb_scope_say_rollup;
 use crate::col::scope::decl::sift_rs_scope_coded;
 use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
-use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::pagg::opt::sift_cpagg_auto_list;
 use crate::root::pg_callbacks::{cstr_of, opt_str, pg_notice, pstrdup, rel_meta_info};
 use crate::root::rel_cache::leaf_cache_entry;
@@ -97,14 +96,6 @@ pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: &HostRel, def: &SiftColDef) -> *
 pub(crate) unsafe fn sift_cpg_ch_chunks(idx: &HostRel, col: c_int, flags: u32, any: bool) -> u64 {
     // SAFETY: calls `col_gorder_chunks_impl` directly in Rust.
     unsafe { col_gorder_chunks_impl(idx, col, flags, any) }.map(|v| v as u64).unwrap_or(0)
-}
-
-pub(crate) unsafe fn sift_cpg_ch_grp_reason(heap: &HostRel, idx: &HostRel, col: *const c_char) -> *const c_char {
-    let mut out = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
-    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_col_group_reason(heap, idx, col, &mut out)) };
-    out
 }
 
 pub(crate) unsafe fn sift_cpg_ch_help_row(

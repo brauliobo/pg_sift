@@ -313,13 +313,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
             return Ok(ptr::null_mut());
         };
 
-        let gapn = if nlaunched > 0 {
-            let mut g = 0u32;
-            (sift_rs_col_build_gap(heap, index, &mut g))?;
-            g
-        } else {
-            0
-        };
+        let gapn = if nlaunched > 0 { sift_rs_col_build_gap(heap, index)? } else { 0 };
         #[cfg(feature = "testing")]
         let gapn = {
             let ov = crate::build::SIFT_TEST_COL_GAP_BLOCKS.load(Ordering::Relaxed);

@@ -3,11 +3,13 @@ use crate::leaf::helpers::index_attribute;
 use crate::leaf::pg;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftColSample;
 use sift_pg_base::cstr::cstr_lossy;
+use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::externs::sift_catalog_write_ok;
 use sift_pg_base::pg::{ColumnStats, guard};
 use sift_pg_col::types::sift_flip7_types_is_array;
@@ -22,13 +24,12 @@ use sift_pg_sys::pg::{
 use std::ffi::CString;
 const SIFT_COL_AUTO_PATHS_SAMPLE: i64 = 2000;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID};
-pub(crate) unsafe fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> *const c_char {
-    unsafe { pg::attname(index.as_ptr().cast(), i64::from(attno)) as *const c_char }
+pub(crate) unsafe fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> &str {
+    unsafe { cstr_or_empty(pg::attname(index.as_ptr(), i64::from(attno))) }
 }
-pub(crate) unsafe fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: *const SiftColDef) -> i16 {
-    unsafe { pg::attno(d.cast(), index.as_ptr().cast()) as i64 as i16 }
+pub(crate) unsafe fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
+    unsafe { pg::attno(ptr::from_ref(d).cast(), index.as_ptr().cast()) as i64 as i16 }
 }
-pub(crate) use self::sift_r3_kc_leaf_name as sift_r3_kc_attr_name;
 pub(crate) unsafe fn sift_r3_kc_attr_type(index: &sift_abi::HostRel, attno: i16) -> u32 {
     unsafe { pg::atttypid(index.as_ptr().cast(), i64::from(attno)) as u32 }
 }
@@ -103,15 +104,26 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(heap: &HostRel, index: &HostRel)
     }
 }
 /// Whether an ANALYZE can run now and the first column has no statistics yet.
-unsafe fn can_analyze(heap: Relation, index: Relation, hatt: i16) -> Result<bool, SiftError> {
+unsafe fn can_analyze(heap: &HostRel, index: &HostRel, hatt: i16) -> Result<bool, SiftError> {
+    let table: Relation = heap.as_ptr().cast();
+    let index: Relation = index.as_ptr().cast();
     Ok(guard(|| unsafe {
-        sift_catalog_write_ok() && !ReindexIsProcessingIndex((*index).rd_id) && !ReindexIsProcessingHeap((*heap).rd_id)
-    })? && unsafe { ColumnStats::read(heap, hatt)? }.is_none())
+        sift_catalog_write_ok() && !ReindexIsProcessingIndex((*index).rd_id) && !ReindexIsProcessingHeap((*table).rd_id)
+    })? && unsafe { column_stats(heap, hatt)? }.is_none())
 }
-/// The name that `lookup` finds, as SQL text needs it. The lookup runs under the guard.
-unsafe fn quoted(lookup: impl FnOnce() -> *const c_char) -> Result<String, SiftError> {
+enum CatalogName {
+    Namespace,
+    Table,
+    Attribute(i16),
+}
+unsafe fn quoted(heap: &HostRel, part: CatalogName) -> Result<String, SiftError> {
+    let table: Relation = heap.as_ptr().cast();
     let name = guard(|| unsafe {
-        let name = lookup();
+        let name = match part {
+            CatalogName::Namespace => get_namespace_name((*(*table).rd_rel).relnamespace).cast_const(),
+            CatalogName::Table => RelationGetRelationName(table),
+            CatalogName::Attribute(att) => get_attname((*table).rd_id, att, false).cast_const(),
+        };
         if name.is_null() { name } else { quote_identifier(name) }
     })?;
     if name.is_null() {
@@ -124,15 +136,11 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: &HostRel, index: &HostR
     unsafe {
         let (_, q) = index_attribute(index, 0);
         let (hatt0, indnatts) = (q.1 as i16, q.6 as i32);
-        if hatt0 == 0
-            || !can_analyze(heap.as_ptr().cast(), index.as_ptr().cast(), hatt0)?
-            || sift_r3_kc_heap_rows(heap)? < GORD_AUTO_ROWS
-        {
+        if hatt0 == 0 || !can_analyze(heap, index, hatt0)? || sift_r3_kc_heap_rows(heap)? < GORD_AUTO_ROWS {
             return Ok(());
         }
-        let table: Relation = heap.as_ptr().cast();
-        let ns = quoted(|| get_namespace_name((*(*table).rd_rel).relnamespace).cast_const())?;
-        let rel = quoted(|| RelationGetRelationName(table))?;
+        let ns = quoted(heap, CatalogName::Namespace)?;
+        let rel = quoted(heap, CatalogName::Table)?;
         let mut cmd = format!("ANALYZE {ns}.{rel} (");
         let mut sep = "";
         for i in 0..indnatts {
@@ -141,7 +149,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: &HostRel, index: &HostR
             if att == 0 {
                 continue;
             }
-            let aname = quoted(|| get_attname((*table).rd_id, att, false).cast_const())?;
+            let aname = quoted(heap, CatalogName::Attribute(att))?;
             cmd.push_str(sep);
             cmd.push_str(&aname);
             sep = ", ";
@@ -158,13 +166,6 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: &HostRel, index: &HostR
             }
         })?)
     }
-}
-pub(crate) unsafe fn sift_r3_kc_set_option(
-    index: &HostRel,
-    name: *const c_char,
-    value: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_set_option(index.as_ptr().cast(), name.cast(), value.cast()) }
 }
 #[inline]
 pub(crate) fn sift_r3_kc_is_time_oid(ty: u32) -> bool {
@@ -193,16 +194,11 @@ pub(crate) unsafe fn sift_r3_kc_close_heap(heap: &HostRel, pop_snap: bool) -> Re
         table_close(heap.as_ptr().cast(), NoLock);
     })?)
 }
-pub(crate) unsafe fn sift_r3_kc_redecide_notice(index: &HostRel, what: *const c_char) -> Result<(), SiftError> {
-    unsafe { pg::keycols_error(index.as_ptr().cast(), what.cast()) }
-}
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     heap: &HostRel,
     index: &HostRel,
-    sample: *const c_void,
-    buf: *mut c_char,
-    cap: usize,
-) -> Result<usize, SiftError> {
+    sample: Option<&CSiftColSample>,
+) -> Result<Vec<u8>, SiftError> {
     unsafe {
         let (_, q0) = index_attribute(index, 0);
         let indnkeyatts = q0.7 as i32;
@@ -226,7 +222,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
             if !text.is_empty() {
                 let one = text.as_bytes();
                 let sep_len = if spec.is_empty() { 0 } else { 2 };
-                if spec.len() + sep_len + one.len() <= cap {
+                if spec.len() + sep_len + one.len() <= super::SIFT_SHRED_MAX_SPEC_BYTES {
                     if sep_len > 0 {
                         spec.extend_from_slice(b", ");
                     }
@@ -234,11 +230,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
                 }
             }
         }
-        let n = spec.len().min(cap);
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(spec.as_ptr(), buf.cast::<u8>(), n);
-        }
-        Ok(n)
+        Ok(spec)
     }
 }
 pub(crate) unsafe fn sift_r3_kc_unique_corr(heap: &HostRel, hatt: i16) -> Result<bool, SiftError> {
@@ -258,8 +250,8 @@ pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(index: &HostRel) -> Result<bool
         Ok(false)
     }
 }
-/// The first two columns and the name of a valid B-tree index that is not unique. Only under a guard.
-unsafe fn two_key_btree(oid: u32) -> Option<(i16, i16, *const c_char)> {
+/// The first two columns of a valid B-tree index that is not unique. Only under a guard.
+unsafe fn two_key_btree(oid: u32) -> Option<(i16, i16)> {
     unsafe {
         let tuple = SearchSysCache1(SysCacheIdentifier::INDEXRELID, ObjectIdGetDatum(oid));
         if tuple.is_null() {
@@ -268,7 +260,7 @@ unsafe fn two_key_btree(oid: u32) -> Option<(i16, i16, *const c_char)> {
         let row = &*GETSTRUCT::<FormData_pg_index>(tuple);
         let usable = row.indisvalid && !row.indisunique && row.indnkeyatts >= 2 && get_rel_relam(oid) == BTREE_AM_OID;
         let keys = (&raw const row.indkey.values).cast::<i16>();
-        let found = usable.then(|| (*keys, *keys.add(1), get_rel_name(oid).cast_const()));
+        let found = usable.then(|| (*keys, *keys.add(1)));
         ReleaseSysCache(tuple);
         found
     }
@@ -277,7 +269,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
     heap: &HostRel,
     index: &HostRel,
     hatt: i16,
-) -> Result<(u32, *const c_char), SiftError> {
+) -> Result<Option<String>, SiftError> {
     unsafe {
         let info = pg::keycols_info(index.as_ptr())?;
         let mut orders = Vec::<i16>::new();
@@ -288,15 +280,15 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
                 orders.push(att);
             }
         }
-        Ok(guard(|| {
+        let name = guard(|| {
             let orders = &orders;
-            let found = foreach_oid(RelationGetIndexList(heap.as_ptr().cast())).find_map(|oid| {
-                let (first, second, name) = two_key_btree(oid)?;
+            foreach_oid(RelationGetIndexList(heap.as_ptr().cast())).find_map(|oid| {
+                let (first, second) = two_key_btree(oid)?;
                 let pairs = (first == hatt && orders.contains(&second)) || (second == hatt && orders.contains(&first));
-                pairs.then_some((oid, name))
-            });
-            found.unwrap_or((0, ptr::null()))
-        })?)
+                pairs.then(|| get_rel_name(oid))
+            })
+        })?;
+        Ok(name.map(|p| cstr_or_empty(p).to_owned()))
     }
 }
 pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(index: &HostRel, attno: i16) -> Result<bool, SiftError> {
@@ -307,10 +299,9 @@ pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(index: &HostRel, attno: i16) -> Res
     })?)
 }
 pub(crate) unsafe fn sift_r3_kc_int_range_bits(heap: &HostRel, hatt: i16) -> Result<(i16, f64), SiftError> {
-    let heap: Relation = heap.as_ptr().cast();
-    let attlen = unsafe { (*TupleDescAttr(RelationGetDescr(heap), hatt as usize - 1)).attlen };
+    let attlen = unsafe { (*TupleDescAttr(RelationGetDescr(heap.as_ptr().cast()), hatt as usize - 1)).attlen };
     let mut bits = f64::from(attlen) * 8.0;
-    if let Some((low, high)) = unsafe { ColumnStats::read(heap, hatt)? }.and_then(|stats| stats.range) {
+    if let Some((low, high)) = unsafe { column_stats(heap, hatt)? }.and_then(|stats| stats.range) {
         bits = bits.min((high as f64 - low as f64 + 2.0).log2());
     }
     Ok((attlen, bits))

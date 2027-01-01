@@ -1,13 +1,13 @@
 use crate::abi::F1SchemaView;
 use crate::consts::{SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS};
 use crate::keycols::{
-    SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, cstr_to_str, get_opt_string, key_shaped_impl,
-    point_key_impl, set_opt, sift_r3_kc_auto_paths_jsonb, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno,
-    sift_r3_kc_heap_rows, sift_r3_kc_is_unique, sift_r3_kc_leaf_name,
+    SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, key_shaped_impl, point_key_impl, set_opt,
+    sift_r3_kc_auto_paths_jsonb, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
+    sift_r3_kc_is_unique, sift_r3_kc_leaf_name,
 };
 use crate::pagg::opt::{calendar_columns, dim_ok_inner, meas_in_inner};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_f1_store::keycols_cube_records::{
     ARR_AUTO_GROWTH_PCT, ARR_AUTO_ROWS, ARR_DISTINCT_PCT, ARR_ELEM_ROW_INSTR, ARR_IMAGE_ROW_INSTR, ARR_INT_BYTES,
@@ -15,14 +15,16 @@ use sift_f1_store::keycols_cube_records::{
 };
 pub(super) use sift_f1_store::keycols_cube_records::{CUBE_STRETCH_BLOCKS, CUBE_STRETCHES};
 pub use sift_f1_store::keycols_cube_records::{CubeCandC, RowsPairC};
-use sift_host::SiftError; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SCOPE (0x0040)
+use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftColSample;
+use sift_pg_base::guard::cstr_or_empty; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SCOPE (0x0040)
 const SIFT_COL_ARRLEN_ON: c_int = 1;
 #[derive(Copy, Clone, Default, Debug)]
 pub struct ArrCandResC {
     pub idx: c_int,
     pub hatt: i16,
     pub is_int: bool,
-    pub elem_type: *const c_char,
+    pub elem_type: &'static str,
     pub seen: u64,
     pub rows: u64,
     pub elems: u64,
@@ -44,7 +46,7 @@ unsafe fn cube_cands(index: &sift_abi::HostRel, schema: F1SchemaView<'_>) -> Opt
                 continue;
             }
             let hatt = sift_r3_kc_heap_attno(index, d);
-            let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+            let name = sift_r3_kc_leaf_name(index, d.attno);
             if hatt == 0 || name.is_empty() || name.contains([',', ':', ';', ')']) {
                 return None;
             }
@@ -66,7 +68,7 @@ fn arr_both_pays(total: f64, c: &ArrCandResC, growth: f64) -> bool {
 pub(crate) unsafe fn auto_array_specs_impl(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    sample: *const c_void,
+    sample: Option<&CSiftColSample>,
 ) -> Result<String, SiftError> {
     unsafe {
         let rows = sift_r3_kc_heap_rows(heap)?;
@@ -74,7 +76,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
         if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_ON || rows < ARR_AUTO_ROWS || stretches.is_empty() {
             return Ok(String::new());
         }
-        let cands = array_sample(heap, index, &stretches, sample.cast())?;
+        let cands = array_sample(heap, index, &stretches, sample)?;
         if cands.is_empty() {
             return Ok(String::new());
         }
@@ -85,7 +87,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
             if c.rows < 100 || c.elems == 0 {
                 continue;
             }
-            let name = cstr_to_str(sift_r3_kc_leaf_name(index, (c.idx + 1) as i16));
+            let name = sift_r3_kc_leaf_name(index, (c.idx + 1) as i16);
             let alone = c.distinct_arrs * 100 > c.rows * ARR_DISTINCT_PCT;
             let nonnull = (c.rows as f64) / (c.seen as f64);
             let elem_row = nonnull * (c.elems as f64) / (c.rows as f64)
@@ -105,7 +107,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
             if !alone {
                 spec.push('+');
             }
-            let ety = cstr_to_str(c.elem_type);
+            let ety = c.elem_type;
             spec.push_str(&format!("{name}[] {ety}"));
         }
         Ok(spec)
@@ -114,8 +116,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
-        let opt =
-            get_opt_string(crate::col::am::connection_api::sift_col_options_preagg(index.as_ptr())).unwrap_or_default();
+        let opt = cstr_or_empty(crate::col::am::connection_api::sift_col_options_preagg(index.as_ptr())).to_owned();
         if !opt.eq_ignore_ascii_case("auto") {
             return Ok(());
         }
@@ -138,7 +139,7 @@ pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::
         let mut list = String::new();
         for c in cands.iter().take(max_dims as usize) {
             let d = &schema.cols()[c.leaf as usize];
-            append_name(&mut list, cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)));
+            append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
         }
         let v = format!("auto: {list}");
         set_opt(index, c"preagg", Some(&v))
@@ -157,8 +158,7 @@ pub unsafe fn sift_rs_col_auto_arrlen(index: &sift_abi::HostRel) -> Result<(), S
 }
 pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
-        let opt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_rollup_columns(index.as_ptr())).unwrap_or_default();
+        let opt = cstr_or_empty(crate::col::am::tramps::sift_col_options_rollup_columns(index.as_ptr())).to_owned();
         let has_scope = super::kc_opt_flags(index).has_scope;
         if (!opt.is_empty() && !opt.eq_ignore_ascii_case("auto")) || (opt.is_empty() && has_scope) {
             return Ok(());
@@ -215,11 +215,11 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
             if top[bx].rank < top[by].rank { (top[bx].leaf, top[by].leaf) } else { (top[by].leaf, top[bx].leaf) };
         let n1 = {
             let d = &schema.cols()[first as usize];
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+            sift_r3_kc_leaf_name(index, d.attno)
         };
         let n2 = {
             let d = &schema.cols()[second as usize];
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+            sift_r3_kc_leaf_name(index, d.attno)
         };
         let mut v = format!("auto: {n1}, {n2}");
         if has_scope {
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
                 }
                 let d: &SiftColDef = &schema.cols()[c];
                 let hatt = sift_r3_kc_heap_attno(index, d);
-                let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+                let name = sift_r3_kc_leaf_name(index, d.attno);
                 if d.parent >= 0
                     || (d.flags & SIFT_COLD_DERIVED) != 0
                     || d.store != SIFT_COLS_INT
@@ -247,8 +247,8 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
                 }
                 let uniq = sift_r3_kc_is_unique(heap, hatt)?;
                 if uniq
-                    || key_shaped_impl(heap, index, rel.schema, d)?
-                    || point_key_impl(heap, index, rel.schema, d)?.is_some()
+                    || key_shaped_impl(heap, index, &*rel.schema, d)?
+                    || point_key_impl(heap, index, &*rel.schema, d)?.is_some()
                 {
                     continue;
                 }
@@ -267,19 +267,16 @@ pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::
 pub unsafe fn sift_rs_col_auto_paths(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    sample: *const c_void,
+    sample: Option<&CSiftColSample>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let opt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_paths_raw(index.as_ptr())).unwrap_or_default();
+        let opt = cstr_or_empty(crate::col::am::tramps::sift_col_options_paths_raw(index.as_ptr())).to_owned();
         let (_, is_auto) = auto_list_body(&opt);
         if !opt.is_empty() && (!is_auto || opt.as_bytes().get(4) == Some(&b':')) {
             return Ok(());
         }
-        let mut buf = vec![0u8; SIFT_SHRED_MAX_SPEC_BYTES + 1];
-        let blen =
-            sift_r3_kc_auto_paths_jsonb(heap, index, sample, buf.as_mut_ptr().cast(), SIFT_SHRED_MAX_SPEC_BYTES)?;
-        let mut spec = String::from_utf8_lossy(&buf[..blen]).into_owned();
+        let buf = sift_r3_kc_auto_paths_jsonb(heap, index, sample)?;
+        let mut spec = String::from_utf8_lossy(&buf).into_owned();
         if opt.is_empty() || opt.len() == 4 {
             let arrs = auto_array_specs_impl(heap, index, sample)?;
             if !arrs.is_empty() {
