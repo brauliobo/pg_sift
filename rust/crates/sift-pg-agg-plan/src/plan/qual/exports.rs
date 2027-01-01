@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_agg_bq_open(
 }
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const PgNode) -> *mut PgNode {
     // SAFETY: caller passes a live qual list pointer.
-    unsafe { s1_pg_ptr(|| batch::bq_uncast(PgListRef::<Node>::from_raw(quals.cast()))) }
+    unsafe { s1_pg_ptr(|| Ok(batch::bq_uncast(PgListRef::<Node>::from_raw(quals.cast()))?.as_ptr())) }
 }
 pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     cx: *mut PgNode,
@@ -145,14 +145,14 @@ pub unsafe fn sift_agg_bq_text(
     // SAFETY: caller passes live `bq` (or null), `next`, and `attno` pointers.
     unsafe {
         s1_pg_call(ptr::null(), || {
-            let Some(bq_ref) = bq.cast::<crate::plan::qual::batch_pipe::RustBq>().as_ref() else {
+            let Some(bq_ref) = bq.cast::<crate::plan::qual::batch_pipe::RustBq<'_>>().as_ref() else {
                 return Ok(ptr::null());
             };
-            let Some((q_ptr, att)) = batch::bq_text(bq_ref, &mut *next) else {
+            let Some((qual, att)) = batch::bq_text(bq_ref, &mut *next) else {
                 return Ok(ptr::null());
             };
             core::ptr::write_unaligned(attno, att);
-            Ok(q_ptr.cast())
+            Ok(qual.as_ptr().cast_const().cast())
         })
     }
 }
@@ -217,10 +217,10 @@ pub unsafe fn sift_agg_qual_optional_param(
     unsafe {
         s1_pg_call(ptr::null_mut(), || {
             let (expr, guard) = batch::qual_optional_param(PgRef::from_raw(clause.cast()))?;
-            if !expr.is_null() && !guard_out.is_null() {
-                *guard_out = guard.cast();
+            if expr.is_some() && !guard_out.is_null() {
+                *guard_out = guard.as_ptr().cast();
             }
-            Ok(expr.cast())
+            Ok(expr.as_ptr().cast())
         })
     }
 }
@@ -237,8 +237,8 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
             let Some((iq, vq, pn)) = batch::qual_plan_optional(&*spec.cast(), PgRef::from_raw(index.cast()))? else {
                 return Ok(false);
             };
-            *iq_out = iq.cast();
-            *vq_out = vq.cast();
+            *iq_out = iq.as_ptr().cast();
+            *vq_out = vq.as_ptr().cast();
             *pn_out = pn;
             Ok(true)
         })
