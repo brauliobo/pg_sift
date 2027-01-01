@@ -374,6 +374,7 @@ impl<'a> Iterator for JbArrayIter<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
 pub(super) struct PayloadEvent(core::ptr::NonNull<PgJbv>);
 
 impl PayloadEvent {

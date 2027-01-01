@@ -60,7 +60,7 @@ pub unsafe fn sift_flip7_types_att_info(att: &sift_pg_sys::pg::FormData_pg_attri
     // SAFETY: NameStr points into the borrowed attribute.
     unsafe {
         values::sift_cm_types_att_info(ptr::from_ref(att).cast_mut().cast(), &mut oid, &mut typmod, &mut name);
-        (oid as u32, typmod as i32, CStr::from_ptr(name.cast()))
+        (oid as u32, typmod as i32, if name.is_null() { c"" } else { CStr::from_ptr(name.cast()) })
     }
 }
 
@@ -73,7 +73,7 @@ pub unsafe fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -
             b if b & 3 == 0 => (4, p.cast::<u32>().read_unaligned() >> 2),
             _ => return None,
         };
-        Some(core::slice::from_raw_parts(p.add(header), (size as usize).checked_sub(header)?))
+        Some(sift_pg_base::guard::opt_slice(p.add(header), (size as usize).checked_sub(header)?))
     }
 }
 

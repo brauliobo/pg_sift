@@ -140,10 +140,13 @@ impl CSiftShredFrame {
 use super::host::PayloadEvent;
 #[cfg(not(feature = "host-pg"))]
 #[derive(Clone, Copy, Debug)]
-pub(super) struct PayloadEvent(&'static core::convert::Infallible);
+#[repr(transparent)]
+pub(super) struct UnavailableEvent(&'static core::convert::Infallible);
+#[cfg(not(feature = "host-pg"))]
+type PayloadEvent = UnavailableEvent;
 
 #[cfg(not(feature = "host-pg"))]
-impl PayloadEvent {
+impl UnavailableEvent {
     fn payload(&self) -> Result<&[u8], SiftError> {
         match *self.0 {}
     }

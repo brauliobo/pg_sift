@@ -19,6 +19,9 @@ pub(super) unsafe fn sc_attnames2(rel: &HostRel, a1: i16, a2: i16) -> Result<(&C
     unsafe {
         let m = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a1, o, eb))?;
         let k = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a2, o, eb))?;
+        if m.is_null() || k.is_null() {
+            return Err(SiftError::invariant("missing journal column name"));
+        }
         Ok((CStr::from_ptr(m), CStr::from_ptr(k)))
     }
 }

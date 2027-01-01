@@ -106,7 +106,7 @@ pub(crate) unsafe fn option_text(index: &HostRel, field: i64) -> (Option<&core::
 pub fn cm_pstrdup(s: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     let bytes = s.to_bytes_with_nul();
     let dst = sift_pg_base::pg::mcxt::pg_alloc_cur(bytes.len(), false)?;
-    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len()) };
+    unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, bytes.len()) };
     Ok(dst.cast())
 }
 pub unsafe fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {

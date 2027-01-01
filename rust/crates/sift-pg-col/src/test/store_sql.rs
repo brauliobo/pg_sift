@@ -266,7 +266,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 let mut r = SiftTestDamageC::default();
                 with_test_scan(oid, c"", TEST_NOWBUF, true, |sc| {
                     let pagg = sc.pagg.map_or(ptr::null_mut(), |p| p.as_ptr());
-                    let cx = sc.unit.expect("unit context requested").as_ptr();
+                    let cx = sc.unit.ok_or_else(|| SiftError::invariant("missing unit context"))?.as_ptr();
                     while r.blobs < i64::from(maxunits) {
                         let Some((seg, u)) = next_stored_unit(sc)? else {
                             break;
@@ -403,7 +403,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                                 schema.cast(),
                                 dim,
                                 meas,
-                                sc.unit.expect("unit context requested").as_ptr().cast(),
+                                sc.unit.ok_or_else(|| SiftError::invariant("missing unit context"))?.as_ptr().cast(),
                                 &mut u,
                                 &mut a,
                                 &mut ng,
@@ -459,9 +459,9 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 7, &mut ps, &mut ps_len))?;
                 let n = ac_i1 as usize;
                 let json = sift_pg_base::guard::opt_slice(ac_p1.cast::<*const u8>(), n);
-                let lengths = sift_pg_base::guard::opt_slice(ac_p2.cast::<usize>(), n);
+                let lengths: &[usize] = sift_pg_base::guard::opt_slice(ac_p2.cast(), n);
                 let nulls = sift_pg_base::guard::opt_slice(ac_p3.cast::<bool>(), n);
-                let rows = (0..n).map(|i| (!nulls[i]).then(|| core::slice::from_raw_parts(json[i], lengths[i])));
+                let rows = (0..n).map(|i| (!nulls[i]).then(|| sift_pg_base::guard::opt_slice(json[i], lengths[i])));
                 let equal: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool = *(&raw const ac_p4).cast();
                 let rsi = crate::pg_prim::Rows::from_raw(ac_p5.cast())
                     .ok_or_else(|| SiftError::invalid("missing result set"))?;

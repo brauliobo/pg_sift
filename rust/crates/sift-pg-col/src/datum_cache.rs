@@ -325,7 +325,7 @@ pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result
         let info = host_out(ptr::null_mut(), |o, eb| {
             values::sift_cm_shape_fmgr_init(mcxt.as_ptr().cast(), i64::from(op), o, eb)
         })?;
-        Ok(PgRef::from_raw(info.cast()).expect("fmgr_info_cxt succeeded"))
+        PgRef::from_raw(info.cast()).ok_or_else(|| SiftError::invariant("missing function info"))
     }
 }
 

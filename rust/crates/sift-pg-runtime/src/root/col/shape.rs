@@ -325,9 +325,11 @@ fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape<'_>, rows: &
     }
     let (pass, open) = split_rows(unit, sh, col, rows);
     if recount(open) > 0 {
-        let info = sh.fn_info.expect("shape test initialized");
         unsafe {
-            pg_global::result(|| sift_flip7_shape_decide(unit.0, col, info, sh.operand, sh.unary, sh.negate, open))
+            pg_global::result(|| {
+                let info = sh.fn_info.ok_or_else(|| SiftError::invariant("missing shape function"))?;
+                sift_flip7_shape_decide(unit.0, col, info, sh.operand, sh.unary, sh.negate, open)
+            })
         };
     }
     sel_or_into(pass, open);

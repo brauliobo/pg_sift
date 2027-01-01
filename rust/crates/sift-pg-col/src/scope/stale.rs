@@ -67,13 +67,15 @@ pub unsafe fn sift_rs_scope_stale_begin<'a>(
         if journals_open(&mut j)? {
             let why = take_journals_loop(&j, st.snap.get(), &mut now)?;
             vouches = why == SIFT_CONN_OK;
+            let table = j.table(0)?;
             let rc0_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::ffi::sift_sc_rows(j.table(0).as_ptr(), output, eb)
+                super::ffi::sift_sc_rows(table.as_ptr(), output, eb)
             })?;
             let mut rsum = rc0_rows;
             if j.n > 1 {
+                let table = j.table(2)?;
                 let rc2_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::ffi::sift_sc_rows(j.table(2).as_ptr(), output, eb)
+                    super::ffi::sift_sc_rows(table.as_ptr(), output, eb)
                 })?;
                 rsum += rc2_rows;
             }

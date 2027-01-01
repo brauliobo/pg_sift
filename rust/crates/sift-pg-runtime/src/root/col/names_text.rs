@@ -8,7 +8,7 @@ fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
     let mut nul = Vec::with_capacity(name.len() + 1);
     nul.extend_from_slice(name);
     nul.push(0);
-    sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).expect("terminated")).into_bytes()
+    sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).unwrap_or(c"")).into_bytes()
 }
 pub unsafe fn sift_names_list_option(
     option: *const c_char,

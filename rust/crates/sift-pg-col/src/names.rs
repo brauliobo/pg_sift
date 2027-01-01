@@ -1,8 +1,8 @@
 use crate::am::relation_access::{
-    NO_LOCK, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident,
-    sift_r3_proj_source_qualname, sift_r3_raise_err_try,
+    NO_LOCK, cm_rel_info, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname,
+    sift_r3_raise_err_try,
 };
-use crate::common::{cstr_lossy, raise_err_with_hint};
+use crate::common::raise_err_with_hint;
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::sys::{
@@ -145,12 +145,8 @@ pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &Sift
                 };
 
                 let mut paths = |lp: &str, from: &str, to: &str| {
-                    opt_str(sift_names_list_option(
-                        c"paths".as_ptr(),
-                        cstring_lossy(lp).as_ptr(),
-                        cstring_lossy(from).as_ptr(),
-                        cstring_lossy(to).as_ptr(),
-                    ))
+                    let (lp, from, to) = (cstring_lossy(lp), cstring_lossy(from), cstring_lossy(to));
+                    opt_str(sift_names_list_option(c"paths".as_ptr(), lp.as_ptr(), from.as_ptr(), to.as_ptr()))
                 };
                 let mut expr = |w: &str, from: &str, to: &str| {
                     rewrite_expr_try(&cstring_lossy(w), &cstring_lossy(from), &cstring_lossy(to))
@@ -252,7 +248,7 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     }
 }
 
-unsafe extern "C" fn suggest_docs(tree: *const SuggestTree) -> u32 {
+unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
     unsafe { &*tree }.docs()
 }
 
@@ -272,14 +268,15 @@ pub unsafe fn suggest_spec_try(
             sample.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast()),
             (&raw mut tree).cast(),
             (sift_rs_suggest_walk_doc as *mut u8).cast(),
-            (suggest_docs as *mut u8).cast(),
+            (sift_rs_suggest_docs as *mut u8).cast(),
             i64::from(attno),
             i64::from(count),
         ))?;
         let result = tree.emit_spec(col.to_str().unwrap_or(""), SUGGEST_MAX_SPEC_BYTES);
         if !result.is_empty() {
             let mut spec = ptr::null_mut();
-            host_result!(sift_rs_shred_spec_parse(cstring_lossy(&result).as_ptr(), false, &mut spec))?;
+            let text = cstring_lossy(&result);
+            host_result!(sift_rs_shred_spec_parse(text.as_ptr(), false, &mut spec))?;
         }
         Ok((result, tree.ncols(), tree.ngroups()))
     }
@@ -303,7 +300,8 @@ fn raise_err_msg(code: c_int, msg: &str) -> Result<(), SiftError> {
 }
 
 pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnull: &mut bool) -> Result<(), SiftError> {
-    let arg_cstr = |i: i32| host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), i, o, eb) });
+    let arg_cstr =
+        |i| crate::common::arg_cstr_opt(fcinfo, i)?.ok_or_else(|| SiftError::invariant("missing name argument"));
     // SAFETY: `fcinfo` is a valid SQL call; returned C strings live in the current context.
     unsafe {
         match id {
@@ -338,14 +336,20 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 let (from, to) = (arg_cstr(1)?, arg_cstr(2)?);
                 if id == 43 {
                     *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(rewrite_expr_try(
-                        CStr::from_ptr(arg_cstr(0)?),
-                        CStr::from_ptr(from),
-                        CStr::from_ptr(to),
+                        arg_cstr(0)?,
+                        from,
+                        to,
                     )?))?;
                     return Ok(());
                 }
                 *out = host_out(0u64, |o, eb| {
-                    access::sift_cm_names_parse_options(fcinfo.as_ptr().cast(), from.cast(), to.cast(), o, eb)
+                    access::sift_cm_names_parse_options(
+                        fcinfo.as_ptr().cast(),
+                        from.as_ptr().cast_mut().cast(),
+                        to.as_ptr().cast_mut().cast(),
+                        o,
+                        eb,
+                    )
                 })? as usize;
                 Ok(())
             }
@@ -356,11 +360,11 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 }
                 require_names_args(fcinfo, "sift._names_option", &[(0, "option"), (2, "from_name"), (3, "to_name")])?;
                 let (opt, val, from, to) = (arg_cstr(0)?, arg_cstr(1)?, arg_cstr(2)?, arg_cstr(3)?);
-                let written = sift_names_list_option(opt, val, from, to);
+                let written = sift_names_list_option(opt.as_ptr(), val.as_ptr(), from.as_ptr(), to.as_ptr());
                 *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(if !written.is_null() {
                     written
                 } else {
-                    val
+                    val.as_ptr()
                 }))?;
                 Ok(())
             }
@@ -380,13 +384,13 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 let (mut ac_b0, mut ac_i0, mut ac_u0) = (false, 0i64, 0u64);
                 host_result!(access::sift_cm_names_suggest_info(
                     rel.as_ptr().cast(),
-                    col.cast(),
+                    col.as_ptr().cast_mut().cast(),
                     &mut ac_i0,
                     &mut ac_u0,
                     &mut ac_b0,
                 ))?;
                 let attno = ac_i0 as i16;
-                let cs = cstr_lossy(col);
+                let cs = col.to_string_lossy();
                 if attno == 0 {
                     return raise_err_msg(5, &format!("column \"{cs}\" does not exist"));
                 }
@@ -400,7 +404,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                         "Ask for the paths of the column it is computed from.",
                     );
                 }
-                let (res, _, _) = suggest_spec_try(&rel, attno, CStr::from_ptr(col), sample, (0, 0), None)?;
+                let (res, _, _) = suggest_spec_try(&rel, attno, col, sample, (0, 0), None)?;
                 if res.is_empty() {
                     *isnull = true;
                 } else {

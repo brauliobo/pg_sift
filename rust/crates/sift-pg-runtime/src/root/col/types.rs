@@ -540,7 +540,11 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                 }
                 SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER | SIFT_COLT_NUMERIC => {}
                 _ if name => {
-                    let text = CStr::from_ptr(d as *const c_char);
+                    let p = d as *const c_char;
+                    if p.is_null() {
+                        return;
+                    }
+                    let text = CStr::from_ptr(p);
                     first.v.s = text.as_ptr();
                     first.len = text.to_bytes().len() as u32;
                     return;
@@ -632,7 +636,7 @@ pub unsafe extern "C" fn sift_col_values_datum(
             _ => 1,
         };
         pg_global::result_out(0, |out| {
-            let vals = core::slice::from_raw_parts(v, lanes);
+            let vals = sift_pg_base::guard::opt_slice(v, lanes);
             *out = sift_flip7_types_values_to_datum(
                 def,
                 typid,

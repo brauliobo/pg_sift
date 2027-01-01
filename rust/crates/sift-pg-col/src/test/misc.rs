@@ -251,17 +251,20 @@ pub(super) fn with_test_scan<R>(
         if want_cx {
             host_result!(sift_cpg_mcxt_create(mcxt, c"sift test unitcx".as_ptr(), false, &mut unitcx))?;
         }
-        let result = visit(&TestScan {
-            src: PgRef::from_raw(src).expect("open column source"),
-            schema: PgRef::from_raw(schema.cast()).expect("column schema"),
-            pagg: PgRef::from_raw(pagg.cast()),
-            callbacks: PgRef::from_raw(qtcbs.cast()).expect("query callbacks"),
-            unit: unitcx.as_ref(),
-            ncols: ncols as i32,
-            top: sift_pg_base::guard::opt_slice(top, ntop as usize),
-            groups: sift_pg_base::guard::opt_slice(grp, ngrp as usize),
-            sb_shift: sb_shift as u32,
-        });
+        let result = (|| {
+            visit(&TestScan {
+                src: PgRef::from_raw(src).ok_or_else(|| SiftError::invariant("missing open column source"))?,
+                schema: PgRef::from_raw(schema.cast()).ok_or_else(|| SiftError::invariant("missing column schema"))?,
+                pagg: PgRef::from_raw(pagg.cast()),
+                callbacks: PgRef::from_raw(qtcbs.cast())
+                    .ok_or_else(|| SiftError::invariant("missing query callbacks"))?,
+                unit: unitcx.as_ref(),
+                ncols: ncols as i32,
+                top: sift_pg_base::guard::opt_slice(top, ntop as usize),
+                groups: sift_pg_base::guard::opt_slice(grp, ngrp as usize),
+                sb_shift: sb_shift as u32,
+            })
+        })();
         let closed = host_result!(sift_rs_col_close(src));
         sift_cpg_table_close(heap, ACCESS_SHARE);
         sift_cpg_index_close(idx, ACCESS_SHARE);

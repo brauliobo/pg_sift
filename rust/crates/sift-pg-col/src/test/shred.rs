@@ -389,7 +389,7 @@ pub(super) unsafe fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
                     };
                     let (mut found, mut gp, mut gl, mut gc) = (false, ptr::null_mut::<u8>(), 0usize, 0usize);
                     sift_rs_dyn_reconstruct_jsonb(wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc)?;
-                    if !found || gp.is_null() || !equal(original, core::slice::from_raw_parts(gp, gl)) {
+                    if !found || gp.is_null() || !equal(original, sift_pg_base::guard::opt_slice(gp, gl)) {
                         reconstructed_ok = false;
                     }
                     if !gp.is_null() {

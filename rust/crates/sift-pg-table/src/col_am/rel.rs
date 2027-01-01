@@ -143,6 +143,9 @@ pub unsafe fn sift_rs_col_rekey(
     out_rekeyed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        if from.is_null() || to.is_null() {
+            return Err(sift_host::SiftError::invariant("missing rekey name"));
+        }
         *out_rekeyed =
             sift_r3_rel_rekey_run_try(&*index, attno, core::ffi::CStr::from_ptr(from), core::ffi::CStr::from_ptr(to))?;
         Ok(())

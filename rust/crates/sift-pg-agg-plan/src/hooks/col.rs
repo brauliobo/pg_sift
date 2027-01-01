@@ -26,7 +26,7 @@ pub unsafe extern "C" fn sift_scope_legs_find(
     unsafe {
         let (legs, n) = sift_pg_col::scope::tramps::sift_scope_legs_find(&*a0.cast(), a1);
         if n > 0 {
-            core::ptr::copy_nonoverlapping(legs.as_ptr(), a2.cast(), n as usize);
+            sift_pg_base::guard::copy_opt(legs.as_ptr(), a2.cast(), n as usize);
         }
         n
     }

@@ -70,7 +70,10 @@ fn write_one_run(
                 rel: &*ks.rel,
                 dict: &mut *t.cast(),
                 pol: pol.cast::<sift_abi::handles::SiftCcPolicy>().as_ref(),
-                header: head_bytes.as_slice().try_into().expect("fixed run header"),
+                header: head_bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| sift_host::SiftError::invariant("invalid run header length"))?,
                 bulk,
                 lo,
                 n,

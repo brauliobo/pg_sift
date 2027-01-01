@@ -133,11 +133,11 @@ impl<'a> ScopeJournals<'a> {
             self.pairs[self.n] = None;
         }
     }
-    fn pair(&self, i: usize) -> &JournalPair {
-        self.pairs[i].as_ref().expect("open journal")
+    fn pair(&self, i: usize) -> Result<&JournalPair, SiftError> {
+        self.pairs.get(i).and_then(Option::as_ref).ok_or_else(|| SiftError::invariant("missing open journal"))
     }
-    pub(super) fn table(&self, i: usize) -> &HostRel {
-        &self.pair(i).table
+    pub(super) fn table(&self, i: usize) -> Result<&HostRel, SiftError> {
+        Ok(&self.pair(i)?.table)
     }
     fn add(&mut self, table: OpenRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
@@ -237,8 +237,9 @@ pub(super) fn journals_open(j_out: &mut ScopeJournals<'_>) -> Result<bool, SiftE
             skey: j_out.skey,
         };
         for j in 0..j_out.n {
-            entry.rel[j] = j_out.table(j).oid();
-            entry.jidx[j] = j_out.pair(j).index.oid();
+            let pair = j_out.pair(j)?;
+            entry.rel[j] = pair.table.oid();
+            entry.jidx[j] = pair.index.oid();
         }
         SJ.with(|s| {
             let mut g = s.borrow_mut();
@@ -438,11 +439,12 @@ pub(super) fn journals_changed(
                     })?;
                 }
             }
+            let pair = j.pair(idx)?;
             let cc_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
                 super::ffi::sift_sc_changed_by(
                     j.index.as_ptr(),
-                    j.table(idx).as_ptr(),
-                    j.pair(idx).index.as_ptr(),
+                    pair.table.as_ptr(),
+                    pair.index.as_ptr(),
                     &stamp[idx],
                     snap.as_ptr(),
                     cap,
@@ -466,9 +468,10 @@ pub(super) fn journals_changed(
         }
         if why == SIFT_CONN_OK {
             let mut gm_members: *mut i64 = Default::default();
+            let table = j.table(2)?;
             let gm_count: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
                 super::ffi::sift_sc_group_members(
-                    j.table(2).as_ptr(),
+                    table.as_ptr(),
                     snap.as_ptr(),
                     &k[1],
                     j.via_btree,
@@ -587,11 +590,12 @@ pub fn sift_rs_scope_vouch(
             if why != SIFT_CONN_OK {
                 break;
             }
+            let pair = j.pair(i)?;
             let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                 super::ffi::sift_sc_vouches(
                     j.index.as_ptr(),
-                    j.table(i).as_ptr(),
-                    j.pair(i).index.as_ptr(),
+                    pair.table.as_ptr(),
+                    pair.index.as_ptr(),
                     &stamp[i],
                     snap.as_ptr(),
                     output,
@@ -637,7 +641,7 @@ pub unsafe fn sift_rs_scope_start(index: &HostRel, read_after: bool) -> Result<(
     for ji in &mut js {
         if journals_open(ji)? {
             for k in 0..ji.n {
-                let pair = ji.pair(k);
+                let pair = ji.pair(k)?;
                 all.push((pair, ji.skey[k]));
                 rel_oids.push(pair.table.oid());
                 jidx_oids.push(pair.index.oid());
@@ -677,15 +681,9 @@ pub(super) fn take_journals_loop(
 ) -> Result<c_int, SiftError> {
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
+        let pair = j.pair(i)?;
         let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_take(
-                j.table(i).as_ptr(),
-                j.pair(i).index.as_ptr(),
-                snap.as_ptr(),
-                &mut stamp[i],
-                output,
-                eb,
-            )
+            super::ffi::sift_sc_take(pair.table.as_ptr(), pair.index.as_ptr(), snap.as_ptr(), &mut stamp[i], output, eb)
         })?;
         let jwhy = c_why;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {

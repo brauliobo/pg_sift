@@ -80,7 +80,10 @@ pub(super) struct Declaration<'a> {
 impl Declaration<'_> {
     pub(super) fn columns(&self) -> Option<impl Iterator<Item = &CStr>> {
         // SAFETY: the declaration owns a List of column names for this borrow.
-        self.cols.map(|cols| unsafe { sift_pg_base::pg::list_iter::<c_char>(cols).map(|name| CStr::from_ptr(name)) })
+        self.cols.map(|cols| unsafe {
+            sift_pg_base::pg::list_iter::<c_char>(cols)
+                .map(|name| if name.is_null() { c"" } else { CStr::from_ptr(name) })
+        })
     }
 }
 pub(super) fn read_spec(spec: &SiftScopeSpec, hop: i64) -> Declaration<'_> {

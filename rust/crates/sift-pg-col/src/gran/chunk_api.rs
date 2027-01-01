@@ -248,7 +248,7 @@ pub unsafe fn sift_granule_exc_payload_in<'a>(
         let data = gran_result_out(None, ptr::null(), |out| {
             sift_rs_granule_exc_payload_in(v, col, row, reader, &mut len, out)
         });
-        (!data.is_null()).then(|| core::slice::from_raw_parts(data.cast(), len as usize))
+        (!data.is_null()).then(|| sift_pg_base::guard::opt_slice(data.cast(), len as usize))
     }
 }
 gran_tramps! {
