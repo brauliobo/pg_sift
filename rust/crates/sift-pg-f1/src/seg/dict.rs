@@ -1,5 +1,5 @@
 //! Reads and caches string dictionaries of a Format 1 segment.
-use crate::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT};
+use crate::abi::bm::{DICTS_MAGIC, SIFT_SEC_DICT};
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_find};
 pub(crate) use crate::leaf::segment_callbacks::sift_r3_set_lazy_view;
@@ -9,14 +9,14 @@ use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::vers_live::{dict_ref_load, look_block};
 use crate::seg::{
-    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SegLeaf, SiftCBisectC, ckeyed_get, head_cached,
-    seg_corrupt,
+    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, ckeyed_get, head_cached, seg_corrupt,
 };
 use crate::table::col::dict::{SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid};
 use crate::table::col::dict_parse::sift_rs_cdict_parse;
 pub(crate) use crate::table::col::dict_ser::DICT_PLAIN;
-use core::cell::{RefCell, RefMut};
+use core::cell::{Cell, RefCell, RefMut};
 use core::ffi::c_int;
+use core::mem::ManuallyDrop;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -73,25 +73,44 @@ pub(crate) use crate::host::sift_stream_dict_count;
 pub(crate) fn dict_region(seg: Segment<'_>, col: c_int) -> Result<(u64, u64), SiftError> {
     let _ = point_leaves(seg)?;
     let (sec, ncols) = (seg.section(SIFT_SEC_DICT), seg.columns().len());
-    let mut next = seg.state().dict_end.get();
-    let hdr: [u32; 2] = seg.read_one(sec.off)?;
-    if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
-        return Err(seg_corrupt(format!("DICTS section starts with 0x{:08x}, {} leaves.", hdr[0], hdr[1])));
-    }
-    let mut tab = [0u64; SIFT_COL_MAX_COLS];
-    seg.read(sec.off + 8, &mut tab[..ncols])?;
+    let tab = super::zone_prune::read_leaf_offset_table(seg, sec.off, ncols, DICTS_MAGIC, "DICTS")?;
     let off = tab[col as usize];
-    for &t in tab.iter().take(ncols) {
-        if t > off && t < next {
-            next = t;
-        }
-    }
+    let next = tab[..ncols].iter().copied().filter(|&t| t > off).fold(seg.state().dict_end.get(), u64::min);
     if off == 0 || off >= sec.len {
         return Err(seg_corrupt(format!("Leaf {col} has no dictionary.")));
     }
     Ok((off, next - off))
 }
-pub(crate) fn dict_load(seg: Segment<'_>, col: c_int, mcxt: McxtRef<'_>) -> Result<*mut SiftCDictC, SiftError> {
+pub(super) fn plain_dict<F>(
+    memory: McxtRef<'_>,
+    col: c_int,
+    n: u32,
+    offsets: impl FnOnce(&mut [u32]) -> Result<(u64, F), SiftError>,
+) -> Result<&mut SiftCDictC, SiftError>
+where
+    F: FnOnce(&mut [u8]) -> Result<(), SiftError>,
+{
+    // SAFETY: the constructor allocates the header and offset table separately in memory.
+    unsafe {
+        let d = sift_cdict_plain_begin(memory.as_ptr(), n)
+            .as_mut()
+            .filter(|d| !d.off.is_null())
+            .ok_or_else(|| SiftError::oom("out of memory", String::new()))?;
+        sift_pg_base::zero::zero_slice(d.off, n as usize + 1);
+        let (room, fill) = offsets(opt_slice_mut(d.off, n as usize + 1))?;
+        if !sift_cdict_plain_bytes(d, d.mcxt, room) || !sift_cdict_plain_valid(d) {
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
+        }
+        sift_pg_base::zero::zero_slice(d.bytes, d.nbytes);
+        fill(opt_slice_mut(d.bytes, d.nbytes))?;
+        Ok(d)
+    }
+}
+pub(crate) fn dict_load<'cx>(
+    seg: Segment<'_>,
+    col: c_int,
+    mcxt: McxtRef<'cx>,
+) -> Result<&'cx mut SiftCDictC, SiftError> {
     let (off, len) = dict_region(seg, col)?;
     let at = seg.section(SIFT_SEC_DICT).off + off;
     if len >= DICT_HEAD as u64 {
@@ -100,23 +119,12 @@ pub(crate) fn dict_load(seg: Segment<'_>, col: c_int, mcxt: McxtRef<'_>) -> Resu
             return dict_ref_load(seg, col, at, len, mcxt);
         }
         if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
-            // SAFETY: `mcxt` is a live memory context; `d` is freshly allocated with `head[1] + 1` offsets.
-            let d = unsafe { sift_cdict_plain_begin(mcxt.as_ptr(), head[1]) };
-            let n_offs = head[1] as usize + 1;
-            let off_bytes = (n_offs * 4) as u64;
-            // SAFETY: `d.off` holds `n_offs` `u32` slots.
-            seg.read(at + DICT_HEAD as u64, unsafe { opt_slice_mut((&*d).off, n_offs) })?;
-            // SAFETY: `d` is freshly allocated in `mcxt`.
-            if !unsafe { sift_cdict_plain_bytes(d, mcxt.as_ptr(), len - DICT_HEAD as u64 - off_bytes) } {
-                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
-            }
-            // SAFETY: `d.bytes` holds `d.nbytes` bytes.
-            seg.read(at + DICT_HEAD as u64 + off_bytes, unsafe { opt_slice_mut((&*d).bytes, (&*d).nbytes) })?;
-            // SAFETY: `d` is initialized.
-            if !unsafe { sift_cdict_plain_valid(d) } {
-                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
-            }
-            return Ok(d);
+            return plain_dict(mcxt, col, head[1], |offsets| {
+                let start = at + DICT_HEAD as u64;
+                seg.read(start, offsets)?;
+                let bytes = start + size_of_val(offsets) as u64;
+                Ok((at + len - bytes, move |data: &mut [u8]| seg.read(bytes, data)))
+            });
         }
     }
     let mut data = vec![0u8; len as usize];
@@ -125,32 +133,32 @@ pub(crate) fn dict_load(seg: Segment<'_>, col: c_int, mcxt: McxtRef<'_>) -> Resu
     let mut eb = SiftErrBuf::default();
     // SAFETY: `mcxt` is live and `data` has `len` bytes.
     let d = unsafe { sift_rs_cdict_parse(mcxt.as_ptr(), data.as_ptr().cast(), data.len(), &mut used, &mut eb) };
-    if d.is_null() {
-        return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
-    }
-    Ok(d)
+    // SAFETY: the parser returns a fresh dictionary in mcxt or null.
+    unsafe { d.as_mut() }.ok_or_else(|| seg_corrupt(format!("The dictionary of leaf {col} is malformed.")))
+}
+pub(super) fn loaded_dict(seg: Segment<'_>, col: c_int) -> Option<&Cell<SiftCDictC>> {
+    let leaf = seg.leaf(col);
+    leaf.dict.or_else(|| leaf.stream.filter(|s| s.memory.borrow().is_some()).map(|s| &s.dict))
 }
 pub(crate) fn cseg_dict(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
     if !seg.is_str(col) {
         return Ok(ptr::null_mut());
     }
-    if seg.leaf(col).dict.is_null() {
-        // SAFETY: `seg` is an open segment.
-        let dict = unsafe { sift_r3_dict_cached(seg.as_ptr(), col)? };
-        seg.change_leaf(col, |leaf| leaf.dict = dict);
+    if let Some(dict) = loaded_dict(seg, col) {
+        return Ok(dict.as_ptr());
     }
-    Ok(seg.leaf(col).dict)
+    // SAFETY: the backend pins the dictionary until segment close. Searches may update its indexes.
+    let dict = unsafe { sift_r3_dict_cached(seg.as_ptr(), col)?.cast::<Cell<SiftCDictC>>().as_ref() };
+    seg.change_leaf(col, |leaf| leaf.dict = dict);
+    Ok(dict.map_or(ptr::null_mut(), Cell::as_ptr))
 }
 pub(crate) fn cseg_dict_release(seg: Segment<'_>) -> Result<(), SiftError> {
-    for slot in seg.state().leaves.get() {
-        let leaf = slot.get();
-        if !leaf.stream_cx.is_null() {
-            // SAFETY: `leaf.stream_cx` was created by `dict_stream` for this segment.
-            unsafe { host_mcxt_delete(leaf.stream_cx)? };
-            slot.set(SegLeaf { stream_cx: ptr::null_mut(), dict: ptr::null_mut(), ..leaf });
-            #[cfg(feature = "testing")]
-            sift_stream_dict_count(-1);
-        }
+    for leaf in seg.state().leaves.get() {
+        let Some(memory) = leaf.get().stream.and_then(|s| s.memory.take()) else { continue };
+        // SAFETY: the stream has been removed, and no decoder still holds its dictionary.
+        unsafe { host_mcxt_delete(ManuallyDrop::into_inner(memory).into_raw())? };
+        #[cfg(feature = "testing")]
+        sift_stream_dict_count(-1);
     }
     Ok(())
 }

@@ -32,7 +32,7 @@ use sift_host::SiftError;
 use sift_keystore::VRunHead;
 use sift_pg_base::abi::engine::CSiftLiveBridge;
 pub use sift_pg_base::abi::engine::CSiftSegEntry;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgSlice};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CKeystoreNeed {
@@ -308,13 +308,16 @@ pub struct ZoneWords<'a> {
     pub max: &'a [i64],
     pub bad: &'a [u64],
 }
+#[derive(Debug)]
+pub struct StreamDict<'cx> {
+    pub memory: RefCell<Option<ManuallyDrop<PgMemCtx<'cx>>>>,
+    pub dict: Cell<SiftCDictC>,
+}
 /// What an open segment keeps for one leaf, each part read on first use.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SegLeaf<'cx> {
-    /// Null: not read yet. With `stream_cx` it belongs to this segment, else to the cache of the backend.
-    pub dict: *mut SiftCDictC,
-    /// The context of a dictionary parsed for a maintenance read.
-    pub stream_cx: *mut HostMemCtx,
+    pub dict: Option<&'cx Cell<SiftCDictC>>,
+    pub stream: Option<&'cx StreamDict<'cx>>,
     /// Once inspected, a dictionary can support direct entry reads or require full parsing.
     pub look: Option<Option<&'cx DictLookup>>,
     pub zones: Option<&'cx Zones<'cx>>,

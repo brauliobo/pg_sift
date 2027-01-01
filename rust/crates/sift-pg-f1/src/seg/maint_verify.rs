@@ -12,8 +12,7 @@ use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::SiftCLeafAggC;
 use crate::seg::core::{cseg_close_impl, cseg_unit, sift_r3_live_ndead};
-use crate::seg::dict::cseg_dict;
-use crate::seg::dict_exports::{dict_counted, dict_hashed};
+use crate::seg::dict::{cseg_dict, dict_look};
 use crate::seg::dict_search::{dict_count_check, dict_tsig_check, dict_verify_hash};
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::net_verify;
@@ -30,21 +29,26 @@ use crate::seg::{
     SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
 use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
 use crate::table::col::runs::SiftCPaggColC;
+use crate::table::views::CDictView;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
+#[derive(Default, Clone)]
+struct DictCounts {
+    entries: u32,
+    rows: Vec<u32>,
+}
 unsafe fn verify_unit(
     s: Segment<'_>,
     u: u32,
     keys: &mut [u64],
     listed: &mut [u64],
     kt: *mut SiftCKtab,
-    crows: &mut [Vec<u32>],
+    dicts: &mut [DictCounts],
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &s.units()[u as usize];
@@ -179,8 +183,7 @@ unsafe fn verify_unit(
             let grp = if def.parent >= 0 { Some(&pcol[def.parent as usize]) } else { None };
             verify_point(s, c as i32, u, &pc, grp, keys, &mut listed[c])?;
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
-                let d = cseg_dict(s, c as i32)?;
-                let dn = (&*d).n;
+                let dn = dicts[c].entries;
                 for i in 0..ch.n {
                     if !bit_test(ch.nulls, i) {
                         let code = vals[i as usize];
@@ -190,13 +193,13 @@ unsafe fn verify_unit(
                                 r.id
                             )));
                         }
-                        if !crows[c].is_empty() {
-                            crows[c][code as usize] += 1;
+                        if !dicts[c].rows.is_empty() {
+                            dicts[c].rows[code as usize] += 1;
                         }
                     }
                 }
             }
-            if !crows[c].is_empty() && (ch.enc == SIFT_COLENC_ISTR || !ch.ovf.is_null()) {
+            if !dicts[c].rows.is_empty() && (ch.enc == SIFT_COLENC_ISTR || !ch.ovf.is_null()) {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {c} counts the rows of its strings, but the unit of SB {} stores them inline or has an overflow value.",
                     r.id
@@ -278,66 +281,63 @@ unsafe fn verify_unit(
         Ok(())
     }
 }
-fn verify_dicts(handle: Segment<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let fmt = handle.entry.format;
-        for (c, def) in handle.columns().iter().enumerate() {
-            if def.store != SIFT_COLS_STR {
-                continue;
-            }
-            let d = cseg_dict(handle, c as i32)?;
-            let dr = &*d;
-            if !dr.blocked {
-                continue;
-            }
-            if dict_counted(handle, c as i32)? && fmt < SIFT_COL_FORMAT_COUNT {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {c} counts the rows of its strings in a segment of column format 1.{fmt}."
-                )));
-            }
-            if dict_hashed(handle, c as i32)? {
-                if fmt < SIFT_COL_FORMAT_HASH {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {c} has a hash in a segment of column format 1.{fmt}."
-                    )));
-                }
-                dict_verify_hash(handle, c as i32, d)?;
-            }
-            if fmt < SIFT_COL_FORMAT_DICTIDX {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {c} is stored in blocks in a segment of column format 1.{fmt}."
-                )));
-            }
-            dict_tsig_check(handle, c as i32, d)?;
-            if !dr.stored_order {
-                continue;
-            }
-            let mut seen = vec![0u64; (dr.n as usize).div_ceil(64).max(1)];
-            let sorted = opt_slice(dr.sorted, dr.n as usize);
-            for (i, &code) in sorted.iter().enumerate() {
-                let mut slen = 0u32;
-                let cur = sift_cdict_str(d, code, &mut slen);
-                if ((seen[(code >> 6) as usize] >> (code & 63)) & 1) != 0 {
-                    return Err(seg_corrupt(format!(
-                        "The order of the dictionary of leaf {c} lists code {code} twice."
-                    )));
-                }
-                seen[(code >> 6) as usize] |= 1u64 << (code & 63);
-                if i > 0 {
-                    let mut prev_len = 0u32;
-                    let prev_code = sorted[i - 1];
-                    let prev = sift_cdict_str(d, prev_code, &mut prev_len);
-                    if sift_cstr_cmp(prev, prev_len, cur, slen) >= 0 {
-                        return Err(seg_corrupt(format!(
-                            "The order of the dictionary of leaf {c} is not the byte order of its strings (position {i})."
-                        )));
-                    }
-                }
-            }
-            crate::pg::error::check_interrupts()?;
-        }
-        Ok(())
+fn verify_dict(handle: Segment<'_>, c: i32, counts: &mut DictCounts) -> Result<(), SiftError> {
+    let fmt = handle.entry.format;
+    let d = cseg_dict(handle, c)?;
+    let _stream = handle.leaf(c).stream.map(|s| s.memory.borrow());
+    // SAFETY: the cache or the stream borrow holds the parsed dictionary through verification.
+    let dr = unsafe { d.as_ref() }.ok_or_else(|| seg_corrupt(format!("Leaf {c} has no dictionary.")))?;
+    counts.entries = dr.n;
+    if !dr.blocked {
+        return Ok(());
     }
+    let lookup = dict_look(handle, c)?;
+    let look = lookup.as_deref();
+    if look.is_some_and(|l| l.cum_at != 0) {
+        if fmt < SIFT_COL_FORMAT_COUNT {
+            return Err(seg_corrupt(format!(
+                "The dictionary of leaf {c} counts the rows of its strings in a segment of column format 1.{fmt}."
+            )));
+        }
+        counts.rows.resize((dr.n as usize).max(1), 0);
+    }
+    // SAFETY: the dictionary parser checked the offset table and data length.
+    let d = unsafe { CDictView::from_ref(dr) };
+    if let Some(look) = look.filter(|l| l.hash_at != 0) {
+        if fmt < SIFT_COL_FORMAT_HASH {
+            return Err(seg_corrupt(format!(
+                "The dictionary of leaf {c} has a hash in a segment of column format 1.{fmt}."
+            )));
+        }
+        dict_verify_hash(handle, c, d, look.hash_at)?;
+    }
+    if fmt < SIFT_COL_FORMAT_DICTIDX {
+        return Err(seg_corrupt(format!(
+            "The dictionary of leaf {c} is stored in blocks in a segment of column format 1.{fmt}."
+        )));
+    }
+    // SAFETY: the view holds the parsed dictionary through signature verification.
+    if let Some(look) = look.filter(|l| l.sig_at != 0) {
+        unsafe { dict_tsig_check(handle, c, dr, look)? };
+    }
+    if !dr.stored_order {
+        return Ok(());
+    }
+    let mut seen = vec![0u64; (dr.n as usize).div_ceil(64).max(1)];
+    // SAFETY: stored orders contain one validated code per dictionary entry.
+    let sorted = unsafe { opt_slice(dr.sorted, dr.n as usize) };
+    for (i, &code) in sorted.iter().enumerate() {
+        if ((seen[(code >> 6) as usize] >> (code & 63)) & 1) != 0 {
+            return Err(seg_corrupt(format!("The order of the dictionary of leaf {c} lists code {code} twice.")));
+        }
+        seen[(code >> 6) as usize] |= 1u64 << (code & 63);
+        if i > 0 && d.entry_bytes(sorted[i - 1]) >= d.entry_bytes(code) {
+            return Err(seg_corrupt(format!(
+                "The order of the dictionary of leaf {c} is not the byte order of its strings (position {i})."
+            )));
+        }
+    }
+    crate::pg::error::check_interrupts()
 }
 /// Checks that the record of leaf `c` lists the kinds that its units hold.
 fn verify_kinds(
@@ -371,12 +371,10 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
         live_verify(s)?;
         verify_mirror(s)?;
         verify_vers(s)?;
-        verify_dicts(s)?;
-        let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
-        for (c, row_vec) in crows.iter_mut().enumerate() {
-            if dict_counted(s, c as i32)? {
-                let d = cseg_dict(s, c as i32)?;
-                *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
+        let mut dicts = vec![DictCounts::default(); ncols];
+        for (c, counts) in dicts.iter_mut().enumerate() {
+            if s.is_str(c as i32) {
+                verify_dict(s, c as i32, counts)?;
             }
         }
         let dense = verify_points(s)?;
@@ -385,7 +383,7 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut listed = vec![0u64; ncols];
         for u in 0..s.nsb {
-            verify_unit(s, u, &mut keys, &mut listed, kt, &mut crows)?;
+            verify_unit(s, u, &mut keys, &mut listed, kt, &mut dicts)?;
             crate::pg::error::check_interrupts()?;
         }
         for (c, &lc) in listed.iter().enumerate() {
@@ -401,9 +399,9 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
                 return Err(seg_corrupt(format!("The key table of leaf {c} differs from the units.")));
             }
         }
-        for (c, row_vec) in crows.iter().enumerate() {
-            if !row_vec.is_empty() {
-                dict_count_check(s, c as i32, row_vec)?;
+        for (c, counts) in dicts.iter().enumerate() {
+            if !counts.rows.is_empty() {
+                dict_count_check(s, c as i32, &counts.rows)?;
             }
         }
         verify_super(s)?;

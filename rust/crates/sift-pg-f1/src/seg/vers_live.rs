@@ -4,7 +4,7 @@ use crate::abi::bm::{
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
-use crate::seg::dict::borrow_lookup;
+use crate::seg::dict::{borrow_lookup, plain_dict};
 use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
 use crate::seg::segment::Segment;
 use crate::seg::{
@@ -12,7 +12,7 @@ use crate::seg::{
     LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, ckeyed_get, seg_corrupt, sift_colz_decompress,
     sift_r3_keystore_close, sift_r3_keystore_open_epoch, sift_r3_keystore_string, sift_r3_live_corrupt_report,
 };
-use crate::table::col::dict::{SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid};
+use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::{host_alloc, host_realloc};
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -177,13 +177,13 @@ pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 /* ---------- dict_ref.c ---------- */
-pub(crate) fn dict_ref_load(
+pub(crate) fn dict_ref_load<'cx>(
     seg: Segment<'_>,
     col: c_int,
     at: u64,
     len: u64,
-    mcxt: McxtRef<'_>,
-) -> Result<*mut SiftCDictC, SiftError> {
+    mcxt: McxtRef<'cx>,
+) -> Result<&'cx mut SiftCDictC, SiftError> {
     let head: [u32; 5] = seg.read_one(at)?;
     let nbytes = sift_f1_store::dict::perm_bytes(head[1], head[2]) as u64;
     if head[1] == 0 || head[2] < 1 || head[2] > 32 || head[3] == 0 || (size_of::<[u32; 5]>() as u64) + nbytes > len {
@@ -191,45 +191,39 @@ pub(crate) fn dict_ref_load(
     }
     let mut packed = vec![0u8; (nbytes as usize) + size_of::<u64>()];
     seg.read(at + (size_of::<[u32; 5]>() as u64), &mut packed[..nbytes as usize])?;
-    // SAFETY: `mcxt` is a live memory context and `head[3..=4]` identify the keystore epoch.
-    unsafe {
-        let ks = host_out(ptr::null_mut(), |output, err| sift_r3_keystore_open_epoch(head[3], head[4], output, err))?;
-        let d = sift_cdict_plain_begin(mcxt.as_ptr(), head[1]);
-        let d_off = opt_slice_mut((&*d).off, (head[1] as usize) + 1);
-        let mut all: Vec<u8> = Vec::new();
-        let read_res = (|| -> Result<(), SiftError> {
-            for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
-                let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
-                let mut slen = 0u32;
-                let sptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    sift_r3_keystore_string(ks, code, &mut slen, output)
-                })?;
-                if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
-                    return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
+    plain_dict(mcxt, col, head[1], |d_off| {
+        // SAFETY: the header identifies the keystore epoch and d_off covers all keys and the end offset.
+        unsafe {
+            let ks =
+                host_out(ptr::null_mut(), |output, err| sift_r3_keystore_open_epoch(head[3], head[4], output, err))?;
+            let mut all: Vec<u8> = Vec::new();
+            let read_res = (|| -> Result<(), SiftError> {
+                for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
+                    let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
+                    let mut slen = 0u32;
+                    let sptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
+                        sift_r3_keystore_string(ks, code, &mut slen, output)
+                    })?;
+                    if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
+                        return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
+                    }
+                    *slot = all.len() as u32;
+                    if slen > 0 {
+                        all.extend_from_slice(opt_slice(sptr.cast::<u8>(), slen as usize));
+                    }
                 }
-                *slot = all.len() as u32;
-                if slen > 0 {
-                    let s_u8: *const u8 = sptr.cast();
-                    all.extend_from_slice(opt_slice(s_u8, slen as usize));
-                }
-            }
-            Ok(())
-        })();
-        let close_res = sift_r3_keystore_close(ks);
-        read_res?;
-        close_res?;
-        d_off[head[1] as usize] = all.len() as u32;
-        if !sift_cdict_plain_bytes(d, mcxt.as_ptr(), all.len() as u64) {
-            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
+                Ok(())
+            })();
+            let close_res = sift_r3_keystore_close(ks);
+            read_res?;
+            close_res?;
+            d_off[head[1] as usize] = all.len() as u32;
+            Ok((all.len() as u64, move |data: &mut [u8]| {
+                data.copy_from_slice(&all);
+                Ok(())
+            }))
         }
-        if !all.is_empty() {
-            sift_pg_base::guard::write_slice((&*d).bytes, all.as_ref());
-        }
-        if !sift_cdict_plain_valid(d) {
-            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
-        }
-        Ok(d)
-    }
+    })
 }
 /* ---------- dictkeep.c ---------- */
 unsafe fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {

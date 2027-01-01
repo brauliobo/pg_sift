@@ -1,22 +1,22 @@
 //! Segment dictionary accessors on `Segment` and callback entrypoints.
-use crate::abi::bm::sift_r3_mcxt_create;
 use crate::host::sift_cseg_dict_peek;
 use crate::seg::DictLookC;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, borrow_lookup, cseg_dict, dict_load, dict_look, dict_region, look_bytes,
-    look_lazy_left, lookup_entry, lookup_stub, sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, borrow_lookup, cseg_dict, dict_load, dict_look, dict_region, loaded_dict,
+    look_bytes, look_lazy_left, lookup_entry, lookup_stub, sift_r3_set_lazy_view,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
 use crate::table::col::dict_order::sift_cdict_str;
+use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int};
+use core::mem::ManuallyDrop;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_col::host::types::DictLookup;
+use sift_pg_base::pg::{McxtOps, PgMemCtx};
+use sift_pg_col::host::types::{DictLookup, StreamDict};
 pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError> {
     if !seg.is_str(col) {
         return Ok(0);
@@ -26,59 +26,53 @@ pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError
 }
 pub(super) enum DictPeekResult<'s> {
     NotStr,
-    Cached(*mut SiftCDictC),
+    Cached(&'s Cell<SiftCDictC>),
     Look(Option<&'s DictLookup>),
 }
 pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeekResult<'_>, SiftError> {
     if !seg.is_str(col) {
         return Ok(DictPeekResult::NotStr);
     }
-    if seg.leaf(col).dict.is_null() {
-        // SAFETY: `seg` is an open segment.
-        let dict = unsafe { sift_cseg_dict_peek(seg.as_ptr().cast(), col).cast() };
-        seg.change_leaf(col, |leaf| leaf.dict = dict);
+    if let Some(dict) = loaded_dict(seg, col) {
+        return Ok(DictPeekResult::Cached(dict));
     }
-    let cached = seg.leaf(col).dict;
-    if !cached.is_null() {
-        return Ok(DictPeekResult::Cached(cached));
+    // SAFETY: a cache hit pins the dictionary while the segment is open.
+    let cached = unsafe { sift_cseg_dict_peek(seg.as_ptr().cast(), col).cast::<Cell<SiftCDictC>>().as_ref() };
+    if let Some(dict) = cached {
+        seg.change_leaf(col, |leaf| leaf.dict = Some(dict));
+        return Ok(DictPeekResult::Cached(dict));
     }
     Ok(DictPeekResult::Look(lookup_entry(seg, col)?))
 }
 pub(crate) fn dict_stream(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
     match dict_peek_or_look(seg, col)? {
         DictPeekResult::NotStr => return Ok(ptr::null_mut()),
-        DictPeekResult::Cached(_) => {}
-        DictPeekResult::Look(l) => {
-            if let Some(owner) = l {
-                let lr = borrow_lookup(owner);
-                let est = (lr.nbytes as usize) + ((lr.n as usize) + 1) * 4;
-                if est > DICT_STREAM_PARSE_MAX {
-                    return Ok(lookup_stub(owner));
-                }
+        DictPeekResult::Cached(dict) => return Ok(dict.as_ptr()),
+        DictPeekResult::Look(Some(owner)) => {
+            let lr = borrow_lookup(owner);
+            if lr.nbytes as usize + (lr.n as usize + 1) * 4 > DICT_STREAM_PARSE_MAX {
+                return Ok(lookup_stub(owner));
             }
-            // SAFETY: `seg.mcxt` is live; `cx` is stored in `leaf.stream_cx` and deleted by `cseg_dict_release`.
-            let cx: *mut HostMemCtx = unsafe { sift_r3_mcxt_create(seg.mcxt, c"sift_col stream dictionary", false)? };
-            seg.change_leaf(col, |leaf| leaf.stream_cx = cx);
-            // SAFETY: `cx` is live until `cseg_dict_release`.
-            let dict = dict_load(seg, col, unsafe { McxtRef::from_raw(cx) })?;
-            seg.change_leaf(col, |leaf| leaf.dict = dict);
-            #[cfg(feature = "testing")]
-            sift_stream_dict_count(1);
         }
+        DictPeekResult::Look(None) => {}
     }
-    Ok(seg.leaf(col).dict)
-}
-fn dict_look_has(seg: Segment<'_>, col: c_int, pred: impl FnOnce(&DictLookC) -> bool) -> Result<bool, SiftError> {
-    if !seg.is_str(col) {
-        return Ok(false);
-    }
-    Ok(dict_look(seg, col)?.as_deref().is_some_and(pred))
+    let memory = PgMemCtx::growing(seg.memory(), c"sift_col stream dictionary")?;
+    let dict = *dict_load(seg, col, memory.mcxt())?;
+    let stream = if let Some(stream) = seg.leaf(col).stream {
+        stream.dict.set(dict);
+        stream
+    } else {
+        let stream = &*seg.memory().alloc(StreamDict { memory: RefCell::new(None), dict: Cell::new(dict) })?;
+        seg.change_leaf(col, |leaf| leaf.stream = Some(stream));
+        stream
+    };
+    stream.memory.replace(Some(ManuallyDrop::new(memory)));
+    #[cfg(feature = "testing")]
+    sift_stream_dict_count(1);
+    Ok(stream.dict.as_ptr())
 }
 pub(crate) fn dict_counted(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    dict_look_has(seg, col, |lr| lr.cum_at != 0)
-}
-pub(crate) fn dict_hashed(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    dict_look_has(seg, col, |lr| lr.hash_at != 0)
+    Ok(seg.is_str(col) && dict_look(seg, col)?.is_some_and(|l| l.cum_at != 0))
 }
 pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool, SiftError> {
     let DictPeekResult::Look(Some(owner)) = dict_peek_or_look(seg, col)? else {
@@ -148,7 +142,7 @@ pub(crate) unsafe fn dict_get(
     buf: *mut c_char,
 ) -> Result<*const c_char, SiftError> {
     if let Some(mut look) = dict_look(seg, col)?
-        && seg.leaf(col).dict.is_null()
+        && loaded_dict(seg, col).is_none()
     {
         return unsafe { copy_entry(&mut look, code, len, buf) };
     }

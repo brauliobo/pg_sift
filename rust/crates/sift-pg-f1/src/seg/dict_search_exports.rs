@@ -10,15 +10,17 @@ use crate::seg::dict::{
     dict_look, dict_perm_read, look_bytes, lookup_stub,
 };
 use crate::seg::segment::Segment;
-use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, seg_corrupt};
+use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, seg_corrupt};
 use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
-use crate::table::col::dict_order::{sift_cdict_match, sift_cdict_str};
-use crate::table::col::dict_ser::{sift_cdict_hash, sift_cdict_tsig_fill};
+use crate::table::col::dict_order::sift_cdict_match;
+use crate::table::col::dict_ser::sift_cdict_tsig_fill;
+use crate::table::views::CDictView;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_col::host::types::DictLookup;
 
 /* ---------- FFI entrypoints ---------- */
@@ -136,14 +138,8 @@ pub unsafe fn sift_rs_look_match_blocks(
     }
 }
 
-/// # Safety
-/// `d` must point to a valid `SiftCDictC`.
-pub(crate) unsafe fn dict_verify_hash(seg: Segment<'_>, col: c_int, d: *mut SiftCDictC) -> Result<(), SiftError> {
-    let Some(hash_at) = dict_look(seg, col)?.map(|l| l.hash_at).filter(|&at| at != 0) else {
-        return Err(seg_corrupt(format!("The dictionary of leaf {col} has no hash.")));
-    };
-    // SAFETY: `d` is valid per caller.
-    let n = unsafe { (&*d).n };
+pub(crate) fn dict_verify_hash(seg: Segment<'_>, col: c_int, d: CDictView<'_>, hash_at: u64) -> Result<(), SiftError> {
+    let n = d.raw.n;
     let ns = cdict_hash_slots(n);
     let cb = cdict_hash_cb(n);
     let mut slot = vec![0u32; ns as usize];
@@ -155,12 +151,7 @@ pub(crate) unsafe fn dict_verify_hash(seg: Segment<'_>, col: c_int, d: *mut Sift
         )));
     }
     for c in 0..n {
-        let mut slen = 0u32;
-        // SAFETY: `d` is valid and `c < n`.
-        let h = unsafe {
-            let s = sift_cdict_str(d, c, &mut slen);
-            sift_cdict_hash(s, slen)
-        };
+        let h = hash_bytes_seeded(d.entry_bytes(c), 0);
         let want = cdict_hash_slot(h, cb, c);
         let mut i = cdict_hash_pos(h, ns);
         while slot[i as usize] != 0 && slot[i as usize] != want {
@@ -253,7 +244,7 @@ pub(crate) unsafe fn dict_count(
 pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<*mut SiftCDictC, SiftError> {
     let l = match dict_peek_or_look(seg, col)? {
         DictPeekResult::NotStr => return Ok(ptr::null_mut()),
-        DictPeekResult::Cached(d) => return Ok(d),
+        DictPeekResult::Cached(d) => return Ok(d.as_ptr()),
         DictPeekResult::Look(l) => l,
     };
     if let Some(owner) = l {
@@ -281,16 +272,20 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<*mu
 }
 
 /// # Safety
-/// `d` must point to a valid `SiftCDictC`.
-pub(crate) unsafe fn dict_tsig_check(seg: Segment<'_>, col: c_int, d: *const SiftCDictC) -> Result<(), SiftError> {
-    let Some(lr) = dict_look(seg, col)?.filter(|lr| lr.sig_at != 0) else { return Ok(()) };
+/// The parsed dictionary and its signatures must belong to the same leaf.
+pub(crate) unsafe fn dict_tsig_check(
+    seg: Segment<'_>,
+    col: c_int,
+    d: &SiftCDictC,
+    lr: &DictLookC,
+) -> Result<(), SiftError> {
     let fmt = seg.entry.format;
     if fmt < SIFT_COL_FORMAT_TSIG {
         return Err(seg_corrupt(format!(
             "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
         )));
     }
-    let bytes = (lr.n.div_ceil(DICT_BLOCK as u32) as usize) * (((1u32 << lr.sig_lg) / 8) as usize);
+    let bytes = (d.n as usize).div_ceil(DICT_BLOCK as usize) * ((1usize << lr.sig_lg) / 8);
     let mut want = vec![0u8; bytes];
     let mut have = vec![0u8; bytes];
     // SAFETY: `d` is valid per caller and `want` has `bytes` bytes.

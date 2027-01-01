@@ -285,7 +285,7 @@ pub(crate) fn leaf_zone(seg: Segment<'_>, col: c_int, u: u32) -> Result<SiftCZon
     }
     Ok(o)
 }
-fn read_leaf_offset_table(
+pub(super) fn read_leaf_offset_table(
     seg: Segment<'_>,
     sec_off: u64,
     ncols: usize,
