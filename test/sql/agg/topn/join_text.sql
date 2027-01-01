@@ -95,6 +95,15 @@ SELECT * FROM same($$SELECT ev.id, ev.grp FROM ev JOIN ku k ON k.k = ev.title OR
 VACUUM ev;
 SELECT * FROM same($$SELECT ev.id FROM ev WHERE ev.title IN (SELECT k FROM ku) ORDER BY ev.id DESC LIMIT 10$$);
 
+-- wide output column from a dimension whose cheapest path is Index Only Scan must not take dim_wide_ref (ctid)
+CREATE TABLE kcover (id int PRIMARY KEY, label text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO kcover SELECT i, 'label_' || i FROM generate_series(1, 5000) i;
+CREATE INDEX kcover_idx ON kcover (id) INCLUDE (label);
+VACUUM (FREEZE, ANALYZE) kcover;
+SET enable_seqscan = off;
+SELECT * FROM same($$SELECT ev.id, k.label FROM ev JOIN kcover k ON k.id = ev.amount ORDER BY ev.id DESC LIMIT 10$$);
+RESET enable_seqscan;
+
 DROP FUNCTION same(text), plan_of(text);
-DROP TABLE ev, ku, kd, kb, kv, kmany, kempty;
+DROP TABLE ev, ku, kd, kb, kv, kmany, kempty, kcover;
 DROP COLLATION ci_nd;

@@ -109,11 +109,10 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
     };
     let dr0 = nodes::relation(unsafe { PgRef::from_raw(drel.cast()) })[0];
     let ctp = read::relopt_cheapest_total_path(drel);
-    // T_IndexOnlyScan = 84 in pl_tag_code
     if ((dr0 >> 16) & 0xFF) as u32 != RELOPT_BASEREL
         || !join_in_target(drel.cast(), v.node())?
         || ctp.is_null()
-        || tag_of(ctp.cast()) == 84
+        || read::path_type(ctp) == crate::plan::host::snapshot::immutable_tags().index_only
     {
         return Ok(false);
     }
