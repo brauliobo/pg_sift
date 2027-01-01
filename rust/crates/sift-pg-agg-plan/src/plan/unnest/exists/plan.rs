@@ -19,7 +19,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, lappend, list_copy, list_len, list_make1,
     list_make3, list_nth_cell_ptr_addr, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy,
-    pg_equal, pg_globals, requests,
+    pg_equal, pg_globals,
 };
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info};
 use crate::plan::unnest::jsonb::{
@@ -186,14 +186,12 @@ unsafe fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) ->
         b.test.ndims = td.ndims;
         one = td.rte;
     } else {
-        b.elem_rel = sub_rel(c.sub.cast())?.cast();
-        let relid = crate::plan::unnest::host::rel_paths(b.elem_rel.cast())?.i32s[0] as u32;
-        let mut rter = requests::PlannerRelation::default();
-        rter.arg0 = c.sub as *mut sift_abi::PgNode;
-        rter.i32s[0] = 1;
-        rter.u32s[0] = relid;
-        let rte = rter.execute()?.arg0;
-        if !unnest_exists_rte_inner(rte.cast(), c.sp.cast(), &mut one)? {
+        // SAFETY: a matched EXISTS candidate retains its live subquery and plan.
+        let (sub, sp) = unsafe { (planner::live(c.sub)?, planner::live(c.sp)?) };
+        let Some(rel) = sub_rel(sub) else { return Ok(false) };
+        b.elem_rel = rel.as_ptr().cast();
+        let Some(rte) = sub.rte(rel.relid()) else { return Ok(false) };
+        if !unnest_exists_rte_inner(rte, sp, &mut one)? {
             return Ok(false);
         }
     }
@@ -221,8 +219,8 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
     let is_table = p.is_table;
     let array = unnest_path_array_inner(e.cast(), is_table)?;
     // SAFETY: The path array belongs to the current plan.
-    if !unsafe { unnest_array_ok_inner(planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(array.cast()))? }
-    {
+    let (root, rel, input) = unsafe { (planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(array.cast())) };
+    if !unnest_array_ok_inner(root, rel, input)? {
         return Ok(false);
     }
     let pfn = unnest_path_fn_inner(e.cast())?;
@@ -230,7 +228,7 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
         return Ok(false);
     };
     if rte.array.is_null() {
-        unnest_array_rte_inner(array, rte)?;
+        unnest_array_rte_inner(input, rte)?;
         rte.r#fn = pfn;
     }
     b.test.nullable = true;
@@ -260,7 +258,9 @@ unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) 
 
 unsafe fn array_elems_held(p: &mut CAggPlan, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut rte = CSiftAggElemRte::default();
-    unnest_array_rte_inner(array_test_array_inner(e.cast())?, &mut rte)?;
+    // SAFETY: the array expression belongs to the current test.
+    let array = unsafe { PgRef::from_raw(array_test_array_inner(e.cast())?.cast()) };
+    unnest_array_rte_inner(array, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zero();
     let mut names = ptr::null_mut();

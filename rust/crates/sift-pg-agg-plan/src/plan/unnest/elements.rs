@@ -3,12 +3,10 @@ use crate::hooks::{
     sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
     sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises, sift_rs_un_members_cast_type_ok,
 };
-use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
-    INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP, OID_ARRAY_OVERLAP_OP, SAGG_E_MEMBERS,
-    SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AGG_ORD_LEAF, SIFT_AGG_XPARTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, ext_stream,
-    ext_stream_mut,
+    INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP, OID_ARRAY_OVERLAP_OP, SAGG_SRC_ELEM,
+    SIFT_AGG_ELEM_VATT, SIFT_AGG_ORD_LEAF, SIFT_AGG_XPARTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, ext_stream, ext_stream_mut,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
@@ -27,7 +25,6 @@ use crate::plan::unnest::host::{
     strip_relabel, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, rel_info};
-use crate::plan::unnest::jsonb::unnest_array_rte_inner;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::rules::sift_agg_table_elem_type;
@@ -35,7 +32,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
-use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID};
+use sift_abi::pg::{FIRST_NORMAL_OID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
@@ -165,16 +162,6 @@ pub fn array_test_ops_inner(
     let (vals, arr) = call_values(e)?;
     let n = crate::plan::host::pg::variable_stats(root.cast(), arr, 1, ARRAY_DEFAULT_ELEMS)?.value;
     Ok(1.0 + n * f64::from(list_len(vals.cast())?))
-}
-pub fn members_rte_inner(
-    rtf: *const sift_abi::PgNode,
-    v: *const sift_abi::PgNode,
-    out: &mut CSiftAggElemRte,
-) -> Result<bool, SiftError> {
-    unnest_array_rte_inner(v, out)?;
-    out.r#fn = SAGG_E_MEMBERS;
-    let rt = node_inspect(rtf.cast())?;
-    Ok(expr_type(v)? == JSONBOID && rt.i32s[0] == 1)
 }
 pub unsafe fn members_seed_inner(
     r: *const CSiftAggLeaves,

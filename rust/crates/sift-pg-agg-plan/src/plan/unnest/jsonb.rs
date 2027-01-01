@@ -1,77 +1,64 @@
 use crate::hooks::{sift_agg_leaf_holds, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf};
+use crate::ile::pg::{MutAction, tree_mutate};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
-    F_JSONB_TO_RECORDSET, PARAM_EXEC, RTE_FUNCTION, SAGG_E_PATH, SAGG_E_RECORDSET,
+    F_JSONB_TO_RECORDSET, SAGG_E_MEMBERS, SAGG_E_PATH, SAGG_E_RECORDSET,
 };
 use crate::plan::common::pg_call;
 use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
-use crate::plan::unnest::elements::members_rte_inner;
 use crate::plan::unnest::host::{
-    TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
-    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, expr_type, get_element_type, get_opcode, lappend,
-    lappend_int, lappend_oid, list_first, list_len, list_nth, make_string_cstr, mutator_recurse, node_inspect, pg_copy,
-    pg_equal, requests, text_datum_to_cstr,
+    UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, get_element_type, get_opcode, lappend, lappend_int,
+    lappend_oid, list_nth, make_string_cstr, node_inspect, pg_equal, requests, text_datum_to_cstr,
 };
 pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
     unnest_member_type_inner, unnest_seed_inner,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
-use sift_pg_base::pg::{borrow::PgRef, planner};
+use sift_pg_base::pg::{borrow::PgRef, exprs, planner};
 use sift_pg_sys::pg::Expr;
 use sift_pg_sys::{Node, pg};
-fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_pg_sys::pg::Expr, SiftError> {
-    loop {
-        if e.is_null() {
-            return Ok(e.cast());
-        }
-        let ni = node_inspect(e.cast())?;
-        if ni.tag != TAG_PHV || ni.i32s[0] != 0 || !ni.ptrs[1].is_null() {
-            return Ok(e.cast());
+fn unwrap_unnulled_phv(mut expr: Option<PgRef<'_, Node>>) -> Result<Option<PgRef<'_, Node>>, SiftError> {
+    while let Some(phv) = expr.and_then(PgRef::cast::<pg::PlaceHolderVar>) {
+        if phv.phlevelsup() != 0 || !phv.phnullingrels().is_empty() {
+            break;
         }
         check_stack_and_interrupts()?;
-        e = ni.ptrs[0].cast();
+        expr = phv.phexpr();
     }
+    Ok(expr)
 }
-fn field_key(
-    e_in: *const sift_pg_sys::pg::Expr,
-    doc: &mut *const sift_abi::PgNode,
-) -> Result<*const c_char, SiftError> {
-    let e = unwrap_unnulled_phv(e_in.cast())?;
-    if e.is_null() {
-        return Ok(ptr::null());
-    }
-    let ni = node_inspect(e.cast())?;
-    if ni.tag == TAG_SUBSCRIPTING {
-        let mut jr = requests::PlanCosts::default();
-        jr.arg0 = e as *mut sift_abi::PgNode;
-        jr.i32s[0] = 0;
-        let out = jr.execute()?;
-        if out.u64s[0] == 0 {
-            return Ok(ptr::null());
+fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
+    if expr.tag() == pg::NodeTag::T_SubscriptingRef {
+        let req = requests::PlanCosts { arg0: expr.as_ptr().cast(), ..Default::default() }.execute()?;
+        if req.u64s[0] != 0 {
+            out.base = req.arg0.cast();
+            out.key = req.arg1.cast()
         }
-        *doc = out.arg0;
-        return Ok(out.arg1.cast());
+        return Ok(());
     }
-    if ni.tag != TAG_OPEXPR || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD || list_len(ni.ptrs[0].cast())? != 2 {
-        return Ok(ptr::null());
+    let Some(op) = expr.cast::<pg::OpExpr>() else { return Ok(()) };
+    let args = op.args();
+    if args.len() != 2 || get_opcode(op.opno())? != F_JSONB_OBJECT_FIELD {
+        return Ok(());
     }
-    let kn = node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?;
-    if kn.tag != TAG_CONST || kn.i32s[2] != 0 || kn.u32s[0] != TEXTOID {
-        return Ok(ptr::null());
-    }
-    *doc = unwrap_unnulled_phv(list_first(ni.ptrs[0].cast())?.cast())?.cast();
-    Ok(text_datum_to_cstr(kn.u64s[0])?)
+    let Some(key) =
+        args.get(1).and_then(PgRef::cast::<pg::Const>).filter(|k| k.consttype() == TEXTOID).and_then(|k| k.value())
+    else {
+        return Ok(());
+    };
+    out.base = unwrap_unnulled_phv(args.get(0))?.map_or(ptr::null(), |n| n.as_ptr().cast());
+    out.key = text_datum_to_cstr(key as u64)?;
+    Ok(())
 }
 pub unsafe fn unnest_rte_col_inner(
     rte: &mut CSiftAggElemRte,
@@ -101,83 +88,73 @@ pub unsafe fn unnest_rte_col_inner(
         Ok(n)
     }
 }
-pub fn unnest_array_rte_inner(array_in: *const sift_abi::PgNode, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
-    let array = unwrap_unnulled_phv(array_in.cast())?;
-    *out = CSiftAggElemRte::default();
-    out.r#fn = SAGG_E_PATH;
-    out.array = array.cast();
-    out.base = array.cast();
-    out.elem = get_element_type(expr_type(array.cast())?)?;
-    out.key = field_key(array, unsafe { &mut *(&raw mut out.base).cast() })?;
+pub fn unnest_array_rte_inner(input: Option<PgRef<'_, Node>>, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
+    let array = unwrap_unnulled_phv(input)?;
+    *out = CSiftAggElemRte { r#fn: SAGG_E_PATH, elem: get_element_type(exprs::type_of(array)?)?, ..Default::default() };
+    if let Some(array) = array {
+        out.array = array.as_ptr().cast();
+        out.base = out.array.cast();
+        set_field(array, out)?;
+    }
     Ok(())
 }
 pub unsafe extern "C" fn sift_agg_unnest_array_rte(array: *const Expr, out: *mut CSiftAggElemRte) {
-    pg_call(|| unsafe { unnest_array_rte_inner(array.cast(), &mut *out) });
+    pg_call(|| unsafe { unnest_array_rte_inner(PgRef::from_raw(array.cast()), &mut *out) });
 }
 pub fn unnest_rte_function_inner(
-    rtf: *const sift_abi::PgNode,
-    v_in: *const sift_abi::PgNode,
+    rtf: PgRef<'_, pg::RangeTblFunction>,
+    input: Option<PgRef<'_, Node>>,
     out: &mut CSiftAggElemRte,
 ) -> Result<bool, SiftError> {
-    let v = unwrap_unnulled_phv(v_in.cast())?;
-    if v.is_null() {
-        return Ok(false);
-    }
-    let rt = node_inspect(rtf.cast())?;
-    let fe = node_inspect(rt.ptrs[0].cast_const().cast())?;
-    let vartype = expr_type(v.cast())?;
-    *out = CSiftAggElemRte::default();
-    out.array = v.cast();
-    out.base = v.cast();
-    if fe.u32s[0] != F_UNNEST_ANYARRAY {
-        out.key = field_key(v, unsafe { &mut *(&raw mut out.base).cast() })?;
-    }
-    if fe.u32s[0] == F_UNNEST_ANYARRAY {
+    let Some(v) = unwrap_unnulled_phv(input)? else { return Ok(false) };
+    let Some(call) = rtf.funcexpr().and_then(PgRef::cast::<pg::FuncExpr>) else { return Ok(false) };
+    let vartype = exprs::type_of(Some(v))?;
+    let cols = rtf.funccolcount();
+    *out = CSiftAggElemRte { array: v.as_ptr().cast(), base: v.as_ptr().cast(), ..Default::default() };
+    if call.funcid() == F_UNNEST_ANYARRAY {
         out.r#fn = SAGG_E_UNNEST;
         out.elem = get_element_type(vartype)?;
-        return Ok(rt.i32s[0] == 1
-            && fe.u32s[1] == out.elem
+        return Ok(cols == 1
+            && call.funcresulttype() == out.elem
             && matches!(out.elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID));
     }
-    if fe.u32s[0] == F_JSONB_ARRAY_ELEMENTS_TEXT {
-        let r = requests::PlanAction {
-            arg0: rtf.cast_mut(),
-            arg1: v as *mut sift_abi::PgNode,
-            arg2: core::ptr::from_mut(out).cast(),
-            ..Default::default()
-        };
-        return Ok(r.execute(49)?.u64s[0] != 0);
-    }
-    if fe.u32s[0] == F_JSONB_OBJECT_KEYS {
-        out.r#fn = SAGG_E_OBJECT_KEYS;
-        return Ok(vartype == JSONBOID && rt.i32s[0] == 1);
-    }
-    if fe.u32s[0] == F_JSONB_ARRAY_ELEMENTS {
-        return members_rte_inner(rtf, v.cast(), out);
-    }
-    if fe.u32s[0] == F_JSONB_EACH || fe.u32s[0] == F_JSONB_EACH_TEXT {
-        out.r#fn = if fe.u32s[0] == F_JSONB_EACH { SAGG_E_EACH } else { SAGG_E_EACH_TEXT };
-        return Ok(vartype == JSONBOID && rt.i32s[0] == 2);
-    }
-    if fe.u32s[0] != F_JSONB_TO_RECORDSET
-        || vartype != JSONBOID
-        || rt.i32s[0] < 1
-        || rt.i32s[0] as usize > SIFT_AGG_XELEM_COLS
-    {
-        return Ok(false);
-    }
-    out.r#fn = SAGG_E_RECORDSET;
-    out.names = rt.ptrs[1].cast();
-    for (t, tm) in crate::plan::unnest::host::list_oids(rt.ptrs[2].cast())
-        .zip(crate::plan::unnest::host::list_ints(rt.ptrs[3].cast()))
-        .take(rt.i32s[0].max(0) as usize)
-    {
-        if tm != -1 {
-            return Ok(false);
+    set_field(v, out)?;
+    match call.funcid() {
+        F_JSONB_ARRAY_ELEMENTS_TEXT => {
+            let r = requests::PlanAction {
+                arg0: rtf.as_ptr().cast(),
+                arg1: v.as_ptr().cast(),
+                arg2: ptr::from_mut(out).cast(),
+                ..Default::default()
+            };
+            Ok(r.execute(49)?.u64s[0] != 0)
         }
-        out.types = lappend_oid(out.types.cast(), t)?.cast();
+        F_JSONB_OBJECT_KEYS => {
+            out.r#fn = SAGG_E_OBJECT_KEYS;
+            Ok(vartype == JSONBOID && cols == 1)
+        }
+        F_JSONB_ARRAY_ELEMENTS => {
+            out.r#fn = SAGG_E_MEMBERS;
+            out.elem = get_element_type(vartype)?;
+            Ok(vartype == JSONBOID && cols == 1)
+        }
+        F_JSONB_EACH | F_JSONB_EACH_TEXT => {
+            out.r#fn = if call.funcid() == F_JSONB_EACH { SAGG_E_EACH } else { SAGG_E_EACH_TEXT };
+            Ok(vartype == JSONBOID && cols == 2)
+        }
+        F_JSONB_TO_RECORDSET if vartype == JSONBOID && (1..=SIFT_AGG_XELEM_COLS as i32).contains(&cols) => {
+            out.r#fn = SAGG_E_RECORDSET;
+            out.names = rtf.funccolnames().as_ptr().cast();
+            for (t, tm) in rtf.funccoltypes().iter().zip(rtf.funccoltypmods().iter()).take(cols as usize) {
+                if tm != -1 {
+                    return Ok(false);
+                }
+                out.types = lappend_oid(out.types.cast(), t)?.cast();
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
     }
-    Ok(true)
 }
 pub(crate) fn unnest_array_ok_inner(
     root: PgRef<'_, pg::PlannerInfo>,
@@ -213,7 +190,7 @@ pub(crate) fn unnest_rte_joined_inner(
     let Some(arg) = call.args().get(0) else { return Ok(false) };
     if call.args().len() != 1
         || !unnest_array_ok_inner(root, fact, Some(arg))?
-        || !unnest_rte_function_inner(rtf.as_ptr().cast(), arg.as_ptr().cast(), out)?
+        || !unnest_rte_function_inner(rtf, Some(arg), out)?
     {
         return Ok(false);
     }
@@ -223,60 +200,35 @@ pub(crate) fn unnest_rte_joined_inner(
     out.ord_attno = if rte.funcordinality() { rtf.funccolcount() + 1 } else { 0 };
     Ok(true)
 }
-#[repr(C)]
-struct OuterTermsCtx {
-    par_param: *mut c_void,
-    args: *mut c_void,
-    ok: bool,
-}
-fn outer_terms_node(n: *mut sift_abi::PgNode, c: &mut OuterTermsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let ni = node_inspect(n.cast())?;
-    if ni.tag == TAG_PARAM {
-        for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
-            .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
-        {
-            if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                return pg_copy(arg);
-            }
-        }
-        c.ok = false;
-        return Ok(n.cast());
-    }
-    mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ptr::from_mut(c).cast())
-}
-unsafe extern "C" fn outer_terms_cb(
-    n: *mut sift_abi::PgNode,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(|| outer_terms_node(n.cast(), &mut *ctx.cast::<OuterTermsCtx>()).map(|p| p.cast()), n.cast(), st, err)
-    }
-}
 pub fn unnest_exists_rte_inner(
-    rte_ptr: *const sift_abi::PgNode,
-    sp_ptr: *const sift_abi::PgNode,
+    rte: PgRef<'_, pg::RangeTblEntry>,
+    sp: PgRef<'_, pg::SubPlan>,
     out: &mut CSiftAggElemRte,
 ) -> Result<bool, SiftError> {
-    let rte = node_inspect(rte_ptr.cast())?;
-    let functions = rte.ptrs[0].cast();
-    if rte.i32s[0] != RTE_FUNCTION || rte.i32s[2] != 0 || list_len(functions)? != 1 {
+    if rte.rtekind() != pg::RTEKind::RTE_FUNCTION || rte.funcordinality() || rte.functions().len() != 1 {
         return Ok(false);
     }
-    let rtf_ptr = list_first(functions)?;
-    let rtf = node_inspect(rtf_ptr)?;
-    let fe = node_inspect(rtf.ptrs[0].cast_const().cast())?;
-    if fe.tag != TAG_FUNCEXPR || list_len(fe.ptrs[0].cast())? != 1 {
+    let Some(rtf) = rte.functions().get(0).and_then(PgRef::cast::<pg::RangeTblFunction>) else { return Ok(false) };
+    let Some(call) = rtf.funcexpr().and_then(PgRef::cast::<pg::FuncExpr>).filter(|f| f.args().len() == 1) else {
         return Ok(false);
-    }
-    let sp = node_inspect(sp_ptr.cast())?;
-    let mut ctx = OuterTermsCtx { par_param: sp.ptrs[1], args: sp.ptrs[2], ok: true };
-    let array = outer_terms_node(list_first(fe.ptrs[0].cast())?, &mut ctx)?;
-    Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr.cast(), array.cast_const().cast(), out)?)
+    };
+    let Some(arg) = call.args().get(0) else { return Ok(false) };
+    let mut ok = true;
+    let array = tree_mutate(arg.as_ptr().cast(), false, 0, |n| {
+        // SAFETY: the expression mutator visits live nodes of the call.
+        let node = unsafe { planner::live::<Node, _>(n)? };
+        let Some(param) = node.cast::<pg::Param>() else { return Ok(MutAction::Recurse) };
+        if param.paramkind() == pg::ParamKind::PARAM_EXEC
+            && let Some(i) = sp.par_param().iter().position(|id| id == param.paramid())
+            && let Some(value) = sp.args().get(i)
+        {
+            return Ok(MutAction::Replace(exprs::copy(value)?.as_ptr().cast()));
+        }
+        ok = false;
+        Ok(MutAction::Replace(n))
+    })?;
+    // SAFETY: the new expression belongs to the current planner context.
+    Ok(ok && unnest_rte_function_inner(rtf, unsafe { PgRef::from_raw(array.cast()) }, out)?)
 }
 pub unsafe fn seed_recordset(
     p: &CAggPlan,

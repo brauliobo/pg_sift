@@ -300,9 +300,9 @@ impl ExistsPlanHost for IleExHost<'_> {
             if native::rel_facts_raw(el)?[5] != 0 {
                 return Ok(false);
             }
-            let sub_rte = native::rte_ptr(sub.as_ptr().cast(), u64::from(elem_id))?;
+            let Some(sub_rte) = sub.rte(elem_id) else { return Ok(false) };
             let mut rte = CSiftAggElemRte::default();
-            if !unnest_exists_rte_inner(sub_rte.cast(), self.sp.cast(), &mut rte)? {
+            if !unnest_exists_rte_inner(sub_rte, planner::live(self.sp)?, &mut rte)? {
                 return Ok(false);
             }
             let fact = self.sh.fact;
@@ -314,7 +314,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 return Ok(false);
             }
             self.map = vec![0u32; arr_sz];
-            let erel = self.element_rel(sub_rte, el)?;
+            let erel = self.element_rel(sub_rte.as_ptr().cast(), el)?;
             let erel_id = native::rel_info_raw(erel as *mut _)?[0] as u32;
             self.map[elem_id as usize] = erel_id;
             let s = &mut *self.sh;

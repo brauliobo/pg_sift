@@ -15,9 +15,7 @@ use crate::hooks::{
     sift_rs_un_exists_outer_cmp_types_ok, sift_rs_un_exists_subplan_flags_ok,
 };
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim};
-use crate::plan::abi::unnest::{
-    CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL, vatt_is_json,
-};
+use crate::plan::abi::unnest::{CSiftAggExistsSplit, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, vatt_is_json};
 use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
 use crate::plan::unnest::exists::inits::{InitPlans, exists_has_subplan_param_inner};
 pub use crate::plan::unnest::exists::plan::{unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner};
@@ -97,65 +95,40 @@ impl TestStreams {
     }
 }
 
-pub fn sub_rel(sub: *const sift_abi::HostPlannerInfo) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
-    let sz = crate::plan::unnest::host::planner_info(sub.cast())?.i32s[0];
-    let mut one: *mut u8 = ptr::null_mut();
-    for r in 1..sz {
-        let rel = crate::plan::unnest::host::planner_rel(sub as *mut sift_abi::PgNode, 0, r)?.arg0;
-        if rel.is_null() {
-            continue;
-        }
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = rel;
-        if !one.is_null() || rr.execute()?.i32s[1] != RELOPT_BASEREL {
-            return Ok(ptr::null_mut());
-        }
-        one = rel.cast();
-    }
-    Ok(one.cast())
+fn sub_rel(sub: PgRef<'_, pg::PlannerInfo>) -> Option<PgRef<'_, pg::RelOptInfo>> {
+    let mut rels = (1..sub.simple_rel_array_size()).filter_map(|i| sub.rel(i as u32));
+    let only = rels.next()?;
+    (only.reloptkind() == pg::RelOptKind::RELOPT_BASEREL && rels.next().is_none()).then_some(only)
 }
-
-fn exists_subplan(
-    root: *const HostPlannerInfo,
-    n: *const sift_abi::PgNode,
-    sub_out: &mut *const HostPlannerInfo,
-) -> Result<*const sift_pg_sys::pg::SubPlan, SiftError> {
-    let sp = node_inspect(n.cast())?;
-    if sp.tag != TAG_SUBPLAN
-        || sp.i32s[0] != EXISTS_SUBLINK
-        || sp.i32s[1] != 0
-        || !sp.ptrs[0].is_null()
-        || sp.ptrs[2].is_null()
-        || list_len(sp.ptrs[2].cast())? != list_len(sp.ptrs[1].cast())?
+fn exists_subplan<'a>(
+    root: PgRef<'a, pg::PlannerInfo>,
+    sp: PgRef<'a, pg::SubPlan>,
+) -> Option<PgRef<'a, pg::PlannerInfo>> {
+    if sp.sub_link_type() != pg::SubLinkType::EXISTS_SUBLINK
+        || sp.use_hash_table()
+        || sp.testexpr().is_some()
+        || sp.args().is_empty()
+        || sp.args().len() != sp.par_param().len()
     {
-        return Ok(ptr::null());
+        return None;
     }
-    let subroots = crate::plan::unnest::host::planner_info(root.cast())?.arg1;
-    let sub = list_nth(subroots.cast(), sp.i32s[2] - 1)?;
-    *sub_out = sub.cast();
-    let mut spr = requests::PlannerInfo::default();
-    spr.arg0 = sub;
-    let q = node_inspect(spr.execute()?.arg0)?;
-    let fl = q.u32s[0];
-    if !sift_rs_un_exists_subplan_flags_ok(SiftRsUnExistsSubplanFlagsOkArgs {
-        has_sub_rel: !sub_rel(sub.cast())?.is_null(),
-        has_aggs: (fl & 1) != 0,
-        has_window_funcs: (fl & 2) != 0,
-        has_target_srfs: (fl & 4) != 0,
-        has_group_clause: (fl & 64) != 0,
-        has_having_qual: (fl & 256) != 0,
-        has_limit_count: (fl & 512) != 0,
-        has_limit_offset: (fl & 1024) != 0,
-        has_distinct_clause: (fl & 2048) != 0,
-        has_row_marks: (fl & 4096) != 0,
-        has_set_ops: (fl & 8192) != 0,
-        has_cte_list: (fl & 16384) != 0,
-    }) {
-        return Ok(ptr::null());
-    }
-    Ok(n.cast())
+    let (sub, q) = crate::ile::planned_as(root, sp)?;
+    sift_rs_un_exists_subplan_flags_ok(SiftRsUnExistsSubplanFlagsOkArgs {
+        has_sub_rel: sub_rel(sub).is_some(),
+        has_aggs: q.has_aggs(),
+        has_window_funcs: q.has_window_funcs(),
+        has_target_srfs: q.has_target_srfs(),
+        has_group_clause: !q.group_clause().is_empty(),
+        has_having_qual: q.having_qual().is_some(),
+        has_limit_count: q.limit_count().is_some(),
+        has_limit_offset: q.limit_offset().is_some(),
+        has_distinct_clause: !q.distinct_clause().is_empty(),
+        has_row_marks: !q.row_marks().is_empty(),
+        has_set_ops: q.set_operations().is_some(),
+        has_cte_list: !q.cte_list().is_empty(),
+    })
+    .then_some(sub)
 }
-
 fn phv_unwrap(root: *const HostPlannerInfo, c: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     let r = requests::PlanAction { arg0: root as *mut sift_abi::PgNode, arg1: c.cast_mut(), ..Default::default() };
     Ok(r.execute(36)?.arg0)
@@ -227,10 +200,11 @@ unsafe fn cand_of(
         return Ok(None);
     }
     if node_inspect(c.node.cast())?.tag == TAG_SUBPLAN {
-        c.sp = exists_subplan(root, c.node.cast(), &mut c.sub)?.cast();
-        if c.sp.is_null() {
-            return Ok(None);
-        }
+        // SAFETY: the node was checked as a SubPlan of this planner.
+        let (root, sp) = unsafe { (planner::live(root)?, planner::live(c.node)?) };
+        let Some(sub) = exists_subplan(root, sp) else { return Ok(None) };
+        c.sp = sp.as_ptr();
+        c.sub = sub.as_ptr().cast();
     }
     if !aggplan_for_pres.is_null() && c.sp.is_null() {
         let pr = requests::PlanTarget {
@@ -431,20 +405,14 @@ unsafe fn exists_unnest(
             return Ok(true);
         }
     }
-    let mut sub = ptr::null();
-    let sp = exists_subplan(root, n.cast(), &mut sub)?;
-    if sp.is_null() {
-        return Ok(false);
-    }
-    let srel = sub_rel(sub.cast())?;
-    let ri = crate::plan::unnest::host::rel_paths(srel.cast())?;
-    *raises = safety_flag(7, sub.cast(), ri.arg3, 0)?;
-    let mut rter = requests::PlannerRelation::default();
-    rter.arg0 = sub as *mut sift_abi::PgNode;
-    rter.i32s[0] = 1;
-    rter.u32s[0] = ri.i32s[0] as u32;
-    let rte = rter.execute()?.arg0;
-    unnest_exists_rte_inner(rte.cast(), sp.cast(), one)
+    // SAFETY: test_node yields a live expression in this planner.
+    let (root, expr) = unsafe { (planner::live(root)?, planner::live::<Node, _>(n)?) };
+    let Some(sp) = expr.cast::<pg::SubPlan>() else { return Ok(false) };
+    let Some(sub) = exists_subplan(root, sp) else { return Ok(false) };
+    let Some(rel) = sub_rel(sub) else { return Ok(false) };
+    *raises = safety_flag(7, sub.as_ptr().cast(), rel.baserestrictinfo().as_ptr().cast(), 0)?;
+    let Some(rte) = sub.rte(rel.relid()) else { return Ok(false) };
+    unnest_exists_rte_inner(rte, sp, one)
 }
 
 unsafe fn test_first(
