@@ -32,6 +32,7 @@ pub mod dir_substrate {
 
 pub mod abi_consts;
 pub mod bm_abi_consts;
+pub mod chunk;
 pub mod chunk_codec;
 pub mod chunk_enc;
 pub mod dict;

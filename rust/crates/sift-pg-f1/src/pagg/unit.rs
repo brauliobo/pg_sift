@@ -10,6 +10,7 @@ use crate::pagg::rollup_read::{rollup_dim, sift_cpagg_rollup_decode, sift_cpagg_
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::root::c_logic_exports::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_col_unit_super, sift_rs_col_unit_allvisible};
+use crate::scan::unit::sift_col_unit_net_dead;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict::cseg_dict;
 use crate::seg::hooks::{seg_checked, seg_direct_status};
@@ -20,7 +21,6 @@ use crate::seg::pagg_super::{SuperPart, super_blob};
 use crate::seg::pagg_super_exports::super_agg;
 use crate::seg::segment::Segment;
 use crate::seg::sets_exports::{unit_presence, unit_sketch};
-use crate::store::eng::sift_col_unit_net_dead;
 use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
 use core::ptr;
@@ -47,7 +47,7 @@ unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(unit, output, err))?;
-        Ok(exact || sift_col_unit_net_dead(&*unit) != 0)
+        Ok(exact || sift_col_unit_net_dead(unit) != 0)
     }
 }
 unsafe fn x_cube<'a>(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, &'a [u8])>, SiftError> {
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_col_unit_agg(
         }
         let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
         let seg = seg_raw;
-        if sift_col_unit_net_dead(&*unit) != 0 {
+        if sift_col_unit_net_dead(unit) != 0 {
             let agg = seg_checked(Segment::from_raw(seg), |seg| net_agg(seg, col, u))?;
             *out = agg.inspect(|&agg| *a = agg).is_some();
             return Ok(());
@@ -251,8 +251,7 @@ pub unsafe fn col_unit_src_presence(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
-        if sift_col_unit_super(unit, &mut seg_raw, &mut u) || (*unit).except >= 0 || sift_col_unit_net_dead(&*unit) != 0
-        {
+        if sift_col_unit_super(unit, &mut seg_raw, &mut u) || (*unit).except >= 0 || sift_col_unit_net_dead(unit) != 0 {
             *out = false;
             return Ok(());
         }
@@ -283,7 +282,7 @@ pub unsafe fn sift_rs_col_unit_hll(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
-        if sift_col_unit_net_dead(&*unit) != 0
+        if sift_col_unit_net_dead(unit) != 0
             || sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || !unit_preagg_ok(unit)?
         {
@@ -357,7 +356,7 @@ pub unsafe fn sift_rs_col_unit_hist(
         } else {
             let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
             let seg = seg_raw;
-            let net = sift_col_unit_net_dead(&*unit) != 0;
+            let net = sift_col_unit_net_dead(unit) != 0;
             let got = seg_hist(seg, u, net, dim, mcxt, need_ref, out_d)?
                 && ((*unit).except < 0 || hist_except(seg, u, dim, mcxt, need_ref, out_d)?);
             (got, seg)
@@ -408,7 +407,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
         }
         let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
         let seg = seg_raw;
-        let net_dead = sift_col_unit_net_dead(&*unit);
+        let net_dead = sift_col_unit_net_dead(unit);
         let (blob, len) = if net_dead != 0 {
             seg_checked(Segment::from_raw(seg), |seg| net_rollup(seg, u, list))?
         } else {

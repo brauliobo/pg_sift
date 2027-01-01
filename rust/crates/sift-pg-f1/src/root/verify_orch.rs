@@ -5,7 +5,7 @@ use crate::col::pg_prim::{sift_cpg_lock_page, sift_cpg_unlock_page};
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::core::batch_copy::sift_cbatch_row;
+use crate::core::rows::{RowBatch, RowBuf};
 use crate::core::wide::sift_col_numimg_valid;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify::{RowHashC, vfy_row_hash_impl, vfy_scope_leaf_of_impl, vfy_scope_same_impl};
@@ -60,18 +60,12 @@ pub struct VfyHostCbs {
 fn corrupt(msg: String) -> SiftError {
     SiftError::corrupt_index(msg)
 }
-fn scope_partial(scope_cols: &[*const bool], s: usize, ncols: usize) -> bool {
-    unsafe { opt_slice(scope_cols[s], ncols).iter().any(|&c| !c) }
-}
-fn entity_hash(sc: &SiftColSchema, scope_cols: &[*const bool], row: &SiftColRowC, key: u64) -> RowHashC {
+fn entity_hash(sc: &SiftColSchema, scope_cols: &[&[bool]], row: &SiftColRowC, key: u64) -> RowHashC {
     unsafe {
-        let mut rh = RowHashC::default();
-        vfy_row_hash_impl(sc, core::ptr::from_ref(row).cast(), key, ptr::null(), &mut rh);
-        let ncols = sc.ncols();
+        let mut rh = vfy_row_hash_impl(sc, row, key, None);
         for (s, &scols) in scope_cols.iter().enumerate().take(SIFT_SCOPE_MAX) {
-            if scope_partial(scope_cols, s, ncols) {
-                let mut k = RowHashC::default();
-                vfy_row_hash_impl(sc, core::ptr::from_ref(row).cast(), key, scols, &mut k);
+            if scols.contains(&false) {
+                let k = vfy_row_hash_impl(sc, row, key, Some(scols));
                 rh.khash[s] = k.hash;
                 rh.krest[s] = k.rest;
                 if k.strovf {
@@ -82,7 +76,7 @@ fn entity_hash(sc: &SiftColSchema, scope_cols: &[*const bool], row: &SiftColRowC
         rh
     }
 }
-fn check_wide(index: *mut HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &VfyHostCbs) -> Result<(), SiftError> {
+fn check_wide(index: &HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &VfyHostCbs) -> Result<(), SiftError> {
     unsafe {
         let ncols = sc.ncols();
         let defs = sc.cols();
@@ -94,7 +88,7 @@ fn check_wide(index: *mut HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &
                 continue;
             }
             if (cbs.def_is_shape)(def) {
-                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as i32))?;
+                sift_pg_base::host_result!((cbs.check_shape_wide)(index.as_ptr(), def, row, c as i32))?;
                 continue;
             }
             for lk in &vals[c + 1..c + lanes.min(SIFT_COL_MAX_LANES)] {
@@ -129,45 +123,41 @@ fn check_wide(index: *mut HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &
 }
 #[allow(clippy::too_many_arguments)]
 fn collect_batch(
-    cv: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    nscope: usize,
-    scope_leaf: *const c_int,
-    scope_cols: *const *const bool,
-    b: *const SiftColBatchC,
+    put_key: impl Fn(u64) -> Result<(), SiftError>,
+    put_row: impl Fn(&RowHashC) -> Result<(), SiftError>,
+    index: &HostRel,
+    sc_ref: &SiftColSchema,
+    sleaf_sl: &[c_int],
+    scols_sl: &[&[bool]],
+    b_ref: &SiftColBatchC,
     scope: bool,
     hashes: bool,
     nscope_out: &mut u64,
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sc_ref = &*sc;
-        let b_ref = &*b;
         let (ncols, nrows) = (sc_ref.ncols(), b_ref.nrows);
         let bcols = opt_slice(b_ref.col, ncols);
         let keys = opt_slice(b_ref.keys, nrows as usize);
-        let scols_sl = opt_slice(scope_cols, nscope);
-        let sleaf_sl = opt_slice(scope_leaf, nscope);
         let mut nulls = [ptr::null::<u64>(); SIFT_COL_MAX_COLS];
         if scope {
             for (slot, col) in nulls.iter_mut().zip(bcols.iter()) {
                 *slot = col.nulls;
             }
         }
-        let mut row = SiftColRowC::default();
+        let (batch, mut values) = (RowBatch::of(b_ref), RowBuf::default());
         for (r, &key) in keys.iter().enumerate() {
-            sift_cbatch_row(b, r as u32, &raw mut row);
+            let row = *batch.read(r as u32, &mut values).raw();
             check_wide(index, sc_ref, &row, cbs)?;
             if !scope {
-                sift_pg_base::host_result!((cbs.put_key)(cv, key))?;
+                put_key(key)?;
                 if !hashes {
                     continue;
                 }
                 let rh = entity_hash(sc_ref, scols_sl, &row, key);
-                sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
+                put_row(&rh)?;
             } else {
-                let leaf = vfy_scope_leaf_of_impl(sc_ref, nulls.as_ptr(), r as u32);
+                let leaf = vfy_scope_leaf_of_impl(sc_ref, &nulls, r as u32);
                 let blk = (key >> 16) as u32;
                 let off = (key & 0xffff) as u32;
                 if leaf == -2 {
@@ -176,12 +166,14 @@ fn collect_batch(
                 if leaf < 0 {
                     return Err(corrupt(format!("Row ({blk},{off}) of a scope segment holds no scope key.")));
                 }
-                let s = sleaf_sl.iter().position(|&x| x == leaf).unwrap_or(nscope);
-                let mut rh = RowHashC::default();
-                vfy_row_hash_impl(sc, (&raw const row).cast(), key, scols_sl[s], &mut rh);
+                let s = sleaf_sl
+                    .iter()
+                    .position(|&x| x == leaf)
+                    .ok_or_else(|| corrupt(format!("Row ({blk},{off}) has an unknown scope key.")))?;
+                let mut rh = vfy_row_hash_impl(sc_ref, &row, key, Some(scols_sl[s]));
                 rh.sleaf = leaf;
                 rh.skey = opt_slice(bcols[leaf as usize].key, nrows as usize)[r];
-                sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
+                put_row(&rh)?;
                 *nscope_out += 1;
             }
         }
@@ -210,9 +202,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
     cv: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
-    nscope: c_int,
-    scope_leaf: *const c_int,
-    scope_cols: *const *const bool,
+    leaves: &[c_int],
+    columns: &[&[bool]],
     segcx: *mut HostMemCtx,
     batch: *mut SiftColBatchC,
     e: *const SiftSegEntry,
@@ -226,6 +217,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ent, cb) = (&*e, &*cbs);
+        let put_key = |key| sift_pg_base::host_result!((cb.put_key)(cv, key));
+        let put_row = |row: &RowHashC| sift_pg_base::host_result!((cb.put_row)(cv, row));
         sift_pg_base::host_result!(sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))?;
         let res = (|| -> Result<(), SiftError> {
             host_mcxt_reset(segcx)?;
@@ -286,13 +279,13 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     for u in 0..nsb {
                         decode_unit_full(seg, u, batch)?;
                         collect_batch(
-                            cv,
-                            index,
-                            sc,
-                            nscope.max(0) as usize,
-                            scope_leaf,
-                            scope_cols,
-                            batch,
+                            put_key,
+                            put_row,
+                            &*index,
+                            &*sc,
+                            leaves,
+                            columns,
+                            &*batch,
                             is_sc,
                             hashes,
                             &mut nscope_cnt,
@@ -311,13 +304,13 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                 (sift_rs_cwbuf_batches(index, e.cast(), sc, segcx, &mut n, ptr::null_mut(), &mut bs))?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
                     collect_batch(
-                        cv,
-                        index,
-                        sc,
-                        nscope.max(0) as usize,
-                        scope_leaf,
-                        scope_cols,
-                        bj,
+                        put_key,
+                        put_row,
+                        &*index,
+                        &*sc,
+                        leaves,
+                        columns,
+                        &*bj,
                         false,
                         hashes,
                         &mut nscope_cnt,
@@ -334,16 +327,12 @@ pub(crate) unsafe fn vfy_step_segment_impl(
 }
 pub(crate) unsafe fn vfy_step_scope_impl(
     cv: *mut c_void,
-    sc: *const SiftColSchema,
-    nscope: c_int,
-    scope_leaf: *const c_int,
-    scope_cols: *const *const bool,
+    sleaf_sl: &[c_int],
+    scols_sl: &[&[bool]],
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, ncols, ns) = (cbs, (&*sc).ncols(), nscope.max(0) as usize);
-        let sleaf_sl = opt_slice(scope_leaf, ns);
-        let scols_sl = opt_slice(scope_cols, ns);
+        let cb = cbs;
         let (mut e, mut prev) = (RowHashC::default(), RowHashC::default());
         loop {
             let mut s = RowHashC::default();
@@ -368,8 +357,11 @@ pub(crate) unsafe fn vfy_step_scope_impl(
                     "Row ({blk},{off}) of the scope segments is not in the segments of the entities."
                 )));
             }
-            let so = sleaf_sl.iter().position(|&x| x == s.sleaf).unwrap_or(ns);
-            let partial = scope_partial(scols_sl, so, ncols);
+            let so = sleaf_sl
+                .iter()
+                .position(|&x| x == s.sleaf)
+                .ok_or_else(|| corrupt(format!("Row ({blk},{off}) has an unknown scope key.")))?;
+            let partial = scols_sl[so].contains(&false);
             if !(vfy_scope_same_impl(&e, &s, so as i32, partial)) {
                 return Err(corrupt(format!(
                     "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."

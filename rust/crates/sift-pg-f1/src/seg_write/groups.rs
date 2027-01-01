@@ -1,11 +1,11 @@
 use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS, SIFT_PAGG_KEYGROUP_PERMILLE,
-    SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, sift_r3_mcxt_create, sift_r3_mcxt_current,
-    sift_r3_si_init,
+    SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, sift_r3_mcxt_current, sift_r3_si_init,
 };
 use crate::common::zero_si;
 use crate::core::f1_limit;
+use crate::leaf::helpers::create_context;
 use crate::pagg::build::sift_cpagg_cube;
 use crate::pagg::read::sift_cpagg_decode;
 use crate::pagg::super_leaf::sift_cpagg_super_cube;
@@ -209,7 +209,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-        g.cx = sift_r3_mcxt_create(w.mcxt, c"sift col key groups", false)?;
+        g.cx = create_context(w.mcxt, c"sift col key groups", false)?;
         sift_r3_si_init(w.mcxt, &mut g.cube)?;
         sift_r3_si_init(w.mcxt, &mut g.sets)?;
         w.kg = Some(g);

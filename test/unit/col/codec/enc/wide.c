@@ -2,6 +2,7 @@
 
 #include "col/f1/portable.h"
 #include "test/common/check.h"
+#include "test/common/chunk.h"
 #include "test/common/pgshim.h"
 
 extern void kt_cpu_init(void);
@@ -15,7 +16,7 @@ check_dictionary(uint32 count)
 	SiftColValue value = {0};
 	SiftColRow	row = {.ncols = 1, .val = &value};
 	SiftCUnitView view;
-	SiftCChunk	chunk;
+	TestChunk	chunk;
 	StringInfoData out;
 	Size		start;
 	uint32	   *codes = palloc((count + SIFT_COL_PAD / sizeof(uint32)) * sizeof(*codes));
@@ -36,8 +37,8 @@ check_dictionary(uint32 count)
 	sift_cunit_encode(batch, NULL, NULL, NULL, true, false, NULL, &out, &start, NULL);
 	SIFT_CHECK(sift_cunit_parse((const uint8 *) out.data + start, out.len - start, schema, &view));
 	SIFT_CHECK(view.nrows == count && batch->dict[0]->n == count);
-	SIFT_CHECK(sift_cunit_chunk(&view, 0, &chunk) && chunk.bits >= 16);
-	sift_cchunk_decode_codes(&chunk, count, codes);
+	SIFT_CHECK(test_unit_chunk(&view, 0, &chunk) && chunk.bits >= 16);
+	sift_test_chunk_codes(chunk.raw, chunk.len, count, codes, count);
 	for (uint32 r = 0; r < count; r++)
 	{
 		uint32		len;

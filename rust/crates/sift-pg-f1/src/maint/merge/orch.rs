@@ -5,21 +5,26 @@ use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mem_assert, sift_cpg_store_new_gen};
 use crate::common::host_out;
+use crate::conn::pg::dispatch::StaleParents;
+
 use crate::consts::{SIFT_COL_CUT_MAX, SIFT_SEG_UNIT, SIFT_SEG_VERS, SIFT_SLICE_SLACK_PCT};
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::core::rows::{RowBatch, Scoped};
 use crate::leaf::helpers::create_context;
+use crate::leaf::pg;
+use crate::maint::maintenance_hooks::segment_bound;
 use crate::maint::merge::exec::roll_write_segments;
+use crate::maint::merge::hooks::seg_spans_rs;
 use crate::maint::merge::{sift_rs_col_view_key_overlap, sift_rs_col_view_overlays};
 use crate::maint::orch::sift_rs_maint_view_match_parts;
-use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::{RewriteViewC, RollStepC, sift_rs_maint_seg_key_range};
 use crate::maint::{
     MAINT_PART_KB, maint_after_build, sift_rs_maint_is_partition, sift_rs_maint_part_count, sift_rs_maint_part_kb_for,
 };
 use crate::order::sift_rs_colk_write;
-use crate::order::sort::{sift_rs_colsort_put_scoped, sift_rs_colsort_sample_put_scoped};
+use crate::order::sort::MergeSorter;
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -43,6 +48,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
+use sift_abi::handles::SiftScopeStale;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -175,7 +181,6 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
     lo0: *const SiftBound,
     known: *const [u8; SIFT_BOUND_BYTES],
     lo_out: *mut [u8; SIFT_BOUND_BYTES],
-    bound_cb: unsafe fn(*mut SiftColSegmentC, bool, *mut SiftBound, *mut bool, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), SiftError> {
     unsafe {
         if pn <= 0 {
@@ -194,15 +199,14 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
                 continue;
             }
             let ent = &out_sl[j];
-            let (mut b, mut ok): (SiftBound, bool) = (FromZeros::new_zeroed(), false);
-            with_open_seg(index, ent, mcxt, |seg| host_result!(bound_cb(seg.as_ptr(), false, &raw mut b, &mut ok)))?;
-            if !ok {
-                return Err(SiftError::corrupt_index(format!(
-                    "Segment {} is a partition of the key and holds no row.",
-                    ent.seg_gen
-                )));
-            }
-            sift_bound_pack(&raw const b, lo_sl[j].as_mut_ptr());
+            let bound =
+                with_open_seg(index, ent, mcxt, |seg| segment_bound(seg.as_ptr(), false))?.ok_or_else(|| {
+                    SiftError::corrupt_index(format!(
+                        "Segment {} is a partition of the key and holds no row.",
+                        ent.seg_gen
+                    ))
+                })?;
+            sift_bound_pack(&raw const bound, lo_sl[j].as_mut_ptr());
         }
         Ok(())
     }
@@ -253,11 +257,8 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     units: *mut u32,
     key_cut: bool,
     cut_leaf: c_int,
-    conn: *mut c_void,
-    scope: *mut c_void,
-    spans_cb: unsafe fn(*mut SiftColSegmentC, *mut SbSpansC, *mut SiftErrBuf) -> SiftStatus,
-    conn_stale_cb: unsafe fn(*mut c_void, *mut SiftColSegmentC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-    scope_stale_cb: unsafe fn(*mut c_void, *mut SiftColSegmentC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
+    conn: Option<&StaleParents>,
+    scope: *mut SiftScopeStale,
     entries: *const SiftSegEntry,
     parts: *const SiftDirPartC,
     nrec: c_int,
@@ -281,18 +282,13 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
             imm_sl[k] = *e;
             let sp = cseg_open_impl(index, &imm_sl[k], cx)?;
             seg_sl[k] = sp;
-            host_result!(spans_cb(sp, &mut span_sl[k]))?;
+            seg_spans_rs(sp, &mut span_sl[k])?;
             units_sl[k] = (*sp).nsb;
             over_sl[k] = !sift_rs_maint_is_partition(&imm_sl[k]);
-            let (mut sc, mut ss) = (false, false);
-            if !conn.is_null() {
-                host_result!(conn_stale_cb(conn, sp, &mut sc))?;
-            }
-            vr.conn_stale |= sc;
-            if !sc && !scope.is_null() {
-                host_result!(scope_stale_cb(scope, sp, &mut ss))?;
-            }
-            stale_sl[k] = sc || ss;
+            let conn_stale = conn.map_or(Ok(false), |conn| conn.outdate(&*sp))?;
+            vr.conn_stale |= conn_stale;
+            stale_sl[k] =
+                conn_stale || (!scope.is_null() && pg::run(|eb| pg::raw::scope_stale(scope, sp.cast(), eb))? != 0);
             vr.n += 1;
         }
         sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
@@ -464,7 +460,7 @@ pub(crate) fn maint_scope_run_write(
                         cut.as_ptr(),
                         nc,
                         sift_colk_unit_rows(spec.aim),
-                        spec.cx.as_ptr(),
+                        spec.cx,
                         0,
                         &mut wr,
                     )?;
@@ -499,12 +495,12 @@ pub(crate) struct ScopeRefillPassSpec<'a> {
     pub(crate) fk_leaves: &'a [c_int],
     pub(crate) scope_leaf: &'a [c_int],
     pub(crate) scope_cols: &'a [*const bool],
-    pub(crate) sorters: &'a [*mut c_void],
     pub(crate) is_sample: bool,
     pub(crate) budget: usize,
 }
 pub(crate) fn maint_scope_refill_pass(
     spec: &ScopeRefillPassSpec<'_>,
+    sorters: &mut [MergeSorter<'_>],
     members_cb: unsafe fn(*mut c_void, c_int, *const SiftColBatchC, *mut *const i64, *mut SiftErrBuf) -> SiftStatus,
     peak_cb: Option<unsafe fn()>,
     sample_next_cb: fn(u64, u32) -> u64,
@@ -590,7 +586,8 @@ pub(crate) fn maint_scope_refill_pass(
                                     out_n: &mut nn,
                                 })?;
                             }
-                            let (sorter, sl, scols) = (spec.sorters[s], spec.scope_leaf[s], spec.scope_cols[s]);
+                            let (sorter, batch) = (&mut sorters[s], RowBatch::of(b));
+                            let (leaf, kept) = (spec.scope_leaf[s] as usize, opt_slice(spec.scope_cols[s], ncols));
                             let rows_sl = opt_slice(row_buf, nn as usize);
                             let keys_sl = opt_slice(key_buf, nn as usize);
                             if spec.is_sample {
@@ -599,19 +596,13 @@ pub(crate) fn maint_scope_refill_pass(
                                     if e >= nn {
                                         break;
                                     }
-                                    sift_rs_colsort_sample_put_scoped(
-                                        sorter.cast(),
-                                        b,
-                                        fr + rows_sl[e as usize],
-                                        sl,
-                                        keys_sl[e as usize],
-                                        scols,
-                                    )?;
+                                    let (row, key) = (fr + rows_sl[e as usize], keys_sl[e as usize]);
+                                    sorter.sample(batch, row, Some(&Scoped { leaf, key, kept }))?;
                                     e = sample_next_cb(u64::from(e), st) as u32;
                                 }
                             } else {
-                                for (&row_off, &key_val) in rows_sl.iter().zip(keys_sl) {
-                                    sift_rs_colsort_put_scoped(sorter.cast(), b, fr + row_off, sl, key_val, scols)?;
+                                for (&row, &key) in rows_sl.iter().zip(keys_sl) {
+                                    sorter.put(batch, fr + row, Some(&Scoped { leaf, key, kept }))?;
                                 }
                             }
                             counts[s] += u64::from(nn);

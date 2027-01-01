@@ -210,7 +210,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_rs_col_begin_zones: |src, preds, npreds, zones, nzones, sb_lo, sb_hi, err| unsafe {
         crate::f1::scan::source::ops::sift_rs_col_begin_zones(crate::f1::scan::source::ops::SiftRsColBeginZonesArgs {
-            src,
+            src: &mut *src.cast(),
             preds,
             npreds,
             zones,

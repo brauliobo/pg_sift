@@ -3,9 +3,9 @@ use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
     SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
-    f1_idx_reader_ptr, jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try, text_datum_cstring_try,
-    text_datum_slice_try, zone_bind_quals, zone_compile_quals_try, zone_fold_run_try, zone_scan_arms_try,
-    zone_scankey_quals_try, zone_table_quals,
+    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try,
+    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try, zone_fold_run_try,
+    zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;
@@ -132,7 +132,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         let prunes = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap, true)?;
         let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         scan.prunes = prunes;
-        let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
+        let lay = rd_layout_try(&crate::leaf::reader_vtables::sift_f1_idx_reader, index)?;
         let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(index);
         let key_arr = keys as *const ScanKeyDataC;
         for k in sift_pg_base::guard::opt_slice(key_arr, nkeys.max(0) as usize) {
@@ -205,7 +205,7 @@ pub(crate) unsafe fn f1_star_prunes_impl(
         if np == 0 {
             return Ok(());
         }
-        let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
+        let lay = rd_layout_try(&crate::leaf::reader_vtables::sift_f1_idx_reader, index)?;
         for i in 0..(np as usize) {
             let l = if att[i] > 0 { sift_f1_att_leaf(lay, att[i]) } else { ptr::null() };
             if l.is_null() {

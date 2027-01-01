@@ -367,19 +367,7 @@ pub(crate) fn merge_switch_impl(
     let mut lo = vec![[0u8; SIFT_BOUND_BYTES]; (pn.max(1)) as usize];
     if pn > 0 {
         let mcxt = unsafe { sift_cpg_mcxt_current() };
-        unsafe {
-            sift_rs_maint_switch_bounds(
-                index,
-                mcxt,
-                out_segs,
-                pf,
-                pn,
-                lo0,
-                known,
-                lo.as_mut_ptr(),
-                crate::maint::maintenance_hooks::sift_cpg_mnt_seg_bound_cb,
-            )
-        }?;
+        unsafe { sift_rs_maint_switch_bounds(index, mcxt, out_segs, pf, pn, lo0, known, lo.as_mut_ptr()) }?;
     }
     merge::commit_inputs(
         index,

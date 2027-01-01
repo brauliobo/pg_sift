@@ -1,225 +1,195 @@
-use crate::core::batch::SiftColRowC;
+//! The bytes of a row in the temporary files of a build or a sort.
+//!
+//! The address of the row, a bitmap, the values of the leaves of the table, the elements of the arrays. A bit says
+//! that the value of a leaf has a control byte. Two more for each leaf of elements say that the row has the array,
+//! and that its elements have control bytes.
+
+use crate::core::rows::{Columns, LeafRow, NULL_VALUE, RowBuf, is_bytes};
 use crate::pagg::types::put_zz;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
-use crate::table::host_helpers::{host_alloc, si_append};
-use core::ffi::c_char;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::varint::{put_varint, unzigzag};
+use sift_abi::varint::{get_varint_upto, put_varint, unzigzag};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+
 const PK_NULL: u8 = 1;
 const PK_OVERFLOW: u8 = 2;
 const PK_LO: u8 = 4;
 const PK_TAG: u8 = 3;
-#[inline]
-fn is_bytes(def: &SiftColDef) -> bool {
-    def.store == SIFT_COLS_STR || def.store == SIFT_COLS_VAR
-}
-#[inline]
-fn is_plain(v: &SiftColValueC) -> bool {
+
+const fn is_plain(v: &SiftColValueC) -> bool {
     !v.isnull && !v.overflow && v.lo == 0 && v.tag == 0
 }
-#[inline]
+
 fn control(v: &SiftColValueC) -> u8 {
-    (if v.isnull { PK_NULL } else { 0 })
-        | (if v.overflow { PK_OVERFLOW } else { 0 })
-        | (if v.lo != 0 { PK_LO } else { 0 })
-        | (v.tag << PK_TAG)
+    let bit = |set: bool, bit: u8| if set { bit } else { 0 };
+    bit(v.isnull, PK_NULL) | bit(v.overflow, PK_OVERFLOW) | bit(v.lo != 0, PK_LO) | (v.tag << PK_TAG)
 }
-#[inline]
-fn bit_get(bm: &[u8], bit: usize) -> bool {
-    ((bm[bit / 8] >> (bit % 8)) & 1) != 0
+
+const fn has_bit(bits: &[u8], bit: usize) -> bool {
+    bits[bit / 8] >> (bit % 8) & 1 != 0
 }
-#[inline]
-fn bit_set(bm: &mut [u8], bit: usize) {
-    bm[bit / 8] |= 1u8 << (bit % 8);
-}
-#[inline]
-unsafe fn get_varint(mut p: *const u8) -> (*const u8, u64) {
-    unsafe {
-        let (mut v, mut sh) = (0u64, 0u32);
-        loop {
-            let b = *p;
-            p = p.add(1);
-            v |= u64::from(b & 0x7F) << sh;
-            if (b & 0x80) == 0 {
-                return (p, v);
-            }
-            sh += 7;
-        }
-    }
-}
-fn put_val(buf: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC, with_control: bool) {
+
+/// # Safety
+/// `value` is one of a row whose leaf is `leaf`.
+unsafe fn put_value(out: &mut Vec<u8>, leaf: &SiftColDef, value: &SiftColValueC, with_control: bool) {
     if with_control {
-        buf.push(control(v));
+        out.push(control(value));
     }
-    if !v.isnull {
-        if is_bytes(def) {
-            put_varint(buf, u64::from(v.len));
-            if v.len > 0 && !v.as_str_ptr().is_null() {
-                let s = unsafe { crate::guard::opt_slice(v.as_str_ptr(), v.len as usize) };
-                buf.extend_from_slice(s);
-            }
-        } else if def.store == SIFT_COLS_INT {
-            put_zz(buf, v.v as i64);
-        } else {
-            buf.extend_from_slice(&(v.v as u64).to_le_bytes());
-        }
+    if value.isnull {
+    } else if is_bytes(leaf) {
+        put_varint(out, u64::from(value.len));
+        // SAFETY: the value of such a leaf points to this many bytes.
+        out.extend_from_slice(unsafe { opt_slice(value.as_str_ptr(), value.len as usize) });
+    } else if leaf.store == SIFT_COLS_INT {
+        put_zz(out, value.v as i64);
+    } else {
+        out.extend_from_slice(&(value.v as u64).to_le_bytes());
     }
-    if v.lo != 0 {
-        put_zz(buf, v.lo);
+    if value.lo != 0 {
+        put_zz(out, value.lo);
     }
 }
-unsafe fn get_val(mut p: *const u8, def: &SiftColDef, v: &mut SiftColValueC, with_control: bool) -> *const u8 {
-    unsafe {
-        let ctl = if with_control {
-            let b = *p;
-            p = p.add(1);
-            b
-        } else {
-            0
+
+/// The bytes of a row that are not read yet.
+struct Packed<'b>(&'b [u8]);
+
+impl<'b> Packed<'b> {
+    fn take(&mut self, len: usize) -> Option<&'b [u8]> {
+        let (taken, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(taken)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.take(1).map(|byte| byte[0])
+    }
+
+    fn number(&mut self) -> Option<u64> {
+        let (number, len) = get_varint_upto(self.0, u64::BITS)?;
+        self.0 = &self.0[len..];
+        Some(number)
+    }
+
+    fn address(&mut self) -> Option<CItemPointerData> {
+        let part = |bytes: &[u8]| u16::from_ne_bytes([bytes[0], bytes[1]]);
+        let bytes = self.take(6)?;
+        Some(CItemPointerData { bi_hi: part(bytes), bi_lo: part(&bytes[2..]), ip_posid: part(&bytes[4..]) })
+    }
+
+    fn value(&mut self, leaf: &SiftColDef, with_control: bool) -> Option<SiftColValueC> {
+        let control = if with_control { self.byte()? } else { 0 };
+        let mut value = SiftColValueC {
+            isnull: control & PK_NULL != 0,
+            overflow: control & PK_OVERFLOW != 0,
+            tag: control >> PK_TAG,
+            ..NULL_VALUE
         };
-        *v = SiftColValueC {
-            v: 0,
-            len: 0,
-            lo: 0,
-            isnull: (ctl & PK_NULL) != 0,
-            overflow: (ctl & PK_OVERFLOW) != 0,
-            xp: ptr::null(),
-            xplen: 0,
-            tag: ctl >> PK_TAG,
-        };
-        if !v.isnull {
-            if is_bytes(def) {
-                let (np, x) = get_varint(p);
-                p = np;
-                v.len = x as u32;
-                v.v = p as usize;
-                p = p.add(v.len as usize);
-            } else if def.store == SIFT_COLS_INT {
-                let (np, x) = get_varint(p);
-                p = np;
-                v.v = unzigzag(x) as usize;
-            } else {
-                let b = crate::guard::opt_slice(p, 8);
-                v.v = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as usize;
-                p = p.add(8);
-            }
+        if value.isnull {
+        } else if is_bytes(leaf) {
+            value.len = u32::try_from(self.number()?).ok()?;
+            value.v = self.take(value.len as usize)?.as_ptr().expose_provenance();
+        } else if leaf.store == SIFT_COLS_INT {
+            value.v = unzigzag(self.number()?) as usize;
+        } else {
+            value.v = u64::from_le_bytes(self.take(8)?.try_into().ok()?) as usize;
         }
-        if (ctl & PK_LO) != 0 {
-            let (np, x) = get_varint(p);
-            p = np;
-            v.lo = unzigzag(x);
+        if control & PK_LO != 0 {
+            value.lo = unzigzag(self.number()?);
         }
-        p
+        Some(value)
     }
 }
-fn count_top_child(cols: &[SiftColDef]) -> (usize, usize, usize) {
-    let ntop = cols.iter().filter(|d| d.parent < 0).count();
-    let nchild = cols.len() - ntop;
-    (ntop, nchild, (ntop + 2 * nchild).div_ceil(8))
+
+/// Turns the rows of an index into bytes and back.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct RowCodec<'c> {
+    pub columns: Columns<'c>,
+    tops: usize,
+    children: usize,
 }
-pub unsafe fn sift_colrow_pack(
-    out: *mut sift_pg_base::sys::pg::StringInfoData,
-    sc: *const SiftColSchema,
-    row: *const SiftColRowC,
-) -> Result<(), SiftError> {
-    unsafe {
-        if out.is_null() || sc.is_null() || row.is_null() {
-            return Ok(());
+
+impl<'c> RowCodec<'c> {
+    pub(crate) fn new(columns: Columns<'c>) -> Self {
+        let leaves = columns.leaves();
+        let tops = leaves.iter().filter(|leaf| leaf.parent < 0).count();
+        Self { columns, tops, children: leaves.len() - tops }
+    }
+
+    const fn bitmap_len(&self) -> usize {
+        (self.tops + 2 * self.children).div_ceil(8)
+    }
+
+    /// Appends the bytes of `row` to `out`.
+    pub(crate) fn pack(&self, row: &LeafRow<'_>, out: &mut Vec<u8>) -> Result<(), SiftError> {
+        self.columns.check(row)?;
+        let (leaves, tid) = (self.columns.leaves(), row.tid());
+        for part in [tid.bi_hi, tid.bi_lo, tid.ip_posid] {
+            out.extend_from_slice(&part.to_ne_bytes());
         }
-        let (sr, rr) = (&*sc, &*row);
-        let ncols = sr.ncols();
-        let cols = sr.cols();
-        let (ntop, nchild, nb) = count_top_child(cols);
-        let mut buf = Vec::with_capacity(6 + nb + ncols * 8);
-        buf.extend_from_slice(&rr.tid.bi_hi.to_ne_bytes());
-        buf.extend_from_slice(&rr.tid.bi_lo.to_ne_bytes());
-        buf.extend_from_slice(&rr.tid.ip_posid.to_ne_bytes());
-        let bm_at = buf.len();
-        buf.resize(bm_at + nb, 0);
-        let mut top = 0usize;
-        for (c, d) in cols.iter().enumerate() {
-            if d.parent < 0 {
-                let v = &*rr.val.add(c);
-                let irregular = !is_plain(v);
-                if irregular {
-                    bit_set(&mut buf[bm_at..bm_at + nb], top);
-                }
-                put_val(&mut buf, d, v, irregular);
-                top += 1;
+        let bitmap = out.len();
+        out.resize(bitmap + self.bitmap_len(), 0);
+        let set = |out: &mut Vec<u8>, bit: usize| out[bitmap + bit / 8] |= 1 << (bit % 8);
+        let tops = leaves.iter().zip(row.values()).filter(|(leaf, _)| leaf.parent < 0);
+        for (bit, (leaf, value)) in tops.enumerate() {
+            let irregular = !is_plain(value);
+            if irregular {
+                set(out, bit);
+            }
+            // SAFETY: the value is that of this leaf.
+            unsafe { put_value(out, leaf, value, irregular) };
+        }
+        for (child, (at, leaf)) in leaves.iter().enumerate().filter(|(_, leaf)| leaf.parent >= 0).enumerate() {
+            let Some(elements) = row.elements(at) else { continue };
+            let irregular = !elements.iter().all(is_plain);
+            set(out, self.tops + child);
+            if irregular {
+                set(out, self.tops + self.children + child);
+            }
+            for element in elements {
+                // SAFETY: the element is of this leaf.
+                unsafe { put_value(out, leaf, element, irregular) };
             }
         }
-        let mut child = 0usize;
-        for (c, d) in cols.iter().enumerate() {
-            if d.parent < 0 {
+        Ok(())
+    }
+
+    /// The row at the start of `bytes`, and how many bytes it takes.
+    pub(crate) fn unpack<'r>(&self, bytes: &'r [u8], buf: &'r mut RowBuf) -> Result<(LeafRow<'r>, usize), SiftError>
+    where
+        'c: 'r,
+    {
+        let mut packed = Packed(bytes);
+        let tid = self
+            .read(&mut packed, buf)
+            .ok_or_else(|| SiftError::invariant("a row of a temporary file has an unknown form"))?;
+        let used = bytes.len() - packed.0.len();
+        // SAFETY: each value was read for its leaf, and its bytes are in `bytes`.
+        Ok((unsafe { buf.row(tid, self.columns) }, used))
+    }
+
+    fn read(&self, packed: &mut Packed<'_>, buf: &mut RowBuf) -> Option<CItemPointerData> {
+        let leaves = self.columns.leaves();
+        buf.clear(leaves.len());
+        let tid = packed.address()?;
+        let bitmap = packed.take(self.bitmap_len())?;
+        for (bit, (at, leaf)) in leaves.iter().enumerate().filter(|(_, leaf)| leaf.parent < 0).enumerate() {
+            buf.set(at, packed.value(leaf, has_bit(bitmap, bit))?);
+        }
+        for (child, (at, leaf)) in leaves.iter().enumerate().filter(|(_, leaf)| leaf.parent >= 0).enumerate() {
+            if !has_bit(bitmap, self.tops + child) {
                 continue;
             }
-            let el_ptr = *rr.elem.add(c);
-            if !el_ptr.is_null() {
-                let pv = &*rr.val.add(d.parent as usize);
-                let n = if pv.isnull { 0usize } else { pv.v };
-                let elems = crate::guard::opt_slice(el_ptr, n);
-                let irregular = elems.iter().any(|ev| !is_plain(ev));
-                bit_set(&mut buf[bm_at..bm_at + nb], ntop + child);
-                if irregular {
-                    bit_set(&mut buf[bm_at..bm_at + nb], ntop + nchild + child);
-                }
-                for ev in elems {
-                    put_val(&mut buf, d, ev, irregular);
-                }
-            }
-            child += 1;
-        }
-        si_append(out.cast(), &buf)
-    }
-}
-pub unsafe fn sift_colrow_unpack(p: *const c_char, sc: *const SiftColSchema, row: *mut SiftColRowC) -> *const c_char {
-    unsafe {
-        if p.is_null() || sc.is_null() || row.is_null() {
-            return p;
-        }
-        let (sr, rr) = (&*sc, &mut *row);
-        let ncols = sr.ncols();
-        let cols = sr.cols();
-        let (ntop, nchild, nb) = count_top_child(cols);
-        let mut cur = p.cast::<u8>();
-        sift_pg_base::guard::copy_opt(cur, (&raw mut rr.tid).cast::<u8>(), size_of::<CItemPointerData>());
-        cur = cur.add(size_of::<CItemPointerData>());
-        let bm = crate::guard::opt_slice(cur, nb);
-        cur = cur.add(nb);
-        rr.ncols = sr.ncols_raw();
-        sift_pg_base::zero::zero_slice(rr.val, ncols);
-        sift_pg_base::zero::zero_slice(rr.elem, ncols);
-        let mut top = 0usize;
-        for (c, d) in cols.iter().enumerate() {
-            if d.parent < 0 {
-                let irregular = bit_get(bm, top);
-                top += 1;
-                cur = get_val(cur, d, &mut *rr.val.add(c), irregular);
+            let (array, irregular) =
+                (buf.value(leaf.parent as usize), has_bit(bitmap, self.tops + self.children + child));
+            let count = if array.isnull { 0 } else { array.v };
+            buf.start_elements(at);
+            for _ in 0..count {
+                buf.push_element(packed.value(leaf, irregular)?);
             }
         }
-        let mut child = 0usize;
-        for (c, d) in cols.iter().enumerate() {
-            if d.parent < 0 {
-                continue;
-            }
-            if bit_get(bm, ntop + child) {
-                let pv = &*rr.val.add(d.parent as usize);
-                let n = if pv.isnull { 0usize } else { pv.v };
-                let irregular = bit_get(bm, ntop + nchild + child);
-                let arr = host_alloc(ptr::null_mut(), n.max(1) * size_of::<SiftColValueC>(), 8, false)
-                    .cast::<SiftColValueC>();
-                *rr.elem.add(c) = arr;
-                for i in 0..n {
-                    cur = get_val(cur, d, &mut *arr.add(i), irregular);
-                }
-            }
-            child += 1;
-        }
-        cur.cast::<c_char>()
+        Some(tid)
     }
 }

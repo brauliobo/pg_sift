@@ -55,21 +55,59 @@ row_eq(const SiftColSchema *s, const SiftColRow *a, const SiftColRow *b)
 	return true;
 }
 
+static void
+read_row(const SiftColBatch *b, uint32 r, SiftColRow *row)
+{
+	const SiftColSchema *s = b->schema;
+
+	sift_key_to_tid(b->keys[r], &row->tid);
+	row->ncols = s->ncols;
+	row->val = palloc0(s->ncols * sizeof(SiftColValue));
+	row->elem = palloc0(s->ncols * sizeof(SiftColValue *));
+	for (int id = 0; id < s->ncols; id++)
+	{
+		const uint32 *eoff;
+		uint32		n;
+
+		if (s->cols[id].parent < 0)
+		{
+			sift_cbatch_value(b, id, r, &row->val[id]);
+			continue;
+		}
+		eoff = b->col[s->cols[id].parent].eoff + r;
+		n = eoff[1] - eoff[0];
+		row->elem[id] = palloc(Max(n, 1) * sizeof(SiftColValue));
+		for (uint32 j = 0; j < n; j++)
+			sift_cbatch_value(b, id, eoff[0] + j, &row->elem[id][j]);
+	}
+}
+
+static void
+free_row(SiftColRow *row)
+{
+	for (int id = 0; id < row->ncols; id++)
+		if (row->elem[id])
+			pfree(row->elem[id]);
+	pfree(row->elem);
+	pfree(row->val);
+}
+
 /* The batch holds exactly the rows (in order) */
 void
 check_batch_rows(TCtx *t, const char *what, const Case *c, const SiftColBatch *b, const SiftColRow *rows, uint32 n)
 {
-	SiftColRow	got = {0};
 	uint32		bad = 0;
 
 	CHECK(t, b->nrows == n, "%s: %u rows, expected %u", what, b->nrows, n);
 	for (uint32 r = 0; r < Min(n, b->nrows); r++)
 	{
-		sift_cbatch_row(b, r, &got);
+		SiftColRow	got;
+
+		read_row(b, r, &got);
 		bad += !row_eq(c->schema, &got, &rows[r]);
+		free_row(&got);
 	}
 	CHECK(t, bad == 0, "%s: %u rows differ", what, bad);
-	sift_cbatch_row_free(&got);
 }
 
 void

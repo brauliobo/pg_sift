@@ -10,10 +10,7 @@ use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
 use sift_abi::handles::{
     BoundKey, OrderCtx, SiftAggBatch, SiftAggGranCounts, SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch,
-    SiftColFill, SiftColPred, SiftColRel, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet,
-    SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry,
-    SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests,
-    SiftTidBridge,
+    SiftColFill, SiftColPred, SiftColRel, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, SiftColSample,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
@@ -79,9 +76,6 @@ pub(crate) mod raw_direct {
         pub(crate) ixscan_end(ix: *mut SiftIxScan) -> ((), ()) => sift_pg_col::am::connection_api::sift_ixscan_end(ix.cast());
         pub(crate) col_row_key_unique(parent: *mut HostRel, key: i64) -> (u64, 0) => u64::from(crate::root::rowkey::sift_col_row_key_unique(parent, key as i16));
         pub(crate) conn_keyset_has_one(fc: *mut SiftConnKeySet, num: i64) -> (u64, 0) => u64::from(crate::conn::keys_probe::sift_conn_keyset_has_one(fc, num));
-        pub(crate) reader_open(ptr: *const SiftF1ReaderOps, heap: *mut HostRel, ptr2: *mut HostRel, snap: *mut HostSnap, cx: *mut HostMemCtx, view: *const c_void) -> (*mut c_void, ptr::null_mut()) => ((*ptr.cast::<SiftF1ReaderOpsC>()).open)(heap, ptr2, snap, cx, view);
-        pub(crate) reader_zone(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit, leaf: i64, ptr2: *mut SiftSrcZone) -> ((), ()) => { if let Some(f) = (*ptr.cast::<SiftF1ReaderOpsC>()).zone { f(src.cast(), unit.cast(), leaf as c_int, ptr2.cast()); } };
-        pub(crate) reader_read(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit, leaf: i64, vec: *mut SiftSrcVec) -> ((), ()) => ((*ptr.cast::<SiftF1ReaderOpsC>()).read)(src.cast(), unit.cast(), leaf as c_int, vec.cast());
         pub(crate) keymap_hold(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_hold(km);
         pub(crate) keymap_release(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_release(km);
         pub(crate) col_log_header(flag: bool, ptr: *mut HostRel) -> (*mut HostF1Log, ptr::null_mut()) => if flag { crate::root::tomblog::sift_col_log_header(ptr).cast() } else { crate::root::tomblog::sift_col_log(ptr).cast() };
@@ -174,8 +168,8 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) col_att_expr(ptr: *mut HostRel, attno: i64) -> *mut PgNode => sift_pg_col::am::index_api::sift_col_att_expr( &*ptr , attno as c_int);
     pub(crate) col_maint_tick(indexoid: u64, dirty_rows: i64) -> () => crate::store::eng_tbl::sift_col_maint_tick(indexoid as u32, dirty_rows);
     pub(crate) srczone_preds(zones: *mut SiftSrcZoneTests, mcxt: *mut HostMemCtx, prune: *const SiftSrcPrune, nprune: i64, preds: *mut SiftColPred) -> u64 => crate::core::src_zone::sift_srczone_preds(zones.cast(), mcxt, ptr::null(), ptr::null(), prune.cast(), nprune as c_int, preds.cast()) as i64 as u64;
-    pub(crate) col_unit_split(cs: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnit) -> () => crate::scan::source::ops::sift_col_unit_split(cs, unit.cast());
-    pub(crate) col_unit_net_rows(unit: *const SiftColUnit) -> u64 => crate::store::eng::sift_col_unit_net_rows(&*unit.cast()) as i64 as u64;
+    pub(crate) col_unit_split(cs: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnit) -> () => crate::scan::source::ops::sift_col_unit_split(&mut *cs, unit.cast());
+
     pub(crate) f1_found_leaf(rel: *mut HostRel, lay: *const SiftSrcLayout, attno: i64) -> *mut SiftSrcLeaf => crate::conn::pg::walk::sift_f1_found_leaf(rel, lay.cast(), attno as c_int).cast::<SiftSrcLeaf>().cast_mut();
     pub(crate) f1_src_bridge_unit(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::store::eng_tbl::sift_f1_src_bridge_unit(&mut *ptr.cast()));
     pub(crate) f1_src_text_pass(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_text_pass(&mut *ptr.cast()));
@@ -192,7 +186,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) ktab_spec(schema: *const SiftColSchema, spec: *mut SiftCPaggSpec) -> () => sift_pg_table::col::ktab::sift_ktab_spec(&*schema.cast(), &mut *spec.cast());
     pub(crate) colk_first_unit(ctx: *const OrderCtx, seg: *mut SiftColSegment, lo: *const BoundKey) -> u64 => u64::from(crate::store::eng::sift_colk_first_unit(&*ctx.cast(), &*seg, &*lo.cast()));
     pub(crate) colk_unit_head(ctx: *const OrderCtx, seg: *mut SiftColSegment, value: u64, bk: *mut BoundKey) -> () => crate::store::eng::sift_colk_unit_head(&*ctx.cast(), &*seg, value as u32, &mut *bk.cast());
-    pub(crate) col_begin(ptr: *mut crate::abi::src::SiftColSourceC, ptr2: *mut SiftColPred, num: i32) -> () => crate::leaf::reader_exports::sift_col_begin(ptr, ptr2.cast(), num, 0, u32::MAX);
+    pub(crate) col_begin(ptr: *mut crate::abi::src::SiftColSourceC, ptr2: *mut SiftColPred, num: i32) -> () => crate::leaf::reader_exports::sift_col_begin(&mut *ptr, ptr2.cast(), num, 0, u32::MAX);
     pub(crate) col_index_oid_engine(value2: u32) -> u32 => u32::from(sift_pg_col::am::index_api::sift_col_index_oid_engine(value2));
     pub(crate) col_merge_from(ptr2: *mut HostRel, ptr3: *mut HostRel, in_arr: *mut SiftSegEntry, nin: i32, n_base: i32) -> (*mut SiftSegEntry, i32) => { let mut n = 0i32; (crate::maint::maintenance_exports::sift_col_merge_from(ptr2, ptr3, in_arr.cast(), nin, n_base, &mut n).cast(), n) };
     pub(crate) conn_fill_begin(ptr2: *mut HostRel, cx: *mut HostMemCtx, br: u64) -> *mut SiftColFill => crate::conn::pg::fill::sift_conn_fill_begin(ptr2, cx, br).cast();
@@ -203,18 +197,8 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) col_merge_writer_budget(workers: i32) -> u64 => crate::maint::maintenance_exports::sift_col_merge_writer_budget(workers) as u64;
     pub(crate) col_rel_file_view(ptr: *mut HostRel, spc: u32, db: u32, relnum: u32) -> *mut HostRel => { let loc = CRelFileLocator { spc_oid: spc, db_oid: db, rel_number: relnum }; sift_pg_col::am::index_api::sift_col_rel_file_view(&*ptr,&loc) };
     pub(crate) col_rel_file_view_close(ptr: *mut HostRel) -> () => sift_pg_col::am::index_api::sift_col_rel_file_view_close( &*ptr );
-    pub(crate) reader_view_export(ptr: *const SiftF1ReaderOps, src: *mut c_void, buf: *mut c_void) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).view_export)(src, buf);
-    pub(crate) reader_close(ptr: *const SiftF1ReaderOps, src: *mut u8) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).close)(src.cast());
-    pub(crate) reader_nsb(ptr: *const SiftF1ReaderOps, src: *mut u8) -> u64 => u64::from(((*ptr.cast::<SiftF1ReaderOpsC>()).nsb)(src.cast()));
-    pub(crate) reader_begin(ptr: *const SiftF1ReaderOps, src: *mut u8, sb_lo: u64, sb_hi: u64, prune: *const SiftSrcPrune, nprune: i64) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).begin)(src.cast(), sb_lo as u32, sb_hi as u32, prune.cast(), nprune as c_int);
-    pub(crate) reader_next(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *mut SiftSrcUnit) -> u64 => u64::from(((*ptr.cast::<SiftF1ReaderOpsC>()).next)(src.cast(), unit.cast()));
-    pub(crate) reader_layout(ptr: *const SiftF1ReaderOps, rel: *mut HostRel) -> *mut SiftSrcLayout => ((*ptr.cast::<SiftF1ReaderOpsC>()).layout)(rel).cast();
-    pub(crate) reader_stats(ptr: *const SiftF1ReaderOps, rel: *mut HostRel, st_out: *mut SiftSrcStats) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).stats)(rel, st_out.cast());
-    pub(crate) reader_pruned(ptr: *const SiftF1ReaderOps, src: *mut u8, ptr2: *mut SiftAggGranCounts) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).pruned)(src.cast(), ptr2.cast());
-    pub(crate) reader_split(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit) -> () => { if let Some(f) = (*ptr.cast::<SiftF1ReaderOpsC>()).split { f(src.cast(), unit.cast()); } };
-    pub(crate) reader_vet_needed(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit) -> u64 => u64::from(((*ptr.cast::<SiftF1ReaderOpsC>()).vet_needed)(src.cast(), unit.cast()));
-    pub(crate) reader_tids(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit, ords: *const u32, num: i64, ptr2: *mut CItemPointerData) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).tids)(src.cast(), unit.cast(), ords, num as c_int, ptr2);
-    pub(crate) reader_filter_types(ptr: *const SiftF1ReaderOps, src: *mut u8, unit: *const SiftSrcUnit, leaf: i64, types: u64, bits: *mut u64, known: *mut bool) -> () => { ((*ptr.cast::<SiftF1ReaderOpsC>()).filter_types)(src.cast(), unit.cast(), leaf as c_int, types as u32, bits, known); };
+    pub(crate) reader_view_export(rd: &SiftF1ReaderOpsC, src: *mut c_void, buf: *mut c_void) -> () => (rd.view_export)(src, buf);
+    pub(crate) reader_pruned(rd: &SiftF1ReaderOpsC, src: *mut u8, ptr2: *mut SiftAggGranCounts) -> () => (rd.pruned)(src.cast(), ptr2.cast());
     pub(crate) unlock_release_buffer(buf: i64) -> () => { if (buf as c_int) != 0 { sift_pg_sys::pg::UnlockReleaseBuffer(buf as c_int); } };
     pub(crate) operator_name(operator_oid: u32) -> *mut c_char => sift_pg_agg_exec::abi::pg_sys::get_opname(operator_oid);
     pub(crate) bms_copy(ptr2: *mut PgBitmapset) -> *mut PgBitmapset => sift_pg_agg_exec::shared::externs::bms_copy(ptr2);

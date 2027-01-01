@@ -61,8 +61,7 @@ pub(in crate::conn) unsafe fn read_conn_journal_info(
                 info.why = ConnWhy::Snapshot as c_int;
                 return Ok(info);
             }
-            let log_p =
-                if sift_col_track_on(index.as_ptr()) { col_log_impl(index.as_ptr(), false)? } else { ptr::null_mut() };
+            let log_p = if sift_col_track_on(index.as_ptr()) { col_log_impl(index, false)? } else { ptr::null_mut() };
             if log_p.is_null() {
                 info.why = SIFT_CONN_NO_JOURNAL;
                 return Ok(info);
@@ -132,7 +131,7 @@ impl<'a> ConnWalkHandle<'a> {
                         .ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
                     h.pages = sift_rs_f1_journal_begin(index, log, xmin, page_tags, walkcx.cast())?;
                 } else {
-                    let full_log = col_log_impl(index.as_ptr(), true)?;
+                    let full_log = col_log_impl(index, true)?;
                     h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);
                 }
                 Ok(())

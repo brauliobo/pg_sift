@@ -2,7 +2,6 @@ use crate::abi::ws::{SiftCRunC, SiftColLeafMemoC, SiftColUnitC, SiftColWTestC, S
 use crate::col::pg_prim::sift_cpg_mcxt_create;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::{SiftSrcPruneC, SiftSrcZoneTestsC};
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::scan::view_mem::sift_col_view_export;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -11,6 +10,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList, PgTupleDesc, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const B3_COLS_STR: u8 = 4;
 const B3_COLT_BYTEA: u8 = 9;
 const B3_COLT_UUID: u8 = 13;
@@ -78,16 +78,17 @@ pub(crate) fn cseg_meta(
     *schema_out = s.schema;
     *nsb_out = s.nsb;
 }
-pub(crate) unsafe fn colw_alts_try(
-    t: *const SiftColWTestC,
-    alt: *mut *const SiftColPredC,
-    npred: *mut c_int,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+/// The alternatives of a shape test: each is a list of predicates that all have to hold.
+///
+/// # Safety
+/// `test` is made by the shape operator and its predicates live for `'t`.
+pub(crate) unsafe fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<Vec<&'t [SiftColPredC]>, SiftError> {
+    let (mut lists, mut lens) = ([ptr::null::<SiftColPredC>(); 2], [0; 2]);
+    // SAFETY: both arrays have room for the two alternatives that a test has at most.
     unsafe {
-        let call = pg::raw::colw_alts(t.cast(), alt.cast(), npred.cast(), err);
-        cpg_out(call, out, |c| c as i64 as c_int)
+        let count = pg::colw_alts(ptr::from_ref(test).cast(), lists.as_mut_ptr().cast(), lens.as_mut_ptr().cast())?;
+        let alternatives = lists.iter().zip(lens).take(count as usize);
+        Ok(alternatives.map(|(&list, len): (_, c_int)| opt_slice(list, len.max(0) as usize)).collect())
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
@@ -189,10 +190,6 @@ pub(crate) fn def_lane_tested(def: &SiftColDef) -> bool {
     let d = def;
     d.lane == 0 && (d.lanes > 0 || d.col_type == B3_COLT_MONEY || (def_is_image(def) && d.col_type != B3_COLT_TIMETZ))
 }
-pub(crate) unsafe fn unit_net_rows_try(unit: *mut SiftColUnitC) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::col_unit_net_rows(unit.cast()) }?;
-    Ok(c as i64 as c_int)
-}
 #[inline]
 pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
     unsafe {
@@ -262,7 +259,7 @@ pub(crate) unsafe fn col_scan_note_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn col_view_export_try(cs: *const crate::abi::src::SiftColSourceC, buf: *mut u8) {
+pub(crate) unsafe fn col_view_export_try(cs: &crate::abi::src::SiftColSourceC, buf: *mut u8) {
     unsafe { sift_col_view_export(cs, buf.cast()) };
 }
 pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), sift_host::SiftError> {
@@ -279,7 +276,7 @@ pub(crate) unsafe fn srczone_preds_try(
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn col_unit_split_try(
-    cs: *mut crate::abi::src::SiftColSourceC,
+    cs: &mut crate::abi::src::SiftColSourceC,
     unit: *const SiftColUnitC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_unit_split(cs, unit.cast()) }
@@ -304,9 +301,8 @@ pub(crate) unsafe fn srcfold_range_try(
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn rd_nsb_try(
-    rd: *const sift_abi::handles::SiftF1ReaderOps,
+    rd: &crate::leaf::reader_vtables::SiftF1ReaderOpsC,
     src: *mut u8,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::reader_nsb(rd.cast(), src) }?;
-    Ok(c as u32)
+    unsafe { sift_pg_base::pg::pg_try_call(|| (rd.nsb)(src.cast())) }
 }

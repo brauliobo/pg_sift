@@ -10,16 +10,14 @@ use crate::col::pg_prim::{
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::core::SiftColBatchC;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk};
+use crate::core::unit_read::{sift_cunit_parse, unit_chunk};
 use crate::core::xstamp::{SiftXStampC, SiftXWaitC};
 use crate::dml::tomb_dv::{sift_dv_or_bits, sift_dv_rows};
 use crate::keycols::report::sift_rs_col_pagg_rewrite;
-use crate::leaf::helpers::{CpgDirRead, cpg_dir_read, cpg_out};
+use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::maintenance_callbacks::seg_set_xstamp_entry;
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish, sift_r3_wt_write_seghdr,
-};
+use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_finish};
 use crate::maint::SIFT_COL_UNIT_FLOOR;
 use crate::maint::dv_net_orch::{sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents};
 use crate::maint::inspect_orch::ExtRowC;
@@ -42,6 +40,7 @@ use crate::wbuf::stream::SiftCWbufStreamC;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
@@ -299,7 +298,7 @@ pub(crate) unsafe fn col_net_write_rs(
         let keep_pages = sr_npages - net_pages;
         net_finish(net, at)?;
         let er = &*entry;
-        let sw = host_out(ptr::null_mut(), |out, eb| sift_r3_sw_begin(wt, er.seg_gen, out, eb))?;
+        let sw = pg::sw_begin(wt.cast(), er.seg_gen)?.cast::<c_void>();
         let net_r = &*net;
         host_result!(crate::host::sift_rs_r3_sw_write(sw.cast(), net_r.data.cast(), net_r.len as usize))?;
         let (mut nadd, mut add) = (0, ptr::null_mut());
@@ -335,9 +334,9 @@ pub(crate) unsafe fn col_net_write_rs(
         }
         let mirror = crate::seg::verify::mirror_for(Segment::from_raw(seg), nlist as usize);
         let mir = if mirror.is_empty() { ptr::null() } else { mirror.as_ptr().cast() };
-        let hdr_blk = host_out(0u32, |out, eb| {
-            sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mirror.len() as u32, out, eb)
-        })?;
+        let hdr_blk =
+            pg::wt_write_seghdr(wt.cast(), old_hdr.cast(), list_p.cast(), nlist as u64, mir, mirror.len() as u64)?
+                as u32;
         let mut fresh = *er;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;
@@ -361,14 +360,11 @@ pub(crate) unsafe fn col_net_write_rs(
         Ok(blocks + 1)
     }
 }
-pub(crate) unsafe fn sift_cpg_mnt_seg_bound_cb(
-    seg: *mut SiftColSegmentC,
-    hi: bool,
-    b: *mut sift_col_am::range::SiftBound,
-    ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cpg_out(pg::raw::colk_segment_bound(seg.cast(), hi, b.cast(), eb), ok, |c| c != 0) }
+/// The lowest or highest key of a segment, none when it has no row.
+pub(crate) unsafe fn segment_bound(seg: *mut SiftColSegmentC, hi: bool) -> Result<Option<SiftBound>, SiftError> {
+    let mut bound = SiftBound::default();
+    let found = pg::run(|eb| unsafe { pg::raw::colk_segment_bound(seg.cast(), hi, (&raw mut bound).cast(), eb) })?;
+    Ok((found != 0).then_some(bound))
 }
 #[inline]
 pub(crate) unsafe fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) -> Result<(), SiftError> {
@@ -451,8 +447,7 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
         let (ch_sl, by_sl, clen_sl) =
             (opt_slice_mut(ch, ncols * 5), opt_slice_mut(by, ncols), opt_slice(v.chunk_len, ncols));
         for c_idx in 0..ncols {
-            let (mut cc, mut ok, mut eb) = (sift_pg_base::zero::FromZeros::new_zeroed(), false, SiftErrBuf::default());
-            if sift_rs_cunit_chunk(&v, c_idx as c_int, &mut cc, &mut ok, &mut eb) == SiftStatus::Ok && ok {
+            if let Ok(Some(cc)) = unit_chunk(&v, c_idx) {
                 let slot = if cc.enc == crate::consts::SIFT_COLENC_ISTR { 4 } else { (cc.enc as usize).min(3) };
                 ch_sl[c_idx * 5 + slot] += 1;
                 by_sl[c_idx] += i64::from(clen_sl[c_idx]);

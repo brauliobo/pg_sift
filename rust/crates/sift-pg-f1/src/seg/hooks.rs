@@ -1,7 +1,5 @@
 pub(crate) use self::sift_r3_f1bm_colz_decompress as sift_colz_decompress;
 use crate::abi::consts::ACCESS_SHARE_LOCK;
-pub(crate) use crate::core::chunk_dec::sift_rs_cchunk_decode as sift_r3_cchunk_decode;
-pub(crate) use crate::core::unit_read::sift_rs_cunit_chunk as sift_r3_cunit_chunk;
 pub(crate) use crate::ks::run::{
     sift_rs_ks_close as sift_r3_keystore_close, sift_rs_ks_string as sift_r3_keystore_string,
 };

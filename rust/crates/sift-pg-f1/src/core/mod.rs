@@ -26,16 +26,20 @@ pub mod batch;
 pub mod batch_copy;
 pub mod batch_dead;
 pub mod batch_unit;
-pub mod chunk;
-pub mod chunk_dec;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub(crate) mod chunk_test;
 pub mod ctest;
+#[cfg(feature = "host-pg")]
 pub mod ctest_run;
 pub mod dirpart;
 pub mod enc;
 pub mod freelist_profile;
 pub mod misc_state;
 pub mod order_bound;
-pub mod rowpack;
+#[cfg(feature = "host-pg")]
+pub(crate) mod rowpack;
+#[cfg(feature = "host-pg")]
+pub(crate) mod rows;
 pub mod spool;
 pub mod src_zone;
 pub mod store_card;
@@ -48,9 +52,7 @@ pub mod wide;
 pub mod xstamp;
 pub(crate) use crate::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 pub(crate) use crate::consts::{COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC};
-pub(crate) use crate::consts::{
-    MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD, SIFT_COL_UNIT_MAX_ROWS, SIFT_SCAN_INLINE,
-};
+pub(crate) use crate::consts::{MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_UNIT_MAX_ROWS};
 pub(crate) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS};
 pub(crate) use crate::consts::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK, SIFT_COLENC_STRS,
@@ -59,24 +61,6 @@ pub(crate) use crate::consts::{
 pub(crate) use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM};
 pub(crate) use crate::consts::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
 pub use sift_pg_col::host::types::{SiftCUnitViewC, SiftCValsC, SiftCZoneC, SiftColBatchC, SiftColImageC};
-/// C-ABI mirror of `SiftCChunk` in `src/col/f1/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCChunkC {
-    pub enc: u8,
-    pub bits: u8,
-    pub flags: u8,
-    pub n: u32,
-    pub base: i64,
-    pub nulls: *const u64,
-    pub ovf: *const u64,
-    pub tags: *const u8,
-    pub kmask: u8,
-    pub kind: [*const u64; 8],
-    pub payload: *const u8,
-    pub paylen: u32,
-}
-sift_pg_base::from_zeros!(SiftCChunkC);
 /// C-ABI mirror of `SiftCKeyedWalk` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,10 +98,6 @@ pub struct SiftAddrIdxC {
 pub(crate) const fn words_of(n: u32) -> usize {
     (n as usize).div_ceil(64)
 }
-#[inline]
-pub(crate) const fn tags_bytes(nov: u32) -> usize {
-    ((nov as usize).div_ceil(2) + 7) & !7
-}
 pub(crate) use crate::common::bit_test;
 #[inline]
 pub(crate) fn str_prefix(s: &[u8]) -> i64 {
@@ -133,60 +113,6 @@ pub(crate) fn swar_popcount64(mut x: u64) -> u32 {
     x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
     x = (x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F;
     (x.wrapping_mul(0x0101_0101_0101_0101) >> 56) as u32
-}
-#[inline]
-pub(crate) const fn codec_valid(enc: u8, bits: u8) -> bool {
-    match enc {
-        SIFT_COLENC_CONST | SIFT_COLENC_CC | SIFT_COLENC_STRS | SIFT_COLENC_ISTR => bits == 0,
-        SIFT_COLENC_FOR => matches!(bits, 8 | 16 | 32 | 64),
-        SIFT_COLENC_PACK => bits >= 1 && bits <= 31 && bits != 8 && bits != 16,
-        _ => false,
-    }
-}
-#[inline]
-pub(crate) const fn codec_paylen(enc: u8, bits: u8, n: u32) -> u64 {
-    if enc == SIFT_COLENC_CONST {
-        0
-    } else if enc == SIFT_COLENC_FOR {
-        (n as u64) * ((bits / 8) as u64)
-    } else {
-        (words_of(n) as u64) * 8 * (bits as u64)
-    }
-}
-impl SiftCChunkC {
-    #[inline]
-    pub(crate) const fn zero() -> Self {
-        Self {
-            enc: 0,
-            bits: 0,
-            flags: 0,
-            n: 0,
-            base: 0,
-            nulls: core::ptr::null(),
-            ovf: core::ptr::null(),
-            tags: core::ptr::null(),
-            kmask: 0,
-            kind: [core::ptr::null(); 8],
-            payload: core::ptr::null(),
-            paylen: 0,
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn zero_null_lanes<T: Copy>(nulls: *const u64, n: u32, dst: &mut [T], zero: T) {
-    if nulls.is_null() {
-        return;
-    }
-    let nw = words_of(n);
-    let words = unsafe { crate::guard::opt_slice(nulls, nw) };
-    for (w, &word) in words.iter().enumerate() {
-        let mut m = word;
-        while m != 0 {
-            let tz = m.trailing_zeros() as usize;
-            dst[w * 64 + tz] = zero;
-            m &= m - 1;
-        }
-    }
 }
 #[inline]
 pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bool, clear_noted: bool) {
@@ -212,5 +138,23 @@ pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bo
         if !v.voff.is_null() {
             *v.voff = 0;
         }
+    }
+}
+/// The code of `text` in the dictionary, which takes it in when it has none.
+///
+/// # Safety
+/// The dictionary is alive and nothing else refers to it.
+pub(crate) unsafe fn intern_text(
+    dict: *mut crate::table::col::dict::SiftCDictC,
+    text: &[u8],
+) -> Result<u32, sift_host::SiftError> {
+    let mut error = sift_abi::SiftErrBuf::default();
+    // SAFETY: as for this function, and the pointer and the length are those of `text`.
+    let code = unsafe {
+        crate::table::col::dict::sift_rs_cdict_intern(dict, text.as_ptr().cast(), text.len() as u32, &mut error)
+    };
+    match sift_abi::SiftStatus::from_u32(error.status) {
+        status if code == u32::MAX && !status.is_ok() => Err(sift_pg_base::guard::err_from_buf(status, &error)),
+        _ => Ok(code),
     }
 }

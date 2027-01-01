@@ -1,6 +1,6 @@
 use crate::amscan::ord_merge::{cur_addr_ok, cur_at_impl};
 use crate::amscan::{
-    OrdMergeCurC, SIFT_CGORD_STR_MAX, SIFT_GORD_CHECK, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdMergeC, SiftOrdPendC,
+    OrdMerge, OrdMergeCurC, SIFT_CGORD_STR_MAX, SIFT_GORD_CHECK, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdPendC,
     gdead_stat_add, noskip_enabled,
 };
 use crate::c::sift_host_limit_get;
@@ -22,18 +22,18 @@ const GORD_PEND_MAX: i64 = 1 << 20;
 const GORD_SKIP_LEFT: i64 = 32;
 const GORD_SKIP_PASSES: c_int = 3;
 const GORD_TEXT_SKIP_MIN: u32 = 2048;
-unsafe fn ordm_group_load(g: &mut SiftOrdMergeC, c: *mut OrdMergeCurC) -> Result<bool, SiftError> {
+unsafe fn ordm_group_load(g: &mut OrdMerge, c: &mut OrdMergeCurC) -> Result<bool, SiftError> {
     unsafe {
-        while (*c).gnext < (*c).ngrp {
-            let gi = if g.desc { (*c).ngrp - 1 - (*c).gnext } else { (*c).gnext };
-            let (gval, vs, ve, ns, ne) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, gi)?;
-            (*c).gval = gval;
-            (*c).ns = ns;
-            (*c).ne = ne;
-            (*c).gnext += 1;
-            (*c).pos = vs;
-            (*c).end = ve;
-            (*c).gnull = false;
+        while c.gnext < c.ngrp {
+            let gi = if g.desc { c.ngrp - 1 - c.gnext } else { c.gnext };
+            let (gval, vs, ve, ns, ne) = sift_rs_col_gorder_group_at(&*g.src, c.src, g.leaf, gi)?;
+            c.gval = gval;
+            c.ns = ns;
+            c.ne = ne;
+            c.gnext += 1;
+            c.pos = vs;
+            c.end = ve;
+            c.gnull = false;
             if ve > vs || ne > ns {
                 return Ok(true);
             }
@@ -41,50 +41,50 @@ unsafe fn ordm_group_load(g: &mut SiftOrdMergeC, c: *mut OrdMergeCurC) -> Result
         Ok(false)
     }
 }
-pub(crate) unsafe fn ordm_group_next_impl(g: *mut SiftOrdMergeC, c: *mut OrdMergeCurC) -> Result<(), SiftError> {
+pub(crate) unsafe fn ordm_group_next_impl(g: &mut OrdMerge, c: &mut OrdMergeCurC) -> Result<(), SiftError> {
     unsafe {
         loop {
-            if (*c).pos < (*c).end {
-                let p = (*c).pos;
-                (*c).pos += 1;
+            if c.pos < c.end {
+                let p = c.pos;
+                c.pos += 1;
                 let (_, a) = cur_at_impl(g, c, p)?;
-                (*c).have = true;
-                (*c).cls = 1;
-                (*c).k = (*c).gval;
-                (*c).tid = a;
+                c.have = true;
+                c.cls = 1;
+                c.k = c.gval;
+                c.tid = a;
                 return Ok(());
             }
-            if !(*c).gnull && (*c).ne > (*c).ns {
-                (*c).gnull = true;
-                (*c).pos = (*c).ns;
-                (*c).end = (*c).ne;
+            if !c.gnull && c.ne > c.ns {
+                c.gnull = true;
+                c.pos = c.ns;
+                c.end = c.ne;
                 continue;
             }
-            if !ordm_group_load(&mut *g, c)? {
-                (*c).have = false;
-                (*c).region = 2;
+            if !ordm_group_load(g, c)? {
+                c.have = false;
+                c.region = 2;
                 return Ok(());
             }
         }
     }
 }
-unsafe fn gm_before(g: &mut SiftOrdMergeC, c: *mut OrdMergeCurC, v: i64, groups: &mut u32) -> Result<u32, SiftError> {
+unsafe fn gm_before(g: &OrdMerge, c: &OrdMergeCurC, v: i64, groups: &mut u32) -> Result<u32, SiftError> {
     unsafe {
-        let idx = sift_host::sort::try_partition_point_usize_err::<SiftError>(0, (*c).ngrp as usize, |mid| {
-            let (grp, ..) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, mid as u32)?;
+        let idx = sift_host::sort::try_partition_point_usize_err::<SiftError>(0, c.ngrp as usize, |mid| {
+            let (grp, ..) = sift_rs_col_gorder_group_at(&*g.src, c.src, g.leaf, mid as u32)?;
             Ok(if g.desc { grp <= v } else { grp < v })
         })? as u32;
-        let prefix = if idx >= (*c).ngrp {
-            (*c).entries
+        let prefix = if idx >= c.ngrp {
+            c.entries
         } else {
-            let (_, vs, _, ns, _) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, idx)?;
-            vs + (ns - (*c).values)
+            let (_, vs, _, ns, _) = sift_rs_col_gorder_group_at(&*g.src, c.src, g.leaf, idx)?;
+            vs + (ns - c.values)
         };
-        *groups = if g.desc { (*c).ngrp - idx } else { idx };
-        Ok(if g.desc { (*c).entries - prefix } else { prefix })
+        *groups = if g.desc { c.ngrp - idx } else { idx };
+        Ok(if g.desc { c.entries - prefix } else { prefix })
     }
 }
-unsafe fn pend_push(g: &mut SiftOrdMergeC, tid: u64, key: i64, cur: c_int, check: bool) -> Result<(), SiftError> {
+unsafe fn pend_push(g: &mut OrdMerge, tid: u64, key: i64, cur: c_int, check: bool) -> Result<(), SiftError> {
     unsafe {
         if g.npend == g.cpend {
             g.cpend = (g.cpend * 2).max(1024);
@@ -101,16 +101,16 @@ unsafe fn pend_push(g: &mut SiftOrdMergeC, tid: u64, key: i64, cur: c_int, check
         Ok(())
     }
 }
-unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftError> {
+unsafe fn ordm_group_skip(g: &mut OrdMerge, k: u32) -> Result<u32, SiftError> {
     unsafe {
-        let ncur = (*g).ncur as usize;
+        let ncur = g.ncur as usize;
         for i in 0..ncur {
-            let c = *(*g).cur.add(i);
+            let c = *g.cur.add(i);
             if !(*c).gm || (*c).gskip != 0 {
                 return Ok(0);
             }
         }
-        if (*g).npend != 0 || (*(*(*g).cur)).ngrp == 0 {
+        if g.npend != 0 || (*(*g.cur)).ngrp == 0 {
             return Ok(0);
         }
         let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
@@ -118,18 +118,19 @@ unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftErro
         let mut addr: *mut u64 = ptr::null_mut();
         let mut room = 0u32;
         let body = (|| -> Result<u32, SiftError> {
-            let c0 = *(*g).cur;
+            let c0 = *g.cur;
             let (mut lo, hi) = (0u32, (*c0).ngrp - 1);
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-            let group_at_ord = |c: *mut OrdMergeCurC,
+            let group_at_ord = |g: &OrdMerge,
+                                c: &OrdMergeCurC,
                                 ord: u32,
                                 vs: &mut u32,
                                 ve: &mut u32,
                                 ns: &mut u32,
                                 ne: &mut u32|
              -> Result<i64, SiftError> {
-                let gi = if (*g).desc { (*c).ngrp - 1 - ord } else { ord };
-                let (grp, vs_v, ve_v, ns_v, ne_v) = sift_rs_col_gorder_group_at((*g).src, (*c).src, (*g).leaf, gi)?;
+                let gi = if g.desc { c.ngrp - 1 - ord } else { ord };
+                let (grp, vs_v, ve_v, ns_v, ne_v) = sift_rs_col_gorder_group_at(&*g.src, c.src, g.leaf, gi)?;
                 *vs = vs_v;
                 *ve = ve_v;
                 *ns = ns_v;
@@ -140,10 +141,10 @@ unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftErro
                 u64::from(lo) + 1,
                 u64::from(hi) + 1,
                 |mid| {
-                    let grp = group_at_ord(c0, mid as u32, &mut vs, &mut ve, &mut ns, &mut ne)?;
+                    let grp = group_at_ord(g, &*c0, mid as u32, &mut vs, &mut ve, &mut ns, &mut ne)?;
                     let (mut n, mut tmp) = (0u32, 0u32);
                     for i in 0..ncur {
-                        n = n.saturating_add(gm_before(&mut *g, *(*g).cur.add(i), grp, &mut tmp)?);
+                        n = n.saturating_add(gm_before(g, &**g.cur.add(i), grp, &mut tmp)?);
                     }
                     Ok(n <= k)
                 },
@@ -152,17 +153,17 @@ unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftErro
             if lo == 0 {
                 return Ok(0);
             }
-            let v = group_at_ord(c0, lo, &mut vs, &mut ve, &mut ns, &mut ne)?;
+            let v = group_at_ord(g, &*c0, lo, &mut vs, &mut ve, &mut ns, &mut ne)?;
             for i in 0..ncur {
                 let mut t = 0u32;
-                let _ = gm_before(&mut *g, *(*g).cur.add(i), v, &mut t)?;
+                let _ = gm_before(g, &**g.cur.add(i), v, &mut t)?;
                 *take.add(i) = t;
             }
             let mut total = 0u32;
             for i in 0..ncur {
-                let c = *(*g).cur.add(i);
+                let c = *g.cur.add(i);
                 for n in 0..*take.add(i) {
-                    let grp = group_at_ord(c, n, &mut vs, &mut ve, &mut ns, &mut ne)?;
+                    let grp = group_at_ord(g, &*c, n, &mut vs, &mut ve, &mut ns, &mut ne)?;
                     let m = (ve - vs) + (ne - ns);
                     if m > pend_max {
                         break;
@@ -185,19 +186,19 @@ unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftErro
                                 break;
                             }
                             let p = if e < ve - vs { vs + e } else { ns + (e - (ve - vs)) };
-                            let (_, a) = cur_at_impl(g, c, p)?;
+                            let (_, a) = cur_at_impl(g, &*c, p)?;
                             *addr.add(e as usize) = a;
                             let mut ex = SIFT_GORD_UNKNOWN;
-                            host_result!(sift_rs_col_gorder_exact((*g).src, (*c).src, a, &mut ex))?;
+                            host_result!(sift_rs_col_gorder_exact(&mut *g.src, (*c).src, a, &mut ex))?;
                             *st_arr.add(e as usize) = ex;
-                            stuck = ex == SIFT_GORD_UNKNOWN || (ex == SIFT_GORD_CHECK && (*g).npend + m > pend_max);
+                            stuck = ex == SIFT_GORD_UNKNOWN || (ex == SIFT_GORD_CHECK && g.npend + m > pend_max);
                         }
                         if !stuck {
                             for (e, &ex) in opt_slice(st_arr, m as usize).iter().enumerate() {
                                 if ex == SIFT_GORD_EXACT {
                                     total += 1;
                                 } else if ex == SIFT_GORD_CHECK {
-                                    pend_push(&mut *g, *addr.add(e), grp, i as c_int, true)?;
+                                    pend_push(g, *addr.add(e), grp, i as c_int, true)?;
                                 }
                             }
                             (*c).gskip = n + 1;
@@ -218,7 +219,7 @@ unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftErro
         body
     }
 }
-unsafe fn seek_far(g: &mut SiftOrdMergeC) -> Result<(), SiftError> {
+unsafe fn seek_far(g: &OrdMerge) -> Result<(), SiftError> {
     unsafe {
         for i in 0..g.ncur as usize {
             let c = *g.cur.add(i);
@@ -228,7 +229,7 @@ unsafe fn seek_far(g: &mut SiftOrdMergeC) -> Result<(), SiftError> {
             (*c).lazy = false;
             let mut out = 0u32;
             host_result!(sift_rs_col_gorder_seek(
-                g.src,
+                &*g.src,
                 (*c).src,
                 g.leaf,
                 (*c).vs,
@@ -247,14 +248,14 @@ unsafe fn seek_far(g: &mut SiftOrdMergeC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn skip_count(g: &mut SiftOrdMergeC, v: i64, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
+unsafe fn skip_count(g: &OrdMerge, v: i64, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
     unsafe {
         let mut total = 0u64;
         for i in 0..g.ncur as usize {
             let c = *g.cur.add(i);
             let (mut lo, mut hi, mut ok) = (0u32, 0u32, false);
             host_result!(sift_rs_col_gorder_before(
-                g.src,
+                &*g.src,
                 (*c).src,
                 g.leaf,
                 (*c).vs,
@@ -278,12 +279,12 @@ unsafe fn skip_count(g: &mut SiftOrdMergeC, v: i64, k: u32, clo: *mut u32) -> Re
         Ok(total <= k as u64)
     }
 }
-unsafe fn cur_before_str(g: &SiftOrdMergeC, c: &OrdMergeCurC, s: *const c_char, len: u32) -> Result<u32, SiftError> {
+unsafe fn cur_before_str(g: &OrdMerge, c: &OrdMergeCurC, s: *const c_char, len: u32) -> Result<u32, SiftError> {
     unsafe {
-        let rank = sift_rs_col_gorder_strrank(g.src, c.src, g.leaf, s, len, g.desc)?;
+        let rank = sift_rs_col_gorder_strrank(&*g.src, c.src, g.leaf, s, len, g.desc)?;
         let mut pos = 0u32;
         host_result!(sift_rs_col_gorder_seek(
-            g.src,
+            &*g.src,
             c.src,
             g.leaf,
             c.vs,
@@ -296,40 +297,28 @@ unsafe fn cur_before_str(g: &SiftOrdMergeC, c: &OrdMergeCurC, s: *const c_char, 
         Ok(if g.desc { c.ve - pos } else { pos - c.vs })
     }
 }
-unsafe fn cur_nth_str(g: *mut SiftOrdMergeC, c: *mut OrdMergeCurC, m: u32, dst: *mut u8) -> Result<u32, SiftError> {
+unsafe fn cur_nth_str(g: &OrdMerge, c: &OrdMergeCurC, m: u32, dst: *mut u8) -> Result<u32, SiftError> {
     unsafe {
-        let p = if (*g).desc { (*c).ve - 1 - m } else { (*c).vs + m };
+        let p = if g.desc { c.ve - 1 - m } else { c.vs + m };
         let (key, _) = cur_at_impl(g, c, p)?;
-        super::ord_merge::copy_gorder_str(g, c, key, dst)
+        super::ord_merge::copy_gorder_str(g, c.src, key, dst)
     }
 }
-unsafe fn text_cut(
-    g: *mut SiftOrdMergeC,
-    s: *const c_char,
-    len: u32,
-    k: u32,
-    clo: *mut u32,
-) -> Result<bool, SiftError> {
+unsafe fn text_cut(g: &OrdMerge, s: *const c_char, len: u32, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
     unsafe {
         let mut total = 0u64;
-        for i in 0..(*g).ncur as usize {
-            let v = cur_before_str(&*g, &*(*(*g).cur.add(i)), s, len)?;
+        for i in 0..g.ncur as usize {
+            let v = cur_before_str(g, &*(*g.cur.add(i)), s, len)?;
             *clo.add(i) = v;
             total += v as u64;
         }
         Ok(total <= k as u64)
     }
 }
-unsafe fn text_skip(
-    g: *mut SiftOrdMergeC,
-    k: u32,
-    clo: *mut u32,
-    rounds: c_int,
-    resume: bool,
-) -> Result<bool, SiftError> {
+unsafe fn text_skip(g: &OrdMerge, k: u32, clo: *mut u32, rounds: c_int, resume: bool) -> Result<bool, SiftError> {
     unsafe {
         const FRAC: [f64; 3] = [0.9, 0.5, 0.2];
-        let ncur = (*g).ncur as usize;
+        let ncur = g.ncur as usize;
         let (mut cand, mut tmp, mut clen, mut ord) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let body = (|| -> Result<bool, SiftError> {
@@ -351,19 +340,19 @@ unsafe fn text_skip(
                 }
                 let mut rem = 0u64;
                 for i in 0..ncur {
-                    let c = *(*g).cur.add(i);
+                    let c = *g.cur.add(i);
                     rem += ((*c).ve - (*c).vs - *clo.add(i)) as u64;
                 }
                 let mut nc = 0usize;
                 if rem > 0 {
                     for i in 0..ncur {
-                        let c = *(*g).cur.add(i);
+                        let c = *g.cur.add(i);
                         let left = ((*c).ve - (*c).vs - *clo.add(i)) as u64;
                         let q = *clo.add(i) as u64 + (FRAC[f] * (k - total) as f64 * (left as f64 / rem as f64)) as u64;
                         if q >= ((*c).ve - (*c).vs) as u64 {
                             continue;
                         }
-                        *clen.add(nc) = cur_nth_str(g, c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX))?;
+                        *clen.add(nc) = cur_nth_str(g, &*c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX))?;
                         *ord.add(nc) = nc as c_int;
                         nc += 1;
                     }
@@ -378,9 +367,9 @@ unsafe fn text_skip(
                             *clen.add(x),
                             cand.add(y * SIFT_CGORD_STR_MAX) as *const c_char,
                             *clen.add(y),
-                            (*g).collid,
+                            g.collid,
                         );
-                        if if (*g).desc { cmp <= 0 } else { cmp >= 0 } {
+                        if if g.desc { cmp <= 0 } else { cmp >= 0 } {
                             break;
                         }
                         *ord.add(j - 1) = y as c_int;
@@ -419,53 +408,53 @@ unsafe fn text_skip(
         body
     }
 }
-unsafe fn num_skip(g: *mut SiftOrdMergeC, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
+unsafe fn num_skip(g: &OrdMerge, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
     unsafe {
-        if !skip_count(&mut *g, if (*g).desc { i64::MAX } else { i64::MIN }, k, ptr::null_mut())? {
+        if !skip_count(g, if g.desc { i64::MAX } else { i64::MIN }, k, ptr::null_mut())? {
             return Ok(false);
         }
-        let lo = if (*g).desc {
+        let lo = if g.desc {
             sift_host::sort::try_partition_point_u64_err::<SiftError>(0, u64::MAX, |mid| {
                 let v = mid.wrapping_add(i64::MIN as u64) as i64;
-                Ok(!skip_count(&mut *g, v, k, ptr::null_mut())?)
+                Ok(!skip_count(g, v, k, ptr::null_mut())?)
             })?
-        } else if skip_count(&mut *g, i64::MAX, k, ptr::null_mut())? {
+        } else if skip_count(g, i64::MAX, k, ptr::null_mut())? {
             u64::MAX
         } else {
             sift_host::sort::try_partition_point_u64_err::<SiftError>(1, u64::MAX, |mid| {
                 let v = mid.wrapping_add(i64::MIN as u64) as i64;
-                skip_count(&mut *g, v, k, ptr::null_mut())
+                skip_count(g, v, k, ptr::null_mut())
             })? - 1
         };
-        let _ = skip_count(&mut *g, lo.wrapping_add(i64::MIN as u64) as i64, k, clo)?;
+        let _ = skip_count(g, lo.wrapping_add(i64::MIN as u64) as i64, k, clo)?;
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_ordm_skip(g: &mut OrdMerge, k: u32, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         status_out(
             (|| -> Result<u32, SiftError> {
                 if noskip_enabled()
-                    || (*g).started
-                    || (*g).ends
-                    || !(*g).in_arr.is_null()
+                    || g.started
+                    || g.ends
+                    || !g.in_arr.is_null()
                     || k == 0
-                    || (*g).ncur == 0
-                    || ((*g).collid != 0 && k < GORD_TEXT_SKIP_MIN)
+                    || g.ncur == 0
+                    || (g.collid != 0 && k < GORD_TEXT_SKIP_MIN)
                 {
                     return Ok(0);
                 }
-                if (*g).gm {
-                    return if (*g).collid == 0 && (*g).ncur > 0 { ordm_group_skip(g, k) } else { Ok(0) };
+                if g.gm {
+                    return if g.collid == 0 && g.ncur > 0 { ordm_group_skip(g, k) } else { Ok(0) };
                 }
-                let ncur = (*g).ncur as usize;
+                let ncur = g.ncur as usize;
                 for i in 0..ncur {
-                    let c = *(*g).cur.add(i);
-                    if (*c).sk != 0 || ((*g).nulls_first && (*c).ne > (*c).ns && !(*g).bounded) {
+                    let c = *g.cur.add(i);
+                    if (*c).sk != 0 || (g.nulls_first && (*c).ne > (*c).ns && !g.bounded) {
                         return Ok(0);
                     }
                 }
-                seek_far(&mut *g)?;
+                seek_far(g)?;
                 let clo = palloc_typed::<u32>(ncur)?;
                 let done = match palloc0_typed::<u32>(ncur) {
                     Ok(p) => p,
@@ -477,12 +466,12 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
                 let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
                 let body = (|| -> Result<u32, SiftError> {
                     let (mut total, mut stuck) = (0u32, false);
-                    let passes = if (*g).collid != 0 { GORD_SKIP_PASSES } else { 1 };
+                    let passes = if g.collid != 0 { GORD_SKIP_PASSES } else { 1 };
                     for pass in 0..passes {
                         if stuck {
                             break;
                         }
-                        let left = k as i64 - total as i64 - (*g).npend as i64;
+                        let left = k as i64 - total as i64 - g.npend as i64;
                         if pass > 0 && left < GORD_SKIP_LEFT {
                             break;
                         }
@@ -491,7 +480,7 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
                             taken += *done.add(i);
                         }
                         sift_pg_base::guard::copy_opt(done, clo, ncur);
-                        let ok = if (*g).collid != 0 {
+                        let ok = if g.collid != 0 {
                             text_skip(g, taken + left as u32, clo, if pass == 0 { 8 } else { 1 }, pass > 0)?
                         } else {
                             num_skip(g, taken + left as u32, clo)?
@@ -508,16 +497,16 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
                             break;
                         }
                         for i in 0..ncur {
-                            let c = *(*g).cur.add(i);
+                            let c = *g.cur.add(i);
                             let mut n = *done.add(i);
                             let target = *clo.add(i);
                             for step in n..target {
-                                let p = if (*g).desc { (*c).ve - 1 - step } else { (*c).vs + step };
+                                let p = if g.desc { (*c).ve - 1 - step } else { (*c).vs + step };
                                 if !cur_addr_ok(&*(*c).buf.cast::<SiftCGOrdBufC>(), p) {
                                     host_result!(sift_rs_col_gorder_head(
-                                        (*g).src,
+                                        &*g.src,
                                         (*c).src,
-                                        (*g).leaf,
+                                        g.leaf,
                                         p,
                                         u32::MAX,
                                         (*c).buf.cast()
@@ -527,14 +516,14 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
                                 let idx = (p - gb.at) as usize;
                                 let a = gb.addr[idx];
                                 let mut ex = SIFT_GORD_UNKNOWN;
-                                host_result!(sift_rs_col_gorder_exact((*g).src, (*c).src, a, &mut ex))?;
+                                host_result!(sift_rs_col_gorder_exact(&mut *g.src, (*c).src, a, &mut ex))?;
                                 if ex == SIFT_GORD_EXACT {
                                     total += 1;
-                                } else if ex == SIFT_GORD_UNKNOWN || (ex == SIFT_GORD_CHECK && (*g).npend >= pend_max) {
+                                } else if ex == SIFT_GORD_UNKNOWN || (ex == SIFT_GORD_CHECK && g.npend >= pend_max) {
                                     break;
                                 } else if ex == SIFT_GORD_CHECK {
                                     let kv = if gb.compact { 0 } else { gb.key[idx] };
-                                    pend_push(&mut *g, a, kv, i as c_int, !gb.compact)?;
+                                    pend_push(g, a, kv, i as c_int, !gb.compact)?;
                                 }
                                 n = step + 1;
                             }
@@ -543,9 +532,9 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
                         }
                     }
                     for i in 0..ncur {
-                        let c = *(*g).cur.add(i);
+                        let c = *g.cur.add(i);
                         let d = *done.add(i);
-                        if (*g).desc {
+                        if g.desc {
                             (*c).ve -= d;
                         } else {
                             (*c).vs += d;
@@ -564,16 +553,16 @@ pub unsafe fn sift_rs_ordm_skip(g: *mut SiftOrdMergeC, k: u32, out: *mut u32, er
         )
     }
 }
-pub unsafe fn sift_rs_ordm_pend_str(
-    g: *mut SiftOrdMergeC,
-    p: *const SiftOrdPendC,
+pub(crate) unsafe fn sift_rs_ordm_pend_str(
+    g: &OrdMerge,
+    p: &SiftOrdPendC,
     len: &mut u32,
     out: &mut *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let src_i = (*(*(*g).cur.add((*p).cur as usize))).src;
-        match sift_rs_col_gorder_str((*g).src, src_i, (*g).leaf, (*p).key) {
+        let src_i = (*(*g.cur.add(p.cur as usize))).src;
+        match sift_rs_col_gorder_str(&*g.src, src_i, g.leaf, p.key) {
             Ok((l, s)) => {
                 *len = l;
                 *out = s;
@@ -583,15 +572,14 @@ pub unsafe fn sift_rs_ordm_pend_str(
         }
     }
 }
-pub fn sift_ordm_pending(g: &SiftOrdMergeC, n: &mut u32) -> *const SiftOrdPendC {
-    *n = g.npend;
-    g.pend
+pub(crate) unsafe fn sift_ordm_pending(g: &OrdMerge) -> &[SiftOrdPendC] {
+    unsafe { sift_pg_base::guard::opt_slice(g.pend, g.npend as usize) }
 }
-pub unsafe fn sift_ordm_pending_done(g: *mut SiftOrdMergeC) {
+pub(crate) unsafe fn sift_ordm_pending_done(g: &mut OrdMerge) {
     unsafe {
-        pg_free((*g).pend);
-        (*g).pend = ptr::null_mut();
-        (*g).npend = 0;
-        (*g).cpend = 0;
+        pg_free(g.pend);
+        g.pend = ptr::null_mut();
+        g.npend = 0;
+        g.cpend = 0;
     }
 }

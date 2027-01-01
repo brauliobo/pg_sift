@@ -13,10 +13,10 @@ pub unsafe fn sift_scope_time_leaf(cols: *const SiftColDef, ncols: c_int) -> c_i
 }
 pub(crate) use crate::leaf::reader_hooks::{
     allocset_create, col_att_expr_try, col_index_meta_try, col_maint_tick_try, col_scan_note_try,
-    col_unit_bridge_may_try, col_unit_split_try, col_view_export_try, colw_alts_try, crun_head_info, cseg_meta,
-    ctest_make_try, datum_values_try, def_arrlen_head, def_arrlen_lane, def_is_image, def_is_wide, def_lane_tested,
-    def_typid_try, def_value_lanes, dict_full_cb, index_meta_copy_try, interval_lanes_try, inval_counter,
-    list_append_ptr_try, list_append_str_try, num_class_try, numeric_image_try, numeric_wide_key_try, rd_nsb_try,
-    rel_tuples, shape_apply_try, shape_test_try, srcdict_get_try, srcfold_bounds_try, srcfold_range_try,
-    srczone_preds_try, text_numeric_try, tupdesc_attname, unit_net_rows_try, w128_to_decimal,
+    col_unit_bridge_may_try, col_unit_split_try, col_view_export_try, crun_head_info, cseg_meta, ctest_make_try,
+    datum_values_try, def_arrlen_head, def_arrlen_lane, def_is_image, def_is_wide, def_lane_tested, def_typid_try,
+    def_value_lanes, dict_full_cb, index_meta_copy_try, interval_lanes_try, inval_counter, list_append_ptr_try,
+    list_append_str_try, num_class_try, numeric_image_try, numeric_wide_key_try, rd_nsb_try, rel_tuples,
+    shape_alternatives, shape_apply_try, shape_test_try, srcdict_get_try, srcfold_bounds_try, srcfold_range_try,
+    srczone_preds_try, text_numeric_try, tupdesc_attname, w128_to_decimal,
 };

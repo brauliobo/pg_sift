@@ -38,7 +38,7 @@ fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
     unsafe {
         let irel = index_open(indexoid, ACCESS_SHARE_LOCK)?;
         let res = (|| -> Result<bool, SiftError> {
-            let (ls, _, _, _) = leaf_cache_entry(irel, ptr::null())?;
+            let (ls, _, _, _) = leaf_cache_entry(&*irel, None)?;
             let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel).try_run()?;
             let first = rcr.p7.cast::<c_int>();
             let (f1, f2) = (*first.add(1), *first.add(2));

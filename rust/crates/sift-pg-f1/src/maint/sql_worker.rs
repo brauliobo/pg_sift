@@ -30,6 +30,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
@@ -320,7 +321,7 @@ fn promote_write_impl(
             let mut bs = ptr::null_mut();
             sift_rs_cwbuf_stream_collect(&mut *p.st, p.cx, &mut bs)?;
             sift_pg_base::guard::result_out(0i32, |output| {
-                sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, p.cx, 0, output)
+                sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)
             })?;
         } else {
             loop {

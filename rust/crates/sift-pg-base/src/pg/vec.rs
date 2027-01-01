@@ -1,5 +1,5 @@
 use core::{
-    mem::ManuallyDrop,
+    mem::{ManuallyDrop, MaybeUninit},
     ops::{Deref, DerefMut},
     ptr::{self, NonNull},
 };
@@ -67,6 +67,20 @@ impl<'a, T> PgVec<'a, T> {
             self.ptr.add(self.len).as_ptr().copy_from_nonoverlapping(values.as_ptr(), values.len());
         }
         self.len += values.len();
+        Ok(())
+    }
+
+    /// Makes the vector `len` values long. New ones are copies of `value`.
+    pub fn resize(&mut self, len: usize, value: T) -> Result<(), SiftError>
+    where
+        T: Copy,
+    {
+        let extra = len.saturating_sub(self.len);
+        self.reserve(extra)?;
+        // SAFETY: the reserved tail is exclusively owned.
+        unsafe { NonNull::slice_from_raw_parts(self.ptr.add(self.len).cast::<MaybeUninit<T>>(), extra).as_mut() }
+            .fill(MaybeUninit::new(value));
+        self.len = len;
         Ok(())
     }
 

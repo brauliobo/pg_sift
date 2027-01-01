@@ -94,7 +94,7 @@ typedef struct TombSyncBatchScope {
 #define sift_rs_f1_dirchain_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[53])
 #define sift_rs_f1_dir_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[52])
 #define sift_rs_f1_dir_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[51])
-#define sift_rs_dirpart_set_cur ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[49])
+#define sift_rs_dirpart_set_cur ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[33])
 extern int64 sift_rs_f1_pg_cb(uint32 id, void *p0, void *p1, void *p2, int64 i0, bool b0);
 #define sift_rs_f1_tbl_cost_cb ((double (*)(uint32 id, double a, double b, double c, double d, double e, double f, bool flag)) sift_vtbl_f1_host_pg[70])
 extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);

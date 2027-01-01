@@ -192,27 +192,25 @@ fn leaf_bytes(leaves: &[SiftSrcLeafC], st: &SiftSrcStatsC) -> Vec<f64> {
     }
     per_row
 }
-fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, z: &SiftColZonesC, nsample: u32) -> f64 {
-    unsafe {
-        let i = l.id as usize;
-        if nsample == 0 || z.lo.is_null() || z.hi.is_null() || !has_range(l, st) {
-            return 1.0;
-        }
-        let (lo_ptr, hi_ptr) = (*z.lo.add(i), *z.hi.add(i));
-        if lo_ptr.is_null() || hi_ptr.is_null() {
-            return 1.0;
-        }
-        let (mut span, mut used) = (0.0f64, 0u32);
-        for g in 0..nsample {
-            let k = ((u64::from(g) * u64::from(z.n)) / u64::from(nsample)) as usize;
-            let (zlo, zhi) = (*lo_ptr.add(k), *hi_ptr.add(k));
-            if zlo <= zhi {
-                span += (((zhi as f64) - (zlo as f64)) / (st.max[i] - st.min[i])).min(1.0);
-                used += 1;
-            }
-        }
-        if used > 0 { span / f64::from(used) } else { 1.0 }
+fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, bounds: Option<(&[i64], &[i64])>, nsample: u32) -> f64 {
+    let i = l.id as usize;
+    let Some((lo, hi)) = bounds.filter(|_| nsample > 0 && has_range(l, st)) else {
+        return 1.0;
+    };
+    let n = lo.len().min(hi.len()) as u64;
+    if n == 0 {
+        return 1.0;
     }
+    let (mut span, mut used) = (0.0f64, 0u32);
+    for g in 0..nsample {
+        let k = ((u64::from(g) * n) / u64::from(nsample)) as usize;
+        let (zlo, zhi) = (lo[k], hi[k]);
+        if zlo <= zhi {
+            span += (((zhi as f64) - (zlo as f64)) / (st.max[i] - st.min[i])).min(1.0);
+            used += 1;
+        }
+    }
+    if used > 0 { span / f64::from(used) } else { 1.0 }
 }
 fn leaf_stats(l: &SiftSrcLeafC, st: &SiftSrcStatsC, rows: f64, bytes_row: f64, overlap: f64) -> SiftColCardStatsC {
     let i = l.id as usize;
@@ -247,32 +245,26 @@ fn leaf_stats(l: &SiftSrcLeafC, st: &SiftSrcStatsC, rows: f64, bytes_row: f64, o
     }
     cs
 }
-unsafe fn sample_zone(
+fn sample_zone(
     l: &SiftSrcLeafC,
     st: &SiftSrcStatsC,
-    z: &SiftColZonesC,
+    bounds: Option<(&[i64], &[i64])>,
     k: usize,
     unit_rows: u32,
 ) -> CSiftCardZone {
-    unsafe {
-        let i = l.id as usize;
-        let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
-        if z.lo.is_null() || z.hi.is_null() || l.wide {
-            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
-        }
-        let (lo_ptr, hi_ptr) = (*z.lo.add(i), *z.hi.add(i));
-        if lo_ptr.is_null() || hi_ptr.is_null() {
-            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
-        }
-        let (zlo, zhi) = (*lo_ptr.add(k), *hi_ptr.add(k));
-        if zlo > zhi {
-            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: unit_rows, flags: 0 };
-        }
-        if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
-            return CSiftCardZone { min: st.min[i] as i64, max: st.max[i] as i64, nnull: nulls, flags: 0 };
-        }
-        CSiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
+    let i = l.id as usize;
+    let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
+    let Some((lo, hi)) = bounds.filter(|_| !l.wide) else {
+        return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
+    };
+    let (zlo, zhi) = (lo[k], hi[k]);
+    if zlo > zhi {
+        return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: unit_rows, flags: 0 };
     }
+    if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
+        return CSiftCardZone { min: st.min[i] as i64, max: st.max[i] as i64, nnull: nulls, flags: 0 };
+    }
+    CSiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
 }
 pub unsafe fn sift_rs_f1_card_view(
     lay: *const SiftSrcLayoutC,
@@ -324,8 +316,16 @@ pub unsafe fn sift_rs_f1_card_view(
             joints: ptr::null(),
             n_joints: 0,
         };
+        let zn = zr.n as usize;
+        let col_bounds = |id: usize| -> Option<(&[i64], &[i64])> {
+            if zr.lo.is_null() || zr.hi.is_null() {
+                return None;
+            }
+            let (lo_ptr, hi_ptr) = (*zr.lo.add(id), *zr.hi.add(id));
+            (!lo_ptr.is_null() && !hi_ptr.is_null()).then(|| (opt_slice(lo_ptr, zn), opt_slice(hi_ptr, zn)))
+        };
         for (i, l) in leaves.iter().enumerate() {
-            let ov = zone_overlap(l, sr, zr, nsample);
+            let ov = zone_overlap(l, sr, col_bounds(l.id as usize), nsample);
             *cols_ptr.add(i) = leaf_stats(l, sr, rows, bytes[i], ov);
         }
         for g in 0..nsample {
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_f1_card_view(
                 tid_max: 0,
             };
             for (i, l) in leaves.iter().enumerate() {
-                let cz = sample_zone(l, sr, zr, k, unit_rows);
+                let cz = sample_zone(l, sr, col_bounds(l.id as usize), k, unit_rows);
                 *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz;
             }
         }

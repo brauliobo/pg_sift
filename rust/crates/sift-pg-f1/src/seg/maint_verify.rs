@@ -5,10 +5,12 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS, SIFT_COL_MAX_COLS, SIFT_CRUN_ORD,
     SIFT_SEG_DIRTY, sift_r3_mcxt_current,
 };
-use crate::common::host_out;
-use crate::core::enc::sift_rs_cchunk_zone;
+use crate::c::CAbiHost;
+
+use crate::core::enc::{chunk_zone, stored_bits};
 use crate::core::unit_read::sift_rs_cunit_keys;
-use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
+use crate::core::unit_read::unit_chunk;
+use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCUnitViewC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::SiftCLeafAggC;
@@ -26,9 +28,7 @@ use crate::seg::verify::{verify_mirror, verify_points};
 use crate::seg::verify_super::verify_super;
 use crate::seg::vers_live::live_verify;
 use crate::seg::zone_prune::{leaf_zone, verify_lst};
-use crate::seg::{
-    SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk,
-};
+use crate::seg::{SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
 use crate::table::col::runs::SiftCPaggColC;
@@ -89,9 +89,7 @@ unsafe fn verify_unit(
         let fmt = s.entry.format;
         for (c, def) in sc_cols.iter().enumerate() {
             let expected_n = if def.parent < 0 { u64::from(r.nrows) } else { group_elems[def.parent as usize] };
-            let mut ch = SiftCChunkC::default();
-            let has_ch = host_out(false, |output, err| sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err))?;
-            if !has_ch {
+            let Some(ch) = unit_chunk(&v, c)? else {
                 let z = leaf_zone(s, c as i32, u)?;
                 if u64::from(z.nvals) != expected_n || u64::from(z.nnull) != expected_n {
                     return Err(seg_corrupt(format!(
@@ -117,8 +115,8 @@ unsafe fn verify_unit(
                     hi: 0,
                 };
                 continue;
-            }
-            if ((ch.flags & SIFT_COLC_TAGS) != 0) != (fmt >= SIFT_COL_FORMAT_TAGS as u8 && !ch.ovf.is_null()) {
+            };
+            if ((ch.flags & SIFT_COLC_TAGS) != 0) != (fmt >= SIFT_COL_FORMAT_TAGS as u8 && !ch.ovf.is_empty()) {
                 let verb = if (ch.flags & SIFT_COLC_TAGS) != 0 { "has" } else { "lacks" };
                 return Err(seg_corrupt(format!(
                     "The chunk of leaf {c} in the unit of SB {} {verb} the types of its overflow values (segment of column format 1.{fmt}).",
@@ -138,10 +136,8 @@ unsafe fn verify_unit(
                 )));
             }
             let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
-            host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr()))?;
-            let computed = host_out(SiftCZoneC::default(), |computed, eb| {
-                sift_rs_cchunk_zone(&ch, u32::from(def.store), computed, eb)
-            })?;
+            ch.keys_into(&CAbiHost, &mut vals)?;
+            let computed = chunk_zone(&ch, def.store)?;
             let stored = leaf_zone(s, c as i32, u)?;
             if !zone_equal(def, &stored, &computed) {
                 return Err(seg_corrupt(format!(
@@ -155,8 +151,8 @@ unsafe fn verify_unit(
             let ready = def.store != SIFT_COLS_VAR && ch.enc != SIFT_COLENC_ISTR;
             let pc = SiftCPaggColC {
                 key: vals.as_ptr(),
-                nulls: ch.nulls,
-                ovf: ch.ovf,
+                nulls: stored_bits(ch.nulls),
+                ovf: stored_bits(ch.ovf),
                 n: ch.n,
                 ready,
                 ranged: false,
@@ -187,7 +183,7 @@ unsafe fn verify_unit(
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
                 let dn = dicts[c].entries;
                 for i in 0..ch.n {
-                    if !bit_test(ch.nulls, i) {
+                    if !ch.nulls.get(i) {
                         let code = vals[i as usize];
                         if (code as u64) >= u64::from(dn) {
                             return Err(seg_corrupt(format!(
@@ -201,7 +197,7 @@ unsafe fn verify_unit(
                     }
                 }
             }
-            if !dicts[c].rows.is_empty() && (ch.enc == SIFT_COLENC_ISTR || !ch.ovf.is_null()) {
+            if !dicts[c].rows.is_empty() && (ch.enc == SIFT_COLENC_ISTR || !ch.ovf.is_empty()) {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {c} counts the rows of its strings, but the unit of SB {} stores them inline or has an overflow value.",
                     r.id
@@ -211,8 +207,8 @@ unsafe fn verify_unit(
                 kept_vals[c] = vals;
                 pcol[c] = SiftCPaggColC {
                     key: kept_vals[c].as_ptr(),
-                    nulls: ch.nulls,
-                    ovf: ch.ovf,
+                    nulls: stored_bits(ch.nulls),
+                    ovf: stored_bits(ch.ovf),
                     n: ch.n,
                     ready,
                     ranged: false,
@@ -222,8 +218,8 @@ unsafe fn verify_unit(
             } else {
                 pcol[c] = SiftCPaggColC {
                     key: ptr::null(),
-                    nulls: ch.nulls,
-                    ovf: ch.ovf,
+                    nulls: stored_bits(ch.nulls),
+                    ovf: stored_bits(ch.ovf),
                     n: ch.n,
                     ready,
                     ranged: false,

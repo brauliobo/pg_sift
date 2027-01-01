@@ -4,11 +4,12 @@ use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
 use crate::root::pg_callbacks::{NO_LOCK, list_free, opt_str, pg_notice, rel_meta_info, xid_op};
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
+use sift_pg_base::guard::opt_cstr_bytes as cstr_bytes;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Tuplestorestate;
@@ -43,14 +44,8 @@ impl DeadShareState {
     }
 }
 static DEAD_SHARE: PgBackendRaw<DeadShareState> = PgBackendRaw::new(DeadShareState::new());
-fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        return b"";
-    }
-    unsafe { CStr::from_ptr(p) }.to_bytes()
-}
-pub(crate) fn row_key_on_impl(index: *mut sift_abi::HostRel) -> bool {
-    let b = cstr_bytes(unsafe { opt_str(index, 0) });
+pub(crate) fn row_key_on_impl(index: &sift_abi::HostRel) -> bool {
+    let b = unsafe { cstr_bytes(opt_str(index.as_ptr(), 0)) };
     !b.is_empty() && b != b"off" && b != b"auto" && b != b"ctid"
 }
 fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
@@ -113,13 +108,13 @@ pub(crate) unsafe fn row_key_unique_impl(heap: *mut sift_abi::HostRel, att: i16)
 }
 fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
     let name = crate::conn::pg::io::namespace_name(oid)?;
-    let repack = cstr_bytes(name.cast()) == b"repack";
+    let repack = unsafe { cstr_bytes(name.cast()) } == b"repack";
     unsafe { crate::root::pg_callbacks::pfree(name) };
     Ok(repack)
 }
-fn repack_copy_impl(heap: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+fn repack_copy_impl(heap: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let meta = rel_meta_info(heap)?;
+        let meta = rel_meta_info(heap.as_ptr())?;
         let name = cstr_bytes(meta.name);
         if name.starts_with(b"table_") && repack_namespace(meta.nsp)? {
             return Ok(true);
@@ -137,17 +132,17 @@ fn repack_copy_impl(heap: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     }
 }
 pub(crate) fn row_key_why_impl(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     pk_out: &mut i16,
 ) -> Result<*const c_char, SiftError> {
     unsafe {
         *pk_out = 0;
-        let _ = unique_on_impl(heap, 0, true, pk_out)?;
+        let _ = unique_on_impl(heap.as_ptr(), 0, true, pk_out)?;
         if *pk_out == 0 {
             return Ok(c"the table has no one-column primary key".as_ptr());
         }
-        let imeta = rel_meta_info(index)?;
+        let imeta = rel_meta_info(index.as_ptr())?;
         let mut holds = false;
         for i in 0..(imeta.nkeyatts.max(0) as usize) {
             if *imeta.indkey.add(i) == *pk_out {
@@ -158,10 +153,10 @@ pub(crate) fn row_key_why_impl(
         if !holds {
             return Ok(c"the index lacks the primary key column".as_ptr());
         }
-        if cstr_bytes(opt_str(index, 1)) == b"off" {
+        if cstr_bytes(opt_str(index.as_ptr(), 1)) == b"off" {
             return Ok(c"point_tid_columns is off".as_ptr());
         }
-        let r_df = pg_leaf!(RootFormat; i32s_0: 2, p0: heap).try_run()?;
+        let r_df = pg_leaf!(RootFormat; i32s_0: 2, p0: heap.as_ptr()).try_run()?;
         let why: *const c_char = r_df.p1.cast();
         if !why.is_null() {
             let wb = cstr_bytes(why);
@@ -255,14 +250,14 @@ pub(crate) fn dead_share_finish_impl(keep: bool, heap_oid: u32, uoid: u32, old_r
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
 pub unsafe extern "C" fn sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool {
-    row_key_on_impl(index)
+    row_key_on_impl(unsafe { &*index })
 }
 pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
         if crate::host::sift_index_quarantined(index) {
             return false;
         }
-        row_key_on_impl(index) || { sift_col_track_ctid(index) }
+        row_key_on_impl(&*index) || { sift_col_track_ctid(index) }
     }
 }
 pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
@@ -333,7 +328,7 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
 pub unsafe fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
     unsafe {
         pg_global::result(|| {
-            if !row_key_on_impl(index) {
+            if !row_key_on_impl(&*index) {
                 return Ok(());
             }
             let r_hb =
@@ -343,7 +338,7 @@ pub unsafe fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
             let res = (|| -> Result<(), SiftError> {
                 let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
                 rk_vec.push(0);
-                let repack = repack_copy_impl(heap.cast())?;
+                let repack = repack_copy_impl(&*heap.cast::<sift_abi::HostRel>())?;
                 rk_check_column_rs(heap.cast(), index, rk_vec.as_ptr().cast(), false, repack)
             })();
             let _ = super::pg_callbacks::table_close(heap.cast(), NO_LOCK);
@@ -364,7 +359,7 @@ pub(crate) unsafe fn row_key_prepare_impl(
         rk_cstr.push(0);
         if rk_orig == b"auto" {
             let mut pk = 0i16;
-            if !row_key_why_impl(heap, index, &mut pk)?.is_null() {
+            if !row_key_why_impl(&*heap, &*index, &mut pk)?.is_null() {
                 return Ok(());
             }
             let hmeta = rel_meta_info(heap)?;
@@ -391,7 +386,7 @@ pub(crate) unsafe fn row_key_prepare_impl(
         if rk_cstr.as_slice() == b"ctid\0" {
             return Ok(());
         }
-        let repack = repack_copy_impl(heap)?;
+        let repack = repack_copy_impl(&*heap)?;
         rk_check_column_rs(heap, index, rk_cstr.as_ptr().cast(), true, repack)?;
         rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
     }

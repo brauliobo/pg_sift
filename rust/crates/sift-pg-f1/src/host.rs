@@ -1,6 +1,9 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
+use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 use sift_abi::handles::{SegGOrdHead, SiftAggStarRun, SiftColPred, SiftColSegment, SiftColValue, SiftMetaPageData};
+#[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
@@ -144,9 +147,6 @@ c_unsafe fn sift_member_hash(typid: u32, d: usize) -> u64;
 rs_unsafe fn sift_unnest_float_int(bits: i32, f: f64, out: *mut i64) -> bool;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx);
-rs_unsafe fn sift_rs_cc_drop(ptr: *mut c_void);
-rs_unsafe fn sift_rs_cc_get(p: *const c_void, row: u32, out_key: *mut i64, err: *mut SiftErrBuf) -> SiftStatus;
-rs_unsafe fn sift_rs_cc_open(blob: *const u8, len: usize, verify: bool, check_nrows: bool, nrows: u32, out_cc: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_cache_limit_bytes() -> usize;
 #[cfg(feature = "host-pg")]

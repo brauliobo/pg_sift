@@ -123,8 +123,8 @@ extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **
 extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
 extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
 extern void sift_tomb_forget(SiftTombLog *t);
-#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[104])
-#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[105])
+#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[103])
+#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[104])
 extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
 extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan *c);
 extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
@@ -147,7 +147,7 @@ typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry 
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);
 extern uint64 sift_tomb_rewrite_dv(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv keep_dv, void *arg);
-#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[103])
+#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[102])
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 {
@@ -205,6 +205,6 @@ typedef struct SiftDvRec
 	bool		bitmap;
 	uint8		data[SIFT_DV_DATA_MAX];
 } SiftDvRec;
-#define sift_dv_slots_of ((uint32 (*)(const SiftTomb *e, uint32 avail)) sift_vtbl_f1_host[24])
-#define sift_dv_decode ((void (*)(const SiftTomb *e, uint32 nslots, SiftDvRec *r)) sift_vtbl_f1_host[23])
+#define sift_dv_slots_of ((uint32 (*)(const SiftTomb *e, uint32 avail)) sift_vtbl_f1_host[18])
+#define sift_dv_decode ((void (*)(const SiftTomb *e, uint32 nslots, SiftDvRec *r)) sift_vtbl_f1_host[17])
 #endif	/* SIFT_CORE_TOMB_H */

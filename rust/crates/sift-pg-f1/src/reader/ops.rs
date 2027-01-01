@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_split(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*impl_ptr;
-        col_unit_split_try(r.cs, &r.unit)
+        col_unit_split_try(&mut *r.cs, &r.unit)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_except(

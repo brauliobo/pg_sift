@@ -161,11 +161,11 @@ sift_seg_xstamp(const SiftSegEntry *e, TransactionId *xid)
 	*xid = e->reserved;
 	return true;
 }
-#define sift_xstamp_pack ((SiftXStamp (*)(TransactionId top, const TransactionId *xid, int n)) sift_vtbl_f1_host[52])
-#define sift_xstamp_union ((bool (*)(SiftXStamp *a, const SiftXStamp *b)) sift_vtbl_f1_host[53])
+#define sift_xstamp_pack ((SiftXStamp (*)(TransactionId top, const TransactionId *xid, int n)) sift_vtbl_f1_host[36])
+#define sift_xstamp_union ((bool (*)(SiftXStamp *a, const SiftXStamp *b)) sift_vtbl_f1_host[37])
 typedef struct SiftSrcZoneTests SiftSrcZoneTests;
 typedef struct SiftSrcConst SiftSrcConst;
-#define sift_srczone_preds ((int (*)(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrcConst *absent, const SiftSrcPrune *prune, int nprune, SiftColPred *out)) sift_vtbl_f1_host[51])
+#define sift_srczone_preds ((int (*)(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrcConst *absent, const SiftSrcPrune *prune, int nprune, SiftColPred *out)) sift_vtbl_f1_host[35])
 #define SIFT_CSET_EXACT			1		/* the sorted distinct keys, as offsets from the smallest in 1, 2, 4 or 8 bytes each */
 #define SIFT_CSET_BLOOM			2		/* a bloom filter of the keys */
 #define SIFT_CSET_LIMIT			32		/* up to this many distinct keys a unit keeps them exactly in a summary, a bloom filter beyond (a key list has no such limit: it takes the bytes of the unit's share) */
@@ -355,7 +355,6 @@ typedef struct SiftF1ReaderOps
 	bool		(*seg_hist) (void *impl, const SiftSrcUnit *unit, int dim, SiftSrcHist *h);
 } SiftF1ReaderOps;
 extern const SiftF1ReaderOps sift_f1_idx_reader;
-extern const SiftF1ReaderOps sift_f1_tbl_reader;
 #define sift_f1_idx_colsource ((SiftColSource *(*)(void *impl)) sift_vtbl_f1_host_pg[21])
 extern SiftSrcLayout *sift_f1_idx_layout(Relation index);
 extern void sift_f1_idx_stats(Relation index, SiftSrcStats *st);
@@ -387,7 +386,7 @@ elem_count(const SiftColValue *v)
 {
 	return v->isnull ? 0 : v->v.i;
 }
-#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[106])
+#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[105])
 typedef struct FlipCtx {
 	Relation index;
 	const SiftSegEntry *entry;
@@ -402,171 +401,10 @@ typedef struct BoundKey BoundKey;
 extern bool sift_colk_segment_bound(SiftColSegment *seg, bool last, SiftBound *out);
 extern bool sift_colk_rows_within(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi);
 #ifdef SIFT_TESTING
-extern int64 sift_test_cut_sort_rows;	/* sift._test_col_cut_sorts(): the rows the merges of this backend sorted by a sort, and the kB of temporary files it used */
-extern int64 sift_test_cut_sort_disk_kb;
-extern int64 sift_test_cut_sort_cut;	/* ... and the rows of an input a window of the merge cut, which the sort did not take */
 #endif
 #include "core/span.h"
 #undef corrupt
 #define corrupt(...) SIFT_DAMAGE_INDEX(NULL, errmsg("sift_col unit is corrupted"), errdetail(__VA_ARGS__))
-typedef struct ColCursor ColCursor;
-typedef struct ColMem ColMem;
-typedef struct ColGroup ColGroup;
-typedef struct ColSelCache
-{
-	uint32		gen;			/* bumped for each new selection */
-	uint32		n;
-	uint32		count;
-	uint64	   *bits;			/* copy of the selection */
-	uint32	   *idx;			/* its row positions */
-} ColSelCache;
-typedef struct ColInline ColInline;
-typedef struct ColUnit
-{
-	SiftColSource *src;
-	SiftColSegment *seg;		/* NULL for an in-memory unit */
-	uint32		u;
-	uint32		nsu;			/* a group of units: the units [u, u + nsu) of seg; v.nrows is their rows and nothing else of the unit is loaded */
-	uint32		sb;
-	uint32		memid;
-	uint8	   *loaded;			/* [ncols] the chunk's bytes are in the unit buffer (a stored unit reads the chunks it needs) */
-	ColInline  *istr;			/* [ncols] stored units */
-	SiftColBatch *batch;
-	SiftCUnitView v;
-	SiftCZone  *mzones;			/* in-memory units: the encoder's zones */
-	bool		dict_lazy;		/* sift_col_unit_lazy_dict: a STR leaf may be read with a dictionary that stays in the segment (SiftColDict.get) */
-	const uint32 *prow;			/* the rows of this unit the point directory lists (segment rows), when the cursor has one: ppred is its predicate */
-	uint32		nprow;
-	int			ppred;
-	const SiftKey *ptid;		/* the addresses of ptidv that lie in this unit's superblock, when the cursor has some (nptid may be 0 only for a unit the directory lists nothing in) */
-	uint32		nptid;
-	bool		lane;			/* a batch of the write buffer: no all-visible page (unit_allvisible) */
-	TransactionId xstamp;		/* ... and the xid before which every transaction that inserted a row of it committed, none when not known */
-	bool		roots;			/* a batch of memory: ColMem.roots (a stored unit says it with its segment, sift_col_unit_roots) */
-	bool		clean;			/* no dead row: valid once clean_ready (unit_clean) */
-	bool		clean_ready;
-	uint32		net_dead;
-	uint64	   *live;			/* the liveness bits of the unit, when col/f1/delta.c has read them (SIFT_COL_NWORDS(nrows) words): the selection of its rows copies them */
-	SiftKey    *keys;
-	uint8		sparse;			/* 0 not looked at, 1 no page has a sparse offset bitmap, 2 some has */
-	bool		av_ready;
-	uint64		av[SIFT_PAGEMASK_WORDS];
-	bool		avvm_ready;
-	uint64		avvm[SIFT_PAGEMASK_WORDS];	/* the pages the visibility map holds all-visible, no page the log added (unit_allvisible_vm) */
-	uint64	   *avk;			/* a key-cut unit: the all-visible bit of its p-th page (unit_allvisible_keyed) */
-	bool		marked;			/* a mark of the log lies in the heap blocks of the unit's pages, so the unit is read page by page (valid with av_ready) */
-	ColGroup   *grp;
-	ColSelCache selc;
-	struct
-	{
-		int			col;		/* the leaf whose run was looked for last (valid with known) */
-		bool		known;
-		bool		found;
-		SiftCRun	r;
-		uint64		at;
-	}			run;
-} ColUnit;
-typedef struct ColTest
-{
-	const SiftColSegment *seg;
-	SiftColPred pred;			/* a copy, constants included */
-	SiftColValue *vals;
-	SiftCTest	t;
-} ColTest;
-#define COL_TEST_CACHE	16
-struct SiftColSource
-{
-	Relation	heap;
-	Relation	index;
-	MemoryContext mcxt;
-	MemoryContext arena;		/* reset by sift_col_next */
-	MemoryContext scan;			/* reset by sift_col_begin */
-	Snapshot	snap;
-	uint32		flags;
-	const SiftColSchema *schema;
-	uint32		dir_checked;	/* the directory version segments_current last compared with, and its answer */
-	bool		dir_current;
-	SiftKeyRange keys;			/* the keys a partial directory (SiftDirSnapshot.partial) was read for */
-	Buffer		dirbuf;			/* the directory page, pinned while the source is open: segments_current reads its version without a buffer access */
-	SiftVis		vis;
-	SiftColVisibility visibility;
-	struct SiftTombLog *hflog;
-	SiftTombMemo hfmemo;		/* verdicts of the log's transactions for snap */
-	uint64		hfgen;
-	struct ColHfBlocks *hfblocks;	/* what the log says of each heap block the scan asked about (scan_unit.c), in mcxt */
-	struct ColDvOv *dvov;		/* the deletion records of the log that the segments of the scan read their liveness through (scan/dvec.c): NULL when the log has none */
-	int			hf;
-	bool		begun;			/* a begin ran: sift_col_rescan refuses */
-	bool		super;			/* sift_col_super */
-	MemoryContext gxcx;		/* the exactness of the units (sift_col_gorder_exact: their dead rows and all-visible pages), which sift_col_rescan keeps; made on first use */
-	MemoryContext gcx;			/* what sift_col_gorder_open and the reads of the global order make (the lists of dead rows, the orders of the write buffers and their holds), reset by sift_col_rescan; made on first use */
-	struct SiftKeyMap *sd_map;
-	uint32	   *chunk_units;	/* [ncols] in how many stored units of this source the leaf's chunk was read (unit_chunk_raw); NULL: none yet */
-	uint32		units_loaded;	/* the stored units this source loaded (load_stored) */
-	uint8	   *plan_want;		/* [ncols] scratch of load_stored: the leaves every earlier unit read */
-	bool		plan_cold;		/* the last head or plan read blocks: the scan is on blocks that are not cached */
-	uint64	   *ahead_kept;		/* the superblocks of the units the whole scan reads (sift_col_kept_map), for the read-ahead of its cursors; NULL: none */
-	int			nseg;
-	ColCursor  *seg;
-	uint64	   *chead;			/* [nseg] the cursors that have a kept unit left, as a min-heap of (superblock of the next, cursor) (scan.c, cursor_heap_pop); NULL before the first unit */
-	int			nchead;
-	bool		hvalid;			/* chead holds the heads of every cursor */
-	bool		hstale;			/* the cursor on top gave the last unit: its next head is not looked up yet */
-	const struct SiftF2Bound *bound;	/* a Top-N that keeps the best rows by leaf bound_col (sift_col_set_bound): a stored unit whose zone cannot beat it is not read; NULL: none */
-	int			bound_col;
-	bool		back;			/* the cursors walk their units from the last one (begin: the best rows of the bound are at the end) */
-	ColMem	   *mem;
-	int			nmem;
-	uint32		memseq;			/* the id of the last batch fed: it is not the place of the batch, which sift_col_drop_batches moves */
-	int			capmem;
-	bool		mem_loaded;
-	bool		mem_partial;	/* the batches of the write buffers are the rows that may have a key in mem_keys (scan_load_wbuf_keys): a walk that needs every row does not use them */
-	SiftCWbufKeys mem_keys;
-	SiftColBatch **gb;			/* the rows of the segments without an order block of leaf gb_leaf (and of group leaf gb_gleaf), one batch for each unit, in gcx */
-	int			ngb;
-	int			gb_leaf,
-				gb_gleaf;
-	bool		gfsrc;			/* the segments without an order block of an integer leaf are one source of the global order, between the stored segments and the write buffers: gfmem[v] for value v of the group (gord_mem_load) */
-	int			gf_leaf,
-				gf_gleaf,
-				gf_n;
-	int64		gf_vals[SIFT_GORD_PIN_MAX];
-	struct ColGOrdMem *gfmem[SIFT_GORD_PIN_MAX];
-	struct SiftCWbufToken *wtok;	/* the state of each kept batch set the write buffer batches came from, in the order of the segments; NULL when some batch came from elsewhere (sift_col_add_batches) */
-	int			nwtok;
-	ColMem	  **order;
-	int			norder;
-	int			ocur;
-	uint32		heap_sbs;
-	ColUnit		cu;
-	SiftColSegment *unit_seg;	/* the segment whose unit record buffer holds the unit last returned: the next unit of another segment gives it back */
-	uint64		inl_seq;		/* ids of the dictionaries of inline chunks */
-	MemoryContext sigcx;		/* the predicates of the last begin and the bitmaps the cursors made under them */
-	SiftColPred *sig;
-	int			nsig;
-	const SiftColValue **sigsrc;	/* the array of values each predicate of sig was copied from */
-	SiftCTest **sigtest;		/* the test of each predicate of sig that is a long list, made when first asked for (num_test), in sigcx */
-	const SiftColPrune *sigzone;	/* the zone trees of the last begin: made once for the entries of a scan, so a pointer tells them */
-	uint32		sig_gen;
-	uint32		counted;		/* the sig_gen whose pruned units sift_col_kept_map counted for the whole scan: a cursor counts none of them (0: none) */
-	int			ntests;			/* the slots of tests that hold a test, at most COL_TEST_CACHE */
-	SiftRing	test_ring;		/* the slot of the next test */
-	SiftColCounters cnt;
-	SiftKey    *ptid;			/* the heap addresses the point directories answered since the last begin, in sift_col_begin's memory (SIFT_COLO_POINT_TIDS) */
-	bool		ptid_unsorted;	/* a segment's run of addresses started below the last address of the segments before it: sorted at the end of the begin */
-	uint32		nptid;
-	uint32		capptid;
-	int			pstream;		/* the first cursor that may still have addresses to hand over (SIFT_COLO_POINT_LAZY) */
-	int			gpin_leaf;		/* the leaf the global order blocks are grouped by and the group the scan pinned (sift_col_gorder_open), -1: none */
-	int			galeaf1;		/* 1 + the leaf whose second order the scan reads group after group in place of the order of a group leaf that has none (sift_col_gorder_open), 0: none */
-	int			gpin_n;			/* the values of the group the scan reads (an IN list reads each in turn), in gpin_vals */
-	int64		gpin_vals[SIFT_GORD_PIN_MAX];
-	SiftDirSnapshot *dir;		/* the directory the source reads: its own copy in mcxt (a table source: the copy of its caller) */
-	int			gper;			/* the sources of one value: the stored segments, then the segments without the block when they are one source, then the write buffers when they hold rows (value v of source i is i / gper) */
-	struct ColGOrdMem *gmem[SIFT_GORD_PIN_MAX];	/* the rows of the write buffers sorted for the global order, one for each value of the group (sift_col_gorder_open), in mcxt */
-	ColTest		tests[COL_TEST_CACHE];	/* in mcxt: a begin does not drop them, a segment stays open as long as the source */
-};
-extern bool unit_pages_allvisible(ColUnit *cu);
 #include "utils/jsonb.h"
 #include "agg/ext.h"
 #include "agg/vec.h"

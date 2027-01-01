@@ -3,8 +3,7 @@ use crate::guard::opt_slice_mut;
 pub use crate::table::col::ktab::SiftW128C;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f1_col::wide_codec::{
-    NumImgDigits, SIFT_W128_BAD, SIFT_W128_OK, decimal_to_w128, numimg_digits, numimg_from_text, numimg_to_text,
-    numimg_valid, w128_to_decimal,
+    SIFT_W128_BAD, SIFT_W128_OK, decimal_to_w128, numimg_from_text, numimg_to_text, numimg_valid, w128_to_decimal,
 };
 pub unsafe extern "C" fn sift_col_decimal_to_w128(txt: *const c_char, scale: c_int, out: *mut SiftW128C) -> c_int {
     unsafe {
@@ -61,37 +60,4 @@ pub unsafe extern "C" fn sift_col_numimg_to_text(
     }
     let (raw, dst) = unsafe { (opt_slice(img, len as usize), opt_slice_mut(buf.cast::<u8>(), cap as usize)) };
     numimg_to_text(raw, dscale, dst)
-}
-pub unsafe fn sift_col_numimg_digits(
-    img: &[u8],
-    len: u32,
-    neg: *mut bool,
-    exp10: &mut i32,
-    dig: *mut u8,
-    cap: u32,
-    nd: &mut u32,
-) -> c_int {
-    unsafe {
-        if img.is_empty() || len == 0 {
-            return 0;
-        }
-        let raw = img;
-        if raw[0] == sift_f1_col::wide_codec::SIFT_NIMG_ZERO {
-            return i32::from(len == 1);
-        }
-        if dig.is_null() || neg.is_null() {
-            return 0;
-        }
-        let out = opt_slice_mut(dig, cap as usize);
-        match numimg_digits(raw, out) {
-            NumImgDigits::InvalidOrSpecial => 0,
-            NumImgDigits::Zero => 1,
-            NumImgDigits::Finite { neg: n_val, exp10: e_val, nd: nd_val } => {
-                *exp10 = e_val;
-                *neg = n_val;
-                *nd = nd_val;
-                2
-            }
-        }
-    }
 }

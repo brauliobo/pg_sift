@@ -251,7 +251,7 @@ fn stream_open_ref(
         if u16::from(s.r.entry.format) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
             let b = &mut *cbatch_create_try(cx_raw, s.r.schema())?;
             while stream_next_impl(&mut s, b)? {
-                s.kinds_exact &= crate::core::batch_copy::sift_cbatch_kinds_exact(b);
+                s.kinds_exact &= crate::core::batch_copy::sift_cbatch_kinds_exact(Some(b));
             }
             stream_rewind_impl(&mut s)?;
         }

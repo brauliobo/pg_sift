@@ -99,7 +99,7 @@ pub(crate) unsafe fn decode_unit(
                             x = 0;
                         }
                     }
-                    sift_cbatch_set_ver(dst, k, x, c);
+                    sift_cbatch_set_ver(&mut *dst, k, x, c);
                     k += 1;
                 }
             }

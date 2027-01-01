@@ -1,8 +1,7 @@
-use crate::abi::bm::{SiftColFillC, SiftColFirstUnitFn, SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC};
+use crate::abi::bm::{SiftColFillC, SiftColFirstUnitFn, SiftConnStampC, SiftMemTrackerC};
 use crate::core::SiftColBatchC;
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::seg::probe::SegmentHeapProbe;
 use crate::seg::{DictLookC, SiftColSegmentC};
@@ -20,7 +19,6 @@ unsafe extern "C" {
     pub(crate) fn sift_f1b1_seg_corrupt_raise(rel: *mut HostRel, seg_gen: u64, msg: *const c_char) -> !;
     pub(crate) static work_mem: c_int;
     pub(crate) static maintenance_work_mem: c_int;
-    pub(crate) fn appendStringInfoSpaces(str: *mut StringInfoDataC, count: c_int);
 }
 #[inline]
 pub(crate) unsafe fn pg_prng_seed(state: *mut u64, seed: u64) {
@@ -174,19 +172,6 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: &'static core::ffi::CStr,
-    small: bool,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    unsafe {
-        if small {
-            return sift_pg_base::pg::mcxt::mcxt_create_small(parent, name);
-        }
-        let made = pg::run(|eb| pg::raw::mem_allocset_create(parent.cast(), name.as_ptr().cast(), eb))?;
-        Ok(core::ptr::with_exposed_provenance_mut(made as usize))
-    }
-}
 pub(crate) unsafe fn sift_r3_si_init(
     cx: *mut HostMemCtx,
     si: *mut StringInfoDataC,
@@ -214,15 +199,6 @@ pub(crate) unsafe fn mem_assert_within(t: *mut SiftMemTrackerC) -> Result<(), si
 }
 pub(crate) unsafe fn sift_r3_mem_assert_within(t: *mut SiftMemTrackerC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::mem_assert_within(t.cast(), err) }.0
-}
-pub(crate) unsafe fn sift_r3_sw_begin(
-    wt: *mut c_void,
-    seg_gen: u64,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let call = unsafe { pg::raw::sw_begin(wt.cast(), seg_gen, err) };
-    unsafe { cpg_out(call, out, |c| core::ptr::with_exposed_provenance_mut(c as usize)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_sw_write(
@@ -264,23 +240,6 @@ pub(crate) unsafe fn sift_r3_live_write(
         *npages_out = c.1 as u32;
     }
     st
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_r3_wt_write_seghdr(
-    wt: *mut c_void,
-    hdr: *const SiftSegHeaderDataC,
-    ext: *const SiftExtent,
-    n: u32,
-    extra: *const c_void,
-    extralen: u32,
-    blk_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call =
-            pg::raw::wt_write_seghdr(wt.cast(), hdr.cast(), ext.cast(), u64::from(n), extra, u64::from(extralen), err);
-        cpg_out(call, blk_out, |c| c as u32)
-    }
 }
 pub(crate) unsafe fn sift_r3_fill_stamp(
     fill: *const SiftColFillC,
@@ -374,7 +333,6 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
     Ok(c as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;
-pub(crate) use crate::leaf::sort_hooks::*;
 pub(crate) unsafe fn seg_result(seg: *const SiftColSegmentC, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { seg_rs_call(seg, |eb| crate::guard::run_ffi(eb, f)) }
 }
@@ -385,4 +343,15 @@ pub(crate) unsafe fn seg_result_out<T>(
 ) -> T {
     unsafe { seg_result(seg, || f(&mut out)) };
     out
+}
+pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
+    dir: *mut c_void,
+    nsegs_out: &mut c_int,
+) -> *mut crate::bm25::SiftSegEntry {
+    unsafe {
+        let hdr = dir.cast::<crate::store::types::CSiftF1DirHeader>();
+        let n = i32::from(crate::store::types::CSiftF1DirHeader::nsegs(hdr));
+        *nsegs_out = n;
+        crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<crate::bm25::SiftSegEntry>(hdr)
+    }
 }

@@ -14,7 +14,7 @@ use crate::root::pg_callbacks::{cur_mcxt, pg_error};
 use crate::store_run::batch::{sift_rs_f1_granules, sift_rs_f1_next};
 use crate::store_run::elem::{elements_in_layout, sift_f1_source_elems, sift_f1_source_units};
 use crate::store_run::open::{f1_source_open_impl, sift_rs_f1_close};
-use crate::store_run::sift_f1_reader_of;
+use crate::store_run::reader_for;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
@@ -129,7 +129,7 @@ impl ElementScan {
 /// `rel` is an open Format 1 relation.
 pub unsafe fn elements_stored(rel: *mut HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
     // SAFETY: the layout of an open relation lives as long as the relation.
-    unsafe { Ok(elements_in_layout(&*rd_layout_try(sift_f1_reader_of(is_table), rel)?, spec)) }
+    unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel)?, spec)) }
 }
 
 /// The input column that a Format 1 scan reads for `col`.

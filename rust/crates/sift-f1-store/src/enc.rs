@@ -25,7 +25,7 @@ pub(crate) const SIFT_COL_FORMAT_KTAB: u8 = 22;
 pub const SIFT_COL_FORMAT_MEASLEN: u8 = 36;
 
 // ============================================================================
-// Column chunk wire format (`SiftCChunk`, `SIFT_COLENC_*`, `SIFT_COLC_*`)
+// Column chunk wire format (`SIFT_COLENC_*`, `SIFT_COLC_*`)
 // ============================================================================
 
 pub use crate::unit::*;

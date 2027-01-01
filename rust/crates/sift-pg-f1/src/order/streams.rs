@@ -1,21 +1,19 @@
 use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED, sift_r3_mcxt_create,
-    sift_r3_mcxt_current,
+    SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED, sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
 use crate::core::SIFT_SB_PAGES;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::order::sift_colk_row_cmp;
-use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::decode_unit;
 use crate::seg::segment::Segment;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::mcxt::pg_mcxt_delete;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use std::sync::Mutex;
 const PROBE_CACHE: usize = 32;
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -66,9 +64,9 @@ fn cseg_cut_order(seg: &SiftColSegmentC, cut: &[c_int]) -> CutOrder {
     }
     if (e.flags & SIFT_SEG_BYKEY) != 0 && cut.is_empty() { CutOrder::No } else { CutOrder::Unknown }
 }
-unsafe fn probe_tid_order(s: Segment<'_>, cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+unsafe fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftError> {
     unsafe {
-        let b = sift_cbatch_create(cx, s.schema);
+        let b = sift_cbatch_create(cx.as_ptr(), s.schema);
         let want = vec![false; (*s.schema).ncols()];
         let (mut last, mut ordered) = (0u32, true);
         for u in 0..s.nsb {
@@ -91,13 +89,13 @@ unsafe fn probe_tid_order(s: Segment<'_>, cx: *mut HostMemCtx) -> Result<bool, S
         Ok(ordered)
     }
 }
-unsafe fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+unsafe fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: McxtRef<'_>) -> Result<bool, SiftError> {
     unsafe {
         let mut want = vec![false; (*s.schema).ncols()];
         for &lf in leaf {
             want[lf as usize] = true;
         }
-        let b = [sift_cbatch_create(cx, s.schema), sift_cbatch_create(cx, s.schema)];
+        let b = [sift_cbatch_create(cx.as_ptr(), s.schema), sift_cbatch_create(cx.as_ptr(), s.schema)];
         let mut maxb: *const crate::core::SiftColBatchC = ptr::null();
         let (mut maxr, mut ordered, mut cur) = (0u32, true, 0usize);
         for u in 0..s.nsb {
@@ -153,52 +151,47 @@ pub unsafe fn sift_rs_colk_streams(
     n: c_int,
     leaf: *const c_int,
     nleaf: c_int,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let probe_cx = sift_r3_mcxt_create(cx, c"sift_col order probe", false)?;
+        let mut probe_cx = super::order_context(cx, c"sift_col order probe")?;
         let leaf_sl = if nleaf == 0 { &[][..] } else { crate::guard::opt_slice(leaf, nleaf.max(0) as usize) };
-        let res = (|| -> Result<bool, SiftError> {
-            let mut sorted = false;
-            for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n.max(0) as usize).iter().enumerate() {
-                let sr = Segment::from_raw(seg);
-                let known = cseg_cut_order(&sr, leaf_sl);
-                #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
-                let mut is_stream = match known {
-                    CutOrder::Yes => true,
-                    CutOrder::No => false,
-                    CutOrder::Unknown => {
-                        let (_, file) = sift_r3_rel_locator(sr);
-                        if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
-                            ord
-                        } else {
-                            #[cfg(feature = "testing")]
-                            {
-                                sift_test_cut_probes += 1;
-                            }
-                            let ord = if leaf_sl.is_empty() {
-                                probe_tid_order(sr, probe_cx)?
-                            } else {
-                                probe_key_order(sr, leaf_sl, probe_cx)?
-                            };
-                            probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
-                            host_mcxt_reset(probe_cx)?;
-                            ord
+        let mut sorted = false;
+        for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n.max(0) as usize).iter().enumerate() {
+            let sr = Segment::from_raw(seg);
+            let known = cseg_cut_order(&sr, leaf_sl);
+            #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+            let mut is_stream = match known {
+                CutOrder::Yes => true,
+                CutOrder::No => false,
+                CutOrder::Unknown => {
+                    let (_, file) = sift_r3_rel_locator(sr);
+                    if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
+                        ord
+                    } else {
+                        #[cfg(feature = "testing")]
+                        {
+                            sift_test_cut_probes += 1;
                         }
+                        let ord = if leaf_sl.is_empty() {
+                            probe_tid_order(sr, probe_cx.mcxt())?
+                        } else {
+                            probe_key_order(sr, leaf_sl, probe_cx.mcxt())?
+                        };
+                        probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
+                        probe_cx.reset()?;
+                        ord
                     }
-                };
-                #[cfg(feature = "testing")]
-                if sift_test_col_loose_inputs && seg_keyed(&sr.entry) {
-                    is_stream = false;
                 }
-                *stream.add(i) = is_stream;
-                sorted |= seg_keyed(&sr.entry) && !is_stream;
+            };
+            #[cfg(feature = "testing")]
+            if sift_test_col_loose_inputs && seg_keyed(&sr.entry) {
+                is_stream = false;
             }
-            Ok(sorted)
-        })();
-        pg_mcxt_delete(probe_cx);
-        let sorted = res?;
+            *stream.add(i) = is_stream;
+            sorted |= seg_keyed(&sr.entry) && !is_stream;
+        }
         *out = sorted;
         Ok(())
     }
@@ -215,22 +208,18 @@ pub unsafe fn sift_rs_colk_recorded(
             let mut cut = [0; SIFT_COL_CUT_MAX];
             let ncut = sift_r3_ord_index_cut(index, cut.as_mut_ptr())?;
             let cur = sift_r3_mcxt_current();
-            let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col merge cut", true)?;
-            let res = (|| -> Result<bool, SiftError> {
-                let cut_sl = &cut[..(ncut as usize)];
-                for i in 0..(n as usize) {
-                    let seg = cseg_open_impl(index, sel.add(i), cx)?;
-                    let ok = cseg_cut_order(&*seg, cut_sl) == CutOrder::Yes;
-                    cseg_close_impl(seg)?;
-                    if !ok {
-                        return Ok(false);
-                    }
+            let cx = PgMemCtx::small(McxtRef::from_raw(cur), c"sift_col merge cut")?;
+            let cut_sl = &cut[..(ncut as usize)];
+            for i in 0..(n as usize) {
+                let seg = cseg_open_impl(index, sel.add(i), cx.mcxt().as_ptr())?;
+                let ok = cseg_cut_order(&*seg, cut_sl) == CutOrder::Yes;
+                cseg_close_impl(seg)?;
+                if !ok {
+                    *out = false;
+                    return Ok(());
                 }
-                Ok(true)
-            })();
-            pg_mcxt_delete(cx);
-            let recorded = res?;
-            *out = recorded;
+            }
+            *out = true;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

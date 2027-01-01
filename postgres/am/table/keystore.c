@@ -451,8 +451,8 @@ extern void sift_rs_f1_tbl_trunc(Relation r);
 extern void sift_rs_f1_tbl_copy_data(Relation r, const RelFileLocator *n);
 extern void sift_rs_f1_tbl_est_size(Relation r, int32 *aw, BlockNumber *p, double *t, double *av);
 #define sift_rs_f1_index_fetch_begin ((IndexFetchTableData *(*)(Relation r)) sift_vtbl_f1_host_pg[56])
-#define sift_tbl_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc scan, double *lr, double *dr, TupleTableSlot *sl)) sift_vtbl_f1_host_pg[101])
-#define sift_tbl_relation_copy_for_cluster_rs ((void (*)(Relation o, Relation n, Relation oi, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)) sift_vtbl_f1_host_pg[100])
+#define sift_tbl_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc scan, double *lr, double *dr, TupleTableSlot *sl)) sift_vtbl_f1_host_pg[100])
+#define sift_tbl_relation_copy_for_cluster_rs ((void (*)(Relation o, Relation n, Relation oi, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)) sift_vtbl_f1_host_pg[99])
 extern uint64 sift_f1_tbl_cache_oldest_cb(void *arg);
 extern bool sift_f1_tbl_cache_evict_cb(void *arg);
 extern const SiftCacheKind sift_f1_tbl_cache_kind;

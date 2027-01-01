@@ -3,24 +3,25 @@ use crate::build::ranges::{sift_rs_colb_range_of_key, sift_rs_colb_ranges_isolat
 use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_compact_pick, sift_rs_colb_open_victim};
 use crate::build::{ColRangesC, SIFT_BUILD_SOURCE_HEAP, sift_col_build_source};
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mem_assert, sift_cpg_palloc,
-    sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init, sift_cpg_wt_release,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mem_assert,
+    sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_wt_release,
 };
 use crate::common::host_out;
-use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_MEMORY};
+use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_release};
-use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::core::rows::{Columns, LeafRow};
+use crate::core::rows::{RowBatch, RowBuf};
 use crate::leaf::helpers::create_context;
 use crate::maint::merge::orch::begin_colw_gen;
-use crate::order::merge::sift_rs_colk_merge;
+use crate::order::merge::colk_merge_rs;
 use crate::order::sift_rs_colk_write;
 use crate::order::streams::sift_rs_colk_streams;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
-use crate::root::rowfile::{sift_rs_rowfile_create, sift_rs_rowfile_get, sift_rs_rowfile_put, sift_rs_rowfile_seal};
+use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -28,9 +29,7 @@ use crate::seg_write::types::{ColSegWriter, sift_colw_full, sift_colw_set_index_
 use crate::seg_write::{sift_rs_colw_set_arrival, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_VARLENA};
@@ -260,10 +259,17 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 sift_rs_colw_set_preagg(w, env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
                 sift_rs_colw_set_keyed(w, env.aim, env.cut, env.ncut)?;
-                sift_rs_colk_streams(stream.as_mut_ptr(), segs.as_ptr(), n as i32, env.cut, env.ncut, cx, &mut false)?;
-                let mut written = 0i32;
+                sift_rs_colk_streams(
+                    stream.as_mut_ptr(),
+                    segs.as_ptr(),
+                    n as i32,
+                    env.cut,
+                    env.ncut,
+                    &*cx,
+                    &mut false,
+                )?;
                 let urows = sift_colk_unit_rows(env.aim);
-                sift_rs_colk_merge(
+                colk_merge_rs(
                     w,
                     in_ents[0].as_ptr(),
                     segs.as_ptr(),
@@ -275,17 +281,16 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     env.ncut,
                     urows,
                     (env.budget / 1024) as u64,
-                    cx,
-                    ptr::null(),
+                    &*cx,
+                    None,
                     ptr::null_mut(),
                     0,
                     1,
                     0,
                     stream.as_ptr(),
                     ptr::null(),
+                    None,
                     ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut written,
                 )?;
                 sift_rs_colw_finish(w, &raw mut neu)?;
                 Ok(())
@@ -340,8 +345,7 @@ pub struct ColOpenRs {
     upeak: usize,
     xpeak: usize,
     block: usize,
-    scratch: StringInfoDataC,
-    row: SiftColRowC,
+    scratch: Vec<u8>,
     pk: Vec<*mut c_void>,
     nrows: Vec<u32>,
     cx: Vec<*mut HostMemCtx>,
@@ -416,17 +420,6 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         })?;
         (host_result!(sift_cpg_mcxt_create(cxt, c"sift_col build unit cut".as_ptr(), false, &mut ucx)))?;
         (host_result!(sift_cpg_mcxt_create(cxt, c"sift_col build open unit decoded".as_ptr(), true, &mut xcx)))?;
-        let mut scratch = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
-        let si_res = host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()));
-        drop(_old_mcxt);
-        si_res?;
-        let ncols = (*sc).ncols();
-        let mut relem = ptr::null_mut();
-        let rval = host_out(ptr::null_mut(), |rval, eb| {
-            sift_cpg_palloc(cxt, ncols * size_of::<SiftColValueC>(), false, rval, eb)
-        })?;
-        (host_result!(sift_cpg_palloc(cxt, (ncols + 1) * size_of::<*mut SiftColValueC>(), true, &mut relem)))?;
         let block = (cap / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
         let o = Box::new(ColOpenRs {
             g,
@@ -445,13 +438,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             upeak: 0,
             xpeak: 0,
             block,
-            scratch,
-            row: SiftColRowC {
-                tid: sift_abi::ffi::CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 },
-                ncols: ncols as i32,
-                val: rval.cast(),
-                elem: relem.cast(),
-            },
+            scratch: Vec::new(),
             pk: vec![ptr::null_mut(); gn],
             nrows: vec![0; gn],
             cx: vec![ptr::null_mut(); gn],
@@ -473,7 +460,8 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
 }
 fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(), SiftError> {
     unsafe {
-        sift_rs_rowfile_seal(o.pk[i].cast())?;
+        let file = &mut *o.pk[i].cast::<PackedRowFile<'_>>();
+        file.seal()?;
         let cur = sift_cpg_mcxt_mem_alloc(o.cx[i]);
         o.total = o.total.wrapping_add(cur).wrapping_sub(o.bytes[i]);
         o.bytes[i] = cur;
@@ -488,21 +476,11 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         (*x).keyed = true;
         (*x).unsorted = true;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.xcx);
-        let mut xmin = 0u32;
-        let mut cmin = 0u32;
-        let mut got = false;
-        let fill_res = (|| -> Result<(), SiftError> {
-            loop {
-                sift_rs_rowfile_get(o.pk[i].cast(), &mut o.row, &mut xmin, &mut cmin, &mut got)?;
-                if !got {
-                    break;
-                }
-                host_result!(sift_rs_cbatch_add_ver(x, &o.row, 0, 0))?;
-            }
-            Ok(())
-        })();
+        let mut buf = RowBuf::default();
+        while let Some((row, version)) = file.next(&mut buf)? {
+            crate::core::batch_copy::batch_add_row(&mut *x, row.raw(), version)?;
+        }
         drop(_old_mcxt);
-        fill_res?;
         o.units += 1;
         let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.wcxt);
         let urows = o.unit_rows.max(o.nrows[i]);
@@ -520,7 +498,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
                     env.cut,
                     env.ncut,
                     urows,
-                    o.ucx,
+                    &*o.ucx,
                     ub,
                     &mut written,
                 )?;
@@ -571,17 +549,11 @@ pub(crate) unsafe fn open_take_inner(
             let cxi = create_context(o.pcx, c"sift_col build open unit", true)?;
             o.cx[i] = cxi;
             o.nrows[i] = 0;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxi);
-            let mut rf = ptr::null_mut();
-            let cr = sift_rs_rowfile_create(env.schema, &mut o.scratch, SIFT_ROWS_MEMORY, o.block, false, &mut rf);
-            drop(_old_mcxt);
-            cr?;
-            o.pk[i] = rf;
+            o.pk[i] = PackedRowFile::in_context(cxi, env.schema, Sink::Memory, o.block)?.cast();
         }
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.cx[i]);
-        let pr = sift_rs_rowfile_put(o.pk[i].cast(), row, 0, 0);
-        drop(_old_mcxt);
-        pr?;
+        let file = &mut *o.pk[i].cast::<PackedRowFile<'_>>();
+        let row = LeafRow::of(*row, Columns::of(env.schema));
+        file.put(&row, [0, 0], &mut o.scratch)?;
         o.nrows[i] += 1;
         let now = sift_cpg_mcxt_mem_alloc(o.cx[i]);
         o.total = o.total.wrapping_add(now).wrapping_sub(o.bytes[i]);
@@ -610,20 +582,18 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
 ) -> Result<(), SiftError> {
     unsafe {
         let (e, or) = (&*env, &mut *o);
-        let mut row = SiftColRowC::default();
-        let row_p = &raw mut row;
+        let mut values = RowBuf::default();
         let step = (|| -> Result<(), SiftError> {
             for &ba in opt_slice(batches, nbatches.max(0) as usize) {
                 let nr = (*ba).nrows;
                 for r in 0..nr {
-                    sift_cbatch_row(ba, r, row_p);
-                    open_take_inner(e, or, row_p)?;
+                    let row = RowBatch::of(ba).read(r, &mut values);
+                    open_take_inner(e, or, row.raw())?;
                 }
-                sift_cbatch_release(ba);
+                sift_cbatch_release(ba.as_mut());
             }
             Ok(())
         })();
-        sift_cbatch_row_free(row_p);
         step?;
         host_mcxt_reset(heldcxt)
     }
@@ -638,6 +608,7 @@ pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut Col
             if !ob.cx[i].is_null() {
                 if ob.nrows[i] == 0 || open_mut(2) {
                     host_mcxt_delete(ob.cx[i])?;
+                    ob.pk[i] = ptr::null_mut();
                     ob.cx[i] = ptr::null_mut();
                 } else {
                     open_append(e, &mut ob, i)?;

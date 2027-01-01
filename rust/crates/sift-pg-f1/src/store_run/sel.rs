@@ -201,7 +201,7 @@ unsafe fn srcsel_stored(
     unsafe {
         let mut vs = SiftColSelC::default();
         let n = stored_rows(a, cu);
-        sift_pg_base::host_result!(sift_rs_col_sel_alloc(cu.src.cast(), n, &mut vs))?;
+        sift_pg_base::host_result!(sift_rs_col_sel_alloc(&*cu.src.cast(), n, &mut vs))?;
         let nw = vs.nwords as usize;
         let stored = opt_slice_mut(vs.bits, nw);
         let idx = a.compact.then(|| opt_slice(a.idx, a.sel.count as usize));

@@ -12,11 +12,12 @@ use crate::abi::bm::{
     SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
     SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC,
     sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
-    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::{align8, corrupt_err, host_out};
 use crate::core::f1_limit;
+use crate::leaf::pg;
 use crate::seg_write::dict::segw_write_dicts;
 use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, segw_rooted_ok};
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
@@ -448,9 +449,14 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
             Some(ref v) => (v.as_ptr().cast(), v.len() as u32),
             None => (ptr::null(), 0u32),
         };
-        let header_blk = host_out(0u32, |output, err| {
-            sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
-        })?;
+        let header_blk = pg::wt_write_seghdr(
+            w.wt.cast(),
+            (&raw const h).cast(),
+            ext.cast(),
+            nextents as u64,
+            m_ptr,
+            u64::from(m_len),
+        )? as u32;
         *entry = FromZeros::new_zeroed();
         entry.seg_gen = w.seg_gen;
         entry.kind = SIFT_SEG_IMMUTABLE;

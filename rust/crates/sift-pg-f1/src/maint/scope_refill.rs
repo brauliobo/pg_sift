@@ -11,6 +11,7 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create};
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::core::rows::Columns;
 use crate::guard::run_ffi;
 use crate::leaf::helpers::create_context;
 use crate::maint::merge::exec::{
@@ -24,10 +25,7 @@ use crate::maint::merge::orch::{
 use crate::maint::pick::sift_rs_maint_segs_settle;
 use crate::maint::sift_rs_maint_segs_roots;
 use crate::order::merge::colk_merge_rs;
-use crate::order::sort::{
-    sift_colsort_may_range, sift_rs_colsort_begin, sift_rs_colsort_done, sift_rs_colsort_end,
-    sift_rs_colsort_sample_end,
-};
+use crate::order::sort::{MergeSorter, may_need_ranges};
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -349,49 +347,51 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
                 let skb = (mb / 2 / 1024) as c_int;
                 let ns = info.nscope.max(0) as usize;
-                let mut sorters = [ptr::null_mut(); SIFT_SCOPE_MAX];
+                let mut sorters = Vec::with_capacity(ns);
+                let columns = Columns::of(schema);
                 let mut fk_l = [0 as c_int; SIFT_SCOPE_MAX];
                 for s in 0..ns {
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
                     let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
-                    sift_rs_colsort_begin(schema, cut.as_ptr(), ncut, skb / (ns as c_int), &mut sorters[s])?;
+                    sorters.push(MergeSorter::new(cx_ref, columns, &cut[..ncut as usize], skb / (ns as c_int))?);
                     fk_l[s] = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*sf.cast()), s as c_int);
                 }
-                let run_pass = |is_sample: bool, counts: &mut [u64]| -> Result<u64, SiftError> {
-                    maint_scope_refill_pass(
-                        &ScopeRefillPassSpec {
-                            index,
-                            cx: cx_ref,
-                            ucx: &*ucx_raw,
-                            slice_cx: &*slice_raw,
-                            schema,
-                            ents: &ents,
-                            sf,
-                            fk_leaves: &fk_l[..ns],
-                            scope_leaf: &info.scope_leaf[..ns],
-                            scope_cols: &info.scope_cols[..ns],
-                            sorters: &sorters[..ns],
-                            is_sample,
-                            budget: mb,
-                        },
-                        sr_members_tramp,
-                        Some(sift_colb_peak_note),
-                        sr_sample_next,
-                        counts,
-                    )
-                };
-                if sift_colsort_may_range(rows, skb / (ns as c_int)) {
+                let run_pass =
+                    |sorters: &mut [MergeSorter<'_>], is_sample: bool, counts: &mut [u64]| -> Result<u64, SiftError> {
+                        maint_scope_refill_pass(
+                            &ScopeRefillPassSpec {
+                                index,
+                                cx: cx_ref,
+                                ucx: &*ucx_raw,
+                                slice_cx: &*slice_raw,
+                                schema,
+                                ents: &ents,
+                                sf,
+                                fk_leaves: &fk_l[..ns],
+                                scope_leaf: &info.scope_leaf[..ns],
+                                scope_cols: &info.scope_cols[..ns],
+                                is_sample,
+                                budget: mb,
+                            },
+                            sorters,
+                            sr_members_tramp,
+                            Some(sift_colb_peak_note),
+                            sr_sample_next,
+                            counts,
+                        )
+                    };
+                if may_need_ranges(rows, skb / (ns as c_int)) {
                     let mut entries = [0u64; SIFT_SCOPE_MAX];
-                    let sampled = run_pass(true, &mut entries[..ns])?;
+                    let sampled = run_pass(&mut sorters, true, &mut entries[..ns])?;
                     if sampled > 0 {
                         for s in 0..ns {
                             let est = ((entries[s] as f64) * (rows as f64) / (sampled as f64)) as u64;
-                            sift_rs_colsort_sample_end(sorters[s].cast(), est)?;
+                            sorters[s].sample_end(est)?;
                         }
                     }
                 }
                 let mut count = [0u64; SIFT_SCOPE_MAX];
-                let _ = run_pass(false, &mut count[..ns])?;
+                let _ = run_pass(&mut sorters, false, &mut count[..ns])?;
                 drop(slice_guard);
                 let ob = merge_writer_budget(1);
                 #[cfg(feature = "testing")]
@@ -402,11 +402,10 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 let roots = sift_rs_maint_segs_roots(&ents, ents.len() as c_int);
                 let fmt = sift_col_format_minor.load(Ordering::Relaxed);
                 let mut out_all = Vec::new();
-                for s in 0..ns {
+                for (s, mut sorter) in sorters.into_iter().enumerate() {
                     let mcx_raw = create_context(cx_raw, c"sift_col scope refill merge", false)?;
                     let mcx_guard = PgMemCtx::from_owned(mcx_raw);
                     if count[s] == 0 {
-                        sift_rs_colsort_end(sorters[s].cast())?;
                         drop(mcx_guard);
                         continue;
                     }
@@ -415,7 +414,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(schema), info.scope_cols[s]);
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
                     let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
-                    sift_rs_colsort_done(sorters[s].cast())?;
+                    sorter.done()?;
                     sift_colb_peak_note();
                     let mut o = ScopeOutRs {
                         index,
@@ -451,7 +450,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         o.ncut,
                         urows,
                         (mb / 1024) as u64,
-                        mcx_raw,
+                        &*mcx_raw,
                         Some(sout_next_rs),
                         (&raw mut o).cast(),
                         0,
@@ -459,7 +458,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         0,
                         ptr::null(),
                         ptr::null(),
-                        sorters[s],
+                        Some(sorter),
                         ptr::null_mut(),
                     )?;
                     if o.w.is_some() {

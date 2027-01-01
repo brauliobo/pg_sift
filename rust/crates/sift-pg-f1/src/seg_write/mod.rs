@@ -244,7 +244,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
     unsafe {
         let s = &*w.schema;
         let ncols = s.ncols();
-        if !sift_cbatch_kinds_exact(b) {
+        if !sift_cbatch_kinds_exact(Some(b)) {
             if (w.format >= SIFT_COL_FORMAT_MINMAX && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
                 || !w.set.is_null()
                 || !w.run.is_null()

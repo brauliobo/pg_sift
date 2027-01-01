@@ -7,9 +7,6 @@ macro_rules! pg_services {
         )+
         static TABLE: F1Host = F1Host {
             sift_agg_refusal_row: crate::agg::exec_bind::plan::ir::PLAN_IR.sift_agg_refusal_row,
-            sift_rs_cc_drop: crate::f2::storage::codec::core::sift_rs_cc_drop,
-            sift_rs_cc_get: crate::f2::storage::codec::core::sift_rs_cc_get,
-            sift_rs_cc_open: crate::f2::storage::codec::core::sift_rs_cc_open,
             #[cfg(all(feature = "host-pg", feature = "testing"))]
             sift_stream_dict_count: sift_pg_runtime::root::col::dictcache_api::sift_stream_dict_count,
             #[cfg(feature = "host-pg")]

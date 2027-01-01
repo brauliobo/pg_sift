@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             sift_pg_base::guard::copy_opt(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
             o.first = first_copy;
             o.nleaves = rcr.i32s_5;
-            let (ls0, z0, _, _) = leaf_cache_entry(irel, ptr::null())?;
+            let (ls0, z0, _, _) = leaf_cache_entry(&*irel, None)?;
             o.ls = ls0;
             o.z = z0.cast();
             index_close(irel, ACCESS_SHARE_LOCK)?;

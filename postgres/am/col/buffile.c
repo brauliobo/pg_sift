@@ -215,8 +215,6 @@ void sift_pg_f1_agg_in_vec(void *ptr, int64 num, uint64 value) {
 	s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) value, s->typlen[i], s->typbyval[i]);
 }
 void sift_pg_f1_str_val(void *path, void **out_result) { *out_result = (void *) strVal(llast(path)); }
-void sift_pg_f1_a_f1_idx_reader_ptr(void **out_result) { *out_result = (void *) (&sift_f1_idx_reader); }
-void sift_pg_f1_a_f1_tbl_reader_ptr(void **out_result) { *out_result = (void *) (&sift_f1_tbl_reader); }
 void sift_pg_f1_reader_col_rel(void *ptr, int64 attno, uint64 *out_result) { *out_result = (uint64) (int64) sift_col_rel(ptr)->first[(AttrNumber) attno]; }
 void sift_pg_f1_ecxt_estate(void *ptr, void *econtext) { ((struct SiftStoreQuals *) ptr)->estate = ((ExprContext *) econtext)->ecxt_estate; }
 void sift_pg_f1_estate(void *ptr2, uint64 *out_result, void **out_ptr, void **out_ptr3) {
@@ -224,10 +222,6 @@ void sift_pg_f1_estate(void *ptr2, uint64 *out_result, void **out_ptr, void **ou
 	*out_result = 0;
 }
 void sift_pg_f1_col_jitter(void) { SIFT_COL_JITTER(); }
-void sift_pg_f1_reader_rd_locator(void *loc, void *src, uint64 *out_result, void **out_loc) {
-	*out_loc = loc;
-	*out_result = (*(RelFileLocator *) *out_loc = ((const SiftColSource *) src)->index->rd_locator, 0);
-}
 void sift_pg_f1_reader_parent(void *cx, void **out_result) { *out_result = (void *) ((MemoryContext) cx)->parent; }
 void sift_pg_f1_sr_ahead(void *seg, void *ptr) { sift_sr_ahead(&((SiftColSegment *) seg)->sr, sift_rs_cursor_ahead, ptr, sift_cseg_units_len(seg)); }
 void sift_pg_f1_dv_oldest(void *src, uint32 *out_result) { *out_result = ((const SiftTombLog *) src)->dv_oldest; }

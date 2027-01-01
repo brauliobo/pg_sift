@@ -14,16 +14,15 @@ use crate::shred::abi::CSiftShred;
 use crate::shred::abi::OwnedShred;
 use crate::shred::host::JbContainer;
 use crate::shred::pg::sift_rs_shred_jsonb;
+use crate::test::gucs::{SIFT_TEST_CUT_SORT_CUT, SIFT_TEST_CUT_SORT_DISK_KB, SIFT_TEST_CUT_SORT_ROWS};
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
-    ACCESS_SHARE, CdictCacheStatsC, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg, next_unit,
-    res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats,
-    sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
-    sift_test_seg_flip_mask, simd_text,
+    ACCESS_SHARE, CdictCacheStatsC, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg, next_unit, res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at, sift_test_seg_flip_mask, simd_text, CountCacheRs, TestScanRs, text_datum_cstr,
 };
 use crate::test::shred::sift_rs_test_shred_count_vals;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use core::sync::atomic::Ordering;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -356,10 +355,8 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
             Ok(usize::from(rec))
         }
         4 => {
-            unsafe {
-                sift_test_cut_sort_rows = 0;
-                sift_test_cut_sort_disk_kb = 0;
-                sift_test_cut_sort_cut = 0;
+            for count in [&SIFT_TEST_CUT_SORT_ROWS, &SIFT_TEST_CUT_SORT_DISK_KB, &SIFT_TEST_CUT_SORT_CUT] {
+                count.store(0, Ordering::Relaxed);
             }
             Ok(0)
         }

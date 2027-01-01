@@ -1,6 +1,6 @@
 //! Copies rows of a table into new segments, in the order they come in.
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::core::batch::SiftColRowC;
+use crate::core::rows::{RowBatch, RowBuf};
 use crate::dml::c_prims::default_mcxt;
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh, wbuf_page_rs};
 use crate::dml::core_orch::F1TblRel;
@@ -11,7 +11,7 @@ use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::seal::{RowShredder, RowSource, SealSpec, Sealer};
 use crate::dml::seg_layout::layout_of_rs;
 use crate::dml::segment::OpenSegment;
-use crate::dml::stor_direct::{cbatch_reset, cbatch_row, cseg_decode_unit, cseg_kinds_exact};
+use crate::dml::stor_direct::{cbatch_reset, cseg_decode_unit, cseg_kinds_exact};
 use crate::host::sift_mem_budget_bytes;
 use crate::store::dir_edit::update_dir;
 use crate::store::pages::f1_pages;
@@ -121,6 +121,7 @@ impl<'r> BulkWriter<'r> {
             host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema()).cast_mut().cast())?.cast();
         // SAFETY: the new batch is exclusive to this copy.
         let batch = unsafe { &mut *batch };
+        let mut values = RowBuf::default();
         for unit in 0..seg.units().len() as u32 {
             cseg_decode_unit(seg.get(), batch, u64::from(unit))?;
             // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
@@ -132,8 +133,8 @@ impl<'r> BulkWriter<'r> {
                     continue;
                 }
                 let tid = self.next_tid()?;
-                let mut row = SiftColRowC::default();
-                cbatch_row(batch, &mut row, r as u64)?;
+                // SAFETY: the batch is live, and nothing changes it before the next unit.
+                let mut row = *unsafe { RowBatch::of(batch) }.read(r as u32, &mut values).raw();
                 row.tid = tid;
                 self.out.add_row(&mut row)?;
             }

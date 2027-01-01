@@ -5,7 +5,7 @@
  *   0  chunk codec blob       sift_cc_open (verify on/off), decode, off32, filter, sum, get, decode_sel at every SIMD level; levels must agree
  *   1  string list blob       sift_cc_decode_strs
  *   2  bit vector blob        sift_cc_decode_bits
- *   3  unit chunk             sift_cchunk_parse, decode, strs, zone, tests (range, set, LUT) at every level; levels must agree
+ *   3  unit chunk             Chunk::parse, decode, strs, zone, tests (range, set, LUT) at every level; levels must agree
  *   4  unit record            sift_cunit_parse (+ _head), chunks, keys, page masks, sift_cunit_decode
  *   5  segment dictionary     sift_cdict_parse, every string
  *   6  schema                 sift_cschema_parse
@@ -27,9 +27,10 @@
 #include "col/f1/portable.h"
 #include "col/hll.h"
 #include "shim.h"
+#include "test/common/chunk.h"
 #include "test/common/testrng.h"
 
-/* SiftCTestKind wire ordinals consumed by sift_ctest_run() in Rust. */
+/* SiftCTestKind wire ordinals consumed by ctest_run() in Rust. */
 enum
 {
 	SIFT_CT_RANGE = 2,
@@ -202,12 +203,12 @@ bits_run(void *a)
 
 /* the code lane of a dictionary of (arg >> 20) % 400 values: it decodes to codes inside the tables built over that dictionary, or raises */
 static void
-chunk_codes(const SiftCChunk *c, Job *j)
+chunk_codes(const TestChunk *c, Job *j)
 {
 	uint32		ndict = (j->arg >> 20) % 400;
 	uint32	   *codes = palloc(sizeof(uint32) * SIFT_CC_CAP32(c->n));
 
-	sift_cchunk_decode_codes(c, ndict, codes);
+	sift_test_chunk_codes(c->raw, c->len, ndict, codes, c->n);
 	for (uint32 i = 0; i < c->n; i++)
 	{
 		if (codes[i] > ndict)
@@ -217,7 +218,7 @@ chunk_codes(const SiftCChunk *c, Job *j)
 }
 
 static void
-chunk_tests(const SiftCChunk *c, Job *j)
+chunk_tests(const TestChunk *c, Job *j)
 {
 	uint32		n = c->n;
 	uint64	   *bits = palloc0(8 * SIFT_COL_NWORDS(n));
@@ -231,7 +232,7 @@ chunk_tests(const SiftCChunk *c, Job *j)
 	t.hi = t.lo + (int64) (j->arg >> 12 & 0xfff);
 	for (int w = 0; w < (int) SIFT_COL_NWORDS(n); w++)
 		bits[w] = ~UINT64CONST(0);
-	sift_ctest_run(&t, c, bits);
+	test_chunk_select(c, &t, bits);
 	for (int w = 0; w < (int) ((n + 63) / 64); w++)
 		j->digest = mix(j->digest, bits[w]);
 	set[0] = t.lo, set[1] = t.lo + 5, set[2] = t.lo + 77;
@@ -241,7 +242,7 @@ chunk_tests(const SiftCChunk *c, Job *j)
 	t.hi = set[2];
 	for (int w = 0; w < (int) SIFT_COL_NWORDS(n); w++)
 		bits[w] = ~UINT64CONST(0);
-	sift_ctest_run(&t, c, bits);
+	test_chunk_select(c, &t, bits);
 	for (int w = 0; w < (int) ((n + 63) / 64); w++)
 		j->digest = mix(j->digest, bits[w]);
 	/* a predicate on a dictionary leaf: the lookup table is as long as the dictionary the segment would have (lutbits), not as the chunk says */
@@ -257,7 +258,7 @@ chunk_tests(const SiftCChunk *c, Job *j)
 	t.hi = lutbits - 1;
 	for (int w = 0; w < (int) SIFT_COL_NWORDS(n); w++)
 		bits[w] = ~UINT64CONST(0);
-	sift_ctest_run(&t, c, bits);
+	test_chunk_select(c, &t, bits);
 	for (int w = 0; w < (int) ((n + 63) / 64); w++)
 		j->digest = mix(j->digest, bits[w]);
 }
@@ -266,15 +267,15 @@ static void
 cchunk_run(void *a)
 {
 	Job		   *j = a;
-	SiftCChunk	c;
+	TestChunk	c;
 	SiftCZone	z;
 
-	if (!sift_cchunk_parse(j->p, (uint32) j->len, &c) || c.n > MAX_ROWS)
+	if (!test_chunk_parse(j->p, (uint32) j->len, &c) || c.n > MAX_ROWS)
 		return;
 	{
 		int64	   *dec = palloc(sizeof(int64) * (c.n + SIFT_COL_PAD / 8));
 
-		sift_cchunk_decode(&c, dec);
+		test_chunk_keys(&c, NULL, 0, dec);
 		for (uint32 i = 0; i < c.n; i++)
 			j->digest = mix(j->digest, (uint64) dec[i]);
 	}
@@ -283,12 +284,12 @@ cchunk_run(void *a)
 		uint32	   *off;
 		char	   *bytes;
 
-		sift_cchunk_strs(&c, CurrentMemoryContext, &off, &bytes);
+		test_chunk_texts(&c, &off, &bytes);
 		for (uint32 i = 0; i < c.n; i++)
 			j->digest = mix(j->digest, off[i + 1] - off[i]);
 		return;
 	}
-	sift_cchunk_zone(&c, SIFT_COLS_INT, &z);
+	sift_test_chunk_zone(c.raw, c.len, SIFT_COLS_INT, &z, 1);
 	j->digest = mix(mix(j->digest, (uint64) z.min), (uint64) z.max);
 	chunk_tests(&c, j);
 	chunk_codes(&c, j);
@@ -305,11 +306,7 @@ unit_run(void *a)
 		/* a stored unit is parsed by its head and its chunks one by one as they are read: a bad chunk is a corruption error there too */
 		if (sift_cunit_parse_head(j->p, (uint32) j->len, (uint32) j->len, schema, &v))
 			for (int col = 0; col < schema->ncols; col++)
-			{
-				SiftCChunk	c;
-
-				sift_cunit_chunk(&v, col, &c);
-			}
+				sift_test_unit_chunk(&v, 1, col);
 		return;
 	}
 	j->digest = mix(j->digest, v.nrows);
@@ -333,15 +330,15 @@ unit_run(void *a)
 	}
 	for (int col = 0; col < schema->ncols; col++)
 	{
-		SiftCChunk	c;
+		TestChunk	c;
 
-		if (!sift_cunit_chunk(&v, col, &c) || c.n > MAX_ROWS)
+		if (!test_unit_chunk(&v, col, &c) || c.n > MAX_ROWS)
 			continue;
 		if (c.enc != SIFT_COLENC_STRS)
 		{
 			int64	   *dec = palloc(sizeof(int64) * (c.n + SIFT_COL_PAD / 8));
 
-			sift_cchunk_decode(&c, dec);
+			test_chunk_keys(&c, NULL, 0, dec);
 			j->digest = mix(j->digest, (uint64) dec[c.n ? c.n - 1 : 0]);
 		}
 	}
@@ -570,9 +567,9 @@ gen_units(const char *dir)
 		if (sift_cunit_parse(rec, (uint32) (out.len - start), schema, &v))
 			for (int c = 0; c < schema->ncols; c++)
 			{
-				SiftCChunk	ch;
+				TestChunk	ch;
 
-				if (v.chunk_len[c] && sift_cunit_chunk(&v, c, &ch))
+				if (v.chunk_len[c] && test_unit_chunk(&v, c, &ch))
 				{
 					snprintf(name, sizeof(name), "chunk-%d-%d", k, c);
 					emit(dir, name, 3, (uint32) (k * 31 + c), rec + v.chunk_off[c], v.chunk_len[c]);

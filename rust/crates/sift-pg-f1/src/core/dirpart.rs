@@ -18,11 +18,16 @@ pub struct SiftPartOfC {
 }
 /// C-ABI mirror of `SiftDirParts` in `src/core/f1/lane.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDirPartsC {
-    pub of: *mut SiftPartOfC,
-    pub n: c_int,
-    pub max: c_int,
+    of: *mut SiftPartOfC,
+    n: c_int,
+    max: c_int,
+}
+impl SiftDirPartsC {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.n == 0
+    }
 }
 /// C-ABI mirror of `SiftDirChain` in `src/core/f1/dirchain/dirchain.h`.
 #[repr(C)]
@@ -43,10 +48,6 @@ sift_pg_base::pg_backend_local! {
 }
 pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {
     CUR_PARTS.with(|c| c.set(e));
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_dirpart_get_cur() -> *mut SiftDirPartsC {
-    CUR_PARTS.with(Cell::get)
 }
 fn part_add(e: &mut SiftDirPartsC, generation: u64, lineage: u64, lo: Option<&[u8; SIFT_BOUND_BYTES]>) {
     unsafe {
@@ -140,7 +141,7 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         }
         part_sort(e);
         let of_sl = opt_slice(e.of, e.n.max(0) as usize);
-        while e.n > 0 {
+        while !e.is_empty() {
             if of_sl[(e.n - 1) as usize].r#gen == u64::MAX {
                 e.n -= 1;
             } else {

@@ -1,4 +1,3 @@
-use crate::core::chunk::sift_cchunk_parse;
 use crate::core::unit::UNIT_HEAD;
 use crate::core::unit::{
     chunk_fits_leaf, get_packed, keyed_corrupt_err, keyed_decode, keyed_dir_bytes, keyed_get, keyed_load_inner,
@@ -7,17 +6,16 @@ use crate::core::unit::{
 use crate::core::unit_find::find_keyed_inner;
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS, SIFT_PAGEMASK_WORDS,
-    SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
+    SIFT_SB_PAGES, SiftCUnitViewC, swar_popcount64,
 };
 use crate::table::col::api::SiftColSchema;
-use core::ffi::c_int;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn unit_parse_chunks(
-    rec: *const u8,
-    avail: u32,
+    raw: &[u8],
     len: u32,
     schema: &SiftColSchema,
     v: &mut SiftCUnitViewC,
@@ -25,6 +23,8 @@ fn unit_parse_chunks(
     mut pos: u64,
 ) -> bool {
     unsafe {
+        let rec = raw.as_ptr();
+        let avail = raw.len() as u32;
         pos = (pos + 3) & !3u64;
         let ncols = schema.ncols();
         if pos + 8 * (ncols as u64) > u64::from(avail) {
@@ -53,9 +53,9 @@ fn unit_parse_chunks(
                 return false;
             }
             if chunks {
-                let mut c = SiftCChunkC::zero();
-                let ok = sift_cchunk_parse(rec.add(coff[col] as usize), clen[col], &mut c);
-                if !ok || (cols[col].parent < 0 && c.n != v.nrows) || !chunk_fits_leaf(&cols[col], &c) {
+                let chunk_raw = &raw[coff[col] as usize..(coff[col] + clen[col]) as usize];
+                let fits = |c: Chunk<'_>| (cols[col].parent >= 0 || c.n == v.nrows) && chunk_fits_leaf(&cols[col], &c);
+                if !Chunk::parse(chunk_raw).is_some_and(fits) {
                     return false;
                 }
             }
@@ -63,27 +63,20 @@ fn unit_parse_chunks(
         true
     }
 }
-fn unit_parse_inner(
-    rec: *const u8,
-    avail: u32,
-    len: u32,
-    schema: *const SiftColSchema,
-    v: *mut SiftCUnitViewC,
-    chunks: bool,
-) -> bool {
+fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftCUnitViewC, chunks: bool) -> bool {
     unsafe {
-        if rec.is_null() || schema.is_null() || v.is_null() || avail > len || ((rec as usize) & 7) != 0 {
+        let rec = raw.as_ptr();
+        let avail = raw.len() as u32;
+        if avail > len || ((rec as usize) & 7) != 0 {
             return false;
         }
-        let (sr, raw) = (&*schema, crate::guard::opt_slice(rec, avail as usize));
         if avail >= 24 {
             let mut head = [0u32; 6];
             for (i, h) in head.iter_mut().enumerate() {
                 *h = u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
             }
             if head[0] == COLK_MAGIC {
-                sift_pg_base::zero::zero_slice(v, 1);
-                let vr = &mut *v;
+                sift_pg_base::zero::zero_slice(core::ptr::from_mut(vr), 1);
                 vr.rec = rec;
                 vr.len = len;
                 vr.schema = schema;
@@ -116,7 +109,7 @@ fn unit_parse_inner(
                 vr.kwidths = head[3];
                 vr.kblk0 = head[4];
                 vr.kblk1 = head[5];
-                if !unit_parse_chunks(rec, avail, len, sr, vr, chunks, pos) {
+                if !unit_parse_chunks(raw, len, schema, vr, chunks, pos) {
                     return false;
                 }
                 return !chunks || ((vr.kbody_at == 0 || vr.kbody_here) && keyed_decode(vr, avail));
@@ -125,8 +118,7 @@ fn unit_parse_inner(
         if (avail as usize) < UNIT_HEAD {
             return false;
         }
-        sift_pg_base::zero::zero_slice(v, 1);
-        let vr = &mut *v;
+        sift_pg_base::zero::zero_slice(core::ptr::from_mut(vr), 1);
         let magic = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
         let nrows = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let np = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
@@ -199,7 +191,7 @@ fn unit_parse_inner(
             }
             pos += u64::from(sl);
         }
-        unit_parse_chunks(rec, avail, len, sr, vr, chunks, pos)
+        unit_parse_chunks(raw, len, schema, vr, chunks, pos)
     }
 }
 pub unsafe extern "C" fn sift_cunit_parse(
@@ -208,7 +200,14 @@ pub unsafe extern "C" fn sift_cunit_parse(
     schema: *const SiftColSchema,
     v: *mut SiftCUnitViewC,
 ) -> bool {
-    unit_parse_inner(rec, len, len, schema, v, true)
+    if rec.is_null() {
+        return false;
+    }
+    // SAFETY: C caller guarantees `rec` has `len` readable bytes, `schema` and `v` are valid if non-null.
+    let (Some(sr), Some(vr)) = (unsafe { schema.as_ref() }, unsafe { v.as_mut() }) else {
+        return false;
+    };
+    unit_parse_inner(unsafe { opt_slice(rec, len as usize) }, len, sr, vr, true)
 }
 pub unsafe extern "C" fn sift_cunit_parse_head(
     rec: *const u8,
@@ -217,38 +216,31 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
     schema: *const SiftColSchema,
     v: *mut SiftCUnitViewC,
 ) -> bool {
-    unit_parse_inner(rec, avail, len, schema, v, false)
-}
-pub unsafe extern "C" fn sift_rs_cunit_chunk(
-    v: *const SiftCUnitViewC,
-    col: c_int,
-    c: *mut SiftCChunkC,
-    present_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if v.is_null() || c.is_null() || present_out.is_null() || col < 0 {
-                return Ok(());
-            }
-            let vr = &*v;
-            let ncols = (&*vr.schema).ncols();
-            let clen = opt_slice(vr.chunk_len, ncols)[col as usize];
-            if clen == 0 {
-                *present_out = false;
-                return Ok(());
-            }
-            let coff = opt_slice(vr.chunk_off, ncols)[col as usize];
-            if !sift_cchunk_parse(vr.rec.add(coff as usize), clen, c) {
-                return Err(SiftError::corrupt_data(format!(
-                    "invalid column unit: the chunk of leaf {col} does not parse"
-                )));
-            }
-            *present_out = true;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+    if rec.is_null() {
+        return false;
     }
+    // SAFETY: C caller guarantees `rec` has `avail` readable bytes, `schema` and `v` are valid if non-null.
+    let (Some(sr), Some(vr)) = (unsafe { schema.as_ref() }, unsafe { v.as_mut() }) else {
+        return false;
+    };
+    unit_parse_inner(unsafe { opt_slice(rec, avail as usize) }, len, sr, vr, false)
+}
+/// The chunk of the leaf `col`, or `None` when the unit has none.
+///
+/// # Safety
+/// The view is parsed, and its record is alive for `'u` and holds the bytes of the chunk.
+pub(crate) unsafe fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
+    // SAFETY: a parsed view has the offset and the length of each leaf, inside its record.
+    let raw = unsafe {
+        let ncols = (*view.schema).ncols();
+        let (at, len) = (opt_slice(view.chunk_off, ncols)[col], opt_slice(view.chunk_len, ncols)[col]);
+        if len == 0 {
+            return Ok(None);
+        }
+        opt_slice(view.rec.add(at as usize), len as usize)
+    };
+    let refused = || SiftError::corrupt_data(format!("invalid column unit: the chunk of leaf {col} does not parse"));
+    Chunk::parse(raw).map(Some).ok_or_else(refused)
 }
 pub unsafe extern "C" fn sift_rs_cunit_page_block(
     v: *const SiftCUnitViewC,

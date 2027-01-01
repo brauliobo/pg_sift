@@ -1,6 +1,6 @@
 use crate::abi::ws::{
-    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_digits, sift_col_numimg_to_text,
-    sift_host_current_mcxt, text_numeric_try, w128_to_decimal,
+    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_to_text, sift_host_current_mcxt,
+    text_numeric_try, w128_to_decimal,
 };
 use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
@@ -8,9 +8,7 @@ use crate::table::col::api::SiftColDef;
 use core::ffi::{c_char, c_int};
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
-use sift_f1_col::wide_num::{
-    IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric, wide_join, wide_key_hash,
-};
+use sift_f1_col::wide_num::{encode_image_numeric, encode_nan_numeric, encode_w128_numeric, wide_join, wide_key_hash};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::alloc_typed_in;
@@ -157,18 +155,7 @@ fn numeric_entry(
                 let ds = opt_slice(lanes[1].i, i + 1)[i] as i32;
                 ((d.bytes as *const u8).add(o0), (o1 - o0) as u32, ds)
             };
-            let (mut neg, mut exp10, mut nd) = (false, 0i32, 0u32);
-            let mut dig = [0u8; IMG_DIGITS_MAX];
-            let kind = sift_col_numimg_digits(
-                opt_slice(img_ptr, ilen as usize),
-                ilen,
-                &mut neg,
-                &mut exp10,
-                dig.as_mut_ptr(),
-                IMG_DIGITS_MAX as u32,
-                &mut nd,
-            );
-            let len = encode_image_numeric_digits(kind, neg, exp10, &dig[..nd as usize], dscale, out);
+            let len = encode_image_numeric(opt_slice(img_ptr, ilen as usize), dscale, out);
             if len != 0 {
                 return Ok(len);
             }

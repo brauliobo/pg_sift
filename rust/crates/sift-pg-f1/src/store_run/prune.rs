@@ -138,7 +138,7 @@ fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
                 && l.scale == 0
                 && (l.vtype == SCV_I32 || l.vtype == SCV_I64)
             {
-                sift_col_set_bound(sift_f1_idx_colsource(s.src.cast()), l.id, scan.bound.cast());
+                sift_col_set_bound(&mut *sift_f1_idx_colsource(s.src.cast()), l.id, scan.bound.cast());
                 return;
             }
         }
@@ -147,7 +147,7 @@ fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
 pub(crate) unsafe fn f1_src_prune_begin_impl(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
         let sp = &mut *s;
-        let (rd, src, quals, is_table) = (sp.rd, sp.src, sp.quals as *const u8, sp.r#in.is_table);
+        let (rd, src, quals, is_table) = (sp.reader(), sp.src, sp.quals as *const u8, sp.r#in.is_table);
         let nsb = rd_nsb_try(rd, src)?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
         let prune = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap.max(1), true)?;
@@ -206,8 +206,8 @@ pub(crate) unsafe fn f1_source_range_impl(
                 "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
             )));
         }
-        let nsb = rd_nsb_try(sp.rd, sp.src)?;
-        rd_begin_try(sp.rd, sp.src, range.sb_lo, range.sb_hi.min(nsb), sp.prune, sp.nprune)
+        let nsb = rd_nsb_try(sp.reader(), sp.src)?;
+        rd_begin_try(sp.reader(), sp.src, range.sb_lo, range.sb_hi.min(nsb), sp.prune, sp.nprune)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_source_range(

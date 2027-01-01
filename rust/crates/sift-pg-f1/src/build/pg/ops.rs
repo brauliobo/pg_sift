@@ -40,7 +40,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::sys::pg::IndexBuildResult;
 pub(crate) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
-pub(crate) use crate::wbuf::StringInfoDataC;
 pub(crate) use sift_f1_store::build_pg_ops_records::{
     BuildEnvInfo, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN,
     PROGRESS_SCAN_BLOCKS_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS,
@@ -108,9 +107,6 @@ pub(crate) unsafe fn pg_make_row(
     let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt);
     unsafe { r.try_call() }
 }
-pub(crate) fn pg_cbatch_add(batch: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
-    unsafe { pg::scan_cbatch_add(ptr::from_mut(batch).cast(), ptr::from_ref(row).cast()) }
-}
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     let mut r: bool = Default::default();
     {
@@ -157,7 +153,6 @@ pub(crate) struct ColSpill {
     pub chunk: *mut *mut c_void,
     pub file: *mut *mut c_void,
     pub rows: *mut u64,
-    pub scratch: StringInfoDataC,
 }
 pub(crate) struct ColBuild {
     pub index: *mut HostRel,

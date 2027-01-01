@@ -324,7 +324,7 @@ unsafe fn tomb_replaced_rs(
         flags: 0,
         seq: 0,
     };
-    tomb_hold_impl(index, &ent)?;
+    tomb_hold_impl(unsafe { &*index }, &ent)?;
     Ok(true)
 }
 #[allow(clippy::too_many_arguments)]

@@ -73,7 +73,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
                 b.r.cut,
                 b.r.ncut,
                 sift_colk_unit_rows(b.aim),
-                b.wcxt,
+                &*b.wcxt,
                 ubase,
                 &mut written,
             )
@@ -162,7 +162,7 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     if b.r.key_cut {
         let bef = unsafe { mcxt_allocated(b.heldcxt, true) } as usize;
-        unsafe { sift_cbatch_trim(b.batch) };
+        unsafe { sift_cbatch_trim(b.batch.as_mut()) };
         let held = unsafe { mcxt_allocated(b.heldcxt, true) } as usize;
         b.trimmed += bef.saturating_sub(held);
         b.held.push(b.batch);

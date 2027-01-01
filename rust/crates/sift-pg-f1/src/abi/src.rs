@@ -10,8 +10,7 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::scan::{
-    COL_TEST_CACHE, ColCursorC, ColGOrdMemC, ColMemC, ColTestC, ColUnitC, SIFT_GORD_PIN_MAX, SiftColCountersC,
-    SiftColVisibilityC,
+    COL_TEST_CACHE, ColCursorC, ColGOrdMemC, ColMemC, ColTestC, SIFT_GORD_PIN_MAX, SiftColCountersC, SiftColVisibilityC,
 };
 use crate::store_run::member::SiftF1MemberC;
 use crate::table::col::api::SiftColSchema;
@@ -185,7 +184,6 @@ pub struct SiftTombMemoC {
     pub verdict: [u8; SIFT_TOMB_MEMO],
     pub ring: SiftRingC,
 }
-/// C-ABI mirror of `SiftColSource` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftColSourceC {
@@ -251,7 +249,6 @@ pub struct SiftColSourceC {
     pub norder: c_int,
     pub ocur: c_int,
     pub heap_sbs: u32,
-    pub cu: ColUnitC,
     pub unit_seg: *mut c_void,
     pub inl_seq: u64,
     pub sigcx: *mut HostMemCtx,
@@ -277,7 +274,7 @@ pub struct SiftColSourceC {
     pub dir: *mut SiftDirSnapshotC,
     pub gper: c_int,
     pub gmem: [*mut ColGOrdMemC; SIFT_GORD_PIN_MAX],
-    pub tests: [ColTestC; COL_TEST_CACHE],
+    pub tests: [core::mem::MaybeUninit<ColTestC>; COL_TEST_CACHE],
 }
 const _: () = {
     assert!(core::mem::size_of::<ScanKeyDataC>() == 72);

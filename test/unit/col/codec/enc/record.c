@@ -4,16 +4,6 @@
 #include "int.h"
 #include "core/cpu.h"
 
-static inline bool
-sift_cchunk_istr_codes(const SiftCChunk *c, MemoryContext mcxt, const uint32 *idx, uint32 m, SiftCDict **dict, SiftCChunk *out)
-{
-	SiftErrBuf	eb = {0};
-	bool		hit = false;
-
-	sift_f1_enc_raise(sift_rs_cchunk_istr_codes(c, mcxt, idx, m, dict, out, &hit, &eb), &eb);
-	return hit;
-}
-
 static inline void
 sift_cunit_keyed_walk_begin(const SiftCUnitView *v, SiftCKeyedWalk *w)
 {
@@ -36,7 +26,7 @@ sift_cunit_keyed_walk_batch(SiftCKeyedWalk *w, BlockNumber *blk, uint32 *row, ui
 
 /* bits 0..7: CONST, PACK of up to 7 / 9..15 / 17..31 bits, FOR 8 / 16 / 32 / 64; bit 8: a text leaf with codes of 16 bits or more */
 static void
-note_encoding(TCtx *t, SiftColStore store, const SiftCChunk *c)
+note_encoding(TCtx *t, SiftColStore store, const TestChunk *c)
 {
 	int			bit;
 
@@ -313,12 +303,12 @@ check_unit(TCtx *t, const Case *c, const SiftColBatch *b0, const SiftColRow *row
 	for (int col = 0; col < s->ncols; col++)
 	{
 		Ref			ref = ref_leaf(c, rows, n, col);
-		SiftCChunk	ch;
+		TestChunk	ch;
 		SiftCZone	z2;
 		char		what[64];
 
 		snprintf(what, sizeof(what), "leaf %d (store %d)", col, s->cols[col].store);
-		if (!sift_cunit_chunk(&v, col, &ch))
+		if (!test_unit_chunk(&v, col, &ch))
 		{
 			CHECK(t, false, "%s: no chunk", what);
 			continue;
@@ -326,17 +316,19 @@ check_unit(TCtx *t, const Case *c, const SiftColBatch *b0, const SiftColRow *row
 		note_encoding(t, s->cols[col].store, &ch);
 		check_tags(t, what, &ref, &ch, tags);
 		check_tags_corrupt(t, what, rec + v.chunk_off[col], v.chunk_len[col]);
-		sift_cchunk_zone(&ch, s->cols[col].store, &z2);
+		sift_test_chunk_zone(ch.raw, ch.len, s->cols[col].store, &z2, 1);
 		CHECK(t, memcmp(&z2, &zones[col], sizeof(z2)) == 0, "%s: recomputed zone differs from the encoder's", what);
 		CHECK(t, (ch.enc == SIFT_COLENC_ISTR) == (inl[col] && ch.n > 0), "%s: inline chunk %d, asked %d", what, ch.enc == SIFT_COLENC_ISTR, inl[col]);
 		if (ch.enc == SIFT_COLENC_ISTR)
 		{
 			SiftCDict  *own;
-			SiftCChunk	codes;
+			uint32	   *own_codes;
+			TestChunk	codes = ch;
 
 			check_strs(t, what, &ref, &ch);
 			check_zone_inline(t, what, &ref, &zones[col], tags);
-			CHECK(t, sift_cchunk_istr_codes(&ch, CurrentMemoryContext, NULL, 0, &own, &codes), "%s: no codes of an inline chunk", what);
+			sift_test_chunk_intern(ch.raw, ch.len, CurrentMemoryContext, &own, 1, &own_codes, 1);
+			codes.codes = own_codes;
 			check_decode(t, what, &s->cols[col], own, &ref, &codes);
 			check_tests(t, what, &s->cols[col], own, &ref, &codes, &zones[col], false);
 			check_tests(t, what, &s->cols[col], NULL, &ref, &ch, &zones[col], true);

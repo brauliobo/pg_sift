@@ -6,14 +6,13 @@ use crate::core::SiftCUnitViewC;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
 };
-use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit};
 use crate::seg::dict_exports::dict_stored;
 use crate::seg::net_exports::net_pages;
 use crate::seg::pagg::pagg_bytes;
 use crate::seg::points_read::{gorder_bytes, point_bytes};
 use crate::seg::segment::Segment;
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -36,34 +35,28 @@ struct SegSums {
     headers: i64,
 }
 fn emit_row(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     total: &mut i64,
     section: &'static [u8],
-    leaf: *const c_char,
+    leaf: Option<&CStr>,
     bytes: i64,
 ) -> Result<(), SiftError> {
     let _r = unsafe {
-        pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut(), p2: leaf.cast_mut(), i64s_0: bytes)
+        pg_leaf!(RootArgument; i32s_0: 1, p0: ptr::from_mut(rsi), p1: section.as_ptr().cast_mut(), p2: leaf.map_or(ptr::null(), CStr::as_ptr).cast_mut(), i64s_0: bytes)
             .try_run()?
     };
     *total += bytes;
     Ok(())
 }
-fn add_segment(
-    seg: *mut SiftColSegmentC,
-    chunks: &mut [i64],
-    dicts: &mut [i64],
-    s: &mut SegSums,
-) -> Result<(), SiftError> {
+fn add_segment(seg: Segment<'_>, chunks: &mut [i64], dicts: &mut [i64], s: &mut SegSums) -> Result<(), SiftError> {
     unsafe {
-        let sr = &*seg;
-        let (sc, h) = (&*sr.schema, &*(sr.hdr));
+        let (sc, h) = (&*seg.schema, &*(seg.hdr));
         let (ncols, mut chunk_total, mut dict_total) = (sc.ncols(), 0i64, 0i64);
-        for u in 0..sr.nsb {
-            let record = cseg_unit(Segment::from_raw(seg), u)?;
+        for u in 0..seg.nsb {
+            let record = cseg_unit(seg, u)?;
             let mut v = SiftCUnitViewC::default();
             if !record.parse(&mut v) {
-                return Err(corrupt_err(format!("Unit {u} of segment {} does not parse.", sr.entry.seg_gen)));
+                return Err(corrupt_err(format!("Unit {u} of segment {} does not parse.", seg.entry.seg_gen)));
             }
             for (c, chunk_c) in chunks.iter_mut().enumerate().take(ncols) {
                 let cl = i64::from(*v.chunk_len.add(c));
@@ -73,17 +66,16 @@ fn add_segment(
                 }
             }
         }
-        let handle = Segment::from_raw(seg);
         for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
-            let stored = dict_stored(handle, c as c_int)?;
+            let stored = dict_stored(seg, c as c_int)?;
             *dict_c += stored as i64;
             dict_total += stored as i64;
         }
-        let r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr).try_run()?;
+        let r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: seg.hdr).try_run()?;
         let stream_pages = r_sp.u64s_0;
-        let pagg = pagg_bytes(handle)?;
-        let point_u = point_bytes(handle)?;
-        let gorder_u = gorder_bytes(handle)?;
+        let pagg = pagg_bytes(seg)?;
+        let point_u = point_bytes(seg)?;
+        let gorder_u = gorder_bytes(seg)?;
         let (preagg_b, point_b, gorder_b, sets_b, runs_b, hlls_b) = (
             pagg.rest as i64,
             point_u as i64,
@@ -92,7 +84,7 @@ fn add_segment(
             pagg.runs as i64,
             pagg.sketches as i64,
         );
-        let (_net_at, net_pages) = net_pages(handle)?;
+        let (_net_at, net_pages) = net_pages(seg)?;
         s.preagg += preagg_b;
         s.unit_dir += (h.sections[SIFT_SEC_POSTINGS].len as i64) - chunk_total;
         s.point_dir += point_b;
@@ -135,19 +127,20 @@ unsafe fn col_f1_sections_impl(
                     chunks.resize(nc, 0);
                     dicts.resize(nc, 0);
                 }
-                let add_r = add_segment(seg, &mut chunks, &mut dicts, &mut sums);
+                let add_r = add_segment(Segment::from_raw(seg), &mut chunks, &mut dicts, &mut sums);
                 let close_r = cseg_close_impl(seg);
                 add_r?;
                 close_r?;
             }
             let mut total = 0i64;
+            let rsi = &mut *rsi;
             if !schema_ptr.is_null() {
                 let sc = &*schema_ptr;
                 let ncols = sc.ncols();
                 for c in 0..ncols {
                     let def_ptr = sc.cols_ptr().add(c).cast_mut().cast::<u8>();
                     let r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel, p2: def_ptr).try_run()?;
-                    let lname: *const c_char = r_ln.p1.cast();
+                    let lname = (!r_ln.p1.is_null()).then(|| CStr::from_ptr(r_ln.p1.cast()));
                     emit_row(rsi, &mut total, b"chunks\0", lname, chunks[c])?;
                     if dicts[c] > 0 {
                         emit_row(rsi, &mut total, b"dict\0", lname, dicts[c])?;
@@ -169,11 +162,11 @@ unsafe fn col_f1_sections_impl(
             ];
             for (label, val, always) in entries {
                 if always || val > 0 {
-                    emit_row(rsi, &mut total, label, ptr::null(), val)?;
+                    emit_row(rsi, &mut total, label, None, val)?;
                 }
             }
-            emit_row(rsi, &mut total, b"page_overhead\0", ptr::null(), sums.page_overhead)?;
-            emit_row(rsi, &mut total, b"headers\0", ptr::null(), sums.headers)?;
+            emit_row(rsi, &mut total, b"page_overhead\0", None, sums.page_overhead)?;
+            emit_row(rsi, &mut total, b"headers\0", None, sums.headers)?;
             if only_gen != 0 {
                 return Ok(());
             }
@@ -181,10 +174,10 @@ unsafe fn col_f1_sections_impl(
             let free_blocks = r_fr.i64s_0;
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
             let rel_blocks = i64::from(r_nb.u32s_1);
-            emit_row(rsi, &mut total, b"free\0", ptr::null(), free_blocks * (BLCKSZ as i64))?;
+            emit_row(rsi, &mut total, b"free\0", None, free_blocks * (BLCKSZ as i64))?;
             let size = rel_blocks * (BLCKSZ as i64);
             let rem = size - total;
-            emit_row(rsi, &mut total, b"other\0", ptr::null(), rem)?;
+            emit_row(rsi, &mut total, b"other\0", None, rem)?;
             Ok(())
         })();
         if !snap.is_null() {

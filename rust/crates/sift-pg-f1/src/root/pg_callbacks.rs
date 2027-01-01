@@ -13,6 +13,11 @@ use std::ffi::CString;
 pub fn cstr_of(s: &str) -> CString {
     CString::new(s).unwrap_or_else(|_| CString::new(s.replace('\0', "")).unwrap_or_default())
 }
+/// Writes a line to the server log, for `log_min_messages = debug1` unless `always`.
+pub(crate) fn log_build(always: bool, text: &str) -> Result<(), SiftError> {
+    // SAFETY: the text ends with a zero byte.
+    unsafe { crate::leaf::pg::build_log(always, cstr_of(text).as_ptr()) }
+}
 fn pg_emit_msg(
     is_error: bool,
     code: u32,

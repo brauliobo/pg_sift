@@ -393,7 +393,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     ncut = info.ncut;
                     cut = info.cut;
                 }
-                sift_rs_colk_streams(stream.as_mut_ptr(), seg.as_ptr(), n, cut.as_ptr(), ncut, cx_raw, &mut by_key)?;
+                sift_rs_colk_streams(stream.as_mut_ptr(), seg.as_ptr(), n, cut.as_ptr(), ncut, &*cx_raw, &mut by_key)?;
             }
             let mut cur = vec![0u32; in_sl.len().max(1)];
             let mut tin: Vec<TidInRs> = (0..in_sl.len()).map(|_| TidInRs::default()).collect();
@@ -433,7 +433,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         ncut,
                         urows,
                         mkb,
-                        cx_raw,
+                        &*cx_raw,
                         Some(out_next_rs),
                         (&raw mut o).cast(),
                         sl_i,
@@ -441,7 +441,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         ubase,
                         stream.as_ptr(),
                         win_p,
-                        ptr::null_mut(),
+                        None,
                         mt_i.cast(),
                     )?;
                 }

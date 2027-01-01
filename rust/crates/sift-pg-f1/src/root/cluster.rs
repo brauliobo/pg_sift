@@ -11,7 +11,7 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::api::{SIFT_COLS_INT, SiftColSchema};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
@@ -53,9 +53,9 @@ fn leaf_clustering_impl(
         Ok(out)
     }
 }
-fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {
+fn leaf_rows_per_value_impl(index: &HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {
     unsafe {
-        let meta = rel_meta_info(index)?;
+        let meta = rel_meta_info(index.as_ptr())?;
         let att = *meta.indkey.add((attno - 1) as usize);
         if att == 0 {
             return Ok(0.0);
@@ -70,12 +70,6 @@ fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Resul
         }
         Ok(if nd > 0.0 { rows / nd } else { 0.0 })
     }
-}
-fn verdict_is_scattered(v: *const c_char) -> bool {
-    if v.is_null() {
-        return false;
-    }
-    unsafe { CStr::from_ptr(v) }.to_bytes() == b"scattered"
 }
 fn col_zone_point_impl(
     segs_ptr: &[*mut SiftColSegmentC],
@@ -216,8 +210,11 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                 continue;
             }
             let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
-            if lc.has_range && verdict_is_scattered(lc.verdict) && lc.point > best_point {
-                let rpv = leaf_rows_per_value_impl(index, def.attno, rows)?;
+            if lc.has_range
+                && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } == b"scattered"
+                && lc.point > best_point
+            {
+                let rpv = leaf_rows_per_value_impl(unsafe { &*index }, def.attno, rows)?;
                 if rpv == 0.0 || rpv >= 2.0 {
                     key = c as i32;
                     best_point = lc.point;
@@ -235,7 +232,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                     continue;
                 }
                 let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
-                if lc.has_range && !verdict_is_scattered(lc.verdict) {
+                if lc.has_range && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } != b"scattered" {
                     competing = true;
                     break;
                 }

@@ -1,3 +1,4 @@
+use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset};
 use crate::common::{alloc_in_typed, alloc_zero_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
 use crate::consts::SIFT_COLZ_OVERFLOW;
@@ -9,14 +10,13 @@ use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
 use crate::scan::filter::make_test_impl;
 use crate::scan::point_scope::scan_ptid_merge_runs;
 use crate::scan::prune::{sift_rs_scan_keep_cached, sift_rs_scan_prune_segment};
-use crate::scan::unit::{col_nwords, col_super_take_impl, segments_current_impl, unit_clean_impl};
+use crate::scan::unit::{ScanUnit, col_nwords, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
     SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, bits_to_idx, check_access_try, chunk_mcxt,
-    close_pg_try, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, load_memory_pg_try,
-    load_stored_pg_try, open_pg_try, open_table_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach,
-    status_out, test_no_roots,
+    close_pg_try, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, open_pg_try, open_table_pg_try,
+    result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out, test_no_roots,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -45,31 +45,29 @@ pub(crate) fn seg_nsb(seg: &sift_pg_col::host::types::SiftColSegmentC) -> u32 {
     seg.nsb
 }
 pub(crate) unsafe fn scan_add_mem_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     b: *mut SiftColBatchC,
     lane: bool,
     xstamp: u32,
     roots: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let nmem = (*src).nmem;
-        let capmem = (*src).capmem;
-        let mem_ptr = &raw mut (*src).mem;
+        let nmem = src.nmem;
+        let capmem = src.capmem;
         if nmem == capmem {
             let new_cap = (capmem * 2).max(16);
             let bytes = new_cap as usize * size_of::<ColMemC>();
-            let np = if (*mem_ptr).is_null() {
-                pg_alloc_aligned((*src).mcxt, bytes, 8, false)?
+            let np = if src.mem.is_null() {
+                pg_alloc_aligned(src.mcxt, bytes, 8, false)?
             } else {
-                pg_realloc((*mem_ptr).cast(), bytes)?
+                pg_realloc(src.mem.cast(), bytes)?
             };
-            *mem_ptr = np.cast::<ColMemC>();
-            (*src).capmem = new_cap;
+            src.mem = np.cast::<ColMemC>();
+            src.capmem = new_cap;
         }
-        let seq = &raw mut (*src).memseq;
-        *seq += 1;
-        *(*mem_ptr).add(nmem as usize) = ColMemC { b, id: *seq, lane, xstamp, roots };
-        (*src).nmem = nmem + 1;
+        src.memseq += 1;
+        *src.mem.add(nmem as usize) = ColMemC { b, id: src.memseq, lane, xstamp, roots };
+        src.nmem = nmem + 1;
         Ok(())
     }
 }
@@ -112,25 +110,24 @@ unsafe fn test_drop(e: *mut ColTestC) {
     }
 }
 unsafe fn test_copy(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
     p: *const SiftColPredC,
 ) -> Result<*mut ColTestC, SiftError> {
     unsafe {
-        let ring = &mut (*src).test_ring.count;
+        let ring = &mut src.test_ring.count;
         let slot = (*ring as usize) % COL_TEST_CACHE;
         *ring = ring.wrapping_add(1);
-        let tests = (*src).tests.as_mut_ptr();
+        let tests = src.tests.as_mut_ptr().cast::<ColTestC>();
         let e = tests.add(slot);
-        let ntests = &raw mut (*src).ntests;
-        if *ntests == COL_TEST_CACHE as i32 {
+        if src.ntests == COL_TEST_CACHE as i32 {
             test_drop(e);
         } else {
-            *ntests += 1;
+            src.ntests += 1;
         }
         (*e).seg = seg;
         (*e).pred = *p;
-        let mcxt = (*src).mcxt;
+        let mcxt = src.mcxt;
         (*e).vals = alloc_in_typed::<SiftColValueC>(mcxt, (*p).nvals.max(1) as usize)?;
         for i in 0..(*p).nvals as usize {
             let src_v = &*(*p).vals.add(i);
@@ -147,7 +144,7 @@ unsafe fn test_copy(
     }
 }
 pub(crate) unsafe fn seg_test_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     def: *const SiftColDef,
     p: *const SiftColPredC,
@@ -157,10 +154,10 @@ pub(crate) unsafe fn seg_test_impl(
         if (*p).nvals < 1 {
             let mut d = ptr::null_mut();
             host_result!(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d))?;
-            return make_test_impl(&mut *src, def, d, p, t);
+            return make_test_impl(&mut src.cnt.tests_made, def, d, p, t);
         }
-        let ntests: c_int = (*src).ntests;
-        let tests = (*src).tests.as_mut_ptr();
+        let ntests: c_int = src.ntests;
+        let tests = src.tests.as_mut_ptr().cast::<ColTestC>();
         let mut e: *mut ColTestC = ptr::null_mut();
         for i in 0..ntests as usize {
             let cand = tests.add(i);
@@ -170,12 +167,12 @@ pub(crate) unsafe fn seg_test_impl(
             }
         }
         if e.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*src).mcxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.mcxt);
             let res = (|| -> Result<*mut ColTestC, SiftError> {
                 let ne = test_copy(src, seg, p)?;
                 let mut d = ptr::null_mut();
                 host_result!(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d))?;
-                make_test_impl(&mut *src, def, d, &(*ne).pred, &mut (*ne).t)?;
+                make_test_impl(&mut src.cnt.tests_made, def, d, &(*ne).pred, &raw mut (*ne).t)?;
                 Ok(ne)
             })();
             drop(_old_mcxt);
@@ -190,7 +187,7 @@ unsafe fn next_ahead_unit(c: *const ColCursorC, u: u32) -> u32 {
     unsafe {
         let nsb = seg_nsb(&*(*c).seg);
         let sbdir = (*(*c).seg).sbdir;
-        let kept: *const u64 = (*(*c).src).ahead_kept;
+        let kept: *const u64 = (*c).ahead_kept;
         (u..nsb).find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id)).unwrap_or(nsb)
     }
 }
@@ -200,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, l
         let seg = (*c).seg;
         let nsb = seg_nsb(&*seg);
         let sbdir = (*seg).sbdir;
-        if (*(*c).src).super_flag {
+        if (*c).super_flag {
             return false;
         }
         let mut u = next_ahead_unit(c, (*c).ahead.max((*c).cur));
@@ -244,12 +241,12 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, l
 fn zone_better(b: &SiftF2BoundC, x: &SiftCZoneC, y: &SiftCZoneC) -> bool {
     if b.desc { x.max > y.max } else { x.min < y.min }
 }
-unsafe fn best_at_end(src: *mut crate::abi::src::SiftColSourceC) -> Result<bool, SiftError> {
+unsafe fn best_at_end(src: &SiftColSourceC) -> Result<bool, SiftError> {
     unsafe {
-        let nseg: c_int = (*src).nseg;
-        let segs: *mut ColCursorC = (*src).seg;
-        let bound = &*(*src).bound.cast::<SiftF2BoundC>();
-        let bcol: c_int = (*src).bound_col;
+        let nseg: c_int = src.nseg;
+        let segs: *mut ColCursorC = src.seg;
+        let bound = &*src.bound.cast::<SiftF2BoundC>();
+        let bcol: c_int = src.bound_col;
         let mut votes = 0i32;
         for i in 0..nseg as usize {
             let seg = (*segs.add(i)).seg;
@@ -265,18 +262,14 @@ unsafe fn best_at_end(src: *mut crate::abi::src::SiftColSourceC) -> Result<bool,
         Ok(votes > 0)
     }
 }
-unsafe fn bound_excludes(
-    src: *const crate::abi::src::SiftColSourceC,
-    c: *mut ColCursorC,
-    u: u32,
-) -> Result<bool, SiftError> {
+unsafe fn bound_excludes(src: &SiftColSourceC, c: *mut ColCursorC, u: u32) -> Result<bool, SiftError> {
     unsafe {
-        let bp = (*src).bound.cast::<SiftF2BoundC>();
+        let bp = src.bound.cast::<SiftF2BoundC>();
         if bp.is_null() || !(*bp).active {
             return Ok(false);
         }
         let b = &*bp;
-        let bcol: c_int = (*src).bound_col;
+        let bcol: c_int = src.bound_col;
         let mut z = SiftCZoneC::default();
         host_result!(cseg_zone_try((*c).seg, bcol, u, &mut z))?;
         if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
@@ -289,10 +282,10 @@ unsafe fn bound_excludes(
         }
     }
 }
-unsafe fn cursor_fwd(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC) -> bool {
+unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: *mut ColCursorC) -> bool {
     unsafe {
-        let counted: u32 = (*src).counted;
-        let sig_gen: u32 = (*src).sig_gen;
+        let counted: u32 = src.counted;
+        let sig_gen: u32 = src.sig_gen;
         let count_em = counted == 0 || counted != sig_gen;
         while (*c).cur < (*c).end {
             let w = ((*c).cur / 64) as usize;
@@ -304,20 +297,19 @@ unsafe fn cursor_fwd(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurso
             let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
             let run = step.min((*c).end - (*c).cur);
             if count_em {
-                let cnt = &raw mut (*src).cnt;
-                (*cnt).units_pruned += run as u64;
+                src.cnt.units_pruned += run as u64;
                 let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
-                (*cnt).units_set += ((*(*c).setcut.add(w) >> b) & mask).count_ones() as u64;
+                src.cnt.units_set += ((*(*c).setcut.add(w) >> b) & mask).count_ones() as u64;
             }
             (*c).cur += run;
         }
         (*c).cur < (*c).end
     }
 }
-unsafe fn cursor_prev(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC) -> bool {
+unsafe fn cursor_prev(src: &mut SiftColSourceC, c: *mut ColCursorC) -> bool {
     unsafe {
-        let counted: u32 = (*src).counted;
-        let sig_gen: u32 = (*src).sig_gen;
+        let counted: u32 = src.counted;
+        let sig_gen: u32 = src.sig_gen;
         let count_em = counted == 0 || counted != sig_gen;
         while (*c).end > (*c).cur {
             let u = (*c).end - 1;
@@ -325,9 +317,8 @@ unsafe fn cursor_prev(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurs
                 break;
             }
             if count_em {
-                let cnt = &raw mut (*src).cnt;
-                (*cnt).units_pruned += 1;
-                (*cnt).units_set += u64::from(bit_test((*c).setcut, u));
+                src.cnt.units_pruned += 1;
+                src.cnt.units_set += u64::from(bit_test((*c).setcut, u));
             }
             (*c).end -= 1;
         }
@@ -335,13 +326,13 @@ unsafe fn cursor_prev(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurs
     }
 }
 #[inline]
-unsafe fn cursor_unit(src: *const crate::abi::src::SiftColSourceC, c: *const ColCursorC) -> u32 {
-    unsafe { if (*src).back { (*c).end - 1 } else { (*c).cur } }
+unsafe fn cursor_unit(src: &SiftColSourceC, c: *const ColCursorC) -> u32 {
+    unsafe { if src.back { (*c).end - 1 } else { (*c).cur } }
 }
 #[inline]
-unsafe fn cursor_step(src: *const crate::abi::src::SiftColSourceC, c: *mut ColCursorC) {
+unsafe fn cursor_step(src: &SiftColSourceC, c: *mut ColCursorC) {
     unsafe {
-        if (*src).back {
+        if src.back {
             (*c).end -= 1;
         } else {
             (*c).cur += 1;
@@ -349,12 +340,12 @@ unsafe fn cursor_step(src: *const crate::abi::src::SiftColSourceC, c: *mut ColCu
     }
 }
 #[inline]
-unsafe fn walk_rank(src: *const crate::abi::src::SiftColSourceC, sb: u32) -> u32 {
-    unsafe { if (*src).back { u32::MAX - 1 - sb } else { sb } }
+fn walk_rank(src: &SiftColSourceC, sb: u32) -> u32 {
+    if src.back { u32::MAX - 1 - sb } else { sb }
 }
-unsafe fn cursor_head(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC, rank: &mut u32) -> bool {
+unsafe fn cursor_head(src: &mut SiftColSourceC, c: *mut ColCursorC, rank: &mut u32) -> bool {
     unsafe {
-        let ok = if (*src).back { cursor_prev(src, c) } else { cursor_fwd(src, c) };
+        let ok = if src.back { cursor_prev(src, c) } else { cursor_fwd(src, c) };
         if !ok {
             return false;
         }
@@ -363,74 +354,70 @@ unsafe fn cursor_head(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurs
         true
     }
 }
-unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
+unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     unsafe {
-        let chead_p = &raw mut (*src).chead;
-        let nseg: c_int = (*src).nseg;
-        let segs: *mut ColCursorC = (*src).seg;
-        if (*chead_p).is_null() {
-            *chead_p = alloc_in_typed::<u64>(chunk_mcxt((segs as *const u8).cast()), nseg.max(1) as usize)?;
+        let nseg: c_int = src.nseg;
+        let segs: *mut ColCursorC = src.seg;
+        if src.chead.is_null() {
+            src.chead = alloc_in_typed::<u64>(chunk_mcxt((segs as *const u8).cast()), nseg.max(1) as usize)?;
         }
-        let chead = *chead_p;
-        let nchead = &raw mut (*src).nchead;
-        let hvalid = &raw mut (*src).hvalid;
-        let hstale = &raw mut (*src).hstale;
+        let chead = src.chead;
         let mut rank = 0u32;
-        if !*hvalid {
-            *nchead = 0;
+        if !src.hvalid {
+            src.nchead = 0;
             for i in 0..nseg {
                 if cursor_head(src, segs.add(i as usize), &mut rank) {
-                    *chead.add(*nchead as usize) = ((rank as u64) << 32) | (i as u32 as u64);
-                    *nchead += 1;
+                    *chead.add(src.nchead as usize) = ((rank as u64) << 32) | (i as u32 as u64);
+                    src.nchead += 1;
                 }
             }
-            let slice = crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize);
+            let slice = crate::guard::opt_slice_mut(chead, src.nchead.max(0) as usize);
             heapify(slice, u64::lt);
-            *hvalid = true;
-        } else if *hstale {
+            src.hvalid = true;
+        } else if src.hstale {
             let i = (*chead as u32) as usize;
             if cursor_head(src, segs.add(i), &mut rank) {
                 *chead = ((rank as u64) << 32) | (i as u32 as u64);
             } else {
-                *nchead -= 1;
-                *chead = *chead.add(*nchead as usize);
+                src.nchead -= 1;
+                *chead = *chead.add(src.nchead as usize);
             }
-            sift_down(crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize), 0, u64::lt);
+            sift_down(crate::guard::opt_slice_mut(chead, src.nchead.max(0) as usize), 0, u64::lt);
         }
-        *hstale = false;
+        src.hstale = false;
         Ok(())
     }
 }
-unsafe fn cursor_best(src: *mut crate::abi::src::SiftColSourceC) -> Result<*mut ColCursorC, SiftError> {
+unsafe fn cursor_best(src: &mut SiftColSourceC) -> Result<*mut ColCursorC, SiftError> {
     unsafe {
-        let segs: *mut ColCursorC = (*src).seg;
+        let segs: *mut ColCursorC = src.seg;
         loop {
             cursor_heap_top(src)?;
-            let nchead: c_int = (*src).nchead;
+            let nchead: c_int = src.nchead;
             if nchead <= 0 {
                 return Ok(ptr::null_mut());
             }
-            let chead: *const u64 = (*src).chead;
+            let chead: *const u64 = src.chead;
             let c = segs.add((*chead as u32) as usize);
             if !bound_excludes(src, c, cursor_unit(src, c))? {
                 return Ok(c);
             }
-            (*src).cnt.units_pruned += 1;
+            src.cnt.units_pruned += 1;
             cursor_step(src, c);
-            (*src).hstale = true;
+            src.hstale = true;
         }
     }
 }
-unsafe fn cursor_next_kept(c: *const ColCursorC, u: u32) -> u32 {
+unsafe fn cursor_next_kept(back: bool, c: *const ColCursorC, u: u32) -> u32 {
     unsafe {
-        if (*(*c).src).back {
+        if back {
             return ((*c).cur..u).rev().find(|&x| bit_test((*c).keep, x)).unwrap_or(u32::MAX);
         }
         let start = u + 1;
         if let Some(found) = (start..(*c).end).find(|&x| bit_test((*c).keep, x)) {
             return found;
         }
-        if !(*(*c).src).ahead_kept.is_null() {
+        if !(*c).ahead_kept.is_null() {
             let nu = next_ahead_unit(c, start.max((*c).end));
             if nu < seg_nsb(&*(*c).seg) {
                 return nu;
@@ -439,15 +426,11 @@ unsafe fn cursor_next_kept(c: *const ColCursorC, u: u32) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn sel_alloc_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
-    n: u32,
-    sel: *mut SiftColSelC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sel_alloc_impl(src: &SiftColSourceC, n: u32, sel: *mut SiftColSelC) -> Result<(), SiftError> {
     unsafe {
         (*sel).n = n;
         (*sel).nwords = col_nwords(n) as u32;
-        (*sel).bits = alloc_zero_in_typed::<u64>((*src).arena, (*sel).nwords as usize + 1)?;
+        (*sel).bits = alloc_zero_in_typed::<u64>(src.arena, (*sel).nwords as usize + 1)?;
         (*sel).count = 0;
         Ok(())
     }

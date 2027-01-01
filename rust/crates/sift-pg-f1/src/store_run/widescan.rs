@@ -4,8 +4,8 @@ use crate::abi::ws::{
     SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP, SIFT_COLW_ALL, SIFT_COLW_IN, SIFT_COLW_ISNULL, SIFT_COLW_NAN,
     SIFT_COLW_NONE, SIFT_COLW_NONNULL, SIFT_COLW_NONNULL_NONAN, SIFT_COLW_NOTIN, SIFT_COLW_NOTNULL, SIFT_COLW_PRED,
     SIFT_COLW_SHAPE, SIFT_COLW_SHAPE_FIRST, SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC, SiftColZoneC,
-    colw_alts_try, cseg_meta, cseg_prune_try, cseg_zone_try, ctest_make_try, datum_values_try, def_is_image,
-    def_is_wide, interval_lanes_try, num_class_try, numeric_image_try, numeric_wide_key_try, shape_apply_try,
+    cseg_meta, cseg_prune_try, cseg_zone_try, ctest_make_try, datum_values_try, def_is_image, def_is_wide,
+    interval_lanes_try, num_class_try, numeric_image_try, numeric_wide_key_try, shape_alternatives, shape_apply_try,
     shape_test_try, sift_col_sel_count, sift_rs_col_filter, sift_rs_col_filter_lane, sift_rs_col_read,
     sift_rs_col_sel_alloc, sift_rs_col_zone,
 };
@@ -56,7 +56,7 @@ unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
 fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftColSelC, SiftError> {
     unsafe {
         let s_ptr = alloc_typed_in::<SiftColSelC>(ptr::null_mut(), 1, false)?;
-        host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s_ptr))?;
+        host_result!(sift_rs_col_sel_alloc(&*unit.src.cast(), base.n, s_ptr))?;
         let s = &mut *s_ptr;
         sift_pg_base::guard::copy_opt(base.bits, s.bits, base.nwords as usize);
         s.count = base.count;
@@ -291,24 +291,21 @@ unsafe fn colw_prune_impl(
             return prune(p, keep);
         }
         if (p.op as u32) == SIFT_COL_CMP_SHAPE {
-            let mut alt = [ptr::null::<SiftColPredC>(); 2];
-            let mut npred: [c_int; 2] = [0; 2];
-            let wt = (*p.vals).v as *const SiftColWTestC;
-            let nalt: c_int =
-                host_out(0, |nalt, eb| colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), nalt, eb))?;
+            let test = &*((*p.vals).v as *const SiftColWTestC);
             let nwords = crate::abi::ws::col_nwords(nsb as usize);
             let mut any = vec![0u64; nwords.max(8)];
             let mut kept = vec![0u64; nwords.max(8)];
-            for a in 0..(nalt as usize) {
+            let alternatives = shape_alternatives(test)?;
+            for alternative in &alternatives {
                 sift_pg_base::guard::copy_opt(keep, kept.as_mut_ptr(), nwords);
-                for ap in opt_slice(alt[a], npred[a].max(0) as usize) {
+                for ap in *alternative {
                     prune(ap, kept.as_mut_ptr())?;
                 }
                 for w in 0..nwords {
                     any[w] |= kept[w];
                 }
             }
-            if nalt > 0 {
+            if !alternatives.is_empty() {
                 sift_pg_base::guard::copy_opt(any.as_ptr(), keep, nwords);
             }
             return Ok(());

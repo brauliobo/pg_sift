@@ -141,7 +141,7 @@ fn journal_row(
             let rtd = pg_leaf!(RootDescriptor; i32s_0: att, p0: heap.as_ptr()).try_run()?;
             let mut rec = SiftTombC { key: 0, xid: 0, cid: 0, succ: 0, kind: 0, flags: 0, seq: 0 };
             if journal_record(index, rtd.u32s_0, key, true, kind, flags, &mut rec)? {
-                tomb_hold_impl(index.as_ptr(), &rec)?;
+                tomb_hold_impl(index, &rec)?;
             }
         }
         Ok(())
@@ -150,11 +150,11 @@ fn journal_row(
 pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u64, SiftError> {
     unsafe {
         let index_p = index.as_ptr();
-        let mut log_p = col_log_impl(index_p, true)?;
+        let mut log_p = col_log_impl(index, true)?;
         if log_p.is_null() {
             let mut eb = SiftErrBuf::default();
             check_host_st(sift_rs_col_log_create(index_p, &mut eb), &eb)?;
-            log_p = col_log_impl(index_p, true)?;
+            log_p = col_log_impl(index, true)?;
         }
         let log = &*log_p.cast::<CSiftTombLog>();
         if log.keys_cover && log.keys.lineage != 0 {
@@ -168,7 +168,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
         }
         if !log.keys_cover {
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 2, p0: index_p, p1: log_p).try_run()?;
-            log_p = col_log_impl(index_p, true)?;
+            log_p = col_log_impl(index, true)?;
         }
         let mut lineage = 0u64;
         while lineage == 0 {

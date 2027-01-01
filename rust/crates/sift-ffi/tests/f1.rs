@@ -2,15 +2,15 @@
 mod no_server;
 
 use core::ptr;
+use sift_f1_col::wide_codec::{NumImgDigits, numimg_digits};
+use sift_f1_store::chunk::codes_below;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
-use sift_abi::SiftErrBuf;
 use sift_f1_store::mirror::{Mirror, MirrorRange};
 use sift_f1_store::seg_blocks::seg_mirror_sum;
 use sift_pg_col::host::types::SiftColSchema;
-use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
 use sift_pg_f1::core::misc_state::{
     SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due, sift_rs_f1_track_made_before,
     sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached, sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
@@ -23,8 +23,8 @@ use sift_pg_f1::core::tbl_cost::{
     sift_rs_f1_tbl_window_distinct,
 };
 use sift_pg_f1::core::wide::{
-    SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_digits, sift_col_numimg_from_text, sift_col_numimg_to_text,
-    sift_col_numimg_valid, sift_col_w128_to_decimal,
+    SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_from_text, sift_col_numimg_to_text, sift_col_numimg_valid,
+    sift_col_w128_to_decimal,
 };
 use sift_pg_f1::core::xstamp::{SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_xstamp_union, sift_xwait_note};
 use sift_pg_f1::pagg::rollup_read::sift_cpagg_leaves;
@@ -62,26 +62,9 @@ fn wide_decimal_w128_and_numimg_roundtrip() {
     let rendered = unsafe { core::ffi::CStr::from_ptr(out.as_ptr()) }.to_str();
     assert_eq!(rendered, Ok("-987654.3210"));
 
-    let mut neg = false;
-    let mut exp10 = 0i32;
     let mut dig = [0u8; 32];
-    let mut nd = 0u32;
-    // SAFETY: all input/output pointers are valid for their declared capacities.
-    let kind = unsafe {
-        sift_col_numimg_digits(
-            opt_slice(img.as_ptr(), ilen as usize),
-            ilen,
-            &mut neg,
-            &mut exp10,
-            dig.as_mut_ptr(),
-            dig.len() as u32,
-            &mut nd,
-        )
-    };
-    assert_eq!(kind, 2);
-    assert!(neg);
-    assert_eq!(exp10, 6);
-    assert_eq!(nd, 9);
+    let digits = numimg_digits(&img[..ilen as usize], &mut dig);
+    assert_eq!(digits, NumImgDigits::Finite { neg: true, exp10: 6, nd: 9 });
 }
 
 #[test]
@@ -133,12 +116,8 @@ fn calendar_super_leaf_and_codes_below_work() {
     assert_eq!(sl.sum_lo, 180);
     assert_eq!(sl.sumsq_lo, 4200);
 
-    let codes = [0u32, 3, 7];
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: `codes` has 3 elements and `eb` is valid for writes.
-    assert!(unsafe { sift_rs_ccodes_below(codes.as_ptr(), 3, 8, &mut eb) }.is_ok());
-    // SAFETY: `codes` has 3 elements and `eb` is valid for writes.
-    assert!(!unsafe { sift_rs_ccodes_below(codes.as_ptr(), 3, 7, &mut eb) }.is_ok());
+    assert!(codes_below(&[0, 3, 7], 8).is_ok());
+    assert!(codes_below(&[0, 3, 7], 7).is_err());
 }
 
 #[test]

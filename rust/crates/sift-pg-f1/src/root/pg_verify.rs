@@ -333,23 +333,28 @@ pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
         Ok(())
     }
 }
+fn scope_columns<'a>(ns: usize, read: impl Fn(usize) -> &'a [bool]) -> Result<[&'a [bool]; SIFT_SCOPE_MAX], SiftError> {
+    let mut scols: [&[bool]; SIFT_SCOPE_MAX] = [&[]; SIFT_SCOPE_MAX];
+    let columns = scols.get_mut(..ns).ok_or_else(|| SiftError::corrupt_index("too many scopes"))?;
+    for (s, cols) in columns.iter_mut().enumerate() {
+        *cols = read(s * SIFT_COL_MAX_COLS);
+    }
+    Ok(scols)
+}
 pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
         let (segs, _, _, _, _, _, _) = snap_details(info.snap)?;
         let seg_at = info.seg.offset_from(segs) as i32;
-        let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
-        for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-            scols[s] = cv.scope_cols.add(s * SIFT_COL_MAX_COLS);
-        }
+        let ns = cv.nscope.max(0) as usize;
+        let scols = scope_columns(ns, |offset| opt_slice(cv.scope_cols.add(offset), (*cv.schema).ncols()))?;
         vfy_step_segment_impl(
             core::ptr::from_mut(cv).cast(),
             cv.index,
             cv.schema,
-            cv.nscope,
-            cv.scope_leaf,
-            scols.as_ptr(),
+            opt_slice(cv.scope_leaf, ns),
+            &scols[..ns],
             cv.segcx,
             cv.batch,
             info.seg,
@@ -429,19 +434,10 @@ pub(super) unsafe fn vfy_step_scope(sh: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
-        let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
-        for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-            scols[s] = cv.scope_cols.add(s * SIFT_COL_MAX_COLS);
-        }
+        let ns = cv.nscope.max(0) as usize;
+        let scols = scope_columns(ns, |offset| opt_slice(cv.scope_cols.add(offset), (*cv.schema).ncols()))?;
         sort_rows(cv)?;
-        vfy_step_scope_impl(
-            core::ptr::from_mut(cv).cast(),
-            cv.schema,
-            cv.nscope,
-            cv.scope_leaf,
-            scols.as_ptr(),
-            &VFY_CBS,
-        )
+        vfy_step_scope_impl(core::ptr::from_mut(cv).cast(), opt_slice(cv.scope_leaf, ns), &scols[..ns], &VFY_CBS)
     }
 }
 pub(super) unsafe fn vfy_step_extra(ck: *mut c_void, sh: *mut c_void) -> Result<bool, SiftError> {
@@ -517,8 +513,7 @@ pub(super) unsafe fn vfy_heap_cb(
         };
         let mut row = SiftColRowC::default();
         let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: &raw mut row, p6: hc.tmp).try_run()?;
-        let mut heap_rh = RowHashC::default();
-        vfy_row_hash_impl(cv.schema, (&raw const row).cast(), key, ptr::null(), &mut heap_rh);
+        let heap_rh = vfy_row_hash_impl(&*cv.schema, &row, key, None);
         let diff = if found.strovf { found.rest != heap_rh.rest } else { found.hash != heap_rh.hash };
         if diff {
             let msg = format!("The values of heap tuple ({blk},{off}) differ from the index's.");

@@ -119,9 +119,9 @@ pub(crate) fn tombs_discard_impl() {
         slot.ents.clear();
     }
 }
-pub(crate) fn tomb_hold_impl(index: *mut sift_abi::HostRel, ent: &SiftTombC) -> Result<(), SiftError> {
+pub(crate) fn tomb_hold_impl(index: &sift_abi::HostRel, ent: &SiftTombC) -> Result<(), SiftError> {
     unsafe {
-        let meta = rel_meta_info(index)?;
+        let meta = rel_meta_info(index.as_ptr())?;
         if meta.known_out {
             return Ok(());
         }
@@ -158,17 +158,11 @@ pub(crate) fn tomb_hold_impl(index: *mut sift_abi::HostRel, ent: &SiftTombC) -> 
         Ok(())
     }
 }
-fn journal_hold(
-    index: *mut sift_abi::HostRel,
-    keytype: u32,
-    values: *const usize,
-    attno: c_int,
-) -> Result<(), SiftError> {
+fn journal_hold(index: &sift_abi::HostRel, keytype: u32, val: u64) -> Result<(), SiftError> {
     unsafe {
         let mut rec = SiftTombC::default();
-        let val = (*values.add((attno - 1) as usize)) as u64;
         let r_cr =
-        pg_leaf!(RootPage; i32s_0: 1, p0: index, p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val).try_run()?
+        pg_leaf!(RootPage; i32s_0: 1, p0: index.as_ptr(), p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val).try_run()?
     ;
         if r_cr.b0 {
             tomb_hold_impl(index, &rec)?;
@@ -214,8 +208,8 @@ pub(crate) unsafe fn supersede_impl(
                         flags: 0,
                         seq: 0,
                     };
-                    tomb_hold_impl(index, &ent)?;
-                    journal_hold(index, p.key_typid, values, p.attno)?;
+                    tomb_hold_impl(&*index, &ent)?;
+                    journal_hold(&*index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
                 }
                 return Ok(());
             }
@@ -223,7 +217,7 @@ pub(crate) unsafe fn supersede_impl(
         let (found, old_blk, old_off) =
             sup_probe_rs(index, heap, p.uoid, p.is_heap_am, p.attno, p.hatt, values, new_blk, new_off, succ)?;
         if found {
-            journal_hold(index, p.key_typid, values, p.attno)?;
+            journal_hold(&*index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
         }
         let xid2 = xid_op(1)?;
         let cid2 = stmt_cid_impl()?;
@@ -260,7 +254,7 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut sift_abi::HostRel, t
                 flags: 0,
                 seq: 0,
             };
-            tomb_hold_impl(index, &ent)
+            tomb_hold_impl(&*index, &ent)
         });
     }
 }

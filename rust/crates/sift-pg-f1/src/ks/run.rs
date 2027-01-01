@@ -54,14 +54,14 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     if ks.total != 0 {
         return Ok(false);
     }
-    host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel, output, err) })
+    host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel_ptr(), output, err) })
 }
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_host::SiftError> {
     unsafe {
         let empty = is_uninitialized(ks)?;
-        let snap = KeyDirectory::read(&*ks.rel, empty)?;
+        let snap = KeyDirectory::read(ks.rel(), empty)?;
         if !ks.has_runs || ks.version != snap.version {
-            let runs = dir_runs(&*ks.rel, snap.segments(), ks.epoch)?;
+            let runs = dir_runs(ks.rel(), snap.segments(), ks.epoch)?;
             sift_ks_visit(KS_VISIT_REFRESH_RUNS);
             ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
             ks.runs = runs;
@@ -73,13 +73,13 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_hos
 }
 pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        let key = rel_key(&*ks.rel, ks.epoch, e.generation);
+        let key = rel_key(ks.rel(), ks.epoch, e.generation);
         let cached = ks.get_cached(key);
         if !cached.is_null() {
             return Ok(cached);
         }
         if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
-            return Err(ks_corrupt(&*ks.rel, "a run is shorter than its header"));
+            return Err(ks_corrupt(ks.rel(), "a run is shorter than its header"));
         }
         let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
         let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
@@ -87,9 +87,9 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
         let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
         let admitted = host_out(false, |output, err| {
             sift_ks_read_run_try(
-                ks.rel,
+                ks.rel_ptr(),
                 e,
-                ks.view_cx,
+                ks.view_cx(),
                 &mut vhead_bytes,
                 &mut cdict_hdr,
                 &mut dict,
@@ -99,18 +99,18 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
             )
         })?;
         let head = VRunHead::decode(&vhead_bytes)
-            .map_err(|_| ks_corrupt(&*ks.rel, "a run does not match its directory entry"))?;
+            .map_err(|_| ks_corrupt(ks.rel(), "a run does not match its directory entry"))?;
         if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
             if !info.mcxt.is_null() {
                 sift_ks_mcxt_delete(info.mcxt);
             }
-            return Err(ks_corrupt(&*ks.rel, "a run does not match its directory entry"));
+            return Err(ks_corrupt(ks.rel(), "a run does not match its directory entry"));
         }
         if dict.is_null() || info.n != head.n || !info.stored_order {
             if !info.mcxt.is_null() {
                 sift_ks_mcxt_delete(info.mcxt);
             }
-            return Err(ks_corrupt(&*ks.rel, "a run does not parse"));
+            return Err(ks_corrupt(ks.rel(), "a run does not parse"));
         }
         ks.put_cached(key, dict.cast(), info.mcxt, admitted);
         Ok(dict.cast())
@@ -126,7 +126,7 @@ pub(crate) fn get_string(
             refresh_view(ks)?;
         }
         if u64::from(code) >= ks.total {
-            return Err(ks_corrupt(&*ks.rel, "a code is past the codes of the store"));
+            return Err(ks_corrupt(ks.rel(), "a code is past the codes of the store"));
         }
         let idx = find_run_for_code(&ks.runs, u64::from(code));
         let e = ks.runs[idx];
@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::Sif
         }
         let (rel, view_cx) = {
             let ks = &*ks_ptr.cast::<RsKeyStore>();
-            (ks.rel, ks.view_cx)
+            (ks.rel_ptr(), ks.view_cx())
         };
         host_result!(sift_ks_close_rel_try(rel, view_cx))
     }

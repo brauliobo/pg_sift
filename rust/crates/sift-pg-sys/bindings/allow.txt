@@ -513,6 +513,7 @@ InitializeParallelDSM
 InstrEndLoop
 InstrStartParallelQuery
 Instrumentation
+Int8LessOperator
 Integer
 InterruptHoldoffCount
 InterruptPending
@@ -1113,11 +1114,13 @@ Trigger
 TupleDesc
 TupleDescCopyEntry
 TupleDescData
+TupleDescFinalize
 TupleDescInitEntry
 TupleDescInitEntryCollation
 TupleTableSlot
 TupleTableSlotOps
 TuplesortInstrumentation
+TuplesortSpaceType
 Tuplesortstate
 Tuplestorestate
 Type

@@ -38,7 +38,7 @@ static inline void sift_cfound_put(SiftColBatch *view, int leaf, const SiftColVa
 	sift_f1_enc_raise(sift_rs_cfound_put(view, leaf, v, &eb), &eb);
 }
 #ifdef SIFT_TESTING
-int64		sift_test_cut_sort_rows = 0, sift_test_cut_sort_disk_kb = 0, sift_test_cut_sort_cut = 0, sift_test_cut_probes = 0;
+int64		sift_test_cut_probes = 0;
 bool		sift_test_col_loose_inputs = false, sift_test_col_merge_eager = false;
 int			sift_test_scope_sample_blocks = 0;
 uint64		sift_col_gdead_stat[3], sift_test_seg_flip_at = UINT64_MAX;
@@ -57,19 +57,6 @@ typedef struct KeycolsRelInfoC {
 	bool		key_cut;
 	int			ncut, cut[8], indnatts, indnkeyatts;
 } KeycolsRelInfoC;
-typedef struct SortKeys {
-	int64		key[SIFT_COL_CUT_MAX + 1];
-	bool		isnull[SIFT_COL_CUT_MAX + 1];
-	uint32		ver[2];
-} SortKeys;
-typedef struct SortPgBundle {
-	MemoryContext cx;
-	int			nleaf, work_kb;
-	AttrNumber	att[SIFT_COL_CUT_MAX + 1];
-	TupleDesc	desc;
-	Tuplesortstate *ts;
-	TupleTableSlot *put, *get;
-} SortPgBundle;
 typedef struct SiftScopeFillHead {
 	SiftColFill hook;
 	SiftColFill *conn;
@@ -127,15 +114,6 @@ static void write_options(Relation index, List *defs, bool reset, bool validate)
 		CommandCounterIncrement();
 		sift_maint_options_written(index);
 	}
-}
-static void r3_ts_start(SortPgBundle *b) {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
-	Oid			ops[SIFT_COL_CUT_MAX + 1], coll[SIFT_COL_CUT_MAX + 1] = {InvalidOid};
-	bool		nulls[SIFT_COL_CUT_MAX + 1] = {false};
-	for (int i = 0; i <= b->nleaf; i++)
-		ops[i] = Int8LessOperator;
-	b->ts = tuplesort_begin_heap(b->desc, b->nleaf + 1, b->att, ops, coll, nulls, b->work_kb, NULL, TUPLESORT_NONE);
-	MemoryContextSwitchTo(old);
 }
 static void r3_hook_batch(SiftColFill *h, SiftColBatch *v) { ((SiftScopeFillHead *) h)->conn->batch(((SiftScopeFillHead *) h)->conn, v); }
 static SiftConnStamp r3_hook_stamp(const SiftColFill *h, int i) { return ((const SiftScopeFillHead *) h)->conn->stamp(((const SiftScopeFillHead *) h)->conn, i); }
@@ -225,105 +203,6 @@ SiftStatus sift_pg_f1_col_rel(void *ptr, void *cut_out, uint64 *out_result, Sift
 	SIFT_HOST_CATCH();
 	return status;
 }
-SiftStatus sift_pg_f1_sort_create(void *ptr, int64 num, int64 num2, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SortPgBundle *b = ptr;
-	{
-		MemoryContext cx = ptr;
-		int			nl = (int) num;
-		TupleDesc	desc = CreateTemplateTupleDesc(nl + 2);
-		b = MemoryContextAllocZero(cx, sizeof(SortPgBundle));
-		for (int i = 0; i <= nl; i++)
-		TupleDescInitEntry(desc, i + 1, "k", INT8OID, -1, 0);
-		TupleDescInitEntry(desc, nl + 2, "row", BYTEAOID, -1, 0), sift_tupdesc_finalize(desc);
-		*b = (SortPgBundle){.cx = cx, .nleaf = nl, .work_kb = (int) num2, .desc = desc, .put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual), .get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple)};
-		for (int i = 0; i <= nl; i++)
-		b->att[i] = i + 1;
-		{
-			*out_result = (r3_ts_start(b), (uint64) (uintptr_t) b);
-			goto done;
-		}
-	}
-	done: );
-}
-SiftStatus sift_pg_f1_sort_start(void *pg_ts, SiftErrBuf *err) {
-	CF_TRY(err, SortPgBundle *b = pg_ts;
-	r3_ts_start(b));
-}
-SiftStatus sift_pg_f1_sort_end(void *pg_ts, bool count_stats, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-		SortPgBundle *b = pg_ts;
-		if (b->ts != NULL) {
-#ifdef SIFT_TESTING
-			if (count_stats) {
-				TuplesortInstrumentation st;
-				tuplesort_get_stats(b->ts, &st);
-				if (st.spaceType == SORT_SPACE_TYPE_DISK)
-				sift_test_cut_sort_disk_kb += st.spaceUsed;
-			}
-#endif
-			tuplesort_end(b->ts), b->ts = NULL;
-		}
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-SiftStatus sift_pg_f1_sort_put(void *pg_ts, void *ptr, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, SortPgBundle *b = pg_ts;
-	{
-		const SortKeys *k = ptr;
-		ExecClearTuple(b->put);
-		for (int i = 0; i <= b->nleaf; i++)
-		b->put->tts_isnull[i] = k->isnull[i], b->put->tts_values[i] = Int64GetDatum(k->key[i]);
-		b->put->tts_isnull[b->nleaf + 1] = false, b->put->tts_values[b->nleaf + 1] = PointerGetDatum(ptr2), ExecStoreVirtualTuple(b->put), tuplesort_puttupleslot(b->ts, b->put);
-	});
-}
-SiftStatus sift_pg_f1_sort_perform(void *pg_ts, uint64 value, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-		SortPgBundle *b = pg_ts;
-		{
-			tuplesort_performsort(b->ts);
-			if (value > 0) {
-#ifdef SIFT_TESTING
-				TuplesortInstrumentation st;
-				tuplesort_get_stats(b->ts, &st);
-				sift_test_cut_sort_rows += value;
-				if (st.spaceType == SORT_SPACE_TYPE_DISK) {
-					sift_test_cut_sort_disk_kb += st.spaceUsed;
-					SIFT_SPILL_GATE(SIFT_TEST_PHASE_COL_SORT_SPILL);
-				}
-#endif
-				elog(DEBUG1, "sift_col merge: %llu rows sorted", (unsigned long long) value);
-			}
-		}
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-SiftStatus sift_pg_f1_sort_next(void *pg_ts, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SortPgBundle *b = pg_ts;
-	{
-		bool		isnull;
-		{
-			*out_result = (b->ts == NULL || !tuplesort_gettupleslot(b->ts, true, false, b->get, NULL))
-							  ? 0
-							  : (uint64) (uintptr_t) VARDATA_ANY(
-									DatumGetByteaPP(slot_getattr(b->get, b->nleaf + 2, &isnull)));
-			goto done;
-		}
-	}
-	done: );
-}
-SiftStatus sift_pg_f1_sort_drop(void *pg_ts, SiftErrBuf *err) {
-	CF_TRY(err, SortPgBundle *b = pg_ts;
-	{
-		ExecDropSingleTupleTableSlot(b->put), ExecDropSingleTupleTableSlot(b->get);
-	});
-}
-SiftStatus sift_pg_f1_spill_gate(uint64 value, int64 nranges, SiftErrBuf *err) {
-	CF_TRY(err, SIFT_SPILL_GATE(SIFT_TEST_PHASE_COL_SORT_SPILL);
-	elog(DEBUG1, "sift_col merge: %llu rows in %d key ranges", (unsigned long long) value, (int) nranges));
-}
-SiftStatus sift_pg_f1_mem_allocset_create(void *parent, void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mem_allocset_create(parent, name)); }
 SiftStatus sift_pg_f1_memory_context_switch_to(void *cx, void *si, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(cx);
 	initStringInfo(si);

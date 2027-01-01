@@ -1,5 +1,5 @@
 use super::*;
-pub(crate) use crate::core::wide::{sift_col_numimg_digits, sift_col_numimg_to_text};
+pub(crate) use crate::core::wide::sift_col_numimg_to_text;
 pub(crate) use crate::pagg::unit::sift_rs_col_unit_except;
 pub use crate::pagg::unit::{
     col_unit_src_presence, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_hll,

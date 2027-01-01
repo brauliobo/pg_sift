@@ -1,11 +1,14 @@
 use crate::abi::F1SchemaView;
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SiftColSBRefC,
-    SuperHeaderC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init,
+    SuperHeaderC, sift_r3_mcxt_current, sift_r3_si_init,
 };
-use crate::common::host_out;
+use crate::c::CAbiHost;
+
 use crate::common::zero_si;
-use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
+use crate::core::unit_read::unit_chunk;
+use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
+use crate::leaf::helpers::create_context;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{
@@ -21,7 +24,7 @@ use crate::seg::pagg_super::{
 use crate::seg::pagg_super_exports::super_agg;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
-use crate::seg::{SIFT_COL_PAD, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk};
+use crate::seg::{SIFT_COL_PAD, seg_corrupt};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
 use crate::table::col::runs::SiftCPaggColC;
 use core::ptr;
@@ -151,18 +154,14 @@ fn verify_key_cube(
                 if !need[c] {
                     continue;
                 }
-                let mut ch = SiftCChunkC::default();
-                let ok_ch = host_out(false, |output, err| sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err))?;
-                if !ok_ch || ch.n != nrows {
+                let Some(ch) = unit_chunk(&v, c)?.filter(|chunk| chunk.n == nrows) else {
                     return Err(seg_corrupt(format!(
                         "Unit {u} of key group {k} has no chunk of {nrows} rows for leaf {c}, which its cube reads."
                     )));
-                }
-                sift_pg_base::host_result!(sift_r3_cchunk_decode(&ch, val_vecs[c][at as usize..].as_mut_ptr()))?;
-                let words = nrows.div_ceil(64) as usize;
+                };
+                ch.keys_into(&CAbiHost, &mut val_vecs[c][at as usize..])?;
                 for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
-                    let bitmap = opt_slice(src, words);
-                    crate::common::append_bitmap(dst, at, bitmap, nrows);
+                    crate::common::append_bitmap(dst, at, &src.to_words().unwrap_or_default(), nrows);
                 }
                 let store = def.store;
                 ready[c] = ready[c] && store != crate::table::col::api::SIFT_COLS_VAR && ch.enc != SIFT_COLENC_ISTR;
@@ -269,7 +268,7 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
         };
         let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
-        let cx = sift_r3_mcxt_create(cur, c"sift col verify superunits", false)?;
+        let cx = create_context(cur, c"sift col verify superunits", false)?;
         let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {

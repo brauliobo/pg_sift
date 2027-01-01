@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     unsafe {
         let sp = &*s;
         let (is_table, rd, rels, snap, cx, quals) =
-            (sp.r#in.is_table, sp.rd, sp.rels, sp.snap, sp.cx, sp.quals as *const u8);
+            (sp.r#in.is_table, sp.reader(), sp.rels, sp.snap, sp.cx, sp.quals as *const u8);
         let view = if range.is_null() { ptr::null() } else { (*range).view };
         if is_table {
             *out = rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view)?;
@@ -91,7 +91,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             sp.r#in.is_table,
             sp.lay,
             sp.rels,
-            sp.rd,
+            sp.reader(),
             McxtRef::from_raw(sp.cx),
         );
         let lay = &*lay_ptr;
@@ -310,10 +310,10 @@ pub(crate) unsafe fn f1_source_open_impl(
             let (indexoid, is_table) = (sp.r#in.indexoid, sp.r#in.is_table);
             let mut rels = SiftF1RelC { rel: ptr::null_mut(), heap: ptr::null_mut() };
             f1_rel_open_try(indexoid, is_table, &mut rels)?;
-            let rd = sift_f1_reader_of(is_table);
+            let rd = reader_for(is_table);
             let target_rel = if is_table { rels.heap } else { rels.rel };
             sp.rels = rels;
-            sp.rd = rd;
+            sp.rd = ptr::from_ref(rd).cast();
             let lay = rd_layout_try(rd, target_rel)?;
             sp.lay = lay;
             crate::leaf::pg::f1_src_bridge_begin(ptr::from_mut(sp).cast(), scan.bridge.cast())?;
@@ -326,14 +326,14 @@ pub(crate) unsafe fn f1_source_open_impl(
             sp.view = if scan.range.is_null() { ptr::null() } else { (*scan.range).view };
             let src = sp.src;
             if !scan.cube.is_null() {
-                rd_super(rd.cast(), src, true);
+                rd_super(rd, src, true);
             }
             src_open_post_try(sp, scan)?;
             if !scan.keep.is_null() {
-                rd_select(rd.cast(), src, scan.keep);
+                rd_select(rd, src, scan.keep);
             }
             if !scan.elems.is_null() {
-                rd_elems(rd.cast(), src, scan.elems);
+                rd_elems(rd, src, scan.elems);
             }
             f1_src_prune_begin_impl(ptr::from_mut(sp).cast(), scan)?;
             Ok(())

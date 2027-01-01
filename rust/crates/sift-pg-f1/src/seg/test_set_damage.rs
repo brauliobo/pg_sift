@@ -1,8 +1,8 @@
-use crate::common::host_out;
+use crate::c::CAbiHost;
 use crate::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
-use crate::core::chunk_dec::sift_rs_cchunk_decode;
-use crate::core::unit_read::{sift_rs_cunit_chunk, sift_rs_cunit_keys};
-use crate::core::{SiftCChunkC, SiftCUnitViewC};
+use crate::core::SiftCUnitViewC;
+use crate::core::enc::stored_bits;
+use crate::core::unit_read::{sift_rs_cunit_keys, unit_chunk};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{UnitRecord, cseg_unit};
 use crate::seg::segment::Segment;
@@ -16,10 +16,11 @@ use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_base::zero::FromZeros;
+
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
 fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(UnitRecord<'_>, SiftCUnitViewC), SiftError> {
@@ -30,16 +31,23 @@ fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(UnitRecord<'_>, Sift
     }
     Ok((record, uv))
 }
-fn decode_unit_chunk_keys(uv: &SiftCUnitViewC, c: usize) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
-    unsafe {
-        let mut ch: SiftCChunkC = FromZeros::new_zeroed();
-        let has_ch = host_out(false, |output, err| sift_rs_cunit_chunk(uv, c as i32, &raw mut ch, output, err))?;
-        if !has_ch {
-            return Err(SiftError::invariant("unit has no chunk"));
-        }
-        let mut keys = vec![0i64; ch.n as usize + SIFT_COL_PAD / 8];
-        host_result!(sift_rs_cchunk_decode(&ch, keys.as_mut_ptr()))?;
-        Ok((ch, keys))
+fn decode_unit_chunk_keys(view: &SiftCUnitViewC, c: usize) -> Result<(Chunk<'_>, Vec<i64>), SiftError> {
+    // SAFETY: the caller holds the segment whose unit the view parsed.
+    let chunk = unsafe { unit_chunk(view, c) }?.ok_or_else(|| SiftError::invariant("unit has no chunk"))?;
+    let mut keys = vec![0; chunk.n as usize + SIFT_COL_PAD / 8];
+    chunk.keys_into(&CAbiHost, &mut keys)?;
+    Ok((chunk, keys))
+}
+fn chunk_column(chunk: &Chunk<'_>, keys: &[i64]) -> SiftCPaggColC {
+    SiftCPaggColC {
+        key: keys.as_ptr(),
+        nulls: stored_bits(chunk.nulls),
+        ovf: stored_bits(chunk.ovf),
+        n: chunk.n,
+        ready: true,
+        ranged: false,
+        lo: 0,
+        hi: 0,
     }
 }
 pub unsafe fn sift_rs_test_unit_set_damage(
@@ -66,16 +74,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                 let (len_u, len) = (orig.len(), orig.len() as u32);
                 let mut copy = orig.clone();
                 let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
-                let pcol = SiftCPaggColC {
-                    key: raw_keys.as_ptr(),
-                    nulls: ch.nulls,
-                    ovf: ch.ovf,
-                    n: ch.n,
-                    ready: true,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                };
+                let pcol = chunk_column(&ch, &raw_keys);
                 let mut keys = Vec::new();
                 sift_cset_keys(&pcol, &mut keys);
                 let mut s = SiftCSetC::default();
@@ -190,7 +189,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
         let _f = || {
             let seg = Segment::from_raw(seg);
             let sb_id = seg.units()[u as usize].id;
-            let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
+            let (_record, uv) = parse_seg_unit_view(seg, u)?;
             let d = &mut *d;
             for c in 0..seg.columns().len() {
                 if d.blobs >= max_blobs {
@@ -206,11 +205,11 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 let mut ords = vec![0u32; r.n as usize + 1];
                 let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
                 let mut addr = vec![0u64; ch.n as usize];
-                host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
+                host_result!(sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr()))?;
                 let pcol = SiftCPaggColC {
                     key: keys.as_ptr(),
-                    nulls: ch.nulls,
-                    ovf: ch.ovf,
+                    nulls: stored_bits(ch.nulls),
+                    ovf: stored_bits(ch.ovf),
                     n: ch.n,
                     ready: true,
                     ranged: false,

@@ -149,7 +149,7 @@ unsafe fn listed_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, key: 
     }
 }
 unsafe fn emit_tids(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     keep: *mut u64,
@@ -158,9 +158,8 @@ unsafe fn emit_tids(
 ) -> Result<bool, SiftError> {
     unsafe {
         let seg = c.seg;
-        let sp = src as *mut SiftColSourceC;
         let (nsb, flags, mut nptid, mut capptid, mut ptid) =
-            ((*(seg as *const SiftColSegmentC)).nsb, (*sp).flags, (*sp).nptid, (*sp).capptid, (*sp).ptid);
+            ((*(seg as *const SiftColSegmentC)).nsb, src.flags, src.nptid, src.capptid, src.ptid);
         let nw = col_nwords(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
         c.prun = nptid;
@@ -168,7 +167,7 @@ unsafe fn emit_tids(
         let mut done = vec![0u64; nw];
         if n > 0 && nptid > 0 {
             if *tids < *ptid.add((nptid - 1) as usize) {
-                (*sp).ptid_unsorted = true;
+                src.ptid_unsorted = true;
             }
         }
         let mut last = u32::MAX;
@@ -207,9 +206,9 @@ unsafe fn emit_tids(
             }
             k = e;
         }
-        (*sp).ptid = ptid;
-        (*sp).nptid = nptid;
-        (*sp).capptid = capptid;
+        src.ptid = ptid;
+        src.nptid = nptid;
+        src.capptid = capptid;
         for w in 0..nw {
             *keep.add(w) &= has[w] & !done[w];
         }
@@ -223,7 +222,7 @@ unsafe fn emit_tids(
     }
 }
 unsafe fn prune_point_tids(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -234,8 +233,7 @@ unsafe fn prune_point_tids(
         let seg = c.seg;
         let (nsb, seg_gen, flags, mcxt) = {
             let sg = &*(seg as *const SiftColSegmentC);
-            let sp = &*(src as *const SiftColSourceC);
-            (sg.nsb, sg.entry.seg_gen, sp.flags, sp.mcxt)
+            (sg.nsb, sg.entry.seg_gen, src.flags, src.mcxt)
         };
         let nw = col_nwords(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
@@ -306,15 +304,15 @@ unsafe fn prune_point_tids(
     }
 }
 unsafe fn intersect_tids(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     keep: *mut u64,
     tids: *const u64,
     n: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (seg, sp) = (c.seg, src as *mut SiftColSourceC);
-        let (nsb, nptid, ptid) = ((*(seg as *const SiftColSegmentC)).nsb, (*sp).nptid, (*sp).ptid);
+        let seg = c.seg;
+        let (nsb, nptid, ptid) = ((*(seg as *const SiftColSegmentC)).nsb, src.nptid, src.ptid);
         let nw = col_nwords(nsb as usize);
         let mut has = vec![0u64; nw];
         let mut last = u32::MAX;
@@ -338,7 +336,7 @@ unsafe fn intersect_tids(
                 m += 1;
             }
         }
-        (*sp).nptid = c.prun + m;
+        src.nptid = c.prun + m;
         for (w, &mask) in has.iter().enumerate().take(nw) {
             *keep.add(w) &= mask;
         }
@@ -364,11 +362,10 @@ unsafe fn next_tid_unit_run(
         Ok((u, e))
     }
 }
-unsafe fn gorder_tids_ok(src: *const crate::abi::src::SiftColSourceC, c: &ColCursorC, group: bool) -> Option<u32> {
+unsafe fn gorder_tids_ok(src: &SiftColSourceC, c: &ColCursorC, group: bool) -> Option<u32> {
     let (keyed, flags, nptid) = unsafe {
         let sg = c.seg as *const SiftColSegmentC;
-        let sp = &*(src as *const SiftColSourceC);
-        (cseg_keyed(ptr::addr_of!((*sg).entry).cast::<SiftSegEntryC>()), sp.flags, sp.nptid)
+        (cseg_keyed(ptr::addr_of!((*sg).entry).cast::<SiftSegEntryC>()), src.flags, src.nptid)
     };
     let flag_ok = if group {
         (flags & (SIFT_COLO_POINT_TIDS | SIFT_COLO_POINT_ROWS)) != 0
@@ -385,7 +382,7 @@ unsafe fn gorder_tids_ok(src: *const crate::abi::src::SiftColSourceC, c: &ColCur
     Some(limit)
 }
 unsafe fn gorder_tids_adopt(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     keep: *mut u64,
@@ -395,7 +392,7 @@ unsafe fn gorder_tids_adopt(
     unsafe { if c.ptids { intersect_tids(src, c, keep, tids, n) } else { emit_tids(src, c, i, keep, tids, n) } }
 }
 pub(super) unsafe fn prune_gorder_tids_with(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     keep: *mut u64,
@@ -418,7 +415,7 @@ pub(super) unsafe fn prune_gorder_tids_with(
     }
 }
 pub(crate) unsafe fn scan_prune_range_tids_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,

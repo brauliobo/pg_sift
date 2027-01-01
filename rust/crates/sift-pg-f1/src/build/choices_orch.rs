@@ -262,9 +262,9 @@ pub(crate) fn scan_report(
             } else {
                 nkept += 1;
             }
-            dict |= kind == 0 && lz4.n > 0;
+            dict |= kind == 1 && lz4.n > 0;
             let name = leaf_name(leaf as i32);
-            let kname = if kind == 0 { "dictionary" } else { "long strings" };
+            let kname = if kind == 1 { "dictionary" } else { "long strings" };
             let status = if lz4.n == 0 {
                 "zstd kept".to_string()
             } else if kept.n == 0 {

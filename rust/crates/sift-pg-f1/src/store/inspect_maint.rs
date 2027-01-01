@@ -144,7 +144,7 @@ pub(crate) fn insp_maint_tbl_rs(
     unsafe {
         let rel = r.rel;
         let relid = rel_info(&*rel).oid;
-        pg_leaf!(StoreColumn; p1: rel, n3: 0, n2: 0, n1: 0, n0: 9).try_call()?;
+        pg_leaf!(StoreColumn; p1: rel, n2: 0, n1: 0, n0: 9).try_call()?;
         let la = pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3).try_run()?;
         let mut t = CSiftTblMaintain::default();
         if la.b1 {

@@ -529,8 +529,6 @@ opaque_handle!(
     SiftXidHorizonCache,
     SiftXlog,
     SiftZone,
-    SortKeys,
-    SortPgBundle,
     StatusRow,
     TBMPrivateIterator,
     TmFailureData,

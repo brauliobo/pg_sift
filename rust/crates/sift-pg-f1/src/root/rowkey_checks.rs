@@ -146,7 +146,11 @@ unsafe fn other_tracker_rs(
             let other = r_po.p1;
             let ometa = rel_meta_info(other.cast());
             let same = match ometa {
-                Ok(om) if om.is_ready && om.is_col_index && super::rowkey::row_key_on_impl(other.cast()) => {
+                Ok(om)
+                    if om.is_ready
+                        && om.is_col_index
+                        && super::rowkey::row_key_on_impl(&*other.cast::<sift_abi::HostRel>()) =>
+                {
                     let rk = opt_str(other.cast(), 0);
                     let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut());
 
@@ -182,7 +186,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         let write = dk.tombstone || journal;
         let uoid = if write { row_key_unique_impl(dk.heap, hatt)? } else { INVALID_OID };
         if !(row_key_notnull_impl(dk.heap, hatt)?) || (write && uoid == INVALID_OID) {
-            let log = col_log_impl(dk.index, true)?;
+            let log = col_log_impl(&*dk.index, true)?;
             if !log.is_null() {
                 let r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
                 if r_l.u32s_4 != 0 {
@@ -197,10 +201,10 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         let mut log = ptr::null_mut();
         let mut dead = ptr::null_mut();
         if dk.tombstone {
-            log = col_log_impl(dk.index, true)?;
+            log = col_log_impl(&*dk.index, true)?;
             if log.is_null() {
-                col_log_create_impl(dk.index)?;
-                log = col_log_impl(dk.index, true)?;
+                col_log_create_impl(&*dk.index)?;
+                log = col_log_impl(&*dk.index, true)?;
             }
             if journal {
                 let r_oa = pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel).try_run()?;
@@ -343,7 +347,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                                 pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: seen_typid, u32s_1: u32::from(SIFT_TOMB_KEY_WITNESS), u64s_0: r_ga.u64s_0).try_run()?
                             ;
                                 if r_cr2.b0 {
-                                    tomb_hold_impl(dk.index, &rec)?;
+                                    tomb_hold_impl(&*dk.index, &rec)?;
                                 }
                             }
                         }

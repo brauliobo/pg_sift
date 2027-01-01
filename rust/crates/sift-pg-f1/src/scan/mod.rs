@@ -1,5 +1,5 @@
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
+use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
 use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int, c_void};
@@ -83,7 +83,6 @@ pub struct GExactC {
     pub dead: *mut u64,
     pub av: [u64; SIFT_PAGEMASK_WORDS],
 }
-/// C-ABI mirror of `ColCursor` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ColCursorC {
@@ -99,7 +98,8 @@ pub struct ColCursorC {
     pub cur: u32,
     pub end: u32,
     pub nosuper_to: u32,
-    pub src: *mut crate::abi::src::SiftColSourceC,
+    pub ahead_kept: *const u64,
+    pub super_flag: bool,
     pub ahead: u32,
     pub ahead_end: u32,
     pub ahead_skip: bool,
@@ -165,12 +165,12 @@ pub struct ColSelCacheC {
     pub bits: *mut u64,
     pub idx: *mut u32,
 }
-/// C-ABI mirror of `ColInline` (152 bytes).
+/// The inline texts of a leaf as codes in a dictionary, of all rows or of those in `have`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ColInlineC {
     pub dict: *mut SiftCDictC,
-    pub chunk: SiftCChunkC,
+    pub codes: *mut u32,
     pub id: u64,
     pub have: *mut u64,
 }
@@ -189,11 +189,9 @@ const _: () = {
     assert!(core::mem::offset_of!(ColUnitRunC, r) == 8);
     assert!(core::mem::offset_of!(ColUnitRunC, at) == 32);
 };
-/// C-ABI mirror of `ColUnit` (776 bytes on default sb-shift).
-#[repr(C)]
+/// Open unit state allocated in the source's per-unit arena.
 #[derive(Copy, Clone, Debug)]
 pub struct ColUnitC {
-    pub src: *mut crate::abi::src::SiftColSourceC,
     pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     pub u: u32,
     pub nsu: u32,
@@ -354,7 +352,5 @@ pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_h
 }
 mod hooks;
 pub use hooks::*;
-pub(crate) use pg_filter::{
-    filter_inline_text_pg_try, filter_run_window_try, load_memory_pg_try, load_stored_pg_try, unit_group_pg_try,
-};
+pub(crate) use pg_filter::filter_inline_text;
 pub(crate) use tid_visibility::{filter_tids_pg_try, vet_pg_try};

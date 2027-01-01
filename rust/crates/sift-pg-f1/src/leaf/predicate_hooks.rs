@@ -4,14 +4,14 @@ use crate::abi::ws::{SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
+use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::{
-    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec, SiftF1ReaderOps,
-    SiftStoreQuals,
+    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec, SiftStoreQuals,
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -56,29 +56,6 @@ pub(crate) unsafe fn bound_keys_cb_rs(
         *hi = cur_hi;
     }
     found
-}
-pub(crate) unsafe fn rd_begin_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    sb_lo: u32,
-    sb_hi: u32,
-    prune: *const SiftSrcPruneC,
-    nprune: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_begin(rd, src, u64::from(sb_lo), u64::from(sb_hi), prune.cast(), i64::from(nprune)) }
-}
-pub(crate) unsafe fn rd_filter_types_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    types: u32,
-    bits: *mut u64,
-    known: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::reader_filter_types(rd, src, unit.cast(), i64::from(leaf), u64::from(types), bits.cast(), known.cast())
-    }
 }
 #[inline]
 pub(crate) unsafe fn list_length(l: *const sift_abi::PgList) -> c_int {
@@ -148,119 +125,37 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
     }
     .map(|_| ())
 }
-#[inline]
-pub(crate) fn f1_idx_reader_ptr() -> *const SiftF1ReaderOps {
-    unsafe { pg::a_f1_idx_reader_ptr().cast_const() }
+sift_pg_base::pg_try_res_fns! {
+    pub(crate) rd_begin_try(rd: &SiftF1ReaderOpsC, src: *mut u8, sb_lo: u32, sb_hi: u32, prune: *const SiftSrcPruneC, nprune: c_int) -> () => (rd.begin)(src.cast(), sb_lo, sb_hi, prune, nprune);
+    pub(crate) rd_filter_types_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> () => { (rd.filter_types)(src.cast(), unit, leaf, types, bits, known); };
+    pub(crate) rd_open_try(rd: &SiftF1ReaderOpsC, heap: *mut HostRel, index: *mut HostRel, snap: *mut sift_abi::HostSnap, cx: *mut HostMemCtx, view: *const c_void) -> *mut c_void => (rd.open)(heap, index, snap, cx, view);
+    pub(crate) rd_close_try(rd: &SiftF1ReaderOpsC, src: *mut u8) -> () => (rd.close)(src.cast());
+    pub(crate) rd_next_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *mut SiftSrcUnitC) -> bool => (rd.next)(src.cast(), unit);
+    pub(crate) rd_zone_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, z: *mut SiftSrcZoneC) -> () => { if let Some(zone) = rd.zone { zone(src.cast(), unit, leaf, z); } };
+    pub(crate) rd_layout_try(rd: &SiftF1ReaderOpsC, rel: *mut HostRel) -> *const SiftSrcLayoutC => (rd.layout)(rel).cast_const();
+    pub(crate) rd_stats_try(rd: &SiftF1ReaderOpsC, rel: *mut HostRel, st_out: *mut SiftSrcStatsC) -> () => (rd.stats)(rel, st_out);
+    pub(crate) rd_split_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC) -> () => { if let Some(split) = rd.split { split(src.cast(), unit); } };
+    pub(crate) rd_vet_needed_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC) -> bool => (rd.vet_needed)(src.cast(), unit);
+    pub(crate) rd_read_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, vec: *mut SiftSrcVecC) -> () => (rd.read)(src.cast(), unit, leaf, vec);
+    pub(crate) rd_tids_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, ords: *const u32, n: c_int, tids: *mut CItemPointerData) -> () => (rd.tids)(src.cast(), unit, ords, n, tids);
 }
 #[inline]
-pub(crate) fn f1_tbl_reader_ptr() -> *const SiftF1ReaderOps {
-    unsafe { pg::a_f1_tbl_reader_ptr().cast_const() }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn rd_open_try(
-    rd: *const SiftF1ReaderOps,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    cx: *mut HostMemCtx,
-    view: *const c_void,
-) -> Result<*mut c_void, SiftError> {
-    pg::run(|err| unsafe { pg::raw::reader_open(rd, heap, index.cast(), snap, cx.cast(), view, err) })
+pub(crate) unsafe fn rd_view_size(rd: &SiftF1ReaderOpsC, src: *mut u8) -> usize {
+    unsafe { (rd.view_size)(src.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn rd_view_size(rd: *const SiftF1ReaderOps, src: *mut u8) -> usize {
-    let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
-    unsafe { (ops.view_size)(src.cast()) }
-}
-pub(crate) unsafe fn rd_close_try(rd: *const SiftF1ReaderOps, src: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_close(rd, src) }
-}
-#[inline]
-pub(crate) unsafe fn rd_has_zone(rd: *const SiftF1ReaderOps) -> bool {
-    let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
-    ops.zone.is_some()
-}
-pub(crate) unsafe fn rd_next_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *mut SiftSrcUnitC,
-) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::reader_next(rd, src, unit.cast()) }?;
-    Ok(c != 0)
-}
-pub(crate) unsafe fn rd_zone_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    z: *mut SiftSrcZoneC,
-) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::reader_zone(rd, src, unit.cast(), i64::from(leaf), z.cast(), err) })
-}
-pub(crate) unsafe fn rd_layout_try(
-    rd: *const SiftF1ReaderOps,
-    rel: *mut HostRel,
-) -> Result<*const SiftSrcLayoutC, sift_host::SiftError> {
-    let c = unsafe { pg::reader_layout(rd, rel) }?;
-    Ok(c as *const SiftSrcLayoutC)
-}
-pub(crate) unsafe fn rd_stats_try(
-    rd: *const SiftF1ReaderOps,
-    rel: *mut HostRel,
-    st_out: *mut SiftSrcStatsC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_stats(rd, rel, st_out.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn rd_super(rd: *const SiftF1ReaderOps, src: *mut u8, on: bool) {
-    let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
-    if let Some(f) = ops.super_fn {
+pub(crate) unsafe fn rd_super(rd: &SiftF1ReaderOpsC, src: *mut u8, on: bool) {
+    if let Some(f) = rd.super_fn {
         unsafe { f(src.cast(), on) };
     }
 }
-pub(crate) unsafe fn rd_split_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_split(rd, src, unit.cast()) }
-}
-pub(crate) unsafe fn rd_vet_needed_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::reader_vet_needed(rd, src, unit.cast()) }?;
-    Ok(c != 0)
-}
-pub(crate) unsafe fn rd_read_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    vec: *mut SiftSrcVecC,
-) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::reader_read(rd, src, unit.cast(), i64::from(leaf), vec.cast(), err) })
-}
-pub(crate) unsafe fn rd_tids_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    unit: *const SiftSrcUnitC,
-    ords: *const u32,
-    n: c_int,
-    tids: *mut CItemPointerData,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_tids(rd, src, unit.cast(), ords, i64::from(n), tids.cast()) }
+#[inline]
+pub(crate) unsafe fn rd_select(rd: &SiftF1ReaderOpsC, src: *mut u8, keep: *const c_void) {
+    unsafe { (rd.select)(src.cast(), keep) };
 }
 #[inline]
-pub(crate) unsafe fn rd_select(rd: *const SiftF1ReaderOps, src: *mut u8, keep: *const c_void) {
-    let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
-    unsafe { (ops.select)(src.cast(), keep) };
-}
-#[inline]
-pub(crate) unsafe fn rd_elems(rd: *const SiftF1ReaderOps, src: *mut u8, elems: *const SiftColPruneC) {
-    let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
-    if let Some(f) = ops.elems {
+pub(crate) unsafe fn rd_elems(rd: &SiftF1ReaderOpsC, src: *mut u8, elems: *const SiftColPruneC) {
+    if let Some(f) = rd.elems {
         unsafe { f(src.cast(), elems) };
     }
 }

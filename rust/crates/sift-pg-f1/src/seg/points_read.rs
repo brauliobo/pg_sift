@@ -4,10 +4,11 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS,
     SIFT_CPOINT_MODE_TIDS, SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_PK_RBITS,
     SIFT_CPOINT_RECLEN, SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD,
-    SIFT_CPOINT_VERSION_ROWS, SIFT_SEC_DICT, SIFT_SEG_KEYED, sift_r3_mcxt_create,
+    SIFT_CPOINT_VERSION_ROWS, SIFT_SEC_DICT, SIFT_SEG_KEYED,
 };
 use crate::common::align8_u64;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
+use crate::leaf::helpers::create_context;
 use crate::seg::segment::Segment;
 use crate::seg::{GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, head_cached, seg_corrupt};
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
@@ -85,7 +86,7 @@ fn keep_points(seg: Segment<'_>, points: &[PointLeafC], orders: &[GOrdLeafC]) ->
     }
     let state = seg.state();
     // SAFETY: `seg.mcxt` is the open segment's memory context; `kept` owns the cache entry.
-    let cx: *mut HostMemCtx = unsafe { sift_r3_mcxt_create(seg.mcxt, c"sift cache segment points", true)? };
+    let cx: *mut HostMemCtx = unsafe { create_context(seg.mcxt, c"sift cache segment points", true)? };
     // SAFETY: `cx` is a fresh context handed to `sift_cseg_pts_keep`, which owns all slices in it.
     let kept: McxtRef<'static> = unsafe { McxtRef::from_raw(cx) };
     let cached = kept.alloc(CachedPoints {

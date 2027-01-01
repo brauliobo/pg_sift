@@ -7,19 +7,13 @@ pub static sift_vtbl_f1_wide: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     crate::core::wide::sift_col_w128_to_decimal as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host: sift_pg_base::FnTable<38> = sift_pg_base::FnTable([
     crate::core::unit_find::sift_addr_idx_make as *const (),
     crate::core::batch::sift_cbatch_create as *const (),
     crate::core::batch_dead::sift_cbatch_mark_dead as *const (),
     crate::core::batch::sift_cbatch_reset as *const (),
-    crate::core::batch_copy::sift_cbatch_row as *const (),
-    crate::core::batch_copy::sift_cbatch_row_free as *const (),
     crate::core::enc::sift_cbatch_str_inline as *const (),
     crate::core::batch_copy::sift_cbatch_value as *const (),
-    crate::core::chunk::sift_cchunk_ovf_tag as *const (),
-    crate::core::chunk::sift_cchunk_parse as *const (),
-    crate::core::chunk::sift_cchunk_tag_bits as *const (),
-    crate::core::chunk::sift_cchunk_tags as *const (),
     crate::pagg::opt::sift_cpagg_leaf_list as *const (),
     crate::core::ctest::sift_ctest_make as *const (),
     crate::core::ctest::sift_ctest_make_strs as *const (),
@@ -36,17 +30,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable(
     crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows as *const (),
     crate::core::batch_copy::sift_rs_cbatch_add_ver as *const (),
     crate::core::batch_copy::sift_rs_cbatch_merge as *const (),
-    crate::core::chunk_dec::sift_rs_cchunk_decode as *const (),
-    crate::core::chunk_dec::sift_rs_cchunk_decode_codes as *const (),
-    crate::core::chunk_dec::sift_rs_cchunk_decode_sel as *const (),
-    crate::core::chunk::sift_rs_cchunk_istr_codes as *const (),
-    crate::core::chunk::sift_rs_cchunk_strs as *const (),
-    crate::core::ctest_run::sift_rs_cchunk_strs_length as *const (),
-    crate::core::enc::sift_rs_cchunk_zone as *const (),
-    crate::core::ctest_run::sift_rs_ccodes_below as *const (),
     crate::core::batch_copy::sift_rs_cfound_put as *const (),
-    crate::core::ctest_run::sift_rs_ctest_run as *const (),
-    crate::core::unit_read::sift_rs_cunit_chunk as *const (),
     crate::core::batch_unit::sift_rs_cunit_decode as *const (),
     crate::core::enc::sift_rs_cunit_encode as *const (),
     crate::core::unit::sift_rs_cunit_keyed_load as *const (),
@@ -65,7 +49,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<107> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<106> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
@@ -150,7 +134,6 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<107> = sift_pg_base::FnTa
     crate::scope::floor_sample::sift_rs_scope_floor_put_cb as *const (),
     crate::scope::fill::sift_rs_scope_hook_journals as *const (),
     crate::scope::fill::sift_rs_scope_hook_stamp as *const (),
-    crate::scan::unit::seg::sift_rs_unit_allvisible_vm as *const (),
     crate::scope::floor_sample::sift_scope_floor_get as *const (),
     crate::dml::seg_layout::sift_table_ddl_check_rs as *const (),
     crate::dml::aux_bulk::sift_table_layouts_rs as *const (),
@@ -177,11 +160,21 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<107> = sift_pg_base::FnTa
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg_testing: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg_testing: sift_pg_base::FnTable<16> = sift_pg_base::FnTable([
     crate::root::test_scope_sql::sift_rs_test_scope_entries as *const (),
     crate::store::directory_exports::sift_store_dir_test_chain_point as *const (),
     crate::store::directory_exports::sift_store_dir_test_leave as *const (),
     crate::store::directory_exports::sift_store_dir_test_point as *const (),
     crate::seg::test_unit_cube_damage::sift_test_cube_damage as *const (),
     crate::dml::am_slot::sift_test_tbl_sql_dispatch as *const (),
+    crate::core::chunk_test::sift_test_chunk_valid as *const (),
+    crate::core::chunk_test::sift_test_chunk_keys as *const (),
+    crate::core::chunk_test::sift_test_chunk_codes as *const (),
+    crate::core::chunk_test::sift_test_chunk_texts as *const (),
+    crate::core::chunk_test::sift_test_chunk_tags as *const (),
+    crate::core::chunk_test::sift_test_chunk_rows_of_tag as *const (),
+    crate::core::chunk_test::sift_test_chunk_zone as *const (),
+    crate::core::chunk_test::sift_test_chunk_intern as *const (),
+    crate::core::chunk_test::sift_test_chunk_select as *const (),
+    crate::core::chunk_test::sift_test_unit_chunk as *const (),
 ]);

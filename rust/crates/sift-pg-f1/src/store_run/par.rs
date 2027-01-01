@@ -1,7 +1,7 @@
 use crate::abi::ws::{
-    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att, f1_idx_reader_ptr,
-    f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try, par_unmatched_try, rd_begin_try,
-    rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try, rd_open_try, rd_view_size, rd_zone_try,
+    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att, par_end_try,
+    par_morsel_begin_try, par_morsel_try, par_unmatched_try, rd_begin_try, rd_close_try, rd_next_try, rd_nsb_try,
+    rd_open_try, rd_view_size, rd_zone_try,
 };
 use crate::common::invariant_err;
 use crate::store_run::zone::{f1_key_scan_impl, f1_star_prunes_impl};
@@ -103,10 +103,10 @@ pub unsafe fn sift_rs_f1_par_plan(
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rd = if index.is_null() { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() };
+        let rd = super::reader_for(index.is_null());
         let src = rd_open_try(rd, heap, index, snap, cx.as_ptr(), ptr::null())?;
         let nsb = rd_nsb_try(rd, src.cast())?;
-        let bytes = rd_view_size(rd.cast(), src.cast());
+        let bytes = rd_view_size(rd, src.cast());
         let rref = alloc_typed_in::<CSiftParPartHdr>(ptr::null_mut(), 1, true)?;
         (*rref).ngranules = nsb;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_f1_par_plan(
         out.nstaged = nstaged;
         out.staged_dead = alloc_typed_in::<u64>(ptr::null_mut(), nstaged.max(1) as usize, true)?;
         if bytes > 0 {
-            crate::leaf::pg::reader_view_export(rd.cast(), src, out.staged_dead.cast())?;
+            crate::leaf::pg::reader_view_export(rd, src, out.staged_dead.cast())?;
         }
         rd_close_try(rd, src.cast())
     }
@@ -158,9 +158,9 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, pl) = (&*(scan as *const F1ParScanC), &*plan);
-        let rd = if s.index.is_null() { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() };
+        let rd = super::reader_for(s.index.is_null());
         let leaf = if s.index.is_null() { -1 } else { col_rel_first_att(s.index, attno) };
-        if !rd_has_zone(rd.cast()) || leaf < 0 {
+        if rd.zone.is_none() || leaf < 0 {
             *ok_out = false;
             return Ok(());
         }

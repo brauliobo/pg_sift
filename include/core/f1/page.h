@@ -320,7 +320,7 @@ typedef struct SiftDirSnapshot
 	int			nchain;
 	SiftSegEntry segs[FLEXIBLE_ARRAY_MEMBER];
 } SiftDirSnapshot;
-#define sift_dir_part_replace ((void (*)(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, const uint8 (*lo)[SIFT_BOUND_BYTES])) sift_vtbl_f1_host[21])
+#define sift_dir_part_replace ((void (*)(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, const uint8 (*lo)[SIFT_BOUND_BYTES])) sift_vtbl_f1_host[15])
 static inline bool
 sift_dir_layout_differs(const SiftDirSnapshot *snap, uint32 hash)
 {

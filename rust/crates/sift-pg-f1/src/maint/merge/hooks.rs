@@ -5,7 +5,6 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::common::host_out;
 use crate::conn::pg::dispatch::{StaleParents, conn_fill_begin_rs, sift_conn_fill_end};
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::maint::MAINT_PART_KB;
@@ -68,23 +67,6 @@ pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC)
     unsafe { sift_rs_maint_keycut_spans(seg, cur, out) };
     Ok(())
 }
-unsafe fn vo_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || seg_spans_rs(seg, out)) }
-}
-unsafe fn vo_conn_cb(c: *mut c_void, seg: *mut SiftColSegmentC, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(eb, || {
-            *out = (*c.cast::<StaleParents>()).outdate(&*seg)?;
-            Ok(())
-        })
-    }
-}
-unsafe fn vo_scope_cb(s: *mut c_void, seg: *mut SiftColSegmentC, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::scope_stale(s.cast(), seg.cast(), eb);
-        cpg_out(call, out, |c| c != 0)
-    }
-}
 pub(crate) unsafe fn view_open_rs(
     index: *mut HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
@@ -99,7 +81,7 @@ pub(crate) unsafe fn view_open_rs(
     let room = nsegs.max(1) as usize;
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let kc = q.8 && q.9;
-    let mut conn = unsafe { StaleParents::open(index, cx)? };
+    let conn = unsafe { StaleParents::open(index, cx)? };
     let scope = pg::run(|eb| unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) })?;
     let vr = unsafe { &mut *v };
     vr.imm = alloc_z(room * size_of::<SiftSegEntry>())?.cast();
@@ -146,11 +128,8 @@ pub(crate) unsafe fn view_open_rs(
             units,
             kc,
             cut_leaf,
-            conn.as_deref_mut().map_or(ptr::null_mut(), |conn| ptr::from_mut(conn).cast()),
+            conn.as_deref(),
             scope.cast(),
-            vo_spans_cb,
-            vo_conn_cb,
-            vo_scope_cb,
             entries.cast(),
             part.cast(),
             nrec,

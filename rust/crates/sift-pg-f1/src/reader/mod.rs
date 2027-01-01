@@ -47,8 +47,8 @@ fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
 pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut crate::abi::src::SiftColSourceC {
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).cs }
 }
-pub unsafe fn sift_f1_units_pruned(src: *const crate::abi::src::SiftColSourceC, out: *mut SiftAggGranCountsC) {
-    let (c, o) = unsafe { (&*crate::scan::source::ops::sift_col_counters(src.cast()), &mut *out) };
+pub fn sift_f1_units_pruned(src: &crate::abi::src::SiftColSourceC, o: &mut SiftAggGranCountsC) {
+    let c = &src.cnt;
     o.pruned_zone += c.units_pruned - c.units_set;
     o.pruned_skip += c.units_set;
     o.point_rows += c.point_rows;
@@ -59,10 +59,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(impl_ptr: *const c_
     unsafe { (*(impl_ptr as *const SiftF1IdxC)).lay }
 }
 pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usize {
-    unsafe { sift_col_view_size((*(impl_ptr as *mut SiftF1IdxC)).cs) }
+    unsafe { sift_col_view_size(&*(*(impl_ptr as *mut SiftF1IdxC)).cs) }
 }
 pub unsafe extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: *mut c_void) -> u32 {
-    unsafe { sift_col_heap_sbs((*(impl_ptr as *mut SiftF1IdxC)).cs) }
+    unsafe { sift_col_heap_sbs(&*(*(impl_ptr as *mut SiftF1IdxC)).cs) }
 }
 pub unsafe extern "C" fn sift_rs_f1_idx_select(impl_ptr: *mut c_void, keep: *const c_void) {
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).sel.keep = keep };
@@ -73,12 +73,12 @@ pub unsafe extern "C" fn sift_rs_f1_idx_elems(impl_ptr: *mut c_void, z: *const S
 pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(impl_ptr: *mut c_void, out: *mut SiftAggGranCountsC) {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        sift_f1_units_pruned(r.cs, out);
+        sift_f1_units_pruned(&*r.cs, &mut *out);
         (*out).pruned_zone = (*out).pruned_zone.wrapping_add(r.sel.units_skipped as u64);
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_idx_super(impl_ptr: *mut c_void, on: bool) {
-    unsafe { sift_col_super((*(impl_ptr as *mut SiftF1IdxC)).cs, on) };
+    unsafe { sift_col_super(&mut *(*(impl_ptr as *mut SiftF1IdxC)).cs, on) };
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     impl_ptr: *mut c_void,
@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_f1_idx_open_keys(
     }
 }
 pub unsafe fn sift_rs_f1_idx_view_export(impl_ptr: *mut SiftF1IdxC, buf: *mut u8) -> Result<(), SiftError> {
-    unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
+    unsafe { col_view_export_try(&*(*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
     Ok(())
 }
 pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut SiftF1IdxC) -> Result<(), SiftError> {
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
         if r.elems.is_null() {
             sift_pg_base::guard::call_host(|__err| {
                 sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                    src: r.cs.cast(),
+                    src: &mut *r.cs,
                     preds: preds.as_ptr(),
                     npreds: n,
                     zones: r.zones.zone,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
         *r.zbuf.add(nz) = *r.elems;
         sift_pg_base::guard::call_host(|__err| {
             sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: r.cs.cast(),
+                src: &mut *r.cs,
                 preds: preds.as_ptr(),
                 npreds: n,
                 zones: r.zbuf,

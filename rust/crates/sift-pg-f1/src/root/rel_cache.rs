@@ -7,7 +7,7 @@ use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
 use crate::root::pg_callbacks::{
-    dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete, rel_exists, rel_meta_info, snap_version,
+    dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete, rel_exists, rel_meta_info,
 };
 use crate::root::relation_access::{
     rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs, relops_pagg_hash_rs,
@@ -93,11 +93,11 @@ pub(super) fn with_cache_state<R>(f: impl FnOnce(&mut RelCacheState) -> R) -> R 
 pub(super) unsafe fn sift_col_plan_memo(out_plan: *mut u64) -> *mut HostMemCtx {
     unsafe { crate::col::am::tramps_c::sift_col_plan_memo(out_plan).cast() }
 }
-pub(super) unsafe fn rc_index_info(index: *mut HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
+pub(super) unsafe fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
     unsafe {
-        let meta = rel_meta_info(index)?;
-        let r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index).try_run()?;
-        let ph = relops_pagg_hash_rs(index)?;
+        let meta = rel_meta_info(index.as_ptr())?;
+        let r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.as_ptr()).try_run()?;
+        let ph = relops_pagg_hash_rs(index.as_ptr())?;
         Ok((meta.oid, meta.relnum, r_df.i32s_2, ph))
     }
 }
@@ -187,10 +187,10 @@ pub(super) struct RcFoldCtx {
     pub spec: *const SiftCPaggSpecC,
     pub census_limit: c_int,
 }
-pub(super) unsafe fn rc_fold_begin_ctx(index: *mut HostRel, init_limit: c_int) -> Result<RcFoldCtx, SiftError> {
+pub(super) unsafe fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Result<RcFoldCtx, SiftError> {
     unsafe {
         let cx = mcxt_create(ptr::null_mut(), c"sift_col leaf statistics", true)?;
-        let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true);
+        let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx, b0: true);
         if let Err(e) = r_rel.try_call() {
             mcxt_delete(cx);
             return Err(e);
@@ -207,50 +207,54 @@ pub(super) unsafe fn rc_fold_begin_ctx(index: *mut HostRel, init_limit: c_int) -
         })
     }
 }
+pub(super) enum FoldTarget<'a> {
+    Leaf(&'a mut [SiftColLeafStatsC], &'a mut crate::core::store_card::SiftColZonesC),
+    Pre(&'a mut crate::root::relation_access::SiftColPreStatsC),
+}
+
 pub(super) fn fold_segments(
-    index: *mut HostRel,
-    segs_ptr: *const SiftSegEntry,
-    nsegs: c_int,
-    is_pre: bool,
-    st_out: *mut SiftColLeafStatsC,
-    zs_out: *mut c_void,
-    pre_out: *mut crate::root::relation_access::SiftColPreStatsC,
+    index: &HostRel,
+    entries: &[SiftSegEntry],
+    mut target: FoldTarget<'_>,
 ) -> Result<c_int, SiftError> {
     let RcFoldCtx { cx, stale, ncols, schema, spec, census_limit } =
         unsafe { rc_fold_begin_ctx(index, PRE_CENSUS_UNITS)? };
     let res: Result<c_int, SiftError> = (|| {
-        if !is_pre {
-            unsafe { rc_fold_init_leaf_rs(st_out, zs_out.cast(), ncols) };
+        if let FoldTarget::Leaf(stats, zones) = &mut target {
+            if stats.len() != ncols.max(0) as usize {
+                return Err(SiftError::invalid("leaf statistics column count mismatch"));
+            }
+            rc_fold_init_leaf_rs(stats, zones);
         }
-        let entries = unsafe { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
         let mut nfold: c_int = 0;
         if !stale {
             for e in entries {
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cx)? };
+                let seg = unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cx)? };
                 let step_res: Result<(), SiftError> = (|| {
-                    if is_pre {
-                        let minor = sift_col_format_minor.load(Ordering::Relaxed);
-                        let handle = unsafe { Segment::from_raw(seg) };
-                        let census = pre_census(handle, unsafe { &*spec }, minor, census_limit.max(0) as u32)?;
-                        let is_scope = (e.flags & SIFT_SEG_SCOPE) != 0;
-                        let (mut rg, mut gu, mut sg, mut su) = (0u32, 0u32, 0u32, 0u32);
-                        if is_scope {
-                            ((rg, gu), (sg, su)) = (groups_with_rollup(handle)?, groups_with_sets(handle)?);
+                    let handle = unsafe { Segment::from_raw(seg) };
+                    match &mut target {
+                        FoldTarget::Pre(pre_out) => {
+                            let minor = sift_col_format_minor.load(Ordering::Relaxed);
+                            let census = pre_census(handle, unsafe { &*spec }, minor, census_limit.max(0) as u32)?;
+                            let is_scope = (e.flags & SIFT_SEG_SCOPE) != 0;
+                            let (mut rg, mut gu, mut sg, mut su) = (0u32, 0u32, 0u32, 0u32);
+                            if is_scope {
+                                ((rg, gu), (sg, su)) = (groups_with_rollup(handle)?, groups_with_sets(handle)?);
+                            }
+                            let nsb = handle.nsb;
+                            unsafe {
+                                rc_fold_pre_add_rs(&*spec, &census, nsb, is_scope, rg, gu, sg, su, *pre_out);
+                            }
                         }
-                        let nsb = handle.nsb;
-                        unsafe {
-                            rc_fold_pre_add_rs(&*spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out);
+                        FoldTarget::Leaf(stats, zones) => {
+                            for (c, dst) in stats.iter_mut().enumerate() {
+                                leaf_stats(handle, c as c_int, dst)?;
+                            }
+                            unsafe { zone_sample(handle, zones) }?;
                         }
-                    } else {
-                        let handle = unsafe { Segment::from_raw(seg) };
-                        for c in 0..ncols {
-                            let dst = unsafe { st_out.add(c as usize) };
-                            leaf_stats(handle, c, unsafe { &mut *dst })?;
-                        }
-                        unsafe { zone_sample(handle, &mut *zs_out.cast()) }?;
                     }
                     Ok(())
                 })();
@@ -259,16 +263,16 @@ pub(super) fn fold_segments(
                 close_r?;
                 nfold += 1;
             }
-            if !is_pre {
+            if matches!(target, FoldTarget::Leaf(..)) {
                 unsafe { crate::store::host::sift_stat_add(F1_STAT_LEAF_BUILT, 1) };
             }
         }
         #[cfg(feature = "testing")]
-        if is_pre {
+        if matches!(target, FoldTarget::Pre(_)) {
             sift_col_pre_folds[0].fetch_add(1, Ordering::Relaxed);
         }
-        if !is_pre {
-            unsafe { rc_fold_finish_leaf_rs(schema, segs_ptr, nsegs, st_out, zs_out.cast())? };
+        if let FoldTarget::Leaf(stats, zones) = target {
+            unsafe { rc_fold_finish_leaf_rs(&*schema, entries, stats, zones)? };
         }
         Ok(nfold)
     })();
@@ -280,11 +284,14 @@ pub(super) type LeafPtrs = (*const SiftColLeafStatsC, *const c_void, *const Sift
 fn entry_ptrs(e: &LeafEntry) -> LeafPtrs {
     (e.cls[0].st as *const _, e.cls[0].zones as *const _, e.cls[1].st as *const _, e.cls[1].zones as *const _)
 }
-pub(crate) fn leaf_cache_entry(index: *mut HostRel, snap: *const sift_abi::HostSnap) -> Result<LeafPtrs, SiftError> {
+pub(crate) fn leaf_cache_entry(
+    index: &HostRel,
+    snap: Option<&sift_pg_base::abi::engine::CSiftDirSnapshot>,
+) -> Result<LeafPtrs, SiftError> {
     let (key, relnum, ncols, pagg_hash) = unsafe { rc_index_info(index)? };
     leaf_reap(key);
     let plan = am_leaf_plan.load(Ordering::Relaxed);
-    let snap_ver = if !snap.is_null() { Some(unsafe { snap_version(snap) }) } else { None };
+    let snap_ver = snap.map(|s| s.version);
     if plan != 0
         && let Some(ptrs) = with_cache_state(|st| {
             st.entries
@@ -300,7 +307,7 @@ pub(crate) fn leaf_cache_entry(index: *mut HostRel, snap: *const sift_abi::HostS
     let cached_dirver =
         with_cache_state(|st| st.entries.get(&key).filter(|e| e.base == base && e.ncols == ncols).map(|e| e.dirver));
     if let Some(e_dirver) = cached_dirver {
-        let dirver = if let Some(sv) = snap_ver { sv } else { unsafe { dir_version(index)? } };
+        let dirver = if let Some(sv) = snap_ver { sv } else { unsafe { dir_version(index.as_ptr())? } };
         if e_dirver == dirver {
             let tick = crate::host::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
@@ -315,12 +322,15 @@ pub(crate) fn leaf_cache_entry(index: *mut HostRel, snap: *const sift_abi::HostS
         }
     }
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
-    let (own, sdir, dirver, segs0, n0, segs1, n1) = if snap.is_null() {
+    let (own, sdir, dirver, segs0, n0, segs1, n1) = if let Some(sp) = snap {
+        let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index.as_ptr(), 3, true, false)? };
+        (ptr::null_mut(), sd, sp.version, unsafe { sp.segs_ptr().cast::<SiftSegEntry>() }, sp.nsegs, s1, c1)
+    } else {
         let mut p1 = ptr::null_mut();
         let mut p2 = ptr::null_mut();
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::leaf::segment_exports::sift_col_dir_read_families(index, &mut p1, &mut p2)
+                crate::leaf::segment_exports::sift_col_dir_read_families(index.as_ptr(), &mut p1, &mut p2)
             })?;
             let s0 = &*p1.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
             let s1 = &*p2.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
@@ -334,10 +344,6 @@ pub(crate) fn leaf_cache_entry(index: *mut HostRel, snap: *const sift_abi::HostS
                 s1.nsegs,
             )
         }
-    } else {
-        let sp = unsafe { &*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>() };
-        let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
-        (ptr::null_mut(), sd, sp.version, unsafe { sp.segs_ptr().cast::<SiftSegEntry>() }, sp.nsegs, s1, c1)
     };
     let body_res = (|| {
         let mut stamp = base;
@@ -372,11 +378,15 @@ pub(crate) fn leaf_cache_entry(index: *mut HostRel, snap: *const sift_abi::HostS
             unsafe { crate::host::sift_cache_delete_context(old.cx) };
         }
         let has_scope = n1 > 0;
-        let (cx, st0, z0, st1, z1) = unsafe { rc_create_entry_cx_rs(index, ncols, has_scope)? };
+        let (cx, st0, z0, st1, z1) = unsafe { rc_create_entry_cx_rs(index.as_ptr(), ncols, has_scope)? };
         let fold_res = (|| {
-            fold_segments(index, segs0, n0, false, st0, z0, ptr::null_mut())?;
+            fold_segments(index, unsafe { crate::guard::opt_slice(segs0, n0.max(0) as usize) }, unsafe {
+                FoldTarget::Leaf(crate::guard::opt_slice_mut(st0, ncols.max(0) as usize), &mut *z0.cast())
+            })?;
             if has_scope {
-                fold_segments(index, segs1, n1, false, st1, z1, ptr::null_mut())?;
+                fold_segments(index, unsafe { crate::guard::opt_slice(segs1, n1.max(0) as usize) }, unsafe {
+                    FoldTarget::Leaf(crate::guard::opt_slice_mut(st1, ncols.max(0) as usize), &mut *z1.cast())
+                })?;
             }
             Ok(())
         })();

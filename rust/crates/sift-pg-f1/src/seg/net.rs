@@ -1,9 +1,11 @@
 //! Reads and builds net (post-delete) pre-aggregates for dirty Format 1 segments.
 use crate::abi::F1SchemaView;
-use crate::common::host_out;
+
+use crate::c::CAbiHost;
 use crate::core::enc::sift_cchunk_zone_keys;
+use crate::core::unit_read::unit_chunk;
 use crate::core::wide::SiftW128C;
-use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
+use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf_in;
 use crate::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
@@ -12,10 +14,7 @@ use crate::seg::blob::Blob;
 use crate::seg::core::{cseg_live, cseg_unit, unit_dirty};
 use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube};
 use crate::seg::segment::Segment;
-use crate::seg::{
-    SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, payload_bytes, seg_corrupt, sift_r3_cchunk_decode,
-    sift_r3_cunit_chunk,
-};
+use crate::seg::{SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, payload_bytes, seg_corrupt};
 use crate::table::col::api::SIFT_COLS_VAR;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
@@ -25,7 +24,6 @@ use core::ptr;
 pub(crate) use sift_f1_store::seg_net_records::{NET_MAGIC, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, PgVec};
 use sift_pg_col::host::types::NetSidecar;
 pub(crate) const NET_NONE: u32 = u32::MAX;
@@ -211,22 +209,16 @@ pub(crate) unsafe fn net_unit(
         ];
         let mut val_vecs: Vec<Vec<i64>> = Vec::with_capacity(ncols);
         let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
-        let allnull = vec![u64::MAX; col_nwords(r.nrows) + 1];
         for (c, def) in seg.columns().iter().enumerate() {
-            let mut ch = SiftCChunkC::default();
-            let ok_ch = host_out(false, |output, err| sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err))?;
-            let absent = !ok_ch;
-            if absent {
-                ch.n = r.nrows;
-                ch.nulls = allnull.as_ptr();
-            }
-            if !ch.ovf.is_null() || ch.n != r.nrows {
+            let chunk = unit_chunk(&v, c)?;
+            if chunk.is_some_and(|chunk| !chunk.ovf.is_empty() || chunk.n != r.nrows) {
                 return Ok(false);
             }
-            let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
-            if !absent {
-                host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr()))?;
+            let mut vals = vec![0i64; r.nrows as usize + SIFT_COL_PAD / 8];
+            if let Some(chunk) = chunk {
+                chunk.keys_into(&CAbiHost, &mut vals)?;
             }
+            let is_null = |row: u32| chunk.is_none_or(|chunk| chunk.nulls.get(row));
             let (mut k, mut prev) = (0usize, 0usize);
             for &d in &dead {
                 let du = d as usize;
@@ -238,15 +230,15 @@ pub(crate) unsafe fn net_unit(
                 prev = du + 1;
             }
             let mut nulls_vec = Vec::new();
-            let nulls_ptr = if !ch.nulls.is_null() {
+            let nulls_ptr = if chunk.is_none_or(|chunk| !chunk.nulls.is_empty()) {
                 let nw = col_nwords(nl);
                 nulls_vec.resize(nw + 1, 0u64);
                 let live_sl = &live[..col_nwords(r.nrows)];
-                let ch_nulls_sl = opt_slice(ch.nulls, col_nwords(r.nrows));
+
                 let mut kk = 0usize;
                 for i in 0..(r.nrows as usize) {
                     if ((live_sl[i / 64] >> (i % 64)) & 1) != 0 {
-                        if ((ch_nulls_sl[i / 64] >> (i % 64)) & 1) != 0 {
+                        if is_null(i as u32) {
                             nulls_vec[kk / 64] |= 1u64 << (kk % 64);
                         }
                         kk += 1;
@@ -256,7 +248,7 @@ pub(crate) unsafe fn net_unit(
             } else {
                 ptr::null()
             };
-            let ready = def.store != SIFT_COLS_VAR && ch.enc != SIFT_COLENC_ISTR;
+            let ready = def.store != SIFT_COLS_VAR && chunk.is_none_or(|chunk| chunk.enc != SIFT_COLENC_ISTR);
             let mut pc = SiftCPaggColC {
                 key: vals.as_ptr(),
                 nulls: nulls_ptr,

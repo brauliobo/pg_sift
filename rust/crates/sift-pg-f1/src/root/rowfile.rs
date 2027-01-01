@@ -1,280 +1,196 @@
-use crate::abi::consts::SEEK_SET;
-use crate::col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress, sift_colz_decompress};
-use crate::col::pg_prim::{
-    sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_read_maybe_eof,
-    sift_cpg_buffile_seek, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
-};
-use crate::common::host_out;
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::{pg_free, pg_realloc};
-use crate::consts::{SIFT_ROWS_FILE, SIFT_ROWS_MEMORY};
-use crate::core::batch::SiftColRowC;
-use crate::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::table::col::api::SiftColSchema;
-use crate::table::col::gorder::StringInfoDataC;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+//! Rows that a build or a sort sets aside, in memory or in a temporary file.
+
+use crate::core::rowpack::RowCodec;
+use crate::core::rows::{Columns, LeafRow, RowBuf};
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f1_col::rowfile_driver::{RowBuf, RowFileDriver, RowFileHost};
+use sift_abi::format::SIFT_CC_ALG_LZ4;
+#[cfg(feature = "testing")]
+use sift_abi::format::SIFT_CC_ALG_NONE;
+use sift_f1_col::rowfile_driver::{self, RowFileDriver, RowFileHost};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtRef, PgVec, SpillFile};
+use sift_pg_col::compress as colz;
 #[cfg(feature = "testing")]
 use sift_pg_col::test::gucs;
-#[derive(Debug)]
-struct ContextBuf {
-    cx: *mut HostMemCtx,
-    ptr: *mut u8,
-    len: usize,
-    cap: usize,
+
+/// Where the blocks of a row file go.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sink {
+    /// Nowhere. Only their size counts.
+    Count,
+    Memory,
+    File,
 }
-impl ContextBuf {
-    const fn new(cx: *mut HostMemCtx) -> Self {
-        Self { cx, ptr: ptr::null_mut(), len: 0, cap: 0 }
+
+#[derive(Debug)]
+struct RowFileBlock<'c> {
+    cx: McxtRef<'c>,
+    bytes: PgVec<'c, u8>,
+}
+
+impl<'c> RowFileBlock<'c> {
+    fn new(cx: McxtRef<'c>) -> Self {
+        Self { cx, bytes: PgVec::new_in(cx) }
     }
 }
-impl RowBuf for ContextBuf {
+
+impl rowfile_driver::RowBuf for RowFileBlock<'_> {
     fn empty(&self) -> Self {
         Self::new(self.cx)
     }
+
     fn resize(&mut self, len: usize) -> Result<(), SiftError> {
-        unsafe {
-            if len > self.cap {
-                let cap = len.max(self.cap * 2);
-                self.ptr = if self.ptr.is_null() {
-                    pg_alloc(self.cx, cap, 1, false)?
-                } else {
-                    pg_realloc(self.ptr.cast(), cap)?
-                }
-                .cast();
-                self.cap = cap;
-            }
-            if len > self.len {
-                sift_pg_base::zero::zero_slice(self.ptr.add(self.len), len - self.len);
-            }
-            self.len = len;
-            Ok(())
-        }
+        self.bytes.resize(len, 0)
     }
+
     fn as_slice(&self) -> &[u8] {
-        unsafe { opt_slice(self.ptr, self.len) }
+        &self.bytes
     }
+
     fn as_mut_slice(&mut self) -> &mut [u8] {
-        unsafe { opt_slice_mut(self.ptr, self.len) }
+        &mut self.bytes
     }
 }
-impl Drop for ContextBuf {
-    fn drop(&mut self) {
-        unsafe { pg_free(self.ptr) };
+
+struct Io<'f, 'c> {
+    file: Option<&'f SpillFile>,
+    blocks: core::marker::PhantomData<RowFileBlock<'c>>,
+}
+
+impl<'f> Io<'f, '_> {
+    fn new(file: &'f Option<SpillFile>) -> Self {
+        Self { file: file.as_ref(), blocks: core::marker::PhantomData }
+    }
+
+    fn file(&self) -> Result<&'f SpillFile, SiftError> {
+        self.file.ok_or_else(|| SiftError::invariant("rows in memory have no file"))
     }
 }
-struct PgRowFileHost {
-    file: *mut c_void,
-}
-impl RowFileHost for PgRowFileHost {
-    type Buf = ContextBuf;
-    fn alg(&self) -> i32 {
+
+impl<'c> RowFileHost for Io<'_, 'c> {
+    type Buf = RowFileBlock<'c>;
+
+    fn alg(&self) -> u8 {
         #[cfg(feature = "testing")]
-        {
-            if gucs::SIFT_TEST_COL_SPOOL_LAYER.load(Ordering::Relaxed) == 4 {
-                return c_int::from(SIFT_CC_ALG_NONE);
-            }
+        if gucs::SIFT_TEST_COL_SPOOL_LAYER.load(Ordering::Relaxed) == 4 {
+            return SIFT_CC_ALG_NONE;
         }
-        if sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
-            c_int::from(SIFT_CC_ALG_LZ4)
-        } else if sift_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) {
-            c_int::from(SIFT_CC_ALG_ZSTD)
-        } else {
-            c_int::from(SIFT_CC_ALG_NONE)
-        }
+        SIFT_CC_ALG_LZ4
     }
-    fn compress(&mut self, alg: i32, src: &[u8], dst: &mut ContextBuf) -> Result<usize, SiftError> {
-        let cap = sift_colz_bound(alg, src.len());
-        dst.resize(cap)?;
-        Ok(unsafe {
-            sift_colz_compress(alg, 0, src.as_ptr().cast(), src.len(), dst.as_mut_slice().as_mut_ptr().cast(), cap)
-        })
+
+    fn compress(&mut self, alg: u8, src: &[u8], dst: &mut RowFileBlock<'c>) -> Result<usize, SiftError> {
+        dst.bytes.resize(colz::bound(alg, src.len()), 0)?;
+        Ok(colz::compress(alg, 0, src, &mut dst.bytes).unwrap_or(0))
     }
-    fn decompress(&mut self, alg: i32, src: &[u8], dst: &mut [u8]) -> Result<bool, SiftError> {
-        Ok(unsafe { sift_colz_decompress(alg, src.as_ptr().cast(), src.len(), dst.as_mut_ptr().cast(), dst.len()) })
+
+    fn decompress(&mut self, alg: u8, src: &[u8], dst: &mut [u8]) -> Result<bool, SiftError> {
+        Ok(colz::decompress(alg, src, dst).is_ok())
     }
+
     fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_host_buffile_write(self.file.cast(), data.as_ptr().cast(), data.len()))
-        }
+        self.file()?.write(data)
     }
+
     fn file_rewind(&mut self) -> Result<(), SiftError> {
-        let rc =
-            host_out(0, |output, err| unsafe { sift_cpg_buffile_seek(self.file.cast(), 0, 0, SEEK_SET, output, err) })?;
-        if rc != 0 {
-            return Err(SiftError::invariant("sift_col build: cannot rewind the file of a key range"));
-        }
-        Ok(())
+        self.file()?.rewind()
     }
+
     fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
-        let got = host_out(0usize, |output, err| unsafe {
-            sift_cpg_buffile_read_maybe_eof(self.file.cast(), hdr.as_mut_ptr().cast(), 8, true, output, err)
-        })?;
-        Ok(got != 0)
+        self.file()?.read_unless_end(hdr)
     }
+
     fn file_read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                self.file.cast(),
-                dst.as_mut_ptr().cast(),
-                dst.len()
-            ))
-        }
+        self.file()?.read(dst)
     }
 }
+
+/// Rows in the order in which they came. Their blocks count for the memory context.
 #[derive(Debug)]
-pub struct SiftRowFileRs {
-    sc: *const SiftColSchema,
-    file: *mut c_void,
-    scratch: *mut StringInfoDataC,
-    drop_slot: *mut c_void,
-    driver: RowFileDriver<ContextBuf>,
+pub(crate) struct PackedRowFile<'c> {
+    codec: RowCodec<'c>,
+    driver: RowFileDriver<RowFileBlock<'c>>,
+    file: Option<SpillFile>,
+    rows: u64,
 }
-pub(crate) unsafe fn sift_rs_rowfile_create(
-    sc: *const SiftColSchema,
-    scratch: *mut StringInfoDataC,
-    sink: c_int,
-    block: usize,
-    versions: bool,
-    out: *mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let cx = sift_cpg_mcxt_current();
-        let mut file = ptr::null_mut();
-        if sink == SIFT_ROWS_FILE {
-            sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file))?;
+
+impl<'c> PackedRowFile<'c> {
+    /// Rows with their versions if `versions`, in blocks of about `block` bytes.
+    pub(crate) fn new(
+        cx: McxtRef<'c>,
+        columns: Columns<'c>,
+        sink: Sink,
+        block: usize,
+        versions: bool,
+    ) -> Result<Self, SiftError> {
+        let file = if sink == Sink::File { Some(SpillFile::for_transaction()?) } else { None };
+        let driver = RowFileDriver::new(block, sink == Sink::Memory, file.is_some(), versions, RowFileBlock::new(cx));
+        Ok(Self { codec: RowCodec::new(columns), driver, file, rows: 0 })
+    }
+
+    /// # Safety
+    /// The schema lives through the reset of the context that owns the file.
+    pub(crate) unsafe fn in_context(
+        cx: *mut sift_abi::HostMemCtx,
+        schema: *const crate::table::col::api::SiftColSchema,
+        sink: Sink,
+        block: usize,
+    ) -> Result<*mut Self, SiftError> {
+        unsafe {
+            let file = Self::new(&*cx, Columns::of(schema), sink, block, false)?;
+            let (file, _) = crate::pg::mcxt::pg_own_box(cx, file)?;
+            Ok(file)
         }
-        let driver =
-            RowFileDriver::new(block, sink == SIFT_ROWS_MEMORY, !file.is_null(), versions, ContextBuf::new(cx));
-        let (raw, slot) = crate::pg::mcxt::pg_own_box(
-            cx,
-            SiftRowFileRs { sc, file: file.cast(), scratch, drop_slot: ptr::null_mut(), driver },
-        )?;
-        (*raw).drop_slot = slot.cast();
-        *out = raw.cast();
+    }
+
+    /// Adds a row. `packed` is room for its bytes, which many files can share.
+    pub(crate) fn put(
+        &mut self,
+        row: &LeafRow<'_>,
+        [xmin, cmin]: [u32; 2],
+        packed: &mut Vec<u8>,
+    ) -> Result<(), SiftError> {
+        packed.clear();
+        self.codec.pack(row, packed)?;
+        self.driver.put_row(&mut Io::new(&self.file), packed, xmin, cmin)?;
+        self.rows += 1;
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_rs_rowfile_put(
-    rf: *mut SiftRowFileRs,
-    row: *const SiftColRowC,
-    xmin: u32,
-    cmin: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let f = &mut *rf.cast::<SiftRowFileRs>();
-        let s = &mut *f.scratch;
-        if !s.data.is_null() {
-            *s.data = 0;
-        }
-        s.len = 0;
-        s.cursor = 0;
-        sift_colrow_pack(f.scratch.cast(), f.sc, row)?;
-        let bytes = opt_slice(s.data.cast::<u8>(), s.len.max(0) as usize);
-        let mut host = PgRowFileHost { file: f.file };
-        f.driver.put_row(&mut host, bytes, xmin, cmin)
+
+    /// Ends the last block. Only [`next`](Self::next) may follow.
+    pub(crate) fn seal(&mut self) -> Result<(), SiftError> {
+        self.driver.seal(&mut Io::new(&self.file))?;
+        self.file.as_ref().map_or(Ok(()), SpillFile::finish)
     }
-}
-pub(crate) unsafe fn sift_rs_rowfile_bytes(rf: *const c_void) -> u64 {
-    unsafe { (*rf.cast::<SiftRowFileRs>()).driver.bytes }
-}
-pub(crate) unsafe fn sift_rs_rowfile_seal(rf: *mut SiftRowFileRs) -> Result<(), SiftError> {
-    let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
-    let mut host = PgRowFileHost { file: f.file };
-    f.driver.seal(&mut host)
-}
-pub(crate) unsafe fn sift_rs_rowfile_get(
-    rf: *mut SiftRowFileRs,
-    row: *mut SiftColRowC,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    got_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let f = &mut *rf.cast::<SiftRowFileRs>();
-        let mut host = PgRowFileHost { file: f.file };
-        match f.driver.next_row_prep(&mut host)? {
-            Some((xm, cm, start)) => {
-                let p = f.driver.blk.as_slice().as_ptr().add(start).cast::<c_char>();
-                let after = sift_colrow_unpack(p, f.sc, row);
-                let consumed = after.offset_from(p).max(0) as usize;
-                f.driver.advance(consumed);
-                sift_pg_base::guard::write_opt(xmin, xm);
-                sift_pg_base::guard::write_opt(cmin, cm);
-                *got_out = true;
-            }
-            None => {
-                *got_out = false;
-            }
-        }
-        Ok(())
+
+    /// Removes the file, whose rows are read.
+    pub(crate) fn close(&mut self) {
+        self.file = None;
+        self.driver = RowFileDriver::new(0, false, false, false, RowFileBlock::new(self.driver.blk.cx));
     }
-}
-pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut SiftRowFileRs) -> Result<(), SiftError> {
-    unsafe {
-        let Some(mut boxed) = sift_pg_base::guard::take_raw_box(rf.cast::<SiftRowFileRs>()) else {
-            return Ok(());
+
+    /// The bytes of the finished blocks.
+    pub(crate) const fn bytes(&self) -> u64 {
+        self.driver.bytes
+    }
+
+    pub(crate) const fn rows(&self) -> u64 {
+        self.rows
+    }
+
+    /// The next row and its version. The values are in `buf`, or in the block that this value holds.
+    pub(crate) fn next<'r>(&'r mut self, buf: &'r mut RowBuf) -> Result<Option<(LeafRow<'r>, [u32; 2])>, SiftError> {
+        let Some((xmin, cmin, start)) = self.driver.next_row_prep(&mut Io::new(&self.file))? else {
+            return Ok(None);
         };
-        sift_cpg_mcxt_disarm_drop(boxed.drop_slot.cast());
-        let file = boxed.file;
-        boxed.file = ptr::null_mut();
-        drop(boxed);
-        if !file.is_null() {
-            sift_pg_base::host_result!(sift_cpg_buffile_close(file.cast()))?;
-        }
-        Ok(())
+        let (row, used) = self.codec.unpack(&self.driver.blk.bytes[start..], buf)?;
+        self.driver.at = start + used;
+        Ok(Some((row, [xmin, cmin])))
     }
-}
-pub(crate) unsafe fn order_rowfile_create(
-    cx: *mut HostMemCtx,
-    sc: *const SiftColSchema,
-    scratch: *mut StringInfoDataC,
-    block: usize,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_FILE, block, true, out));
-        drop(_old_mcxt);
-        st
-    }
-}
-pub(crate) unsafe fn order_rowfile_seal(rf: *mut c_void, rows: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf.cast()));
-        if st == SiftStatus::Ok {
-            #[cfg(feature = "testing")]
-            {
-                gucs::SIFT_TEST_COL_SPILL_BYTES.fetch_add(sift_rs_rowfile_bytes(rf) as i32, Ordering::Relaxed);
-                gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows as i32, Ordering::Relaxed);
-            }
-            #[cfg(not(feature = "testing"))]
-            let _ = rows;
-        }
-        st
-    }
-}
-pub(crate) unsafe fn order_rowfile_get(
-    rf: *mut c_void,
-    rcx: *mut HostMemCtx,
-    row: *mut SiftColRowC,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    got_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
-        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_get(rf.cast(), row, xmin, cmin, got_out));
-        drop(_old_mcxt);
-        st
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn note_spilled(&self) {
+        gucs::SIFT_TEST_COL_SPILL_BYTES.fetch_add(self.bytes() as i32, Ordering::Relaxed);
+        gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(self.rows() as i32, Ordering::Relaxed);
     }
 }

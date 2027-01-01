@@ -762,8 +762,8 @@ typedef struct SiftCTest
 	const struct SiftCStrSet *strset;	/* STRS: the constants of an IN or NOT IN list longer than SIFT_CSTRSET_MIN, sorted */
 } SiftCTest;
 typedef struct SiftCStrSet SiftCStrSet;
-#define sift_ctest_make ((void (*)(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[13])
-#define sift_ctest_make_strs ((void (*)(const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[14])
+#define sift_ctest_make ((void (*)(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[7])
+#define sift_ctest_make_strs ((void (*)(const SiftColPred *p, SiftCTest *t)) sift_vtbl_f1_host[8])
 typedef struct SiftListLookupDecl
 {
 	char	   *list_path;
@@ -832,5 +832,5 @@ sift_ident_take(const char **pp, const char *stops)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return res;
 }
-#define sift_cpagg_leaf_list ((const char *(*)(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf, bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad)) sift_vtbl_f1_host[12])
+#define sift_cpagg_leaf_list ((const char *(*)(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf, bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad)) sift_vtbl_f1_host[6])
 #endif							/* SIFT_COL_H */

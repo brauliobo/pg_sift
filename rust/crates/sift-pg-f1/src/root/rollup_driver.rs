@@ -8,22 +8,23 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
-    let s = unsafe { read_snapshot(index, false, true)? };
+fn refresh_segment(index: &HostRel, rgen: u64) -> Result<u64, SiftError> {
+    let s = unsafe { read_snapshot(index.as_ptr(), false, true)? };
     let mut seg_gen = 0u64;
     let res = (|| -> Result<(), SiftError> {
         let segs = unsafe { crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize) };
         for seg in segs {
             if seg.seg_gen == rgen && seg.kind == SIFT_SEG_IMMUTABLE {
                 let mut entry = *seg;
-                seg_gen =
-                    unsafe { refresh_segment_op(index, s.schema, s.policy, s.pagg, &mut entry, s.snap, s.minor)? };
+                seg_gen = unsafe {
+                    refresh_segment_op(index.as_ptr(), s.schema, s.policy, s.pagg, &mut entry, s.snap, s.minor)?
+                };
                 break;
             }
         }
         Ok(())
     })();
-    let unl = unsafe { unlock_snapshot(index, s.snap) };
+    let unl = unsafe { unlock_snapshot(index.as_ptr(), s.snap) };
     res?;
     unl?;
     Ok(seg_gen)
@@ -42,7 +43,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
             let (index, eligible, start) = begin_refresh(r.index, r.hash, name_slot, rcx)?;
             let (mut seg_gen, mut ok) = (0u64, false);
             if eligible {
-                seg_gen = refresh_segment(index, r.seg_gen)?;
+                seg_gen = refresh_segment(&*index, r.seg_gen)?;
                 ok = seg_gen != 0;
             }
             finish_refresh(index, ok, start)?;
@@ -73,7 +74,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
             let mut n = 0i32;
             while let Some(r) = pop_request(db, relid)? {
                 let h = crate::leaf::pg::run(|eb| crate::leaf::pg::raw::col_pagg_hash(index, eb))?;
-                let seg_gen = if (h as u32) == r.hash { refresh_segment(index, r.seg_gen)? } else { 0 };
+                let seg_gen = if (h as u32) == r.hash { refresh_segment(&*index, r.seg_gen)? } else { 0 };
                 finish_request(&r, seg_gen != 0, seg_gen)?;
                 if seg_gen != 0 {
                     n += 1;
@@ -116,7 +117,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
                 break;
             }
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::reader_check_for_interrupts(eb))?;
-            let seg_gen = refresh_segment(index, g)?;
+            let seg_gen = refresh_segment(&*index, g)?;
             if seg_gen != 0 {
                 remember_done_req(relid, seg_gen, hash)?;
                 done += 1;

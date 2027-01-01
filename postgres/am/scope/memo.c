@@ -55,18 +55,7 @@ typedef struct TombSyncBatchScope {
 	MemoryContext bcx;
 	SiftMemTracker mt;
 } TombSyncBatchScope;
-#define sift_rs_unit_allvisible_vm ((SiftStatus (*)(ColUnit *cu, const uint64 **out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[84])
 void		sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg);
-static bool f1_unit_clean(ColUnit *cu) {
-	if (!cu->clean_ready) {
-		const uint64 *av = NULL;
-		SIFT_RS_CALL(false, sift_rs_unit_allvisible_vm(cu, &av, &_sift_eb));
-		SIFT_COL_JITTER();
-		cu->clean = !sift_cseg_dirty(cu->seg, cu->u);
-		cu->clean_ready = true;
-	}
-	return cu->clean;
-}
 void sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg) {
 	if (sift_ffi_top != NULL && sift_ffi_top->rel == NULL && seg != NULL)
 		sift_ffi_top->rel = seg->index;
@@ -424,7 +413,7 @@ SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 SIFT_PG_END
 SIFT_PG_LEAF(sift_store_pg_column,
 			 (uint32 arg_n0, uint64 *arg_u0, void *arg_p0, int64 arg_i0, int64 arg_i1, int64 arg_i2, void **arg_p2,
-			  uint32 *arg_n2, bool *arg_b0, void *arg_p1, bool arg_b2, bool *arg_b1, uint32 *arg_n3, void *arg_p3,
+			  uint32 *arg_n2, bool *arg_b0, void *arg_p1, void *arg_p3,
 			  uint32 arg_n1, uint64 arg_u1, uint64 arg_u2, SiftErrBuf *err))
 {
 	if (arg_n0 == 0)
@@ -450,24 +439,7 @@ SIFT_PG_LEAF(sift_store_pg_column,
 		sift_inspect_maintain_table_acl((Relation) arg_p1);
 	else if (arg_n0 == 10)
 		(*arg_p2) = sift_mem_allocset_create((MemoryContext) arg_p0, (const char *) arg_p1);
-	else if (arg_n0 == 11) {
-		const SiftColUnit *u = (const SiftColUnit *) arg_p0;
-		ColUnit    *cu = u->priv;
-		if (!arg_b2) {
-			(*arg_b0) = cu->lane || f1_unit_clean(cu) || !unit_pages_allvisible(cu);
-			(*arg_b1) = cu->live != NULL;
-			(*arg_n2) = cu->net_dead;
-			(*arg_n3) = u->nrows;
-		} else {
-			uint32		ndead;
-			/* check-memory: allow bounded to one F1 unit */
-			cu->live = MemoryContextAllocZero(cu->src->arena, mul_size((Size) SIFT_COL_NWORDS(u->nrows), sizeof(uint64)));
-			ndead = sift_cseg_live_dead(cu->seg, cu->u, cu->live);
-			if (sift_cseg_net_has(cu->seg, cu->u, ndead))
-				cu->net_dead = ndead;
-			(*arg_n2) = cu->net_dead;
-		}
-	} else if (arg_n0 == 12)
+	else if (arg_n0 == 12)
 		(*arg_p2) = sift_cseg_net_due((SiftColSegment *) arg_p0) ? sift_cseg_net_build((SiftColSegment *) arg_p0) : NULL;
 	else if (arg_n0 == 13) {
 		int			nx = 0;

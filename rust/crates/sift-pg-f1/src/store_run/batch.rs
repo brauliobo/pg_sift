@@ -56,7 +56,7 @@ unsafe fn types_pass(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
 unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
     unsafe {
         let (unit_cx, cube, rd, src, ncols, nread, nelem) =
-            (sp.unit_cx, sp.cube, sp.rd, sp.src, sp.r#in.ncols as usize, sp.nread as usize, sp.nelem as usize);
+            (sp.unit_cx, sp.cube, sp.reader(), sp.src, sp.r#in.ncols as usize, sp.nread as usize, sp.nelem as usize);
         loop {
             sift_r3_mcxt_reset(unit_cx);
             if !delta_next_try(sp)? {
@@ -385,7 +385,7 @@ unsafe fn batch_fill(sp: &mut SiftF1SrcC) -> Result<usize, SiftError> {
         batch_start(sp);
         sp.vet_from = -1;
         let (rd, src, batch_cx, ncols, nmasks, nelem, score_col) = (
-            sp.rd,
+            sp.reader(),
             sp.src,
             McxtRef::from_raw(sp.batch_cx),
             sp.r#in.ncols as usize,
@@ -587,6 +587,6 @@ pub(crate) unsafe fn sift_rs_f1_granules(base: *mut c_void, out: *mut SiftAggGra
         o.bridge_rows += sp.rows_bridge;
         o.rows += sp.rows_read;
         o.reread += sp.rows_reread;
-        crate::leaf::pg::reader_pruned(sp.rd.cast(), sp.src.cast(), out.cast())
+        crate::leaf::pg::reader_pruned(sp.reader(), sp.src.cast(), out.cast())
     }
 }

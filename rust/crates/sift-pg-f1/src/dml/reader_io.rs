@@ -730,8 +730,7 @@ pub(crate) struct SiftF1TblReaderOps {
     seg_hist: unsafe extern "C" fn(*mut SiftF1TblRs, *const SiftSrcUnit, c_int, *mut SiftSrcHist) -> bool,
 }
 const _: () = assert!(size_of::<SiftF1TblReaderOps>() == size_of::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>());
-#[unsafe(no_mangle)]
-pub(crate) static sift_f1_tbl_reader: SiftF1TblReaderOps = SiftF1TblReaderOps {
+pub(crate) static TABLE_READER: SiftF1TblReaderOps = SiftF1TblReaderOps {
     layout: super::reader_exec::sift_f1_tbl_layout,
     stats: sift_f1_tbl_stats,
     preagg: sift_f1_tbl_preagg,

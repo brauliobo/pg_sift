@@ -8,7 +8,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
-    pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
+    pub(crate) use crate::abi::ws::SiftF1RelC;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::core::batch::sift_cbatch_create;
     pub(crate) use crate::core::ctest::{SiftCTestC, sift_ctest_make};
@@ -54,7 +54,7 @@ pub(crate) mod prelude {
 }
 use self::prelude::*;
 pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
-use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn};
+use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog};
 pub(crate) use sift_f1_store::store_eng_records::{
     CSiftCZone, F1_SLICE_POINTS, SIFT_STAT_ROWS_DIRTY, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN,
     STORE_MAINTENANCE_REQUESTS,
@@ -181,7 +181,7 @@ fn chain_view(chain: &Chain) -> CSiftDirChain {
 pub(crate) struct EditParts(pub(super) SiftDirPartsC);
 impl EditParts {
     pub(super) fn open(old: Option<&Chain>) -> Self {
-        let mut parts = Self(SiftDirPartsC { of: ptr::null_mut(), n: 0, max: 0 });
+        let mut parts = Self(SiftDirPartsC::default());
         if let Some(chain) = old {
             // SAFETY: the host copies the partition keys from the full chain during this call.
             unsafe {
@@ -195,7 +195,7 @@ impl EditParts {
         index: &sift_abi::HostRel,
         segs: &mut [CSiftSegEntry],
     ) -> Result<Option<PgSlice<'_, CSiftDirPart>>, SiftError> {
-        if self.0.n == 0 {
+        if self.0.is_empty() {
             return Ok(None);
         }
         let cap = sift_dirchain_leaf_cap();
@@ -512,32 +512,6 @@ pub unsafe extern "C" fn sift_scope_paid(_index: *mut sift_abi::HostRel, meta: *
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
 pub fn sift_scope_paid_flush(_index: *mut sift_abi::HostRel) {}
-pub unsafe fn sift_col_unit_net_rows(unit: &SiftColUnitC) -> c_int {
-    unsafe {
-        pg_global::result_out(-1, |res| {
-            let a = pg_leaf!(StoreColumn; n0: 11, p0: ptr::from_ref(unit).cast_mut(), b2: false).try_run()?;
-            if a.b0 {
-                return Ok(());
-            }
-            let (nrows, mut nd) = (a.n3, a.n2);
-            if !a.b1 {
-                nd = pg_leaf!(StoreColumn; n0: 11, p0: ptr::from_ref(unit).cast_mut(), b2: true).try_run()?.n2;
-            }
-            if nd != 0 {
-                *res = (nrows - nd) as c_int;
-            }
-            Ok(())
-        })
-    }
-}
-pub unsafe fn sift_col_unit_net_dead(unit: &SiftColUnitC) -> u32 {
-    unsafe {
-        pg_global::result_out(0u32, |nd| {
-            *nd = pg_leaf!(StoreColumn; n0: 11, p0: ptr::from_ref(unit).cast_mut()).try_run()?.n2;
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |owns| {

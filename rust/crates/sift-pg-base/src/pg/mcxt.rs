@@ -147,6 +147,12 @@ impl<'p> PgMemCtx<'p> {
         unsafe { host_mcxt_reset(self.cx.as_ptr()) }
     }
 
+    /// The bytes that the context and its children have from the system.
+    pub fn allocated(&self) -> usize {
+        // SAFETY: this value owns the context.
+        unsafe { mcxt_allocated(self.cx.as_ptr(), true) }
+    }
+
     #[inline]
     pub fn into_raw(self) -> *mut HostMemCtx {
         ManuallyDrop::new(self).cx.as_ptr()

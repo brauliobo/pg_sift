@@ -1,383 +1,254 @@
-use crate::abi::bm::{SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init};
-use crate::common::{host_out, zero_si};
-use crate::core::SiftColBatchC;
-use crate::core::batch::SiftColRowC;
-use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free};
-use crate::order::crun_key;
-use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_VAR, SiftColSchema};
-use crate::table::col::gorder::StringInfoDataC;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::HostMemCtx;
+//! The sort of the rows that a merge does not get in order. Rows that need much more than the memory of the sort go to
+//! a file for each range of the first key first, and each range is sorted by itself.
+
+use crate::common::tid_to_key;
+use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
+use crate::core::rowpack::RowCodec;
+use crate::core::rows::{BatchMut, Columns, LeafRow, RowBatch, RowBuf, Scoped, is_bytes};
+use crate::root::pg_callbacks::log_build;
+use crate::root::rowfile::{PackedRowFile, Sink};
+use core::ffi::c_int;
+use core::iter;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::pg::{McxtRef, RowSorter};
+#[cfg(feature = "testing")]
+use sift_pg_col::test::gucs::{SIFT_TEST_CUT_SORT_DISK_KB, SIFT_TEST_CUT_SORT_ROWS};
+use std::vec;
+
 const RANGE_SAMPLE_KEYS: usize = 65_536;
 const RANGE_SLACK: f64 = 2.0;
 const RANGE_MAX: f64 = 512.0;
 const TUPLE_OVERHEAD: u64 = 64;
 const SORT_ENTRY: u64 = 24;
-use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-use sift_abi::pg::BLCKSZ;
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SortKeysC {
-    pub key: [i64; SIFT_COL_CUT_MAX + 1],
-    pub isnull: [bool; SIFT_COL_CUT_MAX + 1],
-    pub ver: [u32; 2],
+const VERSION: usize = 8;
+
+/// Whether `rows` rows may need more than one range in `work_kb` of memory.
+pub(crate) fn may_need_ranges(rows: u64, work_kb: c_int) -> bool {
+    let per = ((TUPLE_OVERHEAD + 1).next_power_of_two() + SORT_ENTRY) as f64;
+    (rows as f64) * per * RANGE_SLACK > f64::from(work_kb) * 1024.0
 }
-struct SortRanges {
-    bounds: Vec<i64>,
-    files: Vec<*mut c_void>,
-    rows: Vec<u64>,
-    next: usize,
-    _scratch: Box<StringInfoDataC>,
-}
-#[allow(missing_debug_implementations)]
-pub struct SiftColSorterRust {
-    schema: *const SiftColSchema,
-    leaf: [c_int; SIFT_COL_CUT_MAX],
-    nleaf: usize,
-    work_kb: c_int,
-    pg_ts: *mut c_void, // Opaque PG tuplesort/slot bundle allocated in `cx`.
-    ranges: Option<SortRanges>,
-    sample: Vec<i64>,
-    sampled: u64,
-    sample_bytes: u64,
-    row: SiftColRowC,
-    in_row: SiftColRowC,
-    buf: StringInfoDataC,
-    cx: *mut HostMemCtx,
-    rcx: *mut HostMemCtx,
-    rows: u64,
-}
-use crate::leaf::segment_callbacks::{
-    sift_r3_sort_pg_begin, sift_r3_sort_pg_drop, sift_r3_sort_pg_next, sift_r3_sort_pg_pack_len,
-    sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin, sift_r3_sort_pg_ts_end,
-    sift_r3_sort_read_keys, sift_r3_sort_row_init, sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
-};
-use crate::root::rowfile::order_rowfile_create as sift_r3_rowfile_create;
-use crate::root::rowfile::order_rowfile_get as sift_r3_rowfile_get;
-use crate::root::rowfile::order_rowfile_seal as sift_r3_rowfile_seal;
-use crate::root::rowfile::sift_rs_rowfile_close as sift_r3_rowfile_close;
-use crate::root::rowfile::sift_rs_rowfile_put as sift_r3_rowfile_put;
-#[inline]
-fn next_pow2_u64(v: u64) -> u64 {
-    if v <= 1 { 1 } else { v.next_power_of_two() }
-}
-fn cut_ranges(sorted: &[i64], nr: usize) -> Vec<i64> {
-    let share = (sorted.len() / nr).max(1);
-    let (mut held, mut bounds, mut prev) = (0usize, Vec::new(), 0i64);
-    for grp in sorted.chunk_by(|a, b| a == b) {
-        if held > 0 && held + grp.len() > share {
-            bounds.push(prev);
+
+fn cut_ranges(sorted: &[i64], ranges: usize) -> Vec<i64> {
+    let share = (sorted.len() / ranges).max(1);
+    let (mut held, mut bounds, mut last) = (0, Vec::new(), 0);
+    for equal in sorted.chunk_by(|a, b| a == b) {
+        if held > 0 && held + equal.len() > share {
+            bounds.push(last);
             held = 0;
         }
-        held += grp.len();
-        prev = grp[0];
+        held += equal.len();
+        last = equal[0];
     }
     bounds
 }
-fn range_of(bounds: &[i64], k: &SortKeysC) -> usize {
-    if k.isnull[0] {
-        return bounds.len();
-    }
-    bounds.partition_point(|&b| b < k.key[0])
+
+/// The rows of each range, and the last key of each range but the last. NULL is in the last one.
+#[derive(Debug)]
+struct Ranges<'c> {
+    bounds: Vec<i64>,
+    files: Vec<PackedRowFile<'c>>,
 }
-unsafe fn build_row(
-    s: &mut SiftColSorterRust,
-    b: *const SiftColBatchC,
-    r: u32,
-    scope_leaf: c_int,
-    key: i64,
-    kept: *const bool,
-) -> SortKeysC {
-    unsafe {
-        let (br, mut k) = (&*b, SortKeysC::default());
-        k.ver[0] = if br.hasver { *br.xmin.add(r as usize) } else { 0 };
-        k.ver[1] = if br.hasver { *br.cmin.add(r as usize) } else { 0 };
-        for i in 0..s.nleaf {
-            let lf = s.leaf[i];
-            let v = &*br.col.add(lf as usize);
-            let is_null = if lf == scope_leaf {
-                false
-            } else {
-                (!kept.is_null() && !*kept.add(lf as usize))
-                    || (!v.nulls.is_null() && (*v.nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0)
-            };
-            k.isnull[i] = is_null;
-            k.key[i] = if is_null {
-                0
-            } else {
-                let def = &(*s.schema).cols()[lf as usize];
-                let raw = if lf == scope_leaf { key } else { *v.key.add(r as usize) };
-                crun_key(def, raw)
-            };
-        }
-        k.isnull[s.nleaf] = false;
-        k.key[s.nleaf] = (*br.keys.add(r as usize)) as i64;
-        sift_cbatch_row(b, r, &mut s.row);
-        if scope_leaf >= 0 {
-            sift_r3_sort_row_scope_patch(&*s.schema, &mut s.row, scope_leaf, key, kept);
-        }
-        let _ = (SIFT_COLK_GROUP, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN);
-        k
+
+impl<'c> Ranges<'c> {
+    fn file(&mut self, first_key: Option<i64>) -> &mut PackedRowFile<'c> {
+        let at = first_key.map_or(self.bounds.len(), |key| self.bounds.partition_point(|&bound| bound < key));
+        &mut self.files[at]
     }
 }
-pub(crate) unsafe fn colsort_begin_impl(
-    schema: *const SiftColSchema,
-    leaf: *const c_int,
-    nleaf: c_int,
+
+/// What a part of the rows says about all of them.
+#[derive(Debug, Default)]
+struct Sample {
+    first_keys: Vec<i64>,
+    rows: u64,
+    bytes: u64,
+}
+
+impl Sample {
+    /// The bounds of the ranges that `entries` such rows need, none if one sort in `work` bytes can take them.
+    fn bounds(mut self, entries: u64, work: f64) -> Vec<i64> {
+        let need = (entries as f64) * (self.bytes as f64) / (self.rows.max(1) as f64);
+        if need * RANGE_SLACK <= work {
+            return Vec::new();
+        }
+        let most = RANGE_MAX.min(work / ((BLCKSZ as f64) + 2.0 * (SIFT_ROWFILE_BLOCK_MIN as f64))) / 2.0;
+        let ranges = (RANGE_SLACK * need / work).ceil().min(most.max(2.0)) as usize;
+        if self.first_keys.len() < ranges * 8 {
+            return Vec::new();
+        }
+        self.first_keys.sort_unstable();
+        cut_ranges(&self.first_keys, ranges)
+    }
+}
+
+/// Sorts rows by the key of a cut index and then by their address.
+#[derive(Debug)]
+pub(crate) struct MergeSorter<'c> {
+    cx: McxtRef<'c>,
+    codec: RowCodec<'c>,
+    key: Vec<usize>,
     work_kb: c_int,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let cur = sift_r3_mcxt_current();
-        let mut rcx = ptr::null_mut();
-        let mut pg_ts: *mut c_void = ptr::null_mut();
-        let cx = host_out(ptr::null_mut(), |cx, eb| {
-            crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), cx, eb)
-        })?;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            rcx = sift_r3_mcxt_create(cx, c"sift_col merge sort row", true)?;
-            pg_ts = sift_r3_sort_pg_begin(cx, nleaf, work_kb)?;
-            let mut buf = zero_si();
-            sift_r3_si_init(cx, &mut buf)?;
-            let mut in_row: SiftColRowC = FromZeros::new_zeroed();
-            sift_r3_sort_row_init(cx, (*schema).ncols_raw(), &mut in_row)?;
-            let mut leaves = [0; SIFT_COL_CUT_MAX];
-            for (i, slot) in leaves.iter_mut().enumerate().take(nleaf as usize) {
-                *slot = *leaf.add(i);
-            }
-            let s = Box::new(SiftColSorterRust {
-                schema,
-                leaf: leaves,
-                nleaf: nleaf as usize,
-                work_kb,
-                pg_ts,
-                ranges: None,
-                sample: Vec::new(),
-                sampled: 0,
-                sample_bytes: 0,
-                row: FromZeros::new_zeroed(),
-                in_row,
-                buf,
-                cx,
-                rcx,
-                rows: 0,
-            });
-            Ok(Box::into_raw(s).cast())
-        })();
-        drop(_old_mcxt);
-        if res.is_err() {
-            pg_mcxt_delete(cx);
-        }
-        res
-    }
+    sorter: RowSorter<'c>,
+    ranges: Option<Ranges<'c>>,
+    unsorted: vec::IntoIter<PackedRowFile<'c>>,
+    sample: Sample,
+    row: RowBuf,
+    packed: Vec<u8>,
+    rows: u64,
 }
-unsafe fn put_row(
-    s: &mut SiftColSorterRust,
-    b: *const SiftColBatchC,
-    r: u32,
-    scope_leaf: c_int,
-    key: i64,
-    kept: *const bool,
+
+fn sort_key(key: &[usize], row: &LeafRow<'_>) -> impl Iterator<Item = Option<i64>> {
+    key.iter().map(|&leaf| row.number(leaf)).chain(iter::once(Some(tid_to_key(&row.tid()) as i64)))
+}
+
+fn sort_row(
+    sorter: &mut RowSorter<'_>,
+    codec: &RowCodec<'_>,
+    key: &[usize],
+    row: &LeafRow<'_>,
+    version: [u32; 2],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let k = build_row(s, b, r, scope_leaf, key, kept);
-        let res = if let Some(ref mut rg) = s.ranges {
-            let i = range_of(&rg.bounds, &k);
-            let result = sift_r3_rowfile_put(rg.files[i].cast(), &s.row, k.ver[0], k.ver[1]);
-            rg.rows[i] += 1;
-            result
-        } else {
-            sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.row, &k, &mut s.buf)
+    sorter.put(sort_key(key, row), |out| {
+        out.extend(version.iter().flat_map(|part| part.to_ne_bytes()));
+        codec.pack(row, out)
+    })
+}
+
+impl<'c> MergeSorter<'c> {
+    /// A sort by the leaves `key`, which hold numbers, in about `work_kb` of memory.
+    pub(crate) fn new(cx: McxtRef<'c>, columns: Columns<'c>, key: &[i32], work_kb: c_int) -> Result<Self, SiftError> {
+        let leaves = columns.leaves();
+        let numbers = |&leaf: &i32| {
+            usize::try_from(leaf).ok().filter(|&leaf| leaves.get(leaf).is_some_and(|leaf| !is_bytes(leaf)))
         };
-        sift_cbatch_row_free(&mut s.row);
-        res?;
-        s.rows += 1;
+        let key = key.iter().map(numbers).collect::<Option<Vec<_>>>();
+        let key = key.ok_or_else(|| SiftError::invariant("a sort key is no number"))?;
+        let mut sorter = RowSorter::new(cx, key.len() + 1, work_kb)?;
+        sorter.start()?;
+        Ok(Self {
+            cx,
+            codec: RowCodec::new(columns),
+            key,
+            work_kb,
+            sorter,
+            ranges: None,
+            unsorted: Vec::new().into_iter(),
+            sample: Sample::default(),
+            row: RowBuf::default(),
+            packed: Vec::new(),
+            rows: 0,
+        })
+    }
+
+    /// Adds a row of `batch`, as a scope segment holds it when `scoped`.
+    pub(crate) fn put(&mut self, batch: &RowBatch, row: u32, scoped: Option<&Scoped<'_>>) -> Result<(), SiftError> {
+        let (row, version) = (batch.read_scoped(row, scoped, &mut self.row), batch.version(row));
+        self.rows += 1;
+        match &mut self.ranges {
+            Some(ranges) => {
+                let first = self.key.first().and_then(|&leaf| row.number(leaf));
+                ranges.file(first).put(&row, version, &mut self.packed)
+            }
+            None => sort_row(&mut self.sorter, &self.codec, &self.key, &row, version),
+        }
+    }
+
+    /// Looks at a row of a sample, to choose the ranges. Call [`sample_end`](Self::sample_end) before the first [`put`](Self::put).
+    pub(crate) fn sample(&mut self, batch: &RowBatch, row: u32, scoped: Option<&Scoped<'_>>) -> Result<(), SiftError> {
+        let row = batch.read_scoped(row, scoped, &mut self.row);
+        self.packed.clear();
+        self.codec.pack(&row, &mut self.packed)?;
+        let stored = (size_of::<u32>() + VERSION + self.packed.len()) as u64;
+        self.sample.bytes += (stored + TUPLE_OVERHEAD).next_power_of_two() + SORT_ENTRY;
+        self.sample.rows += 1;
+        if self.sample.first_keys.len() < RANGE_SAMPLE_KEYS {
+            self.sample.first_keys.extend(self.key.first().and_then(|&leaf| row.number(leaf)));
+        }
         Ok(())
     }
-}
-pub(crate) unsafe fn colsort_put_impl(
-    ptr: *mut SiftColSorterRust,
-    b: *const SiftColBatchC,
-    r: u32,
-) -> Result<(), SiftError> {
-    unsafe { put_row(&mut *ptr.cast::<SiftColSorterRust>(), b, r, -1, 0, ptr::null()) }
-}
-pub unsafe fn colsort_done_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
-    unsafe {
-        let s = &mut *ptr.cast::<SiftColSorterRust>();
-        sift_cbatch_row_free(&mut s.row);
-        if let Some(ref rg) = s.ranges {
-            for (i, &rf) in rg.files.iter().enumerate() {
-                host_result!(sift_r3_rowfile_seal(rf, rg.rows[i]))?;
-            }
-            return sift_r3_sort_spill_gate(s.rows, rg.files.len() as i32);
+
+    /// Chooses the ranges for `entries` rows.
+    pub(crate) fn sample_end(&mut self, entries: u64) -> Result<(), SiftError> {
+        let work = f64::from(self.work_kb) * 1024.0;
+        let bounds = core::mem::take(&mut self.sample).bounds(entries, work);
+        if bounds.is_empty() {
+            return Ok(());
         }
-        sift_r3_sort_pg_perform(s.pg_ts.cast(), s.rows)
+        let count = bounds.len() + 1;
+        let block = ((work as usize) / (count * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
+        let file = |_| PackedRowFile::new(self.cx, self.codec.columns, Sink::File, block, true);
+        let files = (0..count).map(file).collect::<Result<_, _>>()?;
+        self.sorter.stop()?;
+        self.ranges = Some(Ranges { bounds, files });
+        Ok(())
     }
-}
-fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_sort_pg_ts_begin(s.pg_ts.cast())?;
-        let (rf, nrows) = {
-            let Some(rg) = s.ranges.as_mut() else {
-                return Err(SiftError::invalid("sort ranges missing"));
-            };
-            let idx = rg.next;
-            (rg.files[idx], rg.rows[idx])
+
+    /// Ends the rows. [`next`](Self::next) then gives them back in order.
+    pub(crate) fn done(&mut self) -> Result<(), SiftError> {
+        let rows = self.rows;
+        let Some(mut ranges) = self.ranges.take() else {
+            self.sort()?;
+            #[cfg(feature = "testing")]
+            SIFT_TEST_CUT_SORT_ROWS.fetch_add(rows as i64, Ordering::Relaxed);
+            return if rows > 0 { log_build(false, &format!("sift_col merge: {rows} rows sorted")) } else { Ok(()) };
         };
-        for _ in 0..nrows {
-            let mut k = SortKeysC::default();
-            let more = host_out(false, |more, eb| {
-                sift_r3_rowfile_get(rf, s.rcx, &mut s.in_row, &mut k.ver[0], &mut k.ver[1], more, eb)
-            })?;
-            if !more {
-                return Err(SiftError::corrupt_data("sift_col sort: the file of a key range ends before its rows"));
-            }
-            sift_r3_sort_read_keys(s.schema, s.leaf.as_ptr(), s.nleaf as i32, &s.in_row, &mut k);
-            sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf)?;
-            host_mcxt_reset(s.rcx)?;
+        for file in &mut ranges.files {
+            file.seal()?;
+            #[cfg(feature = "testing")]
+            file.note_spilled();
         }
-        sift_r3_rowfile_close(rf.cast())?;
-        {
-            let Some(rg) = s.ranges.as_mut() else {
-                return Err(SiftError::invalid("sort ranges missing"));
-            };
-            rg.files[rg.next] = ptr::null_mut();
-            rg.next += 1;
-        }
-        sift_r3_sort_pg_perform(s.pg_ts.cast(), 0)
+        #[cfg(feature = "testing")]
+        wait_after_spill()?;
+        let count = ranges.files.len();
+        self.unsorted = ranges.files.into_iter();
+        log_build(false, &format!("sift_col merge: {rows} rows in {count} key ranges"))
     }
-}
-pub(crate) unsafe fn colsort_next_impl(ptr: *mut SiftColSorterRust, b: *mut SiftColBatchC) -> Result<bool, SiftError> {
-    unsafe {
-        let s = &mut *ptr.cast::<SiftColSorterRust>();
+
+    fn sort(&mut self) -> Result<(), SiftError> {
+        self.sorter.sort()?;
+        #[cfg(feature = "testing")]
+        if let Some(kb) = self.sorter.spilled_kb()? {
+            SIFT_TEST_CUT_SORT_DISK_KB.fetch_add(kb, Ordering::Relaxed);
+            wait_after_spill()?;
+        }
+        Ok(())
+    }
+
+    fn sort_range(&mut self, mut file: PackedRowFile<'c>) -> Result<(), SiftError> {
+        self.sorter.start()?;
+        for _ in 0..file.rows() {
+            let Some((row, version)) = file.next(&mut self.row)? else {
+                return Err(SiftError::corrupt_data("sift_col sort: the file of a key range ends before its rows"));
+            };
+            sort_row(&mut self.sorter, &self.codec, &self.key, &row, version)?;
+        }
+        drop(file);
+        self.sort()
+    }
+
+    /// Adds the next row to `batch`. False when there is none.
+    pub(crate) fn next(&mut self, batch: &mut BatchMut<'_>) -> Result<bool, SiftError> {
         loop {
-            if sift_r3_sort_pg_next(s.pg_ts, s.schema, s.rcx, &mut s.in_row, b)? {
+            if let Some(stored) = self.sorter.next()? {
+                let (version, stored) = stored.split_at(VERSION);
+                let part =
+                    |at: usize| u32::from_ne_bytes([version[at], version[at + 1], version[at + 2], version[at + 3]]);
+                let (row, _) = self.codec.unpack(stored, &mut self.row)?;
+                batch.add(&row, [part(0), part(4)])?;
                 return Ok(true);
             }
-            let has_next = s.ranges.as_ref().is_some_and(|rg| rg.next < rg.files.len());
-            if !has_next {
-                return Ok(false);
-            }
-            sift_r3_sort_pg_ts_end(s.pg_ts, true)?;
-            load_range(s)?;
+            let Some(file) = self.unsorted.next() else { return Ok(false) };
+            self.sort_range(file)?;
         }
     }
 }
-pub unsafe fn colsort_end_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
-    unsafe {
-        let Some(mut s) = sift_pg_base::guard::take_raw_box(ptr.cast::<SiftColSorterRust>()) else {
-            return Ok(());
-        };
-        let _ = sift_r3_sort_pg_ts_end(s.pg_ts, false);
-        if let Some(ref mut rg) = s.ranges {
-            for rf in &mut rg.files {
-                if !rf.is_null() {
-                    let _ = sift_r3_rowfile_close((*rf).cast());
-                    *rf = ptr::null_mut();
-                }
-            }
-        }
-        let _ = sift_r3_sort_pg_drop(s.pg_ts);
-        host_mcxt_delete(s.cx)
-    }
+
+#[cfg(feature = "testing")]
+fn wait_after_spill() -> Result<(), SiftError> {
+    const COL_SORT_SPILL: c_int = 19;
+    // SAFETY: waits on the backend thread until the test lets it go on.
+    Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(COL_SORT_SPILL) })?)
 }
-/* ---------- FFI entrypoints ---------- */
-pub fn sift_colsort_may_range(rows: u64, work_kb: c_int) -> bool {
-    let per = (next_pow2_u64(TUPLE_OVERHEAD + 1) + SORT_ENTRY) as f64;
-    (rows as f64) * per * RANGE_SLACK > f64::from(work_kb) * 1024.0
-}
-pub unsafe fn sift_rs_colsort_begin(
-    schema: *const SiftColSchema,
-    leaf: *const c_int,
-    nleaf: c_int,
-    work_kb: c_int,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    let p = unsafe { colsort_begin_impl(schema, leaf, nleaf, work_kb)? };
-    *out = p;
-    Ok(())
-}
-pub(crate) unsafe fn sift_rs_colsort_put_scoped(
-    s: *mut SiftColSorterRust,
-    b: *const SiftColBatchC,
-    r: u32,
-    scope_leaf: c_int,
-    key: i64,
-    kept: *const bool,
-) -> Result<(), SiftError> {
-    unsafe { put_row(&mut *s.cast::<SiftColSorterRust>(), b, r, scope_leaf, key, kept) }
-}
-pub unsafe fn sift_rs_colsort_sample_put_scoped(
-    ptr: *mut SiftColSorterRust,
-    b: *const SiftColBatchC,
-    r: u32,
-    scope_leaf: c_int,
-    key: i64,
-    kept: *const bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let s = &mut *ptr.cast::<SiftColSorterRust>();
-        let k = build_row(s, b, r, scope_leaf, key, kept);
-        let packed = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf);
-        sift_cbatch_row_free(&mut s.row);
-        s.sample_bytes += next_pow2_u64(u64::from(packed?) + TUPLE_OVERHEAD) + SORT_ENTRY;
-        if s.sample.len() < RANGE_SAMPLE_KEYS && !k.isnull[0] {
-            s.sample.push(k.key[0]);
-        }
-        s.sampled += 1;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut SiftColSorterRust, entries: u64) -> Result<(), SiftError> {
-    unsafe {
-        let s = &mut *ptr.cast::<SiftColSorterRust>();
-        if s.sampled > 0 {
-            let work = f64::from(s.work_kb) * 1024.0;
-            let need = (entries as f64) * ((s.sample_bytes as f64) / (s.sampled as f64));
-            if need * RANGE_SLACK > work {
-                let cap_nr = RANGE_MAX.min(work / ((BLCKSZ as f64) + 2.0 * (SIFT_ROWFILE_BLOCK_MIN as f64))) / 2.0;
-                let nr = (RANGE_SLACK * need / work).ceil().min(cap_nr.max(2.0)) as usize;
-                if s.sample.len() >= nr * 8 {
-                    s.sample.sort_unstable();
-                    let bounds = cut_ranges(&s.sample, nr);
-                    let n_ranges = bounds.len() + 1;
-                    if n_ranges >= 2 {
-                        let block =
-                            ((work as usize) / (n_ranges * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
-                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
-                        let mut scratch = Box::new(zero_si());
-                        let mut files = Vec::with_capacity(n_ranges);
-                        let mk_res = (|| -> Result<(), SiftError> {
-                            sift_r3_si_init(s.cx, scratch.as_mut())?;
-                            for _ in 0..n_ranges {
-                                let rf: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                                    sift_r3_rowfile_create(s.cx, s.schema, scratch.as_mut(), block, output, err)
-                                })?;
-                                files.push(rf);
-                            }
-                            Ok(())
-                        })();
-                        drop(_old_mcxt);
-                        mk_res?;
-                        sift_r3_sort_pg_ts_end(s.pg_ts, false)?;
-                        s.ranges =
-                            Some(SortRanges { bounds, files, rows: vec![0u64; n_ranges], next: 0, _scratch: scratch });
-                    }
-                }
-            }
-        }
-        s.sample.clear();
-        s.sample.shrink_to_fit();
-        Ok(())
-    }
-}
-pub use self::colsort_done_impl as sift_rs_colsort_done;
-pub use self::colsort_end_impl as sift_rs_colsort_end;

@@ -132,7 +132,7 @@ pub(crate) unsafe fn f1_elems_new_impl(
 }
 pub(crate) unsafe fn f1_elems_unit_impl(
     e: &mut SiftF1ElemsC,
-    rd: *const sift_abi::handles::SiftF1ReaderOps,
+    rd: &crate::leaf::reader_vtables::SiftF1ReaderOpsC,
     src: *mut u8,
     unit: &SiftSrcUnitC,
     live: *const u64,

@@ -9,9 +9,8 @@ use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_dra
 use crate::build::pg::choices_par::{col_final_name_impl, sift_colb_peak_note};
 use crate::build::pg::ops::{
     ColBuild, ColSpill, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, SCOPE_ROWS_FACTOR, SIFT_DIR_WIDE_MAX_I32,
-    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, StringInfoDataC, build_env_info, col_rel_info,
-    colb_spill_fits_cb, colb_spill_run_cb, pg_cbatch_add, pg_make_row, pg_mem_assert_within, pg_mem_init_sub,
-    pg_rel_nblocks,
+    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, build_env_info, col_rel_info, colb_spill_fits_cb,
+    colb_spill_run_cb, pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
 };
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
@@ -22,8 +21,8 @@ use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_c
 use crate::leaf::pg;
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::root::pg_callbacks::{
-    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, opt_str, palloc_cur, pfree,
-    pg_error, repalloc,
+    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, opt_str, palloc_cur, pg_error,
+    repalloc,
 };
 use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_rs_scope_fill_member;
@@ -33,7 +32,6 @@ use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::store::store::try_store_new_gen;
-use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -116,7 +114,7 @@ pub(super) unsafe fn price_cb_impl(
         p.last = *t;
         let mut row = SiftColRowC::default();
         pg_make_row(p.cr, tid, values, isnull, &mut row, p.tmpcx)?;
-        pg_cbatch_add(&mut *p.batch, &row)?;
+        crate::core::batch_copy::batch_add_row(&mut *p.batch, &row, [0, 0])?;
         p.n += 1;
         mcxt_reset(p.tmpcx);
         Ok(())
@@ -196,28 +194,17 @@ pub(crate) unsafe fn colb_spill_price(
             pr = unsafe { sift_rs_chunkplan_row_bytes(plan.cast()) };
         } else if n > 0 {
             let const_arr: Vec<*const SiftColBatchC> = held.iter().map(|&b| b.cast_const()).collect();
-            let mut scr = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { crate::col::pg_prim::sift_cpg_strinfo_init(ptr::from_mut(&mut scr).cast(), &mut eb) };
-            check_host_st(st, &eb)?;
             let blk_sz = (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);
-            let st2 = unsafe {
-                crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_colb_spill_row_bytes(
-                        cr.schema,
-                        const_arr.as_ptr(),
-                        const_arr.len() as i32,
-                        u64::from(n),
-                        blk_sz,
-                        ptr::from_mut(&mut scr),
-                        &mut pr,
-                    )
-                })
-            };
-            if !scr.data.is_null() {
-                unsafe { pfree(scr.data) };
-            }
-            check_host_st(st2, &eb)?;
+            unsafe {
+                sift_rs_colb_spill_row_bytes(
+                    cr.schema,
+                    const_arr.as_ptr(),
+                    const_arr.len() as i32,
+                    u64::from(n),
+                    blk_sz,
+                    &mut pr,
+                )
+            }?;
         }
         Ok(pr)
     })();
@@ -266,7 +253,6 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
         chunk: ptr::null_mut(),
         file: ptr::null_mut(),
         rows: ptr::null_mut(),
-        scratch: StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 },
     });
     let mut op: *mut c_void = ptr::null_mut();
     let mut started = false;
@@ -297,7 +283,6 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
             &mut s.chunk,
             &mut s.file,
             &mut s.rows,
-            ptr::addr_of_mut!(s.scratch),
             &mut b.spill_aim,
             &mut b.spill_run_rows,
             &mut started,
@@ -321,7 +306,7 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     if unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
     }
-    unsafe { sift_cbatch_trim(b.batch) };
+    unsafe { sift_cbatch_trim(b.batch.as_mut()) };
     b.held.clear();
     b.held.push(b.batch);
     b.held_rows = u64::from(unsafe { (*b.batch).nrows });
@@ -349,16 +334,7 @@ pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBat
 }
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let s = b.spill.take().ok_or_else(|| SiftError::invariant("colb_spill_finish without spill"))?;
-    let ncols = unsafe { (*b.r.schema).ncols_raw() } as usize;
-    let rcx = unsafe { mcxt_create(b.cxt, c"sift_col build range row", false)? };
     b.spill_final = true;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
-    let row_val_res = unsafe { palloc_cur(ncols * size_of::<SiftColValueC>(), false) };
-    let row_elem_res = unsafe { palloc_cur((ncols + 1) * size_of::<*mut SiftColValueC>(), true) };
-    drop(_old_mcxt);
-    let mut row = SiftColRowC::default();
-    row.val = row_val_res?.cast();
-    row.elem = row_elem_res?.cast();
     unsafe { mcxt_reset(b.heldcxt) };
     b.held.clear();
     b.held_rows = 0;
@@ -379,21 +355,13 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
                 s.file,
                 s.rows,
                 b.spill_run_rows,
-                rcx,
-                &mut row,
                 &raw mut b.batch,
                 colb_spill_run_cb,
                 b_ptr,
             )
         })
     };
-    if s.plan.is_null() && !s.scratch.data.is_null() {
-        unsafe { pfree(s.scratch.data) };
-    }
-    unsafe {
-        mcxt_delete(s.cx);
-        mcxt_delete(rcx);
-    }
+    unsafe { mcxt_delete(s.cx) };
     check_host_st(st, &eb)
 }
 #[inline]

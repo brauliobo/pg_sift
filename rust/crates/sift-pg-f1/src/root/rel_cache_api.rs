@@ -21,7 +21,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
     complete_only: bool,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let RcFoldCtx { cx, .. } = rc_fold_begin_ctx(index, 0)?;
+        let RcFoldCtx { cx, .. } = rc_fold_begin_ctx(&*index, 0)?;
         let res: Result<f64, SiftError> = (|| {
             let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
             let mut total = 0.0f64;
@@ -53,29 +53,39 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
 }
 pub unsafe fn col_pre_stats_impl(index: *mut HostRel, scope: bool) -> Result<*const c_void, SiftError> {
     unsafe {
-        let _ = leaf_cache_entry(index, ptr::null())?;
-        let (key, _, _, _) = rc_index_info(index)?;
+        let _ = leaf_cache_entry(&*index, None)?;
+        let (key, _, _, _) = rc_index_info(&*index)?;
         let cls_i = usize::from(scope);
         let existing = with_cache_state(|st| st.entries.get(&key).map_or(ptr::null_mut(), |e| e.cls[cls_i].pre));
         if !existing.is_null() {
             return Ok(existing.cast_const().cast());
         }
         let sz = size_of::<SiftColPreStatsC>();
-        let mut pre_buf = vec![0u8; sz];
+        let mut pre_buf = SiftColPreStatsC {
+            units: 0.0,
+            dim: [0.0; crate::abi::consts::SIFT_COL_MAX_COLS],
+            mm: [0.0; crate::abi::consts::SIFT_COL_MAX_COLS],
+            roll: [0.0; crate::abi::consts::SIFT_COL_MAX_COLS],
+            rows: 0.0,
+            gunits: 0.0,
+            rgroups: 0.0,
+            sunits: 0.0,
+            sgroups: 0.0,
+        };
         let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, scope, false)?;
         let fold_r =
-            fold_segments(index, segs, nsegs, true, ptr::null_mut(), ptr::null_mut(), pre_buf.as_mut_ptr().cast());
+            fold_segments(&*index, crate::guard::opt_slice(segs, nsegs.max(0) as usize), FoldTarget::Pre(&mut pre_buf));
         if !snap.is_null() {
             crate::execution_kernels::sift_dir_free(snap.cast());
         }
         fold_r?;
-        let _ = leaf_cache_entry(index, ptr::null())?;
+        let _ = leaf_cache_entry(&*index, None)?;
         let Some(entry_cx) = with_cache_state(|st| st.entries.get(&key).map(|e| e.cx)) else {
             return Err(SiftError::invalid("leaf cache entry missing"));
         };
         let pre_ptr = {
             let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;
-            sift_pg_base::guard::copy_opt(pre_buf.as_ptr(), p.cast::<u8>(), sz);
+            p.cast::<SiftColPreStatsC>().write(pre_buf);
             p
         };
         with_cache_state(|st| {
@@ -92,12 +102,13 @@ unsafe fn col_index_meta_impl(index: *mut HostRel, memo: *mut SiftColLeafMemoC) 
     unsafe {
         let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
-        let (key, _, _, _) = rc_index_info(index)?;
+        let (key, _, _, _) = rc_index_info(&*index)?;
         let has_memo = !memo.is_null();
         if cx.is_null() {
             let (meta, snap) = rc_index_meta_read_rs(index)?;
             let lres = if has_memo {
-                leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
+                leaf_cache_entry(&*index, snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref())
+                    .map(|(l0, _, l1, _)| (l0, l1))
             } else {
                 Ok((ptr::null(), ptr::null()))
             };
@@ -130,7 +141,8 @@ unsafe fn col_index_meta_impl(index: *mut HostRel, memo: *mut SiftColLeafMemoC) 
         let (meta, lres) = match read_r {
             Ok((meta, snap)) => {
                 let lr = if has_memo {
-                    leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
+                    leaf_cache_entry(&*index, snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>().as_ref())
+                        .map(|(l0, _, l1, _)| (l0, l1))
                 } else {
                     Ok((ptr::null(), ptr::null()))
                 };
@@ -157,13 +169,13 @@ unsafe fn col_index_meta_impl(index: *mut HostRel, memo: *mut SiftColLeafMemoC) 
 }
 pub unsafe extern "C" fn sift_col_leaf_stats(index: *mut HostRel, scope: bool) -> *const SiftColLeafStatsC {
     cache_value(|| {
-        let (ls0, _, ls1, _) = leaf_cache_entry(index, ptr::null())?;
+        let (ls0, _, ls1, _) = leaf_cache_entry(unsafe { &*index }, None)?;
         Ok(if scope { ls1 } else { ls0 })
     })
 }
 pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
     cache_value(|| {
-        let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
+        let (_, z0, _, z1) = leaf_cache_entry(unsafe { &*index }, None)?;
         Ok(if scope { z1 } else { z0 })
     })
 }
@@ -179,7 +191,7 @@ pub unsafe fn col_leaf_fold_check_impl(index: *mut HostRel) -> Result<(c_int, c_
             .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
             .count() as i32;
         crate::execution_kernels::sift_dir_free(snap.cast());
-        let _ = leaf_cache_entry(index, ptr::null())?;
+        let _ = leaf_cache_entry(&*index, None)?;
         let _ = col_pre_stats_impl(index, false)?;
         Ok((n, n, true))
     }

@@ -3,6 +3,7 @@
 //! Pure Format 1 wide-value numeric encoding, hashing, and zone/verdict helpers
 //! (`src/col/f1/src_wide.c`, `src/col/f1/widescan.c`).
 
+use crate::wide_codec::{NumImgDigits, numimg_digits};
 use sift_abi::hash::{SIFT_FIB64, SIFT_FOLD64, SIFT_XXP64_2, SIFT_XXP64_3};
 
 const POW10_PAD: [u32; 4] = [1, 10, 100, 1000];
@@ -11,7 +12,7 @@ use sift_abi::pg::VARHDRSZ;
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
 
 /// Maximum digits accepted by the short numeric format fast-path.
-pub const IMG_DIGITS_MAX: usize = 64;
+const IMG_DIGITS_MAX: usize = 64;
 
 /// Writes a 4-byte PostgreSQL varlena header (`SET_VARSIZE_4B`) into `out[0..4]`.
 #[inline]
@@ -117,19 +118,24 @@ pub fn encode_w128_numeric(v: i128, scale: i32, out: &mut [u8]) -> u32 {
     total as u32
 }
 
-/// Encodes parsed numeric-image decimal digits into PostgreSQL's short numeric format.
+/// Encodes a numeric image into PostgreSQL's short numeric format.
 /// Returns 0 when the long format fallback is required.
-pub fn encode_image_numeric_digits(kind: i32, neg: bool, exp10: i32, dig: &[u8], dscale: i32, out: &mut [u8]) -> u32 {
-    if kind == 0 || !(0..=63).contains(&dscale) {
+pub fn encode_image_numeric(img: &[u8], dscale: i32, out: &mut [u8]) -> u32 {
+    if !(0..=63).contains(&dscale) {
         return 0;
     }
-    if kind == 1 {
-        let total = (VARHDR_BYTES + 2) as u32;
-        write_pg_varsize_4b(out, total);
-        let hdr = 0x8000u16 | ((dscale as u16) << 7);
-        out[VARHDR_BYTES..VARHDR_BYTES + 2].copy_from_slice(&hdr.to_ne_bytes());
-        return total;
-    }
+    let mut digits = [0; IMG_DIGITS_MAX];
+    let (neg, exp10, dig) = match numimg_digits(img, &mut digits) {
+        NumImgDigits::InvalidOrSpecial => return 0,
+        NumImgDigits::Zero => {
+            let total = (VARHDR_BYTES + 2) as u32;
+            write_pg_varsize_4b(out, total);
+            let hdr = 0x8000u16 | ((dscale as u16) << 7);
+            out[VARHDR_BYTES..VARHDR_BYTES + 2].copy_from_slice(&hdr.to_ne_bytes());
+            return total;
+        }
+        NumImgDigits::Finite { neg, exp10, nd } => (neg, exp10, &digits[..nd as usize]),
+    };
     let p = exp10 - 1;
     let weight = if p >= 0 { p / 4 } else { -((-p + 3) / 4) };
     let top = 4 * weight + 3;

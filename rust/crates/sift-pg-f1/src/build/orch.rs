@@ -5,7 +5,9 @@ use crate::build::ColRangesC;
 use crate::build::ranges::sift_rs_colb_range_of_key;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC};
-use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
+use crate::core::rows::Columns;
+use crate::core::rows::{RowBatch, RowBuf};
+use crate::order::crun_key;
 use crate::order::streams::sift_rs_colk_streams;
 use crate::pg::mcxt::host_mcxt_reset;
 #[cfg(feature = "testing")]
@@ -13,17 +15,13 @@ use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
 use crate::root::chunk_spool::{
     sift_rs_chunkspool_add_rows, sift_rs_chunkspool_create, sift_rs_chunkspool_read_into, sift_rs_chunkspool_seal,
 };
-use crate::root::rowfile::{
-    sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get, sift_rs_rowfile_put,
-    sift_rs_rowfile_seal,
-};
+use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg::rollup_bytes;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::kinds_exact;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
@@ -34,14 +32,11 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::pg::INVALID_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
-const SIFT_ROWS_COUNT: c_int = 0;
-use crate::order::crun_key;
 #[inline]
 fn key_of_val(def: &SiftColDef, v: &SiftColValueC) -> i64 {
     if def.store == SIFT_COLS_INT {
@@ -137,36 +132,34 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
     nbatches: c_int,
     held_rows: u64,
     block: usize,
-    scratch: *mut StringInfoDataC,
     out_pr: &mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
         let stride = (held_rows / 4096).max(1);
         let (mut seen, mut taken) = (0u64, 0u64);
-        let f: *mut c_void = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
-            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output)
-        })?;
-        let mut row = SiftColRowC::default();
-        let step = (|| -> Result<(), SiftError> {
-            for &ba in opt_slice(batches, nbatches.max(0) as usize) {
-                let nrows = (*ba).nrows;
-                for r in 0..nrows {
-                    let cur = seen;
-                    seen += 1;
-                    if cur % stride == 0 {
-                        sift_cbatch_row(ba, r, &mut row);
-                        (sift_rs_rowfile_put(f.cast(), &row, 0, 0))?;
-                        taken += 1;
-                    }
+        let mut f = PackedRowFile::new(
+            &*crate::col::pg_prim::sift_cpg_mcxt_current(),
+            Columns::of(sc),
+            Sink::Count,
+            block,
+            false,
+        )?;
+        let mut packed = Vec::new();
+        let mut values = RowBuf::default();
+        for &ba in opt_slice(batches, nbatches.max(0) as usize) {
+            let nrows = (*ba).nrows;
+            for r in 0..nrows {
+                let cur = seen;
+                seen += 1;
+                if cur % stride == 0 {
+                    let row = RowBatch::of(ba).read(r, &mut values);
+                    f.put(&row, [0, 0], &mut packed)?;
+                    taken += 1;
                 }
             }
-            sift_rs_rowfile_seal(f.cast())
-        })();
-        sift_cbatch_row_free(&mut row);
-        let bytes = sift_rs_rowfile_bytes(f);
-        let cl = sift_rs_rowfile_close(f.cast());
-        step?;
-        cl?;
+        }
+        f.seal()?;
+        let bytes = f.bytes();
         *out_pr = (bytes as f64) / (taken.max(1) as f64);
         Ok(())
     }
@@ -218,19 +211,16 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
             return Ok(());
         }
         let files_sl = opt_slice(files, ng);
-        let mut row = SiftColRowC::default();
-        let res = (|| -> Result<(), SiftError> {
-            let leaf = gr.leaf as usize;
-            for r in 0..nr {
-                sift_cbatch_row(batch, r, &mut row);
-                let i = range_of_val(gr, &opt_slice(row.val, leaf + 1)[leaf]);
-                sift_rs_rowfile_put(files_sl[i].cast(), &row, 0, 0)?;
-                rows_sl[i] += 1;
-            }
-            Ok(())
-        })();
-        sift_cbatch_row_free(&mut row);
-        res
+        let mut values = RowBuf::default();
+        let mut packed = Vec::new();
+        let leaf = gr.leaf as usize;
+        for r in 0..nr {
+            let row = RowBatch::of(batch).read(r, &mut values);
+            let i = range_of_val(gr, &opt_slice(row.raw().val, leaf + 1)[leaf]);
+            (&mut *files_sl[i].cast::<PackedRowFile<'_>>()).put(&row, [0, 0], &mut packed)?;
+            rows_sl[i] += 1;
+        }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -241,8 +231,6 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     files: *mut *mut c_void,
     rows_cnt: *const u64,
     target: u64,
-    rcx: *mut HostMemCtx,
-    row: *mut SiftColRowC,
     batch_io: *mut *mut SiftColBatchC,
     flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
     ctx: *mut c_void,
@@ -260,14 +248,14 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
             }
         } else {
             for &f in files_sl {
-                sift_rs_rowfile_seal(f.cast())?;
+                (&mut *f.cast::<PackedRowFile<'_>>()).seal()?;
             }
         }
         #[cfg(feature = "testing")]
         {
             for k in 0..n {
                 let b = if !has_plan {
-                    sift_rs_rowfile_bytes(files_sl[k])
+                    (&*files_sl[k].cast::<PackedRowFile<'_>>()).bytes()
                 } else {
                     let c = chunks_sl[k];
                     if c.is_null() { 0 } else { sift_rs_chunkspool_bytes(c.cast()) }
@@ -306,26 +294,20 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                         crate::root::chunk_spool::close_spool_inner(c.cast())?;
                     }
                 } else {
-                    let (f, rk) = (files_sl[k], rows_sl[k]);
-                    for _ in 0..rk {
-                        let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
-                        let st = {
-                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
-                            sift_rs_rowfile_get(f.cast(), row, &mut xmin, &mut cmin, &mut more)
-                        };
-                        st?;
-                        if !more {
+                    let file = &mut *files_sl[k].cast::<PackedRowFile<'_>>();
+                    let mut buf = RowBuf::default();
+                    for _ in 0..rows_sl[k] {
+                        let Some((row, version)) = file.next(&mut buf)? else {
                             return Err(SiftError::invariant(
                                 "sift_col build: the file of a key range ends before its rows",
                             ));
-                        }
-                        host_result!(sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0))?;
-                        host_mcxt_reset(rcx)?;
+                        };
+                        crate::core::batch_copy::batch_add_row(&mut **batch_io, row.raw(), version)?;
                         if u64::from((**batch_io).nrows) >= target {
                             host_result!(flush_run_cb(ctx))?;
                         }
                     }
-                    sift_rs_rowfile_close(f.cast())?;
+                    file.close();
                 }
             }
             host_result!(flush_run_cb(ctx))?;
@@ -437,7 +419,7 @@ pub(super) unsafe fn check_old_segments(
             }
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
             let (mut st, mut loose) = (false, false);
-            let r = sift_rs_colk_streams(&mut st, &seg, 1, cr.cut, cr.ncut, seg_cx, &mut loose);
+            let r = sift_rs_colk_streams(&mut st, &seg, 1, cr.cut, cr.ncut, &*seg_cx, &mut loose);
             let cl = cseg_close_impl(seg);
             r?;
             cl?;

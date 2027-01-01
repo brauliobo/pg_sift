@@ -5,6 +5,7 @@
 
 #include "col/f1/portable.h"
 #include "test/common/check.h"
+#include "test/common/chunk.h"
 #include "test/common/pgshim.h"
 
 typedef struct TCtx
@@ -94,11 +95,11 @@ extern void check_errors(TCtx *t, const Case *c, const SiftColRow *rows, uint32 
 
 extern void check_zone(TCtx *t, const char *what, const SiftColDef *d, SiftCDict *segdict, const Ref *ref, const SiftCZone *z, bool tags);
 extern void check_zone_inline(TCtx *t, const char *what, const Ref *ref, const SiftCZone *z, bool tags);
-extern void check_tests(TCtx *t, const char *what, const SiftColDef *d, SiftCDict *segdict, const Ref *ref, const SiftCChunk *ch, const SiftCZone *z, bool direct);
-extern void check_strs(TCtx *t, const char *what, const Ref *ref, const SiftCChunk *ch);
-extern void check_lengths(TCtx *t, const char *what, const Ref *ref, const SiftCChunk *ch);
-extern void check_decode(TCtx *t, const char *what, const SiftColDef *d, SiftCDict *segdict, const Ref *ref, const SiftCChunk *ch);
-extern void check_tags(TCtx *t, const char *what, const Ref *ref, const SiftCChunk *ch, bool tags);
+extern void check_tests(TCtx *t, const char *what, const SiftColDef *d, SiftCDict *segdict, const Ref *ref, const TestChunk *ch, const SiftCZone *z, bool direct);
+extern void check_strs(TCtx *t, const char *what, const Ref *ref, const TestChunk *ch);
+extern void check_lengths(TCtx *t, const char *what, const Ref *ref, const TestChunk *ch);
+extern void check_decode(TCtx *t, const char *what, const SiftColDef *d, SiftCDict *segdict, const Ref *ref, const TestChunk *ch);
+extern void check_tags(TCtx *t, const char *what, const Ref *ref, const TestChunk *ch, bool tags);
 extern void check_tags_corrupt(TCtx *t, const char *what, const uint8 *chunk, uint32 len);
 
 extern SiftCcPolicy *random_policy(TCtx *t, int ncols);

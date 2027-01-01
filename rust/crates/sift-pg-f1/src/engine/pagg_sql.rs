@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
             let run = (|| -> Result<(), SiftError> {
                 sift_pg_base::guard::call_host(|__err| {
                     sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                        src,
+                        src: &mut *src.cast(),
                         preds: ptr::null(),
                         npreds: 0,
                         zones: ptr::null(),

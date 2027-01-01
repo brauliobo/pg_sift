@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::enc::stored_bits;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
 use sift_pg_base::zero::FromZeros;
@@ -11,9 +12,10 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let arena = (*(*cu).src).arena;
-        result_to_status(err, read_idx_impl(cu, col, idx, m, arena, false, vec))
+        let mut r = ScanUnit::from_unit(unit);
+        let arena = McxtRef::from_raw(r.src().arena);
+        let rows = (!idx.is_null()).then(|| opt_slice(idx, m as usize));
+        result_to_status(err, r.read_idx(col, rows, m, arena, false, &mut *vec))
     }
 }
 pub unsafe extern "C" fn sift_rs_col_read(
@@ -24,9 +26,10 @@ pub unsafe extern "C" fn sift_rs_col_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let arena = (*(*cu).src).arena;
-        result_to_status(err, read_sel_impl(cu, col, sel, arena, false, vec))
+        let mut r = ScanUnit::from_unit(unit);
+        let arena = McxtRef::from_raw(r.src().arena);
+        let sel = (!sel.is_null()).then(|| (opt_slice((*sel).bits, (*sel).nwords as usize), (*sel).n, (*sel).count));
+        result_to_status(err, r.read_sel(col, sel, arena, false, &mut *vec))
     }
 }
 pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
@@ -42,14 +45,14 @@ pub unsafe fn sift_rs_col_unit_dict_match(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
+        let r = ScanUnit::from_unit(unit);
         status_out(
             (|| -> Result<bool, SiftError> {
-                if (*cu).seg.is_null() || unit_inline_impl(cu, col)? {
+                if r.cu().seg.is_null() || r.is_inline(col)? {
                     return Ok(false);
                 }
                 let mut d = ptr::null_mut();
-                host_result!(cseg_dict_search_try((*cu).seg, col, op, &mut d))?;
+                host_result!(cseg_dict_search_try(r.cu().seg, col, op, &mut d))?;
                 if (op as u32) != SIFT_COL_CMP_EQ {
                     host_result!(cdict_match_try(d, op, c, lut))?;
                 } else {
@@ -88,17 +91,19 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
+        let mut r = ScanUnit::from_unit(unit);
         status_out(
             (|| -> Result<bool, SiftError> {
-                if (*cu).seg.is_null() || !unit_inline_impl(cu, col)? {
+                if r.cu().seg.is_null() || !r.is_inline(col)? {
                     return Ok(false);
                 }
-                let mut ch = <SiftCChunkC as FromZeros>::new_zeroed();
-                if !unit_chunk_raw_impl(cu, col, &mut ch)? || ch.enc != SIFT_COLENC_ISTR || ch.n != (*cu).v.nrows {
+                let nrows = r.cu().v.nrows;
+                let is_inline = |chunk: &Chunk<'_>| chunk.enc == SIFT_COLENC_ISTR && chunk.n == nrows;
+                let Some(chunk) = r.chunk_raw(col)?.filter(is_inline) else {
                     return Ok(false);
-                }
-                host_result!(filter_inline_text_pg_try(&ch, op, c, negate, bits))?;
+                };
+                let constant = opt_slice((*c).v as *const u8, (*c).len as usize);
+                filter_inline_text(&chunk, op, constant, negate, opt_slice_mut(bits, chunk.n.div_ceil(64) as usize))?;
                 Ok(true)
             })(),
             out,
@@ -114,31 +119,28 @@ pub unsafe fn sift_rs_col_read_text(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
+        let mut r = ScanUnit::from_unit(unit);
         result_to_status(
             err,
             (|| -> Result<(), SiftError> {
-                let m = if !sel.is_null() { (*sel).count } else { (*cu).v.nrows };
-                let lazy = !(*cu).seg.is_null() && !unit_inline_impl(cu, col)? && cseg_dict_lazy((*cu).seg, col, m);
-                let arena = (*(*cu).src).arena;
-                let vo = alloc_zero_in_typed::<u64>(arena, m as usize + 1)?;
+                let m = if !sel.is_null() { (*sel).count } else { r.cu().v.nrows };
+                let lazy = !r.cu().seg.is_null() && !r.is_inline(col)? && cseg_dict_lazy(r.cu().seg, col, m);
+                let arena_ptr = r.src().arena;
+                let arena = McxtRef::from_raw(arena_ptr);
+                let vo = alloc_zero_in_typed::<u64>(arena_ptr, m as usize + 1)?;
                 let mut c = <SiftColVecC as FromZeros>::new_zeroed();
-                read_sel_impl(cu, col, sel, arena, lazy, &mut c)?;
+                let sel_arg =
+                    (!sel.is_null()).then(|| (opt_slice((*sel).bits, (*sel).nwords as usize), (*sel).n, (*sel).count));
+                r.read_sel(col, sel_arg, arena, lazy, &mut c)?;
                 let (mut sb_buf, mut sb_len, mut sb_cap) = (ptr::null_mut(), 0usize, 0usize);
                 let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
+                let seg = r.cu().seg;
                 for k in 0..m {
                     let (mut s, mut slen) = (EMPTY_CSTR.as_ptr() as *const c_char, 0u32);
                     if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                         let code = *c.codes.add(k as usize);
                         if lazy {
-                            cseg_dict_get_try(
-                                (*cu).seg,
-                                col,
-                                code,
-                                &mut slen,
-                                buf.as_mut_ptr() as *mut c_char,
-                                &mut s,
-                            )?;
+                            cseg_dict_get_try(seg, col, code, &mut slen, buf.as_mut_ptr() as *mut c_char, &mut s)?;
                         } else {
                             let d = &*c.dict;
                             let o0 = *d.off.add(code as usize);
@@ -147,7 +149,7 @@ pub unsafe fn sift_rs_col_read_text(
                             slen = o1 - o0;
                         }
                     }
-                    host_result!(sb_append_try(arena, &mut sb_buf, &mut sb_len, &mut sb_cap, s, slen))?;
+                    host_result!(sb_append_try(arena_ptr, &mut sb_buf, &mut sb_len, &mut sb_cap, s, slen))?;
                     *vo.add(k as usize + 1) = sb_len as u64;
                 }
                 *vec = c;
@@ -170,15 +172,15 @@ pub unsafe fn sift_rs_col_leaf_windowed(
     unsafe {
         status_out(
             (|| -> Result<bool, SiftError> {
-                let cu = (*unit).priv_ptr as *mut ColUnitC;
-                let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let def = &(*schema).cols()[col as usize];
-                if (*cu).seg.is_null() || def.parent >= 0 {
+                let r = ScanUnit::from_unit(unit);
+                let schema: *const SiftColSchema = r.src().schema;
+                let def = &*(*schema).cols_ptr().add(col as usize);
+                if r.cu().seg.is_null() || def.parent >= 0 {
                     return Ok(false);
                 }
                 match def.store {
                     SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8 => Ok(true),
-                    SIFT_COLS_STR => Ok(!unit_inline_impl(cu, col)?),
+                    SIFT_COLS_STR => Ok(!r.is_inline(col)?),
                     _ => Ok(false),
                 }
             })(),
@@ -200,17 +202,19 @@ pub unsafe fn sift_rs_col_read_rows(
         result_to_status(
             err,
             (|| -> Result<(), SiftError> {
-                let cu = (*unit).priv_ptr as *mut ColUnitC;
+                let mut r = ScanUnit::from_unit(unit);
+                let cx = McxtRef::from_raw(cx);
                 let idx = palloc_typed::<u32>((m as usize).max(1))?;
                 for k in 0..m {
                     *idx.add(k as usize) = lo + k;
                 }
-                let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let store = ((*schema).cols()[col as usize]).store;
-                let res = if store == SIFT_COLS_STR && cseg_dict_inplace((*cu).seg, col) {
-                    read_strs_inplace(cu, col, idx, m, cx, vec)
+                let rows = Some(opt_slice(idx, m as usize));
+                let schema: *const SiftColSchema = r.src().schema;
+                let store = (*(*schema).cols_ptr().add(col as usize)).store;
+                let res = if store == SIFT_COLS_STR && cseg_dict_inplace(r.cu().seg, col) {
+                    r.read_strs_inplace(col, rows, m, cx, &mut *vec)
                 } else {
-                    read_idx_impl(cu, col, idx, m, cx, false, vec)
+                    r.read_idx(col, rows, m, cx, false, &mut *vec)
                 };
                 pg_free(idx);
                 res
@@ -225,14 +229,14 @@ pub unsafe fn sift_rs_col_lane_n(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = (*(*cu).src).schema;
-        let parent = i32::from(((*schema).cols()[col as usize]).parent);
+        let mut r = ScanUnit::from_unit(unit);
+        let schema: *const SiftColSchema = r.src().schema;
+        let parent = i32::from((*(*schema).cols_ptr().add(col as usize)).parent);
         if parent < 0 {
-            *out = (*cu).v.nrows;
+            *out = r.cu().v.nrows;
             return SiftStatus::Ok;
         }
-        status_out(ensure_group(cu, parent).map(|g| (*g).nelems), out, err)
+        status_out(r.ensure_group(parent).map(|g| (*g).nelems), out, err)
     }
 }
 pub(crate) unsafe fn sift_rs_col_read_lane(
@@ -245,13 +249,13 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
+        let mut r = ScanUnit::from_unit(unit);
         result_to_status(
             err,
             (|| -> Result<(), SiftError> {
-                let schema: *const SiftColSchema = (*(*cu).src).schema;
-                let def = &(*schema).cols()[col as usize];
-                let n = if def.parent < 0 { (*cu).v.nrows } else { (*ensure_group(cu, i32::from(def.parent))?).nelems };
+                let schema: *const SiftColSchema = r.src().schema;
+                let def = &*(*schema).cols_ptr().add(col as usize);
+                let n = if def.parent < 0 { r.cu().v.nrows } else { (*r.ensure_group(i32::from(def.parent))?).nelems };
                 sift_pg_base::zero::zero_slice(info, 1);
                 (*info).n = n;
                 let fits = if def.kind == SIFT_COLK_GROUP {
@@ -271,24 +275,39 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 }
                 if lane == SIFT_COLL_CODE {
                     let mut lazy_ok = false;
-                    if !(*cu).seg.is_null() && !unit_inline_impl(cu, col)? {
-                        cseg_dict_view_lazy_try((*cu).seg, col, &mut (*info).dict, &mut lazy_ok)?;
+                    if !r.cu().seg.is_null() && !r.is_inline(col)? {
+                        cseg_dict_view_lazy_try(r.cu().seg, col, &mut (*info).dict, &mut lazy_ok)?;
                     }
                     if lazy_ok {
-                        (*info).dict.id = dict_id_impl(cu, col);
+                        (*info).dict.id = r.dict_id(col);
                     } else {
-                        let dict = unit_dict_impl(cu, col)?;
-                        crate::table::col::dict::sift_cdict_view(dict, dict_id_impl(cu, col), &raw mut (*info).dict);
+                        let dict = r.dict(col)?;
+                        crate::table::col::dict::sift_cdict_view(dict, r.dict_id(col), &raw mut (*info).dict);
                     }
                 }
                 let mut nulls: *const u64 = ptr::null();
-                let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
                 if def.kind == SIFT_COLK_GROUP {
-                    let g = ensure_group(cu, col)?;
+                    let g = r.ensure_group(col)?;
                     sift_pg_base::guard::copy_opt((*g).counts, dst as *mut u32, n as usize);
                     nulls = (*g).nulls;
                     (*info).ovf = !(*g).ovf.is_null();
-                } else if !unit_chunk_impl(cu, col, &mut c)? {
+                } else if let Some(c) = r.chunk(col)? {
+                    if c.n != n {
+                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb)));
+                    }
+                    let n = n as usize;
+                    match lane {
+                        SIFT_COLL_CODE => {
+                            c.dict_codes_into(&CAbiHost, (*info).dict.n, opt_slice_mut(dst.cast(), n))?;
+                        }
+                        SIFT_COLL_I64 => c.keys_into(&CAbiHost, opt_slice_mut(dst.cast(), n))?,
+                        SIFT_COLL_F64 => c.floats_into(&CAbiHost, opt_slice_mut(dst.cast(), n))?,
+                        _ => c.codes_into(&CAbiHost, opt_slice_mut(dst.cast(), n))?,
+                    }
+                    r.src_mut().cnt.bytes_decoded += c.payload.len() as u64;
+                    nulls = stored_bits(c.nulls);
+                    (*info).ovf = !c.ovf.is_empty();
+                } else {
                     let elem_sz = match lane {
                         SIFT_COLL_I32 | SIFT_COLL_CODE => 4usize,
                         _ => 8usize,
@@ -298,14 +317,6 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                         sift_pg_base::zero::fill_bytes(isnull, 1, n as usize);
                     }
                     (*info).nulls = !isnull.is_null();
-                } else {
-                    if c.n != n {
-                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb)));
-                    }
-                    host_result!(cchunk_decode_lane_try(&c, lane, (*info).dict.n, dst))?;
-                    (*(*cu).src).cnt.bytes_decoded += c.paylen as u64;
-                    nulls = c.nulls;
-                    (*info).ovf = !c.ovf.is_null();
                 }
                 if !nulls.is_null() && !isnull.is_null() {
                     bits_to_flags(nulls, n, isnull);
@@ -323,13 +334,13 @@ pub unsafe fn sift_rs_col_group_offsets(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = (*(*cu).src).schema;
-        if ((*schema).cols()[col as usize]).kind != SIFT_COLK_GROUP {
+        let mut r = ScanUnit::from_unit(unit);
+        let schema: *const SiftColSchema = r.src().schema;
+        if (*(*schema).cols_ptr().add(col as usize)).kind != SIFT_COLK_GROUP {
             *out = ptr::null();
             return SiftStatus::Ok;
         }
-        status_out(ensure_group(cu, col).map(|g| (*g).eoff as *const u32), out, err)
+        status_out(r.ensure_group(col).map(|g| (*g).eoff as *const u32), out, err)
     }
 }
 pub unsafe fn sift_col_unit_ref(
@@ -374,7 +385,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
+        let mut r = ScanUnit::from_unit(unit);
         let (bits, n, count) = ((*sel).bits, (*sel).n, (*sel).count);
         let rows = || {
             crate::guard::opt_slice(bits, n.div_ceil(64) as usize).iter().enumerate().flat_map(|(w, &word)| {
@@ -385,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
                 .map(move |x| w as u32 * 64 + x.trailing_zeros())
             })
         };
-        if (*cu).keys.is_null() && count <= n / 4 {
+        if r.cu().keys.is_null() && count <= n / 4 {
             let ords = match palloc_typed::<u32>(count as usize) {
                 Ok(ords) => ords,
                 Err(e) => return crate::guard::write_error(err, &e),
@@ -399,7 +410,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             pg_free(ords);
             return result_to_status(err, result);
         }
-        let keys = match unit_keys_impl(cu) {
+        let keys = match r.unit_keys() {
             Ok(v) => v,
             Err(e) => return crate::guard::write_error(err, &e),
         };

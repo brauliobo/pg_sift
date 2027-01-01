@@ -2,7 +2,7 @@ use super::*;
 use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -24,7 +24,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     }
 }
 pub(crate) unsafe fn scan_prune_set_tids_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -48,7 +48,7 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
     }
 }
 unsafe fn prune_keys(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     i: c_int,
@@ -113,7 +113,7 @@ unsafe fn prune_keys(
     }
 }
 pub(crate) unsafe fn scan_prune_places_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -124,7 +124,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
         let seg = c.seg;
         let (flags, nsb, sbdir) = {
             let sg = &*(seg as *const SiftColSegmentC);
-            ((*(src as *const SiftColSourceC)).flags, sg.nsb, sg.sbdir)
+            (src.flags, sg.nsb, sg.sbdir)
         };
         let op_ok = (p.op as u32) == SIFT_COL_CMP_PREFIX
             || matches!(p.op as u32, SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE);
@@ -170,7 +170,7 @@ unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
     n
 }
 pub(crate) unsafe fn scan_prune_point_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     i: c_int,
@@ -181,7 +181,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
     unsafe {
         let (schema, nsb, sbdir, flags) = {
             let sg = &*(seg as *const SiftColSegmentC);
-            (sg.schema, sg.nsb, sg.sbdir, (*(src as *const SiftColSourceC)).flags)
+            (sg.schema, sg.nsb, sg.sbdir, src.flags)
         };
         let parent = ((*schema).cols()[col as usize]).parent;
         if (!c.prow.is_null() && parent < 0) || c.ptids {
@@ -216,7 +216,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
     }
 }
 pub(crate) unsafe fn scan_point_count_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: &SiftColPredC,
     rows: *mut u64,
@@ -231,7 +231,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         if (*def).store == SIFT_COLS_STR {
             seg_test_impl(src, seg, def, p, &mut t)?;
         } else {
-            (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
+            src.cnt.tests_made += 1;
             host_result!(ctest_make_try(def, ptr::null_mut(), p, &mut t))?;
         }
         let Some(keys) = scan_point_keys(&t) else {

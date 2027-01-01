@@ -13,10 +13,6 @@
 #include "core/pg.h"
 #include "core/store/ops.h"
 #include "postgres/callbacks/am.h"
-static inline void sift_ccodes_below(const uint32 *codes, uint32 n, uint32 limit) {
-	SiftErrBuf	eb = {0};
-	sift_f1_enc_raise(sift_rs_ccodes_below(codes, n, limit, &eb), &eb);
-}
 int64		sift_col_hf_taken, sift_col_hf_asked, sift_col_segments_opened;
 bool		sift_col_wbuf_ref = true, sift_col_wbuf_key_range = true;
 #ifdef SIFT_TESTING
@@ -490,14 +486,13 @@ SiftStatus sift_pg_f1_counters(void *ptr, void *hp, uint64 *out_result, SiftErrB
 	CF_TRY(err, const SiftColVisibility *v = ptr;
 	*out_result = v->counters ? (v->counters(v->arg, hp), 0) : 0);
 }
-SiftStatus sift_pg_f1_vis_end(void *src_p, SiftErrBuf *err) { CF_TRY(err, sift_vis_end(&((SiftColSource *) src_p)->vis)); }
+SiftStatus sift_pg_f1_vis_end(void *vis, SiftErrBuf *err) { CF_TRY(err, sift_vis_end(vis)); }
 SiftStatus sift_pg_f1_bitmap_insert(void *cx, void *ptr, int64 num, void **out_result, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(cx);
 	void	   *r = bms_add_member((Bitmapset *) ptr, (int) num);
 	MemoryContextSwitchTo(old);
 	*out_result = (void *) r);
 }
-SiftStatus sift_pg_f1_ccodes_below(void *codes, uint64 value, uint64 limit, SiftErrBuf *err) { CF_TRY(err, sift_ccodes_below(codes, (uint32) value, (uint32) limit)); }
 SiftStatus sift_pg_f1_cache_create_context_in(void *parent, void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cache_create_context_in(parent, name)); }
 SiftStatus sift_pg_f1_pg_class_aclcheck(void *ptr, uint64 flags, SiftErrBuf *err) {
 	CF_TRY(err, Relation	heap = ptr;
@@ -536,13 +531,12 @@ SiftStatus sift_pg_f1_open_gate(SiftErrBuf *err) {
 	SIFT_HOST_CATCH();
 	return status;
 }
-SiftStatus sift_pg_f1_paranoid_read(void *ptr, void *ptr2, uint64 blk, uint64 off, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_paranoid_read(void *heap, void *snap_p, const char *unit, uint64 blk, uint64 off, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		{
-			SiftColSource *src = ptr;
-			const ColUnit *cu = ptr2;
-			Buffer		buf = ReadBuffer(src->heap, (BlockNumber) blk);
+			Snapshot	snap = snap_p;
+			Buffer		buf = ReadBuffer(heap, (BlockNumber) blk);
 			Page		page;
 			ItemId		lp;
 			LockBuffer(buf, BUFFER_LOCK_SHARE);
@@ -551,39 +545,28 @@ SiftStatus sift_pg_f1_paranoid_read(void *ptr, void *ptr2, uint64 blk, uint64 of
 			if (lp && ItemIdIsNormal(lp)) {
 				HeapTupleHeader th = (HeapTupleHeader) PageGetItem(page, lp);
 				elog(LOG,
-					 "sift_col paranoid: (%u,%u) %s unit sb %u gen %llu: tuple xmin %u xmax %u infomask %x ctid "
+					 "sift_col paranoid: (%u,%u) %s: tuple xmin %u xmax %u infomask %x ctid "
 					 "(%u,%u); snapshot %u:%u; page all-visible flag %d",
-					 (uint32) blk, (uint32) off, cu->lane ? "lane" : "stored", cu->sb,
-					 cu->seg ? (unsigned long long) cu->seg->entry.gen : 0ULL, HeapTupleHeaderGetRawXmin(th),
+					 (uint32) blk, (uint32) off, unit, HeapTupleHeaderGetRawXmin(th),
 					 HeapTupleHeaderGetRawXmax(th), th->t_infomask, ItemPointerGetBlockNumber(&th->t_ctid),
-					 ItemPointerGetOffsetNumber(&th->t_ctid), src->snap->xmin, src->snap->xmax,
+					 ItemPointerGetOffsetNumber(&th->t_ctid), snap->xmin, snap->xmax,
 					 PageIsAllVisible(page));
 			} else
 				elog(LOG,
-					 "sift_col paranoid: (%u,%u) %s unit sb %u gen %llu: line pointer %s; snapshot %u:%u; page "
+					 "sift_col paranoid: (%u,%u) %s: line pointer %s; snapshot %u:%u; page "
 					 "all-visible flag %d",
-					 (uint32) blk, (uint32) off, cu->lane ? "lane" : "stored", cu->sb,
-					 cu->seg ? (unsigned long long) cu->seg->entry.gen : 0ULL,
+					 (uint32) blk, (uint32) off, unit,
 					 !lp					  ? "past the page"
 					 : ItemIdIsDead(lp)		  ? "dead"
 					 : ItemIdIsRedirected(lp) ? "redirect"
 											  : "unused",
-					 src->snap->xmin, src->snap->xmax, PageIsAllVisible(page));
+					 snap->xmin, snap->xmax, PageIsAllVisible(page));
 			UnlockReleaseBuffer(buf);
 		}
 #endif
 	}
 	SIFT_HOST_CATCH();
 	return status;
-}
-SiftStatus sift_pg_f1_memory_context_alloc_aligned(void *ptr, void *ptr2, void *store, uint64 value, void *ptr3, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSource *src = MemoryContextAllocAligned(ptr, sizeof(SiftColSource), 128, 0);
-		   *out_result = (memset(src, 0, offsetof(SiftColSource, tests)),
-						  (src->heap = ptr2, src->index = store, src->mcxt = ptr, src->flags = (uint32) value,
-						   src->schema = ptr3,
-						   src->arena = AllocSetContextCreate(ptr, "sift_col arena", ALLOCSET_START_SMALL_SIZES),
-						   src->scan = AllocSetContextCreate(ptr, "sift_col scan", ALLOCSET_START_SMALL_SIZES),
-						   (uint64) (uintptr_t) src)));
 }
 SiftStatus sift_pg_f1_lane_layout_error(bool flag, void *src, uint64 value, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, if (flag)
@@ -744,7 +727,7 @@ void sift_pg_f1_isolation_flags(uint64 *out_result, bool *out_no_heapfree, bool 
 	*out_result = IsolationIsSerializable();
 }
 void sift_pg_f1_c_dvec_open_try(void **out_result) { *out_result = (void *) dv_unit_cb; }
-void sift_pg_f1_vis(void *src_ptr) { ((SiftColSource *) src_ptr)->visibility = (SiftColVisibility){vis_sb_mask, vis_filter_page, vis_counters, &((SiftColSource *) src_ptr)->vis, vis_stream}; }
+void sift_pg_f1_vis(void *vis, void *visibility) { *(SiftColVisibility *) visibility = (SiftColVisibility){vis_sb_mask, vis_filter_page, vis_counters, vis, vis_stream}; }
 void sift_pg_f1_rollup_shared_ptr(void **out_result) { *out_result = (void *) rollup_shared; }
 void sift_pg_f1_rollup_test_flags(void *ptr, uint64 *out_result, int64 *out_panic_flag, int64 *out_sleep_ms) {
 #ifdef SIFT_TESTING

@@ -3,12 +3,10 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::SiftColPruneC;
 use crate::core::store_card::SiftSrcStatsC;
 use crate::reader::meta::sift_rs_f1_idx_scope_stats;
-use crate::scan::ColUnitC;
 use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::point_scope::{sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members};
 use crate::scan::read::ops::sift_rs_col_read;
 use crate::scan::source::ops::{SiftRsColBeginZonesArgs, sift_rs_col_begin_zones, sift_rs_col_rescan};
-use crate::scan::unit::seg::sift_rs_unit_pages_allvisible;
 use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
@@ -69,9 +67,6 @@ pub unsafe extern "C" fn sift_scope_members(
         pg_global::result_out(ptr::null_mut(), |o| sift_rs_scope_members(h.cast(), i.cast(), kn, km, sn, k, nk, n, o))
     }
 }
-pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
-    unsafe { pg_global::call_out(false, |o, eb| sift_rs_unit_pages_allvisible(cu, o, eb)) }
-}
 pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *const SiftColSelC, v: *mut SiftColVecC) {
     unsafe { pg_global::call(|eb| sift_rs_col_read(u, c, s, v, eb)) };
 }
@@ -79,10 +74,10 @@ pub unsafe fn sift_col_filter(u: *const SiftColUnitC, p: *const SiftColPredC, n:
     unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_filter(u, p, n, s, o, eb)) }
 }
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
-    unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
+    unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_rescan(&mut *s, o, eb)) }
 }
 pub unsafe fn sift_col_begin_zones(
-    s: *mut crate::abi::src::SiftColSourceC,
+    s: &mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     np: c_int,
     z: *const SiftColPruneC,
@@ -93,7 +88,7 @@ pub unsafe fn sift_col_begin_zones(
     unsafe {
         pg_global::call(|eb| {
             sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: s.cast(),
+                src: s,
                 preds: p,
                 npreds: np,
                 zones: z,
@@ -106,7 +101,7 @@ pub unsafe fn sift_col_begin_zones(
     };
 }
 pub unsafe fn sift_col_begin(
-    s: *mut crate::abi::src::SiftColSourceC,
+    s: &mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     np: c_int,
     lo: u32,

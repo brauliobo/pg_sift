@@ -1,7 +1,6 @@
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_BLOCK_NUMBER, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS,
-    SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCKeyedWalkC,
-    SiftCUnitViewC,
+    SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC, SiftCUnitViewC,
 };
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
@@ -9,6 +8,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::checked_array_bytes;
@@ -70,7 +70,7 @@ pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     pop == cnt && last_bit != 0 && tail_zero
 }
 #[inline]
-pub(crate) fn chunk_fits_leaf(def: &SiftColDef, c: &SiftCChunkC) -> bool {
+pub(crate) fn chunk_fits_leaf(def: &SiftColDef, c: &Chunk<'_>) -> bool {
     let is_str = def.store == SIFT_COLS_STR && def.kind == SIFT_COLK_SCALAR;
     (c.enc == SIFT_COLENC_STRS) == (def.store == SIFT_COLS_VAR) && (c.enc != SIFT_COLENC_ISTR || is_str)
 }

@@ -2,7 +2,7 @@ use super::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn scan_keep_cached_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,
@@ -27,7 +27,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
         }
         if sigcx.is_null() {
             sift_pg_base::host_result!(allocset_create(mcxt, c"sift column keep cache".as_ptr(), &mut sigcx))?;
-            (*src).sigcx = sigcx;
+            src.sigcx = sigcx;
         } else {
             sift_r3_mcxt_reset(sigcx);
         }
@@ -54,18 +54,17 @@ pub(crate) unsafe fn scan_keep_cached_impl(
             sigsrc_sl[i] = pi.vals;
         }
         let sigtest = pg_alloc(sigcx, n.max(1) * size_of::<*mut SiftCTestC>(), 8, true)? as *mut *mut SiftCTestC;
-        let sp = &mut *src;
-        sp.sig = sig;
-        sp.sigsrc = sigsrc;
-        sp.nsig = npreds;
-        sp.sigtest = sigtest;
-        sp.sigzone = zones;
-        sp.sig_gen = sig_gen + 1;
+        src.sig = sig;
+        src.sigsrc = sigsrc;
+        src.nsig = npreds;
+        src.sigtest = sigtest;
+        src.sigzone = zones;
+        src.sig_gen = sig_gen + 1;
         Ok(true)
     }
 }
 pub unsafe fn sift_rs_scan_keep_cached(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,
@@ -76,14 +75,14 @@ pub unsafe fn sift_rs_scan_keep_cached(
     Ok(())
 }
 unsafe fn prune_points_once(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sigcx = (*(src as *const SiftColSourceC)).sigcx;
+        let sigcx = src.sigcx;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
         let res = (|| -> Result<(), SiftError> {
             let schema = &*(*seg).schema;
@@ -131,7 +130,7 @@ unsafe fn prune_points_once(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_new_words(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -172,7 +171,7 @@ unsafe fn prune_new_words(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_segment_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -186,13 +185,12 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         let seg = c.seg;
         let (nsb, seg_gen, flags, sig_gen, sigcx) = {
             let sg = &*seg;
-            let sp = &*src;
-            (sg.nsb, sg.entry.seg_gen, sp.flags, sp.sig_gen, sp.sigcx)
+            (sg.nsb, sg.entry.seg_gen, src.flags, src.sig_gen, src.sigcx)
         };
         let nw = col_nwords(nsb as usize);
         let ulo = crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_lo);
         let uhi = if sb_hi == u32::MAX { nsb } else { crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_hi) };
-        (*src).hvalid = false;
+        src.hvalid = false;
         c.cur = ulo;
         c.end = uhi;
         c.ps = ptr::null_mut();
@@ -254,7 +252,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scan_prune_segment(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -267,7 +265,7 @@ pub unsafe fn sift_rs_scan_prune_segment(
     unsafe { scan_prune_segment_impl(src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached) }
 }
 pub unsafe fn sift_rs_col_zone_rows(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &SiftColSourceC,
     tests: *const SiftColZoneTestC,
     ntests: c_int,
     col: c_int,

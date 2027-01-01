@@ -27,24 +27,6 @@ pub unsafe extern "C" fn sift_cseg_zone(seg: *mut SiftColSegmentC, col: c_int, u
         });
     }
 }
-pub unsafe extern "C" fn sift_cseg_live_dead(seg: *mut SiftColSegmentC, u: u32, live: *mut u64) -> u32 {
-    unsafe {
-        crate::leaf::segment_callbacks::seg_result_out(seg, 0u32, |o| {
-            let s = crate::seg::segment::Segment::from_raw(seg);
-            let nw = crate::seg::net::col_nwords(s.units()[u as usize].nrows);
-            *o = crate::seg::net::live_dead(s, u, sift_pg_base::guard::opt_slice_mut(live, nw))?;
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, ndead: u32) -> bool {
-    unsafe {
-        crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
-            *o = crate::seg::net::net_has(crate::seg::segment::Segment::from_raw(seg), u, ndead)?;
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
     unsafe {
         crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {

@@ -4,7 +4,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE, SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS,
     SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC,
     SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC,
-    SiftSegHeaderDataC, VersHeaderC, VersUnitC, sift_r3_mcxt_create,
+    SiftSegHeaderDataC, VersHeaderC, VersUnitC,
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
@@ -15,6 +15,7 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
+use crate::leaf::helpers::create_context;
 use crate::seg::dict::cseg_dict_release;
 use crate::seg::segment::{Segment, SegmentReader, Stream, stored_bytes};
 use crate::seg::unitbuf::{UnitHold, unit_room};
@@ -323,7 +324,7 @@ pub(crate) unsafe fn cseg_open_impl(
             let hr = if let Some(head) = found {
                 head
             } else {
-                let cx = sift_r3_mcxt_create(mcxt, c"sift cache segment head", true)?;
+                let cx = create_context(mcxt, c"sift cache segment head", true)?;
                 let hd = head_read(stream, McxtRef::from_raw(cx))?;
                 hd.mirror_sound.set(pvr.mirror_sound.get());
                 if cached {

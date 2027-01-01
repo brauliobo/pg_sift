@@ -1,10 +1,9 @@
 use crate::c::CAbiHost;
-use crate::core::chunk::{bitmap_count, decode_chunk_i64_inner, decode_strs_inner};
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF,
     SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK,
-    SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC,
-    SiftCValsC, SiftCZoneC, SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
+    SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCValsC, SiftCZoneC, SiftColBatchC,
+    bit_test, str_prefix, words_of,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
@@ -15,6 +14,11 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_VAR, SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs};
+use sift_f1_store::abi_consts::SIFT_SCAN_INLINE;
+#[cfg(feature = "host-pg")]
+use sift_f1_store::chunk::{Bitmap, Chunk};
+use sift_f1_store::chunk::{codec_valid, payload_bytes, tags_bytes};
+use sift_f1_store::chunk_codec::bitmap_count_words;
 use sift_f1_store::chunk_enc::{
     ChunkZoneSummary, istr_zone_slice, pad_vec, put_bitmap_slice, put_codec_payload, put_tags_slice, zone_jnull,
     zone_keys_slice,
@@ -36,11 +40,8 @@ fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
     }
 }
 
-fn zone_keys_inner(key: &[i64], nulls: *const u64, ovf: *const u64, n: u32, store: u8) -> SiftCZoneC {
-    let nw = words_of(n);
-    let nulls_s = (!nulls.is_null()).then(|| unsafe { crate::guard::opt_slice(nulls, nw) });
-    let ovf_s = (!ovf.is_null()).then(|| unsafe { crate::guard::opt_slice(ovf, nw) });
-    zone_to_c(zone_keys_slice(key, nulls_s, ovf_s, n, store))
+fn zone_keys_inner(key: &[i64], nulls: Option<&[u64]>, ovf: Option<&[u64]>, n: u32, store: u8) -> SiftCZoneC {
+    zone_to_c(zone_keys_slice(key, nulls, ovf, n, store))
 }
 pub unsafe fn sift_cchunk_zone_keys(
     key: &[i64],
@@ -54,45 +55,24 @@ pub unsafe fn sift_cchunk_zone_keys(
         if z.is_null() {
             return;
         }
-        *z = zone_keys_inner(key, nulls, ovf, n, store as u8);
+        let nw = words_of(n);
+        let nulls_s = (!nulls.is_null()).then(|| crate::guard::opt_slice(nulls, nw));
+        let ovf_s = (!ovf.is_null()).then(|| crate::guard::opt_slice(ovf, nw));
+        *z = zone_keys_inner(key, nulls_s, ovf_s, n, store as u8);
     }
 }
-fn istr_zone(nulls: *const u64, ovf: *const u64, n: u32, off: &[u32], bytes: &[u8]) -> SiftCZoneC {
-    let nw = words_of(n);
-    let nulls_s = (!nulls.is_null()).then(|| unsafe { crate::guard::opt_slice(nulls, nw) });
-    let ovf_s = (!ovf.is_null()).then(|| unsafe { crate::guard::opt_slice(ovf, nw) });
-    zone_to_c(istr_zone_slice(nulls_s, ovf_s, n, off, bytes, str_prefix))
+fn istr_zone(nulls: Option<&[u64]>, ovf: Option<&[u64]>, n: u32, off: &[u32], bytes: &[u8]) -> SiftCZoneC {
+    zone_to_c(istr_zone_slice(nulls, ovf, n, off, bytes, str_prefix))
 }
-pub unsafe extern "C" fn sift_rs_cchunk_zone(
-    c: *const SiftCChunkC,
-    store: u32,
-    z: *mut SiftCZoneC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if c.is_null() || z.is_null() {
-                return Ok(());
-            }
-            let cr = &*c;
-            let mut out = if cr.enc == SIFT_COLENC_ISTR {
-                let (off, bytes) = decode_strs_inner(cr)?;
-                istr_zone(cr.nulls, cr.ovf, cr.n, &off, &bytes)
-            } else {
-                if cr.enc == SIFT_COLENC_CC {
-                    let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
-                    let _cc = sift_codec::CcChunk::open_rows(pl, true, cr.n, &CAbiHost)?;
-                }
-                let mut keys = vec![0i64; cr.n as usize];
-                decode_chunk_i64_inner(cr, &mut keys)?;
-                zone_keys_inner(&keys, cr.nulls, cr.ovf, cr.n, store as u8)
-            };
-            out.flags |= zone_jnull(u32::from(cr.kmask));
-            *z = out;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+/// The address of the words of a bitmap for readers that take one, null for a chunk without it.
+#[cfg(feature = "host-pg")]
+pub(crate) const fn stored_bits(rows: Bitmap<'_>) -> *const u64 {
+    if rows.is_empty() { ptr::null() } else { rows.stored().as_ptr().cast() }
+}
+/// The zone of a chunk whose column is stored as `store`, computed from its values.
+#[cfg(feature = "host-pg")]
+pub(crate) fn chunk_zone(chunk: &Chunk<'_>, store: u8) -> Result<SiftCZoneC, SiftError> {
+    chunk.zone(&CAbiHost, store, str_prefix).map(zone_to_c)
 }
 fn codec_choose(span: u64, n: u32) -> (u8, u8) {
     let w = if span == 0 { 0u8 } else { (64 - span.leading_zeros()) as u8 };
@@ -108,24 +88,19 @@ fn codec_choose(span: u64, n: u32) -> (u8, u8) {
     if w == 0 {
         (SIFT_COLENC_CONST, 0)
     } else if codec_valid(SIFT_COLENC_PACK, w)
-        && codec_paylen(SIFT_COLENC_PACK, w, n) < codec_paylen(SIFT_COLENC_FOR, fw, n)
+        && payload_bytes(SIFT_COLENC_PACK, w, n) < payload_bytes(SIFT_COLENC_FOR, fw, n)
     {
         (SIFT_COLENC_PACK, w)
     } else {
         (SIFT_COLENC_FOR, fw)
     }
 }
-fn put_bitmap(out: &mut Vec<u8>, bits: *const u64, n: u32) {
-    let bits_s = (!bits.is_null()).then(|| unsafe { crate::guard::opt_slice(bits, words_of(n)) });
-    put_bitmap_slice(out, bits_s, n);
-}
 fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
     unsafe {
-        let nov = bitmap_count(vals.ovf, vals.n);
-        let nw = words_of(vals.n);
-        let ovf = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, nw));
+        let ovf = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, words_of(vals.n)));
         let otag = (!vals.otag.is_null()).then(|| crate::guard::opt_slice(vals.otag, vals.n as usize));
-        put_tags_slice(out, ovf, otag, tags_bytes(nov));
+        let others = ovf.map_or(0, |ovf| bitmap_count_words(ovf, vals.n));
+        put_tags_slice(out, ovf, otag, tags_bytes(others as usize));
     }
 }
 fn kinds_mask(vals: &SiftCValsC) -> u32 {
@@ -181,6 +156,8 @@ fn chunk_emit_header(
     n: u32,
     base: i64,
     vals: &SiftCValsC,
+    nulls: Option<&[u64]>,
+    ovf: Option<&[u64]>,
     kmask: u32,
 ) {
     let mut head = [enc, bits, flags, 0, 0, 0, 0, 0];
@@ -188,10 +165,10 @@ fn chunk_emit_header(
     out.extend_from_slice(&head);
     out.extend_from_slice(&base.to_le_bytes());
     if (flags & SIFT_COLC_NULLS) != 0 {
-        put_bitmap(out, vals.nulls, n);
+        put_bitmap_slice(out, nulls, n);
     }
     if (flags & SIFT_COLC_OVF) != 0 {
-        put_bitmap(out, vals.ovf, n);
+        put_bitmap_slice(out, ovf, n);
     }
     if (flags & SIFT_COLC_TAGS) != 0 {
         put_tags(out, vals);
@@ -210,8 +187,11 @@ fn chunk_encode_vec(
 ) -> Result<SiftCZoneC, SiftError> {
     unsafe {
         let n = vals.n;
+        let nw = words_of(n);
+        let nulls_opt = (!vals.nulls.is_null()).then(|| crate::guard::opt_slice(vals.nulls, nw));
+        let ovf_opt = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, nw));
         let kmask = if tags { kinds_mask(vals) } else { 0 };
-        let mut z = zone_keys_inner(key, vals.nulls, vals.ovf, n, store);
+        let mut z = zone_keys_inner(key, nulls_opt, ovf_opt, n, store);
         z.flags |= zone_jnull(kmask);
         let flags = chunk_flags(&z, tags, kmask);
         let span = (z.max as u64).wrapping_sub(z.min as u64);
@@ -225,7 +205,7 @@ fn chunk_encode_vec(
             bits = 0;
         }
         let base = if enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS { 0 } else { z.min };
-        chunk_emit_header(out, enc, bits, flags, n, base, vals, kmask);
+        chunk_emit_header(out, enc, bits, flags, n, base, vals, nulls_opt, ovf_opt, kmask);
         if enc == SIFT_COLENC_STRS {
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
             let (voff, vb) = if n == 0 || vals.voff.is_null() {
@@ -245,8 +225,6 @@ fn chunk_encode_vec(
             } else {
                 CcKind::Int
             };
-            let nulls_opt =
-                if vals.nulls.is_null() { None } else { Some(crate::guard::opt_slice(vals.nulls, words_of(n))) };
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
             let _ = encode_chunk(out, kind, &key[..n as usize], nulls_opt, &eff_pol, &CAbiHost)?;
         } else if enc != SIFT_COLENC_CONST {
@@ -270,6 +248,9 @@ fn chunk_encode_istr_vec(
 ) -> Result<SiftCZoneC, SiftError> {
     unsafe {
         let n = v.n as usize;
+        let nw = words_of(v.n);
+        let nulls_opt = (!v.nulls.is_null()).then(|| crate::guard::opt_slice(v.nulls, nw));
+        let ovf_opt = (!v.ovf.is_null()).then(|| crate::guard::opt_slice(v.ovf, nw));
         let kmask = if tags { kinds_mask(v) } else { 0 };
         let mut off = Vec::with_capacity(n + 1);
         let mut bytes = Vec::new();
@@ -287,9 +268,9 @@ fn chunk_encode_istr_vec(
             }
             off.push(bytes.len() as u32);
         }
-        let mut z = istr_zone(v.nulls, v.ovf, v.n, &off, &bytes);
+        let mut z = istr_zone(nulls_opt, ovf_opt, v.n, &off, &bytes);
         z.flags |= zone_jnull(kmask);
-        chunk_emit_header(out, SIFT_COLENC_ISTR, 0, chunk_flags(&z, tags, kmask), v.n, 0, v, kmask);
+        chunk_emit_header(out, SIFT_COLENC_ISTR, 0, chunk_flags(&z, tags, kmask), v.n, 0, v, nulls_opt, ovf_opt, kmask);
         let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
         let mut pre = Vec::with_capacity(n);
         for i in 0..n {
@@ -297,7 +278,6 @@ fn chunk_encode_istr_vec(
             let s1 = off[i + 1] as usize;
             pre.push(str_prefix(&bytes[s0..s1]));
         }
-        let nulls_opt = if v.nulls.is_null() { None } else { Some(crate::guard::opt_slice(v.nulls, words_of(v.n))) };
         let mut pb = Vec::new();
         let _ = encode_chunk(&mut pb, CcKind::Int, &pre, nulls_opt, &eff_pol, &CAbiHost)?;
         out.extend_from_slice(&(pb.len() as u32).to_le_bytes());

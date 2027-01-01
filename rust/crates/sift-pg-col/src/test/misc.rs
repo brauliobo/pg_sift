@@ -4,6 +4,7 @@ use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRan
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::testing;
 use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
+use crate::test::gucs;
 pub use crate::test::store::dispatch_extra_test;
 use crate::{
     host::f1::sift_col_counters, host::f1::sift_col_def, host::f1::sift_col_ncols, host::f1::sift_rs_col_begin_zones,
@@ -64,9 +65,6 @@ unsafe extern "C" {
     pub(super) static mut sift_col_segments_opened: i64;
     pub(super) static mut sift_col_probe_dead: i64;
     pub(super) static mut sift_test_cut_probes: i64;
-    pub(super) static mut sift_test_cut_sort_rows: i64;
-    pub(super) static mut sift_test_cut_sort_disk_kb: i64;
-    pub(super) static mut sift_test_cut_sort_cut: i64;
     pub(super) static mut sift_col_mem_encodes: u64;
     pub(super) static mut sift_cdict_cache_stats: CdictCacheStatsC;
     pub(super) static mut sift_stream_dict_stats: StreamDictStatsC;
@@ -168,9 +166,9 @@ pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
             10 => &raw mut sift_col_probe_dead,
             12 => return SIFT_CATALOG_MEMO_HITS.load(Ordering::Relaxed) as i64,
             13 => return sift_test_cut_probes,
-            14 => return sift_test_cut_sort_rows,
-            15 => return sift_test_cut_sort_disk_kb,
-            16 => return sift_test_cut_sort_cut,
+            14 => return gucs::SIFT_TEST_CUT_SORT_ROWS.load(Ordering::Relaxed),
+            15 => return gucs::SIFT_TEST_CUT_SORT_DISK_KB.load(Ordering::Relaxed),
+            16 => return gucs::SIFT_TEST_CUT_SORT_CUT.load(Ordering::Relaxed),
             17 => return SIFT_COL_FOLD_COUNTS.load(Ordering::Relaxed),
             _ => return sift_col_mem_encodes as i64,
         };

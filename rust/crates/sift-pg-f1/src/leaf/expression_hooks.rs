@@ -9,7 +9,7 @@ use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::leaf::pg;
 use crate::leaf::predicate_hooks::*;
-use crate::leaf::reader_hooks::{colw_alts_try, index_meta_copy_try, shape_test_try};
+use crate::leaf::reader_hooks::{index_meta_copy_try, shape_alternatives, shape_test_try};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -133,17 +133,13 @@ pub(crate) unsafe fn shape_ways_rs(
         for i in 0..(nvals as usize) {
             let mut t = SiftColWTestC::default();
             sift_pg_base::host_result!(shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t))?;
-            let mut alt = [ptr::null::<SiftColPredC>(); 2];
-            let mut npred = [0; 2];
-            let mut nalt = 0;
-            sift_pg_base::host_result!(colw_alts_try(&t, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt))?;
-            for a in 0..(nalt.max(0) as usize) {
-                let np = npred[a].max(0) as usize;
+            for alternative in shape_alternatives(&t)? {
+                let np = alternative.len();
                 let ands = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(ptr::null_mut(), np, false)?;
                 let mut k = 0usize;
-                for j in 0..np {
+                for pred in alternative {
                     let mut pr = SiftSrcPruneC::default();
-                    if lane_entry_rs(&*alt[a].add(j), &mut pr)? {
+                    if lane_entry_rs(pred, &mut pr)? {
                         *ands.add(k) = pr;
                         k += 1;
                     }
@@ -283,11 +279,11 @@ pub(crate) unsafe fn delta_changes_try(s: *mut SiftF1SrcC, sb: u32) -> Result<*m
 pub(crate) use pg::delta_close as delta_close_try;
 pub(crate) unsafe fn cube_offer_try(
     cube: *const c_void,
-    rd: *const sift_abi::handles::SiftF1ReaderOps,
+    rd: &crate::leaf::reader_vtables::SiftF1ReaderOpsC,
     src: *mut u8,
     unit: *const SiftSrcUnitC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::offer(cube.cast(), rd.cast(), src.cast(), unit.cast()) }?;
+    let c = unsafe { pg::offer(cube.cast(), core::ptr::from_ref(rd).cast(), src.cast(), unit.cast()) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn src_bridge_unit_try(s: *mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {

@@ -1,7 +1,7 @@
 use crate::col::pg_prim::{sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift_cpg_pfree};
 use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
-use crate::core::batch_copy::sift_cbatch_row;
+use crate::core::rows::{RowBatch, RowBuf};
 use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                 }
                 prev_sb = sb;
                 let nrows = (*b).nrows;
-                let mut row = SiftColRowC::default();
+                let mut values = RowBuf::default();
                 for x in 0..nrows {
                     let kx = *(*b).keys.add(x as usize);
                     if x > 0 && kx <= *(*b).keys.add((x - 1) as usize) {
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    sift_cbatch_row(b, x, &raw mut row);
+                    let row = *RowBatch::of(b).read(x, &mut values).raw();
                     let id = check_row(&*sc, seed, &row, false)?;
                     put_row(rsinfo.cast(), [e.r#gen as usize, sb as usize, id as usize], [false; 3])?;
                 }
@@ -554,14 +554,14 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                 &mut partial,
                 &mut bs,
             ))?;
-            let mut row = SiftColRowC::default();
+            let mut values = RowBuf::default();
             for &b in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) {
                 let nrows = (*b).nrows;
                 for x in 0..nrows {
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    sift_cbatch_row(b, x, &raw mut row);
+                    let row = *RowBatch::of(b).read(x, &mut values).raw();
                     let rr = &row;
                     let id = check_row(&*sc, seed, rr, false)?;
                     let kv = &*rr.val.add(key_leaf as usize);

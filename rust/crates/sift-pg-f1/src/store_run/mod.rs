@@ -7,11 +7,11 @@ use crate::abi::ws::{
     SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
     SiftF1ElemSpecC, SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
     SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, allocset_create, att_opfamily_try,
-    delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try, f1_found_leaf_try, f1_idx_reader_ptr,
-    f1_init_source_base, f1_open_estate, f1_owns_rel_try, f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr,
-    get_attname_try, get_base_type_try, get_typlenbyval_try, get_typtype_try, open_reader_key_range_try, rd_elems,
-    rd_layout_try, rd_open_try, rd_select, rd_stats_try, rd_super, rel_tuples, src_open_mid_try, src_open_post_try,
-    srcfold_bounds_try, store_ops_register, table_relation_size_try,
+    delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try, f1_found_leaf_try, f1_init_source_base,
+    f1_open_estate, f1_owns_rel_try, f1_rel_close_try, f1_rel_open_try, get_attname_try, get_base_type_try,
+    get_typlenbyval_try, get_typtype_try, open_reader_key_range_try, rd_elems, rd_layout_try, rd_open_try, rd_select,
+    rd_stats_try, rd_super, rel_tuples, src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
+    table_relation_size_try,
 };
 use crate::common::invariant_err;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -136,8 +136,21 @@ pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) ->
         expr_var_attno(e.cast())
     }
 }
+impl SiftF1SrcC {
+    fn reader(&self) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
+        reader_for(self.r#in.is_table)
+    }
+}
+pub(crate) fn reader_for(is_table: bool) -> &'static crate::leaf::reader_vtables::SiftF1ReaderOpsC {
+    if is_table {
+        // SAFETY: both immutable tables implement the same repr(C) reader ABI, with typed data pointers.
+        unsafe { &*ptr::from_ref(&crate::dml::reader_io::TABLE_READER).cast() }
+    } else {
+        &crate::leaf::reader_vtables::sift_f1_idx_reader
+    }
+}
 pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const sift_abi::handles::SiftF1ReaderOps {
-    if is_table { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() }
+    ptr::from_ref(reader_for(is_table)).cast()
 }
 pub fn sift_f1_store_ops_init() {
     unsafe { store_ops_register() };
@@ -249,7 +262,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
 ) -> Result<(), SiftError> {
     unsafe {
         with_f1_rel(relid, is_table, |r| {
-            let rd = sift_f1_reader_of(is_table);
+            let rd = reader_for(is_table);
             let lay_ptr = rd_layout_try(rd, r.rel)?;
             let lay = &*lay_ptr;
             let natts = lay.natts as usize;
@@ -402,7 +415,7 @@ pub(crate) unsafe fn sift_rs_f1_stats(
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
-            let rd = sift_f1_reader_of(is_table);
+            let rd = reader_for(is_table);
             rd_stats_try(rd, r.rel, &mut st_src)?;
             let reltuples = rel_tuples(r.heap.cast());
             let stored_bytes = if is_table { table_relation_size_try(r.heap)? } else { st_src.bytes as u64 };
@@ -428,7 +441,7 @@ pub unsafe fn sift_rs_f1_leaf_holds(
 ) -> Result<(), SiftError> {
     unsafe {
         let holds = with_f1_rel(relid, is_table, |r| {
-            let rd = sift_f1_reader_of(is_table);
+            let rd = reader_for(is_table);
             let lay_ptr = rd_layout_try(rd, r.rel)?;
             let lay = &*lay_ptr;
             let doc_ok = (cls as u32) == SAGG_C_DATUM

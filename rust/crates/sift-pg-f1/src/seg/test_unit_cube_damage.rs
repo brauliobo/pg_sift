@@ -1,10 +1,9 @@
 use crate::abi::F1SchemaView;
+use crate::c::CAbiHost;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
-use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
-use crate::core::chunk_dec::sift_rs_cchunk_decode;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
-use crate::core::{SiftCChunkC, SiftCUnitViewC};
+use crate::core::SiftCUnitViewC;
+use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, unit_chunk};
 use crate::leaf::helpers::create_context;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
@@ -17,8 +16,9 @@ use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::col::SIFT_COLTAG_JNULL;
+use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX};
 use sift_abi::{HostMemCtx, SiftStatus};
+use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -195,31 +195,21 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         Ok(())
     }
 }
-fn chunk_sound(c: &SiftCChunkC) -> bool {
-    unsafe {
-        let words = ((c.n as usize) + 63) / 64;
-        let rem = (c.n as usize) % 64;
-        let tail = if rem != 0 { !0u64 << rem } else { 0 };
-        let nul_sl = opt_slice(c.nulls, words);
-        let ovf_sl = opt_slice(c.ovf, words);
-        for w in 0..words {
-            let nul = if nul_sl.is_empty() { 0 } else { nul_sl[w] };
-            let ovf = if ovf_sl.is_empty() { 0 } else { ovf_sl[w] };
-            if (ovf & !nul) != 0 || (w + 1 == words && ((nul | ovf) & tail) != 0) {
-                return false;
-            }
-            let mut seen = 0u64;
-            for tag in 1..c.kind.len() {
-                let m = if c.kind[tag].is_null() { 0 } else { opt_slice(c.kind[tag], words)[w] };
-                let bad_null = if tag == usize::from(SIFT_COLTAG_JNULL) { (m & !nul) != 0 } else { (m & nul) != 0 };
-                if (m & (seen | ovf)) != 0 || bad_null || (w + 1 == words && (m & tail) != 0) {
-                    return false;
-                }
-                seen |= m;
-            }
-        }
-        true
-    }
+fn chunk_sound(c: &Chunk<'_>) -> bool {
+    let words = c.n.div_ceil(64) as usize;
+    (0..words).all(|w| {
+        let past_end = if w as u32 == c.n / 64 { u64::MAX << (c.n % 64) } else { 0 };
+        let (nulls, ovf) = (c.nulls.word(w), c.ovf.word(w));
+        let mut seen = ovf;
+        let typed = (1..=SIFT_COLTAG_MAX).all(|tag| {
+            let rows = c.kind(tag).word(w);
+            let fits = if tag == SIFT_COLTAG_JNULL { rows & !nulls == 0 } else { rows & nulls == 0 };
+            let apart = rows & (seen | past_end) == 0;
+            seen |= rows;
+            fits && apart
+        });
+        typed && ovf & !nulls == 0 && (nulls | ovf) & past_end == 0
+    })
 }
 struct UnitDmgState {
     section: c_int,
@@ -232,22 +222,13 @@ struct UnitDmgState {
 fn status_is_expected_refusal(st: SiftStatus) -> bool {
     matches!(st, SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported)
 }
-fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftError> {
-    unsafe {
-        d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
-        d.sound &= chunk_sound(c);
-        if c.n > (1u32 << 20) {
-            return Ok(());
-        }
-        if c.enc == SIFT_COLENC_STRS {
-            let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
-            host_result!(sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes))?;
-        } else {
-            let mut out = vec![0i64; c.n as usize + SIFT_COL_PAD / 8];
-            host_result!(sift_rs_cchunk_decode(c, out.as_mut_ptr()))?;
-        }
-        Ok(())
+fn chunk_read(d: &mut UnitDmgState, c: &Chunk<'_>) -> Result<(), SiftError> {
+    d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
+    d.sound &= chunk_sound(c);
+    if c.n > (1u32 << 20) {
+        return Ok(());
     }
+    if c.enc == SIFT_COLENC_STRS { c.texts(&CAbiHost).map(drop) } else { c.keys(&CAbiHost).map(drop) }
 }
 fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
     unsafe {
@@ -255,15 +236,13 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(d.cx);
         d.sound = true;
         let res = (|| -> Result<bool, SiftError> {
-            let mut c = SiftCChunkC::default();
             match d.section {
                 1 => {
-                    if !sift_cchunk_parse(p.as_ptr(), p.len() as u32, &raw mut c) {
+                    let Some(c) = Chunk::parse(p) else {
                         return Ok(false);
-                    }
-                    let cv = c;
-                    d.needed = cv.payload.offset_from(p.as_ptr()) as u32 + cv.paylen;
-                    chunk_read(d, &cv)?;
+                    };
+                    d.needed = (c.payload.as_ptr_range().end.addr() - p.as_ptr().addr()) as u32;
+                    chunk_read(d, &c)?;
                     Ok(true)
                 }
                 0 => {
@@ -277,13 +256,10 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     let coff = opt_slice(vv.chunk_off, ncols);
                     let clen = opt_slice(vv.chunk_len, ncols);
                     for col in 0..ncols {
-                        let mut has = false;
-                        host_result!(sift_rs_cunit_chunk(&vv, col as i32, &raw mut c, &mut has))?;
-                        if has {
+                        if let Some(c) = unit_chunk(&vv, col)? {
                             let end = coff[col] + clen[col];
                             d.needed = d.needed.max(end);
-                            let cv = c;
-                            chunk_read(d, &cv)?;
+                            chunk_read(d, &c)?;
                         }
                     }
                     let mut keys = vec![0u64; vv.nrows as usize + 1];

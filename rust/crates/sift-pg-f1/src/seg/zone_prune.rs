@@ -3,10 +3,9 @@ use crate::abi::bm::{
     DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS,
     SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
-use crate::common::{align8_u64, host_out};
-use crate::core::{
-    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
-};
+use crate::common::align8_u64;
+use crate::core::unit_read::unit_chunk;
+use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftCZoneC};
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
 use crate::seg::core::{cseg_unit_fill, unit_head_view};
 use crate::seg::gorder::sub::{gord_leaf, gorder_has};
@@ -17,7 +16,6 @@ use crate::seg::sets::{RUNS, SETS, unit_run};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
     SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, head_cached, payload_bytes, seg_corrupt,
-    sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use core::ffi::c_int;
@@ -352,23 +350,10 @@ fn sample_overflow(seg: Segment<'_>, col: c_int, z: &Zones<'_>, acc: &mut SiftCo
             continue;
         }
         cseg_unit_fill(seg, u, coff, clen)?;
-        let mut ch = SiftCChunkC::default();
-        // SAFETY: `v` is a parsed unit view whose chunk `col` was just filled.
-        let ok = unsafe { host_out(false, |output, err| sift_r3_cunit_chunk(&v, col, &mut ch, output, err))? };
-        if !ok {
-            continue;
-        }
-        acc.ovf_vals += f64::from(ch.n);
-        if !ch.ovf.is_null() {
-            let nw = (ch.n as usize).div_ceil(64);
-            // SAFETY: `ch.ovf` holds `nw` words when non-null.
-            for (i, &w_raw) in unsafe { opt_slice(ch.ovf, nw) }.iter().enumerate() {
-                let mut w = w_raw;
-                if i == (ch.n as usize) / 64 && !ch.n.is_multiple_of(64) {
-                    w &= (1u64 << (ch.n % 64)) - 1;
-                }
-                acc.ovf_slots += f64::from(w.count_ones());
-            }
+        // SAFETY: the requested chunk of this parsed unit has been filled.
+        if let Some(chunk) = unsafe { unit_chunk(&v, col as usize)? } {
+            acc.ovf_vals += f64::from(chunk.n);
+            acc.ovf_slots += chunk.ovf.count() as f64;
         }
     }
     Ok(())

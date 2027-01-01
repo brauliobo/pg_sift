@@ -1,10 +1,11 @@
 //! Global order leaf headers, directories, strings, and plain-order seek helpers.
-use crate::abi::bm::{SIFT_CGORD_HDR, sift_r3_mcxt_create};
+use crate::abi::bm::SIFT_CGORD_HDR;
 use crate::common::{align8, align8_u64};
 use crate::host::{
     sift_cseg_dict_nokeep, sift_cseg_dict_peek, sift_cseg_dict_spent, sift_cseg_gordh_find, sift_cseg_gordh_grew,
     sift_cseg_gordh_keep,
 };
+use crate::leaf::helpers::create_context;
 use crate::seg::dict::cseg_dict;
 use crate::seg::dict_exports::dict_get;
 use crate::seg::gorder::core::{gord_probe_ok, gorder_slot};
@@ -68,7 +69,7 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
         }
     }
     // SAFETY: `seg.mcxt` is live; `cx` owns `raw` and `hd`.
-    let cx = unsafe { sift_r3_mcxt_create(seg.mcxt, c"sift cache segment order head", true)? };
+    let cx = unsafe { create_context(seg.mcxt, c"sift cache segment order head", true)? };
     let memory = unsafe { McxtRef::from_raw(cx) };
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
     unsafe { sift_r3_sr_point(seg.as_ptr()) };

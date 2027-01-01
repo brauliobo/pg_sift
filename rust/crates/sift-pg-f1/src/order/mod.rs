@@ -11,9 +11,14 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtRef, PgMemCtx};
+fn order_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<PgMemCtx<'a>, SiftError> {
+    // SAFETY: the fresh child belongs to this owner and borrows its live parent.
+    unsafe { PgMemCtx::from_owned(crate::common::allocset_create(parent.as_ptr(), name)?) }
+        .ok_or_else(|| SiftError::invariant("null order context"))
+}
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;
 pub const SIFT_COLK_SCOPE_FLOOR: u64 = 2048;
 pub use crate::consts::SIFT_SLICE_SLACK_PCT;
@@ -290,88 +295,99 @@ fn cut_at(ctx: &OrderCtxC, refs: &[RowRefC], unit_rows: usize, slack: usize, spl
     end
 }
 pub(crate) type ColCutFnRs = fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
-pub(crate) unsafe fn cut_rows<FN, FD>(
+enum CutInput<'a, 'c> {
+    Rows(&'a mut [RowRefC]),
+    Merge(&'a mut merge::MergeSrc<'c>),
+}
+unsafe fn cut_rows(
     mut w: *mut SiftColSegWriterC,
-    mut refs_slice: Option<&mut [RowRefC]>,
-    mut next_fn: FN,
-    mut done_fn: FD,
+    mut input: CutInput<'_, '_>,
     schema: *const SiftColSchema,
     ctx: &OrderCtxC,
     unit_rows: u32,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     cutfn: Option<ColCutFnRs>,
     cutarg: *mut c_void,
     seq0: u32,
-) -> Result<c_int, SiftError>
-where
-    FN: FnMut() -> Result<Option<RowRefC>, SiftError>,
-    FD: FnMut(&[RowRefC]),
-{
+) -> Result<c_int, SiftError> {
     unsafe {
         let ur = unit_rows as usize;
         let slack = ur / 4;
         let want = ur + slack + 1;
-        let out = sift_cbatch_create(cx, schema);
-        let mut win: Vec<RowRefC> = if refs_slice.is_some() { Vec::new() } else { Vec::with_capacity(2 * want + 2) };
+        let out = sift_cbatch_create(cx.as_ptr(), schema);
+        let mut win: Vec<RowRefC> = match input {
+            CutInput::Rows(_) => Vec::new(),
+            CutInput::Merge(_) => Vec::with_capacity(2 * want + 2),
+        };
         let mut tp: Vec<(u64, u32)> = Vec::with_capacity(want);
         let mut tmp: Vec<RowRefC> = Vec::with_capacity(want);
         let (mut pos, mut whead) = (0usize, 0usize);
         let mut seq = seq0;
         let (mut num, mut eof, mut split) = (0u32, false, false);
         loop {
-            let (end, u_ptr, open_after) = if let Some(ref mut rs) = refs_slice {
-                let avail = want.min(rs.len() - pos);
-                if avail == 0 {
-                    break;
-                }
-                let u = &mut rs[pos..pos + avail];
-                let end = cut_at(ctx, u, ur, slack, &mut split);
-                sort_by_tid(&mut u[..end], &mut tp, &mut tmp);
-                let open_after =
-                    ctx.nleaf > 0 && avail > end && key_cmp_from(&u[end - 1], &u[end], ctx, 0, 1) == Ordering::Equal;
-                (end, u.as_ptr(), open_after)
-            } else {
-                if whead > want {
-                    win.drain(..whead);
-                    whead = 0;
-                }
-                while !eof && (win.len() - whead) < want {
-                    if let Some(r) = next_fn()? {
-                        win.push(r);
-                    } else {
-                        eof = true;
+            let (rows, open_after) = match &mut input {
+                CutInput::Rows(rs) => {
+                    let avail = want.min(rs.len() - pos);
+                    if avail == 0 {
+                        break;
                     }
+                    let u = &mut rs[pos..pos + avail];
+                    let end = cut_at(ctx, u, ur, slack, &mut split);
+                    sort_by_tid(&mut u[..end], &mut tp, &mut tmp);
+                    let open_after = ctx.nleaf > 0
+                        && avail > end
+                        && key_cmp_from(&u[end - 1], &u[end], ctx, 0, 1) == Ordering::Equal;
+                    (&u[..end], open_after)
                 }
-                let avail = win.len() - whead;
-                if avail == 0 {
-                    break;
-                }
-                let end = cut_at(ctx, &win[whead..], ur, slack, &mut split);
-                sort_by_tid(&mut win[whead..whead + end], &mut tp, &mut tmp);
-                if cutfn.is_some() && (win.len() - whead) == end && !eof {
-                    if let Some(r) = next_fn()? {
-                        win.push(r);
-                    } else {
-                        eof = true;
+                CutInput::Merge(source) => {
+                    if whead > want {
+                        win.drain(..whead);
+                        whead = 0;
                     }
+                    while !eof && (win.len() - whead) < want {
+                        if let Some(r) = source.next_row()? {
+                            win.push(r);
+                        } else {
+                            eof = true;
+                        }
+                    }
+                    let avail = win.len() - whead;
+                    if avail == 0 {
+                        break;
+                    }
+                    let end = cut_at(ctx, &win[whead..], ur, slack, &mut split);
+                    sort_by_tid(&mut win[whead..whead + end], &mut tp, &mut tmp);
+                    if cutfn.is_some() && (win.len() - whead) == end && !eof {
+                        if let Some(r) = source.next_row()? {
+                            win.push(r);
+                        } else {
+                            eof = true;
+                        }
+                    }
+                    let open_after = ctx.nleaf > 0
+                        && (win.len() - whead) > end
+                        && key_cmp_from(&win[whead + end - 1], &win[whead + end], ctx, 0, 1) == Ordering::Equal;
+                    (&win[whead..whead + end], open_after)
                 }
-                let open_after = ctx.nleaf > 0
-                    && (win.len() - whead) > end
-                    && key_cmp_from(&win[whead + end - 1], &win[whead + end], ctx, 0, 1) == Ordering::Equal;
-                (end, win.as_ptr().add(whead), open_after)
             };
+            let end = rows.len();
             if ctx.nleaf == 0 {
-                let first_blk = (ref_tid(&*u_ptr) >> 16) as u32;
+                let first_blk = (ref_tid(&rows[0]) >> 16) as u32;
                 num = (num + u32::from(seq > 0)).max(first_blk / (SIFT_SB_PAGES as u32));
             } else {
                 num = seq;
             }
             sift_colb_peak_note();
             sift_cbatch_reset(out, num);
-            sift_cbatch_reserve(out, end as u32);
+            sift_cbatch_reserve(out.as_mut(), end as u32);
             (*out).keyed = true;
             seq += 1;
-            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(out, u_ptr, size_of::<RowRefC>(), end as u32))?;
+            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(
+                out,
+                rows.as_ptr(),
+                size_of::<RowRefC>(),
+                end as u32
+            ))?;
             if w.is_null() {
                 if let Some(cf) = cutfn {
                     w = cf(cutarg, ptr::null_mut(), false)?;
@@ -381,11 +397,11 @@ where
             if let Some(cf) = cutfn {
                 w = cf(cutarg, w, open_after)?;
             }
-            if refs_slice.is_some() {
-                pos += end;
-            } else {
-                done_fn(&win[whead..whead + end]);
+            if let CutInput::Merge(source) = &mut input {
+                source.done_rows(&win[whead..whead + end]);
                 whead += end;
+            } else {
+                pos += end;
             }
             crate::pg::error::check_interrupts()?;
         }
@@ -401,7 +417,7 @@ pub unsafe fn sift_rs_colk_write(
     leaf: *const c_int,
     nleaf: c_int,
     unit_rows: u32,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     unit_base: u32,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -421,19 +437,8 @@ pub unsafe fn sift_rs_colk_write(
             }
         }
         sort_refs(&mut refs, &ctx);
-        let units = cut_rows(
-            w,
-            Some(&mut refs),
-            || Ok(None),
-            |_| {},
-            schema,
-            &ctx,
-            unit_rows,
-            cx,
-            None,
-            ptr::null_mut(),
-            unit_base,
-        )?;
+        let units =
+            cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, ptr::null_mut(), unit_base)?;
         *out = units;
         Ok(())
     }

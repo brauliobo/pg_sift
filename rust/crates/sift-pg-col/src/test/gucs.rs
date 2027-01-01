@@ -20,6 +20,11 @@ pub static SIFT_TEST_COL_SPOOL_UNBOUNDED: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_USED_ROWS: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_EST_BYTES: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_RANGES: AtomicI32 = AtomicI32::new(0);
+/// `sift._test_col_cut_sorts()`: the rows that the merges of this backend sorted, the kB of files that took, and the rows
+/// that a window of a merge left out.
+pub static SIFT_TEST_CUT_SORT_ROWS: AtomicI64 = AtomicI64::new(0);
+pub static SIFT_TEST_CUT_SORT_DISK_KB: AtomicI64 = AtomicI64::new(0);
+pub static SIFT_TEST_CUT_SORT_CUT: AtomicI64 = AtomicI64::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_eq_sel_cnt: AtomicI64 = AtomicI64::new(0);
 pub static SIFT_TEST_COL_BUILD_PEAK_KB: AtomicI32 = AtomicI32::new(0);

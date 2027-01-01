@@ -1,15 +1,10 @@
 use crate::abi::src::SiftColSourceC;
 use crate::col::pg_prim::{sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_xid_state};
-use crate::core::chunk_dec::{
-    sift_rs_cchunk_decode, sift_rs_cchunk_decode_codes, sift_rs_cchunk_decode_f8, sift_rs_cchunk_decode_sel,
-    sift_rs_cchunk_decode_u32,
-};
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::unit_read::sift_rs_cunit_keys;
-use crate::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
+use crate::core::{SiftCUnitViewC, SiftColBatchC};
 use crate::dml::tomb_dv::CSiftDvRec;
 use crate::host::vis_begin;
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::sift_col_segments_opened;
 use crate::leaf::scan_visibility::*;
@@ -28,40 +23,13 @@ use crate::tomb::iter::TombKeyWalk;
 use crate::tomb::verdict::tomb_verdict;
 use crate::track::transaction_hooks::sift_r3_trk_xid_is_current;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use std::ffi::CString;
-pub(crate) unsafe fn cchunk_decode_try(
-    c: *const SiftCChunkC,
-    idx: *const u32,
-    m: u32,
-    dst: *mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if idx.is_null() { sift_rs_cchunk_decode(c, dst, err) } else { sift_rs_cchunk_decode_sel(c, idx, m, dst, err) }
-    }
-}
-pub(crate) unsafe fn cchunk_decode_lane_try(
-    c: &SiftCChunkC,
-    lane: c_int,
-    ndict: u32,
-    dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match lane {
-        SIFT_COLL_CODE => unsafe { sift_rs_cchunk_decode_codes(c, ndict, dst.cast(), err) },
-        SIFT_COLL_I64 => unsafe { sift_rs_cchunk_decode(c, dst.cast(), err) },
-        SIFT_COLL_F64 => unsafe { crate::guard::run_ffi(err, || sift_rs_cchunk_decode_f8(c, dst.cast())) },
-        _ => unsafe { crate::guard::run_ffi(err, || sift_rs_cchunk_decode_u32(c, dst.cast())) },
-    }
-}
-pub(crate) unsafe fn ccodes_below_try(codes: *const u32, m: u32, limit: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::ccodes_below(codes.cast(), u64::from(m), u64::from(limit), err) }.0
-}
 pub(crate) unsafe fn cdict_match_try(
     d: *mut SiftCDictC,
     op: c_int,
@@ -119,20 +87,6 @@ pub(crate) unsafe fn sb_append_try(
 pub(crate) unsafe fn cunit_keys_try(v: &SiftCUnitViewC, sb: u32, keys: *mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_cunit_keys(v, sb, keys, err) }
 }
-pub(crate) unsafe fn cgord_str_order_try(
-    a: *const c_char,
-    alen: u32,
-    b: *const c_char,
-    blen: u32,
-    collid: u32,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::cgord_str_order(a, u64::from(alen), b, u64::from(blen), u64::from(collid), err);
-        cpg_out(call, out, |c| c as i64 as i32)
-    }
-}
 pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
@@ -141,17 +95,6 @@ pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::cseg_decode_unit_leaves(seg, u64::from(u), want, b.cast(), err) }.0
-}
-pub(crate) unsafe fn cache_create_in_try(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    out: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::cache_create_context_in(parent.cast(), name.cast(), err);
-        cpg_out(call, out, |c| core::ptr::with_exposed_provenance_mut::<HostMemCtx>(c as usize))
-    }
 }
 pub(crate) unsafe fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_order_fail(err) }.0
@@ -165,8 +108,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
         let seg = &*seg_p.cast::<SiftColSegmentC>();
         if o.cur_gen != seg.entry.seg_gen || o.cur_unit != u {
             let out_err_ptr: *const SiftColDvUnitC = ptr::null();
-            let src = &mut *o.src;
-            let log = src.hflog;
+            let log = o.log;
             let n = opt_slice(seg.sbdir, seg.nsb as usize)[u as usize].nrows;
             let nw = n.div_ceil(64) as usize;
             let bits = o.scratch;
@@ -174,8 +116,8 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
             let mut ch = [0u8; 64];
             let lq = pg::dvecs(log, ch.as_mut_ptr().cast());
             let log_gen = lq.2;
-            if log_gen != src.hfgen {
-                src.hf = -1;
+            if log_gen != o.generation {
+                o.stale = true;
             } else {
                 sift_pg_base::pg::frame::pg_result(seg.index, || {
                     let mut walk = TombKeyWalk::new(log.cast(), dv_key(seg.entry.seg_gen, u))?;
@@ -196,9 +138,9 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                                 flags: 0,
                                 seq: 0,
                             };
-                            let v = tomb_verdict(&*src.snap, &head)?;
+                            let v = tomb_verdict(&*o.snap, &head)?;
                             if v == SIFT_TOMB_UNKNOWN {
-                                let q = pg::index_state(src.index.cast());
+                                let q = pg::index_state(o.index.cast());
                                 let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                                 let msg = CString::new(format!(
                                         "a deletion record of index \"{nm}\" names a transaction that the commit log no longer holds"
@@ -207,7 +149,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                                 return pg::run(|eb| {
                                     pg::raw::damage_relation(
                                         msg.as_ptr(),
-                                        src.index,
+                                        o.index,
                                         c"VACUUM the table to fold it, or REINDEX.".as_ptr(),
                                         eb,
                                     )
@@ -241,7 +183,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
             o.cur_val = SiftColDvUnitC { ndead, bits: if ndead > 0 { bits } else { ptr::null() } };
             if ndead > 0 {
                 sift_col_marks_note(
-                    src.index,
+                    o.index,
                     log_gen,
                     (COL_DV_UNIT_PRICE as u64) + u64::from(ndead) * (COL_DV_ROW_PRICE as u64),
                 );
@@ -252,10 +194,9 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
         if o.cur_val.ndead > 0 { &raw const o.cur_val } else { ptr::null() }
     }
 }
-pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let src = &mut *src_p.cast::<SiftColSourceC>();
             let mut skip = src.hflog.is_null();
             if !skip {
                 let mut ch = [0u8; 64];
@@ -278,7 +219,10 @@ pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErr
             o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, true)?.cast();
             o.scratch = crate::common::pg_alloc_aligned(o.cx, SIFT_COL_NWORDS_MAX * size_of::<u64>(), 8, false)?.cast();
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
-            o.src = src;
+            o.log = src.hflog;
+            o.generation = src.hfgen;
+            o.index = src.index;
+            o.snap = src.snap;
             for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
                 (*cur.seg).dv.set((&raw mut o.unit_fn).cast());
             }
@@ -307,24 +251,29 @@ pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i6
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::counters(v.cast(), hp.cast(), &mut eb).0 };
 }
+/// A closed source in `mcxt`: all but its cached tests is zero.
 unsafe fn col_source_alloc_rs(
     heap: *mut HostRel,
-    store: *mut sift_abi::handles::SiftF2Store,
+    index: *mut HostRel,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     flags: u32,
 ) -> Result<*mut SiftColSourceC, sift_host::SiftError> {
-    let c = pg::run(|err| unsafe {
-        pg::raw::memory_context_alloc_aligned(
-            mcxt.cast(),
-            heap.cast(),
-            store.cast(),
-            u64::from(flags),
-            schema.cast(),
-            err,
-        )
-    })?;
-    Ok(core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(c as usize))
+    // SAFETY: the context is alive, the new block has room for a source, and its zeroed fields are valid.
+    unsafe {
+        let parent = McxtRef::from_raw(mcxt);
+        let src = crate::common::pg_alloc_aligned(mcxt, size_of::<SiftColSourceC>(), 128, false)?;
+        sift_pg_base::zero::zero_slice(src, offset_of!(SiftColSourceC, tests));
+        let src = src.cast::<SiftColSourceC>();
+        (*src).heap = heap;
+        (*src).index = index;
+        (*src).mcxt = mcxt;
+        (*src).flags = flags;
+        (*src).schema = schema;
+        (*src).arena = PgMemCtx::growing(parent, c"sift_col arena")?.into_raw();
+        (*src).scan = PgMemCtx::growing(parent, c"sift_col scan")?.into_raw();
+        Ok(src)
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
@@ -341,7 +290,7 @@ pub(crate) unsafe fn open_table_pg_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let src_ptr =
-                col_source_alloc_rs(rel, rel.cast(), schema, mcxt, SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE)?;
+                col_source_alloc_rs(rel, rel, schema, mcxt, SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE)?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let mut nsegs = 0;
             let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
@@ -396,25 +345,15 @@ pub(crate) unsafe fn open_pg_try(
     flags: u32,
     view: *const c_void,
     mut keys: *const SiftKeyRangeC,
-    out: *mut *mut crate::abi::src::SiftColSourceC,
+    out: *mut *mut SiftColSourceC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let schema: *mut SiftColSchema = pg::run(|eb| pg::raw::buffer_schema(index, eb))?.cast();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-            let res = (|| -> Result<*mut crate::abi::src::SiftColSourceC, sift_host::SiftError> {
-                let c = pg::run(|eb| {
-                    pg::raw::memory_context_alloc_aligned(
-                        mcxt.cast(),
-                        heap.cast(),
-                        index.cast(),
-                        u64::from(flags),
-                        schema.cast(),
-                        eb,
-                    )
-                })?;
-                let src_ptr = core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(c as usize);
+            let res = (|| -> Result<*mut SiftColSourceC, sift_host::SiftError> {
+                let src_ptr = col_source_alloc_rs(heap, index, schema, mcxt, flags)?;
                 let src = &mut *src_ptr;
                 let tq = pg::isolation_flags();
                 let is_ser = tq.0 != 0;
@@ -433,13 +372,13 @@ pub(crate) unsafe fn open_pg_try(
                     pg::run(|eb| pg::raw::register_snapshot(snapshot, eb))?
                 };
                 let mut leader_end = false;
-                sift_rs_scan_view_load(src_ptr.cast(), heap, view, keys, &mut leader_end)?;
-                sift_pg_base::host_result!(sift_rs_segments_pin(src_ptr, flags))?;
+                sift_rs_scan_view_load(src, heap, view, keys, &mut leader_end)?;
+                sift_pg_base::host_result!(sift_rs_segments_pin(src, flags))?;
                 let dir_ref = &*src.dir.cast::<CSiftDirSnapshot>();
                 let meta_flags =
                     u32::from_ne_bytes([dir_ref.meta[20], dir_ref.meta[21], dir_ref.meta[22], dir_ref.meta[23]]);
                 pg::run(|eb| pg::raw::quarantine_net(index.cast(), u64::from(meta_flags), eb))?;
-                sift_pg_base::host_result!(sift_rs_col_hf_open(src_ptr.cast()))?;
+                sift_pg_base::host_result!(sift_rs_col_hf_open(src))?;
                 #[cfg(feature = "testing")]
                 pg::run(|eb| pg::raw::open_gate(eb))?;
                 let dc = pg::run(|eb| {
@@ -468,10 +407,10 @@ pub(crate) unsafe fn open_pg_try(
                     }
                 }
                 sift_col_segments_opened += i64::from(src.nseg);
-                sift_rs_col_dv_open(src_ptr.cast())?;
+                sift_rs_col_dv_open(src)?;
                 vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0)?;
                 jitter();
-                pg::vis(src_ptr.cast());
+                pg::vis(&raw mut src.vis, &raw mut src.visibility);
                 if !leader_end {
                     for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
                         let seg = &*cur.seg;
@@ -490,16 +429,15 @@ pub(crate) unsafe fn open_pg_try(
         })
     }
 }
-pub(crate) unsafe fn close_pg_try(src_p: *mut crate::abi::src::SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let src = &mut *src_p;
             for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
                 sift_pg_base::host_result!(sift_rs_cseg_close(cur.seg))?;
             }
             if (src.flags & COLO_TABLE) == 0 {
                 pg::run(|eb| pg::raw::maint_release_buffer(i64::from(src.dirbuf), eb))?;
-                pg::run(|eb| pg::raw::vis_end(src_p, eb))?;
+                pg::run(|eb| pg::raw::vis_end(&raw mut src.vis, eb))?;
                 if (src.flags & SIFT_COLO_SNAP_HELD) == 0 {
                     pg::run(|eb| pg::raw::unregister_snapshot(src.snap, eb))?;
                 }
@@ -509,12 +447,13 @@ pub(crate) unsafe fn close_pg_try(src_p: *mut crate::abi::src::SiftColSourceC, e
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn paranoid_report(
-    src: *mut crate::abi::src::SiftColSourceC,
-    cu: *const crate::scan::ColUnitC,
-    blk: u32,
-    off: u16,
-) {
+pub(crate) unsafe fn paranoid_report(src: &mut SiftColSourceC, cu: *const crate::scan::ColUnitC, blk: u32, off: u16) {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::paranoid_read(src, cu.cast(), u64::from(blk), u64::from(off), &mut eb).0 };
+    // SAFETY: the source and its unit are open.
+    unsafe {
+        let (cu, generation) = (&*cu, if (*cu).seg.is_null() { 0 } else { (*(*cu).seg).entry.seg_gen });
+        let kind = if cu.lane { "lane" } else { "stored" };
+        let unit = CString::new(format!("{kind} unit sb {} gen {generation}", cu.sb)).unwrap_or_default();
+        let _ = pg::raw::paranoid_read(src.heap, src.snap, unit.as_ptr(), blk.into(), off.into(), &mut eb).0;
+    }
 }

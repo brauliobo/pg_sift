@@ -3,10 +3,11 @@ use crate::abi::ws::{
     SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftColUnitC, SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC,
     SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, col_unit_src_presence, crun_head_info, cseg_run_heads_try,
     cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
-    sift_rs_col_unit_seg_ktab, unit_net_rows_try,
+    sift_rs_col_unit_seg_ktab,
 };
 use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
+use crate::scan::unit::unit_net_rows;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColDictC;
 use core::ffi::c_int;
@@ -91,7 +92,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
         if unit_exact(unit)? {
             return Ok(uref.nrows as i32);
         }
-        Ok(unit_net_rows_try(unit)?)
+        Ok(unit_net_rows(unit)?)
     }
 }
 pub unsafe fn sift_rs_f1_unit_rows(unit: *mut SiftColUnitC, out: &mut c_int) -> Result<(), SiftError> {

@@ -4,7 +4,7 @@ use crate::common::host_out;
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 #[derive(Default)]
 pub(crate) struct CpgDirRead {
@@ -19,13 +19,6 @@ pub(crate) unsafe fn cpg_dir_read(index: *mut HostRel) -> Result<CpgDirRead, Sif
     host_out(CpgDirRead::default(), |out, err| unsafe {
         sift_cpg_dir_read(index, &mut out.snap, &mut out.segs, &mut out.nsegs, &mut out.ver, &mut out.meta, err)
     })
-}
-#[inline]
-pub(crate) unsafe fn cpg_out<T, U>((st, c): (SiftStatus, U), out: *mut T, read: impl FnOnce(U) -> T) -> SiftStatus {
-    if st == SiftStatus::Ok {
-        unsafe { *out = read(c) };
-    }
-    st
 }
 #[inline]
 pub(crate) unsafe fn b1_close_heap(heap: *mut HostRel) {

@@ -498,7 +498,7 @@ impl GscanState<'_> {
         unsafe {
             let mut total = crate::dml::c_prims::MemoryContextMemAllocated(self.cxt.as_ptr(), true) as u64;
             for s in &self.sources {
-                total += crate::scan::source::ops::sift_col_unit_bytes(s.src.as_ptr()) as u64;
+                total += crate::scan::source::ops::sift_col_unit_bytes(&*s.src.as_ptr()) as u64;
             }
             total
         }

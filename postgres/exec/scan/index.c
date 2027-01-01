@@ -483,7 +483,6 @@ SiftStatus sift_pg_f1_scan_scope_specs(void *rel, void **out_ptr, SiftErrBuf *er
 SiftStatus sift_pg_f1_wt_finish(void *wt, SiftErrBuf *err) { CF_TRY(err, (sift_wt_finish(wt))); }
 SiftStatus sift_pg_f1_wt_release(void *wt, void *rel, int32 nrel, SiftErrBuf *err) { CF_TRY(err, (sift_wt_release(wt, rel, nrel))); }
 SiftStatus sift_pg_f1_store_init_meta_ex(void *wt, uint32 hash, SiftErrBuf *err) { CF_TRY(err, (sift_store_init_meta_ex(wt, 0, 0, hash, SIFT_COL_META_FLAG))); }
-SiftStatus sift_pg_f1_scan_cbatch_add(void *batch, void *row, SiftErrBuf *err) { CF_TRY(err, (sift_cbatch_add(batch, row))); }
 SiftStatus sift_pg_f1_cbatch_add_scoped(void *sb, void *src, uint32 value, int32 num, int64 num2, void *scols, SiftErrBuf *err) { CF_TRY(err, (sift_cbatch_add_scoped(sb, src, value, num, num2, scols))); }
 SiftStatus sift_pg_f1_list_lookup_format1(void *ptr, SiftErrBuf *err) { CF_TRY(err, (sift_list_lookup_format1(ptr))); }
 SiftStatus sift_pg_f1_publish_segments(void *segs, int32 nsegs, void *ptr, SiftErrBuf *err) {

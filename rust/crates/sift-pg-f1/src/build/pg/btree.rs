@@ -5,8 +5,8 @@ use crate::build::BtCostsC;
 use crate::build::choose::{sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered};
 use crate::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::build::pg::ops::{
-    ColBuild, INVALID_BLOCK_NUMBER, build_env_info, col_rel_info, pg_cbatch_add, pg_make_row, pg_mem_assert_within,
-    pg_mem_budget, pg_mem_init_sub, pg_rel_nblocks,
+    ColBuild, INVALID_BLOCK_NUMBER, build_env_info, col_rel_info, pg_make_row, pg_mem_assert_within, pg_mem_budget,
+    pg_mem_init_sub, pg_rel_nblocks,
 };
 use crate::build::pg::run::{colb_flush_batch, colb_report_rows, colb_write_run};
 use crate::build::pg::spill::colb_spill_price;
@@ -586,7 +586,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         kstart = true;
                         ktail = t;
                         kval = kv;
-                        pg_cbatch_add(&mut *b.batch, &row)?;
+                        crate::core::batch_copy::batch_add_row(&mut *b.batch, &row, [0, 0])?;
                         mcxt_reset(b.tmpcxt);
 
                         let _ = pg::reset_expr_context(ec);
@@ -628,6 +628,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 let _ = rdrp_sl.try_call();
 
                 let _ = pg::scan_free_executor_state(estate.cast());
+                (*info.as_ptr().cast::<sift_pg_sys::pg::IndexInfo>()).ii_ExpressionsState = ptr::null_mut();
             }
             loop_res?;
             if let Some(r) = rg {

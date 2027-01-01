@@ -1,8 +1,9 @@
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftConnStampC,
-    sift_r3_mcxt_create, sift_r3_mcxt_current,
+    sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
+use crate::leaf::helpers::create_context;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     ScopeFillState, sift_rs_scope_fill_begin, sift_rs_scope_fill_end, sift_rs_scope_fill_member,
@@ -150,7 +151,7 @@ pub unsafe fn sift_scope_floor_raise(
 pub(crate) fn create_temp_mcxt(name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
-        sift_r3_mcxt_create(cur, name, false)
+        create_context(cur, name, false)
     }
 }
 pub(crate) fn with_switched_mcxt<T>(

@@ -52,16 +52,16 @@ impl RowBuf for Vec<u8> {
 /// Host I/O and compression callbacks for `RowFileDriver` (`src/col/f1/rowfile.c`).
 pub trait RowFileHost {
     type Buf: RowBuf;
-    fn alg(&self) -> i32;
-    fn compress(&mut self, alg: i32, src: &[u8], dst: &mut Self::Buf) -> Result<usize, SiftError>;
-    fn decompress(&mut self, alg: i32, src: &[u8], dst: &mut [u8]) -> Result<bool, SiftError>;
+    fn alg(&self) -> u8;
+    fn compress(&mut self, alg: u8, src: &[u8], dst: &mut Self::Buf) -> Result<usize, SiftError>;
+    fn decompress(&mut self, alg: u8, src: &[u8], dst: &mut [u8]) -> Result<bool, SiftError>;
     fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError>;
     fn file_rewind(&mut self) -> Result<(), SiftError>;
     fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError>;
     fn file_read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError>;
 }
 
-const ALG_NONE: i32 = 0;
+const ALG_NONE: u8 = 0;
 
 #[inline]
 fn put_varint<B: RowBuf>(out: &mut B, v: u64) -> Result<(), SiftError> {
@@ -198,7 +198,7 @@ impl<B: RowBuf> RowFileDriver<B> {
     }
 
     /// Prepares the next row for unpacking: returns `Some((xmin, cmin, row_start))`
-    /// where `&self.blk[row_start..]` begins the packed row. Call `advance(consumed)`
+    /// where `&self.blk[row_start..]` begins the packed row. Add its length to `self.at`
     /// after unpacking.
     pub fn next_row_prep<H: RowFileHost<Buf = B>>(
         &mut self,
@@ -227,9 +227,5 @@ impl<B: RowBuf> RowFileDriver<B> {
             .ok_or_else(|| SiftError::invariant("sift_col build: a row of a build file has no valid version"))?;
         self.at += n;
         Ok(x as u32)
-    }
-
-    pub fn advance(&mut self, consumed: usize) {
-        self.at += consumed;
     }
 }

@@ -9,16 +9,15 @@ use crate::build::ranges::sift_rs_colb_ranges_cut;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
     sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mem_assert, sift_cpg_palloc,
-    sift_cpg_pfree, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
+    sift_cpg_store_imm_extents, sift_cpg_store_new_gen,
 };
 use crate::common::host_out;
-use crate::consts::{
-    SIFT_COL_FORMAT_TAGS, SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_FILE, SIFT_SEG_ROOTS,
-};
+use crate::consts::{SIFT_COL_FORMAT_TAGS, SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_SEG_ROOTS};
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
-use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
+use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::core::rows::{RowBatch, RowBuf};
 use crate::leaf::helpers::create_context;
 use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
@@ -27,14 +26,13 @@ use crate::root::am::sift_col_format_minor;
 use crate::root::chunk_spool::{
     sift_rs_chunkplan_layer, sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes, sift_rs_chunkplan_rows,
 };
-use crate::root::rowfile::sift_rs_rowfile_create;
+use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::sift_colw_set_index_rows;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::store::eng::sift_colk_run_rows;
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::gorder::StringInfoDataC;
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -225,7 +223,7 @@ pub(super) unsafe fn rebuild_buffers(
                     let mut br = 0u64;
                     for &bj in opt_slice(bs, nb.max(0) as usize) {
                         br += u64::from((*bj).nrows);
-                        if !sift_cbatch_kinds_exact(bj) {
+                        if !sift_cbatch_kinds_exact(bj.as_ref()) {
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
                         }
                     }
@@ -242,7 +240,7 @@ pub(super) unsafe fn rebuild_buffers(
                         let aim = sift_colk_run_rows(index, br, nb as usize);
                         sift_rs_colw_set_keyed(w, aim, cut, ncut)?;
                         sift_pg_base::guard::result_out(0i32, |output| {
-                            sift_rs_colk_write(w, bs, nb, sc, cut, ncut, sift_colk_unit_rows(aim), run, 0, output)
+                            sift_rs_colk_write(w, bs, nb, sc, cut, ncut, sift_colk_unit_rows(aim), &*run, 0, output)
                         })?;
                     } else {
                         for &bj in opt_slice(bs, nb.max(0) as usize) {
@@ -303,7 +301,6 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     chunks_out: &mut *mut *mut c_void,
     files_out: &mut *mut *mut c_void,
     rows_out: &mut *mut u64,
-    scratch_out: *mut StringInfoDataC,
     spill_aim_io: &mut u32,
     spill_run_rows_out: &mut u64,
     started_out: &mut bool,
@@ -312,14 +309,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     let fname = unsafe { sift_pg_base::guard::cstr_or_empty(final_name) };
     let held_bytes = unsafe { sift_cpg_mcxt_mem_alloc_rec(heldcxt, true) };
     let spill_row_bytes = |blk: usize| -> Result<f64, SiftError> {
-        let mut scr = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-        unsafe { host_result!(sift_cpg_strinfo_init((&raw mut scr).cast())) }?;
-        let mut pr = 0.0f64;
-        let res = unsafe {
-            sift_rs_colb_spill_row_bytes(sc, held.as_ptr().cast(), held.len() as i32, held_rows, blk, &mut scr, &mut pr)
-        };
-        unsafe { sift_cpg_pfree(scr.data.cast()) };
-        res?;
+        let mut pr = 0.0;
+        unsafe { sift_rs_colb_spill_row_bytes(sc, held.as_ptr().cast(), held.len() as i32, held_rows, blk, &mut pr) }?;
         Ok(pr)
     };
     if open_ok {
@@ -343,7 +334,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                 (*x).keyed = true;
                 (*x).unsorted = true;
             }
-            let mut row = SiftColRowC::default();
+            let mut values = RowBuf::default();
             let mut probe_err = Ok(());
             'outer: for &src in held {
                 let nr = unsafe { (*src).nrows };
@@ -351,14 +342,13 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                     if unsafe { (*x).nrows } >= urows {
                         break 'outer;
                     }
-                    unsafe { sift_cbatch_row(src, r, &raw mut row) };
-                    if let Err(e) = unsafe { host_result!(sift_rs_cbatch_add_ver(x, &raw const row, 0, 0)) } {
+                    let row = unsafe { RowBatch::of(src) }.read(r, &mut values);
+                    if let Err(e) = unsafe { crate::core::batch_copy::batch_add_row(&mut *x, row.raw(), [0, 0]) } {
                         probe_err = Err(e);
                         break 'outer;
                     }
                 }
             }
-            unsafe { sift_cbatch_row_free(&raw mut row) };
             let raw_u = (unsafe { sift_cpg_mcxt_mem_alloc_rec(ocx, true) } as f64) * f64::from(urows)
                 / f64::from(unsafe { (*x).nrows }.max(1));
             let del = unsafe { host_mcxt_delete(ocx) };
@@ -475,13 +465,10 @@ need / 1_048_576.0
             unsafe {
                 sift_pg_base::host_result!(sift_cpg_palloc(cxt, gn * size_of::<*mut c_void>(), false, &mut files_p))
             }?;
-            unsafe { sift_pg_base::host_result!(sift_cpg_strinfo_init(scratch_out.cast())) }?;
             let fp = files_p.cast::<*mut c_void>();
             for i in 0..gn {
-                let rf = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
-                    sift_rs_rowfile_create(sc, scratch_out, SIFT_ROWS_FILE, block, false, output)
-                })?;
-                unsafe { *fp.add(i) = rf };
+                let rf = unsafe { PackedRowFile::in_context(scx, sc, Sink::File, block)? };
+                unsafe { *fp.add(i) = rf.cast() };
             }
             Ok(())
         })();
@@ -496,7 +483,7 @@ need / 1_048_576.0
         if !plan.is_null() {
             unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), scx, b1)) }?;
         }
-        unsafe { sift_cbatch_release(ba) };
+        unsafe { sift_cbatch_release(ba.as_mut()) };
     }
     unsafe { host_mcxt_reset(heldcxt) }?;
     #[cfg(feature = "testing")]

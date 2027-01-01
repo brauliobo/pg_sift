@@ -89,7 +89,7 @@ unsafe fn range_hint(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_groups(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
@@ -131,19 +131,19 @@ unsafe fn prune_groups(
     }
 }
 unsafe fn make_test(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     def: *const SiftColDef,
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
 ) -> Result<(), SiftError> {
     unsafe {
-        (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
+        src.cnt.tests_made += 1;
         host_result!(ctest_make_try(def, ptr::null_mut(), p, t))?;
     }
     Ok(())
 }
 unsafe fn num_test(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     def: *const SiftColDef,
     preds: *const SiftColPredC,
     i: usize,
@@ -151,12 +151,11 @@ unsafe fn num_test(
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = src as *const SiftColSourceC;
-        let (p, nsig) = (preds.add(i), (*sp).nsig as usize);
+        let (p, nsig) = (preds.add(i), src.nsig as usize);
         if !sig || (*p).nvals < SIG_TEST_NVALS || i >= nsig {
             return make_test(src, def, p, t);
         }
-        let (sigtest, sigcx) = ((*sp).sigtest, (*sp).sigcx);
+        let (sigtest, sigcx) = (src.sigtest, src.sigcx);
         let mut slot = *sigtest.add(i);
         if slot.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
@@ -182,7 +181,7 @@ fn is_key_test(t: &SiftCTestC) -> bool {
         )
 }
 unsafe fn prune_set_meets(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -241,7 +240,7 @@ unsafe fn prune_set_meets(
     }
 }
 unsafe fn prune_preds(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -404,7 +403,7 @@ unsafe fn prune_preds(
     }
 }
 unsafe fn prune_zone(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     z: &SiftColPruneC,
     keep: *mut u64,
@@ -434,19 +433,17 @@ unsafe fn prune_zone(
     }
 }
 #[inline]
-unsafe fn pred_bytes(src: *const crate::abi::src::SiftColSourceC, col: c_int) -> bool {
+unsafe fn pred_bytes(src: &SiftColSourceC, col: c_int) -> bool {
     let store = unsafe {
         let sc = (*(src as *const SiftColSourceC)).schema;
         ((*sc).cols()[col as usize]).store
     };
     store != SIFT_COLS_INT && store != SIFT_COLS_F4 && store != SIFT_COLS_F8
 }
-unsafe fn sig_same(src: *const crate::abi::src::SiftColSourceC, p: *const SiftColPredC, n: c_int) -> bool {
+unsafe fn sig_same(src: &SiftColSourceC, p: *const SiftColPredC, n: c_int) -> bool {
     unsafe {
-        let (nsig, sig, sigsrc) = {
-            let sp = &*(src as *const SiftColSourceC);
-            (sp.nsig, sp.sig as *const SiftColPredC, sp.sigsrc as *const *const SiftColValueC)
-        };
+        let (nsig, sig, sigsrc) =
+            { (src.nsig, src.sig as *const SiftColPredC, src.sigsrc as *const *const SiftColValueC) };
         if nsig != n {
             return false;
         }

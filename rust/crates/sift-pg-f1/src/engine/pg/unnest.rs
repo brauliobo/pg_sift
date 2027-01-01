@@ -20,7 +20,7 @@ use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::{sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::leaf::predicate_hooks::rd_layout_try;
 use crate::root::pg_callbacks::{list_at, list_len, palloc_cur};
-use crate::store_run::sift_f1_reader_of;
+use crate::store_run::reader_for;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -89,7 +89,7 @@ unsafe fn cube_sink(
         let row_preds = if ext.heap_where.is_null() {
             Some(Vec::new())
         } else {
-            let layout = rd_layout_try(sift_f1_reader_of(spec.is_table), run.host)?;
+            let layout = rd_layout_try(reader_for(spec.is_table), run.host)?;
             preds_of(
                 &*run.host.cast(),
                 &*layout.cast(),

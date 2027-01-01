@@ -1,9 +1,10 @@
 use super::*;
-use sift_abi::ffi::CRelFileLocator;
+use crate::leaf::pg;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 use std::hash::{DefaultHasher, Hash, Hasher};
 unsafe fn gkept_current(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -14,7 +15,7 @@ unsafe fn gkept_current(
         if k.is_null() {
             return Ok(ptr::null_mut());
         }
-        let wtok: *const SiftCWbufTokenC = (*src).wtok;
+        let wtok: *const SiftCWbufTokenC = src.wtok;
         let mut same = true;
         for t in 0..(*k).ntok as usize {
             if (*(*k).tok.add(t)).fills != (*wtok.add(t)).fills {
@@ -74,7 +75,7 @@ unsafe fn gkept_keep(k: *mut GOrdKept) -> Result<(), SiftError> {
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn gkept_new(
-    src: *const crate::abi::src::SiftColSourceC,
+    src: &SiftColSourceC,
     cx: *mut HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
@@ -84,8 +85,7 @@ unsafe fn gkept_new(
 ) -> Result<*mut GOrdKept, SiftError> {
     unsafe {
         let k = alloc_zero_in_typed::<GOrdKept>(cx, 1)?;
-        let mut loc = CRelFileLocator::default();
-        rel_locator_from_src(src, &mut loc);
+        let loc = (*src.index).locator();
         (*k).cx = cx;
         (*k).db = loc.db_oid;
         (*k).rel = loc.rel_number;
@@ -100,7 +100,7 @@ unsafe fn gkept_new(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn gkept_store(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     cx: *mut HostMemCtx,
     leaf: c_int,
     gleaf: c_int,
@@ -112,7 +112,7 @@ unsafe fn gkept_store(
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
         }
-        let g = (*src).gmem[v];
+        let g = src.gmem[v];
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, collid)?;
         let (nmem, cb, cn, nwtok, tok) = copy_wbuf_cov_and_tokens(src, cx)?;
         (*k).ntok = nwtok;
@@ -121,12 +121,12 @@ unsafe fn gkept_store(
         (*k).cb = cb;
         (*k).cn = cn;
         gkept_keep(k)?;
-        (*src).gmem[v] = gkept_use_impl(src, k)?;
+        src.gmem[v] = gkept_use_impl(src, k)?;
         Ok(())
     }
 }
 pub(crate) unsafe fn gkept_find_free_impl(
-    src: *const crate::abi::src::SiftColSourceC,
+    src: &SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -134,11 +134,10 @@ pub(crate) unsafe fn gkept_find_free_impl(
     n: c_int,
 ) -> *mut GOrdKept {
     unsafe {
-        if !(*src).dvov.is_null() {
+        if !src.dvov.is_null() {
             return ptr::null_mut();
         }
-        let mut loc = CRelFileLocator::default();
-        rel_locator_from_src(src, &mut loc);
+        let loc = (*src.index).locator();
         let want = crate::guard::opt_slice(tok, n.max(0) as usize);
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
@@ -159,7 +158,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     cx: *mut HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
@@ -170,9 +169,8 @@ pub(crate) unsafe fn gkept_store_free_impl(
     v: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let gfmem = (*src).gfmem.as_mut_ptr();
-        if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES || !(*src).dvov.is_null() {
-            *gfmem.add(v as usize) = g;
+        if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES || !src.dvov.is_null() {
+            src.gfmem[v as usize] = g;
             return Ok(());
         }
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, 0)?;
@@ -180,37 +178,29 @@ pub(crate) unsafe fn gkept_store_free_impl(
         (*k).ftok = alloc_in_typed::<GFreeTokC>(cx, n as usize)?;
         sift_pg_base::guard::copy_opt(tok, (*k).ftok, n.max(0) as usize);
         gkept_keep(k)?;
-        *gfmem.add(v as usize) = gkept_use_impl(src, k)?;
+        src.gfmem[v as usize] = gkept_use_impl(src, k)?;
         Ok(())
     }
 }
 #[inline]
-unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
+unsafe fn gdirect_tok(src: &SiftColSourceC) -> u64 {
     unsafe {
-        let nwtok: c_int = (*src).nwtok;
-        let wtok: *const SiftCWbufTokenC = (*src).wtok;
+        let nwtok: c_int = src.nwtok;
+        let wtok: *const SiftCWbufTokenC = src.wtok;
         let mut hash = DefaultHasher::new();
         opt_slice(wtok, nwtok as usize).hash(&mut hash);
         hash.finish()
     }
 }
-unsafe fn gdirect_same(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
-    let mut loc = CRelFileLocator::default();
-    let tok = unsafe {
-        rel_locator_from_src(src, &mut loc);
-        gdirect_tok(src)
-    };
+unsafe fn gdirect_same(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
+    let (loc, tok) = unsafe { ((*src.index).locator(), gdirect_tok(src)) };
     let gd = GDIRECT.with(Cell::get);
     gd.db == loc.db_oid && gd.rel == loc.rel_number && gd.leaf == leaf && gd.gleaf == gleaf && gd.tok == tok
 }
-unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) {
+unsafe fn gdirect_count(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) {
     unsafe {
         if !gdirect_same(src, leaf, gleaf) {
-            let mut loc = CRelFileLocator::default();
-            let tok = {
-                rel_locator_from_src(src, &mut loc);
-                gdirect_tok(src)
-            };
+            let (loc, tok) = ((*src.index).locator(), gdirect_tok(src));
             GDIRECT.with(|g| {
                 g.set(GDirect { db: loc.db_oid, rel: loc.rel_number, leaf, gleaf, tok, n: 0 });
             });
@@ -236,27 +226,17 @@ unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
 fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
     unsafe { bit_test(v.nulls, r) }
 }
-unsafe fn gpart_build(
-    src: *mut crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-) -> Result<*mut GOrdPart, SiftError> {
+unsafe fn gpart_build(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<*mut GOrdPart, SiftError> {
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
-        let mut cx = ptr::null_mut();
-        host_result!(cache_create_in_try(
-            sift_host_current_mcxt(),
-            c"sift cache write buffer groups".as_ptr(),
-            &mut cx
-        ))?;
+        let cx = pg::cache_create_context_in(sift_host_current_mcxt(), c"sift cache write buffer groups".as_ptr())?;
         let body = (|| -> Result<*mut GOrdPart, SiftError> {
             let slots = (2 * n).next_power_of_two().max(1024) as u32;
             let p = alloc_zero_in_typed::<GOrdPart>(cx, 1)?;
             let row = alloc_in_typed::<u32>(cx, n + 1)?;
             let cv = alloc_zero_in_typed::<u32>(cx, n + 2)?;
             let cn = alloc_zero_in_typed::<u32>(cx, n + 2)?;
-            let mut loc = CRelFileLocator::default();
-            rel_locator_from_src(src, &mut loc);
+            let loc = (*src.index).locator();
             (*p).cx = cx;
             (*p).db = loc.db_oid;
             (*p).rel = loc.rel_number;
@@ -265,7 +245,7 @@ unsafe fn gpart_build(
             (*p).mask = slots - 1;
             (*p).gval = alloc_in_typed::<i64>(cx, slots as usize)?;
             (*p).gid = alloc_zero_in_typed::<u32>(cx, slots as usize)?;
-            let sv = crate::abi::F1SourceView::from_ref(&*src);
+            let sv = crate::abi::F1SourceView::from_ref(src);
             let (mut ng, mut at) = (0u32, 0usize);
             for cm in sv.mems() {
                 let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
@@ -346,11 +326,11 @@ unsafe fn gpart_build(
             pg_free(row);
             pg_free(cv);
             pg_free(cn);
-            let nwtok: c_int = (*src).nwtok;
+            let nwtok: c_int = src.nwtok;
             let tok = alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize)?;
             (*p).ntok = nwtok;
             (*p).tok = tok;
-            sift_pg_base::guard::copy_opt((*src).wtok, (*p).tok, nwtok.max(0) as usize);
+            sift_pg_base::guard::copy_opt(src.wtok, (*p).tok, nwtok.max(0) as usize);
             let parent = gkept_context()?;
             sift_cache_adopt_in(cx, parent);
             Ok(p)
@@ -368,20 +348,15 @@ unsafe fn gpart_build(
         }
     }
 }
-unsafe fn gpart_get(
-    src: *mut crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-) -> Result<*mut GOrdPart, SiftError> {
+unsafe fn gpart_get(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<*mut GOrdPart, SiftError> {
     unsafe {
         if !gkept_named(src) {
             return Ok(ptr::null_mut());
         }
         let p = GPART.load(Ordering::Relaxed);
-        let mut loc = CRelFileLocator::default();
-        rel_locator_from_src(src, &mut loc);
-        let nwtok: c_int = (*src).nwtok;
-        let wtok: *const SiftCWbufTokenC = (*src).wtok;
+        let loc = (*src.index).locator();
+        let nwtok: c_int = src.nwtok;
+        let wtok: *const SiftCWbufTokenC = src.wtok;
         if !p.is_null()
             && (*p).db == loc.db_oid
             && (*p).rel == loc.rel_number
@@ -410,7 +385,7 @@ unsafe fn gpart_get(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn gord_mem_part(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     p: *const GOrdPart,
     leaf: c_int,
     gleaf: c_int,
@@ -434,14 +409,14 @@ unsafe fn gord_mem_part(
             sift_pg_base::guard::copy_opt((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
         }
         let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn)?;
-        (*src).gmem[v] = mem;
+        src.gmem[v] = mem;
         pg_free(pn);
         Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gord_mem_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut SiftColSourceC,
     leaf: c_int,
     rows: u64,
     gleaf: c_int,
@@ -451,11 +426,10 @@ pub(crate) unsafe fn gord_mem_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let vi = v as usize;
-        let gmem = (*src).gmem.as_mut_ptr();
-        let g = *gmem.add(vi);
+        let g = src.gmem[vi];
         let non_c = collid != 0 && !collate_is_c(collid);
         if gord_mem_rows_impl(src) > cgord_mem_cap(non_c, rows) {
-            *gmem.add(vi) = ptr::null_mut();
+            src.gmem[vi] = ptr::null_mut();
             return Ok(false);
         }
         if !g.is_null()
@@ -468,7 +442,7 @@ pub(crate) unsafe fn gord_mem_impl(
         }
         let k = gkept_current(src, leaf, gleaf, gval, collid)?;
         if !k.is_null() {
-            *gmem.add(vi) = gkept_use_impl(src, k)?;
+            src.gmem[vi] = gkept_use_impl(src, k)?;
             if mcxt_mem_allocated((*k).cx) as usize > GKEPT_BYTES {
                 gkept_drop(k);
             }
@@ -476,7 +450,7 @@ pub(crate) unsafe fn gord_mem_impl(
         }
         if !g.is_null() && !(*g).own.is_null() {
             sift_r3_mcxt_delete((*g).own);
-            *gmem.add(vi) = ptr::null_mut();
+            src.gmem[vi] = ptr::null_mut();
         }
         let gcx = gorder_cx_impl(src)?;
         let cx = allocset_create(gcx, c"sift cache write buffer order")?;
@@ -484,7 +458,7 @@ pub(crate) unsafe fn gord_mem_impl(
             let part = gpart_get(src, leaf, gleaf)?;
             if !part.is_null() {
                 gord_mem_part(src, part, leaf, gleaf, gval, vi, cx)?;
-                (*(*gmem.add(vi))).own = cx;
+                (*src.gmem[vi]).own = cx;
                 return Ok(true);
             }
         }
@@ -494,7 +468,7 @@ pub(crate) unsafe fn gord_mem_impl(
             gord_mem_num(src, leaf, gleaf, gval, vi, cx)?
         };
         if !ok {
-            *gmem.add(vi) = ptr::null_mut();
+            src.gmem[vi] = ptr::null_mut();
             sift_r3_mcxt_delete(cx);
             return Ok(false);
         }

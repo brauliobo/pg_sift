@@ -437,25 +437,20 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         Ok((cx, st0, z0, st1, z1))
     }
 }
-pub(crate) unsafe fn rc_fold_init_leaf_rs(st: *mut SiftColLeafStatsC, zs_p: *mut SiftColZonesC, ncols: c_int) {
-    for slot in unsafe { opt_slice_mut(st, ncols.max(0) as usize) } {
+pub(crate) fn rc_fold_init_leaf_rs(stats: &mut [SiftColLeafStatsC], zs: &mut SiftColZonesC) {
+    for slot in stats {
         unsafe { sift_col_leaf_stats_init(slot) };
     }
-    let zs = unsafe { &mut *(zs_p.cast::<SiftColZonesC>()) };
     zs.n = 0;
     zs.units = 0;
     zs.stride = 1;
 }
 pub(crate) unsafe fn rc_fold_finish_leaf_rs(
-    schema: *const SiftColSchema,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-    st: *mut SiftColLeafStatsC,
-    zs_p: *mut SiftColZonesC,
+    sc: &SiftColSchema,
+    entries: &[SiftSegEntry],
+    st_sl: &mut [SiftColLeafStatsC],
+    zs: &mut SiftColZonesC,
 ) -> Result<(), SiftError> {
-    let entries = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
-    let sc = unsafe { &*schema };
-    let nc = sc.ncols();
     let mut total = 0.0f64;
     let mut rootless = 0.0f64;
     for e in entries {
@@ -466,8 +461,7 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
             }
         }
     }
-    let cols = unsafe { opt_slice(sc.cols_ptr(), nc) };
-    let st_sl = unsafe { opt_slice_mut(st, nc) };
+    let cols = sc.cols();
     let mut has_kinds = [false; SIFT_COL_MAX_COLS];
     for (c, (def, st_slot)) in cols.iter().zip(st_sl.iter_mut()).enumerate() {
         has_kinds[c] = def.store != sift_abi::col::SIFT_COLS_VAR
@@ -486,7 +480,6 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
             }
         }
     }
-    let zs = unsafe { &mut *(zs_p.cast::<SiftColZonesC>()) };
     let keep_bytes = (zs.n.max(1) as usize) * size_of::<i64>();
     let znc = zs.ncols.max(0) as usize;
     let lo_sl = unsafe { opt_slice_mut(zs.lo, znc) };
@@ -502,18 +495,17 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn rc_fold_pre_add_rs(
-    spec_p: *const SiftCPaggSpecC,
-    census_p: &SiftCPaggCensusC,
+pub(crate) fn rc_fold_pre_add_rs(
+    sp: &SiftCPaggSpecC,
+    cen: &SiftCPaggCensusC,
     nsb: u32,
     is_scope: bool,
     rg: u32,
     gu: u32,
     sg: u32,
     su: u32,
-    pre_p: *mut SiftColPreStatsC,
+    pre: &mut SiftColPreStatsC,
 ) {
-    let (sp, cen, pre) = unsafe { (&*spec_p, &*census_p, &mut *(pre_p.cast::<SiftColPreStatsC>())) };
     let w = if cen.units > 0 { f64::from(nsb) / f64::from(cen.units) } else { 0.0 };
     pre.units += f64::from(cen.units) * w;
     for k in 0..(sp.ndims.max(0) as usize) {

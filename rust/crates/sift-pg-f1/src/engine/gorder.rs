@@ -1,4 +1,4 @@
-use crate::amscan::SiftOrdMergeC;
+use crate::amscan::OrdMerge;
 use crate::amscan::ord_merge::{
     ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_group, sift_ordm_short, sift_ordm_src,
     sift_rs_ordm_values,
@@ -17,6 +17,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 pub(crate) struct GWalkRunSpec {
@@ -88,8 +89,8 @@ fn tid_to_key(tid: CItemPointerData) -> u64 {
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
 use crate::common::key_to_tid;
-struct CursorState {
-    m: *mut SiftOrdMergeC,
+struct CursorState<'a> {
+    m: &'a mut OrdMerge,
     budget: u64,
     fetches: u64,
     is_text: bool,
@@ -97,7 +98,7 @@ struct CursorState {
     fetched: u64,
     over: bool,
 }
-impl CursorState {
+impl CursorState<'_> {
     unsafe fn next(&mut self) -> Result<Option<GRow>, SiftError> {
         let mut key = 0i64;
         let mut isnull = false;
@@ -111,17 +112,15 @@ impl CursorState {
             self.over = true;
             return Ok(None);
         }
-        let src = unsafe { sift_ordm_src(&*self.m) };
+        let src = unsafe { sift_ordm_src(self.m) };
         let st = unsafe { ordm_state_impl(self.m, &tid)? };
         Ok(Some(GRow { tid, key, isnull, exact: st == SIFT_GORD_EXACT, src }))
     }
     unsafe fn skip(&mut self, host: &WalkHost<'_>, n: u64) -> Result<u64, SiftError> {
         let lim = n.min(u64::from(u32::MAX)) as u32;
         let exact = host_out(0u32, |exact, eb| unsafe { sift_rs_ordm_skip(self.m, lim, exact, eb) })?;
-        let mut np = 0u32;
-        let pend = unsafe { sift_ordm_pending(&*self.m, &mut np) };
         let mut rows = 0u64;
-        for p in unsafe { sift_pg_base::guard::opt_slice(pend, np as usize) } {
+        for p in unsafe { sift_ordm_pending(self.m) } {
             let tid = key_to_tid(p.tid);
             let mut slen = 0u32;
             let mut str_p = ptr::null();
@@ -148,8 +147,8 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     unsafe {
         let bound = &host.bound;
         let has_bound = bound.has_lo || bound.has_hi || bound.npin > 0;
-        let m = ordm_open_from_impl(
-            ptr::null_mut(),
+        let Some(m) = ordm_open_from_impl(
+            None,
             sp.colsource,
             sp.leaf,
             sp.rows as i32,
@@ -157,12 +156,12 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             sp.nulls_first,
             sp.collid,
             if has_bound { bound } else { ptr::null() },
-            sp.cx,
-        )?;
-        if m.is_null() {
+            McxtRef::from_raw(sp.cx),
+        )?
+        else {
             return Ok((false, Winners::default()));
-        }
-        host.prepare_quals(sift_ordm_group(&*m))?;
+        };
+        host.prepare_quals(sift_ordm_group(m))?;
         let has_quals = !host.quals.is_null();
         let uquals = host.uquals;
         let columns = host.ucol.as_slice();
@@ -179,7 +178,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         if sp.has_clauses {
             let mut zrows = 0u64;
             sift_rs_col_zone_rows(
-                sp.colsource,
+                &*sp.colsource,
                 host.zone.as_ptr(),
                 host.nzone,
                 sp.leaf,
@@ -212,7 +211,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         if !has_quals && sp.skip >= GORD_SKIP_MIN {
             skipped = cur.skip(host, sp.skip)?;
         }
-        let mut close_group = |cur: &mut CursorState, gr: &mut TieGroup| -> Result<bool, SiftError> {
+        let mut close_group = |merge: &OrdMerge, fetched: &mut u64, gr: &mut TieGroup| -> Result<bool, SiftError> {
             let gn = gr.ent.len();
             let thrown = skipped + (win_tid.len() as u64) + (gn as u64) <= sp.skip;
             let need_row = has_quals || (!thrown && nk > 1);
@@ -236,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 for (c, column) in columns.iter().enumerate() {
                     sift_pg_base::guard::call_host(|__err| {
                         sift_rs_ordm_values(
-                            cur.m,
+                            merge,
                             column.leaf,
                             src_v.as_ptr(),
                             tid_v.as_ptr(),
@@ -275,7 +274,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 }
                 if need_row && row.is_none() {
                     row = Some(host.exact_row(&e.tid)?);
-                    cur.fetched += 1;
+                    *fetched += 1;
                 }
                 if let Some(row) = row
                     && has_quals
@@ -306,14 +305,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let Some(row) = cur.next()? else {
                 break;
             };
-            let text = if sp.is_text && !row.isnull {
-                let merge = &*m;
-                &merge.last_str[..merge.last_len as usize]
-            } else {
-                &[]
-            };
+            let text = if sp.is_text && !row.isnull { cur.m.last_text() } else { &[] };
             if !gr.ent.is_empty() && !gr.same_key(sp.ties, sp.is_text, &row, text) {
-                closed = close_group(&mut cur, &mut gr)?;
+                closed = close_group(cur.m, &mut cur.fetched, &mut gr)?;
             }
             if !closed {
                 if gr.ent.is_empty() {
@@ -346,9 +340,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             }
         }
         if !closed && !gr.ent.is_empty() && !cur.over {
-            let _ = close_group(&mut cur, &mut gr)?;
+            let _ = close_group(cur.m, &mut cur.fetched, &mut gr)?;
         }
-        let answered = !cur.over && (closed || !sift_ordm_short(&*cur.m));
+        let answered = !cur.over && (closed || !sift_ordm_short(cur.m));
         let (examined, fetched) = (cur.examined, cur.fetched);
         let winners = Winners { values: win_val, nulls: win_nul, tids: win_tid, skipped, examined, fetched };
         Ok((answered, winners))

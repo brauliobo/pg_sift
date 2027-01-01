@@ -108,6 +108,8 @@ pub mod setting;
 pub mod shmem;
 #[cfg(feature = "host-pg")]
 mod snapshot;
+#[cfg(feature = "host-pg")]
+mod sort;
 mod spill;
 #[cfg(not(feature = "host-pg"))]
 mod spill_embed;
@@ -179,6 +181,8 @@ pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields};
+#[cfg(feature = "host-pg")]
+pub use sort::RowSorter;
 pub use spill::{FileSetRef, SharedSpill, SpillFile};
 pub use spill_pos::SpillPos;
 #[cfg(feature = "host-pg")]

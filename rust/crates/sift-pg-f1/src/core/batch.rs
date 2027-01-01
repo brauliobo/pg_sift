@@ -41,16 +41,11 @@ pub struct SiftColRowRefC {
     pub b: *const SiftColBatchC,
     pub row: u32,
 }
-#[repr(C)]
-pub(crate) struct ElemBlockHeader {
-    pub(crate) cap: usize,
-}
 #[inline]
 pub(crate) fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
-pub(crate) use crate::common::key_to_tid;
 #[inline]
 pub(crate) fn leaf_is_str(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_STR && d.kind == SIFT_COLK_SCALAR
@@ -60,10 +55,14 @@ fn block_sb(blk: u32) -> u32 {
     blk / (SIFT_SB_PAGES as u32)
 }
 #[inline]
-fn regrow_in(mcxt: *mut HostMemCtx, ptr: *mut u8, bytes: usize) -> *mut u8 {
+fn mcxt_ptr(mcxt: Option<&HostMemCtx>) -> *mut HostMemCtx {
+    mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr)
+}
+#[inline]
+unsafe fn regrow_in(mcxt: Option<&HostMemCtx>, ptr: *mut u8, bytes: usize) -> *mut u8 {
     unsafe {
         if ptr.is_null() {
-            host_alloc(mcxt, bytes, 8, false).cast::<u8>()
+            host_alloc(mcxt_ptr(mcxt), bytes, 8, false).cast::<u8>()
         } else {
             host_realloc(ptr.cast(), bytes).cast::<u8>()
         }
@@ -132,15 +131,16 @@ pub(crate) fn batch_resize_rows_inner(b: &mut SiftColBatchC, rowcap: u32) {
     unsafe {
         b.rowcap = rowcap;
         let rc = rowcap as usize;
-        b.keys = regrow_in(b.mcxt, b.keys.cast(), rc * size_of::<u64>()).cast::<u64>();
+        let mcxt = b.mcxt.as_ref();
+        b.keys = regrow_in(mcxt, b.keys.cast(), rc * size_of::<u64>()).cast::<u64>();
         if !b.xmin.is_null() {
-            b.xmin = regrow_in(b.mcxt, b.xmin.cast(), rc * size_of::<u32>()).cast::<u32>();
-            b.cmin = regrow_in(b.mcxt, b.cmin.cast(), rc * size_of::<u32>()).cast::<u32>();
+            b.xmin = regrow_in(mcxt, b.xmin.cast(), rc * size_of::<u32>()).cast::<u32>();
+            b.cmin = regrow_in(mcxt, b.cmin.cast(), rc * size_of::<u32>()).cast::<u32>();
         }
         let ncols = ((*b.schema).ncols_raw()).max(0) as usize;
         for v in opt_slice_mut(b.col, ncols) {
             if !v.eoff.is_null() {
-                v.eoff = regrow_in(b.mcxt, v.eoff.cast(), (rc + 1) * size_of::<u32>()).cast::<u32>();
+                v.eoff = regrow_in(mcxt, v.eoff.cast(), (rc + 1) * size_of::<u32>()).cast::<u32>();
             }
         }
     }
@@ -166,13 +166,12 @@ fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) {
     }
     v.cap = cap;
 }
-pub unsafe fn sift_cbatch_release(b: *mut SiftColBatchC) {
+pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) {
     unsafe {
-        if b.is_null() {
+        let Some(br) = batch else {
             return;
-        }
-        let br = &mut *b;
-        sift_cbatch_reset(b, br.sb);
+        };
+        sift_cbatch_reset(br, br.sb);
         if br.rowcap > 256 {
             batch_resize_rows_inner(br, 256);
         }
@@ -187,12 +186,11 @@ pub unsafe fn sift_cbatch_release(b: *mut SiftColBatchC) {
         }
     }
 }
-pub unsafe fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
+pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
     unsafe {
-        if b.is_null() {
+        let Some(br) = batch else {
             return 0;
-        }
-        let br = &*b;
+        };
         let ver_sz = if !br.xmin.is_null() { 2 * size_of::<u32>() } else { 0 };
         let mut m = (br.rowcap as usize) * (size_of::<u64>() + ver_sz);
         let ncols = ((*br.schema).ncols_raw()).max(0) as usize;
@@ -206,12 +204,11 @@ pub unsafe fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
         m
     }
 }
-pub unsafe fn sift_cbatch_trim(b: *mut SiftColBatchC) {
+pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) {
     unsafe {
-        if b.is_null() {
+        let Some(br) = batch else {
             return;
-        }
-        let br = &mut *b;
+        };
         if br.nrows == 0 {
             return;
         }
@@ -229,31 +226,39 @@ pub unsafe fn sift_cbatch_trim(b: *mut SiftColBatchC) {
         }
     }
 }
-pub(crate) fn bitmap_set_inner(mcxt: *mut HostMemCtx, bits: &mut *mut u64, cap: u32, i: u32) {
+#[derive(Copy, Clone)]
+pub(crate) enum BitmapField {
+    Nulls,
+    Ovf,
+}
+fn ensure_bitmap<'a>(mcxt: Option<&HostMemCtx>, v: &'a mut SiftCValsC, which: BitmapField) -> &'a mut [u64] {
+    let cap = v.cap;
+    let slot = match which {
+        BitmapField::Nulls => &mut v.nulls,
+        BitmapField::Ovf => &mut v.ovf,
+    };
     unsafe {
-        if bits.is_null() {
-            *bits = host_alloc(mcxt, words_of(cap) * size_of::<u64>(), 8, true).cast::<u64>();
+        if slot.is_null() {
+            *slot = host_alloc(mcxt_ptr(mcxt), words_of(cap) * size_of::<u64>(), 8, true).cast::<u64>();
         }
-        opt_slice_mut(*bits, words_of(cap))[(i >> 6) as usize] |= 1u64 << (i & 63);
+        opt_slice_mut(*slot, words_of(cap))
     }
 }
-pub(crate) fn bitmap_set_range(mcxt: *mut HostMemCtx, bits: &mut *mut u64, cap: u32, i: u32, n: u32) {
-    unsafe {
-        if bits.is_null() {
-            *bits = host_alloc(mcxt, words_of(cap) * size_of::<u64>(), 8, true).cast::<u64>();
-        }
-        let words = opt_slice_mut(*bits, words_of(cap));
-        let end = i + n;
-        for word in (i >> 6)..end.div_ceil(64) {
-            let lo = i.max(word << 6);
-            let hi = end.min((word + 1) << 6);
-            let len = hi - lo;
-            let mask = (if len == 64 { u64::MAX } else { (1u64 << len) - 1 }) << (lo & 63);
-            words[word as usize] |= mask;
-        }
+pub(crate) fn bitmap_set_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, which: BitmapField, i: u32) {
+    ensure_bitmap(mcxt, v, which)[(i >> 6) as usize] |= 1u64 << (i & 63);
+}
+pub(crate) fn bitmap_set_range(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, which: BitmapField, i: u32, n: u32) {
+    let words = ensure_bitmap(mcxt, v, which);
+    let end = i + n;
+    for word in (i >> 6)..end.div_ceil(64) {
+        let lo = i.max(word << 6);
+        let hi = end.min((word + 1) << 6);
+        let len = hi - lo;
+        let mask = (if len == 64 { u64::MAX } else { (1u64 << len) - 1 }) << (lo & 63);
+        words[word as usize] |= mask;
     }
 }
-pub(crate) fn vals_resize_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, cap: u32) {
+pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, cap: u32) {
     unsafe {
         let (old_cap, c) = (v.cap, cap as usize);
         v.key = regrow_in(mcxt, v.key.cast(), c * size_of::<i64>()).cast::<i64>();
@@ -285,7 +290,7 @@ pub(crate) fn vals_resize_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, cap: 
         v.cap = cap;
     }
 }
-pub(crate) fn vals_reserve_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, extra: u32) {
+pub(crate) fn vals_reserve_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, extra: u32) {
     let mut cap = v.cap;
     if v.n + extra <= cap {
         return;
@@ -295,7 +300,14 @@ pub(crate) fn vals_reserve_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, extr
     }
     vals_resize_inner(mcxt, v, cap);
 }
-pub(crate) fn vals_put_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, key: i64, isnull: bool, ovf: bool, tag: u8) {
+pub(crate) fn vals_put_inner(
+    mcxt: Option<&HostMemCtx>,
+    v: &mut SiftCValsC,
+    key: i64,
+    isnull: bool,
+    ovf: bool,
+    tag: u8,
+) {
     unsafe {
         if v.n == v.cap {
             vals_reserve_inner(mcxt, v, 1);
@@ -303,14 +315,14 @@ pub(crate) fn vals_put_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, key: i64
         let idx = v.n;
         opt_slice_mut(v.key, v.cap as usize)[idx as usize] = if isnull { 0 } else { key };
         if isnull {
-            bitmap_set_inner(mcxt, &mut v.nulls, v.cap, idx);
+            bitmap_set_inner(mcxt, v, BitmapField::Nulls, idx);
         }
         if ovf {
-            bitmap_set_inner(mcxt, &mut v.ovf, v.cap, idx);
+            bitmap_set_inner(mcxt, v, BitmapField::Ovf, idx);
         }
         if tag != SIFT_COLTAG_UNKNOWN {
             if v.otag.is_null() {
-                v.otag = host_alloc(mcxt, v.cap as usize, 1, true).cast::<u8>();
+                v.otag = host_alloc(mcxt_ptr(mcxt), v.cap as usize, 1, true).cast::<u8>();
             }
             opt_slice_mut(v.otag, v.cap as usize)[idx as usize] = tag;
         }
@@ -319,20 +331,18 @@ pub(crate) fn vals_put_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, key: i64
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vals_put_var_inner(
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     v: &mut SiftCValsC,
-    leaf: *const SiftColDef,
-    s: *const u8,
-    mut len: u32,
+    leaf: &SiftColDef,
+    bytes: &[u8],
     isnull: bool,
     ovf: bool,
     tag: u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let start = if v.n == 0 { 0 } else { opt_slice(v.voff, v.n as usize + 1)[v.n as usize] };
-        if isnull {
-            len = 0;
-        }
+        let bytes = if isnull { &[] } else { bytes };
+        let len = bytes.len() as u32;
         if u64::from(start) + u64::from(len) > (i32::MAX as u64) {
             let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(leaf)));
             return Err(SiftError::limit(
@@ -341,7 +351,7 @@ pub(crate) fn vals_put_var_inner(
             ));
         }
         if v.voff.is_null() {
-            v.voff = host_alloc(mcxt, ((v.cap as usize) + 1) * size_of::<u32>(), 4, false).cast::<u32>();
+            v.voff = host_alloc(mcxt_ptr(mcxt), ((v.cap as usize) + 1) * size_of::<u32>(), 4, false).cast::<u32>();
             *v.voff = 0;
         }
         if v.n == v.cap {
@@ -349,13 +359,13 @@ pub(crate) fn vals_put_var_inner(
             v.voff = host_realloc(v.voff.cast(), ((next_cap as usize) + 1) * size_of::<u32>()).cast::<u32>();
         }
         vals_put_inner(mcxt, v, i64::from(len), isnull, ovf, tag);
-        let need = (start as usize) + (len as usize);
+        let need = (start as usize) + bytes.len();
         if v.vb.is_null() || need > v.vcap {
             v.vcap = (v.vcap * 2).max(1024).max(need);
             v.vb = regrow_in(mcxt, v.vb.cast(), v.vcap).cast::<c_char>();
         }
-        if len > 0 && !s.is_null() {
-            sift_pg_base::guard::copy_opt(s, v.vb.cast::<u8>().add(start as usize), len as usize);
+        if !bytes.is_empty() {
+            opt_slice_mut(v.vb.cast::<u8>().add(start as usize), bytes.len()).copy_from_slice(bytes);
         }
         opt_slice_mut(v.voff, v.cap as usize + 1)[v.n as usize] = start + len;
         Ok(())
@@ -427,12 +437,8 @@ pub(crate) fn batch_row_begin_inner(b: &mut SiftColBatchC, key: u64) -> Result<(
         Ok(())
     }
 }
-pub unsafe fn sift_cbatch_set_ver(b: *mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
+pub unsafe fn sift_cbatch_set_ver(br: &mut SiftColBatchC, r: u32, xmin: u32, cmin: u32) {
     unsafe {
-        if b.is_null() {
-            return;
-        }
-        let br = &mut *b;
         let rc = br.rowcap as usize;
         if !br.hasver {
             if xmin == 0 {
@@ -481,7 +487,7 @@ fn inline_fits(b: &SiftColBatchC, id: usize, len: u32) -> bool {
         total <= cap
     }
 }
-pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: *const u8, len: u32) -> bool {
+pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: Option<&[u8]>, len: u32) -> bool {
     unsafe {
         let (d, v) = (opt_slice(b.dict, id + 1)[id], &opt_slice(b.col, id + 1)[id]);
         let budget = f1_limit(c"unit_bytes", SIFT_COL_MAX_VALUE as i64);
@@ -494,7 +500,8 @@ pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: *const u8, le
         } else {
             u64::from(opt_slice(v.voff, v.n as usize + 1)[v.n as usize])
         };
-        let in_dict = !d.is_null() && (s.is_null() || { sift_cdict_find(d, s.cast::<c_char>(), len) >= 0 });
+        let in_dict = !d.is_null()
+            && s.is_none_or(|bytes| sift_cdict_find(d, bytes.as_ptr().cast::<c_char>(), bytes.len() as u32) >= 0);
         let be_inline =
             d.is_null() || v.str_long || len > dict_entry_lim || (!in_dict && used + u64::from(len) > dict_bytes_lim);
         if (in_dict || used + u64::from(len) <= (budget.max(0) as u64)) && (!be_inline || inline_fits(b, id, len)) {
@@ -517,9 +524,9 @@ pub(crate) fn str_record_inner(b: &mut SiftColBatchC, id: usize, len: u32) {
         v.str_long = true;
     }
 }
-pub(crate) fn intern_checked(d: *mut SiftCDictC, s: *const u8, len: u32) -> Result<u32, SiftError> {
+pub(crate) fn intern_checked(d: &mut SiftCDictC, bytes: &[u8]) -> Result<u32, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let code = unsafe { sift_rs_cdict_intern(d, s.cast::<c_char>(), len, &mut eb) };
+    let code = unsafe { sift_rs_cdict_intern(d, bytes.as_ptr().cast::<c_char>(), bytes.len() as u32, &mut eb) };
     if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
         return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
     }
@@ -531,7 +538,9 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
         let (store, dict) = (def.store, opt_slice(b.dict, id + 1)[id]);
         let mut v = *v_in;
         let mut isnull = v.isnull || v.overflow;
-        if (store == SIFT_COLS_VAR || !dict.is_null()) && !isnull && !leaf_fits_inner(b, id, v.as_str_ptr(), v.len) {
+        let v_bytes =
+            ((store == SIFT_COLS_VAR || !dict.is_null()) && !isnull).then(|| opt_slice(v.as_str_ptr(), v.len as usize));
+        if (store == SIFT_COLS_VAR || !dict.is_null()) && !isnull && !leaf_fits_inner(b, id, v_bytes, v.len) {
             v = SiftColValueC {
                 v: 0,
                 len: 0,
@@ -544,10 +553,11 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
             };
             isnull = true;
         }
-        let mcxt = b.mcxt;
+        let mcxt = b.mcxt.as_ref();
         if store == SIFT_COLS_VAR {
             let cv = &mut opt_slice_mut(b.col, id + 1)[id];
-            return vals_put_var_inner(mcxt, cv, def, v.as_str_ptr(), v.len, isnull, v.overflow, v.tag);
+            let bytes = if isnull { &[] } else { opt_slice(v.as_str_ptr(), v.len as usize) };
+            return vals_put_var_inner(mcxt, cv, def, bytes, isnull, v.overflow, v.tag);
         }
         let key = if isnull {
             0i64
@@ -555,7 +565,8 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
             match store {
                 SIFT_COLS_INT => v.v as i64,
                 SIFT_COLS_STR => {
-                    let code = intern_checked(dict, v.as_str_ptr(), v.len)?;
+                    let bytes = opt_slice(v.as_str_ptr(), v.len as usize);
+                    let code = intern_checked(&mut *dict, bytes)?;
                     str_record_inner(b, id, v.len);
                     i64::from(code)
                 }

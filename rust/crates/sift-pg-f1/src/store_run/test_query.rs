@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_test_col_tids(
         let cb = &*cbs;
         let chunk = if (flags >> 8) != 0 { (flags >> 8) as u32 } else { 128 };
         let mut n = 0u32;
-        let keys = sift_col_point_tids(src.cast(), &mut n);
+        let keys = sift_col_point_tids(&*src.cast(), &mut n);
         let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
             for &k in ks {
                 let blk = (k >> 16) as u32;
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_test_col_tids(
             let mut lazy = vec![0u64; chunk as usize];
             loop {
                 let m: u32 = sift_pg_base::guard::result_out(0, |output| {
-                    sift_rs_col_point_next(src.cast(), lazy.as_mut_ptr(), chunk, output)
+                    sift_rs_col_point_next(&mut *src.cast(), lazy.as_mut_ptr(), chunk, output)
                 })?;
                 if m == 0 {
                     break;

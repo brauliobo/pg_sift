@@ -1,22 +1,16 @@
-use crate::abi::ws::SiftColSelC;
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
-};
+use crate::c::CAbiHost;
+use crate::col::pg_prim::{sift_cpg_palloc, sift_cpg_shared_blks_read, sift_cpg_strinfo_init};
 use crate::common::host_out;
 use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
-use crate::core::chunk::sift_rs_cchunk_strs;
-use crate::core::chunk_dec::{sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32};
 use crate::core::ctest::SiftCTestC;
-use crate::core::enc::sift_rs_cunit_encode;
+use crate::core::enc::{sift_rs_cunit_encode, stored_bits};
 use crate::core::unit_read::sift_cunit_parse;
-use crate::core::{SiftCChunkC, SiftCZoneC, SiftColImageC};
+use crate::core::{SiftCZoneC, SiftColImageC};
 use crate::host::{sift_cseg_lens_find, sift_cseg_lens_keep};
-use crate::host::{sift_rs_cc_drop, sift_rs_cc_get, sift_rs_cc_open};
-use crate::scan::source::ops::sift_col_sel_count;
-use crate::scan::unit::seg::sift_rs_unit_chunk_sel;
+use crate::scan::unit::ScanUnit;
 use crate::scan::{
-    COL_TEST_RANGE, ColCursorC, ColMemC, ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
-    SIFT_COLENC_CC, bit_test,
+    COL_TEST_RANGE, ColCursorC, ColMemC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
+    SIFT_COLENC_CC,
 };
 use crate::seg::core_exports::{cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::segment::Segment;
@@ -24,122 +18,98 @@ use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::read_run_rows;
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::leaf_zone;
-use crate::shred::{SiftLikeNeedle, SiftLikeShape};
-use crate::table::col::dict::SiftColValueC;
+use crate::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::sift_crun_entries;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::CcChunk;
+use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;
     static mut sift_col_mem_encodes: u64;
 }
-pub(crate) unsafe fn filter_inline_text_pg_try(
-    ch: &SiftCChunkC,
+/// Keeps in `bits` the rows whose inline text passes a comparison with `constant`.
+pub(crate) fn filter_inline_text(
+    chunk: &Chunk<'_>,
     op: c_int,
-    c: *const SiftColValueC,
+    constant: &[u8],
     negate: bool,
-    bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let chr = &*ch;
-            let cr = &*c;
-            let nw = chr.n.div_ceil(64) as usize;
-            let cur = sift_cpg_mcxt_current();
-            let mut off = ptr::null_mut();
-            let bytes: *mut c_char =
-                host_out(ptr::null_mut(), |output, err| sift_rs_cchunk_strs(ch, cur, &mut off, output, err))?;
-            let nd = SiftLikeNeedle::from_raw(cr.v as *const u8, cr.len, false);
-            let bits_sl = opt_slice_mut(bits, nw);
-            let off_sl = opt_slice(off, chr.n as usize + 1);
-            let bytes_sl = opt_slice(bytes.cast::<u8>(), off_sl.last().copied().unwrap_or(0) as usize);
-            if op == SIFT_COL_CMP_CONTAINS as i32 {
-                let mut matched = vec![0u64; nw.max(1)];
-                nd.dict(off_sl, bytes_sl, &mut matched, None);
-                let nulls_sl = opt_slice(chr.nulls, nw);
-                let ovf_sl = opt_slice(chr.ovf, nw);
-                for (w, slot) in bits_sl.iter_mut().enumerate() {
-                    let m = if negate { !matched[w] } else { matched[w] };
-                    let nul = nulls_sl.get(w).copied().unwrap_or(0);
-                    let ovf = ovf_sl.get(w).copied().unwrap_or(0);
-                    *slot &= (m & !nul) | ovf;
-                }
-            } else {
-                let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
-                    SiftLikeShape::Prefix
-                } else if op == SIFT_COL_CMP_SUFFIX as i32 {
-                    SiftLikeShape::Suffix
-                } else {
-                    SiftLikeShape::Equal
-                };
-                for (w, slot) in bits_sl.iter_mut().enumerate() {
-                    let mut m = *slot;
-                    while m != 0 {
-                        let b = m.trailing_zeros();
-                        m &= m - 1;
-                        let r = (w as u32) * 64 + b;
-                        if bit_test(chr.ovf, r) {
-                            continue;
-                        }
-                        let is_nul = bit_test(chr.nulls, r);
-                        let drop_row = if is_nul {
-                            true
-                        } else {
-                            let (o0, o1) = (off_sl[r as usize] as usize, off_sl[r as usize + 1] as usize);
-                            let holds = nd.shape_holds(shape, bytes_sl.get(o0..o1).unwrap_or(&[]));
-                            holds == negate
-                        };
-                        if drop_row {
-                            *slot &= !(1u64 << b);
-                        }
-                    }
-                }
-            }
-
-            sift_cpg_pfree(off.cast());
-            sift_cpg_pfree(bytes.cast());
-
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    let bits = &mut bits[..chunk.n.div_ceil(64) as usize];
+    let (ends, bytes) = chunk.texts(&CAbiHost)?;
+    let mut needle: SiftLikeNeedle = FromZeros::new_zeroed();
+    // SAFETY: `constant` is a live byte slice for the duration of `needle`.
+    unsafe { sift_like_needle_borrow(&raw mut needle, constant.as_ptr(), constant.len() as u32, false) };
+    if op == SIFT_COL_CMP_CONTAINS as i32 {
+        let mut matched = vec![0u64; bits.len().max(1)];
+        // SAFETY: there are `n + 1` ends inside `bytes`, and a bit for each of the `n` texts.
+        unsafe {
+            sift_like_dict(&needle, chunk.n, ends.as_ptr(), bytes.as_ptr(), matched.as_mut_ptr(), ptr::null_mut());
+        }
+        let flip = if negate { u64::MAX } else { 0 };
+        for (at, (bits, matched)) in bits.iter_mut().zip(matched).enumerate() {
+            *bits &= ((matched ^ flip) & !chunk.nulls.word(at)) | chunk.ovf.word(at);
+        }
+        return Ok(());
     }
+    let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
+        SiftLikeShape::Prefix
+    } else if op == SIFT_COL_CMP_SUFFIX as i32 {
+        SiftLikeShape::Suffix
+    } else {
+        SiftLikeShape::Equal
+    };
+    for (at, bits) in bits.iter_mut().enumerate() {
+        let mut left = *bits & !chunk.ovf.word(at);
+        *bits &= !(left & chunk.nulls.word(at));
+        left &= *bits;
+        while left != 0 {
+            let row = at * 64 + left.trailing_zeros() as usize;
+            let text = &bytes[ends[row] as usize..ends[row + 1] as usize];
+            if needle.shape_holds(shape, text) == negate {
+                *bits &= !(left & left.wrapping_neg());
+            }
+            left &= left - 1;
+        }
+    }
+    Ok(())
 }
+/// The values of a chunk in the order of a sorted run.
 struct RunProbe<'a> {
-    c: &'a SiftCChunkC,
-    cc: *mut c_void,
-    ents: *const u8,
-    width: u32,
+    chunk: &'a Chunk<'a>,
+    packed: Option<CcChunk<'a>>,
+    /// The row of each position, `width` bytes each, or nothing when the run has the order of the rows.
+    rows: Option<&'a [u8]>,
+    width: usize,
     nvals: u32,
 }
 impl RunProbe<'_> {
     fn key(&self, pos: u32) -> Result<i64, SiftError> {
-        let mut ord = pos;
-        if !self.ents.is_null() {
-            ord = 0;
-            for b in 0..self.width {
-                let byte = unsafe { *self.ents.add((pos as usize) * (self.width as usize) + b as usize) };
-                ord |= u32::from(byte) << (8 * b);
+        let row = match self.rows {
+            Some(rows) => {
+                let entry = &rows[pos as usize * self.width..][..self.width];
+                entry.iter().rev().fold(0, |row, &byte| row << 8 | u32::from(byte))
             }
-            if ord >= self.c.n {
-                return Err(SiftError::corrupt_index("The sorted run holds a row past the end of its unit."));
-            }
+            None => pos,
+        };
+        if row >= self.chunk.n {
+            return Err(SiftError::corrupt_index("The sorted run holds a row past the end of its unit."));
         }
-        let mut k = 0i64;
-        if !self.cc.is_null() {
-            unsafe { sift_pg_base::host_result!(sift_rs_cc_get(self.cc, ord, &mut k)) }?;
-            return Ok(k);
+        if let Some(packed) = &self.packed {
+            return packed.get(row);
         }
-        unsafe { sift_pg_base::host_result!(sift_rs_cchunk_decode_sel(self.c, &ord, 1, &mut k)) }?;
-        Ok(k)
+        let mut key = [0];
+        self.chunk.keys_at(&CAbiHost, &[row], &mut key)?;
+        Ok(key[0])
     }
     fn bound(&self, lo: u32, key: i64, upper: bool) -> Result<u32, SiftError> {
         Ok(sift_host::sort::try_partition_point_usize(lo as usize, self.nvals as usize, |mid| {
@@ -148,108 +118,92 @@ impl RunProbe<'_> {
         })? as u32)
     }
 }
-pub(crate) unsafe fn filter_run_window_try(
-    cu: *mut ColUnitC,
-    col: c_int,
-    t: &SiftCTestC,
-    c: &SiftCChunkC,
-    sel: *mut SiftColSelC,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = false;
-        let (cur, tr, cr) = (&mut *cu, &*t, &*c);
-        if cur.seg.is_null()
-            || tr.kind != COL_TEST_RANGE
-            || !cr.ovf.is_null()
-            || cr.n < 1024
-            || sift_col_sel_count(sel) < 64
+impl ScanUnit<'_> {
+    /// Keeps in `bits` the rows in the range of `test` through a sorted run of the leaf, and says whether it did.
+    pub(crate) fn filter_run_window(
+        &mut self,
+        col: c_int,
+        test: &SiftCTestC,
+        chunk: &Chunk<'_>,
+        bits: &mut [u64],
+    ) -> Result<bool, SiftError> {
+        let (src, unit) = self.parts_mut();
+        if unit.seg.is_null()
+            || test.kind != COL_TEST_RANGE
+            || !chunk.ovf.is_empty()
+            || chunk.n < 1024
+            || bits.iter().map(|word| word.count_ones()).sum::<u32>() < 64
         {
-            return Ok(());
+            return Ok(false);
         }
-        let schema = (*cur.src).schema;
-        if ((*schema).cols()[col as usize]).store != SIFT_COLS_INT {
-            return Ok(());
-        }
-        let z = leaf_zone(Segment::from_raw(cur.seg), col, cur.u)?;
-        if (z.flags & SIFT_COLZ_INLINE) == 0
-            && z.max > z.min
-            && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0 > (z.max as f64) - (z.min as f64)
-        {
-            return Ok(());
-        }
-        if !cur.run.known || cur.run.col != col {
-            cur.run.col = col;
-            cur.run.known = true;
-            let run = unit_run(Segment::from_raw(cur.seg), col, cur.u)?;
-            cur.run.found = run.is_some();
-            (cur.run.r, cur.run.at) = run.unwrap_or_default();
-        }
-        if !cur.run.found {
-            return Ok(());
-        }
-        let rr = &cur.run.r;
-        if rr.n != cr.n {
-            return Ok(());
-        }
-        let mut buf: Vec<u8> = Vec::new();
-        let ents = if rr.kind == SIFT_CRUN_ORD {
-            buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-            read_run_rows(Segment::from_raw(cur.seg), cur.run.at, rr, &mut buf)?;
-            buf.as_ptr()
-        } else {
-            ptr::null()
-        };
-        let mut cc = ptr::null_mut();
-        if cr.enc == SIFT_COLENC_CC {
-            sift_pg_base::host_result!(sift_rs_cc_open(cr.payload, cr.paylen as usize, false, true, cr.n, &mut cc))?;
-        }
-        let rp = RunProbe { c: cr, cc, ents, width: u32::from(rr.width), nvals: rr.nvals };
-        let step = (|| -> Result<bool, SiftError> {
-            let first = rp.bound(0, tr.lo, false)?;
-            let probe_end = first + cr.n / 8;
-            let last = if probe_end >= rp.nvals || rp.key(probe_end)? > tr.hi {
-                rp.bound(first, tr.hi, true)?
-            } else {
-                rp.nvals
-            };
-            if last - first <= cr.n / 8 {
-                let cnt = (last - first) as usize;
-                let mut ords = vec![0u32; cnt.max(1)];
-                let src_p = if buf.is_empty() {
-                    ptr::null()
-                } else {
-                    buf.as_ptr().add((first as usize) * usize::from(rr.width))
-                };
-                if !sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) {
-                    return Err(SiftError::corrupt_index("The sorted run entries are not rows of their unit."));
-                }
-                let nw = (*sel).nwords as usize;
-                let mut mask = vec![0u64; nw.max(1)];
-                for &ord in &ords[..cnt] {
-                    mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
-                }
-                for (dst, &mw) in opt_slice_mut((*sel).bits, nw).iter_mut().zip(&mask) {
-                    *dst &= mw;
-                }
-                ((*cur.src).cnt).run_windows += 1;
-                return Ok(true);
+        // SAFETY: the unit is open, so its source, its schema and its segment are alive, and `col` is a leaf.
+        unsafe {
+            if (*(*src.schema).cols_ptr().add(col as usize)).store != SIFT_COLS_INT {
+                return Ok(false);
             }
-            Ok(false)
-        })();
-        if !cc.is_null() {
-            sift_rs_cc_drop(cc);
+            let z = leaf_zone(Segment::from_raw(unit.seg), col, unit.u)?;
+            if (z.flags & SIFT_COLZ_INLINE) == 0
+                && z.max > z.min
+                && ((test.hi.min(z.max) as f64) - (test.lo.max(z.min) as f64)) * 4.0 > (z.max as f64) - (z.min as f64)
+            {
+                return Ok(false);
+            }
+            if !unit.run.known || unit.run.col != col {
+                unit.run.col = col;
+                unit.run.known = true;
+                let run = unit_run(Segment::from_raw(unit.seg), col, unit.u)?;
+                unit.run.found = run.is_some();
+                (unit.run.r, unit.run.at) = run.unwrap_or_default();
+            }
         }
-        *out = step?;
-        Ok(())
+        let run = &unit.run.r;
+        if !unit.run.found || run.n != chunk.n {
+            return Ok(false);
+        }
+        let width = usize::from(run.width);
+        let mut rows: Vec<u8> = Vec::new();
+        if run.kind == SIFT_CRUN_ORD {
+            rows.resize(run.nvals as usize * width + 1, 0);
+            // SAFETY: the buffer has room for the entries of the run.
+            unsafe { read_run_rows(Segment::from_raw(unit.seg), unit.run.at, run, &mut rows) }?;
+        }
+        let packed =
+            (chunk.enc == SIFT_COLENC_CC).then(|| CcChunk::open_rows(chunk.payload, false, chunk.n, &CAbiHost));
+        let probe = RunProbe {
+            chunk,
+            packed: packed.transpose()?,
+            rows: (!rows.is_empty()).then_some(&rows),
+            width,
+            nvals: run.nvals,
+        };
+        let first = probe.bound(0, test.lo, false)?;
+        let probe_end = first + chunk.n / 8;
+        let last = if probe_end >= run.nvals || probe.key(probe_end)? > test.hi {
+            probe.bound(first, test.hi, true)?
+        } else {
+            run.nvals
+        };
+        if last - first > chunk.n / 8 {
+            return Ok(false);
+        }
+        let mut ords = vec![0u32; ((last - first) as usize).max(1)];
+        let entries = if rows.is_empty() { ptr::null() } else { rows[first as usize * width..].as_ptr() };
+        // SAFETY: the entries from `first` to `last` are in `rows`, and `ords` has room for each.
+        if !unsafe { sift_crun_entries(run, entries, first, last - first, ords.as_mut_ptr()) } {
+            return Err(SiftError::corrupt_index("The sorted run entries are not rows of their unit."));
+        }
+        let mut mask = vec![0u64; bits.len()];
+        ords[..(last - first) as usize].iter().for_each(|ord| mask[(ord / 64) as usize] |= 1 << (ord % 64));
+        bits.iter_mut().zip(mask).for_each(|(bits, mask)| *bits &= mask);
+        src.cnt.run_windows += 1;
+        Ok(true)
     }
-}
-pub(crate) unsafe fn unit_group_pg_try(cu: *mut ColUnitC, group: c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let cur = &mut *cu;
+    pub(crate) fn ensure_group_loaded(&mut self, group: c_int) -> Result<(), SiftError> {
+        unsafe {
+            let chunk = self.chunk(group)?;
+            let (src, cur) = self.parts_mut();
             let g = &mut *cur.grp.add(group as usize);
-            let arena = (*cur.src).arena;
+            let arena = src.arena;
             let n = cur.v.nrows;
             let kept = if !cur.seg.is_null() {
                 sift_cseg_lens_find(cur.seg, cur.u, group, arena).cast::<SiftCLensC>()
@@ -264,12 +218,9 @@ pub(crate) unsafe fn unit_group_pg_try(cu: *mut ColUnitC, group: c_int, err: *mu
             let lead = lead_raw.cast::<u32>();
             g.counts = lead.add(1);
             g.eoff = eoff_raw.cast::<u32>();
-            let mut c = SiftCChunkC::default();
-            let have = host_out(false, |output, err| {
-                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, &raw mut c, output, &mut *err)
-            })?;
-            let ch = c;
-            if !kept.is_null() && have && ch.n == n {
+            g.nulls = chunk.map_or(ptr::null(), |chunk| stored_bits(chunk.nulls));
+            g.ovf = chunk.map_or(ptr::null(), |chunk| stored_bits(chunk.ovf));
+            if !kept.is_null() && chunk.is_some_and(|chunk| chunk.n == n) {
                 let (kr, mut acc) = (&*kept, 0u32);
                 let nu = n as usize;
                 let kr_counts = opt_slice(kr.counts, nu);
@@ -283,21 +234,17 @@ pub(crate) unsafe fn unit_group_pg_try(cu: *mut ColUnitC, group: c_int, err: *mu
                     g_eoff[i + 1] = acc;
                 }
                 g.nelems = kr.nelems;
-                g.nulls = ch.nulls;
-                g.ovf = ch.ovf;
                 g.ready = true;
             } else {
-                if have {
+                if let Some(ch) = chunk {
                     if ch.n != n {
                         return Err(SiftError::corrupt_index(format!(
                             "The counts of group {group} hold {} values for {n} rows.",
                             ch.n
                         )));
                     }
-                    sift_rs_cchunk_decode_u32(&ch, g.counts)?;
-                    g.nulls = ch.nulls;
-                    g.ovf = ch.ovf;
-                    ((*cur.src).cnt).bytes_decoded += u64::from(ch.paylen);
+                    ch.codes_into(&CAbiHost, opt_slice_mut(g.counts, n as usize))?;
+                    src.cnt.bytes_decoded += ch.payload.len() as u64;
                 }
                 let mut total = 0u64;
                 let nu = n as usize;
@@ -314,27 +261,17 @@ pub(crate) unsafe fn unit_group_pg_try(cu: *mut ColUnitC, group: c_int, err: *mu
                     )));
                 }
                 g.nelems = total as u32;
-                if have && !cur.seg.is_null() {
+                if chunk.is_some() && !cur.seg.is_null() {
                     sift_cseg_lens_keep(cur.seg, cur.u, group, n, g.counts, g.nelems);
                 }
                 g.ready = true;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        }
     }
-}
-pub(crate) unsafe fn load_stored_pg_try(
-    cu: *mut ColUnitC,
-    c: *mut ColCursorC,
-    u: u32,
-    next_kept: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (cur, cr) = (&mut *cu, &*c);
-            let src = &mut *cur.src;
+    pub(crate) unsafe fn load_stored(&mut self, cr: &ColCursorC, u: u32, next_kept: u32) -> Result<(), SiftError> {
+        unsafe {
+            let (src, cur) = self.parts_mut();
             let seg = cr.seg;
             let seg_ref = &*seg;
             let reads = sift_cpg_shared_blks_read();
@@ -388,14 +325,11 @@ pub(crate) unsafe fn load_stored_pg_try(
                 host_out(ptr::null_mut(), |output, err| sift_cpg_palloc(src.arena, ncols.max(1), true, output, err))?;
             cur.loaded = ld.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        }
     }
-}
-pub(crate) unsafe fn load_memory_pg_try(cu: *mut ColUnitC, m: *const ColMemC, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (cur, mr) = (&mut *cu, &*m);
+    pub(crate) unsafe fn load_memory(&mut self, mr: &ColMemC) -> Result<(), SiftError> {
+        unsafe {
+            let cur = self.cu_mut();
             let b = mr.b;
             let br = &mut *b;
             let mut im = br.image;
@@ -473,7 +407,6 @@ pub(crate) unsafe fn load_memory_pg_try(cu: *mut ColUnitC, m: *const ColMemC, er
                 }
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        }
     }
 }

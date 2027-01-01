@@ -488,7 +488,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_pruned(impl_ptr: *mut SiftF1TblRs
         let t = &*impl_ptr.cast::<Reader<'_>>();
         let out_c = &mut *out.cast::<SiftAggGranCountsC>();
         for p in &t.parts {
-            sift_f1_units_pruned(p.src.as_ptr(), out_c);
+            sift_f1_units_pruned(&*p.src.as_ptr(), out_c);
         }
         out_c.pruned_zone += t.sel.units_skipped as u64;
     }
@@ -505,7 +505,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_nsb(impl_ptr: *mut SiftF1TblRs) -
         if t.parts.is_empty() {
             return 0;
         }
-        sift_col_heap_sbs(t.parts[0].src.as_ptr())
+        sift_col_heap_sbs(&*t.parts[0].src.as_ptr())
     }
 }
 // PostgreSQL deletes children before running the parent callback that drops Reader.

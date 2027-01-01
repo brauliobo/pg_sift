@@ -3618,6 +3618,9 @@ VALUE(INTERNALOID, 2281)
 #ifdef INTERVALOID
 VALUE(INTERVALOID, 1186)
 #endif
+#ifdef Int8LessOperator
+VALUE(Int8LessOperator, 412)
+#endif
 #ifdef InvalidAttrNumber
 VALUE(InvalidAttrNumber, 0)
 #endif

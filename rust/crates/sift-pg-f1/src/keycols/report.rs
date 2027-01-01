@@ -1,6 +1,5 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, sift_r3_mcxt_create,
-    sift_r3_mcxt_current,
+    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
@@ -9,6 +8,7 @@ use crate::keycols::{
     append_name, cstr_to_str, get_opt_string, key_shaped_impl, set_chosen, sift_catalog_write_ok,
     sift_col_format_minor, sift_r3_kc_close_heap, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
+use crate::leaf::helpers::create_context;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         }
         let dl_auto = super::kc_opt_flags(index).dl_auto;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col rewrite keys", false)?;
+        let cx: *mut HostMemCtx = create_context(cur, c"sift_col rewrite keys", false)?;
         let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for i in 0..(n as usize) {
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let spec = &*rel.pagg;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col auto keys", false)?;
+        let cx: *mut HostMemCtx = create_context(cur, c"sift_col auto keys", false)?;
         let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| {
             sift_rs_col_dir_read(index.as_ptr(), 0, false, ptr::null(), output, err)
         })?

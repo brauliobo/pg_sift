@@ -25,13 +25,13 @@ pub(crate) const KS_VISIT_MERGE_CURRENT: i32 = 2;
 pub(crate) const KS_VISIT_MERGE_RUNS: i32 = 3;
 pub(crate) const KS_VISIT_WORD_CODES: i32 = 4;
 #[derive(Debug)]
-pub(crate) struct CachedRunEntry {
-    pub dict: *mut c_void,
-    pub dict_mcxt: *mut HostMemCtx,
-    pub words: *mut u32,
-    pub bits: i32,
-    pub pins: i32,
-    pub used: u64,
+struct CachedRunEntry {
+    dict: *mut c_void,
+    dict_mcxt: *mut HostMemCtx,
+    words: *mut u32,
+    bits: i32,
+    pins: i32,
+    used: u64,
 }
 #[derive(Default)]
 struct GlobalRunCache {
@@ -43,22 +43,25 @@ sift_pg_base::pg_backend_local! {
     static RUN_CACHE: RefCell<GlobalRunCache> = RefCell::new(GlobalRunCache::default());
 }
 #[derive(Debug)]
-pub struct RsKeyStore {
-    pub rel: *mut HostRel,
-    pub view_cx: *mut HostMemCtx,
-    pub epoch: u64,
-    pub runs: Vec<CSiftSegEntry>,
-    pub has_runs: bool,
-    pub version: u32,
-    pub total: u64,
-    pub pin: Option<RunKey>,
-    pub local_dict: *mut c_void,
-    pub local_mcxt: *mut HostMemCtx,
-    pub local_gen: u64,
-    pub closed: bool,
+pub(crate) struct RsKeyStore {
+    rel: *mut HostRel,
+    view_cx: *mut HostMemCtx,
+    pub(super) epoch: u64,
+    pub(super) runs: Vec<CSiftSegEntry>,
+    pub(super) has_runs: bool,
+    pub(super) version: u32,
+    pub(super) total: u64,
+    pin: Option<RunKey>,
+    local_dict: *mut c_void,
+    local_mcxt: *mut HostMemCtx,
+    local_gen: u64,
 }
 impl RsKeyStore {
-    pub fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
+    /// Creates a keystore handle for an open relation and its view memory context.
+    ///
+    /// # Safety
+    /// `rel` and `view_cx` must be non-null and remain alive for the lifetime of the `RsKeyStore`.
+    pub(super) unsafe fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
         Self {
             rel,
             view_cx,
@@ -71,8 +74,20 @@ impl RsKeyStore {
             local_dict: ptr::null_mut(),
             local_mcxt: ptr::null_mut(),
             local_gen: 0,
-            closed: false,
         }
+    }
+    #[inline]
+    pub(super) fn rel(&self) -> &HostRel {
+        // SAFETY: `RsKeyStore::new` guarantees `self.rel` is a live open relation.
+        unsafe { &*self.rel }
+    }
+    #[inline]
+    pub(super) fn rel_ptr(&self) -> *mut HostRel {
+        self.rel
+    }
+    #[inline]
+    pub(super) fn view_cx(&self) -> *mut HostMemCtx {
+        self.view_cx
     }
     pub fn unpin(&mut self) {
         if let Some(key) = self.pin.take() {

@@ -4,7 +4,6 @@ use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSr
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_reset;
-use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::dml::c_prims::CSiftColVisibility;
 use crate::dml::reader_exec::TblPartRs;
@@ -218,7 +217,7 @@ stor_fns! {
     ) -> () => {
         call_host(|eb| {
             sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: src.cast(),
+                src: &mut *src.cast(),
                 preds: preds.as_ptr(),
                 npreds: preds.len() as c_int,
                 zones: zones.as_ptr(),
@@ -229,7 +228,7 @@ stor_fns! {
         })
     };
     pub(super) col_add_batches(src: &F1Source<'_> => src.as_ptr(), batch: &SiftColBatchC) -> () =>
-        sift_pg_base::host_result!(sift_rs_col_add_batches(src, &ptr::from_ref(batch).cast_mut(), 1));
+        sift_pg_base::host_result!(sift_rs_col_add_batches(&mut *src, &ptr::from_ref(batch).cast_mut(), 1));
     pub(super) col_row_tids(
         unit: &SiftColUnitC, a: &SiftSrcSelC, rows: &[u32], tids: &mut [CItemPointerData],
     ) -> () => {
@@ -343,12 +342,8 @@ stor_fns! {
         sift_cbatch_reset(b, sb as u32);
         Ok(())
     };
-    pub(super) cbatch_row(b: &SiftColBatchC, row: &mut crate::core::batch::SiftColRowC, r: u64) -> () => {
-        sift_cbatch_row(b, r as u32, row);
-        Ok(())
-    };
     pub(super) col_drop_batches(src: &F1Source<'_> => src.as_ptr(), sb_lo: u64, sb_hi: u64) -> () => {
-        sift_col_drop_batches(src, sb_lo as u32, sb_hi as u32);
+        sift_col_drop_batches(&mut *src, sb_lo as u32, sb_hi as u32);
         Ok(())
     };
     pub(super) f1_unit_rows(unit: &mut SiftColUnitC) -> u64 => {

@@ -62,11 +62,7 @@ fn murmurhash64(mut data: u64) -> u64 {
 fn hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b.wrapping_add(0x49a0_f4dd_15e5_a8e3).wrapping_add(a << 54).wrapping_add(a >> 2)
 }
-fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, row: *const SiftColRowC, col: c_int, elem_idx: i64) {
-    let v = unsafe {
-        let rr = &*(row.cast::<SiftColRowC>());
-        if elem_idx < 0 { &*rr.val.add(col as usize) } else { &*(*rr.elem.add(col as usize)).add(elem_idx as usize) }
-    };
+fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, v: &crate::table::col::dict::SiftColValueC) {
     let isnull = v.isnull;
     let ovf = v.overflow;
     let tag = v.tag;
@@ -98,30 +94,28 @@ fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, row: *const SiftColRowC, 
     }
 }
 pub(crate) unsafe fn vfy_row_hash_impl(
-    sc_ptr: *const SiftColSchema,
-    row: *const SiftColRowC,
+    sc: &SiftColSchema,
+    row: &SiftColRowC,
     key: u64,
-    kept: *const bool,
-    out_rh: &mut RowHashC,
-) {
+    kept: Option<&[bool]>,
+) -> RowHashC {
     unsafe {
-        let sc = &*sc_ptr;
         let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
         for (c, def) in sc.cols().iter().enumerate() {
-            if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !*kept.add(c)) {
+            if (def.flags & SIFT_COLD_DERIVED) != 0 || kept.is_some_and(|cols| !cols[c]) {
                 continue;
             }
             if def.parent < 0 {
-                hash_one_value(&mut rh, def, row, c as i32, -1);
+                hash_one_value(&mut rh, def, &*row.val.add(c));
             } else {
-                let pv = &*(*(row.cast::<SiftColRowC>())).val.add(def.parent as usize);
+                let pv = &*row.val.add(def.parent as usize);
                 let n = if pv.isnull { 0 } else { pv.v as i64 };
                 for i in 0..n {
-                    hash_one_value(&mut rh, def, row, c as i32, i);
+                    hash_one_value(&mut rh, def, &*(*row.elem.add(c)).add(i as usize));
                 }
             }
         }
-        *out_rh = rh;
+        rh
     }
 }
 pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, partial: bool) -> bool {
@@ -132,7 +126,7 @@ pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, parti
         if ((er.kovf >> idx) & 1) != 0 { er.krest[idx] == sr.rest } else { er.khash[idx] == sr.hash }
     }
 }
-pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: *const *const u64, r: u32) -> c_int {
+pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: &[*const u64], r: u32) -> c_int {
     unsafe {
         let word = (r >> 6) as usize;
         let bit = 1u64 << (r & 63);
@@ -141,7 +135,7 @@ pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: *cons
             if (def.flags & SIFT_COLD_SCOPE) == 0 {
                 continue;
             }
-            let nptr = *null_ptrs.add(c);
+            let nptr = null_ptrs[c];
             let is_null = !nptr.is_null() && ((*nptr.add(word)) & bit) != 0;
             if !is_null {
                 if leaf >= 0 {

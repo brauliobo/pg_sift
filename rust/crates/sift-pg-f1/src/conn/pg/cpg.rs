@@ -18,6 +18,7 @@ use crate::conn::pg::io::{
 use crate::dml::open_table::in_context;
 use crate::leaf::pg;
 use crate::root::am::flush_held_impl;
+use crate::root::pg_callbacks::log_build;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, index_close, index_open, palloc_cur, pg_error, pg_notice, pstrdup,
     rel_meta_info, table_close, table_open,
@@ -306,8 +307,7 @@ pub(crate) fn log_connection(index: &HostRel, cnm: &str, why: &str, notice: bool
     if notice {
         pg_notice(&msg, None, None)?;
     } else {
-        let cm = cstr_of(&msg);
-        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
+        log_build(false, &msg)?;
     }
     Ok(())
 }

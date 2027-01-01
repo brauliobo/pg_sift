@@ -100,13 +100,13 @@ struct MockRf {
 }
 impl RowFileHost for MockRf {
     type Buf = Vec<u8>;
-    fn alg(&self) -> i32 {
+    fn alg(&self) -> u8 {
         0
     }
-    fn compress(&mut self, _: i32, _: &[u8], _: &mut Vec<u8>) -> Result<usize, SiftError> {
+    fn compress(&mut self, _: u8, _: &[u8], _: &mut Vec<u8>) -> Result<usize, SiftError> {
         Ok(0)
     }
-    fn decompress(&mut self, _: i32, _: &[u8], _: &mut [u8]) -> Result<bool, SiftError> {
+    fn decompress(&mut self, _: u8, _: &[u8], _: &mut [u8]) -> Result<bool, SiftError> {
         Ok(false)
     }
     fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
@@ -145,7 +145,7 @@ fn rowfile_driver_mem_and_file_roundtrip() {
         let mut got = Vec::new();
         while let Some((x, c, at)) = rf.next_row_prep(&mut h).unwrap() {
             let b = rf.blk[at];
-            rf.advance(4);
+            rf.at += 4;
             got.push((x, c, b));
         }
         assert_eq!(got, vec![(100, 0, 0), (101, 1, 1), (102, 2, 2), (103, 3, 3), (104, 4, 4)]);

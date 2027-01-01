@@ -8354,6 +8354,7 @@ pub const INT4OID: Oid = 23;
 pub const INT8OID: Oid = 20;
 pub const INTERNALOID: Oid = 2281;
 pub const INTERVALOID: Oid = 1186;
+pub const Int8LessOperator: Oid = 412;
 pub const InvalidAttrNumber: i32 = 0;
 pub const InvalidBlockNumber: u32 = 4294967295;
 pub const InvalidMultiXactId: u32 = 0;

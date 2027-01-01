@@ -27,9 +27,6 @@ sift_col_numeric_exception(const char *xp, uint32 xplen)
 
 UNREACHED(cc_open)
 UNREACHED(istr_split)
-UNREACHED(sift_cchunk_decode)
-UNREACHED(sift_cchunk_decode_sel)
-UNREACHED(sift_cchunk_strs)
 int64
 sift_cdict_find(SiftCDict *d, const char *s, uint32 len)
 {

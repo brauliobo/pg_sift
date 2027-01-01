@@ -276,7 +276,7 @@ impl TidMergeRs<'_, '_> {
                 };
                 sift_cbatch_reset(bp, 0);
                 let nr = (*(*seg).sbdir.add(t.next as usize)).nrows;
-                sift_cbatch_reserve(bp, nr);
+                sift_cbatch_reserve(bp.as_mut(), nr);
                 let u = t.next;
                 t.next += 1;
                 decode_unit(Segment::from_raw(seg), u, bp, None, (self.freeze, self.freeze_arg))?;
@@ -329,7 +329,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 let u = self.cur[i];
                 self.cur[i] += 1;
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
-                sift_cbatch_reserve(b, nr);
+                sift_cbatch_reserve(b.as_mut(), nr);
                 decode_unit(Segment::from_raw(seg), u, b, None, (self.freeze, self.freeze_arg))?;
                 if self.cur[i] >= (*seg).nsb {
                     crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;

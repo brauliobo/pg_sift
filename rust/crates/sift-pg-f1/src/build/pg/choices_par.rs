@@ -231,7 +231,7 @@ pub(crate) fn read_choices_init(
 }
 pub(crate) fn invalidate_and_stats(index: &HostRel) -> Result<*const crate::seg::SiftColLeafStatsC, SiftError> {
     let _ = unsafe { pg::invalidate(index.as_ptr()) };
-    let (ls, _, _, _) = leaf_cache_entry(index.as_ptr(), ptr::null())?;
+    let (ls, _, _, _) = leaf_cache_entry(index, None)?;
     Ok(ls)
 }
 pub(crate) fn array_lengths_names(index: &HostRel) -> Result<*const c_char, SiftError> {
@@ -270,7 +270,7 @@ pub(crate) fn point_tid_options(index: &HostRel) -> (*const c_char, *const c_cha
     let opt = unsafe { opt_str(index_p, 1) };
     let mut al = false;
     let list = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-    let rk = if row_key_on_impl(index_p) { unsafe { opt_str(index_p, 0) } } else { ptr::null() };
+    let rk = if row_key_on_impl(index) { unsafe { opt_str(index_p, 0) } } else { ptr::null() };
     let kc = unsafe { opt_str(index_p, 5) };
     let has_kc = !kc.is_null() && unsafe { *kc != 0 };
     (opt, list, rk, al, has_kc)
@@ -304,7 +304,7 @@ pub(crate) fn row_key_choice(
         && unsafe { sift_pg_base::cstr::cstr_bytes(rk) } == b"auto"
     {
         let mut pk = 0i16;
-        row_key_why_impl(heap.as_ptr(), index_p, &mut pk)?
+        row_key_why_impl(heap, index, &mut pk)?
     } else {
         ptr::null()
     };

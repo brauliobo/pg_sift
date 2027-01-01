@@ -83,7 +83,7 @@ typedef struct SiftDirParts
 	int			max;
 } SiftDirParts;
 extern void sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra);
-#define sift_dirpart_leave ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[22])
+#define sift_dirpart_leave ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[16])
 extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, SiftSegEntry **segs, SiftDirPart **parts);
 #include "access/transam.h"
 #include "datatype/timestamp.h"
