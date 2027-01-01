@@ -25,7 +25,7 @@ use sift_f1_store::wire;
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::entry;
-use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
+use sift_pg_sys::pg::{READ_STREAM_FULL, READ_STREAM_USE_BATCHING, ReleaseBuffer, UnlockReleaseBuffer};
 /// Which list of extents of a target grows.
 #[derive(Clone, Copy)]
 enum Extents {
@@ -46,8 +46,9 @@ fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta: &mut Page, dir: &mut Page) 
 }
 /// A page of a relation.
 pub(crate) type Page = [u8; BLCKSZ];
-struct CRangeStream {
-    sr: *const CStreamReader,
+struct CRangeStream<'a> {
+    sr: &'a CStreamReader,
+    ranges: &'a [CSrRange],
     page: u32,
     end: u32,
     cur: c_int,
@@ -58,29 +59,41 @@ unsafe extern "C" fn sr_range_cb(
     _per_buffer_data: *mut c_void,
 ) -> u32 {
     unsafe {
-        let r = &mut *private_data.cast::<CRangeStream>();
-        if r.page >= r.end {
-            return sift_abi::pg::INVALID_BLOCK_NUMBER;
+        let r = &mut *private_data.cast::<CRangeStream<'_>>();
+        while r.page >= r.end {
+            let Some((range, rest)) = r.ranges.split_first() else {
+                return sift_abi::pg::INVALID_BLOCK_NUMBER;
+            };
+            r.ranges = rest;
+            let payload = SIFT_PAGE_PAYLOAD as u64;
+            let size = u64::from(r.sr.npages) * payload;
+            if range.len == 0 || range.off >= size {
+                continue;
+            }
+            let end = range.off.saturating_add(range.len).min(size);
+            r.page = r.end.max((range.off / payload) as u32);
+            r.end = r.end.max(end.div_ceil(payload) as u32);
         }
         let p = r.page;
         r.page = p + 1;
-        io_stream::sift_crt_sr_page_block(&*r.sr, p, &mut r.cur)
+        io_stream::sift_crt_sr_page_block(r.sr, p, &mut r.cur)
     }
 }
 unsafe fn sr_walk_range(
     sr: &mut CStreamReader,
     first: u32,
     end: u32,
+    ranges: &[CSrRange],
     mut on_buf: impl FnMut(c_int) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut st_r = CRangeStream { sr: ptr::from_ref(sr), page: first, end, cur: sr.cur };
+        let mut st_r = CRangeStream { sr, ranges, page: first, end, cur: sr.cur };
         let s = pg::sift_crt_pg_begin_stream(
             sr.index.cast(),
             sr.bas.cast(),
             (sr_range_cb as *mut u8).cast(),
             (&raw mut st_r).cast(),
-            1, // READ_STREAM_FULL
+            (READ_STREAM_FULL | READ_STREAM_USE_BATCHING) as u64,
             0,
         )?;
         loop {
@@ -369,8 +382,8 @@ pub(crate) unsafe fn sr_stream_begin(
             sr.bas.cast(),
             (sr_stream_cb as *mut u8).cast(),
             ptr::from_mut(sr).cast(),
-            u64::from(full), // READ_STREAM_FULL vs DEFAULT
-            4,               // sizeof(uint32) per_buffer_data
+            if full { READ_STREAM_FULL as u64 } else { 0 },
+            size_of::<u32>() as u64,
         )?
         .cast();
         Ok(())
@@ -385,7 +398,7 @@ pub(crate) unsafe fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64)
 }
 pub(crate) unsafe fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
     unsafe {
-        sr_walk_range(sr, first, end, |buf| {
+        sr_walk_range(sr, first, end, &[], |buf| {
             ReleaseBuffer(buf);
             Ok(())
         })
@@ -407,7 +420,7 @@ pub(crate) unsafe fn sr_copy_stream(
     let mut done = 0;
     // SAFETY: each buffer of the stream is pinned, and the call that reads it locks it.
     unsafe {
-        sr_walk_range(sr, first, end, |buf| {
+        sr_walk_range(sr, first, end, &[], |buf| {
             let take = (dst.len() - done).min(SIFT_PAGE_PAYLOAD - in_off);
             let mut data = ptr::null();
             if let Err(e) = pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data) {
@@ -432,22 +445,15 @@ pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: u
         Ok(page_bytes(data, in_off, len))
     }
 }
-/// Prefetches the pages of `ranges`.
-pub(crate) unsafe fn sr_read_ranges(sr: &CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
-    let payload = SIFT_PAGE_PAYLOAD as u64;
-    for r in ranges {
-        let first = (r.off / payload) as u32;
-        let end = r.off.saturating_add(r.len).div_ceil(payload) as u32;
-        for p in first..end {
-            let mut hint = 0;
-            // SAFETY: the reader is open.
-            unsafe {
-                let blk = io_stream::sift_crt_sr_page_block(sr, p, &mut hint);
-                prefetch_block(&*sr.index, blk)?;
-            }
-        }
+/// Reads the sorted ranges as one stream, visiting each page at most once.
+pub(crate) unsafe fn sr_read_ranges(sr: &mut CStreamReader, ranges: &[CSrRange]) -> Result<(), SiftError> {
+    // SAFETY: the reader stays open and each buffer is pinned until released here.
+    unsafe {
+        sr_walk_range(sr, 0, 0, ranges, |buf| {
+            ReleaseBuffer(buf);
+            Ok(())
+        })
     }
-    Ok(())
 }
 pub(crate) unsafe fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
     for &blk in blocks {

@@ -9,8 +9,8 @@ REPO=${SIFT_REPO:?}
 # pg_stat_io counts bytes from PostgreSQL 18 (read_bytes); before it, reads of op_bytes (8 kB)
 RB=read_bytes; ((PG_MAJOR >= 18)) || RB='reads * op_bytes'
 
-# The eviction heap stays over twice shared_buffers.
-EVICT_ROWS=$(knob SIFT_FIRST_READ_EVICT_ROWS 300000 150000)
+# The eviction heap must displace the segment and the catalog pages even in quick runs.
+EVICT_ROWS=${SIFT_FIRST_READ_EVICT_ROWS:-300000}
 plan 11
 node_init fs 29 "sift.test_create_format1 = on
 autovacuum = off
