@@ -6,8 +6,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::handles::{
-    SiftAggBq, SiftAggFuseCohort, SiftAggInput, SiftAggScanArm, SiftAggSource, SiftAggVexpr, SiftSrcFold,
-    SiftSrcFoldArgs, SiftSrcOpenArg,
+    SiftAggBatch, SiftAggBq, SiftAggInput, SiftAggSource, SiftAggVexpr, SiftSrcFold, SiftSrcFoldArgs, SiftSrcOpenArg,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
@@ -15,6 +14,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::root::col::source_fold::sift_rs_srcfold_and_gate;
 pub type SiftSrcOpen = unsafe extern "C" fn(
     *mut SiftSrcOpenArg,
@@ -65,89 +65,100 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
         run_ffi(err, _f)
     }
 }
-unsafe fn take_raises(
-    f: *mut SiftSrcFold,
-    s: &mut SrcFoldState,
-    bs: *mut CSiftBatchSel,
-    raises: *const *const u64,
-    ncols: c_int,
-    want: FoldRaiseKind,
-    rows: *const u64,
-    tags: *const u64,
-    gated_scratch: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let b = &mut *bs;
-        let words = usize::from(b.n_raw).div_ceil(64).min(VEC_WORDS);
-        let nc = ncols.max(0) as usize;
-        let (r_ptrs, tag_sl) = (opt_slice(raises, nc), opt_slice(tags, usize::from(b.n_raw)));
-        let mut hit = [0u64; VEC_WORDS];
-        for (i, &rp) in r_ptrs.iter().enumerate() {
-            if rp.is_null() || s.raise_kind(i as i32) != want {
-                continue;
-            }
-            let cast_ptr = if want == FoldRaiseKind::Gated {
-                let gates = s.col_by_slot(i as i32).map_or(0, |c| c.gates);
-                host_result!(granules::sift_cm_fold_union_rows(f, gates))?;
-                gated_scratch.cast_const()
-            } else {
-                rows
-            };
-            let (cast_sl, col_r) = (opt_slice(cast_ptr, words), opt_slice(rp, words));
-            s.scan_raises_col(cast_sl, col_r, &mut hit, tag_sl, words, i as i32, want == FoldRaiseKind::Where);
-        }
-        let left = SrcFoldState::clear_hits(&mut b.mask, &hit, words);
-        b.all_active &= left == b.n_active;
-        b.n_active = left;
-        Ok(())
-    }
+struct SourceFoldInput<'a> {
+    fold: &'a SiftSrcFold,
+    batch: granules::CmFoldBatch,
+    columns: granules::CmFoldColumns,
+    state: &'a mut SrcFoldState,
+    source: &'a [CSiftVec],
+    tags: &'a [u64],
 }
-unsafe fn load_vecs(
-    f: *mut SiftSrcFold,
-    s: &SrcFoldState,
-    dst_vecs: *mut CSiftVec,
-    src_vecs: *const CSiftVec,
-) -> Result<(), SiftError> {
-    unsafe {
-        for c in &s.cols {
+impl<'a> SourceFoldInput<'a> {
+    /// The fold owns the batch until emission. State, selection, scratch and all vector slots
+    /// remain valid and exclusively available to the driver throughout that time.
+    unsafe fn new(fold: &'a SiftSrcFold, input: &'a SiftAggBatch, batch: granules::CmFoldBatch) -> Self {
+        unsafe {
+            let columns = granules::sift_cm_fold_columns(fold.as_ptr(), input);
+            let source = opt_slice(columns.columns, batch.ncols.max(0) as usize);
+            let tags = if columns.raises.is_null() { &[] } else { opt_slice(columns.tags, batch.rows as usize) };
+            let state = &mut *batch.state.cast::<SrcFoldState>();
+            Self { fold, batch, columns, state, source, tags }
+        }
+    }
+
+    fn load_vecs(&mut self) -> Result<(), SiftError> {
+        for c in &self.state.cols {
             let slot = c.slot as usize;
-            let dst = &mut sift_pg_base::guard::opt_slice_mut(dst_vecs, slot + 1)[slot];
-            *dst = opt_slice(src_vecs, slot + 1)[slot];
-            dst.clear_sel();
-            if !c.nan_ok {
-                host_result!(granules::sift_cm_fold_refuse_nan(f, slot as u64))?;
+            let mut value = *self.source.get(slot).ok_or_else(|| SiftError::invariant("missing fold column"))?;
+            value.clear_sel();
+            // SAFETY: the fold has a destination for each input column. C reads it after the write.
+            unsafe {
+                self.batch.vectors.add(slot).write(value);
+                if !c.nan_ok {
+                    host_result!(granules::sift_cm_fold_refuse_nan(self.fold.as_ptr(), slot as u64))?;
+                }
             }
         }
         Ok(())
     }
-}
-unsafe fn begin_batch(bs: *mut CSiftBatchSel, src_mask: *const u64, n_raw: u16) -> u16 {
-    unsafe {
-        let b = &mut *bs;
-        let words = usize::from(n_raw).div_ceil(64).min(VEC_WORDS);
-        let sm = if src_mask.is_null() { None } else { Some(opt_slice(src_mask, words)) };
-        b.n_raw = n_raw;
-        let active = SrcFoldState::init_batch_mask(&mut b.mask, sm, n_raw);
-        b.n_active = active;
-        b.all_active = active == n_raw;
-        b.has_sel = false;
-        active
+
+    fn take_raises(&mut self, want: FoldRaiseKind, rows: &[u64]) -> Result<(), SiftError> {
+        let state = &mut *self.state;
+        let words = (self.batch.rows as usize).div_ceil(64).min(VEC_WORDS);
+        let mut hit = [0u64; VEC_WORDS];
+        // SAFETY: raises and scratch belong to this batch. Union reads the current selection,
+        // so borrow it for mutation only after the last union.
+        unsafe {
+            let raises = opt_slice(self.columns.raises, self.batch.ncols.max(0) as usize);
+            for (i, &rp) in raises.iter().enumerate() {
+                if rp.is_null() || state.raise_kind(i as i32) != want {
+                    continue;
+                }
+                let cast = if want == FoldRaiseKind::Gated {
+                    let gates = state.col_by_slot(i as i32).map_or(0, |c| c.gates);
+                    host_result!(granules::sift_cm_fold_union_rows(self.fold.as_ptr(), gates))?;
+                    opt_slice(self.columns.scratch, words)
+                } else {
+                    rows
+                };
+                state.scan_raises_col(
+                    cast,
+                    opt_slice(rp, words),
+                    &mut hit,
+                    self.tags,
+                    words,
+                    i as i32,
+                    want == FoldRaiseKind::Where,
+                );
+            }
+            let b = &mut *self.batch.selection;
+            let left = SrcFoldState::clear_hits(&mut b.mask, &hit, words);
+            b.all_active &= left == b.n_active;
+            b.n_active = left;
+        }
+        Ok(())
     }
 }
-unsafe fn srcfold_new_driver(
-    args: *const SiftSrcFoldArgs,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*mut SiftSrcFold, SiftError> {
+
+fn begin_batch(b: &mut CSiftBatchSel, mask: Option<&[u64]>, n_raw: u16) -> u16 {
+    b.n_raw = n_raw;
+    let active = SrcFoldState::init_batch_mask(&mut b.mask, mask, n_raw);
+    b.n_active = active;
+    b.all_active = active == n_raw;
+    b.has_sel = false;
+    active
+}
+unsafe fn srcfold_new_driver(args: &SiftSrcFoldArgs, cx: McxtRef<'_>) -> Result<*mut SiftSrcFold, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(cx, SrcFoldState::new())?;
+        let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), SrcFoldState::new())?;
         let (fold, old_cx, count_only) = {
             let mut fold = Default::default();
             let mut old_cx = Default::default();
             let mut count_only = Default::default();
             host_result!(granules::sift_cm_fold_create(
                 args,
-                cx,
+                cx.as_ptr(),
                 rs.cast(),
                 own,
                 &mut fold,
@@ -170,84 +181,80 @@ unsafe fn srcfold_new_driver(
         Ok(fold)
     }
 }
-unsafe fn srcfold_batch_driver(
-    f: *mut SiftSrcFold,
-    b: *const sift_abi::handles::SiftAggBatch,
-) -> Result<(), SiftError> {
+unsafe fn srcfold_batch_driver(fold: &SiftSrcFold, batch: &SiftAggBatch) -> Result<(), SiftError> {
     unsafe {
-        let fold_batch = granules::sift_cm_fold_batch(f, b);
-        let (bs, src_mask, rs, vecs) =
-            (fold_batch.selection, fold_batch.mask, &mut *fold_batch.state.cast::<SrcFoldState>(), fold_batch.vectors);
-        let (b_n, ncols) = (fold_batch.rows as u16, fold_batch.ncols as c_int);
-        let [count_only, has_bq_prefix, has_bq, has_gate] =
-            [fold_batch.count_only, fold_batch.prefix, fold_batch.qualified, fold_batch.gated];
-        if begin_batch(bs, src_mask, b_n) == 0 {
+        let f = fold.as_ptr();
+        let info = granules::sift_cm_fold_batch(f, batch);
+        let bs = info.selection;
+        let n = info.rows as u16;
+        let words = usize::from(n).div_ceil(64).min(VEC_WORDS);
+        let mask = (!info.mask.is_null()).then(|| opt_slice(info.mask, words));
+        let active = begin_batch(&mut *bs, mask, n);
+        if active == 0 {
             return Ok(());
         }
-        if count_only {
-            let n_active = (&*bs).n_active;
-            return host_result!(granules::sift_cm_fold_count(f, u64::from(n_active)));
+        if info.count_only {
+            return host_result!(granules::sift_cm_fold_count(f, u64::from(active)));
         }
-        let fold_columns = granules::sift_cm_fold_columns(f, b);
-        let b_col = fold_columns.columns;
-        let raises = fold_columns.raises;
-        let tags = fold_columns.tags;
-        let scratch = fold_columns.scratch;
-        let has_bq_uncast = fold_columns.uncast;
-        load_vecs(f, rs, vecs, b_col)?;
-        if has_bq_prefix {
+        let mut input = SourceFoldInput::new(fold, batch, info);
+        let raises = !input.columns.raises.is_null();
+        input.load_vecs()?;
+        if input.batch.prefix {
             host_result!(granules::sift_cm_fold_prefix(f))?;
         }
-        if !raises.is_null() {
+        if raises {
             let mut uncast = *bs;
-            if has_bq_uncast {
+            if input.columns.uncast {
                 host_result!(granules::sift_cm_fold_uncast(f, &mut uncast))?;
             }
-            take_raises(f, rs, bs, raises, ncols, FoldRaiseKind::Where, uncast.mask.as_ptr(), tags, scratch)?;
+            input.take_raises(FoldRaiseKind::Where, &uncast.mask)?;
         }
-        if has_bq {
+        if input.batch.qualified {
             host_result!(granules::sift_cm_fold_filter(f))?;
         }
-        if !raises.is_null() {
-            let mask_ptr = (&*bs).mask.as_ptr();
-            take_raises(f, rs, bs, raises, ncols, FoldRaiseKind::Read, mask_ptr, tags, scratch)?;
+        if raises {
+            let rows = (*bs).mask;
+            input.take_raises(FoldRaiseKind::Read, &rows)?;
         }
-        {
-            let b_ref = &mut *bs;
-            if has_gate && b_ref.n_active > 0 {
-                let mut allowed = [0u64; SIFT_VEC_WORDS];
-                host_result!(granules::sift_cm_fold_gate(f, allowed.as_mut_ptr()))?;
-                b_ref.n_active = sift_rs_srcfold_and_gate(b_ref.mask.as_mut_ptr(), allowed.as_ptr(), SIFT_VEC_WORDS);
-                b_ref.all_active = b_ref.n_active == b_ref.n_raw;
-            }
-            if b_ref.n_active == 0 {
-                return Ok(());
-            }
+        if input.batch.gated && (*bs).n_active > 0 {
+            let mut allowed = [0u64; SIFT_VEC_WORDS];
+            host_result!(granules::sift_cm_fold_gate(f, allowed.as_mut_ptr()))?;
+            let b = &mut *bs;
+            b.n_active = sift_rs_srcfold_and_gate(b.mask.as_mut_ptr(), allowed.as_ptr(), SIFT_VEC_WORDS);
+            b.all_active = b.n_active == b.n_raw;
+        }
+        if (*bs).n_active == 0 {
+            return Ok(());
         }
         host_result!(granules::sift_cm_fold_derive(f))?;
-        if !raises.is_null() {
-            take_raises(f, rs, bs, raises, ncols, FoldRaiseKind::Gated, ptr::null(), tags, scratch)?;
+        if raises {
+            input.take_raises(FoldRaiseKind::Gated, &[])?;
         }
-        host_result!(granules::sift_cm_fold_emit(f, u64::from(b_n)))
+        host_result!(granules::sift_cm_fold_emit(f, u64::from(n)))
     }
 }
 unsafe fn srcfold_open_driver(
-    f: *mut SiftSrcFold,
+    f: &SiftSrcFold,
     open_fn: SiftSrcOpen,
-    open_arg: *mut SiftSrcOpenArg,
+    open_arg: Option<&SiftSrcOpenArg>,
 ) -> Result<*mut SiftAggSource, SiftError> {
     unsafe {
-        let c_res = granules::sift_cm_fold_state(f);
+        let c_res = granules::sift_cm_fold_state(f.as_ptr());
         let state = &mut *c_res.cast::<SrcFoldState>();
         state.reset_seen();
         let mut o_res = ptr::null_mut();
-        host_result!(granules::sift_cm_fold_open(f, open_fn, open_arg, &mut o_res))?;
+        host_result!(granules::sift_cm_fold_open(
+            f.as_ptr(),
+            open_fn,
+            open_arg.map_or(ptr::null_mut(), SiftSrcOpenArg::as_ptr),
+            &mut o_res
+        ))?;
         Ok(o_res)
     }
 }
-unsafe fn srcfold_drain_driver(f: *mut SiftSrcFold, src: *mut SiftAggSource) -> Result<(), sift_host::SiftError> {
+unsafe fn srcfold_drain_driver(f: &SiftSrcFold, src: &SiftAggSource) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fold_drain_info = granules::sift_cm_fold_drain_info(f);
+        let fold_drain_info = granules::sift_cm_fold_drain_info(f.as_ptr());
         if fold_drain_info.no_joins {
             return Ok(());
         }
@@ -257,8 +264,8 @@ unsafe fn srcfold_drain_driver(f: *mut SiftSrcFold, src: *mut SiftAggSource) -> 
         let mut st = [0u64; 10];
         let mut post_res: bool = false;
         host_result!(granules::sift_cm_fold_counts(
-            f,
-            src,
+            f.as_ptr(),
+            src.as_ptr(),
             has_raise,
             i64::from(rcol),
             rtag,
@@ -268,22 +275,7 @@ unsafe fn srcfold_drain_driver(f: *mut SiftSrcFold, src: *mut SiftAggSource) -> 
         ))?;
         if post_res {
             rs.add_gran_deltas(&mut st, &cur);
-            granules::sift_cm_fold_update_stats(f, st.as_ptr());
-        }
-        Ok(())
-    }
-}
-unsafe fn srcfold_arms_driver(
-    cohort: *mut SiftAggFuseCohort,
-    arms: *const SiftAggScanArm,
-    common: *const SiftSrcFoldArgs,
-    open_fn: SiftSrcOpen,
-    open_arg: *mut SiftSrcOpenArg,
-) -> Result<(), SiftError> {
-    unsafe {
-        let narms = granules::sift_cm_fold_arm_count(cohort);
-        for i in 0..narms {
-            host_result!(granules::sift_cm_fold_arm(arms, i, common, open_fn, open_arg))?;
+            granules::sift_cm_fold_update_stats(f.as_ptr(), st.as_ptr());
         }
         Ok(())
     }
@@ -294,13 +286,13 @@ pub unsafe extern "C" fn sift_srcfold_new(
 ) -> *mut SiftSrcFold {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            *o = srcfold_new_driver(a, cx)?;
+            *o = srcfold_new_driver(&*a, McxtRef::from_raw(cx))?;
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_srcfold_batch(f: *mut SiftSrcFold, b: *const sift_abi::handles::SiftAggBatch) {
-    unsafe { pg_global::result(|| srcfold_batch_driver(f, b)) }
+    unsafe { pg_global::result(|| srcfold_batch_driver(&*f, &*b)) }
 }
 pub unsafe extern "C" fn sift_srcfold_open(
     f: *mut SiftSrcFold,
@@ -309,7 +301,7 @@ pub unsafe extern "C" fn sift_srcfold_open(
 ) -> *mut SiftAggSource {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            *o = srcfold_open_driver(f, open, open_arg)?;
+            *o = srcfold_open_driver(&*f, open, open_arg.as_ref())?;
             Ok(())
         })
     }
@@ -321,7 +313,7 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut SiftSrcFold, src: *mut SiftA
     unsafe {
         pg_global::result(|| {
             host_result!(granules::sift_cm_fold_drain(f, src))?;
-            srcfold_drain_driver(f, src)
+            srcfold_drain_driver(&*f, &*src)
         })
     }
 }
@@ -348,7 +340,14 @@ pub unsafe extern "C" fn sift_srcfold_arms(
     open: SiftSrcOpen,
     open_arg: *mut SiftSrcOpenArg,
 ) {
-    unsafe { pg_global::result(|| srcfold_arms_driver(cohort, arms, common, open, open_arg)) }
+    unsafe {
+        pg_global::result(|| {
+            for i in 0..granules::sift_cm_fold_arm_count(cohort) {
+                host_result!(granules::sift_cm_fold_arm(arms, i, common, open, open_arg))?;
+            }
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_srcfold_count_chunk(
     stats: *mut sift_abi::handles::SiftAggScanStats,
@@ -379,4 +378,18 @@ unsafe extern "C" {
     pub fn sift_srcfold_joins_none(f: *const SiftSrcFold) -> bool;
     pub fn sift_srcfold_nsets(quals: *const sift_abi::handles::SiftAggVexpr) -> c_int;
     pub fn sift_srcfold_nranges(quals: *const sift_abi::handles::SiftAggVexpr, set: c_int) -> c_int;
+}
+
+#[test]
+fn batch_selection_masks_tail_and_clears_previous_rows() {
+    use sift_pg_base::zero::FromZeros;
+    let mut batch = CSiftBatchSel::new_zeroed();
+    assert_eq!(begin_batch(&mut batch, None, 129), 129);
+    assert!(batch.all_active);
+    batch.has_sel = true;
+    assert_eq!(begin_batch(&mut batch, Some(&[2, u64::MAX]), 65), 2);
+    assert_eq!(&batch.mask[..3], &[2, 1, 0]);
+    assert!(!batch.has_sel && !batch.all_active);
+    assert_eq!(begin_batch(&mut batch, None, 0), 0);
+    assert!(batch.mask.iter().all(|&word| word == 0));
 }
