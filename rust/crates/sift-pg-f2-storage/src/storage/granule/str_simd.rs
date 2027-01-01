@@ -159,8 +159,6 @@ unsafe fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
         if o.op == SIFT_COL_CMP_NE as i32 {
             return Ok(row != o.lit);
         }
-        let s = row.as_ptr();
-        let len = row.len() as u32;
         if o.utf8_ic {
             let lv = o.nd.test(row);
             if lv != SiftLikeVerdict::Maybe {
@@ -171,7 +169,7 @@ unsafe fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
                 return Ok(false);
             }
             let mut hit = false;
-            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s.cast(), len, &mut hit))?;
+            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, row, &mut hit))?;
             return Ok(hit);
         }
         let found = o.nd.find(row).is_some();
@@ -216,14 +214,7 @@ unsafe fn src_bits(
                         }
                         let row = src.row(k as usize);
                         let hit = sift_pg_base::guard::host_out(false, |output, eb| {
-                            sift_r3_f2_icontains_utf8_try(
-                                o.collid,
-                                &o.nd,
-                                row.as_ptr().cast(),
-                                row.len() as u32,
-                                output,
-                                eb,
-                            )
+                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, row, output, eb)
                         })?;
                         if hit {
                             *dst |= 1u64 << (k & 63);

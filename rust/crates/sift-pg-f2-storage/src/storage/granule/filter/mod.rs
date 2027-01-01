@@ -152,13 +152,11 @@ unsafe fn dict_pred_prepare_impl(
                                 let mut mb = word;
                                 while mb != 0 {
                                     let c = ((w as u32) << 6) + mb.trailing_zeros();
-                                    let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                                     let mut hit = false;
                                     let st = sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
                                         p.collid,
                                         &nd,
-                                        bytes.add(o0 as usize),
-                                        o1 - o0,
+                                        entry(c),
                                         &mut hit
                                     ));
                                     if let Err(error) = st {
@@ -195,9 +193,7 @@ unsafe fn dict_pred_prepare_impl(
                         }
                     } else {
                         for c in 0..n {
-                            let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
-                            let mut lv: c_int = 0;
-                            sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv);
+                            let lv = sift_r3_f2_str_verdict_try(p, entry(c));
                             if lv == SIFT_LIKE_YES {
                                 dict_set_code_range(bits, c, c + 1);
                             } else if lv == SIFT_LIKE_MAYBE {
@@ -209,10 +205,7 @@ unsafe fn dict_pred_prepare_impl(
                 }
                 _ => {
                     for c in 0..n {
-                        let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
-                        let mut hit = false;
-                        sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit);
-                        if hit {
+                        if sift_r3_f2_str_pred_try(p, entry(c)) {
                             dict_set_code_range(bits, c, c + 1);
                         }
                     }

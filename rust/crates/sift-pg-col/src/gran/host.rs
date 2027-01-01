@@ -132,21 +132,22 @@ pub unsafe fn sift_r3_cc_decode_strs_dict_try(
 pub unsafe fn sift_r3_f2_icontains_utf8_try(
     collid: u32,
     nd: &SiftLikeNeedle,
-    s: *const c_char,
-    len: u32,
+    row: &[u8],
     out: &mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd, s, len) };
+    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd, row.as_ptr().cast(), row.len() as u32) };
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_verdict_try(p: *const CColPred, s: *const c_char, len: u32, out: &mut c_int) {
-    unsafe { *out = crate::host::f2::sift_f2_str_verdict(p.cast(), s, len) as i32 };
+pub unsafe fn sift_r3_f2_str_verdict_try(p: &CColPred, row: &[u8]) -> c_int {
+    unsafe {
+        crate::host::f2::sift_f2_str_verdict(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) as i32
+    }
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_pred_try(p: *const CColPred, s: *const c_char, len: u32, out: &mut bool) {
-    unsafe { *out = crate::host::f2::sift_f2_str_pred(p.cast(), s, len) };
+pub unsafe fn sift_r3_f2_str_pred_try(p: &CColPred, row: &[u8]) -> bool {
+    unsafe { crate::host::f2::sift_f2_str_pred(ptr::from_ref(p).cast(), row.as_ptr().cast(), row.len() as u32) }
 }
 const _: fn(*const CColIn) = |_| {};
 unsafe extern "C" {
