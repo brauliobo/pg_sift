@@ -128,7 +128,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(p: &mut CSiftPlan, l: &CEvalLeaf, s: u
                     lo = lo.max(slo);
                     hi = hi.min(shi);
                 } else if t.info.df <= 4096 {
-                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &t.info, t.blob)? {
+                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, t)? {
                         if blo > bhi {
                             lo = 1;
                             hi = 0;
@@ -149,10 +149,8 @@ fn leaf_release(l: &mut CEvalLeaf, s: usize) {
         let terms = opt_slice_mut(l.terms, s + 1);
         let nt = nterms[s] as usize;
         let ts = terms[s];
-        for t in opt_slice(ts, nt) {
-            if !t.blob.is_null() && !t.blob_pinned {
-                pg_pfree(t.blob.cast_mut());
-            }
+        for t in opt_slice_mut(ts, nt) {
+            t.release_blob();
             if t.term != l.wide {
                 pg_pfree(t.term);
             }
@@ -184,7 +182,7 @@ unsafe fn union_seg(
         }
         let seg = p.segments.get_mut(s);
         let mut rf = CSiftScoreRef::default();
-        (rf.k1, rf.b) = eval_dir_k1_b((&*p.st).dir);
+        (rf.k1, rf.b) = eval_dir_k1_b(&*(*p.st).dir);
         rf.avgdl = seg.header().avgdl_ref;
         if l.field != 0 {
             let nf = seg_nfields_rs(seg)?;
@@ -209,8 +207,7 @@ unsafe fn union_seg(
             &mut t.info,
             left_out,
         )?;
-        t.blob = blob;
-        t.blob_pinned = pinned;
+        t.bind_blob(blob, pinned);
         t.term = l.wide;
         t.len = l.widelen;
         opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);

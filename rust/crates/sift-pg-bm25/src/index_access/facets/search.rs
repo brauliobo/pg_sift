@@ -10,7 +10,6 @@ use crate::eval_api::sift_plan_dir_version;
 use crate::index_access::facets::readable::ReadableRows;
 use crate::index_access::visible_rows::{ReadDirectory, VisibleRows};
 use crate::seg_abi::OffsetMask;
-use core::ffi::c_int;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -34,9 +33,8 @@ pub(super) struct ValueAnalyzer(RsAnalyzer);
 
 impl<'a> IndexState<'a> {
     fn open(index: &'a HostRel, cx: McxtRef<'a>) -> Result<Self, SiftError> {
-        let state =
-            guard(|| unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, Some(cx), core::ptr::null()) })??;
-        Ok(Self { state: unsafe { &mut *state } })
+        let state = guard(|| unsafe { crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None) })??;
+        Ok(Self { state })
     }
     pub(super) fn of_searched(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, SiftError> {
         Self::open(relations.index(), cx)
@@ -49,19 +47,18 @@ impl<'a> IndexState<'a> {
     }
     pub(super) fn segments(&self) -> &[SiftSegEntry] {
         // SAFETY: the state keeps its directory.
-        unsafe { pg_dir_segs(self.get().dir.cast()) }
+        unsafe { pg_dir_segs(&*self.get().dir) }
     }
 
     pub(super) fn plan(&mut self, query: &[u8]) -> Result<SearchPlan<'_>, SiftError> {
         let plan = guard(|| unsafe {
-            let parsed = crate::eval_abi::eval_state_query(self.state, query.as_ptr().cast(), query.len() as c_int);
+            let parsed = core::ptr::from_mut(self.state.query(query)).cast();
             bind_plan(self.state, &[parsed], 0, None, None)
         })??;
         Ok(SearchPlan { plan })
     }
     pub(super) fn analyzer(&self) -> Result<ValueAnalyzer, SiftError> {
-        // SAFETY: the state keeps its analyzer, whose options never change.
-        let config = unsafe { (*self.get().analyzer.cast::<RsAnalyzer>()).config };
+        let config = self.get().analyzer().config;
         RsAnalyzer::open(config).map(ValueAnalyzer)
     }
 }
@@ -76,7 +73,7 @@ impl Drop for IndexState<'_> {
 impl ValueAnalyzer {
     pub(super) fn of_values(relations: &Relations) -> Result<Self, SiftError> {
         // SAFETY: the relations are open.
-        let config = unsafe { index_analyzer_config(relations.values().as_ptr()) }?;
+        let config = unsafe { index_analyzer_config(relations.values()) }?;
         RsAnalyzer::open(config).map(Self)
     }
 

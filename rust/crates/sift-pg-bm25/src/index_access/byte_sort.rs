@@ -22,7 +22,7 @@ pub(crate) enum Reads {
 /// Records in the order of their bytes, on disk when they need more than the memory of the sort.
 #[derive(Debug)]
 pub(crate) struct ByteSort<'a> {
-    sort: *mut Tuplesortstate,
+    sort: ptr::NonNull<Tuplesortstate>,
     record: PgVec<'a, u8>,
 }
 
@@ -34,19 +34,6 @@ pub(crate) struct SortSpace {
     pub kb: u64,
     pub on_disk: bool,
     pub quick: bool,
-}
-
-/// The next record, which lives until the sort moves.
-///
-/// # Safety
-/// The sort must be performed, must hold bytea values and must not move for `'d`. Can raise an error.
-unsafe fn next_record<'d>(sort: *mut Tuplesortstate) -> Option<&'d [u8]> {
-    let (mut value, mut null) = (0, false);
-    // SAFETY: the caller upholds the contract, and `ByteSort` puts only plain bytea values.
-    unsafe {
-        pg::tuplesort_getdatum(sort, true, false, &raw mut value, &raw mut null, ptr::null_mut())
-            .then(|| payload(pg::DatumGetPointer(value)))
-    }
 }
 
 impl<'a> ByteSort<'a> {
@@ -67,6 +54,7 @@ impl<'a> ByteSort<'a> {
                 sort
             })
         })?;
+        let sort = ptr::NonNull::new(sort).ok_or_else(|| sift_host::SiftError::invariant("missing byte sort"))?;
         Ok(Self { sort, record: PgVec::new_in(cx) })
     }
 
@@ -83,12 +71,12 @@ impl<'a> ByteSort<'a> {
         self.record.extend_from_slice(bytes)?;
         let record = pg::PointerGetDatum(self.record.as_ptr());
         // SAFETY: the sort copies the value, which starts at the start of an aligned chunk.
-        guard(|| unsafe { pg::tuplesort_putdatum(self.sort, record, false) })
+        guard(|| unsafe { pg::tuplesort_putdatum(self.sort.as_ptr(), record, false) })
     }
 
     pub(crate) fn finish(self) -> Result<SortedBytes<'a>, PgError> {
         // SAFETY: this value owns the sort, which has not been performed yet.
-        guard(|| unsafe { pg::tuplesort_performsort(self.sort) })?;
+        guard(|| unsafe { pg::tuplesort_performsort(self.sort.as_ptr()) })?;
         Ok(SortedBytes(self))
     }
 }
@@ -96,11 +84,24 @@ impl<'a> ByteSort<'a> {
 impl Drop for ByteSort<'_> {
     fn drop(&mut self) {
         // SAFETY: this value owns the sort, whose context is still live.
-        unsafe { pg::tuplesort_end(self.sort) };
+        unsafe { pg::tuplesort_end(self.sort.as_ptr()) };
     }
 }
 
 impl SortedBytes<'_> {
+    /// The next record, which lives until the sort moves.
+    ///
+    /// # Safety
+    /// The sort must be performed, must hold bytea values and must not move for `'d`. Can raise an error.
+    unsafe fn next_record<'d>(&mut self) -> Option<&'d [u8]> {
+        let (mut value, mut null) = (0, false);
+        // SAFETY: the caller upholds the contract, and `ByteSort` puts only plain bytea values.
+        unsafe {
+            pg::tuplesort_getdatum(self.0.sort.as_ptr(), true, false, &raw mut value, &raw mut null, ptr::null_mut())
+                .then(|| payload(&*pg::DatumGetPointer(value)))
+        }
+    }
+
     pub(crate) fn next(&mut self) -> Result<Option<&[u8]>, PgError> {
         self.next_where(|_| true)
     }
@@ -110,7 +111,7 @@ impl SortedBytes<'_> {
         // SAFETY: the result borrows this value, so the sort cannot move under it.
         guard(|| unsafe {
             loop {
-                match next_record(self.0.sort) {
+                match self.next_record() {
                     Some(record) if !wanted(record) => {}
                     found => return found,
                 }
@@ -123,9 +124,9 @@ impl SortedBytes<'_> {
     pub(crate) fn peek(&mut self, mut visit: impl FnMut(&[u8]) -> bool) -> Result<(), PgError> {
         // SAFETY: no record of the sort is borrowed.
         guard(|| unsafe {
-            pg::tuplesort_markpos(self.0.sort);
-            while next_record(self.0.sort).is_some_and(&mut visit) {}
-            pg::tuplesort_restorepos(self.0.sort);
+            pg::tuplesort_markpos(self.0.sort.as_ptr());
+            while self.next_record().is_some_and(&mut visit) {}
+            pg::tuplesort_restorepos(self.0.sort.as_ptr());
         })
     }
 
@@ -135,7 +136,7 @@ impl SortedBytes<'_> {
         guard(|| unsafe {
             for _ in 0..limit {
                 unwrap_or_raise(check_interrupts());
-                let Some(record) = next_record(self.0.sort) else { break };
+                let Some(record) = self.next_record() else { break };
                 visit(record);
             }
         })
@@ -144,7 +145,7 @@ impl SortedBytes<'_> {
     /// Makes the first record the next one again. Needs [`Reads::Again`].
     pub(crate) fn rewind(&mut self) -> Result<(), PgError> {
         // SAFETY: no record of the sort is borrowed.
-        guard(|| unsafe { pg::tuplesort_rescan(self.0.sort) })
+        guard(|| unsafe { pg::tuplesort_rescan(self.0.sort.as_ptr()) })
     }
 
     pub(crate) fn space(&self) -> SortSpace {
@@ -154,7 +155,7 @@ impl SortedBytes<'_> {
             spaceUsed: 0,
         };
         // SAFETY: the sort has been performed, and the call fills every field.
-        unsafe { pg::tuplesort_get_stats(self.0.sort, &raw mut stats) };
+        unsafe { pg::tuplesort_get_stats(self.0.sort.as_ptr(), &raw mut stats) };
         SortSpace {
             kb: stats.spaceUsed as u64,
             on_disk: stats.spaceType == pg::TuplesortSpaceType::SORT_SPACE_TYPE_DISK,

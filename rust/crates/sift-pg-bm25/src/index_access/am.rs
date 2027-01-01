@@ -2,7 +2,7 @@ use crate::SiftQuery;
 use crate::entry::misc_api::sift_am_column_query;
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftMatchIter, CSiftPageMatch};
-use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_state_open, sift_state_query};
+use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_state_open};
 use crate::index_access::host::system::bm25a_now_us;
 use crate::index_access::requests::{IndexFlags, Request};
 use crate::index_access::safe_requests::index_info;
@@ -17,8 +17,7 @@ use sift_pg_base::pg::{
     guard, guard_with, pg_entry,
 };
 use sift_pg_base::sys::pg::{
-    self, BlockIdData, ItemPointerData, ItemPointerSet, SK_ISNULL, ScanDirection, ScanKeyData, VARDATA_ANY,
-    VARSIZE_ANY_EXHDR,
+    self, BlockIdData, ItemPointerData, ItemPointerSet, SK_ISNULL, ScanDirection, ScanKeyData,
 };
 
 const SIFT_STRATEGY_MATCH: u16 = 1;
@@ -89,7 +88,7 @@ enum Search {
 }
 
 fn search(scan: &mut IndexScan<'_>, bitmap: &mut TidBitmap<'_>, work: McxtRef<'_>) -> Result<i64, PgError> {
-    let state = SearchState::open(scan, work)?;
+    let mut state = SearchState::open(scan, work)?;
     let index = scan.index()?;
     let info = index_info(index)?;
     let columns = info.nkeyatts > 1;
@@ -106,11 +105,11 @@ fn search(scan: &mut IndexScan<'_>, bitmap: &mut TidBitmap<'_>, work: McxtRef<'_
 }
 
 /// An open index with its directory and segments, in the work context of one search.
-struct SearchState(*mut CSiftIndexState);
+struct SearchState<'a>(&'a mut CSiftIndexState);
 
-impl SearchState {
+impl<'a> SearchState<'a> {
     /// Counts the search and opens the index.
-    fn open(scan: &mut IndexScan<'_>, work: McxtRef<'_>) -> Result<Self, PgError> {
+    fn open(scan: &mut IndexScan<'_>, work: McxtRef<'a>) -> Result<Self, PgError> {
         let (index, work): (_, *mut HostMemCtx) = (scan.index()?.as_ptr(), work.as_ptr());
         // SAFETY: the index is open, the state lives in the work context, and only plain values are live here.
         unsafe {
@@ -119,12 +118,12 @@ impl SearchState {
                 let state = sift_state_open(index, work);
                 let flags = IndexFlags::run_checked(|request| request.state = state.cast()).flags;
                 crate::bm25::sift_quarantine_net(index, flags as u32);
-                Self(state)
+                Self(&mut *state)
             })
         }
     }
 
-    fn compile(&self, keys: &[ScanKeyData], columns: bool) -> Result<Search, PgError> {
+    fn compile(&mut self, keys: &[ScanKeyData], columns: bool) -> Result<Search, PgError> {
         let mut queries = Vec::with_capacity(keys.len());
         for key in keys {
             if key.sk_strategy != SIFT_STRATEGY_MATCH {
@@ -133,30 +132,25 @@ impl SearchState {
             if key.sk_flags & SK_ISNULL != 0 {
                 return Ok(Search::Nothing);
             }
-            let query = self.compile_key(key, columns)?;
-            if query.is_null() {
+            let Some(query) = self.compile_key(key, columns)? else {
                 return Ok(Search::Everything);
-            }
-            queries.push(query);
+            };
+            queries.push(core::ptr::from_mut(query));
         }
         Ok(Search::Queries(queries))
     }
 
-    fn compile_key(&self, key: &ScanKeyData, columns: bool) -> Result<*mut SiftQuery, PgError> {
+    fn compile_key(&mut self, key: &ScanKeyData, columns: bool) -> Result<Option<&mut SiftQuery>, PgError> {
         // SAFETY: the operator takes a text that is not null, and the state is open.
         guard(|| unsafe {
-            let text = pg::pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(key.sk_argument)).cast();
-            let (bytes, len) = (VARDATA_ANY(text), VARSIZE_ANY_EXHDR(text) as i32);
-            if columns {
-                sift_am_column_query(self.0, key.sk_attno.into(), bytes, len)
-            } else {
-                sift_state_query(self.0, bytes, len).cast()
-            }
+            let text = pg::pg_detoast_datum_packed(pg::DatumGetPointer(key.sk_argument)).cast();
+            let bytes = crate::dispatch::pos_text_slice(&*text);
+            if columns { sift_am_column_query(self.0, key.sk_attno.into(), bytes) } else { Some(self.0.query(bytes)) }
         })
     }
 
     fn add_matches(
-        &self,
+        &mut self,
         mut queries: Vec<*mut SiftQuery>,
         recheck: bool,
         bitmap: &mut TidBitmap<'_>,

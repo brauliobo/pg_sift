@@ -135,13 +135,20 @@ impl Prober {
     fn open(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
-        segcx: Option<NonNull<sift_abi::HostMemCtx>>,
+        segcx: Option<McxtRef<'_>>,
     ) -> Result<Self, SiftError> {
         let state = unsafe {
             ProbeBegin { heap: heap.as_ptr(), index: index.as_ptr(), copy_slot: segcx.is_some(), ..Default::default() }
                 .invoke()
         }?;
-        Ok(Self { state, segcx, dir_version: 0, held: 0, segs: Vec::new(), segs_valid: false })
+        Ok(Self {
+            state,
+            segcx: segcx.map(NonNull::from),
+            dir_version: 0,
+            held: 0,
+            segs: Vec::new(),
+            segs_valid: false,
+        })
     }
     fn probe_row(
         &mut self,
@@ -210,7 +217,7 @@ fn scan_candidates(
     let dir = bm25a_unique_dir_read_try(p.index(), layout, &mut meta)?;
     let mut segcx = child_context(cx, c"sift unique key probe")?;
     // SAFETY: `dir` was returned by `bm25a_unique_dir_read_try` in `cx`.
-    let entries = unsafe { crate::dispatch::live::pg_dir_segs(dir.cast()) };
+    let entries = unsafe { crate::dispatch::live::pg_dir_segs(&*dir.cast()) };
     let nsegs = (meta.nsegs.max(0) as usize).min(entries.len());
     let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
     if seen.is_some_and(|s| s.version != meta.version) {
@@ -221,7 +228,7 @@ fn scan_candidates(
     {
         // SAFETY: `p.segcx` is a live dedicated child context owned by the prober's statement context.
         unsafe {
-            bm25a_mcxt_reset(scx.as_ptr());
+            bm25a_mcxt_reset(Some(scx.as_ref()));
             p.held = bm25a_mcxt_mem_allocated(scx.as_ptr(), false);
         }
         p.segs.clear();
@@ -276,7 +283,7 @@ fn scan_candidates(
                         p.segs[i] = Some(CachedSeg { seg: NonNull::from(seg), mcxt: mc });
                         p.held += bytes;
                     } else {
-                        bm25a_mcxt_delete(mc.as_ptr());
+                        bm25a_mcxt_delete(Some(mc.as_ref()));
                     }
                 }
             }
@@ -423,12 +430,12 @@ pub(crate) fn rows_with_key(scan: &IndexScan<'_>) -> Result<Vec<u64>, PgError> {
     with_current(|cur_cx| {
         let keys = KeyColumns::open(index_ref, cur_cx)?;
         // SAFETY: the scan passes values for the key columns of `index`.
-        let key = unsafe { keys.row(values.as_ptr().cast(), isnull.as_ptr()) }.unique_key()?;
+        let key = unsafe { keys.row(&values, &isnull) }.unique_key()?;
         let Some(key) = key else {
             return Ok(Vec::new());
         };
         // SAFETY: `index_ref` is open for the scan.
-        let cfg = unsafe { index_analyzer_config(index_ref.as_ptr()) }?;
+        let cfg = unsafe { index_analyzer_config(index_ref) }?;
         let mut p = Prober::open(heap_ref, index_ref, None)?;
         let (cands, _) = scan_candidates(&mut p, key, cfg.hash, true, None, cur_cx)?;
         let mut twins = Vec::new();
@@ -506,7 +513,7 @@ impl Prober {
         cx.switch(|| {
             let parent = unsafe { sift_pg_base::pg::context(cx.as_ptr()) };
             let segcx = super::create_child_mcxt(parent, c"sift unique segments", true)?;
-            let prober = Self::open(heap, index, NonNull::new(segcx))?;
+            let prober = Self::open(heap, index, unsafe { segcx.as_ref() })?;
             let cleanup = super::create_child_mcxt(parent, c"sift unique probe cleanup", false)?;
             // SAFETY: the context is new, and goes before the ones that the prober uses.
             Ok(unsafe { sift_pg_base::pg::mcxt::pg_own_box(cleanup, prober) }?.0)

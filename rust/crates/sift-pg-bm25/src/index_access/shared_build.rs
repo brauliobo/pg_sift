@@ -111,20 +111,8 @@ pub(crate) enum TestStep {
 }
 
 impl BuildShare {
-    /// # Safety
-    /// `state` must be null or the shared state of a build that PostgreSQL has set up and keeps mapped during `'a`.
-    pub(crate) unsafe fn from_raw<'a>(state: *mut c_void) -> Option<&'a Self> {
-        // SAFETY: the caller's.
-        unsafe { state.cast::<Self>().as_ref() }
-    }
-
-    /// The state of a build that this process takes part in.
-    ///
-    /// # Safety
-    /// As `from_raw`.
-    pub(crate) unsafe fn joined<'a>(state: *mut c_void) -> Result<&'a Self, SiftError> {
-        // SAFETY: the caller's.
-        unsafe { Self::from_raw(state) }.ok_or_else(|| SiftError::invariant("a parallel build has no shared state"))
+    pub(crate) fn joined(state: Option<&Self>) -> Result<&Self, SiftError> {
+        state.ok_or_else(|| SiftError::invariant("a parallel build has no shared state"))
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {

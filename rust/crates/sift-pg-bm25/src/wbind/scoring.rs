@@ -1,4 +1,3 @@
-use crate::dispatch::eval::RsWbufMtab;
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftPlan, CTopTerms, CWbufTermEnt, eval_dir_bytes, eval_index_k1_b,
 };
@@ -40,7 +39,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let nsegs = p.segments.len();
             let lv = EvalLeafView::from_ref(l, nsegs);
             let seg_n = lv.total_seg_terms();
-            let wb_n = l.mtab.as_ref().map_or(0, RsWbufMtab::len);
+            let wb_n = l.wbuf_terms().map_or(0, std::collections::HashMap::len);
             let total = (seg_n + wb_n).max(1);
             all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?;
             let mut idx = 0usize;
@@ -154,13 +153,13 @@ pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTer
         uniq.get(idx).copied().unwrap_or(ptr::null_mut())
     }
 }
-pub(crate) unsafe fn export_bind(
-    dir: *const c_void,
+pub(crate) unsafe fn export_bind<'a>(
+    dir: &SiftDirSnapshot,
     plan: Option<&CSiftPlan>,
-    len: &mut usize,
-) -> Result<*mut c_void, SiftError> {
+    context: &'a sift_abi::HostMemCtx,
+) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
     unsafe {
-        let dir_len = eval_dir_bytes(dir);
+        let dir_len = eval_dir_bytes(dir)?;
         let pv = plan.map(|p| Bm25PlanView::from_ref(p));
         let h = if let Some(plan) = plan {
             CSharedBind {
@@ -183,33 +182,33 @@ pub(crate) unsafe fn export_bind(
         if let Some(pv) = &pv {
             total += pv.mhit.len() * size_of::<CSharedHit>();
             for leaf in pv.leaves {
-                let n = leaf.mtab.as_ref().map_or(0, RsWbufMtab::len);
+                let n = leaf.wbuf_terms().map_or(0, std::collections::HashMap::len);
                 total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
             }
         }
-        let raw = crate::host::pg_alloc_res::<u8>(None, total, false, pv.is_some())?;
-        *len = total;
-        let mut at = raw;
+        let raw = crate::host::pg_alloc_res::<u8>(Some(context), total, false, pv.is_some())?;
+        let bytes = opt_slice_mut(raw.cast::<core::mem::MaybeUninit<u8>>(), total);
+        let mut at = bytes.as_mut_ptr().cast::<u8>();
         sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());
         at = at.add(size_of::<CSharedBind>());
-        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), at, dir_len);
+        sift_pg_base::guard::copy_opt(ptr::from_ref(dir).cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
-        let Some(pv) = pv else { return Ok(raw.cast()) };
+        let Some(pv) = pv else { return Ok(bytes) };
         for mh in pv.mhit {
             let sh = CSharedHit { key: mh.key, score: mh.score, needs_heap: mh.needs_heap };
             sift_pg_base::guard::copy_opt((&raw const sh).cast(), at, size_of::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
         }
         for leaf in pv.leaves {
-            let tab = leaf.mtab.as_ref();
-            let n = tab.map_or(0, RsWbufMtab::len) as c_int;
+            let tab = leaf.wbuf_terms();
+            let n = tab.map_or(0, std::collections::HashMap::len) as c_int;
             sift_pg_base::guard::copy_opt((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
-            for ent in tab.into_iter().flat_map(RsWbufMtab::entries) {
+            for ent in tab.into_iter().flat_map(std::collections::HashMap::values) {
                 sift_pg_base::guard::copy_opt(ptr::from_ref(ent).cast::<u8>(), at, size_of::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
             }
         }
-        Ok(raw.cast())
+        Ok(bytes)
     }
 }

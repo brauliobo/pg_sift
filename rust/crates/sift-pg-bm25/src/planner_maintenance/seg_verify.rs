@@ -146,9 +146,9 @@ impl VerifyCtx {
     ///
     /// # Safety
     /// `snap` must be a live snapshot of `index`.
-    pub(super) unsafe fn begin(index: &TextIndex, snap: *const CSiftDirSnapshot) -> Result<Self, SiftError> {
+    pub(super) unsafe fn begin(index: &TextIndex, snap: &CSiftDirSnapshot) -> Result<Self, SiftError> {
         // SAFETY: the index is open.
-        let config = unsafe { index_analyzer_config(index.as_ptr()) }?;
+        let config = unsafe { index_analyzer_config(index) }?;
         host::check_options(index, snap, config.tsconfig.as_ptr(), u64::from(config.hash))?;
         // SAFETY: the caller's.
         let dir = unsafe { IndexDirectory::copy_of(snap) };
@@ -230,7 +230,7 @@ impl VerifyCtx {
     /// Looks up each live row of the table in what the index holds.
     pub(super) fn heap(&self, index: &TextIndex, snapshot: &HostSnap) -> Result<(), SiftError> {
         // SAFETY: the index is open.
-        let config = unsafe { index_analyzer_config(index.as_ptr()) }?;
+        let config = unsafe { index_analyzer_config(index) }?;
         let mut held = HeldRows {
             bf: VerifyBloom::new(self.nelems, seg_maint_budget() / 1024),
             th: 0,
@@ -373,11 +373,12 @@ unsafe extern "C" fn check_row(
     state: *mut c_void,
 ) {
     if alive {
-        crate::index_access::pg_call(index, || {
+        crate::index_access::pg_call(unsafe { index.as_ref() }, || {
             // SAFETY: the scan passes the state of `verify_heap` and a value for each column of the index.
             unsafe {
                 let check = &mut *state.cast::<HeapCheck<'_>>();
-                let row = check.keys.row(values, isnull);
+                let n = check.keys.len();
+                let row = check.keys.row(crate::guard::opt_slice(values.cast(), n), crate::guard::opt_slice(isnull, n));
                 let tid = &*tid.cast::<CItemPointerData>();
                 check.check(pack_tid(tid.block(), tid.ip_posid), row)
             }

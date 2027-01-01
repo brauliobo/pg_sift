@@ -1,5 +1,5 @@
 use crate::consts::INDEX_MAX_KEYS;
-use crate::guard::{opt_cstr_bytes, opt_slice};
+use crate::guard::opt_cstr_bytes;
 use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_varhdrsz};
 use crate::index_access::sqlstate::{PROGRAM_LIMIT_EXCEEDED, UNDEFINED_FUNCTION};
 use crate::index_access::stored::{Stored, payload};
@@ -41,7 +41,7 @@ pub(crate) struct KeyColumns<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct BuildRow<'r> {
     keys: KeyColumns<'r>,
-    values: &'r [Datum],
+    values: &'r [u64],
     nulls: &'r [bool],
 }
 
@@ -55,7 +55,7 @@ pub(crate) struct IndexedValue<'r> {
 /// The text that the index holds for a row.
 #[derive(Clone, Copy)]
 pub(crate) struct Document<'c> {
-    text: *mut varlena,
+    text: &'c Varlena,
     context: McxtRef<'c>,
 }
 
@@ -138,14 +138,12 @@ impl<'a> KeyColumns<'a> {
     /// # Safety
     /// `values` and `nulls` must hold one entry for each key column, and a value that is not null must
     /// be a value of the type of its column. All of it must live for `'r`.
-    pub(crate) unsafe fn row<'r>(self, values: *const Datum, nulls: *const bool) -> BuildRow<'r>
+    pub(crate) unsafe fn row<'r>(self, values: &'r [u64], nulls: &'r [bool]) -> BuildRow<'r>
     where
         'a: 'r,
     {
         let count = self.columns.len();
-        // SAFETY: the caller passes arrays of this length.
-        let (values, nulls) = unsafe { (opt_slice(values, count), opt_slice(nulls, count)) };
-        BuildRow { keys: self, values, nulls }
+        BuildRow { keys: self, values: &values[..count], nulls: &nulls[..count] }
     }
 }
 
@@ -157,7 +155,7 @@ impl<'r> BuildRow<'r> {
             .columns
             .iter()
             .zip(values)
-            .map(|(column, (&value, &null))| (!null).then_some(IndexedValue { column, value }))
+            .map(|(column, (&value, &null))| (!null).then_some(IndexedValue { column, value: value as Datum }))
     }
 
     /// The value of an index with one key column.
@@ -219,7 +217,7 @@ impl<'r> BuildRow<'r> {
             Some(key) => guard(|| unsafe { key.text() }),
             None => self.joined(cx),
         })?;
-        Ok(Some(Document { text, context: cx }))
+        Ok(Some(Document { text: unsafe { &*text.cast() }, context: cx }))
     }
 
     fn joined(self, cx: McxtRef<'_>) -> Result<*mut varlena, PgError> {
@@ -252,7 +250,7 @@ impl<'r> BuildRow<'r> {
                 let length = pg::VARSIZE_ANY_EXHDR(text.cast());
                 end.copy_from_nonoverlapping(pg::VARDATA_ANY(text.cast()).cast(), length);
                 end = end.add(length);
-                if text.addr() != value {
+                if text.addr() != value as usize {
                     pg::pfree(text.cast());
                 }
             }
@@ -309,7 +307,9 @@ impl<'r> IndexedValue<'r> {
     /// How the row holds the value, or `None` when it is no text, jsonb or tsvector.
     pub(crate) fn stored(self) -> Option<Stored<'r>> {
         // SAFETY: `row` promised a value of the column, and these types have a variable length.
-        (self.column.text != KeyText::Output).then(|| unsafe { Stored::of(pg::DatumGetPointer(self.value)) }).flatten()
+        (self.column.text != KeyText::Output)
+            .then(|| unsafe { Stored::of(&*pg::DatumGetPointer(self.value)) })
+            .flatten()
     }
 
     /// The text of the value in the current context, or the value itself.
@@ -355,7 +355,7 @@ impl<'r> IndexedValue<'r> {
 impl<'c> Document<'c> {
     pub(crate) fn bytes(self) -> &'c [u8] {
         // SAFETY: the text is detoasted and lives for `'c`.
-        unsafe { payload(self.text.cast()) }
+        unsafe { payload(self.text) }
     }
 
     pub(crate) fn context(self) -> McxtRef<'c> {
@@ -363,6 +363,6 @@ impl<'c> Document<'c> {
     }
 
     pub(crate) fn as_ptr(self) -> *mut Varlena {
-        self.text.cast()
+        self.text.as_ptr()
     }
 }

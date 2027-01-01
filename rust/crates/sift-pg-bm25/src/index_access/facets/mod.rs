@@ -9,9 +9,7 @@ mod relations;
 mod search;
 pub(crate) mod stats;
 
-use crate::index_access::host::system::{
-    Bm25aFuncArgs, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect, bm25a_text_slice,
-};
+use crate::index_access::host::system::{Bm25aFuncArgs, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect};
 use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, PROGRAM_LIMIT_EXCEEDED};
 use crate::index_access::{child_context, status_from_err, with_current};
 use counts::Output;
@@ -55,11 +53,7 @@ fn facets(call: &HostCallInfo) -> Result<(), SiftError> {
         return Err(PgError::new(INVALID_PARAMETER_VALUE, "the limit must not be negative").into());
     }
     // SAFETY: the argument is a text, and its copy lives until the function returns.
-    let query = unsafe {
-        let (text, mut start, mut length) = (bm25a_datum_detoast_text_try(query)?, core::ptr::null(), 0);
-        bm25a_text_slice(text.cast(), &mut start, &mut length);
-        crate::guard::opt_slice(start, length.max(0) as usize)
-    };
+    let query = unsafe { crate::dispatch::pos_text_slice(&*bm25a_datum_detoast_text_try(query)?) };
     let relations = Relations::open(index as u32, values as u32)?;
     if limit != Some(0) {
         with_current(|parent| {

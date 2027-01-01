@@ -10,7 +10,7 @@ use crate::seg_abi::{
     CSiftDocSBRef, CSiftSegment, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN, SIFT_AT_ISNULL, SIFT_AT_LE,
     SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK,
     SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEGCACHE_ATTRDIR,
-    SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
+    SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -39,8 +39,8 @@ unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: us
         let Cached { hit, obj: dir, handle } = segcache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes)?;
         if !hit {
             seg_read_rs(seg, off, bytes, dir.cast())?;
-            if !handle.is_null() {
-                segcache_ready(handle);
+            if let Some(pin) = handle {
+                pin.ready();
             }
         }
         dm.adir = dir.cast();
@@ -71,7 +71,7 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
         let a = attr_ref(seg, dm, i, col)?;
         if (a.len as usize) > dm.arecap[col] {
             let cap = (a.len as usize).max(4096);
-            window_grow(seg.mcxt.as_ref(), &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
+            window_grow(seg.context(), &mut dm.arec[col], &mut dm.arecap[col], cap, 1, SIFT_KERN_PAD)?;
         }
         seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast())?;
         sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
@@ -82,7 +82,7 @@ unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Res
                 return Err(seg_corrupt_err(seg, c"INCLUDE record has invalid width."));
             }
             if dm.arow[col].is_null() {
-                dm.arow[col] = alloc_typed::<u32>(seg.mcxt.as_ref(), SIFT_SB_PAGES, false, false)?;
+                dm.arow[col] = alloc_typed::<u32>(seg.context(), SIFT_SB_PAGES, false, false)?;
             }
             let ix = &*dm.ix;
             let mut off = size_of::<CSiftAttrColHdr>() as u64;

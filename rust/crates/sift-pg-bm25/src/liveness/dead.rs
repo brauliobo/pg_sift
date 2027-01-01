@@ -98,7 +98,7 @@ unsafe fn dead_term(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, info: &Sif
             (ds.put)(ds.slot, n)?;
         }
         ds.slot += 1;
-        pg_mcxt_reset(ds.termcx.as_ptr());
+        pg_mcxt_reset(Some(ds.termcx));
         check_interrupts_err()?;
         Ok(true)
     }
@@ -138,7 +138,7 @@ pub(crate) unsafe fn scan_dead_rs(
         let termcx = match mcxt_create(cx.as_ref(), c"sift dead postings term", false) {
             Ok(t) => t,
             Err(e) => {
-                pg_mcxt_delete(cx);
+                pg_mcxt_delete(cx.as_ref());
                 return Err(e);
             }
         };
@@ -206,7 +206,7 @@ pub(crate) unsafe fn scan_dead_rs(
             seg_sr_release(&mut seg.sr);
             Ok(())
         })();
-        pg_mcxt_delete(cx);
+        pg_mcxt_delete(cx.as_ref());
         res
     }
 }

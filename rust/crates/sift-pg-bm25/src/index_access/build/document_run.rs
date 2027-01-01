@@ -8,7 +8,6 @@ use crate::index_access::host::system::{bm25a_blcksz, bm25a_mem_sample};
 use crate::index_access::safe_requests::limit;
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
 use crate::index_access::stored::Stored;
-use crate::index_access::temp_file::SearchTempFile;
 use crate::index_access::{check_interrupts, pack_tid};
 use crate::runs::entry::{run_new_home, runs_run_note_term};
 use crate::runs::{
@@ -25,6 +24,7 @@ use sift_bm25::varint::term_hash;
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgError;
+use sift_pg_base::pg::SpillFile;
 use sift_pg_base::pg::{McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 
@@ -148,7 +148,7 @@ impl SortedWords<'_> {
     }
 
     /// The next term with all its occurrences. Its positions after the first go to the start of `positions`.
-    fn next_term(&mut self, mut positions: Option<&mut SearchTempFile<'_>>) -> Result<Option<Term>, SiftError> {
+    fn next_term(&mut self, positions: Option<&SpillFile>) -> Result<Option<Term>, SiftError> {
         let Some(first) = self.next else { return Ok(None) };
         let mut term = Term {
             name: first.term,
@@ -163,7 +163,7 @@ impl SortedWords<'_> {
             if word.len as usize != term.len || word.term[..term.len] != term.name[..term.len] {
                 break;
             }
-            if let Some(file) = positions.as_deref_mut().filter(|_| term.positioned) {
+            if let Some(file) = positions.filter(|_| term.positioned) {
                 if term.count > 0 {
                     let mut gap = [0; 10];
                     let len = write_varint(&mut gap, u64::from(word.pos - last - 1));
@@ -193,7 +193,7 @@ impl SortedWords<'_> {
 }
 
 /// Writes the gaps between the occurrences that `word` counts, and returns their bytes.
-fn write_steps(file: &mut SearchTempFile<'_>, word: &DocOccurrence) -> Result<usize, SiftError> {
+fn write_steps(file: &SpillFile, word: &DocOccurrence) -> Result<usize, SiftError> {
     let mut left = word.count - 1;
     if left == 0 {
         return Ok(0);
@@ -238,25 +238,26 @@ impl Limits {
 }
 
 /// Writes the run of one document.
-struct DocumentRun {
+struct DocumentRun<'a> {
     io: CRunIO,
-    run: *mut CSiftRun,
+    run: &'a mut CSiftRun,
     key: u64,
 }
 
-impl DocumentRun {
-    fn begin(bs: &BuildCtx<'_>, doc: &PageDoc, length: u32, field_lengths: &[u16]) -> Result<Self, SiftError> {
+impl<'a> DocumentRun<'a> {
+    fn begin(bs: &mut BuildCtx<'a>, doc: &PageDoc, length: u32, field_lengths: &[u16]) -> Result<Self, SiftError> {
         let fields = field_lengths.len();
         // SAFETY: the build owns the home of its runs, and a run lives in the context of the build.
-        let run = guard(|| unsafe { run_new_home(bs.cxt.as_ref(), &mut *bs.home.cast(), fields as c_int) })?;
+        let run = guard(|| unsafe { &mut *run_new_home(Some(bs.cxt), bs.home, fields as c_int) })?;
         let mut writer = Self { io: CRunIO::new_zeroed(), run, key: pack_tid(doc.blk, doc.off_num) };
         let io = &mut writer.io;
+        let run = &mut *writer.run;
         // SAFETY: the build owns the new run.
         unsafe {
             sift_rs_r3_io_init_write(io, &mut *run, bs.budget)?;
-            (*run).ndocs = 1;
-            (*run).sum_dl = u64::from(length);
-            for (sum, &length) in (*run).sum_fdl.iter_mut().zip(field_lengths) {
+            run.ndocs = 1;
+            run.sum_dl = u64::from(length);
+            for (sum, &length) in run.sum_fdl.iter_mut().zip(field_lengths) {
                 *sum = u64::from(length);
             }
         }
@@ -281,7 +282,7 @@ impl DocumentRun {
         term: &Term,
         length: u32,
         max_count: u32,
-        positions: Option<&mut SearchTempFile<'_>>,
+        positions: Option<&SpillFile>,
     ) -> Result<(), SiftError> {
         let mut head = [0; SIFT_MAX_TERM_BYTES + 80];
         let Term { count, first, positioned, position_bytes, .. } = *term;
@@ -290,34 +291,33 @@ impl DocumentRun {
         run_sample_rs(&mut self.io, term.name())?;
         self.put(&head[..head_bytes])?;
         if let Some(file) = positions.filter(|_| position_bytes > 0) {
+            file.rewind()?;
             let mut block = [0; POSITION_BLOCK];
             for start in (0..position_bytes).step_by(POSITION_BLOCK) {
                 let bytes = &mut block[..POSITION_BLOCK.min(position_bytes - start)];
                 check_interrupts()?;
-                file.read_at(start, bytes)?;
+                file.read(bytes)?;
                 self.put(bytes)?;
             }
-            file.seek(0)?;
+            file.rewind()?;
         }
-        // SAFETY: this writer owns the run until `finish`.
-        unsafe { runs_run_note_term(&mut *self.run, term.len as c_int, 1, (position_head + position_bytes) as u64) };
+        runs_run_note_term(self.run, term.len as c_int, 1, (position_head + position_bytes) as u64);
         Ok(())
     }
 
-    fn finish(mut self) -> Result<*mut CSiftRun, SiftError> {
-        // SAFETY: as above.
-        unsafe { sift_rs_r3_run_finish(&mut *self.run, &mut self.io) }?;
+    fn finish(mut self) -> Result<&'a mut CSiftRun, SiftError> {
+        sift_rs_r3_run_finish(self.run, &mut self.io)?;
         Ok(self.run)
     }
 }
 
 /// Sorts the words of one document on disk and writes them as a run.
-pub(crate) fn build_document_run(
-    bs: &mut BuildCtx<'_>,
+pub(crate) fn build_document_run<'a>(
+    bs: &mut BuildCtx<'a>,
     doc: &PageDoc,
     source: DocumentSource<'_, '_>,
     cx: McxtRef<'_>,
-) -> Result<*mut CSiftRun, SiftError> {
+) -> Result<&'a mut CSiftRun, SiftError> {
     let fields = usize::from(bs.cfg.nfields);
     let mut words = Words::new(cx, if fields > 0 { Reads::Again } else { Reads::Once })?;
     let mut length = words.analyze(bs, source)?;
@@ -329,16 +329,16 @@ pub(crate) fn build_document_run(
     let limits = Limits::current();
     let field_lengths = words.field_lengths(fields, &limits)?;
     let field_lengths = &field_lengths[..fields];
-    let mut positions = if bs.positions { Some(SearchTempFile::create(cx)?) } else { None };
+    let positions = if bs.positions { Some(SpillFile::for_query()?) } else { None };
     let mut run = DocumentRun::begin(bs, doc, length, field_lengths)?;
     let mut terms = 0;
-    while let Some(term) = words.next_term(positions.as_mut())? {
+    while let Some(term) = words.next_term(positions.as_ref())? {
         terms += 1;
         if terms > limits.terms {
             return Err(limits.too_many_terms());
         }
         let term_length = term.field_length(field_lengths).unwrap_or(length);
-        run.write_term(&term, term_length, limits.term_count, positions.as_mut())?;
+        run.write_term(&term, term_length, limits.term_count, positions.as_ref())?;
         check_interrupts()?;
     }
     bm25a_mem_sample();

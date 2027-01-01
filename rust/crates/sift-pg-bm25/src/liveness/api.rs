@@ -124,7 +124,7 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo)
             }
         })();
         seg_sr_release(&mut s.sr);
-        pg_mcxt_delete(cx);
+        pg_mcxt_delete(cx.as_ref());
         res
     }
 }

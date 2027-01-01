@@ -9,7 +9,6 @@ use crate::posting::PostingSlice;
 use crate::posting_api::{
     BOUNDS_CACHE_MIN_NG, CSiftPostingCursor, SIFT_GS_ALL_TF1, SIFT_SEGCACHE_BOUNDS, SIFT_SPAN_MIN_DF,
     SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, pg_post_phase, pg_post_stat, pg_segcache_get_sr, raise_corrupt_blob,
-    segcache_ready,
 };
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
@@ -131,7 +130,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
             uniform_bounds(c, Some(&gids), 0, gids.len());
             post_rewind(c);
         } else if c.resident.score_count() != 0 {
-            let mut handle = ptr::null_mut();
+            let mut handle = None;
             let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
             let bounds = if kept {
@@ -140,7 +139,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
                     SIFT_SEGCACHE_BOUNDS,
                     c.info.post_off,
                     bytes,
-                    c.mcxt,
+                    c.mcxt.as_ref(),
                 ));
                 let bounds = obj.cast::<CGroupBounds>();
                 handle = pin;
@@ -157,8 +156,8 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
             let keys_bytes = &c.resident.blob[12..];
             let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
             expand_bounds(opt_slice(keys_ptr, c.ng as usize), &c.resident.scores_decoded(), &c.resident.rows, bounds);
-            if !handle.is_null() {
-                segcache_ready(handle);
+            if let Some(pin) = handle {
+                pin.ready();
             }
             c.bounds = PostingSlice::bind(bounds);
         } else {

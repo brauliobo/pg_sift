@@ -1,7 +1,7 @@
 use crate::bm25::{sift_mem_allocset_create, sift_sr_release};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
-use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any};
+use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_plan_bind_shared};
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
@@ -99,27 +99,15 @@ pub(crate) unsafe fn csc_bind_queries_inner(
             let d = ev.value;
             let q = if !ev.is_array {
                 let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize));
-                let (mut p, mut l) = (ptr::null(), 0i32);
-                pos_text_slice(t.cast(), &mut p, &mut l);
-                sift_state_query(st, p, l)
+                (*st).query(pos_text_slice(&*t.cast()))
             } else {
-                let (es, ns, an) = query_array(d);
-                let an_u = an.max(0) as usize;
-                let ts = palloc(an_u.max(1) * core::mem::size_of::<*mut c_void>()).cast::<*mut c_void>();
-                let ts_sl = opt_slice_mut(ts, an_u);
-                let mut m = 0usize;
-                for (&elem, &is_null) in opt_slice(es, an_u).iter().zip(opt_slice(ns, an_u).iter()) {
-                    if !is_null {
-                        ts_sl[m] = pg_detoast_datum_packed((elem as *mut u8).cast());
-                        m += 1;
-                    }
+                let texts = query_array(d);
+                if texts.is_empty() {
+                    return ptr::null_mut();
                 }
-                if m > 0 { sift_state_query_any(st, ts, m as c_int) } else { ptr::null_mut() }
+                (*st).query_any(texts)
             };
-            if q.is_null() {
-                return ptr::null_mut();
-            }
-            *q_slot = q;
+            *q_slot = ptr::from_mut(q).cast();
         }
         let fl = if mode == SIFT_MODE_RANKED { SIFT_BIND_SCORE } else { 0 };
         if !shared.is_null() {
@@ -217,7 +205,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                     MemoryContextDelete(old_kcx);
                 }
                 (*h).kcx = sift_mem_allocset_create((*h).cxt, c"sift keyed".as_ptr()).cast();
-                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch((*h).kcx);
+                let _old_mcxt = crate::dispatch::switch_context((*h).kcx.as_ref());
                 let a = requests::KeyAction::run_checked(|r| {
                     r.action = 0;
                     r.scan = pg_handles.as_ptr().cast();
@@ -323,7 +311,7 @@ pub(crate) unsafe fn fb_begin_rs(
     let handles = ScanHandles::new(raw)?;
     Ok((nclause, need_max, handles))
 }
-pub(super) unsafe fn query_array(datum: u64) -> (*mut usize, *mut bool, c_int) {
+pub(super) unsafe fn query_array<'a>(datum: u64) -> &'a [&'a [u8]] {
     let request = unsafe { requests::ArrayInfo::run_checked(|r| r.datum = datum) };
     let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
     unsafe {
@@ -338,5 +326,17 @@ pub(super) unsafe fn query_array(datum: u64) -> (*mut usize, *mut bool, c_int) {
             &mut count,
         );
     }
-    (values, nulls, count)
+    let n = count as usize;
+    unsafe {
+        let texts = palloc(n.max(1) * size_of::<&[u8]>()).cast::<&[u8]>();
+        let mut used = 0;
+        for (&value, &is_null) in opt_slice(values, n).iter().zip(opt_slice(nulls, n)) {
+            if !is_null {
+                let text = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(value));
+                texts.add(used).write(pos_text_slice(&*text.cast()));
+                used += 1;
+            }
+        }
+        opt_slice(texts, used)
+    }
 }

@@ -40,7 +40,7 @@ impl CountCtx {
         let it = match unsafe { iter_begin_rs(plan, false) } {
             Ok(it) => it,
             Err(e) => {
-                unsafe { pg_mcxt_delete(tmpcx) };
+                unsafe { pg_mcxt_delete(tmpcx.as_ref()) };
                 return Err(e);
             }
         };
@@ -146,7 +146,7 @@ unsafe fn eval_pages_rs(
             Ok(())
         })();
         sift_iter_end(it);
-        pg_mcxt_delete(cc.tmpcx);
+        pg_mcxt_delete(cc.tmpcx.as_ref());
         res?;
         (&mut *plan).stats.verified = n;
         Ok(n)

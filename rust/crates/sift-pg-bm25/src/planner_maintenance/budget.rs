@@ -1,49 +1,58 @@
 #[cfg(feature = "testing")]
-use crate::bm25::{sift_mem_assert_within, sift_mem_end, sift_mem_init_sub};
-use crate::bm25::{sift_mem_budget_bytes, sift_mem_trim_if_free};
+use crate::bm25::{sift_mem_assert_within, sift_mem_end};
+use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub, sift_mem_trim_if_free};
 use crate::index_access::in_context;
 use core::ffi::CStr;
 use core::marker::PhantomData;
-#[cfg(feature = "testing")]
-use core::ptr;
+use core::ptr::NonNull;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
-#[cfg(feature = "testing")]
 use sift_pg_base::abi::engine::CMemTracker;
-#[cfg(feature = "testing")]
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::{McxtRef, guard};
 
 /// The memory that a step of maintenance may use in a context. Test builds check that it does.
-pub(super) struct Budget<'cx> {
+pub(crate) struct Budget<'cx> {
     pub bytes: usize,
     #[cfg(feature = "testing")]
-    tracker: *mut CMemTracker,
+    tracker: NonNull<CMemTracker>,
     cx: PhantomData<McxtRef<'cx>>,
 }
 
 impl<'cx> Budget<'cx> {
     #[cfg(feature = "testing")]
     pub(super) fn new(name: &'static CStr, cx: McxtRef<'cx>) -> Result<Self, SiftError> {
-        Self::track(name, cx, cx.alloc(CMemTracker::default())?)
+        Self::build(name, cx, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1))
     }
 
     #[cfg(feature = "testing")]
     pub(super) fn check_context(name: &'static CStr, cx: McxtRef<'_>) -> Result<(), SiftError> {
         let mut tracker = CMemTracker::default();
-        let checked = Budget::track(name, cx, &mut tracker)?.check();
+        let checked =
+            Budget::track(name, cx, &mut tracker, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1))?.check();
         // SAFETY: the tracker borrows its context. Only its memory reservation is released.
         unsafe { sift_mem_end(&mut tracker) };
         checked
     }
 
-    #[cfg(feature = "testing")]
-    fn track(name: &'static CStr, cx: McxtRef<'cx>, tracker: &'cx mut CMemTracker) -> Result<Self, SiftError> {
-        let bytes = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-        let tracker = ptr::from_mut(tracker);
+    pub(crate) fn build(name: &'static CStr, cx: McxtRef<'cx>, bytes: usize) -> Result<Self, SiftError> {
+        Self::track(name, cx, cx.alloc(CMemTracker::default())?, bytes)
+    }
+    fn track(
+        name: &'static CStr,
+        cx: McxtRef<'cx>,
+        tracker: &'cx mut CMemTracker,
+        bytes: usize,
+    ) -> Result<Self, SiftError> {
+        let tracker = NonNull::from(tracker);
         // SAFETY: the tracker and its context both live for the borrow.
-        guard(|| unsafe { sift_mem_init_sub(tracker, name.as_ptr(), cx.as_ptr(), false, bytes) })?;
-        Ok(Self { bytes, tracker, cx: PhantomData })
+        guard(|| unsafe { sift_mem_init_sub(tracker.as_ptr(), name.as_ptr(), cx.as_ptr(), false, bytes) })?;
+        Ok(Self {
+            bytes,
+            #[cfg(feature = "testing")]
+            tracker,
+            cx: PhantomData,
+        })
     }
 
     #[cfg(not(feature = "testing"))]
@@ -55,14 +64,14 @@ impl<'cx> Budget<'cx> {
     fn watch(&self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
         // SAFETY: the watch ends when the context that holds the tracker is deleted.
-        guard(|| unsafe { super::exports_plan::mem_watch_tracker(self.tracker.cast()) })?;
+        guard(|| unsafe { super::exports_plan::mem_watch_tracker(self.tracker.as_ptr()) })?;
         Ok(())
     }
 
-    pub(super) fn check(&self) -> Result<(), SiftError> {
+    pub(crate) fn check(&self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
         // SAFETY: the budget borrows both the tracker and its context.
-        guard(|| unsafe { sift_mem_assert_within(self.tracker.cast()) })?;
+        guard(|| unsafe { sift_mem_assert_within(self.tracker.as_ptr().cast()) })?;
         Ok(())
     }
 }

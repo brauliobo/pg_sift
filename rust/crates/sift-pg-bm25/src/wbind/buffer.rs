@@ -1,8 +1,8 @@
 use super::bind::bind_stats;
 use crate::consts::SIFT_WBUF_FORMAT_FIELDS;
 use crate::eval_abi::{
-    CEvalLeaf, CEvalNode, CPhraseCheck, CSiftPlan, CWbufHit, CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT,
-    EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg, eval_mtab_inc, eval_tidbridge_probe_tid,
+    CEvalLeaf, CEvalNode, CPhraseCheck, CSiftPlan, CWbufHit, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR,
+    SIFT_TIDPROBE_NO, eval_tidbridge_probe_tid,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::planner_maintenance::wread::WbufReader;
@@ -47,20 +47,10 @@ unsafe fn node_may_match(p: &CSiftPlan, node: &CEvalNode, bloom: WbufBloom<'_>) 
         }
     }
 }
-unsafe fn ensure_mtab_ent(
-    lf: &mut CEvalLeaf,
-    mcxt: Option<&sift_abi::HostMemCtx>,
-    key: &[u8],
-    slot: &mut *mut CWbufTermEnt,
-) {
-    unsafe {
-        if slot.is_null() {
-            let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
-            kbuf[..key.len()].copy_from_slice(key);
-            *slot = eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false);
-        }
-        (**slot).df += 1;
-    }
+fn term_key(bytes: &[u8]) -> [u8; SIFT_MAX_TERM_BYTES + 1] {
+    let mut term = [0; SIFT_MAX_TERM_BYTES + 1];
+    term[..bytes.len()].copy_from_slice(bytes);
+    term
 }
 /// Whether a page with this filter can hold a match, or a document that the scores count.
 ///
@@ -254,7 +244,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let nl = p.nleaves.max(0) as usize;
         let tab = wbuf_tab_build(p);
         let mut hit = vec![false; nl];
-        let mut ent: Vec<*mut CWbufTermEnt> = vec![ptr::null_mut(); nl];
+        let mut frequencies = vec![0u32; nl];
         let mut best = vec![0u8; nl];
         let mut touched: Vec<i32> = Vec::with_capacity(nl);
         let mut pos_at = vec![0..0; nl];
@@ -264,14 +254,15 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let mut pbs: Vec<Vec<u32>> = (0..max_pterms).map(|_| Vec::new()).collect();
         let mut hits: Vec<CWbufHit> = Vec::new();
         let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
-        let (dir, index) = ((&*p.st).dir, (&*p.st).index);
+        let entries = crate::dispatch::live::pg_dir_segs(&*(*p.st).dir);
+        let index = (*p.st).index;
         let fields = p.scoring && p.fmask != 0;
 
         for &wi in p.wbufno.iter() {
             if p.capped {
                 break;
             }
-            let entry = &*eval_dir_seg(dir, wi);
+            let entry = &entries[wi as usize];
             let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
             let mut docs = WbufReader::open(TextIndex::from_raw(index), entry, p.nphr > 0)?;
             let mut seen = 0u64;
@@ -324,7 +315,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 }
                                 let lf = &mut leaves[ku];
                                 if lf.scoring && p.scoring {
-                                    ensure_mtab_ent(lf, p.mcxt.as_ref(), tslice, &mut ent[ku]);
+                                    frequencies[ku] += 1;
                                     if best[ku] == 0 {
                                         touched.push(k);
                                     }
@@ -344,9 +335,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                             }
                             hit[wi_l] = true;
                             if counts {
-                                let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
-                                kbuf[..tlen].copy_from_slice(tslice);
-                                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt.as_ref(), kbuf.as_ptr(), 1, false);
+                                lf.wbuf_term(p.mcxt.as_ref(), term_key(tslice))?.df += 1;
                                 if best[wi_l] == 0 {
                                     touched.push(wi_l as i32);
                                 }
@@ -372,7 +361,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                             if !hit[gi] {
                                 hit[gi] = true;
                                 if counts {
-                                    ensure_mtab_ent(lf, p.mcxt.as_ref(), ntext, &mut ent[gi]);
+                                    frequencies[gi] += 1;
                                 }
                             }
                             if counts {
@@ -443,6 +432,12 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
             }
             if !p.no_reads {
                 docs.note_walked()?;
+            }
+        }
+        for (leaf, df) in opt_slice_mut(p.leaves, nl).iter_mut().zip(frequencies) {
+            if df > 0 {
+                let term = term_key(QNodeView::from_ref(&*leaf.node).text);
+                leaf.wbuf_term(p.mcxt.as_ref(), term)?.df = df;
             }
         }
         if hits.len() > 1 {

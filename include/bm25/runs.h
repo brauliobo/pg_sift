@@ -6,12 +6,6 @@ extern void (*const sift_vtbl_bm25_host[])(void);
 #include "bm25/query/query.h"
 #include "core/host.h"
 typedef struct SiftHitSpill SiftHitSpill;
-extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered);
-extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score);
-extern void sift_hitspill_finish(SiftHitSpill *s);
-extern bool sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score);
-extern bool sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score);
-extern void sift_hitspill_end(SiftHitSpill *s);
 #include "core/cachebudget.h"
 typedef struct SiftDirSnapshot SiftDirSnapshot;
 typedef struct SiftIndexState
@@ -317,54 +311,6 @@ typedef struct RankWork
 	int64		attab_base;
 	uint64		attab_unk;
 } RankWork;
-struct SiftRanker
-{
-	SiftPlan   *plan;
-	SiftVerifyFn verify;
-	void	   *arg;
-	MemoryContext tmpcx;
-	RankSeg    *seg;
-	Unit	   *unit;				/* the units, when a search that orders or shares them has asked for them */
-	int64		nunit;
-	bool		units_built;
-	bool		windowed;			/* at least one scoring term reads its bounds in windows */
-	float4		floor;				/* the K-th score of the search a widened one repeats: the repeat finds hits above it only (-infinity: none) */
-	bool		deferred;			/* the plan's wide leaves read their top terms only: a search whose K-th score does not settle them widens the plan and goes again */
-	int			mode;				/* SiftRankMode */
-	bool		by_maxub;			/* unit is sorted by descending bound (else by segment, ascending gid) */
-	RankWork   *wk;
-	float4	   *leafub;				/* [leaf] scratch: its ub in the current block */
-	int		   *ord;				/* [leaf] scratch: the leaves present in the block, best bound first */
-	double	   *rest;				/* [leaf] scratch: the bounds of the leaves after ord[i], summed in double */
-	int64		k;
-	int64		K;					/* hits kept by the current search */
-	SiftHit    *hit;				/* keyed by the visible tuple's ctid */
-	HTAB	   *hot;				/* visible ctid -> index entry, where they differ */
-	int64		nhit;
-	int64		hitcap;				/* slots of hit */
-	int64		pos;
-	bool		spill_all;
-	SiftHitSpill *spill;			/* an unbounded search that outgrew work_mem keeps its hits here, sorted, instead of in hit (nhit counts them) */
-	bool		spill_ok;			/* the search may spill: no limit, not shared with other participants, and the host has a sorter */
-	bool		spill_ready;		/* spill_head is the hit at pos */
-	SiftHit		spill_head;
-	bool		searched;
-	int64		fb_read0;			/* ... and what it had read and kept when the last search ended */
-	int64		fb_kept0;
-	bool		dropping;			/* the consumer drops hits: the next search asks for what its rows take (sift_rank_feedback) */
-	int64		fb_read;
-	int64		fb_kept;
-	int64		fb_want;
-	bool		complete;
-	bool		ties;				/* the search keeps every hit that ties with its worst one; nothing is asked after them (sift_rank_ties) */
-	float4	   *group_floor;		/* the first search starts above this k-th score, which the scans of the other partitions of the LIMIT raised (sift_rank_group_floor) */
-	SiftPar    *par;				/* parallel: the first search is shared with the other participants */
-	bool		par_active;			/* ... and is running now */
-	bool		par_seg;			/* Format 2.1: per-segment/superblock-range dispatch without DSA Unit[] */
-	PosCtx	   *phrpos;
-	int			verify_seg;
-	bool		posok;				/* the phrase walkers sit on the current unit's groups */
-};
 #include "core/sift.h"
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_run_docs;

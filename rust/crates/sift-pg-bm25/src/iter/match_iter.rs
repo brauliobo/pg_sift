@@ -2,8 +2,7 @@ use super::cursor::seg_cursor_rs;
 use crate::bitmap_api::cur_seek;
 use crate::eval_abi::{
     CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB,
-    SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range, eval_cur_seek_eq, eval_phrases_hold,
-    eval_posctx_bind_leaf, eval_posctx_create, eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
+    SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
 };
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err};
 use crate::liveness::seg_live_mask_rs;
@@ -120,8 +119,7 @@ unsafe fn iter_merge(
             let ic = &opt_slice(it.curs, ns)[s];
             let leafpc = opt_slice(ic.leafpc, p.nleaves.max(1) as usize);
             for &lf in opt_slice(p.pleaf, p.npleaf as usize) {
-                let pc = *leafpc[lf as usize];
-                eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid)?;
+                crate::phrase_api::bind_leaf(&mut *it.pos, lf, &mut *(*leafpc[lf as usize]).cast(), g.gid)?;
             }
         }
         let mut off = g.off;
@@ -184,7 +182,7 @@ unsafe fn iter_merge(
                         while bits != 0 {
                             let low = bits & bits.wrapping_neg();
                             let o = k * 64 + bits.trailing_zeros() as usize;
-                            let ok = eval_phrases_hold(it.pos, s as i32, page as i32, o as i32);
+                            let ok = crate::phrase_api::phrases_hold(&mut *it.pos, s as i32, page as i32, o as i32);
                             if !ok {
                                 *mw &= !low;
                             }
@@ -255,7 +253,7 @@ pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> 
                 && it.next_sb >= it.sb_end
             {
                 let (mut lo, mut hi) = (0u32, 0u32);
-                let ok = eval_call_next_range(nr_cb, it.range_arg, &raw mut lo, &raw mut hi)?;
+                let ok = crate::dispatch::host_try(|| nr_cb(it.range_arg, &mut lo, &mut hi))?;
                 if !ok {
                     return Ok(false);
                 }
@@ -355,7 +353,7 @@ pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*
         it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
-            it.pos = eval_posctx_create(plan);
+            it.pos = crate::phrase_api::posctx_create(p);
             it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?;
         }
         if p.heap {
@@ -378,7 +376,7 @@ pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*
             if !rc.is_null() && zero {
                 let scored = seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx)?;
                 if !scored.is_null() {
-                    rc = eval_andnot_cursor(ptr::null_mut(), cx, rc, scored)?;
+                    rc = eval_andnot_cursor(None, cx, &mut *rc, &mut *scored)?.0.as_ptr();
                 }
             }
             root_sl[s] = rc.cast();
@@ -417,15 +415,13 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
                 for s in 0..nsegs {
                     let g = opt_slice(it.grp, nsegs)[s];
                     if !g.is_null() && (&*g).gid == sb {
-                        let sg = if !it.sure.is_null() {
-                            let su = opt_slice(it.sure, nsegs)[s];
-                            if !su.is_null() { eval_cur_seek_eq(su, sb) } else { ptr::null() }
-                        } else {
-                            ptr::null()
-                        };
+                        let sg = opt_slice(it.sure, nsegs)
+                            .get(s)
+                            .and_then(|&su| su.cast::<crate::SiftCur>().as_mut())
+                            .and_then(|cur| crate::bitmap_api::cur_seek_eq(cur, sb));
                         iter_merge(it, s, &*g, false, bmask.as_mut())?;
-                        if !sg.is_null() {
-                            iter_merge(it, s, &*sg, true, bmask.as_mut())?;
+                        if let Some(group) = sg {
+                            iter_merge(it, s, group, true, bmask.as_mut())?;
                         }
                     }
                 }

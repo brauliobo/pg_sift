@@ -167,7 +167,7 @@ pub(super) fn score_ref_of(w: &CSiftSegmentWriter<'_>) -> CSiftScoreRef {
 }
 pub(super) unsafe fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(w.mcxt));
+        let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.ndocs == 0 {
                 return Err(SiftError::invariant("sift: segment terms without docs"));
@@ -201,7 +201,7 @@ pub(super) unsafe fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<()
 }
 pub(super) unsafe fn start_terms(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(w.mcxt));
+        let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.slots.is_some() {
                 finish_docs_rs(w)?;

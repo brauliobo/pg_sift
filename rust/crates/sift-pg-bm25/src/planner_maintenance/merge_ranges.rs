@@ -200,7 +200,7 @@ impl<'a> ParallelMerge<'a> {
                 return None;
             }
             let generation = sift_store_new_gen(index);
-            let shared = unwrap_or_raise(BuildShare::joined(shared));
+            let shared = unwrap_or_raise(BuildShare::joined(shared.cast::<BuildShare>().as_ref()));
             Some(Self { leader, shared, generation, cuts: cuts.len() as c_int, workers })
         })
         .map_err(Into::into)
@@ -350,12 +350,14 @@ fn merge_as_worker(shared: &BuildShare, index: &HostRel, seg: &DsmSegment) -> Re
 /// # Safety
 /// Called by PostgreSQL with the shared memory of `ParallelMerge`.
 pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
-    pg_call(ptr::null_mut(), || {
+    pg_call(None, || {
         let mut worker = [0usize; 16];
         let worker = worker.as_mut_ptr().cast::<c_void>();
         let begun = host::worker_begin(worker, toc, seg.cast())?;
         // SAFETY: PostgreSQL gives the worker its segment, which holds the state that the leader set up.
-        unsafe { merge_as_worker(BuildShare::joined(begun.shared)?, &*begun.index, &*seg) }?;
+        unsafe {
+            merge_as_worker(BuildShare::joined(begun.shared.cast::<BuildShare>().as_ref())?, &*begun.index, &*seg)
+        }?;
         // SAFETY: the worker has begun above.
         guard(|| unsafe { sift_par_worker_end(worker.cast()) })?;
         Ok(())

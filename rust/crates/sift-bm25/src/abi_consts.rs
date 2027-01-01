@@ -38,7 +38,6 @@ pub const SIFT_SEG_DIRTY: u16 = 0x0001;
 pub const SIFT_SEG_POSITIONS: u16 = 0x0002;
 pub const SIFT_SEG_WBUF_SEALED: u8 = 3;
 pub const SIFT_SEMI_MAX_SET: u64 = 65536;
-pub const SIFT_SEMI_OVER: c_int = -1;
 pub const SIFT_STEM_NONE: u8 = 0;
 pub const SIFT_STEM_TS: u8 = 2;
 pub const SIFT_TERM_FMT11: u8 = 0x80;

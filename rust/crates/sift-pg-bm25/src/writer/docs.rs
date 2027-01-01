@@ -24,19 +24,18 @@ pub unsafe fn sift_rs_r3_segw_begin<'cx>(
     budget: usize,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
     unsafe {
-        let wt = wt.as_ptr();
         let mcxt = Some(mcxt);
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(mcxt));
+        let _old_mcxt = crate::dispatch::switch_context(mcxt);
         let res = (|| -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
             let w = CSiftSegmentWriter::allocate(mcxt)?;
-            w.wt = wt;
+            w.wt = wt.as_ptr();
             w.seg_gen = seg_gen;
-            w.fmt = write_segfmt(seg_wt_bm25_f21(wt));
+            w.fmt = write_segfmt(seg_wt_bm25_f21(Some(wt)));
             w.mcxt = mcxt;
             w.rf = *rf;
             w.positions = positions;
             w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
-            w.sw = seg_sw_begin(wt, seg_gen)?;
+            w.sw = seg_sw_begin(wt.as_ptr(), seg_gen)?;
             let offmask = zero_slots(mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)?;
             w.slotcap = SIFT_MAX_OFFSET as u32;
             w.slots = Some(DocSlots { offmask, dl: zero_slots(mcxt, w.slotcap as usize)?, fdl: &mut [] });
@@ -57,7 +56,7 @@ pub unsafe fn sift_rs_r3_segw_begin<'cx>(
 }
 pub unsafe fn sift_rs_r3_segw_fields(w: &mut CSiftSegmentWriter<'_>, nfields: c_int) -> Result<(), SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(w.mcxt));
+        let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.ndocs != 0 || nfields <= 0 || (nfields as usize) > SIFT_MAX_FIELDS {
                 return Err(SiftError::invariant("sift: field lengths after the first doc or invalid field count"));
@@ -89,7 +88,7 @@ pub unsafe fn sift_rs_r3_segw_fields(w: &mut CSiftSegmentWriter<'_>, nfields: c_
 }
 pub(crate) unsafe fn configure_columns(w: &mut CSiftSegmentWriter<'_>, layout: u16) -> Result<(), SiftError> {
     unsafe {
-        let _context = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(w.mcxt));
+        let _context = crate::dispatch::switch_context(w.mcxt);
         w.attr = AttributeLayout::new(usize::from(layout & 255), (layout >> 8) as u8)?;
         #[cfg(feature = "host-pg")]
         if layout == 0 {

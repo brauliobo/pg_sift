@@ -1,7 +1,5 @@
 use crate::host::unwrap_or_raise;
-use crate::{SiftSegEntry, SiftTermInfo};
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::HostRel;
+use core::ffi::c_int;
 use sift_pg_base::pg_leaf;
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {
@@ -26,43 +24,6 @@ pub(crate) fn pg_lz4_decompress(src: &[u8], dst: &mut [u8]) -> c_int {
     // SAFETY: the host reads `n` bytes and writes at most `raw`.
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: from, p1: to, i1: n, i2: raw).try_run()) }.i3
         as i32
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn pg_walk_visit_try(
-    cb: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            c_int,
-            *const SiftTermInfo,
-            *const u64,
-            *const u8,
-            *const u16,
-            c_int,
-        ),
-    >,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
-    let Some(f) = cb else {
-        return Ok(());
-    };
-    unsafe { crate::dispatch::host_try(|| f(arg, term, len, info, keys, tf, dl, n)) }
-}
-#[inline]
-pub(crate) unsafe fn pg_call_mostly_dead_try(
-    cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
-    index: &HostRel,
-    e: *const SiftSegEntry,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe { crate::dispatch::host_try(|| cb(index.as_ptr().cast(), e)) }
 }
 /* ---- Knobs & phase visits (op 23) ---- */
 #[inline]

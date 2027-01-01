@@ -5,7 +5,6 @@ use crate::index_access::document::{BuildRow, IndexedValue, KeyText};
 use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_mem_sample, bm25a_rel_name};
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::stored::Stored;
-use crate::index_access::temp_file::SearchTempFile;
 use crate::index_access::{check_interrupts, child_context};
 use core::ptr;
 use sift_bm25::SIFT_FIELD_SEP;
@@ -14,6 +13,7 @@ use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_base::pg::{SpillFile, SpillPos};
 use sift_pg_base::sys::pg;
 
 const PAGE: usize = 4096;
@@ -23,7 +23,7 @@ pub(crate) struct BuildText<'a> {
     context: McxtRef<'a>,
     bytes: Vec<u8>,
     room: usize,
-    file: Option<SearchTempFile<'a>>,
+    file: Option<SpillFile>,
     len: usize,
 }
 
@@ -46,7 +46,7 @@ impl<'a> BuildText<'a> {
             return Err(SiftError::invariant("sift: a build document exceeds the maximum text size"));
         }
         if self.file.is_none() && bytes.len() > self.room - self.len {
-            self.file.insert(SearchTempFile::create(self.context)?).write(&self.bytes)?;
+            self.file.insert(SpillFile::for_query()?).write(&self.bytes)?;
         }
         match &mut self.file {
             Some(file) => file.write(bytes)?,
@@ -58,7 +58,10 @@ impl<'a> BuildText<'a> {
 
     pub(crate) fn read_at(&mut self, offset: usize, bytes: &mut [u8]) -> Result<(), SiftError> {
         match &mut self.file {
-            Some(file) => file.read_at(offset, bytes)?,
+            Some(file) => {
+                file.seek(SpillPos::after(offset as u64))?;
+                file.read(bytes)?;
+            }
             None => bytes.copy_from_slice(&self.bytes[offset..offset + bytes.len()]),
         }
         Ok(())
@@ -184,7 +187,7 @@ impl JsonbWalkHost for ValueText<'_, '_> {
 
 fn output_too_large(bs: &BuildCtx<'_>) -> SiftError {
     // SAFETY: the index is open during its build.
-    let name = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index.as_ptr())) };
+    let name = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
     PgError::new(INSUFFICIENT_RESOURCES, format!("a converted key of index \"{name}\" exceeds its build memory budget"))
         .hint("Increase maintenance_work_mem.")
         .into()

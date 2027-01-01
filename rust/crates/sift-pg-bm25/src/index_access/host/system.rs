@@ -1,4 +1,4 @@
-use crate::host::pg_pfree;
+pub(crate) use crate::host::pg_pfree as bm25a_pfree;
 use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::doc::*;
 pub(crate) use crate::index_access::host::funcs::*;
@@ -57,26 +57,20 @@ use sift_pg_sys::pg::get_rel_name;
 /* ---- Direct reuses of existing pg_* / ffi_pg primitives ---- */
 pub(crate) use crate::host::pg_alloc as bm25a_palloc_try;
 pub(crate) use crate::host::pg_check_interrupts as bm25a_check_interrupts_try;
-pub(crate) use crate::host::pg_check_stack as bm25a_check_stack_try;
 pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
 pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;
 pub(crate) use crate::host::pg_mcxt_reset as bm25a_mcxt_reset;
-pub(crate) unsafe fn bm25a_pfree(ptr: *mut u8) {
-    if !ptr.is_null() {
-        unsafe { pg_pfree(ptr) };
-    }
-}
 pub(crate) use crate::host::pg_mem_sample as bm25a_mem_sample;
 pub(crate) unsafe fn bm25a_mcxt_create_try(
     parent: &HostMemCtx,
-    name: *const c_char,
+    name: &'static core::ffi::CStr,
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
     guarded_call(|| unsafe {
         if tracked {
-            crate::bm25::sift_mem_allocset_create(parent.as_ptr(), name)
+            crate::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr())
         } else {
-            sift_pg_sys::pg::AllocSetContextCreateInternal(parent.as_ptr().cast(), name, 0, 1024, 8192).cast()
+            sift_pg_sys::pg::AllocSetContextCreateInternal(parent.as_ptr().cast(), name.as_ptr(), 0, 1024, 8192).cast()
         }
     })
 }
@@ -120,9 +114,9 @@ pub(crate) fn bm25a_alloc_small_max() -> usize {
 pub(crate) fn bm25a_format_version() -> c_int {
     unsafe { sift_format_version }
 }
-pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
+pub(crate) unsafe fn bm25a_rel_name(rel: &HostRel) -> *const c_char {
     // SAFETY: `rel` is a live `Relation`.
-    unsafe { crate::pg::externs::sift_r3_host_rel_name(rel) }
+    unsafe { crate::pg::externs::sift_r3_host_rel_name(rel.as_ptr()) }
 }
 pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
@@ -133,28 +127,9 @@ pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: &HostRel, out: &mut u32) -> Res
 pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: &HostRel) -> Result<u32, SiftError> {
     guarded_call(|| unsafe { RelationGetNumberOfBlocksInFork(rel.as_ptr(), 0) })
 }
-#[inline]
-pub(crate) unsafe fn varlena_slice(t: *const u8) -> (*const u8, usize) {
-    // SAFETY: `t` points to a detoasted/unpacked PostgreSQL varlena (`VARDATA_ANY`/`VARSIZE_ANY_EXHDR`).
-    unsafe {
-        let b0 = *t;
-        if (b0 & 1) != 0 {
-            (t.add(1), usize::from(b0 >> 1).saturating_sub(1))
-        } else {
-            let sz = (t.cast::<u32>().read_unaligned() >> 2) as usize;
-            (t.add(4), sz.saturating_sub(4))
-        }
-    }
-}
-pub(crate) unsafe fn bm25a_text_slice(t: *mut c_void, ptr_out: &mut *const u8, len_out: &mut c_int) {
-    // SAFETY: `t` is a live unpacked `text *`.
-    let (p, n) = unsafe { varlena_slice(t.cast()) };
-    *ptr_out = p;
-    *len_out = n as c_int;
-}
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(d: u64) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     guarded_call(|| unsafe {
-        crate::pg::server::pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize)).cast()
+        crate::pg::server::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(d as usize)).cast()
     })
 }
 pub(crate) fn bm25a_cstring_to_text_try(bytes: &[u8]) -> Result<*mut sift_abi::handles::Varlena, SiftError> {

@@ -4,8 +4,7 @@ use crate::kernels::sift_kern;
 use crate::posting_tf_api::sift_post_group_tf;
 use crate::rank_abi::block_pages;
 use crate::rank_abi::{
-    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_post_block_tf, sum_margin,
-    term_blk_bounds,
+    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_post_block_tf, sum_margin, term_blk_bounds,
 };
 use crate::rank_bounds::term_bound_find_rs;
 use crate::seg_abi::OffsetMask;
@@ -20,7 +19,9 @@ const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
 pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
 pub(crate) fn seg_rewind_rs(rs: &mut RankSeg) {
-    unsafe { rank_cur_rewind_list(rs.cs.posting) };
+    for pc in &mut rs.cs.posting {
+        crate::posting_tf_api::post_rewind(unsafe { pc.write() });
+    }
     rs.epoch = rs.epoch.wrapping_add(1);
 }
 pub(crate) unsafe fn term_locate_bound(seg: &mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm, gid: u32) {

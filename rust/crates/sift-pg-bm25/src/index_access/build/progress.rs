@@ -176,28 +176,29 @@ unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
     // SAFETY: build_home_init_rs registers this callback for the initialized file set.
     unsafe { FileSetDeleteAll(arg.cast()) }
 }
-pub(crate) unsafe fn build_home_init_rs(
-    cxt: *mut sift_abi::HostMemCtx,
+pub(crate) unsafe fn build_home_init_rs<'a>(
+    cxt: &'a sift_abi::HostMemCtx,
     shared: Option<&BuildShare>,
     worker: c_int,
     resident_budget: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<&'a mut crate::runs::CRunHome, SiftError> {
     guarded_call(|| unsafe {
         let a = requests::RunHome::run_checked(|r| {
             r.budget = resident_budget as u64;
             r.worker = i64::from(worker);
-            r.context = cxt.cast();
+            r.context = cxt.as_ptr().cast();
             r.fileset = shared.map_or(ptr::null_mut(), BuildShare::as_ptr).cast();
         });
         if shared.is_none() {
             let fs = a.shared;
             FileSetInit(fs.cast());
-            rs_register_drop(cxt, fs.cast(), drop_fileset);
+            rs_register_drop(cxt.as_ptr(), fs.cast(), drop_fileset);
         }
-        a.home
+        &mut *a.home.cast()
     })
 }
-pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut sift_abi::HostParallelLeader) -> Result<(), SiftError> {
+pub(crate) unsafe fn build_par_wait_end_rs(ldr: &sift_abi::HostParallelLeader) -> Result<(), SiftError> {
+    let ldr = ldr.as_ptr();
     unsafe {
         guarded_call(|| {
             sift_par_wait(ldr);

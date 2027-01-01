@@ -5,13 +5,14 @@ use crate::index_access::{pack_tid, unpack_tid};
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, RelFields, guard};
 use sift_pg_base::sys::pg::{self, BlockIdData, ItemPointerData, TupleTableSlot};
 
 /// Reads the rows of a table that the active snapshot sees, and their documents in one of its indexes.
 pub(crate) struct VisibleRows<'a> {
-    visibility: *mut CSiftVis,
-    slot: *mut TupleTableSlot,
+    visibility: PgRef<'a, CSiftVis>,
+    slot: PgRef<'a, TupleTableSlot>,
     keys: Option<RowKeys<'a>>,
 }
 
@@ -48,27 +49,29 @@ impl<'a> VisibleRows<'a> {
         if !pg::ActiveSnapshotSet() {
             return Err(SiftError::invariant("sift: rows are read without a snapshot").into());
         }
-        let visibility: *mut CSiftVis = cx.zeroed::<CSiftVis>()?.leak();
+        let visibility = unsafe { PgRef::from_raw(cx.zeroed::<CSiftVis>()?.leak()) }
+            .ok_or_else(|| SiftError::invariant("missing visibility state"))?;
         let (index, version) = directory.map_or((core::ptr::null_mut(), 0), |read| (read.index.as_ptr(), read.version));
         // SAFETY: the relations are open, a snapshot is active, and the parts are made in `cx`.
         let slot = cx.switch(|| {
             guard(|| unsafe {
-                sift_vis_begin(visibility, table.as_ptr(), pg::GetActiveSnapshot().cast(), index, version);
+                sift_vis_begin(visibility.as_ptr(), table.as_ptr(), pg::GetActiveSnapshot().cast(), index, version);
                 pg::table_slot_create(table.as_ptr().cast(), core::ptr::null_mut())
             })
         })?;
         // SAFETY: the index is open, and the slot is one of its table.
-        let keys = documents_of.map(|index| unsafe { RowKeys::open(index.as_ptr(), slot, cx) }).transpose()?;
+        let slot = unsafe { PgRef::from_raw(slot) }.ok_or_else(|| SiftError::invariant("missing table slot"))?;
+        let keys = documents_of.map(|index| unsafe { RowKeys::open(index, slot, cx) }).transpose()?;
         Ok(Self { visibility, slot, keys })
     }
 
-    pub(crate) const fn visibility(&self) -> *mut CSiftVis {
-        self.visibility
+    pub(crate) fn visibility(&self) -> *mut CSiftVis {
+        self.visibility.as_ptr()
     }
 
     /// Reads the version that the snapshot sees of the row at `key`, and returns where it is.
     pub(crate) fn fetch(&mut self, key: u64) -> Result<Option<u64>, PgError> {
-        let (visibility, slot) = (self.visibility, self.slot);
+        let (visibility, slot) = (self.visibility.as_ptr(), self.slot.as_ptr());
         let mut tid = item_pointer(key);
         // SAFETY: the visibility and the slot belong to the table, and no document of the last row is borrowed.
         let found = guard(|| unsafe { sift_vis_fetch(visibility, (&raw mut tid).cast(), slot.cast()) })?;
@@ -91,7 +94,7 @@ impl<'a> VisibleRows<'a> {
     }
 
     pub(crate) fn close(self) -> Result<(), PgError> {
-        let (visibility, slot) = (self.visibility, self.slot);
+        let (visibility, slot) = (self.visibility.as_ptr(), self.slot.as_ptr());
         self.keys.map(RowKeys::close).transpose()?;
         // SAFETY: nothing uses the parts any more.
         guard(|| unsafe {

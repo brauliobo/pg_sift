@@ -2,7 +2,7 @@ use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats, CSiftQuery,
     CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED, SIFT_BIND_NO_READS, SIFT_BIND_SCORE,
-    SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX, eval_dir_nsegs, eval_limit_plan_expansions, eval_limit_query_leaves,
+    SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX, eval_limit_plan_expansions, eval_limit_query_leaves,
     eval_max_expansions, eval_query_leaves_err, eval_sr_prefetch_multi,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res};
@@ -260,7 +260,7 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
     unsafe {
         let st = &*st;
-        let n = eval_dir_nsegs(st.dir) as usize;
+        let n = crate::dispatch::live::pg_dir_segs(&*st.dir).len();
         for &seg in opt_slice(st.priv_segs, n) {
             if let Some(seg) = seg.as_mut() {
                 sift_seg_close(seg);
@@ -414,7 +414,7 @@ pub(crate) unsafe fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
             for (s, seg) in p.segments.iter().enumerate() {
                 let sr = &seg.sr;
                 for t in leaf.seg_terms(s) {
-                    if t.blob.is_null()
+                    if !t.resident()
                         && let Some((off, len)) = crate::posting_api::uncached_blob_range(sr, &t.info)
                     {
                         ranges.push(crate::dispatch::eval::EvalMultiRange { sr, off, len });

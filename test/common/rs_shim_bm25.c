@@ -99,20 +99,6 @@ sift_bm25_pg_context(int64 arg_i0, void **arg_p0, uint64 *arg_u0, SiftErrBuf *er
 }
 
 __attribute__((weak)) SiftStatus
-sift_bm25_pg_free(void *arg_p0, SiftErrBuf *err)
-{
-	SiftStatus	st;
-
-	RS_SHIM_TRY(err, st)
-	{
-		if (arg_p0 != NULL)
-			pfree(arg_p0);
-	}
-	RS_SHIM_CATCH();
-	return st;
-}
-
-__attribute__((weak)) SiftStatus
 sift_bm25_pg_float(double arg_f0, void *arg_p0, SiftErrBuf *err)
 {
 	SiftStatus	st;
@@ -161,8 +147,6 @@ sift_bm25_pg_regex(int64 arg_i0, int64 *arg_i1, void *arg_p0, void **arg_p1, int
 			pg_regfree((regex_t *) arg_p0);
 			pfree(arg_p0);
 		}
-		else if (sub == 5)
-			*arg_i1 = pg_encoding_mblen(GetDatabaseEncoding(), (const char *) arg_p0);
 		else
 			elog(ERROR, "sift_bm25_pg_regex: no stand-in for sub %d", sub);
 	}

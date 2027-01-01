@@ -426,7 +426,7 @@ pub(crate) unsafe fn count_grouped(
             Ok(())
         })();
         sift_iter_end(it);
-        pg_mcxt_delete(cc.tmpcx);
+        pg_mcxt_delete(cc.tmpcx.as_ref());
         res?;
         (*plan).stats.verified = total;
         Ok(total)

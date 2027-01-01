@@ -24,46 +24,23 @@ pub(crate) mod shared_build;
 pub(crate) mod sorted_docs;
 pub(crate) mod sqlstate;
 pub(crate) mod stored;
-pub(crate) mod temp_file;
 #[cfg(feature = "testing")]
 pub(crate) mod test_gate;
 pub mod ts;
 pub(crate) mod unique;
 pub(crate) mod visible_rows;
-use crate::pg::externs::sift_pg_raise_status;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 #[inline]
-pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub(crate) fn pg_call<T>(rel: Option<&HostRel>, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
-        let mut frame = sift_pg_base::pg::frame::CSiftFfiFrame::default();
-        let mut eb = SiftErrBuf::default();
-        let mut out: Option<T> = None;
-        let fp = &raw mut frame;
-        let st = sift_pg_base::guard::framed(fp, rel, || {
-            crate::guard::run_ffi(&mut eb, || {
-                out = Some(f()?);
-                Ok(())
-            })
-        });
-        if st != SiftStatus::Ok {
-            drop(out);
-            sift_pg_raise_status(fp.cast(), st, &eb);
-        }
-        match out {
-            Some(v) => v,
-            None => sift_pg_raise_status(fp.cast(), SiftStatus::ErrInvariant, &eb),
-        }
+        sift_pg_base::pg::entry::run(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), || f().map_err(Into::into))
     }
 }
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
     unsafe { crate::dispatch::host_try(f) }
-}
-#[inline]
-pub(crate) unsafe fn guarded_status(err: *mut SiftErrBuf, f: impl FnMut()) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || guarded_call(f)) }
 }
 #[inline]
 pub(crate) fn pack_tid(blk: u32, off: u16) -> u64 {
@@ -84,16 +61,17 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[inline]
-pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_stack_try()) }
-}
-pub(crate) fn create_sub_mcxt(name: &core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) use crate::host::check_stack_err as check_stack_depth;
+pub(crate) fn create_sub_mcxt(name: &'static core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
     let parent = unsafe { sift_pg_base::pg::context(crate::index_access::host::system::bm25a_mcxt_current()) };
     create_child_mcxt(parent, name, tracked)
 }
-fn create_child_mcxt(parent: &HostMemCtx, name: &core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
+fn create_child_mcxt(
+    parent: &HostMemCtx,
+    name: &'static core::ffi::CStr,
+    tracked: bool,
+) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe { host_a::bm25a_mcxt_create_try(parent, name, tracked) }
 }
 pub(crate) fn child_context<'p>(
     parent: McxtRef<'p>,
@@ -129,13 +107,6 @@ pub(crate) fn in_context<T>(
         let cx = new_context(parent, name, tracked)?;
         cx.mcxt().switch(|| body(cx.mcxt()))
     })
-}
-#[inline]
-pub(crate) fn with_mcxt<T>(cx: *mut HostMemCtx, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
-    let _old_mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
-    let res = f();
-    drop(_old_mcxt);
-    res
 }
 pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> T) -> T {
     let mut ctx = core::mem::MaybeUninit::<sift_pg_base::abi::engine::CErrCtx>::uninit();

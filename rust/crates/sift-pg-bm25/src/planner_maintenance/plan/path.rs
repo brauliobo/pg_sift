@@ -1,8 +1,8 @@
 use crate::planner_maintenance::plan::ast::{
     NT_OPEXPR, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT,
-    SIFT_MODE_RANKED, SIFT_PRIV_GATE, SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_iter,
-    list_len, list_ptr_at, make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
-    opt_node_ptr, plan_live, planner_globals, root_info,
+    SIFT_MODE_RANKED, SIFT_PRIV_GATE, SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, make_float8_const,
+    make_int4_const, make_int8_const, make_oid_const, node_inspect, opt_node_ptr, plan_live, planner_globals,
+    root_info,
 };
 use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
 use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
@@ -110,32 +110,30 @@ fn index_work(indexoid: u32, tablespace: u32, queries: PlanList<'_>) -> Result<I
         known: true,
     })
 }
-pub fn dict_cost(index: *mut sift_abi::HostIndexOptInfo, queries: *mut sift_abi::PgList) -> Result<f64, SiftError> {
+pub fn dict_cost(index: PlanIndex<'_>, queries: PlanList<'_>) -> Result<f64, SiftError> {
     let idx = crate::planner_maintenance::plan::ast::idx_info(index);
-    // SAFETY: `queries` is NIL or a live PostgreSQL list passed by the planner caller.
-    let queries = unsafe { PlanList::from_raw(queries.cast()) };
     Ok(index_work(idx.oid as u32, idx.tablespace as u32, queries)?.dict_cost)
 }
 pub(crate) fn query_estimate(
     index: PlanIndex<'_>,
     queries: PlanList<'_>,
 ) -> Result<Option<(f64, f64, f64)>, SiftError> {
-    let idx = crate::planner_maintenance::plan::ast::idx_info(index.as_ptr().cast());
+    let idx = crate::planner_maintenance::plan::ast::idx_info(index);
     let w = index_work(idx.oid as u32, idx.tablespace as u32, queries)?;
     Ok(w.known.then_some((w.est_docs, w.est_postings, w.dict_cost)))
 }
 fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
     let mut queries = ptr::null_mut();
-    for item in list_iter(pi.detail.cast()) {
+    for item in unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(opt_node_ptr) {
         let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
-        for q in list_iter(ic.quals) {
+        for q in unsafe { PlanList::from_raw(ic.quals.cast()) }.iter().map(opt_node_ptr) {
             let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag != NT_OPEXPR {
                 return Ok(PlanList::NIL);
             }
-            queries = list_append(queries, list_ptr_at(ci.child.cast(), 1))?;
+            queries = list_append(queries, opt_node_ptr(unsafe { PlanList::from_raw(ci.child.cast()) }.get(1)))?;
         }
     }
     // SAFETY: `queries` is NIL or a live list built in the planner context.
@@ -145,7 +143,7 @@ pub(crate) fn amcostestimate(root: PlanRoot<'_>, path: PlanNode<'_>, loop_count:
     let pi = node_inspect(path.as_ptr().cast());
     // SAFETY: `IndexPath.indexinfo` is a live `IndexOptInfo`.
     let ii_ref: PlanIndex<'_> = unsafe { plan_live(pi.child)? };
-    let idx = crate::planner_maintenance::plan::ast::idx_info(ii_ref.as_ptr().cast());
+    let idx = crate::planner_maintenance::plan::ast::idx_info(ii_ref);
     let pre = planner_costs::amcost_est(root, path, ii_ref, loop_count)?;
     if pre.quarantine {
         return Ok([pre.startup, pre.total, pre.selectivity, pre.correlation, f64::from_bits(pre.pages)]);
@@ -190,7 +188,7 @@ fn scan_cost_docs(
 fn scan_cost(root: PlanRoot<'_>, rel: PlanRel<'_>, cand: &ScanCand<'_>, ranked: bool) -> Result<ScanCost, SiftError> {
     let mut sc = ScanCost::default();
     let secured = rel_secured(root, rel)?;
-    let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index.as_ptr().cast());
+    let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index);
     if !secured {
         sc.idx = index_work(idx.oid as u32, idx.tablespace as u32, cand.queries)?;
     }
@@ -230,7 +228,7 @@ fn make_path<'a>(
     is_count: bool,
     ko: Option<&KeyedOrder<'a>>,
 ) -> Result<PlanNode<'a>, SiftError> {
-    let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index.as_ptr().cast());
+    let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index);
     let mut priv_l = ptr::null_mut();
     priv_l = list_append(priv_l, make_oid_const(idx.oid as u32)?)?;
     priv_l = list_append(priv_l, make_int4_const(mode)?)?;
@@ -404,7 +402,7 @@ pub(crate) fn cheaper(a: PlanNode<'_>, b: Option<PlanNode<'_>>) -> Result<bool, 
     let g = planner_globals();
     let cost_of = |p: PlanNode<'_>| -> Result<f64, SiftError> {
         let pi = node_inspect(p.as_ptr().cast());
-        let k_c = node_inspect(list_ptr_at(pi.detail.cast(), SIFT_PRIV_K as usize));
+        let k_c = node_inspect(opt_node_ptr(unsafe { PlanList::from_raw(pi.detail.cast()) }.get(SIFT_PRIV_K as usize)));
         let hinted = (k_c.value as i64) > 0;
         Ok(if hinted && pi.number == 0 { pi.startup + pi.rows * g.cpu_tuple_cost } else { pi.total })
     };
@@ -429,7 +427,7 @@ pub(super) fn add_scan_paths<'a>(
     let qpk = crate::planner_maintenance::plan::ast::root_info(root.as_ptr().cast()).pathkeys;
     let shared_hits = if mode != SIFT_MODE_RANKED {
         0.0
-    } else if list_len(qpk) > 1 {
+    } else if unsafe { PlanList::from_raw(qpk.cast()) }.len() > 1 {
         (k as f64).max(est.sc.docs)
     } else {
         k as f64
@@ -531,8 +529,8 @@ pub(super) fn unknown_query_path<'a>(
     host::attach_child(
         cp.as_ptr().cast(),
         opt_node_ptr(filter),
-        list_ptr_at(priv_l.cast(), SIFT_PRIV_GATE as usize),
-        list_ptr_at(priv_l.cast(), SIFT_PRIV_GATE_TO as usize),
+        opt_node_ptr(unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE as usize)),
+        opt_node_ptr(unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE_TO as usize)),
         from,
         to,
     )?;

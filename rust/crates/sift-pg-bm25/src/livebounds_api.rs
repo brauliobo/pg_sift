@@ -25,7 +25,7 @@ use crate::dispatch::io::pg_live2_bounds_read;
 #[cfg(feature = "host-pg")]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
 pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
-pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache_get, segcache_ready};
+pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache_get};
 
 pub(crate) use crate::seg_abi::seg_live_of;
 #[inline]
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
         if seg_ref.fmt < SIFT_SEGFMT_LIVEROWS || (seg_ref.entry.flags & SIFT_SEG_DIRTY) == 0 {
             return false;
         }
-        let mcxt = seg_ref.mcxt;
+        let mcxt = crate::host::context_ptr(seg_ref.context());
         let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
         if !l2.bounds_loaded {
             let l = seg_live_of(&*seg);

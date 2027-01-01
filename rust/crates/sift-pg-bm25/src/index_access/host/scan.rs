@@ -93,14 +93,13 @@ pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Resu
 pub(crate) unsafe fn bm25a_cscan_attr_append(
     pg_handles: &ScanHandles,
     col: c_int,
-    set: *mut i64,
-    nset: c_int,
+    set: sift_pg_base::pg::PgSlice<'_, i64>,
 ) -> Result<(), SiftError> {
     let a = requests::AppendAttribute {
         column: i64::from(col),
-        kind: i64::from(nset),
+        kind: set.len() as i64,
         scan: pg_handles.as_ptr().cast(),
-        data: set.cast(),
+        data: set.into_raw().cast(),
     };
     unsafe { a.invoke() }.map(drop)
 }

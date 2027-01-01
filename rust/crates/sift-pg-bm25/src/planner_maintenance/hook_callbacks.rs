@@ -9,9 +9,8 @@ use crate::planner_maintenance::pg_syms::{
     CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
-use crate::planner_maintenance::plan::ast::{
-    PlanList, PlanNode, PlanQuery, PlanRel, PlanRoot, list_iter, list_len, plan_live,
-};
+use crate::planner_maintenance::plan::ast::opt_node_ptr;
+use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRel, PlanRoot, plan_live};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::pg::INT8OID;
@@ -33,10 +32,10 @@ fn append_score_target_entries(
     named: bool,
 ) -> Result<(), SiftError> {
     let found = host::find_scores(src.map_or(ptr::null_mut(), |n| n.as_ptr().cast()))?;
+    let mut tlen = tl.len() as i16;
     let mut tl = tl.as_ptr().cast();
-    let mut tlen = list_len(tl) as i16;
     let mut added = false;
-    for (i, e) in list_iter(found).enumerate() {
+    for (i, e) in unsafe { PlanList::from_raw(found.cast()) }.iter().map(opt_node_ptr).enumerate() {
         added = true;
         tlen += 1;
         let ps = if named {
@@ -60,7 +59,7 @@ unsafe fn run_upper_arms_rs(
     st: c_int,
     in_rel: PlanRel<'_>,
     out_rel: PlanRel<'_>,
-    ex: *mut c_void,
+    ex: Option<PlanNode<'_>>,
     touches: bool,
 ) {
     let group_agg = pg_layout().upperrel_group_agg;
@@ -69,11 +68,11 @@ unsafe fn run_upper_arms_rs(
             if st == group_agg {
                 let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
             }
-            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
-            sift_agg_live_paths(r, st, in_rel, out_rel, PlanNode::from_raw(ex.cast()), false);
+            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, opt_node_ptr(ex).cast());
+            sift_agg_live_paths(r, st, in_rel, out_rel, ex, false);
         }
         if st == group_agg {
-            sift_agg_live_paths(r, st, in_rel, out_rel, PlanNode::from_raw(ex.cast()), true);
+            sift_agg_live_paths(r, st, in_rel, out_rel, ex, true);
         }
     }
 }
@@ -83,7 +82,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
     name: *const c_char,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    crate::index_access::pg_call(ptr::null_mut(), || {
+    crate::index_access::pg_call(None, || {
         let err = pg_try(|| unsafe {
             let e = McxtRef::from_raw(cx).switch(|| {
                 let e = CopyErrorData();
@@ -105,17 +104,17 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         let mut seen = *seen_slot;
-        let idx = match list_iter(seen).position(|s| equal(s, node.cast())) {
+        let idx = match PlanList::from_raw(seen.cast()).iter().map(opt_node_ptr).position(|s| equal(s, node.cast())) {
             Some(i) => i,
             None => {
-                let nseen = list_len(seen);
+                let nseen = PlanList::from_raw(seen.cast()).len();
                 seen = lappend(seen, node.cast());
                 *seen_slot = seen;
                 nseen
             }
         };
         let want = format!("sift_returning_score_{idx}");
-        for te in list_iter(tlist) {
+        for te in PlanList::from_raw(tlist.cast()).iter().map(opt_node_ptr) {
             let ti = host::node_info(te);
             if ti.junk && opt_cstr_bytes(ti.detail.cast()) == want.as_bytes() {
                 return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
@@ -126,7 +125,7 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
 }
 pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut c_int) {
     unsafe {
-        crate::index_access::pg_call(ptr::null_mut(), || {
+        crate::index_access::pg_call(None, || {
             if kind == 1 {
                 if crate::planner_maintenance::wbuf_stage::staged_any() {
                     pg_try(|| PushActiveSnapshot(GetTransactionSnapshot()))?;
@@ -150,7 +149,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     if !has_am {
         return;
     }
-    crate::index_access::pg_call(ptr::null_mut(), || {
+    crate::index_access::pg_call(None, || {
         let q = host::query_info(parse.cast());
         let cmd = q.command;
         if enable_scan
@@ -159,7 +158,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 || cmd == i64::from(pg_layout().cmd_merge)
                 || q.rowmarks)
         {
-            for rte in list_iter(q.rtable) {
+            for rte in unsafe { PlanList::from_raw(q.rtable.cast()) }.iter().map(opt_node_ptr) {
                 pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
@@ -168,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                     }
                 })?;
             }
-            for cte in list_iter(q.ctes) {
+            for cte in unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(opt_node_ptr) {
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
@@ -202,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         };
         // SAFETY: `parse` is the live query passed by PostgreSQL.
         add_ret(unsafe { plan_live(parse)? })?;
-        for cte in list_iter(q.ctes) {
+        for cte in unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(opt_node_ptr) {
             let cq = host::cte_query(cte);
             // SAFETY: each CTE query lives with `parse`.
             if let Some(cq) = unsafe { PlanQuery::from_raw(cq.cast()) } {
@@ -226,7 +225,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         stage: c_int,
         input: PlanRel<'p>,
         output: PlanRel<'p>,
-        extra: *mut c_void,
+        extra: Option<PlanNode<'p>>,
     }
     unsafe extern "C" fn arms_cb(p: *mut c_void) {
         // SAFETY: bm25_run_with_agg_force calls synchronously with the context below.
@@ -237,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         }
     }
     let group_agg = pg_layout().upperrel_group_agg;
-    crate::index_access::pg_call(ptr::null_mut(), || {
+    crate::index_access::pg_call(None, || {
         // SAFETY: PostgreSQL passes live planner objects for the duration of the hook.
         unsafe {
             sift_pg_base::pg::planning::planning(r.cast(), |query| {
@@ -250,6 +249,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                     return Ok(());
                 }
                 let out_ref = query.required(out_rel.cast())?;
+                let ex = PlanNode::from_raw(ex.cast());
                 let done = pg_try(|| {
                     let prev_level = sift_agg_refuse_enter_level(qlevel);
                     let abranch = sift_agg_adaptive_branch(r.cast());
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                         if is_base_rel {
                             sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0);
                         }
-                        sift_agg_live_paths(r_ref, st, in_ref, out_ref, PlanNode::from_raw(ex.cast()), true);
+                        sift_agg_live_paths(r_ref, st, in_ref, out_ref, ex, true);
                     }
                     sift_agg_refuse_leave_level(prev_level);
                     false

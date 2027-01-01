@@ -1,5 +1,6 @@
 use super::{seg_corrupt_err, seg_read_rs, window_grow};
 use crate::dispatch::io::pg_segcache_get_sr;
+use crate::dispatch::live::CachePin;
 use crate::dispatch::live::Cached;
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_alloc_res};
 use crate::liveness::live2_rs;
@@ -9,9 +10,9 @@ use crate::seg_abi::{
     SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
     SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64, seg_corrupt_msg, seg_live_copy,
-    seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release, segcache_ready,
+    seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -44,7 +45,7 @@ pub(crate) unsafe fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32)
         Ok(*dm.dir.add((i - dm.dir_first) as usize))
     }
 }
-unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_void) -> Result<(), SiftError> {
+unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: Option<CachePin>) -> Result<(), SiftError> {
     let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
     unsafe {
         let h = seg.header();
@@ -78,31 +79,36 @@ unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_v
         if rank != ndocs {
             return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
         }
-        segcache_ready(handle);
+        if let Some(pin) = handle {
+            pin.ready();
+        }
     }
     Ok(())
 }
 /// Points the document directory at the shared cache, or at private memory when the segment is small.
-unsafe fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> Result<(bool, *mut c_void), SiftError> {
-    let (n, mut handle) = (nsb as usize, ptr::null_mut());
+unsafe fn docdir_cached(
+    seg: &mut CSiftSegment,
+    dm: &mut CDocMap,
+    nsb: u32,
+) -> Result<(bool, Option<CachePin>), SiftError> {
+    let n = nsb as usize;
     unsafe {
         if (nsb as c_int) < sift_docdir_min_sb {
-            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt.as_ref(), n, false, false)?;
-            dm.rank_base = alloc_typed::<u64>(seg.mcxt.as_ref(), n + 1, false, false)?;
-            return Ok((false, handle));
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.context(), n, false, false)?;
+            dm.rank_base = alloc_typed::<u64>(seg.context(), n + 1, false, false)?;
+            return Ok((false, None));
         }
-        let Cached { hit: cached, obj, handle: pin } = pg_segcache_get_sr(
-            &mut seg.sr,
+        let Cached { hit: cached, obj, handle } = pg_segcache_get_sr(
+            &seg.sr,
             SIFT_SEGCACHE_DOCDIR,
             u64::from(seg.entry.header_blk),
             n * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>(),
-            seg.mcxt,
+            seg.context(),
         )?;
-        handle = pin;
         dm.rank_base = obj.cast();
         dm.dir = dm.rank_base.add(n + 1).cast();
         #[cfg(feature = "host-pg")]
-        if !handle.is_null() {
+        if handle.is_some() {
             crate::entry::cache_api::pg_misc_stat_inc(if cached { 3 } else { 4 });
         }
         Ok((cached, handle))
@@ -135,9 +141,9 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
     unsafe {
         let s = seg.header().sections[SIFT_SEC_DOCMAP];
         let (h_sb_lo, h_sb_hi) = (seg.header().sb_lo, seg.header().sb_hi);
-        let raw_dm = alloc_typed::<CDocMap>(seg.mcxt.as_ref(), 1, true, false)?;
+        let raw_dm = alloc_typed::<CDocMap>(seg.context(), 1, true, false)?;
         let dm = &mut *raw_dm;
-        dm.mcxt = seg.mcxt;
+        dm.mcxt = crate::host::context_ptr(seg.context());
         let mut nsb = 0u32;
         seg_read_rs(seg, s.off + s.len - size_of::<u32>() as u64, size_of::<u32>(), (&raw mut nsb).cast())?;
         if u64::from(nsb) * (size_of::<CSiftDocSBRef>() as u64) + (size_of::<u32>() as u64) > s.len
@@ -163,7 +169,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
                 || (seg.fmt >= SIFT_SEGFMT_F21 && (raw_ncols & SIFT_ATTR_HAS_FIELDDL) != 0);
             dm.ncols = raw_ncols & !(SIFT_ATTR_ZONES | SIFT_ATTR_HAS_FIELDDL);
             if has_fielddl {
-                dm.ft = alloc_typed::<CSiftFieldDlTrailer>(seg.mcxt.as_ref(), 1, false, false)?;
+                dm.ft = alloc_typed::<CSiftFieldDlTrailer>(seg.context(), 1, false, false)?;
                 let ft_sz = size_of::<CSiftFieldDlTrailer>() as u64;
                 if s.len < 16 + ft_sz {
                     return Err(seg_corrupt_err(seg, sift_bm25::damage::NO_FIELD_TRAILER));
@@ -199,12 +205,12 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         }
         dm.rank_step = 1;
         if seg.uncached {
-            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt.as_ref(), SIFT_DOCDIR_WINDOW as usize, false, false)?;
-            dm.rank_base = alloc_typed::<u64>(seg.mcxt.as_ref(), SIFT_DOCDIR_RANKS as usize, false, false)?;
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.context(), SIFT_DOCDIR_WINDOW as usize, false, false)?;
+            dm.rank_base = alloc_typed::<u64>(seg.context(), SIFT_DOCDIR_RANKS as usize, false, false)?;
             dm.dir_first = u32::MAX;
             dm.dirty_first = u32::MAX;
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
-            docmap_read(seg, dm, ptr::null_mut())?;
+            docmap_read(seg, dm, None)?;
         } else {
             let (cached, handle) = docdir_cached(seg, dm, nsb)?;
             if !cached {
@@ -279,12 +285,11 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
         dm.cur = -1;
         dm.indexed = false;
         if dm.om.is_null() {
-            dm.om =
-                alloc_aligned::<u64>(seg.mcxt.as_ref(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
+            dm.om = alloc_aligned::<u64>(seg.context(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
         }
         if (len as usize) > dm.reccap {
             let cap = (len as usize).max(4096);
-            window_grow(seg.mcxt.as_ref(), &mut dm.rec, &mut dm.reccap, cap, 1, 16)?;
+            window_grow(seg.context(), &mut dm.rec, &mut dm.reccap, cap, 1, 16)?;
         }
         seg_read_rs(seg, r.off, len as usize, dm.rec.cast())?;
         sift_pg_base::guard::opt_slice_mut(dm.rec.add(len as usize), 16).fill(0);
@@ -300,7 +305,7 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
                 r.sb, h0, h1
             ))
             .unwrap_or_else(|_| c"DOCMAP record has invalid header or chunk length.".to_owned());
-            seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg.as_ptr())?;
+            seg_corrupt_msg(seg.index(), seg.entry.seg_gen, &msg)?;
         }
         if dm.dlcode > 2 {
             return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));
@@ -357,7 +362,7 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
         if seg.live.is_null() {
-            seg.live = pg_alloc_res(seg.mcxt.as_ref(), l.nsb.div_ceil(8) as usize, false, false)?;
+            seg.live = pg_alloc_res(seg.context(), l.nsb.div_ceil(8) as usize, false, false)?;
             if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg)?).h;
                 seg_live2_dirty(&l, &h, opt_slice_mut(seg.live.cast(), l.nsb.div_ceil(8) as usize))?;

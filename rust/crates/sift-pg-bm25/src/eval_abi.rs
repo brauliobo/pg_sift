@@ -62,16 +62,7 @@ pub struct CSiftQuery {
     pub needs_recheck: bool,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftIndexState {
-    pub index: *mut sift_abi::HostRel,
-    pub dir: *mut c_void,
-    pub analyzer: *mut c_void,
-    pub nfields: c_int,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub priv_segs: *mut *mut CSiftSegment,
-}
+pub use crate::dispatch::eval::CSiftIndexState;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,9 +70,35 @@ pub struct CLeafTerm {
     pub term: *mut c_char,
     pub len: c_int,
     pub info: SiftTermInfo,
-    pub blob_pinned: bool,
-    pub blob: *const u8,
+    blob_pinned: bool,
+    blob: Option<NonNull<u8>>,
     pub w: f32,
+}
+
+impl CLeafTerm {
+    pub(crate) unsafe fn bind_blob(&mut self, blob: *const u8, pinned: bool) {
+        self.blob = NonNull::new(blob.cast_mut());
+        self.blob_pinned = pinned;
+    }
+    pub(crate) fn resident(&self) -> bool {
+        self.blob.is_some()
+    }
+    pub(crate) unsafe fn open_resident(
+        &self,
+        cx: Option<&sift_abi::HostMemCtx>,
+    ) -> Option<crate::posting_api::RankPosting> {
+        self.blob.map(|ptr| unsafe {
+            let pc = crate::posting_api::sift_post_open_blob(&self.info, ptr.as_ptr(), cx);
+            crate::posting_api::RankPosting::bind(&mut *pc)
+        })
+    }
+    pub(crate) unsafe fn release_blob(&mut self) {
+        if let Some(blob) = self.blob.take()
+            && !self.blob_pinned
+        {
+            unsafe { crate::host::pg_pfree(blob.as_ptr()) };
+        }
+    }
 }
 
 #[repr(C)]
@@ -113,7 +130,7 @@ pub struct CEvalLeaf {
     pub terms: *mut *mut CLeafTerm,
     pub nuniq: c_int,
     pub uniq: *mut *mut CLeafTerm,
-    pub(crate) mtab: *mut crate::dispatch::eval::RsWbufMtab,
+    mtab: Option<NonNull<WbufTerms>>,
 }
 
 #[repr(C)]
@@ -123,6 +140,30 @@ pub struct CWbufTermEnt {
     pub df: u32,
 }
 sift_pg_base::from_zeros!(CWbufTermEnt);
+
+type WbufTerms = std::collections::HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], CWbufTermEnt>;
+impl CEvalLeaf {
+    pub(crate) unsafe fn wbuf_terms(&self) -> Option<&WbufTerms> {
+        self.mtab.map(|table| unsafe { table.as_ref() })
+    }
+
+    pub(crate) unsafe fn wbuf_term(
+        &mut self,
+        context: Option<&sift_abi::HostMemCtx>,
+        term: [u8; SIFT_MAX_TERM_BYTES + 1],
+    ) -> Result<&mut CWbufTermEnt, sift_host::SiftError> {
+        unsafe {
+            let table = match self.mtab.as_mut() {
+                Some(table) => table.as_mut(),
+                None => {
+                    let table = crate::host::own_box(context, WbufTerms::new())?;
+                    self.mtab.insert(NonNull::from(&mut *table)).as_mut()
+                }
+            };
+            Ok(table.entry(term).or_insert(CWbufTermEnt { term, df: 0 }))
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -220,21 +261,19 @@ impl PlanSegments {
         st: &mut CSiftIndexState,
     ) -> Result<(Self, crate::posting::PostingSlice<i32>), sift_host::SiftError> {
         unsafe {
-            let count = eval_dir_nsegs(st.dir);
-            let n = count.max(1) as usize;
+            let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
+            let n = entries.len().max(1);
             let cx = st.mcxt.as_ref();
             let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?;
             let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?;
             let mut len = 0;
             let mut nw = 0;
-            for i in 0..count {
-                if (*eval_dir_seg(st.dir, i)).kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
-                    slots
-                        .add(len)
-                        .write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i as usize)?)));
+            for (i, entry) in entries.iter().enumerate() {
+                if entry.kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
+                    slots.add(len).write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i)?)));
                     len += 1;
                 } else {
-                    buffers.add(nw).write(i);
+                    buffers.add(nw).write(i as i32);
                     nw += 1;
                 }
             }
@@ -321,15 +360,27 @@ sift_pg_base::from_zeros!(CSharedBind);
 #[derive(Copy, Clone, Debug)]
 pub struct CIterCurs {
     pub leafpc: *mut *mut *mut c_void,
-    pub pos: *mut c_void,
+    pub pos: *mut crate::phrase_api::CPosCtx,
 }
 
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSegCurs {
-    pub posting: *mut sift_abi::PgList,
-    pub ops: *mut sift_abi::PgList,
+#[derive(Debug, Default)]
+pub(crate) struct CSegCurs {
+    pub posting: Vec<crate::posting_api::RankPosting>,
+    pub ops: Vec<crate::cursor_ops::CursorLink>,
     pub leafpc: *mut *mut *mut c_void,
     pub leafor: *mut *mut c_void,
+}
+impl CSegCurs {
+    pub(crate) fn take_cursors(&mut self) -> Self {
+        Self { posting: core::mem::take(&mut self.posting), ops: core::mem::take(&mut self.ops), ..Self::default() }
+    }
+    pub(crate) fn restore_cursors(&mut self, other: Self) {
+        self.ops = other.ops;
+        self.posting = other.posting;
+    }
+    pub(crate) unsafe fn track(&mut self, c: &mut crate::SiftCur) {
+        self.ops.push(unsafe { crate::cursor_ops::CursorLink::bind(Some(c)) });
+    }
 }
 
 #[repr(C)]
@@ -351,7 +402,7 @@ pub struct CSiftMatchIter {
     pub page: c_int,
     pub pages: PageMask,
     pub om: *mut OffsetMask,
-    pub pos: *mut c_void,
+    pub pos: *mut crate::phrase_api::CPosCtx,
     pub curs: *mut CIterCurs,
     pub heap: PageMask,
     pub spages: PageMask,
@@ -407,20 +458,15 @@ pub(crate) const fn sift_key_to_tid(k: u64) -> CItemPointerData {
 
 pub(crate) use crate::eval_direct::*;
 
-pub(crate) use crate::dispatch::eval::eval_call_next_range;
 #[cfg(feature = "host-pg")]
 pub(crate) use crate::dispatch::eval::eval_count_gate;
-pub(crate) use crate::dispatch::eval::eval_cs_append;
 pub(crate) use crate::dispatch::eval::eval_dir_bytes;
 pub(crate) use crate::dispatch::eval::eval_dir_k1_b;
-pub(crate) use crate::dispatch::eval::eval_dir_nsegs;
 pub(crate) use crate::dispatch::eval::eval_dir_read;
-pub(crate) use crate::dispatch::eval::eval_dir_seg;
 pub(crate) use crate::dispatch::eval::eval_index_k1_b;
 pub(crate) use crate::dispatch::eval::eval_limit_plan_expansions;
 pub(crate) use crate::dispatch::eval::eval_limit_query_leaves;
 pub(crate) use crate::dispatch::eval::eval_max_expansions;
-pub(crate) use crate::dispatch::eval::eval_mtab_inc;
 pub(crate) use crate::dispatch::eval::eval_prefix_budget;
 pub(crate) use crate::dispatch::eval::eval_query_leaves_err;
 pub(crate) use crate::dispatch::eval::eval_sr_prefetch_multi;

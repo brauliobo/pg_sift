@@ -2,9 +2,9 @@ use crate::SiftSegEntry;
 use crate::bm25::sift_wt_write_seghdr;
 use crate::dispatch::host_try;
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
+use core::ffi::c_int;
 #[cfg(not(feature = "host-pg"))]
 use core::ffi::c_void;
-use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
@@ -47,9 +47,10 @@ unsafe extern "C" {
 }
 /* ---- Segment error reporters (op 30) ---- */
 #[inline]
-pub(crate) unsafe fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: *const c_char) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.cast_mut()).try_call()
+        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.as_ptr().cast_mut())
+            .try_call()
     }
 }
 #[inline]
@@ -77,7 +78,8 @@ pub(crate) unsafe fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -
 }
 /* ---- Stream writer & reader (direct under pg_try) ---- */
 #[inline]
-pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut sift_abi::HostWriteTarget) -> bool {
+pub(crate) unsafe fn seg_wt_bm25_f21(wt: Option<&sift_abi::HostWriteTarget>) -> bool {
+    let Some(wt) = wt else { return false };
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::bm25::sift_wt_bm25_f21(wt) }
@@ -107,18 +109,22 @@ crate::dispatch::bm25_dual_try! {
     safe seg_sw_finish(sw: &mut CStreamWriter) -> (*mut CSiftExtent, c_int)
         => pg: { let mut n = 0; (crate::bm25::sift_sw_finish(sw, &mut n), n) };
            embed: { let mut n = 0; (embed_sw_finish(sw, &mut n), n) };
-    safe seg_sr_read(sr: &mut CSiftStreamReader, off: u64, dst: &mut [u8]) -> ()
-        => pg: { let (len, out, sr) = (dst.len(), dst.as_mut_ptr(), ptr::from_mut(sr)); copy_stream(crate::bm25::sift_sr_get(sr.cast(), off, len, out.cast()).cast(), out, len); crate::bm25::sift_sr_unlock(sr.cast()); };
-           embed: { let (len, out) = (dst.len(), dst.as_mut_ptr()); copy_stream(embed_sr_get(sr, off, len, out.cast()).cast(), out, len); embed_sr_unlock(sr); };
 }
-/// Copies what the stream reader returned, unless it wrote `out` itself.
-///
-/// # Safety
-/// `src` and `out` must hold `len` bytes.
-unsafe fn copy_stream(src: *const u8, out: *mut u8, len: usize) {
-    if src != out.cast_const() {
-        // SAFETY: the caller upholds the contract.
-        unsafe { sift_pg_base::guard::copy_opt(src, out, len) };
+pub(crate) fn seg_sr_read(sr: &mut CSiftStreamReader, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+    #[cfg(feature = "host-pg")]
+    use crate::bm25::{sift_sr_get as get, sift_sr_unlock as unlock};
+    #[cfg(not(feature = "host-pg"))]
+    use {embed_sr_get as get, embed_sr_unlock as unlock};
+    unsafe {
+        host_try(|| {
+            let sr = ptr::from_mut(sr);
+            let out = dst.as_mut_ptr();
+            let src = get(sr.cast(), off, dst.len(), out.cast()).cast::<u8>();
+            if src != out.cast_const() {
+                sift_pg_base::guard::copy_opt(src, out, dst.len());
+            }
+            unlock(sr.cast());
+        })
     }
 }
 #[inline]
@@ -137,13 +143,15 @@ pub(crate) fn seg_sw_tell(sw: &CStreamWriter) -> u64 {
 /// `wt` must be an open write target.
 #[inline]
 pub(crate) unsafe fn seg_wt_write_seghdr(
-    wt: *mut sift_abi::HostWriteTarget,
+    wt: &sift_abi::HostWriteTarget,
     hdr: &CSiftSegHeaderData,
     ext: &[CSiftExtent],
 ) -> Result<u32, SiftError> {
     let hdr = ptr::from_ref(hdr).cast();
     // SAFETY: the caller upholds the contract.
-    unsafe { host_try(|| sift_wt_write_seghdr(wt, hdr, ext.as_ptr().cast(), ext.len() as u32, ptr::null(), 0)) }
+    unsafe {
+        host_try(|| sift_wt_write_seghdr(wt.as_ptr(), hdr, ext.as_ptr().cast(), ext.len() as u32, ptr::null(), 0))
+    }
 }
 #[inline]
 pub(crate) fn seg_sr_unlock(sr: &mut CSiftStreamReader) {

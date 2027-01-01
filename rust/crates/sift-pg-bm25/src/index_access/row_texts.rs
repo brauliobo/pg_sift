@@ -13,6 +13,7 @@ use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::server::sift_vis_nblocks;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, PgSlice, RelFields, TableRel, guard};
 use sift_pg_base::sys::pg::{self, IndexFetchTableData, TupleTableSlot};
@@ -24,10 +25,10 @@ const WINDOW_LARGEST: usize = 16384;
 pub(crate) const KNOB_NO_HEAP_POSITIONS: i32 = 1;
 
 /// What reads one row of the indexed table.
-struct Source {
+struct Source<'a> {
     table: OpenRel<TableRel>,
-    slot: *mut TupleTableSlot,
-    fetch: *mut IndexFetchTableData,
+    slot: PgRef<'a, TupleTableSlot>,
+    fetch: PgRef<'a, IndexFetchTableData>,
 }
 
 enum WindowText<'a> {
@@ -61,7 +62,7 @@ impl TextWindow<'_> {
 
 /// Reads the rows of the indexed table again.
 struct Rows<'a> {
-    source: Source,
+    source: Source<'a>,
     keys: RowKeys<'a>,
     blocks: u32,
     waits_for_writers: bool,
@@ -86,7 +87,7 @@ pub(crate) struct RowTerms<'t> {
 fn row_analyzer(index: &TextIndex) -> Result<Option<(SiftAnalyzerConfig, u32)>, SiftError> {
     let info = index_info(index)?;
     // SAFETY: the index is open.
-    let config = unsafe { index_analyzer_config(index.as_ptr()) }?;
+    let config = unsafe { index_analyzer_config(index) }?;
     let reads = test_setting(KNOB_NO_HEAP_POSITIONS) == 0 && info.positions && !config.keyword;
     Ok(reads.then_some((config, info.heap_relid)))
 }
@@ -111,7 +112,7 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     Ok(stages && other_writers(table, false)?)
 }
 
-impl Source {
+impl Source<'_> {
     /// Reads the version of the row at `key`, whoever sees it, and forms its key values in `keys`.
     fn read(&self, key: u64, keys: Option<&mut RowKeys<'_>>) -> Result<bool, PgError> {
         let (mut tid, mut again, mut all_dead) = (item_pointer(key), false, false);
@@ -119,10 +120,10 @@ impl Source {
         guard(|| unsafe {
             let any = &raw mut pg::SnapshotAnyData;
             let found = pg::table_index_fetch_tuple(
-                self.fetch,
+                self.fetch.as_ptr(),
                 &raw mut tid,
                 any,
-                self.slot,
+                self.slot.as_ptr(),
                 &raw mut again,
                 &raw mut all_dead,
             );
@@ -172,7 +173,9 @@ impl<'a> RowTexts<'a> {
             })
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
-        let keys = unsafe { RowKeys::open(index.as_ptr(), slot, cx) }?;
+        let fetch = unsafe { PgRef::from_raw(fetch) }.ok_or_else(|| SiftError::invariant("missing fetch state"))?;
+        let slot = unsafe { PgRef::from_raw(slot) }.ok_or_else(|| SiftError::invariant("missing table slot"))?;
+        let keys = unsafe { RowKeys::open(index, slot, cx) }?;
         let mut analyzer = RsAnalyzer::open(config)?;
         analyzer.set_positions(true);
         let one_key = keys.keys().len() == 1;
@@ -256,7 +259,7 @@ impl RowTexts<'_> {
         let keys = docs.peek_keys(window.limit)?;
         window.texts.extend(keys.iter().map(|_| WindowText::Unread));
         let mut order: Vec<_> = keys.iter().enumerate().map(|(i, &key)| (0, i, key)).collect();
-        let (cx, fetch, fetch_order) = (self.cx, self.rows.source.fetch, window.order);
+        let (cx, fetch, fetch_order) = (self.cx, self.rows.source.fetch.as_ptr(), window.order);
         // SAFETY: only a table that fetches in an order has a window.
         guard(|| order.iter_mut().for_each(|(at, _, key)| *at = unsafe { fetch_order(fetch, &item_pointer(*key)) }))?;
         order.sort_unstable();
@@ -309,11 +312,11 @@ impl RowTexts<'_> {
         self.rows.keys.close()?;
         // SAFETY: nothing uses the parts any more.
         guard(|| unsafe {
-            pg::table_index_fetch_end(source.fetch);
+            pg::table_index_fetch_end(source.fetch.as_ptr());
             if pushed {
                 pg::PopActiveSnapshot();
             }
-            pg::ExecDropSingleTupleTableSlot(source.slot);
+            pg::ExecDropSingleTupleTableSlot(source.slot.as_ptr());
         })
     }
 }

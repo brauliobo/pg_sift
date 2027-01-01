@@ -215,7 +215,7 @@ pub unsafe fn sift_segs_write(
             sift_segw_finish(sw, entry);
             Ok(())
         })();
-        pg_mcxt_delete(cxt);
+        pg_mcxt_delete(cxt.as_ref());
         result
     }
 }
@@ -279,7 +279,7 @@ pub unsafe fn sift_run_from_segment<'cx>(
         }
         let nf = sift_seg_index_nfields(seg);
         let budget = seg_maint_budget();
-        let mut _mcxt = Some(crate::dispatch::PgMcxtGuard::switch(mcxt.as_ptr()));
+        let mut _mcxt = Some(crate::dispatch::switch_context(Some(mcxt)));
         let run_ptr = run_new(Some(mcxt), crate::runs::RunFiles::default(), 0, 0, nf);
         let mut ds = DumpState { io: FromZeros::new_zeroed(), prev: 0, ndocs, nf, run: &mut *run_ptr };
         ds.io.spool = Some(unwrap_or_raise(run_open_write(ds.run)));

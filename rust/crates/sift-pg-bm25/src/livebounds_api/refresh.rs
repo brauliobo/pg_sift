@@ -253,12 +253,12 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSi
                 };
                 let result = tighten_term_bounds(&mut scan, &dirty, info.post_off, info.df, field, &mut heap);
                 seg_sr_release(&mut seg.sr);
-                pg_mcxt_reset(termcx);
+                pg_mcxt_reset(termcx.as_ref());
                 result?;
                 check_interrupts_err()?;
                 Ok(true)
             });
-            pg_mcxt_delete(termcx);
+            pg_mcxt_delete(termcx.as_ref());
             result?;
         }
         let entries: Vec<_> = heap

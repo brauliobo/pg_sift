@@ -125,7 +125,7 @@ pub(super) unsafe fn take_attr(
 ) -> Result<(), SiftError> {
     unsafe {
         if w.ain[col].rows.is_none() {
-            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(w.mcxt));
+            let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
             let sp = attr_spool(w);
             drop(_old_mcxt);
             w.ain[col].rows = Some(sp?);

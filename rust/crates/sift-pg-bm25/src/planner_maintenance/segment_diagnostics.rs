@@ -10,6 +10,7 @@ use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_pfree};
 use crate::eval::{bind_plan, sift_plan_set_tidbridge, sift_state_close};
 use crate::guard::opt_slice;
 use crate::index_access::in_context;
+use crate::index_access::shared_build::BuildShare;
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
 use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
 use crate::rank::rank_end;
@@ -20,10 +21,12 @@ use crate::text_index::{self, TextIndex};
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
+use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::pg::{LockMode, McxtRef};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_finalize;
@@ -340,11 +343,10 @@ fn search_listed(
         keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
         sift_tidbridge_finalize(bridge);
         keys.sort_unstable();
-        let state = crate::dispatch::eval::eval_state_open_dir_raw(index, Some(cx), ptr::null())?;
+        let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
         let found = (|| {
-            let query =
-                crate::eval_abi::eval_state_query(&*state, args.query.as_ptr().cast(), args.query.len() as c_int);
-            let plan = bind_plan(&mut *state, &[query], SIFT_BIND_SCORE, None, None)?;
+            let query = ptr::from_mut(state.query(&args.query)).cast();
+            let plan = bind_plan(state, &[query], SIFT_BIND_SCORE, None, None)?;
             sift_plan_set_tidbridge(plan, bridge.cast());
             let listed = ptr::from_ref(&keys).cast_mut().cast();
             let mut rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
@@ -372,24 +374,24 @@ unsafe fn put_ranked(rank: &mut Ranker, limit: i64, rows: &ResultSet<'_>) -> Res
 /* ---- Build memory sampling & fail_merge hooks (`bm25_test.c` section 3) ---- */
 #[derive(Copy, Clone)]
 struct MemWatchState {
-    root: *mut sift_abi::HostPlannerInfo,
-    tracker: *mut c_void,
-    shared: *mut c_void,
+    root: Option<NonNull<HostMemCtx>>,
+    tracker: Option<NonNull<CMemTracker>>,
+    shared: Option<NonNull<BuildShare>>,
     slot: i32,
     merges: i32,
 }
 impl Default for MemWatchState {
     fn default() -> Self {
-        Self { root: ptr::null_mut(), tracker: ptr::null_mut(), shared: ptr::null_mut(), slot: -1, merges: 0 }
+        Self { root: None, tracker: None, shared: None, slot: -1, merges: 0 }
     }
 }
 thread_local! {
     static MEM_WATCH: RefCell<MemWatchState> = RefCell::new(MemWatchState::default());
 }
-pub(crate) fn mem_track_rs(shared: *mut c_void, slot: c_int) {
+pub(crate) unsafe fn mem_track_rs(shared: &BuildShare, slot: c_int) {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
-        st.shared = shared;
+        st.shared = Some(NonNull::from(shared));
         st.slot = slot;
     });
 }
@@ -398,25 +400,31 @@ pub(crate) fn mem_clear_rs() {
 }
 pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
     let st = MEM_WATCH.with(|m| *m.borrow());
-    hook_dispatch::sample(st.root.cast(), st.tracker, st.shared, i64::from(st.slot))?;
-    Ok(())
+    unsafe {
+        hook_dispatch::sample(
+            st.root.map(|p| p.as_ref()),
+            st.tracker.map(|p| p.as_ref()),
+            st.shared.map(|p| p.as_ref()),
+            i64::from(st.slot),
+        )
+    }
 }
-pub(crate) fn mem_watch_rs(root: *mut sift_abi::HostPlannerInfo, tracker: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn mem_watch_rs(root: &HostMemCtx, tracker: Option<&CMemTracker>) -> Result<(), SiftError> {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
-        st.root = root;
-        st.tracker = tracker;
+        st.root = Some(NonNull::from(root));
+        st.tracker = tracker.map(NonNull::from);
         st.merges = 0;
     });
-    host::watch_merge(root.cast());
+    host::watch_merge(root.as_ptr().cast());
     Ok(())
 }
-pub(crate) fn mem_watch_gone_rs(arg: *mut c_void) -> bool {
+pub(crate) fn mem_watch_gone_rs(arg: &HostMemCtx) -> bool {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
-        if st.root == arg.cast() {
-            st.root = ptr::null_mut();
-            st.tracker = ptr::null_mut();
+        if st.root == Some(NonNull::from(arg)) {
+            st.root = None;
+            st.tracker = None;
             true
         } else {
             false

@@ -2,7 +2,7 @@ use crate::SiftTermInfo;
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL, EN_AND, EN_LEAF,
     EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT, SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX,
-    SQ_TERM, eval_dir_seg, field_term_in,
+    SQ_TERM, field_term_in,
 };
 use crate::host::{alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
@@ -30,8 +30,8 @@ pub(crate) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<&mut C
     unsafe {
         let slot = &mut opt_slice_mut(st.priv_segs, i + 1)[i];
         if slot.is_null() {
-            let entry = eval_dir_seg(st.dir, i as i32);
-            *slot = open_segment(&*st.index, &*entry, &*st.mcxt, false)?;
+            let entry = &crate::dispatch::live::pg_dir_segs(&*st.dir)[i];
+            *slot = open_segment(&*st.index, entry, &*st.mcxt, false)?;
         }
         Ok(&mut **slot)
     }

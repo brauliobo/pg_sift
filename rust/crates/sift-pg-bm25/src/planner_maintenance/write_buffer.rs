@@ -177,8 +177,8 @@ pub(super) fn touch() -> Result<(), SiftError> {
 pub(super) struct InsertCall<'a> {
     pub index: &'a TextIndex,
     pub heap: &'a HostRel,
-    pub values: *const usize,
-    pub nulls: *const bool,
+    pub values: &'a [u64],
+    pub nulls: &'a [bool],
     pub tid: &'a CItemPointerData,
     pub info: *mut c_void,
     pub check: c_int,
@@ -205,7 +205,7 @@ unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     let indexed = with_current(|cx| {
         let keys = KeyColumns::open(call.index, cx)?;
         // SAFETY: `call` holds values and nulls for every key column of `call.index`.
-        let row = unsafe { keys.row(call.values.cast(), call.nulls) };
+        let row = unsafe { keys.row(call.values, call.nulls) };
         Ok::<_, SiftError>(row.is_indexed())
     })?;
     if indexed {
@@ -220,7 +220,7 @@ unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
 unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<*mut c_void, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
     unsafe {
-        let mut config = index_analyzer_config(call.index.as_ptr())?;
+        let mut config = index_analyzer_config(call.index)?;
         let hint_ptr = host::wbuf_cache(call.index, core::mem::size_of::<RsWbufHint>() as u64)?;
         let wide = pg_try(|| {
             let hint = &mut *hint_ptr.cast::<RsWbufHint>();
@@ -281,7 +281,7 @@ pub(super) unsafe fn prepare_insert<'s>(
     let InsertCall { index, heap, values, nulls, tid, check, .. } = *call;
     let InsertState { analyzer, prober, lengths, .. } = state;
     // SAFETY: the caller passes the arguments of `aminsert`.
-    let row = unsafe { state.keys.row(values.cast(), nulls) };
+    let row = unsafe { state.keys.row(values, nulls) };
     let unique_key = row.unique_key()?;
     let layout = state.layout;
     let tid_key = pack_tid(tid.block(), tid.ip_posid);
@@ -291,15 +291,7 @@ pub(super) unsafe fn prepare_insert<'s>(
             if prober.is_null() {
                 *prober = Prober::begin(heap, index, McxtRef::from_raw(info.context))?;
             }
-            let n = crate::consts::INDEX_MAX_KEYS;
-            (**prober).check(
-                crate::guard::opt_slice(values.cast(), n),
-                crate::guard::opt_slice(nulls, n),
-                tid_key,
-                check,
-                key,
-                layout,
-            )
+            (**prober).check(values, nulls, tid_key, check, key, layout)
         }
     };
     let checked = unique_key.filter(|_| check != UNIQUE_CHECK_NO);

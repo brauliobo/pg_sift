@@ -1,12 +1,10 @@
 pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
-use crate::dispatch::eval::{eval_dir_read, eval_vis_filter_page, eval_vis_sb_mask, rank_work_mem_kb};
-use crate::entry::cache_api::{
-    HitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish, sift_hitspill_next, sift_hitspill_put,
-};
+use crate::dispatch::eval::{eval_vis_filter_page, eval_vis_sb_mask, rank_work_mem_kb};
+use crate::entry::cache_api::{HitSpill, hitspill_begin};
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{CSiftFilter, CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan};
 use crate::eval_api::{
-    sift_dir_export, sift_iter_begin, sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open,
+    sift_index_dir_export, sift_iter_begin, sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open,
     sift_state_open_dir,
 };
 use crate::host::{alloc_typed, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
@@ -33,6 +31,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftFilter;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::root::filter::{sift_filter_add_page, sift_filter_create};
 const PREFETCH_PAGES: usize = 16;
@@ -263,7 +262,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 (*h).ahead_n = 0;
                 (*h).ahead_blk = 0;
                 (*h).ahead_done = false;
-                pg_mcxt_reset((*h).cxt);
+                pg_mcxt_reset((*h).cxt.as_ref());
                 (*h).kcx = ptr::null_mut();
             } else if op == 6 {
                 *plan_docs_out = sift_plan_docs((*h).plan);
@@ -335,12 +334,9 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     Ok(())
                 }));
             } else {
-                let dir = unwrap_or_raise(eval_dir_read(&*((*h).index)));
-                let mut len = 0usize;
-                let b = sift_dir_export(dir, &mut len);
-                sift_par_set_bind(par.sh.cast(), par.area.cast(), b.cast(), len);
-                pg_pfree(b);
-                pg_pfree(dir);
+                let data = unwrap_or_raise(sift_index_dir_export(&*(*h).index, &*crate::host::pg_mcxt_current()));
+                sift_par_set_bind(par.sh.cast(), par.area.cast(), data.as_ptr().cast(), data.len());
+                pg_pfree(data.as_mut_ptr());
                 let _ = csc_op20(4, |a| a.index = 9);
             }
         })
@@ -503,7 +499,7 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
             });
             *ok_out = ok;
             *score_out = sc;
-            pg_mcxt_reset((*h).tmpcx);
+            pg_mcxt_reset((*h).tmpcx.as_ref());
         })
     }
 }
@@ -512,11 +508,11 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
     round_cx: Option<&HostMemCtx>,
-    pa: *mut c_void,
-    pb: *mut c_void,
-    tid_io: *mut u64,
-    score_io: *mut f32,
-    mask: *const u64,
+    pa: Option<super::keyed_scan::KeyedRow>,
+    pb: Option<super::keyed_scan::KeyedRow>,
+    tid_io: &mut u64,
+    score_io: &mut f32,
+    mask: Option<&OffsetMask>,
     held: usize,
     out_ptr: &mut *mut c_void,
     out_int: &mut c_int,
@@ -527,31 +523,36 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
             return crate::index_access::scan_init::cscan_keyed_sub_rs(op, pg_handles, *tid_io, out_bool);
         }
         if matches!(op, 5..=13 | 16 | 17) {
-            return guarded_call(|| {
+            return crate::host::guarded(|| {
                 let h = pg_handles.as_ptr();
                 if op == 5 {
                     if (*h).ktie_in.is_null() {
-                        (*h).ktie_in = sift_hitspill_begin(&*(*h).kcx, rank_work_mem_kb() / 2, false);
+                        let cx = &*(*h).kcx;
+                        (*h).ktie_in = cx.boxed(hitspill_begin(cx, rank_work_mem_kb() / 2, false)?)?.into_raw();
                     }
-                    sift_hitspill_put((*h).ktie_in, *tid_io, *tid_io, 0.0);
-                } else if op == 6 && !(*h).ktie_in.is_null() {
-                    sift_hitspill_end((*h).ktie_in);
-                    (*h).ktie_in = ptr::null_mut();
-                } else if op == 7 && !(*h).ktie_in.is_null() {
-                    sift_hitspill_finish((*h).ktie_in);
+                    (*(*h).ktie_in).put(*tid_io, *tid_io, 0.0)?;
+                } else if op == 6 {
+                    drop(PgBox::from_raw(core::mem::replace(&mut (*h).ktie_in, ptr::null_mut())));
+                } else if op == 7 {
+                    if let Some(input) = (*h).ktie_in.as_mut() {
+                        input.finish()?;
+                    }
                 } else if op == 8 {
-                    let mut sc = 0.0f32;
-                    *out_bool = sift_hitspill_next((*h).ktie_in, tid_io, &mut sc);
+                    let hit = (*(*h).ktie_in).next()?;
+                    *out_bool = hit.is_some();
+                    if let Some(hit) = hit {
+                        *tid_io = hit.root;
+                    }
                 } else if op == 9 {
                     if (*h).kfilter.is_null() {
                         (*h).kfilter = sift_filter_create((*h).kcx);
                     }
-                    sift_filter_add_page((*h).kfilter, *tid_io as u32, mask);
+                    sift_filter_add_page((*h).kfilter, *tid_io as u32, mask.map_or(ptr::null(), |m| m.as_ptr()));
                 } else if op == 10 {
                     if !(*h).ktie_in.is_null() {
-                        sift_hitspill_end((*h).ktie_in);
-                        (*h).ktie_in = ptr::null_mut();
-                        (*h).kties = sift_hitspill_begin(&*(*h).kcx, rank_work_mem_kb() / 2, false);
+                        drop(PgBox::from_raw(core::mem::replace(&mut (*h).ktie_in, ptr::null_mut())));
+                        let cx = &*(*h).kcx;
+                        (*h).kties = cx.boxed(hitspill_begin(cx, rank_work_mem_kb() / 2, false)?)?.into_raw();
                     }
                     sift_plan_set_filter(&mut *((*h).plan), (*h).kfilter.cast());
                     (*h).rank = sift_rank_begin((*h).plan, 0, Some(bm25a_csc_verify_kept), pg_handles.as_ptr().cast());
@@ -565,35 +566,36 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                         *score_io = sc;
                     }
                 } else if op == 12 {
-                    sift_hitspill_put((*h).kties, *tid_io, *tid_io, *score_io);
+                    (*(*h).kties).put(*tid_io, *tid_io, *score_io)?;
                 } else if op == 13 {
                     sift_rank_end((*h).rank);
                     (*h).rank = ptr::null_mut();
                     sift_plan_set_filter(&mut *((*h).plan), ptr::null_mut());
-                    if !(*h).kties.is_null() {
-                        sift_hitspill_finish((*h).kties);
+                    if let Some(ties) = (*h).kties.as_mut() {
+                        ties.finish()?;
                     }
                 } else if op == 16 {
-                    let mut sc = 0.0f32;
-                    let ok = !(*h).kties.is_null() && sift_hitspill_next((*h).kties, tid_io, &mut sc);
-                    *out_bool = ok;
-                    *score_io = sc;
-                    if !ok && !(*h).kties.is_null() {
-                        sift_hitspill_end((*h).kties);
-                        (*h).kties = ptr::null_mut();
+                    let hit = (*h).kties.as_mut().map(HitSpill::next).transpose()?.flatten();
+                    *out_bool = hit.is_some();
+                    if let Some(hit) = hit {
+                        *tid_io = hit.root;
+                        *score_io = hit.score;
+                    } else {
+                        *score_io = 0.0;
+                        drop(PgBox::from_raw(core::mem::replace(&mut (*h).kties, ptr::null_mut())));
                     }
-                } else if op == 17 && !(*h).kties.is_null() {
-                    sift_hitspill_end((*h).kties);
-                    (*h).kties = ptr::null_mut();
+                } else if op == 17 {
+                    drop(PgBox::from_raw(core::mem::replace(&mut (*h).kties, ptr::null_mut())));
                 }
+                Ok(())
             });
         }
         let mut a = requests::KeyAction {
             scan: pg_handles.as_ptr().cast(),
             slot: round_cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-            key: pa.cast(),
-            data: pb.cast(),
-            output: crate::host::ffi_input(mask),
+            key: pa.map_or(ptr::null_mut(), |row| row.as_ptr().cast()),
+            data: pb.map_or(ptr::null_mut(), |row| row.as_ptr().cast()),
+            output: mask.map_or(ptr::null_mut(), |m| crate::host::ffi_input(m.as_ptr())),
             ..Default::default()
         };
         a.action = i64::from(op);

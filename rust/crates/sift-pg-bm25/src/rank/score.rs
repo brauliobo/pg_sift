@@ -11,7 +11,7 @@ use crate::rank::terms::{
 };
 use crate::rank_abi::{
     BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask, rank_bridge_intersect_pages,
-    rank_hitspill_end, rank_seek_eq_cand, rank_stat_inc, sum_margin,
+    rank_seek_eq_cand, rank_stat_inc, sum_margin,
 };
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftAttrTest, CSiftDocChunk, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN, SIFT_AT_ISNULL,
@@ -539,15 +539,6 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         have
     }
 }
-/* ---- Direct C-ABI lifecycle/setter exports ---- */
-impl Drop for Ranker {
-    fn drop(&mut self) {
-        if !self.spill.is_null() {
-            // SAFETY: the ranker owns its spill and clears the pointer wherever it ends the spill earlier.
-            unsafe { rank_hitspill_end(self.spill) };
-        }
-    }
-}
 /// Ends a search before its context does.
 ///
 /// # Safety
@@ -560,7 +551,7 @@ pub(crate) unsafe fn rank_end(mut rank: ContextBox<Ranker>) {
             seg_sr_release(&mut p.segments.get_mut(s).sr);
         }
         if !rk.tmpcx.is_null() {
-            pg_mcxt_delete(rk.tmpcx);
+            pg_mcxt_delete(rk.tmpcx.as_ref());
             rk.tmpcx = ptr::null_mut();
         }
         rank.finish();

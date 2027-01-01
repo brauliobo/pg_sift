@@ -1,6 +1,6 @@
 use crate::dispatch::pg_pfree;
 use crate::entry::misc_api::sift_estimate_cached_src;
-use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
+use crate::eval_api::QuerySource;
 use crate::guard::opt_slice;
 use crate::planner_maintenance::pg_syms::{
     add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity, contain_leaked_vars,
@@ -11,8 +11,7 @@ use crate::planner_maintenance::pg_syms::{
     tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, list_iter, list_len,
-    node_inspect, opt_node_ptr,
+    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, node_inspect, opt_node_ptr,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -83,17 +82,17 @@ pg_function!(unsafe_clause<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = 
 pg_function!(varnos<'a>(root: PlanRoot<'a>, node: Option<PlanNode<'a>>) -> PlanSet<'a> => PlanSet::from_raw(pull_varnos(root.as_ptr().cast(), opt_node_ptr(node)).cast()));
 pg_function!(volatile_or_subplan<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = opt_node_ptr(node); contain_volatile_functions(p) || contain_subplans(p) });
 pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -> Result<EstimateSrc, SiftError> {
-    let mut query_vecs: Vec<(Vec<*mut sift_abi::handles::Varlena>, bool)> = Vec::with_capacity(queries.len());
-    for raw in list_iter(queries.as_ptr().cast()) {
-        let arg = pg_try(|| unsafe { crate::bm25::sift_strip_relabel(raw) })?;
+    let mut sources = Vec::with_capacity(queries.len());
+    for raw in queries.iter() {
+        let arg = opt_node_ptr(super::plan::ast::strip_relabel(raw)?);
         let ni = node_inspect(arg);
         if ni.tag != NT_CONST || ni.is_null {
             return Ok(EstimateSrc::default());
         }
         let val = ni.value as usize;
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
-        let mut texts = Vec::new();
         if is_arr {
+            let mut texts = Vec::new();
             let (el, nl, n) = pg_try(|| unsafe {
                 let arr = pg_detoast_datum_packed((val as *mut u8).cast());
                 let (mut el, mut nl, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
@@ -105,34 +104,28 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
             for (&elem, &is_null) in elems.iter().zip(nulls) {
                 if !is_null {
                     // SAFETY: each non-null element is a text datum.
-                    texts.push(pg_try(|| unsafe { pg_detoast_datum_packed((elem as *mut u8).cast()).cast() })?);
+                    texts.push(pg_try(|| unsafe {
+                        crate::dispatch::pos_text_slice(&*pg_detoast_datum_packed((elem as *mut u8).cast()).cast())
+                    })?);
                 }
             }
             if texts.is_empty() {
                 return Ok(EstimateSrc::default());
             }
+            sources.push(QuerySource::Any(texts));
         } else {
-            // SAFETY: `val` is a non-null text datum.
-            texts.push(pg_try(|| unsafe { pg_detoast_datum_packed((val as *mut u8).cast()).cast() })?);
+            let bytes = pg_try(|| unsafe {
+                crate::dispatch::pos_text_slice(&*pg_detoast_datum_packed((val as *mut u8).cast()).cast())
+            })?;
+            sources.push(QuerySource::One(bytes));
         }
-        query_vecs.push((texts, is_arr));
     }
-    let srcs: Vec<CSiftQuerySrc> = query_vecs
-        .iter_mut()
-        .map(|(ts, any)| CSiftQuerySrc { texts: ts.as_mut_ptr(), ntexts: ts.len() as c_int, any: *any })
-        .collect();
     let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(index as u32, LockMode::ACCESS_SHARE)?;
-    // SAFETY: `idx` is open and `srcs` points to live detoasted texts in `query_vecs`.
-    let (est, random_cost, sc) = pg_try(|| unsafe {
-        let (mut est, mut rc, mut sc) = (CSiftEstimate::default(), 0.0f64, 0.0f64);
-        sift_estimate_cached_src(
-            sift_pg_base::pg::held(idx.as_ptr()),
-            srcs.as_ptr().cast_mut(),
-            srcs.len() as c_int,
-            &mut est,
-        );
+    let est = unsafe { sift_estimate_cached_src(sift_pg_base::pg::held(idx.as_ptr()), &sources) }?;
+    let (random_cost, sc) = pg_try(|| unsafe {
+        let (mut rc, mut sc) = (0.0f64, 0.0f64);
         get_tablespace_page_costs(tablespace as u32, &mut rc, &mut sc);
-        (est, rc, sc)
+        (rc, sc)
     })?;
     Ok(EstimateSrc {
         valid: true,
@@ -145,7 +138,7 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
     })
 }
 pub(super) fn any_array(queries: PlanList<'_>) -> Result<bool, SiftError> {
-    for q in list_iter(queries.as_ptr().cast()) {
+    for q in queries.iter().map(opt_node_ptr) {
         if pg_try(|| unsafe { get_element_type(exprType(q)) })? != 0 {
             return Ok(true);
         }
@@ -178,7 +171,7 @@ pg_function!(safe sift_table(oid: u64) -> bool => unsafe { bm25a_relid_is_sift_t
 pub(super) fn append_target<'a>(targets: PlanList<'a>, expr: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     pg_try(|| unsafe {
         let targets_p = targets.as_ptr().cast();
-        let len = list_len(targets_p);
+        let len = targets.len();
         let out = if tlist_member(expr.as_ptr().cast(), targets_p).is_null() {
             lappend(
                 list_copy(targets_p),

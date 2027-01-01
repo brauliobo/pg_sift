@@ -126,14 +126,12 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
         q
     }
 }
-pub unsafe fn sift_query_parse_any(srcs: *const *const c_char, lens: *const c_int, n: c_int) -> *mut SiftQuery {
+pub unsafe fn sift_query_parse_any(sources: &[&[u8]]) -> *mut SiftQuery {
     unsafe {
         let lim = read_bm25_limits();
         let mut total_bytes = 0i64;
-        let count = n.max(0) as usize;
-        let sources = crate::guard::opt_slice(srcs, count);
-        let lengths = crate::guard::opt_slice(lens, count);
-        for (&s, &l) in sources.iter().zip(lengths) {
+        for &bytes in sources {
+            let l = bytes.len() as c_int;
             total_bytes += i64::from(l);
             if total_bytes > lim.query_any_bytes {
                 raise_query_array_too_long(total_bytes, lim.query_any_bytes);
@@ -141,16 +139,11 @@ pub unsafe fn sift_query_parse_any(srcs: *const *const c_char, lens: *const c_in
             if i64::from(l) > lim.query_bytes {
                 raise_query_too_long(l, lim.query_bytes);
             }
-            crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(crate::guard::opt_slice(
-                s.cast(),
-                l.max(0) as usize,
-            )));
+            crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
             crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
         }
         let mut q = ptr::null_mut();
-        checked_call(|eb| {
-            crate::guard::run_ffi(eb, || sift_rs_query_parse_any(srcs, lens, n, &lim, is_utf8(), &mut q))
-        });
+        checked_call(|eb| crate::guard::run_ffi(eb, || sift_rs_query_parse_any(sources, &lim, is_utf8(), &mut q)));
         q
     }
 }
@@ -203,22 +196,20 @@ pub unsafe fn sift_doc_open(a: Option<&RsAnalyzer>, text: *const c_char, len: c_
     }
 }
 pub(crate) unsafe fn sift_doc_term_tf(d: *mut RsDoc, term: *const c_char, len: c_int) -> c_int {
-    unsafe { sift_rs_doc_term_tf(d, term, len, max_term_bytes()) }
+    unsafe {
+        let Some(doc) = d.as_mut() else { return 0 };
+        let bytes = crate::guard::opt_slice(term.cast(), len.max(0) as usize);
+        sift_rs_doc_term_tf(doc, bytes, max_term_bytes())
+    }
 }
 pub(crate) unsafe fn sift_doc_leaf_tf(d: *mut RsDoc, leaf: *const SiftQNode) -> c_int {
-    let mut tf = 0;
-    checked_call(|eb| unsafe { sift_rs_doc_leaf_tf(d, leaf, max_term_bytes(), &mut tf, eb) });
-    tf
+    unsafe { crate::host::unwrap_or_raise(sift_rs_doc_leaf_tf(&mut *d, &*leaf, max_term_bytes())) }
 }
 pub(crate) unsafe fn sift_doc_match(d: *mut RsDoc, n: *const SiftQNode) -> bool {
-    let mut matched = false;
-    checked_call(|eb| unsafe { sift_rs_doc_match(d, n, max_term_bytes(), &mut matched, eb) });
-    matched
+    unsafe { crate::host::unwrap_or_raise(sift_rs_doc_match(&mut *d, &*n, max_term_bytes())) }
 }
 pub(crate) unsafe fn sift_doc_recheck(q: *const SiftQuery, d: *mut RsDoc) -> bool {
-    let mut matched = false;
-    checked_call(|eb| unsafe { sift_rs_doc_recheck(q, d, max_term_bytes(), &mut matched, eb) });
-    matched
+    unsafe { crate::host::unwrap_or_raise(sift_rs_doc_recheck(&*q, &mut *d, max_term_bytes())) }
 }
 pub unsafe extern "C" fn sift_query_match_doc(
     q: *const SiftQuery,

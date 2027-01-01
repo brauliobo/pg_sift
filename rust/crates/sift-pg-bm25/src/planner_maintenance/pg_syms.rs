@@ -168,36 +168,6 @@ pub(crate) fn make_const(
     }
 }
 #[inline]
-pub(crate) unsafe fn make_func_expr(
-    funcid: u32,
-    funcresulttype: u32,
-    args: *mut sift_abi::PgList,
-    funccollid: u32,
-    inputcollid: u32,
-    fformat: c_int,
-) -> *mut sift_pg_base::sys::pg::FuncExpr {
-    unsafe { crate::pg::server::makeFuncExpr(funcid, funcresulttype, args, funccollid, inputcollid, fformat as u32) }
-}
-#[inline]
-pub(crate) unsafe fn shm_mq_send(
-    mqh: *mut sift_abi::handles::ShmMqHandle,
-    nbytes: usize,
-    data: *const u8,
-    nowait: bool,
-    force_flush: bool,
-) -> c_int {
-    unsafe { crate::pg::server::shm_mq_send(mqh, nbytes, data.cast(), nowait, force_flush) as c_int }
-}
-#[inline]
-pub(crate) unsafe fn shm_mq_receive(
-    mqh: *mut sift_abi::handles::ShmMqHandle,
-    nbytesp: *mut usize,
-    datap: *mut *mut u8,
-    nowait: bool,
-) -> c_int {
-    unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as c_int }
-}
-#[inline]
 pub(crate) fn pg_try<T>(f: impl FnMut() -> T) -> Result<T, SiftError> {
     guarded_call(f)
 }

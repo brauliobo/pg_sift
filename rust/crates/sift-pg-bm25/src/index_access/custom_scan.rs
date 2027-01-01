@@ -1,4 +1,4 @@
-use crate::consts::{SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
+use crate::consts::{SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_SEMI_MAX_SET};
 use crate::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
 use crate::index_access::host::build::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aScanStats, bm25a_cscan_attr_append, bm25a_cscan_begin_leaf_try,
@@ -12,7 +12,7 @@ use crate::index_access::scan_exec::{
     cscan_rank_next_rs, cscan_rank_reopen_rs, cscan_start_op_rs, cscan_vis_filter_page_rs,
 };
 use crate::index_access::scan_recheck::{
-    cscan_end_rs, cscan_epq_finish_rs, cscan_explain_rs, cscan_rank_check_hit_rs, cscan_semi_scan_rs,
+    SemiSet, cscan_end_rs, cscan_epq_finish_rs, cscan_explain_rs, cscan_rank_check_hit_rs, cscan_semi_scan_rs,
     cscan_unordered_fetch_rs, cscan_verify_leaf_rs,
 };
 use crate::index_access::{block_sb, pack_tid, pg_call, status_from_err, with_current};
@@ -120,9 +120,6 @@ impl CScanState {
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
         let handles = active(&self.pg_handles)?;
         let rcx = round_cx.map_or(ptr::null_mut(), KeyedRoundCtx::as_ptr);
-        let a = pa.map_or(ptr::null_mut(), KeyedRow::as_ptr);
-        let b = pb.map_or(ptr::null_mut(), KeyedRow::as_ptr);
-        let mp = mask.map_or(ptr::null(), |m| m.as_ptr());
         let mut out = (ptr::null_mut(), 0, false);
         // SAFETY: `handles`, `rcx`, `a`, `b` belong to this scan's active keyed round.
         unsafe {
@@ -131,11 +128,11 @@ impl CScanState {
                 op as c_int,
                 handles,
                 <*mut sift_abi::HostMemCtx>::as_ref(rcx),
-                a,
-                b,
+                pa,
+                pb,
                 tid,
                 score,
-                mp,
+                mask,
                 held,
                 p,
                 n,
@@ -247,14 +244,11 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
     }
     let handles = active(&ss.pg_handles)?;
     ss.semi_done = true;
-    let max_set = limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) as c_int;
+    let max_set = limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) as usize;
     for i in 0..ss.info.nsemi {
-        let (mut col, mut set, mut nset) = (0, ptr::null_mut(), 0);
-        // SAFETY: `handles` is live and `i < ss.info.nsemi`.
         unsafe {
-            cscan_semi_scan_rs(handles, i, max_set, &mut col, &mut set, &mut nset)?;
-            if nset != SIFT_SEMI_OVER {
-                bm25a_cscan_attr_append(handles, col, set, nset)?;
+            if let SemiSet::Set { column, values } = cscan_semi_scan_rs(handles, i, max_set)? {
+                bm25a_cscan_attr_append(handles, column, values)?;
                 ss.nattr_total += 1;
             }
         }
@@ -485,11 +479,11 @@ unsafe fn with_state<R>(
 }
 unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(ptr::null_mut(), || unsafe { with_state(arg, scan_next_impl) })
+    pg_call(None, || unsafe { with_state(arg, scan_next_impl) })
 }
 unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(ptr::null_mut(), || unsafe { with_state(arg, epq_next_impl).map(<*mut sift_abi::HostSlot>::cast) })
+    pg_call(None, || unsafe { with_state(arg, epq_next_impl).map(<*mut sift_abi::HostSlot>::cast) })
 }
 /// # Safety
 /// `rs_ptr` must be an opaque pointer created by `sift_rs_bm25a_cscan_begin`.

@@ -20,7 +20,7 @@ pub struct CSiftSegment {
     hdr: *mut CSiftSegHeaderData,
     pub sr: CSiftStreamReader,
     pub dict: *mut crate::dict::SegDict,
-    pub mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: Option<ptr::NonNull<HostMemCtx>>,
     pub docmap: *mut CDocMap,
     pub live: *mut core::ffi::c_void,
     pub l2: *mut CLive2,
@@ -29,6 +29,10 @@ pub struct CSiftSegment {
     pub uncached: bool,
 }
 impl CSiftSegment {
+    pub(crate) fn context(&self) -> Option<&HostMemCtx> {
+        self.mcxt.map(|cx| unsafe { cx.as_ref() })
+    }
+
     pub(crate) const fn header(&self) -> &CSiftSegHeaderData {
         // SAFETY: open_segment installs the immutable header in the same memory context.
         unsafe { &*self.hdr }
@@ -65,7 +69,7 @@ pub(super) const ATTR_POINT_MIN: usize = 8192;
 #[cold]
 #[inline(never)]
 pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) -> SiftError {
-    match unsafe { seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg.as_ptr()) } {
+    match unsafe { seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg) } {
         Err(e) => e,
         Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
@@ -155,14 +159,14 @@ pub(crate) unsafe fn open_segment<'cx>(
     once: bool,
 ) -> Result<&'cx mut CSiftSegment, SiftError> {
     unsafe {
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt.as_ptr());
+        let _old_mcxt = crate::dispatch::switch_context(Some(mcxt));
         let mcxt = Some(mcxt);
         let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?;
         let seg = &mut *raw;
         let ent = *entry;
         seg.index = index.as_ptr();
         seg.entry = ent;
-        seg.mcxt = crate::host::context_ptr(mcxt);
+        seg.mcxt = mcxt.map(ptr::NonNull::from);
         seg.fmt = ent.format.max(SIFT_SEGFMT_RANKBITS);
         if ent.kind != SIFT_SEG_IMMUTABLE {
             return Err(seg_corrupt_err(seg, c"The segment is not immutable."));

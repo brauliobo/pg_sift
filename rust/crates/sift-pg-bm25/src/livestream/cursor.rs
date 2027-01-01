@@ -22,7 +22,7 @@ use sift_host::SiftError;
 pub(super) fn term_close(c: &mut CSiftSegCursor<'_>) {
     unsafe {
         if let (Some(work), Some(pool)) = (c.work.take(), c.pool) {
-            pg_mcxt_reset(work.tcxt.as_ptr());
+            pg_mcxt_reset(Some(work.tcxt));
             let mut pool = pool.borrow_mut();
             work.next = pool.free.take();
             pool.free = Some(work);
@@ -67,7 +67,7 @@ pub(crate) unsafe fn open_cursor<'a>(
     unsafe {
         let seg = core::ptr::from_mut(seg);
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true)?;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
+        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
         let res = (|| -> Result<&mut CSiftSegCursor<'_>, SiftError> {
             let raw = alloc_typed::<CSiftSegCursor<'_>>(cxt.as_ref(), 1, true, false)?;
             let c = &mut *raw;
@@ -86,7 +86,7 @@ pub(crate) unsafe fn open_cursor<'a>(
         })();
         drop(_old_mcxt);
         if res.is_err() {
-            pg_mcxt_delete(cxt);
+            pg_mcxt_delete(cxt.as_ref());
         }
         res
     }

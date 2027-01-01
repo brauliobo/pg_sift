@@ -34,16 +34,16 @@ enum FallbackOp {
     End = 8,
     EpqFill = 9,
 }
-struct FbScanState {
+struct FbScanState<'a> {
     pg_handles: ScanHandles,
     nclause: usize,
-    clauses: Vec<Box<RsFbClause>>,
+    clauses: Vec<RsFbClause<'a>>,
     need_max: bool,
     started: bool,
     empty: bool,
     max_score: f32,
 }
-impl FbScanState {
+impl FbScanState<'_> {
     fn op(&self, op: FallbackOp, idx: usize, keep: bool, score: f32) -> Result<(bool, *mut c_void), SiftError> {
         // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
         unsafe { fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score) }
@@ -55,7 +55,7 @@ impl FbScanState {
                 && !doc_ptr.is_null()
             {
                 // SAFETY: `FallbackOp::ClauseDoc` returns a live `RsDoc` for the current row.
-                unsafe { fb_clause_count_rs(&mut self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
+                unsafe { fb_clause_count_rs(&mut self.clauses[i], &mut *doc_ptr.cast::<RsDoc>(), lim)? };
             }
         }
         Ok(())
@@ -68,7 +68,7 @@ impl FbScanState {
                 && !doc_ptr.is_null()
             {
                 // SAFETY: `FallbackOp::ClauseDoc` returns a live `RsDoc` for the current row.
-                total += unsafe { fb_clause_score_rs(&self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
+                total += unsafe { fb_clause_score_rs(&self.clauses[i], &mut *doc_ptr.cast::<RsDoc>(), lim)? };
             }
         }
         Ok(total)
@@ -80,13 +80,10 @@ impl FbScanState {
         let utf8 = bm25a_is_utf8();
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
-            let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
-            // SAFETY: `self.pg_handles` is live and `i < self.nclause`.
-            unsafe { fb_bind_clause_rs(&self.pg_handles, i as c_int, &mut root, &mut k1, &mut b, &mut ok) }?;
-            if !ok {
+            let Some((root, k1, b)) = unsafe { fb_bind_clause_rs(&self.pg_handles, i as c_int) }? else {
                 self.empty = true;
                 return Ok(());
-            }
+            };
             let cl = fb_clause_new_rs(root, k1, b, utf8, lim)?;
             self.clauses.push(cl);
         }
@@ -173,16 +170,16 @@ impl FbScanState {
         Ok(())
     }
 }
-fn run_fb_slot(fb: &mut FbScanState, epq: bool) -> *mut c_void {
-    pg_call(ptr::null_mut(), || if epq { fb.epq_next().map(<*mut sift_abi::HostSlot>::cast) } else { fb.next_slot() })
+fn run_fb_slot(fb: &mut FbScanState<'_>, epq: bool) -> *mut c_void {
+    pg_call(None, || if epq { fb.epq_next().map(<*mut sift_abi::HostSlot>::cast) } else { fb.next_slot() })
 }
 unsafe extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
-    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState>() }, false)
+    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState<'_>>() }, false)
 }
 unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
-    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState>() }, true)
+    run_fb_slot(unsafe { &mut *arg.cast::<FbScanState<'_>>() }, true)
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
@@ -220,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
         // SAFETY: `rs_ptr` was created by `sift_rs_bm25a_fb_begin`; drop the borrow before
         // `bm25a_cscan_exec_leaf_try` re-enters via the trampolines, and `node` / `slot_out` are valid.
         unsafe {
-            let handles = (*rs_ptr.cast::<FbScanState>()).pg_handles.as_ptr();
+            let handles = (*rs_ptr.cast::<FbScanState<'_>>()).pg_handles.as_ptr();
             let mut epq_active = false;
             *slot_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 bm25a_cscan_exec_leaf_try(
@@ -241,7 +238,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
 pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     status_from_err(err, || {
         // SAFETY: `rs_ptr` is null or the box created by `sift_rs_bm25a_fb_begin`.
-        let Some(fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState>()) }) else {
+        let Some(fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState<'_>>()) }) else {
             return Ok(());
         };
         fb.end()
@@ -255,7 +252,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
     status_from_err(err, || {
         // SAFETY: `rs_ptr` is live from `sift_rs_bm25a_fb_begin` and `node` is valid.
         unsafe {
-            let fb = &mut *rs_ptr.cast::<FbScanState>();
+            let fb = &mut *rs_ptr.cast::<FbScanState<'_>>();
             fb.release()?;
             bm25a_cscan_rescan_leaf(&fb.pg_handles, &*node.cast())?;
         }
@@ -318,7 +315,7 @@ pub(crate) fn sift_rs_bm25a_fb_select_key_index(oids: &[u32], is_full: &[bool], 
 }
 pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) {
     unsafe {
-        pg_call(ptr::null_mut(), || {
+        pg_call(None, || {
             let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = bm25a_fb_publish_leaf_try(root, rel)?;
             let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
             bm25a_fb_publish_finish_try(&*rel.cast::<sift_abi::HostRel>(), startup, total)

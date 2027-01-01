@@ -58,7 +58,7 @@ pub(super) unsafe fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<
             Ok(&mut *raw)
         })();
         if res.is_err() {
-            pg_mcxt_delete(cxt.as_ptr());
+            pg_mcxt_delete(Some(cxt));
         }
         res
     }
@@ -272,7 +272,7 @@ unsafe fn stream_term(
             sink.term(tbytes, &live)?;
             flush_postings(sw, &mut s.n, &mut s.poslen, haspos, sink)?;
         }
-        pg_mcxt_reset(sw.tcxt.as_ptr());
+        pg_mcxt_reset(Some(sw.tcxt));
         check_interrupts_err()?;
         Ok(true)
     }
@@ -311,7 +311,7 @@ pub(crate) unsafe fn stream_segment(
     let seg = core::ptr::from_mut(segment);
     unsafe {
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift stream", false)?;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
+        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
         let res = (|| -> Result<(), SiftError> {
             let mut s = <CStream as FromZeros>::new_zeroed();
             s.seg = seg;
@@ -384,7 +384,7 @@ pub(crate) unsafe fn stream_segment(
             Ok(())
         })();
         drop(_old_mcxt);
-        pg_mcxt_delete(cxt);
+        pg_mcxt_delete(cxt.as_ref());
         res
     }
 }

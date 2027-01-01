@@ -151,7 +151,7 @@ impl PostwHost for PostingHost<'_> {
     ) -> Result<(), SiftError> {
         // Pool addresses escape to PostgreSQL spools and stay stable until all slots close.
         unsafe {
-            let _context = crate::dispatch::PgMcxtGuard::switch(self.output.mcxt);
+            let _context = crate::dispatch::switch_context(self.output.mcxt.as_ref());
             let pool = alloc_typed::<CSiftSpoolPool>(self.output.mcxt.as_ref(), 1, true, false)?;
             (*pool).budget = pool_budget;
             let mut sp = TermSpool::default();

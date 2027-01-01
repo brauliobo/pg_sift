@@ -15,9 +15,8 @@ use crate::planner_maintenance::pg_syms::{
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID};
-use crate::planner_maintenance::plan::ast::{
-    PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, list_iter, plan_live,
-};
+use crate::planner_maintenance::plan::ast::opt_node_ptr;
+use crate::planner_maintenance::plan::ast::{PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, plan_live};
 use crate::planner_maintenance::plan::bm25_scans_only;
 use crate::text_index::TextIndex;
 #[cfg(feature = "testing")]
@@ -65,7 +64,7 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
         let rt_info = host::root_rels(rt_p);
         let planner_cxt = rt_info.context;
         let arr_size = rt_info.size as usize;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(planner_cxt);
+        let _old_mcxt = crate::dispatch::switch_context(planner_cxt.as_ref());
         let aggregate = sift_agg_rels_have_index(rt, rt.all_baserels());
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
@@ -76,8 +75,8 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
             if r.is_null() || ri.kind != i64::from(pg_layout().relopt_baserel) {
                 continue;
             }
-            for p in list_iter(ri.paths) {
-                if bm25_scans_only(p.cast())? {
+            for p in super::plan::ast::PlanList::from_raw(ri.paths.cast()).iter().flatten() {
+                if bm25_scans_only(p)? {
                     scored = lappend(scored, r.cast());
                     break;
                 }
@@ -126,7 +125,7 @@ pub(super) fn index_correlation(
 ) -> Result<f64, SiftError> {
     pg_try(|| unsafe {
         let inf = host::index_key(root.as_ptr().cast(), relation.as_ptr().cast(), index.as_ptr().cast());
-        let ii_info = host::idx_info(index.as_ptr().cast());
+        let ii_info = host::idx_info(index);
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
             let tup = search_syscache3(
@@ -255,7 +254,7 @@ pub(super) fn adjust_attrs<'a>(
 }
 pub(super) fn parallel_workers(rel: PlanRel<'_>, index: PlanIndex<'_>) -> Result<i64, SiftError> {
     pg_try(|| unsafe {
-        let ii_info = host::idx_info(index.as_ptr().cast());
+        let ii_info = host::idx_info(index);
         let guc = host::settings();
         i64::from(compute_parallel_worker(
             rel.as_ptr().cast(),
@@ -277,7 +276,7 @@ pub(super) fn add_target(path: PlanNode<'_>, expr: PlanNode<'_>) -> Result<(), S
 pub(super) fn rewrite_returning(plan: PlanNode<'_>) -> Result<(), SiftError> {
     let plan_p = plan.as_ptr().cast();
     let mut out = ptr::null_mut();
-    for rl in list_iter(host::node_info(plan_p).lists) {
+    for rl in unsafe { PlanList::from_raw(host::node_info(plan_p).lists.cast()) }.iter().map(opt_node_ptr) {
         let m = host::mutate_returning(plan_p, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }
@@ -323,7 +322,7 @@ pub(super) fn group_keys<'a>(
     }
     let gexprs = pg_try(|| unsafe {
         let mut gexprs = ptr::null_mut();
-        for sgc in list_iter(info.group) {
+        for sgc in PlanList::from_raw(info.group.cast()).iter().map(opt_node_ptr) {
             let ge = get_sortgroupclause_expr(sgc.cast(), info.targets);
             if ge.is_null() {
                 return None;
@@ -377,17 +376,22 @@ pub(super) fn stats(reset: bool) -> Result<[u64; READ_COUNTERS], SiftError> {
 }
 #[cfg(feature = "testing")]
 pub(super) fn sample(
-    context: *mut sift_abi::HostMemCtx,
-    tracker: *mut c_void,
-    shared: *mut c_void,
+    context: Option<&sift_abi::HostMemCtx>,
+    tracker: Option<&sift_pg_base::abi::engine::CMemTracker>,
+    shared: Option<&crate::index_access::shared_build::BuildShare>,
     slot: i64,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let local = if context.is_null() { 0 } else { MemoryContextMemAllocated(context.cast(), true) };
-        if !tracker.is_null() {
-            crate::bm25::sift_memtrack_note(tracker, local);
+        let local = context.map_or(0, |cx| MemoryContextMemAllocated(cx.as_ptr().cast(), true));
+        if let Some(tracker) = tracker {
+            crate::bm25::sift_memtrack_note(core::ptr::from_ref(tracker).cast_mut().cast(), local);
         }
-        host::build_peak(shared, local as u64, (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64, slot);
+        host::build_peak(
+            shared.map_or(core::ptr::null_mut(), |s| s.as_ptr()),
+            local as u64,
+            (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64,
+            slot,
+        );
     })
 }
 /// The rows that an array of `tid` names.

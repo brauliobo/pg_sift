@@ -603,11 +603,11 @@ c_unsafe fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_pacer_note_foreground(usecs: i64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize;
+rs_unsafe fn sift_snap_vis_bytes(snap: &sift_abi::HostSnap) -> usize;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_snap_vis_copy(snap: *const sift_abi::HostSnap, xids: *mut u32) -> SiftSnapVisKey;
+rs_unsafe fn sift_snap_vis_copy(snap: &sift_abi::HostSnap, xids: &mut [u32]) -> SiftSnapVisKey;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const sift_abi::HostSnap) -> bool;
+rs_unsafe fn sift_snap_vis_equal(k: &SiftSnapVisKey, snap: &sift_abi::HostSnap) -> bool;
 c_unsafe fn sift_sw_write_spool(sw: *mut sift_pg_base::abi::engine::CStreamWriter, sp: *mut sift_abi::handles::SiftSpool);
 c_unsafe fn sift_wt_write_seghdr(wt: *mut sift_abi::HostWriteTarget, h: *const sift_abi::handles::SiftSegHeaderData, ext: *const core::ffi::c_void, n: u32, extra: *const core::ffi::c_void, extralen: u32) -> u32;
 #[cfg(feature = "host-pg")]

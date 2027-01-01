@@ -20,10 +20,10 @@ pub(crate) unsafe fn in_scratch(
 ) -> Result<bool, SiftError> {
     unsafe {
         let cx = crate::host::context_ptr(tmpcx);
-        let old = crate::dispatch::PgMcxtGuard::switch(cx);
+        let old = crate::dispatch::switch_context(cx.as_ref());
         let result = run();
         drop(old);
-        pg_mcxt_reset(cx);
+        pg_mcxt_reset(cx.as_ref());
         result
     }
 }

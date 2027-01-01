@@ -12,12 +12,12 @@ use crate::index_access::host::system::{
     bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_matchsel_extract_try, bm25a_mcxt_reset, bm25a_pfree,
     bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try, bm25a_query_weigh_try,
     bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try, bm25a_support_inspect_try,
-    bm25a_support_sel_try, bm25a_support_set_sel, bm25a_text_slice,
+    bm25a_support_sel_try, bm25a_support_set_sel,
 };
 use crate::index_access::index_support::call_quiet_check_rs;
 use crate::index_access::safe_requests::limit;
 use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, NULL_VALUE_NOT_ALLOWED};
-use crate::index_access::{check_stack_depth, pg_call, status_from_err, with_mcxt};
+use crate::index_access::{check_stack_depth, pg_call, status_from_err};
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRoot, plan_live};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
@@ -73,17 +73,14 @@ impl DetoastedText {
     }
     fn bytes(&self) -> &[u8] {
         // SAFETY: `self.ptr` is an unpacked varlena that stays alive until `self` drops.
-        unsafe {
-            let (data, len) = crate::index_access::host::system::varlena_slice(self.ptr.cast());
-            opt_slice(data, len)
-        }
+        unsafe { crate::dispatch::pos_text_slice(&*self.ptr) }
     }
 }
 impl Drop for DetoastedText {
     fn drop(&mut self) {
         if self.free {
             // SAFETY: `self.ptr` was allocated as a detoasted copy by `pg_detoast_datum_packed`.
-            unsafe { bm25a_pfree(self.ptr.cast()) };
+            unsafe { bm25a_pfree(self.ptr) };
         }
     }
 }
@@ -130,15 +127,15 @@ unsafe fn with_match_cache<R>(
         c.query = ptr::null_mut();
         c.hl = None;
         // SAFETY: `c.mcxt` is dedicated to `c`'s parsed query and nothing borrows it now.
-        unsafe { bm25a_mcxt_reset(c.mcxt) };
-        with_mcxt(c.mcxt, || {
+        unsafe { bm25a_mcxt_reset(c.mcxt.as_ref()) };
+        unsafe { McxtRef::from_raw(c.mcxt) }.switch(|| {
             c.analyzer = RsAnalyzer::open(analyzer_config(index)?)?;
             let q = bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer)?;
             c.qtext.clear();
             c.qtext.extend_from_slice(q_bytes);
             c.index = index;
             c.query = q;
-            Ok(())
+            Ok::<_, SiftError>(())
         })?;
     }
     body(c)
@@ -275,7 +272,7 @@ fn match_any_impl(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
             let mut cstr = ptr::null_mut();
             outfn_call_rs(c.outfn.cast(), args.vals[0], &mut cstr)?;
             let res = bm25a_query_match_doc_try(&*c.query, &mut c.analyzer, sift_pg_base::cstr::cstr_bytes(cstr));
-            bm25a_pfree(cstr.cast());
+            bm25a_pfree(cstr);
             c.analyzer.reset();
             res
         })
@@ -334,14 +331,13 @@ struct QuietSubxactCtx {
     quiet: bool,
 }
 unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
-    pg_call(ptr::null_mut(), || {
+    pg_call(None, || {
         // SAFETY: `call_quiet_impl` passes `&mut QuietSubxactCtx` with a detoasted `q_text`.
         unsafe {
             let ctx = &mut *arg.cast::<QuietSubxactCtx>();
             let mut analyzer = RsAnalyzer::open(analyzer_config(ctx.idx_oid)?)?;
-            let (mut p, mut l) = (ptr::null(), 0);
-            bm25a_text_slice(ctx.q_text, &mut p, &mut l);
-            let q = bm25a_query_parse_analyze_try(opt_slice(p, l.max(0) as usize), &mut analyzer)?;
+            let query = crate::dispatch::pos_text_slice(&*ctx.q_text.cast());
+            let q = bm25a_query_parse_analyze_try(query, &mut analyzer)?;
             ctx.quiet = !has_regex_node((*q).root.as_ref())?;
             Ok(())
         }
@@ -544,12 +540,12 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
 }
 pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
     // SAFETY: caller supplies live planner pointers.
-    pg_call(ptr::null_mut(), || unsafe {
+    pg_call(None, || unsafe {
         call_quiet_impl(fid, PlanList::from_raw(args.cast()), PlanQuery::from_raw(query.cast()))
     })
 }
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
-    pg_call(ptr::null_mut(), || index_serves_impl(indexoid, analyzer))
+    pg_call(None, || index_serves_impl(indexoid, analyzer))
 }
 pub unsafe extern "C" fn sift_rs_bm25a_match_support(
     req: *mut sift_abi::PgNode,

@@ -37,8 +37,8 @@ pub(crate) fn attr_array_set_impl(
     unsafe { doc_deconstruct_array_rs(d, &mut elemtype, &mut elems, &mut nulls, &mut n) }?;
     if n == 0 || n > max_n {
         unsafe {
-            bm25a_pfree(elems.cast());
-            bm25a_pfree(nulls.cast());
+            bm25a_pfree(elems);
+            bm25a_pfree(nulls);
         }
         return Ok(if n == 0 { 0 } else { -1 });
     }
@@ -54,8 +54,8 @@ pub(crate) fn attr_array_set_impl(
         }
     }
     unsafe {
-        bm25a_pfree(elems.cast());
-        bm25a_pfree(nulls.cast());
+        bm25a_pfree(elems);
+        bm25a_pfree(nulls);
         *any_null = saw_null;
     }
     if vals.is_empty() {
@@ -94,8 +94,7 @@ fn text_of(
 ) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     // SAFETY: `index` is open, `values`/`isnull` cover its key columns, and `cx` is live.
     unsafe {
-        let row =
-            KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values.as_ptr().cast(), isnull.as_ptr());
+        let row = KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values, isnull);
         Ok(row.document(cx)?.map_or(ptr::null_mut(), Document::as_ptr))
     }
 }
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     isnull: *const bool,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::handles::Varlena {
-    pg_call(index, || unsafe {
+    pg_call(unsafe { index.as_ref() }, || unsafe {
         text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
     })
 }
@@ -118,7 +117,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     slot: *mut sift_abi::HostSlot,
     estate: *mut sift_abi::PgExecutorState,
 ) -> *mut sift_abi::handles::Varlena {
-    pg_call(index, || unsafe {
+    pg_call(unsafe { index.as_ref() }, || unsafe {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
         bm25a_doc_slot_values_try(&*heap, &*info, &*slot, &*estate, &mut values, &mut isnull)?;
@@ -126,7 +125,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     })
 }
 pub fn sift_attr_array_set(d: u64, max_n: c_int, out_set: &mut *mut i64, any_null: &mut bool) -> c_int {
-    pg_call(ptr::null_mut(), || attr_array_set_impl(d, max_n, out_set, any_null))
+    pg_call(None, || attr_array_set_impl(d, max_n, out_set, any_null))
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

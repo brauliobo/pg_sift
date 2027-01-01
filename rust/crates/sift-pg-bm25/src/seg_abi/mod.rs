@@ -11,7 +11,7 @@ pub(crate) use crate::dispatch::io::{
     seg_live_write, seg_live2_dead, seg_live2_dirty, seg_live2_header, seg_live2_region, seg_live2_write,
     seg_maint_budget, seg_note_docdir_read, seg_read_header, seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock,
     seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_test_segfmt, seg_wt_bm25_f21, seg_wt_write_seghdr,
-    segcache_get, segcache_has, segcache_ready,
+    segcache_get, segcache_has,
 };
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};

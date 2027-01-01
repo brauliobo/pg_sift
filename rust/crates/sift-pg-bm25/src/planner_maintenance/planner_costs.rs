@@ -7,7 +7,6 @@ use crate::bm25::{
 };
 use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pos_text_slice;
-use crate::guard::opt_slice;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bm25a_relid_is_sift_table, bms_overlap, clause_selectivity, construct_array,
     copyObjectImpl, create_empty_pathtarget, exprCollation, get_func_namespace, get_opfamily_member, get_typlenbyval,
@@ -15,9 +14,10 @@ use crate::planner_maintenance::pg_syms::{
     makeVar, mark_partial_aggref, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
     set_pathtarget_cost_width, sift_agg_semi_paths,
 };
+use crate::planner_maintenance::plan::ast::opt_node_ptr;
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, PgRef, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet,
-    TEXTARRAYOID, TEXTOID, list_iter, list_ptr_at, node_inspect, opt_node_ptr, plan_live,
+    TEXTARRAYOID, TEXTOID, node_inspect, plan_live,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -96,11 +96,7 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
             let sep_ok = pg_try(|| unsafe {
                 let s1 = pg_detoast_datum_packed((a1.value as *mut u8).cast());
                 let s2 = pg_detoast_datum_packed((a2.value as *mut u8).cast());
-                let (mut p1, mut p2) = (ptr::null(), ptr::null());
-                let (mut l1, mut l2) = (0i32, 0i32);
-                pos_text_slice(s1.cast(), &mut p1, &mut l1);
-                pos_text_slice(s2.cast(), &mut p2, &mut l2);
-                opt_slice(p1.cast::<u8>(), l1.max(0) as usize) == [SIFT_FIELD_SEP] && l2 == 0
+                pos_text_slice(&*s1.cast()) == [SIFT_FIELD_SEP] && pos_text_slice(&*s2.cast()).is_empty()
             })?;
             if sep_ok {
                 output_value = a0.child;
@@ -113,7 +109,7 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
 pub(super) fn build_text_array<'a>(queries: PlanList<'a>, constant: bool) -> Result<PlanNode<'a>, SiftError> {
     let queries_p = queries.as_ptr().cast();
     if !constant {
-        let first = list_ptr_at(queries_p, 0);
+        let first = opt_node_ptr(queries.get(0));
         let coll = pg_try(|| unsafe { exprCollation(first) })?;
         let output_value = host::array_expr(queries_p, u64::from(coll))?;
         // SAFETY: `host::array_expr` returns a live `ArrayExpr` node.
@@ -121,7 +117,7 @@ pub(super) fn build_text_array<'a>(queries: PlanList<'a>, constant: bool) -> Res
     }
     let mut ts: Vec<usize> = Vec::with_capacity(queries.len());
     let mut coll = 0u32;
-    for (i, q) in list_iter(queries_p).enumerate() {
+    for (i, q) in queries.iter().map(opt_node_ptr).enumerate() {
         let ni = node_inspect(q);
         if i == 0 {
             coll = ni.collation as u32;
@@ -151,7 +147,7 @@ pub(super) fn amcost_est(
     index: PlanIndex<'_>,
     loops: f64,
 ) -> Result<AmcostEst, SiftError> {
-    let ii_inf = host::idx_info(index.as_ptr().cast());
+    let ii_inf = host::idx_info(index);
     let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(ii_inf.oid as u32, LockMode::NO_LOCK)?;
     let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     // SAFETY: `idx` is open for the duration of the call.
@@ -161,7 +157,7 @@ pub(super) fn amcost_est(
     let mut other = false;
     if !out && ii_inf.nkeys > 1 {
         // SAFETY: `idx` is open.
-        let mut config = unsafe { index_analyzer_config(idx.as_ptr()) }?;
+        let mut config = unsafe { index_analyzer_config(&idx) }?;
         config.clear_fields();
         other = !config.agrees(&SiftAnalyzerConfig::default());
     }
@@ -230,7 +226,7 @@ pub(super) fn gather_agg_path(
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let exprs = host::rel_target(relation.as_ptr().cast()).exprs;
     let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
-    for agg in list_iter(exprs) {
+    for agg in unsafe { PlanList::from_raw(exprs.cast()) }.iter().map(opt_node_ptr) {
         pg_try(|| unsafe {
             let p = copyObjectImpl(agg);
             mark_partial_aggref(p.cast(), AGGSPLIT_INITIAL_SERIAL);
@@ -262,7 +258,7 @@ pub(super) fn build_scan_tlist<'a>(
     // SAFETY: `vars` and `scores` are live PostgreSQL lists in the planner context.
     let tl = pg_try(|| unsafe {
         let mut exprs = ptr::null_mut();
-        for v in list_iter(vars) {
+        for v in PlanList::from_raw(vars.cast()).iter().map(opt_node_ptr) {
             let ni = node_inspect(v);
             if ni.tag == NT_VAR && ni.kind == rel_id {
                 exprs = list_append_unique(exprs, v.cast());
@@ -270,7 +266,7 @@ pub(super) fn build_scan_tlist<'a>(
         }
         exprs = list_concat(exprs, scores.as_ptr().cast());
         let mut tl = ptr::null_mut();
-        for (i, e) in list_iter(exprs).enumerate() {
+        for (i, e) in PlanList::from_raw(exprs.cast()).iter().map(opt_node_ptr).enumerate() {
             tl = lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
         }
         tl

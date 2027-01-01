@@ -1,8 +1,7 @@
 //! Matcher of dictionary terms for a prefix, wildcard, fuzzy or regex leaf.
 use crate::SiftQNode;
 use crate::consts::{SQ_FUZZY, SQ_REGEX};
-use crate::dispatch::sift_bm25_host_matcher_raw_pfx;
-use crate::host::pg_pfree;
+use crate::dispatch::with_regex_prefix;
 use crate::query_api::is_utf8;
 use crate::query_match::{leaf_dead_prefix, leaf_match_inner};
 use core::ptr::NonNull;
@@ -26,17 +25,15 @@ impl TermMatcher {
         // SAFETY: the node's text and the returned prefix are readable for their lengths.
         let state = unsafe {
             let text = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
-            let (raw, owned, len) = if leaf.kind == SQ_FUZZY || leaf.kind == SQ_REGEX {
-                sift_bm25_host_matcher_raw_pfx(leaf.kind, leaf.text, leaf.textlen, leaf.re)?
-            } else {
-                (core::ptr::null(), core::ptr::null_mut(), 0)
-            };
-            let prefix = opt_slice(raw.cast::<u8>(), len.max(0) as usize);
-            let state = TermMatcherState::new(leaf.kind as i32, text, leaf.field, prefix);
-            if !owned.is_null() {
-                pg_pfree(owned);
-            }
-            state?
+            let build = |prefix: &[u8]| TermMatcherState::new(leaf.kind as i32, text, leaf.field, prefix);
+            match leaf.kind {
+                SQ_FUZZY => build(&text[..leaf.headlen as usize]),
+                SQ_REGEX => match leaf.re.cast::<sift_abi::HostRegex>().as_ref() {
+                    Some(re) => with_regex_prefix(re, build)?,
+                    None => build(&[]),
+                },
+                _ => build(&[]),
+            }?
         };
         Ok(Self { leaf: NonNull::from(leaf), utf8: is_utf8(), state })
     }

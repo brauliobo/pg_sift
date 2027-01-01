@@ -1,17 +1,16 @@
 use crate::analyze::RsAnalyzer;
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_STEM_NONE, SIFT_STEM_TS};
-use crate::dispatch::sift_bm25_host_options_read;
 use crate::host::{rs_register_drop, unwrap_or_raise};
 use crate::query_api::{is_utf8, max_term_bytes, read_bm25_limits};
 use crate::terms::SiftTermFreq;
 use crate::{SiftAnalyzerConfig, SiftToken, c_str_bytes};
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::analyze::{Token, parse_and_validate_fields_max, term_encode_field_lim};
 use sift_host::pg_consts::ERRCODE_INVALID_PARAMETER_VALUE;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::guard::{opt_slice, write_opt};
+use sift_pg_base::pg_leaf;
 
 pub(crate) fn invalid_option(msg: impl Into<String>, hint: &str) -> SiftError {
     SiftError::host_sqlstate(ERRCODE_INVALID_PARAMETER_VALUE, msg).with_hint(hint)
@@ -47,31 +46,16 @@ pub(crate) unsafe fn config_of_options(
     options: *const c_void,
     fields: Option<&[u8]>,
 ) -> Result<SiftAnalyzerConfig, SiftError> {
-    let (mut case_fold, mut accent_fold, mut accent_fold_set) = (false, false, false);
-    let (mut prefix_len, mut kind) = (0, 0);
-    let (mut stemmer, mut own_fields) = (ptr::null(), ptr::null());
-    // SAFETY: the caller passes options, whose strings live as long as they do.
-    let (stemmer, own_fields) = unsafe {
-        sift_bm25_host_options_read(
-            options,
-            &mut case_fold,
-            &mut accent_fold,
-            &mut accent_fold_set,
-            &mut prefix_len,
-            &mut kind,
-            &mut stemmer,
-            &mut own_fields,
-        );
-        (c_str_bytes(stemmer), c_str_bytes(own_fields))
-    };
-    let mut config = SiftAnalyzerConfig::new(case_fold, accent_fold);
+    let opts = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: options.cast_mut()).try_run()? };
+    let (stemmer, own_fields) = unsafe { (c_str_bytes(opts.p1.cast()), c_str_bytes(opts.p2.cast())) };
+    let mut config = SiftAnalyzerConfig::new(opts.b0, opts.b1);
     config.set_stemmer(stemmer);
-    if config.stemmer == SIFT_STEM_TS && !accent_fold_set {
+    if config.stemmer == SIFT_STEM_TS && !opts.b2 {
         config.set_accent_fold(false);
     }
-    config.set_prefix_len(prefix_len as u8);
+    config.set_prefix_len(opts.i1 as u8);
     config.set_fields(fields.unwrap_or(own_fields), max_fields())?;
-    if kind == SIFT_ANALYZER_KEYWORD {
+    if opts.i2 as i32 == SIFT_ANALYZER_KEYWORD {
         if config.stemmer != SIFT_STEM_NONE || config.prefix_len != 0 || config.nfields != 0 {
             return Err(invalid_option(
                 "analyzer = keyword cannot be combined with stemmer, prefix_index or fields",

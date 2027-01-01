@@ -161,16 +161,36 @@ crate::dispatch::bm25_dual_try! {
 }
 /* ---- Cache, docdir, segcache, dir, misc ---- */
 /// A shared cache entry: whether it was there, the object and the pin to mark it ready.
-#[derive(Default)]
 pub(crate) struct Cached {
     pub hit: bool,
     pub obj: *mut c_void,
-    pub handle: *mut c_void,
+    pub handle: Option<CachePin>,
 }
-crate::dispatch::bm25_dual_try! {
-    out pg_segcache_get_sr(sr: &mut CSiftStreamReader, kind: c_int, id: u64, size: usize, mcxt: *mut sift_abi::HostMemCtx) -> Cached
-        => pg: { let mut c = Cached::default(); c.hit = crate::entry::cache_api::sift_segcache_get(sr, kind, id, size, mcxt, &raw mut c.obj, &raw mut c.handle); c };
-           embed: { let mut c = Cached::default(); c.hit = embed_segcache_get(sr, kind, id, size, mcxt, &raw mut c.obj, &raw mut c.handle); c };
+pub(crate) struct CachePin(core::ptr::NonNull<c_void>);
+impl CachePin {
+    pub(crate) fn ready(self) {
+        #[cfg(feature = "host-pg")]
+        crate::entry::cache_api::sift_segcache_ready(self.0.as_ptr());
+        #[cfg(not(feature = "host-pg"))]
+        unsafe {
+            embed_segcache_ready(self.0.as_ptr())
+        };
+    }
+}
+pub(crate) unsafe fn pg_segcache_get_sr(
+    sr: &CSiftStreamReader,
+    kind: c_int,
+    id: u64,
+    size: usize,
+    mcxt: Option<&sift_abi::HostMemCtx>,
+) -> Result<Cached, SiftError> {
+    #[cfg(feature = "host-pg")]
+    use crate::entry::cache_api::sift_segcache_get as get;
+    #[cfg(not(feature = "host-pg"))]
+    use embed_segcache_get as get;
+    let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
+    let hit = unsafe { host_try(|| get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin))? };
+    Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
 #[inline]
 pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
@@ -184,16 +204,7 @@ pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: u
 #[inline]
 pub(crate) fn segcache_get(seg: &mut CSiftSegment, kind: c_int, id: u64, size: usize) -> Result<Cached, SiftError> {
     // SAFETY: the context of a segment is the one of its reader.
-    unsafe { pg_segcache_get_sr(&mut seg.sr, kind, id, size, seg.mcxt) }
-}
-#[inline]
-pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
-    #[cfg(feature = "host-pg")]
-    crate::entry::cache_api::sift_segcache_ready(handle);
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        embed_segcache_ready(handle)
-    };
+    unsafe { pg_segcache_get_sr(&seg.sr, kind, id, size, seg.context()) }
 }
 #[inline]
 pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
@@ -239,16 +250,19 @@ pub(crate) fn pg_cache_unlock() {
 /// # Safety
 /// `snap` must be a directory snapshot that outlives the segments.
 #[inline]
-pub(crate) unsafe fn pg_dir_segs<'a>(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot) -> &'a [SiftSegEntry] {
+pub(crate) unsafe fn pg_dir_segs(snap: &sift_abi::handles::SiftDirSnapshot) -> &[SiftSegEntry] {
     // SAFETY: the caller upholds the contract.
     unsafe {
         #[cfg(feature = "host-pg")]
         {
-            crate::guard::opt_slice((*snap).segs_ptr().cast(), (*snap).nsegs.max(0) as usize)
+            let snap = &*core::ptr::from_ref(snap).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
+            crate::guard::opt_slice(snap.segs_ptr().cast(), snap.nsegs.max(0) as usize)
         }
         #[cfg(not(feature = "host-pg"))]
         {
-            let c = unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).try_run());
+            let c = unwrap_or_raise(
+                pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(snap).cast_mut()).try_run(),
+            );
             crate::guard::opt_slice(c.p1.cast(), c.i1.max(0) as usize)
         }
     }
@@ -259,35 +273,39 @@ pub(crate) use crate::entry::misc_api::index_analyzer_config;
 /// # Safety
 /// `index` must be an index of the host.
 #[cfg(not(feature = "host-pg"))]
-pub(crate) unsafe fn index_analyzer_config(index: *mut HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
+pub(crate) unsafe fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
     let mut config = SiftAnalyzerConfig::default();
     // SAFETY: the host fills in the options of its index.
-    unsafe { host_try(|| embed_analyzer_config_from_index(index, &raw mut config)) }?;
+    unsafe { host_try(|| embed_analyzer_config_from_index(index.as_ptr(), &raw mut config)) }?;
     Ok(config)
 }
 #[inline]
-pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
+pub(crate) unsafe fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) -> u32 {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { (*dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
+        unsafe { (*core::ptr::from_ref(dir).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) }.u0
-            as u32
+        unsafe {
+            unwrap_or_raise(
+                pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut()).try_run(),
+            )
+        }
+        .u0 as u32
     }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(index: &HostRel) -> Result<c_int, SiftError> {
-    unsafe { Ok(c_int::from(index_analyzer_config(index.as_ptr())?.nfields)) }
+    unsafe { Ok(c_int::from(index_analyzer_config(index)?.nfields)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_budget_check_label(
     bytes: usize,
     limit_kb: c_int,
-    what: *const c_char,
-    guc: *const c_char,
+    what: &core::ffi::CStr,
+    guc: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
-    unsafe { host_try(|| bm25_budget_check(bytes, limit_kb, what, guc, ptr::null())) }
+    unsafe { host_try(|| bm25_budget_check(bytes, limit_kb, what.as_ptr(), guc.as_ptr(), ptr::null())) }
 }

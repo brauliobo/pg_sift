@@ -1,23 +1,21 @@
 use super::topk::{
     RANK_FAST_GROWTH_K, RANK_INITIAL_K, STAT_FLOOR_SEARCHES, STAT_TAIL_SETTLED, STAT_TAIL_WIDENED, TopKStorage,
-    hot_take, rank_budget, rank_fits, rank_spill_end_rs, rank_spill_head, rank_unit_stg, rank_units_rs, rank_wbuf_rs,
-    tie_add, tie_spill,
+    rank_budget, rank_fits, rank_spill_end_rs, rank_spill_head, rank_unit_stg, rank_units_rs, rank_wbuf_rs, tie_add,
+    tie_spill,
 };
+use crate::dispatch::eval::HitSpill;
 use crate::eval_abi::{sift_key_from_tid, sift_key_to_tid};
 use crate::host::check_interrupts_err;
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
 use crate::liveness::seg_live_rank_rs;
 use crate::rank_abi::{
-    CSiftParHit, Ranker, rank_budget_check, rank_hitspill_begin, rank_hitspill_end, rank_hitspill_finish,
-    rank_hitspill_next_pair, rank_hitspill_put, rank_stat_inc, rank_theta_rs, rank_work_mem_kb,
+    CSiftParHit, Ranker, rank_budget_check, rank_hitspill_begin, rank_stat_inc, rank_theta_rs, rank_work_mem_kb,
 };
 use crate::rank_bounds::rank_widen_rs;
 use crate::rank_stream::{rank_par_seg_plan_rs, unit_stream_open_range_rs};
 use crate::seg_abi::CItemPointerData;
 use crate::tail::{sift_plan_remember_theta, tail_settled};
-use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
 
 /// Which hits of a stream in descending order belong to the result.
@@ -43,18 +41,16 @@ impl Cut {
     }
 }
 /// Appends the next hits of a spill that pass `cut` and `theta`.
-unsafe fn next_spilled(
-    spill: *mut c_void,
+fn next_spilled(
+    spill: &mut HitSpill,
     theta: f32,
     cut: &mut Cut,
     hits: &mut Vec<CSiftParHit>,
     most: usize,
 ) -> Result<(), SiftError> {
     while hits.len() < most {
-        let mut hit = CSiftParHit::default();
-        // SAFETY: the caller's spill.
-        let found = unsafe { rank_hitspill_next_pair(spill, &raw mut hit.key, &raw mut hit.root, &raw mut hit.score)? };
-        if !found || hit.score <= theta || !cut.takes(hit.score) {
+        let Some(hit) = spill.next()? else { break };
+        if hit.score <= theta || !cut.takes(hit.score) {
             break;
         }
         hits.push(hit);
@@ -144,7 +140,7 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
         if !r.group_floor.is_null() && !r.searched && stg.tk.n == stg.tk.k && theta_final > *r.group_floor {
             *r.group_floor = theta_final;
         }
-        r.spill_all = shared.is_none() && !r.spill.is_null() && stg.tk.k == i64::MAX;
+        r.spill_all = shared.is_none() && r.spill.is_some() && stg.tk.k == i64::MAX;
         r.complete = r.ties || r.spill_all || stg.tk.n < r.big_k;
         let lazy_list = core::mem::take(&mut stg.lazy);
         for c in lazy_list {
@@ -171,20 +167,20 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
                 r.hot.insert(vis, c.key);
             }
         }
-        if r.spill.is_null() && !stg.ties.is_empty() && r.spill_ok {
+        if r.spill.is_none() && !stg.ties.is_empty() && r.spill_ok {
             let need = ((stg.tk.n as usize) + stg.ties.len() + stg.ties.capacity()) * size_of::<SiftHit>();
             if !rank_fits(need) {
                 tie_spill(r, &mut stg)?;
             }
         }
-        if !r.spill.is_null() {
+        if let Some(spill) = &mut r.spill {
             for i in 0..(stg.tk.n as usize) {
                 let h = stg.hits[i];
-                let root = hot_take(r, h.key);
-                rank_hitspill_put(r.spill, h.key, root, h.score)?;
+                let root = r.hot.remove(&h.key).unwrap_or(h.key);
+                spill.put(h.key, root, h.score)?;
             }
             r.nhit += stg.tk.n;
-            rank_hitspill_finish(r.spill)?;
+            spill.finish()?;
             r.hit.clear();
         } else {
             sift_kern_topk_sort(&raw mut stg.tk);
@@ -199,11 +195,13 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
         }
         r.searched = true;
         if let Some(par) = shared {
-            let (own, theta, mut own_cut) = (r.spill, par.board().theta(), Cut::new(r));
-            let mut next =
-                |hits: &mut Vec<CSiftParHit>, most: usize| next_spilled(own, theta, &mut own_cut, hits, most);
-            let emitter = if !own.is_null() {
-                par.finish_streaming(&mut next)?
+            let (mut own, theta, mut own_cut) = (r.spill.take(), par.board().theta(), Cut::new(r));
+            let streaming = own.is_some();
+            let mut next = own.as_mut().map(|spill| {
+                move |hits: &mut Vec<CSiftParHit>, most: usize| next_spilled(spill, theta, &mut own_cut, hits, most)
+            });
+            let emitter = if let Some(next) = &mut next {
+                par.finish_streaming(next)?
             } else {
                 let root = |key| *r.hot.get(&key).unwrap_or(&key);
                 let mine = r.hit.iter().map(|h| CSiftParHit { key: h.key, root: root(h.key), score: h.score });
@@ -217,29 +215,24 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
             }
             r.hot.clear();
             let wm_hits = rank_work_mem_kb().max(1) as usize * 1024 / 2 / size_of::<SiftHit>();
-            let mut out_sp = ptr::null_mut();
-            let use_stream = r.spill_ok && (!r.spill.is_null() || par.needs_stream(wm_hits)) && {
-                out_sp = rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, true)?;
-                !out_sp.is_null()
+            let output = if r.spill_ok && (streaming || par.needs_stream(wm_hits)) {
+                rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, true)?
+            } else {
+                None
             };
-            if use_stream {
+            if let Some(mut output) = output {
                 let mut cut = Cut::new(r);
-                let merged = par.merge((!own.is_null()).then_some(&mut next), |hit| {
+                par.merge(next, |hit| {
                     let takes = cut.takes(hit.score);
                     if takes {
-                        rank_hitspill_put(out_sp, hit.key, hit.root, hit.score)?;
+                        output.put(hit.key, hit.root, hit.score)?;
                     }
                     Ok(takes)
-                });
+                })?;
                 r.nhit = cut.taken;
-                rank_spill_end_rs(r);
-                if let Err(e) = merged {
-                    rank_hitspill_end(out_sp);
-                    return Err(e);
-                }
-                r.spill = out_sp;
-                r.spill_ready = false;
-                rank_hitspill_finish(r.spill)?;
+                output.finish()?;
+                r.spill = Some(output);
+                r.spill_head = None;
                 r.hit.clear();
                 r.complete = r.ties || r.nhit < r.big_k;
             } else {
@@ -357,10 +350,10 @@ pub(crate) unsafe fn rank_next(rk: &mut Ranker) -> Result<Option<(CItemPointerDa
         if rk.pos >= rk.nhit {
             return Ok(None);
         }
-        let hit = if !rk.spill.is_null() { rank_spill_head(rk)? } else { rk.hit[rk.pos as usize] };
-        let key = if rk.spill.is_null() { *rk.hot.get(&hit.key).unwrap_or(&hit.key) } else { hit.key };
+        let hit = if rk.spill.is_some() { rank_spill_head(rk)? } else { rk.hit[rk.pos as usize] };
+        let key = if rk.spill.is_none() { *rk.hot.get(&hit.key).unwrap_or(&hit.key) } else { hit.key };
         rk.pos += 1;
-        rk.spill_ready = false;
+        rk.spill_head = None;
         Ok(Some((sift_key_to_tid(key), hit.score)))
     }
 }
@@ -369,7 +362,7 @@ pub(crate) unsafe fn rank_max_score(rk: &mut Ranker) -> Result<f32, SiftError> {
         rank_ensure(rk)?;
         Ok(if rk.nhit == 0 {
             0.0
-        } else if !rk.spill.is_null() {
+        } else if rk.spill.is_some() {
             rank_spill_head(rk)?.score
         } else {
             rk.hit[0].score

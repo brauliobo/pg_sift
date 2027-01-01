@@ -1,19 +1,18 @@
 use crate::bm25::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::entry::build_plan::SiftBuildParLayoutC;
-use crate::entry::misc_api::sift_estimate_cached;
+use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::host::unwrap_or_raise;
-use crate::index_access::host::system::bm25a_check_interrupts_try;
-use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::safe_requests::{index_info, indexes_of, partition_size};
 use crate::index_access::shared_build::BuildShare;
 use crate::index_access::sqlstate::INTERNAL_ERROR;
 use crate::index_access::{guarded_call, requests};
+use crate::pg::server::{makeFuncExpr, shm_mq_receive, shm_mq_send};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
-    fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_func_expr, make_opclause, memory_context_alloc_zero,
-    pg_detoast_datum_packed, pull_vars_of_level, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive,
-    shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, tuplestore_putvalues,
+    fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_opclause, memory_context_alloc_zero,
+    pg_detoast_datum_packed, pull_vars_of_level, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_set_receiver,
+    shm_mq_set_sender, sift_spool_arena_init, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::{
     PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, opt_node_ptr, plan_live,
@@ -21,7 +20,7 @@ use crate::planner_maintenance::plan::ast::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::DsmSegment;
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
 use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
@@ -75,9 +74,13 @@ pub(crate) fn match_selectivity_rs(
             if index.kind() != RELKIND_HAS_STORAGE_I as u8 {
                 continue;
             }
-            let (mut query, mut estimate) = (stats.query, crate::eval_api::CSiftEstimate::default());
-            // SAFETY: the index is open, and the query is the one of the caller.
-            guarded_call(|| unsafe { sift_estimate_cached(index.as_ptr(), &mut query, 1, &mut estimate) })?;
+            let estimate = unsafe {
+                let bytes = crate::dispatch::pos_text_slice(&*stats.query);
+                sift_estimate_cached_src(
+                    sift_pg_base::pg::held(index.as_ptr()),
+                    &[crate::eval_api::QuerySource::One(bytes)],
+                )?
+            };
             sel = estimate.docs / if rel_tuples > 0.0 { rel_tuples } else { estimate.ndocs }.max(1.0);
             break;
         }
@@ -106,28 +109,30 @@ pub(crate) fn build_info_srf_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), S
     })
 }
 pub(super) enum QueueEndpoint<'a> {
-    Receiver { context: *mut c_void, worker: c_int },
+    Receiver { context: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ParallelContext>, worker: c_int },
     Sender { segment: &'a DsmSegment },
 }
-pub(super) unsafe fn attach_queue(
-    shared: &BuildShare,
-    endpoint: QueueEndpoint<'_>,
-) -> *mut sift_abi::handles::ShmMqHandle {
+#[derive(Debug)]
+pub(super) struct RangeQueue {
+    handle: ptr::NonNull<sift_abi::handles::ShmMqHandle>,
+    message: Option<ptr::NonNull<[u8]>>,
+}
+pub(super) unsafe fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
     unsafe {
-        let args = requests::AttachQueue::run_checked(|r| {
+        let args = requests::AttachQueue::run_ok(|r| {
             r.shared = shared.as_ptr().cast();
             match endpoint {
                 QueueEndpoint::Receiver { context, worker } => {
                     r.action = 0;
                     r.worker = i64::from(worker);
-                    r.leader = context.cast();
+                    r.leader = context.as_ptr().cast();
                 }
                 QueueEndpoint::Sender { segment } => {
                     r.action = 1;
                     r.leader = ptr::from_ref(segment).cast_mut().cast();
                 }
             }
-        });
+        })?;
         let requests::AttachQueue { queue, process, segment, handle, .. } = args;
         let mq = match endpoint {
             QueueEndpoint::Receiver { .. } => {
@@ -141,36 +146,50 @@ pub(super) unsafe fn attach_queue(
                 queue
             }
         };
-        shm_mq_attach(mq, segment, handle)
+        let handle = ptr::NonNull::new(shm_mq_attach(mq, segment, handle))
+            .ok_or_else(|| SiftError::invariant("missing range queue"))?;
+        Ok(RangeQueue { handle, message: None })
     }
 }
-fn queue_error(message: &str) {
-    unwrap_or_raise(Err::<(), PgError>(PgError::new(INTERNAL_ERROR, message)));
-}
-pub(super) unsafe fn send_range(queue: *mut sift_abi::handles::ShmMqHandle, bytes: &[u8]) {
-    if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
-        queue_error("posting range receiver detached");
+impl RangeQueue {
+    pub(super) fn detach(self) -> Result<(), SiftError> {
+        guarded_call(|| unsafe { crate::planner_maintenance::pg_syms::shm_mq_detach(self.handle.as_ptr()) })
     }
-}
-pub(super) unsafe fn receive_range(queue: *mut sift_abi::handles::ShmMqHandle) -> (*const u8, usize) {
-    let mut err = SiftErrBuf::default();
-    let (mut len, mut data) = (0, ptr::null_mut());
-    unsafe {
-        check_st(bm25a_check_interrupts_try(&mut err), &err);
-        if shm_mq_receive(queue, &mut len, &mut data, false) != 0 {
-            queue_error("posting range sender detached");
+    pub(super) fn send(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
+        if guarded_call(|| unsafe { shm_mq_send(self.handle.as_ptr(), bytes.len(), bytes.as_ptr(), false, true) })? != 0
+        {
+            return Err(PgError::new(INTERNAL_ERROR, "posting range receiver detached").into());
         }
+        Ok(())
     }
-    (data.cast(), len)
+    pub(super) fn read(&mut self, mut out: &mut [u8]) -> Result<(), SiftError> {
+        while !out.is_empty() {
+            let bytes = if let Some(message) = self.message.take() {
+                unsafe { message.as_ref() }
+            } else {
+                crate::host::check_interrupts_err()?;
+                let (mut len, mut data) = (0, ptr::null_mut());
+                if guarded_call(|| unsafe { shm_mq_receive(self.handle.as_ptr(), &mut len, &mut data, false) })? != 0 {
+                    return Err(PgError::new(INTERNAL_ERROR, "posting range sender detached").into());
+                }
+                unsafe { crate::guard::opt_slice(data, len) }
+            };
+            let n = out.len().min(bytes.len());
+            out[..n].copy_from_slice(&bytes[..n]);
+            if n < bytes.len() {
+                self.message = Some(ptr::NonNull::from(&bytes[n..]));
+            }
+            out = &mut out[n..];
+        }
+        Ok(())
+    }
 }
-pub(crate) unsafe fn build_wt_begin_rs(
-    index: &HostRel,
+pub(crate) unsafe fn build_wt_begin_rs<'a>(
+    index: &'a HostRel,
     init_only: bool,
     bulk_pages_bytes: usize,
-    analyzer_hash: u32,
-    analyzer_cfg: *const c_char,
-    out_wt: &mut *mut HostWriteTarget,
-) -> Result<(), SiftError> {
+    analyzer: &crate::SiftAnalyzerConfig,
+) -> Result<&'a HostWriteTarget, SiftError> {
     unsafe {
         guarded_call(|| {
             let opts = requests::BuildOptions::run_checked(|r| r.index = index.as_ptr().cast()).options;
@@ -178,40 +197,8 @@ pub(crate) unsafe fn build_wt_begin_rs(
             if !init_only {
                 crate::bm25::sift_wt_bulk_pages(&*wt, bulk_pages_bytes);
             }
-            crate::bm25::sift_store_init_meta(wt, opts.cast(), analyzer_hash, analyzer_cfg);
-            *out_wt = wt;
-        })
-    }
-}
-pub(crate) unsafe fn build_mem_tracker_rs(
-    op: c_int,
-    arg1: *mut c_void,
-    arg2: *const c_char,
-    budget: usize,
-    slot: c_int,
-    out_tr: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            if op == 0 && !arg2.is_null() {
-                let tr = memory_context_alloc_zero(arg1.cast(), 256);
-                crate::bm25::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
-
-                *out_tr = tr.cast();
-            } else if op == 1 && !arg1.is_null() {
-                #[cfg(feature = "testing")]
-                crate::bm25::sift_mem_assert_within(arg1.cast());
-            } else {
-                #[cfg(feature = "testing")]
-                match op {
-                    0 => crate::planner_maintenance::exports_plan::mem_watch(arg1.cast()),
-                    2 => crate::planner_maintenance::exports_plan::mem_clear(),
-                    3 => crate::planner_maintenance::exports_plan::mem_track(arg1, slot),
-                    _ => {}
-                }
-                #[cfg(not(feature = "testing"))]
-                let _ = slot;
-            }
+            crate::bm25::sift_store_init_meta(wt, opts.cast(), analyzer.hash, analyzer.tsconfig.as_ptr());
+            &*wt
         })
     }
 }
@@ -221,9 +208,9 @@ pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32
         let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
         let cnst = crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
         let new_args = lappend(list_copy(args.cast()), cnst.cast());
-        make_func_expr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
+        makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
     })?;
-    // SAFETY: `make_func_expr` returns a live `FuncExpr` node.
+    // SAFETY: `makeFuncExpr` returns a live `FuncExpr` node.
     unsafe { plan_live(out) }
 }
 pub(crate) fn support_make_index_cond_rs<'a>(req: PlanNode<'a>) -> Result<PlanNode<'a>, SiftError> {
@@ -358,19 +345,20 @@ pub(crate) fn call_quiet_check_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_par_enter_setup_rs(
-    heap: &HostRel,
+pub(crate) struct ParallelBuild<'a> {
+    pub leader: &'a sift_abi::HostParallelLeader,
+    pub shared: &'a BuildShare,
+    pub context: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ParallelContext>,
+}
+pub(crate) unsafe fn build_par_enter_setup_rs<'a>(
+    heap: &'a HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,
     nworkers: c_int,
     scan_budget: usize,
     f21: bool,
     lay: &SiftBuildParLayoutC,
-    out_ldr: &mut *mut sift_abi::HostParallelLeader,
-    out_shared: &mut *mut c_void,
-    out_pcxt: &mut *mut c_void,
-) -> Result<(), SiftError> {
+) -> Result<Option<ParallelBuild<'a>>, SiftError> {
     unsafe {
         guarded_call(|| {
             let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
@@ -384,7 +372,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
                 part_sz * (nworkers.max(0) as usize),
                 ptr::null_mut(),
             ) {
-                return;
+                return None;
             }
             let init_a = requests::InitParallel::run_checked(|r| {
                 r.heap = heap.as_ptr().cast();
@@ -398,9 +386,13 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
             sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
             unwrap_or_raise(requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke());
             if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
-                *out_ldr = ldr;
-                *out_shared = init_a.shared.cast();
-                *out_pcxt = init_a.scan.cast();
+                Some(ParallelBuild {
+                    leader: &*ldr,
+                    shared: unwrap_or_raise(BuildShare::joined(init_a.shared.cast::<BuildShare>().as_ref())),
+                    context: unwrap_or_raise(plan_live(init_a.scan)),
+                })
+            } else {
+                None
             }
         })
     }

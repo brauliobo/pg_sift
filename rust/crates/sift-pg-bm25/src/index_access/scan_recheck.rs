@@ -4,7 +4,7 @@ use crate::analyze_api::sift_analyzer_create;
 use crate::bm25::{index_analyzer_options, sift_explain_index, sift_vis_fetch};
 #[cfg(feature = "testing")]
 use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub};
-use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
+use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET};
 use crate::dispatch::eval::eval_vis_sb_mask;
 use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
@@ -45,7 +45,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::sys::pg_layout;
 #[inline]
 fn attr_datum_rs(typid: u32, d: u64) -> i64 {
@@ -190,120 +190,102 @@ pub(crate) unsafe fn cscan_explain_rs(
         Ok(())
     }
 }
+pub(crate) enum SemiSet<'a> {
+    Set { column: c_int, values: PgSlice<'a, i64> },
+    OverLimit,
+}
 pub(crate) unsafe fn cscan_semi_scan_rs(
     pg_handles: &ScanHandles,
     semi_idx: c_int,
-    max_set: c_int,
-    col_out: &mut c_int,
-    set_out: &mut *mut i64,
-    nset_out: &mut c_int,
-) -> Result<(), SiftError> {
+    max_set: usize,
+) -> Result<SemiSet<'_>, SiftError> {
+    let mut vals = Vec::new();
     unsafe {
-        guarded_call(|| {
+        crate::host::guarded(|| {
             let a = requests::SemiInfo::run_checked(|r| {
                 r.index = i64::from(semi_idx);
                 r.scan = pg_handles.as_ptr().cast();
             });
             let mut eb = SiftErrBuf::zero();
             let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
-            let (es, snap, qcxt, qs, key) = (a.estate, a.snapshot, a.context, a.quals, a.key.cast::<c_char>());
-            let mut set = ptr::null_mut();
-            let mut nset: c_int = 0;
-            let hit = !key.is_null()
-                && sift_semi_cache_get(
-                    roid,
-                    att,
-                    key,
-                    snap.cast::<sift_abi::HostSnap>().as_ref(),
-                    qcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
-                    &mut set,
-                    &mut nset,
-                );
-            if !hit {
-                McxtRef::from_raw(qcxt.cast()).switch(|| {
-                    let dim = table_open(roid, ACCESS_SHARE_LOCK);
-                    let ec = CreateExprContext(es.cast());
-                    let sl = table_slot_create(dim, ptr::null_mut());
-                    let sc = requests::SemiBegin::run_checked(|r| {
+            let snap = &*a.snapshot;
+            let cx = McxtRef::from_raw(a.context);
+            let key = (!a.key.is_null()).then(|| CStr::from_ptr(a.key.cast()).to_bytes());
+            if let Some(key) = key
+                && let Some(values) = sift_semi_cache_get(roid, att, key, snap, cx)?
+            {
+                return Ok(SemiSet::Set { column: col, values });
+            }
+            cx.switch(|| {
+                let (es, qs) = (a.estate, a.quals);
+                let dim = table_open(roid, ACCESS_SHARE_LOCK);
+                let ec = CreateExprContext(es.cast());
+                let sl = table_slot_create(dim, ptr::null_mut());
+                let sc = requests::SemiBegin::run_checked(|r| {
+                    r.column = i64::from(att);
+                    r.heap = dim.cast();
+                    r.quals = qs.cast();
+                    r.estate = es.cast();
+                    r.snapshot = snap.as_ptr().cast();
+                });
+                vals.reserve(64);
+                let (scan, ql, kt) = (sc.scan, sc.qual, sc.type_id as u32);
+                loop {
+                    check_st(bm25a_check_interrupts_try(&mut eb), &eb);
+                    let stp = requests::SemiNext::run_checked(|r| {
+                        r.value = u64::from(kt);
                         r.column = i64::from(att);
-                        r.heap = dim.cast();
-                        r.quals = qs.cast();
-                        r.estate = es.cast();
-                        r.snapshot = snap.cast();
+                        r.scan = scan.cast();
+                        r.slot = sl.cast();
+                        r.context = ec.cast();
+                        r.qual = ql.cast();
                     });
-                    let mut vals: Vec<i64> = Vec::with_capacity(64);
-                    let mut over = false;
-                    let (scan, ql, kt) = (sc.scan, sc.qual, sc.type_id as u32);
-                    loop {
-                        check_st(bm25a_check_interrupts_try(&mut eb), &eb);
-                        let stp = requests::SemiNext::run_checked(|r| {
-                            r.value = u64::from(kt);
-                            r.column = i64::from(att);
-                            r.scan = scan.cast();
-                            r.slot = sl.cast();
-                            r.context = ec.cast();
-                            r.qual = ql.cast();
-                        });
-                        if !stp.found {
+                    if !stp.found {
+                        break;
+                    }
+                    if stp.valid {
+                        vals.push(stp.index);
+                        if vals.len() > max_set * 2 {
                             break;
                         }
-                        if stp.valid {
-                            vals.push(stp.index);
-                            if vals.len() > (max_set as usize) * 2 {
-                                over = true;
-                                break;
-                            }
-                        }
                     }
-                    sift_pg_sys::pg::table_endscan(scan.cast());
-                    ExecDropSingleTupleTableSlot(sl);
-                    FreeExprContext(ec, true);
-                    table_close(dim, ACCESS_SHARE_LOCK);
-                    if over {
-                        nset = SIFT_SEMI_OVER;
-                    } else if !vals.is_empty() {
-                        vals.sort_unstable();
-                        vals.dedup();
-                        if vals.len() > max_set as usize {
-                            nset = SIFT_SEMI_OVER;
-                        } else {
-                            nset = vals.len() as c_int;
-                            let buf = palloc(vals.len() * core::mem::size_of::<i64>()).cast::<i64>();
-                            opt_slice_mut(buf, vals.len()).copy_from_slice(&vals);
-                            set = buf;
-                        }
-                    }
-                });
-                if !key.is_null() && nset != SIFT_SEMI_OVER {
-                    sift_semi_cache_put(roid, att, key, snap.cast::<sift_abi::HostSnap>().as_ref(), set, nset);
                 }
+                sift_pg_sys::pg::table_endscan(scan.cast());
+                ExecDropSingleTupleTableSlot(sl);
+                FreeExprContext(ec, true);
+                table_close(dim, ACCESS_SHARE_LOCK);
+            });
+            if vals.len() > max_set * 2 {
+                return Ok(SemiSet::OverLimit);
             }
-            *col_out = col;
-            *set_out = set;
-            *nset_out = nset;
+            vals.sort_unstable();
+            vals.dedup();
+            if vals.len() > max_set {
+                return Ok(SemiSet::OverLimit);
+            }
+            let values = cx.copy_slice(&vals)?;
+            if let Some(key) = key {
+                sift_semi_cache_put(roid, att, key, snap, &values);
+            }
+            Ok(SemiSet::Set { column: col, values })
         })
     }
 }
-pub(crate) unsafe fn fb_bind_clause_rs(
+pub(crate) unsafe fn fb_bind_clause_rs<'a>(
     pg_handles: &ScanHandles,
     idx: c_int,
-    root_out: &mut *const crate::SiftQNode,
-    k1_out: &mut f32,
-    b_out: &mut f32,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<Option<(Option<&'a crate::SiftQNode>, f32, f32)>, SiftError> {
     unsafe {
         guarded_call(|| {
-            *ok_out = false;
             let a = requests::BindClause::run_checked(|r| {
                 r.action = i64::from(idx);
                 r.scan = pg_handles.as_ptr().cast();
             });
             if a.valid {
-                return;
+                return None;
             }
             let (datum, cxt, idx_oid, is_any) = (a.value, a.clause, a.type_id as u32, a.flag);
-            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
+            let _old_mcxt = crate::dispatch::switch_context(cxt.cast::<sift_abi::HostMemCtx>().as_ref());
             let mut cfg = SiftAnalyzerConfig::default();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
             if idx_oid != 0 {
@@ -320,39 +302,13 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             let an = sift_analyzer_create(&cfg, cxt.cast());
             let raw = if !is_any {
                 let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(datum as usize));
-                let (mut p, mut l) = (ptr::null(), 0i32);
-                pos_text_slice(t.cast(), &mut p, &mut l);
-                sift_query_parse(p, l)
+                let bytes = pos_text_slice(&*t.cast());
+                sift_query_parse(bytes.as_ptr().cast(), bytes.len() as c_int)
             } else {
-                let (es, ns, n) = super::scan_init::query_array(datum);
-                let count = n.max(0) as usize;
-                let cap = count.max(1);
-                let src = palloc(cap * core::mem::size_of::<*const c_char>()).cast::<*const c_char>();
-                let ln = palloc(cap * core::mem::size_of::<c_int>()).cast::<c_int>();
-                let (src_sl, ln_sl) = (opt_slice_mut(src, cap), opt_slice_mut(ln, cap));
-                let mut m = 0usize;
-                for (&value, &is_null) in opt_slice(es, count).iter().zip(opt_slice(ns, count)) {
-                    if !is_null {
-                        let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(value as usize));
-                        let (mut p, mut l) = (ptr::null(), 0i32);
-                        pos_text_slice(t.cast(), &mut p, &mut l);
-                        src_sl[m] = p;
-                        ln_sl[m] = l;
-                        m += 1;
-                    }
-                }
-                if m > 0 { sift_query_parse_any(src, ln, m as c_int) } else { ptr::null_mut() }
+                let texts = super::scan_init::query_array(datum);
+                if texts.is_empty() { ptr::null_mut() } else { sift_query_parse_any(texts) }
             };
-            let q = if !raw.is_null() {
-                let aq = sift_query_analyze(raw, an);
-                *root_out = (*aq).root;
-                *k1_out = k1;
-                *b_out = bv;
-                *ok_out = true;
-                aq
-            } else {
-                ptr::null_mut()
-            };
+            let q = if !raw.is_null() { sift_query_analyze(raw, an) } else { ptr::null_mut() };
             requests::BindClause::run_checked(|r| {
                 r.action = -2;
                 r.index = i64::from(idx);
@@ -361,6 +317,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                 r.data = q.cast();
             });
             drop(_old_mcxt);
+            q.as_ref().map(|q| (q.root.as_ref(), k1, bv))
         })
     }
 }
@@ -398,9 +355,13 @@ pub(crate) unsafe fn fb_scan_op_rs(
                 if a.matched {
                     out = McxtRef::from_raw(a.slot.cast()).switch(|| {
                         let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
-                        let (mut dp, mut dl) = (ptr::null(), 0i32);
-                        pos_text_slice(t.cast(), &mut dp, &mut dl);
-                        sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), dp, dl).cast()
+                        let bytes = pos_text_slice(&*t.cast());
+                        sift_doc_open(
+                            a.context.cast::<RsAnalyzer>().as_ref(),
+                            bytes.as_ptr().cast(),
+                            bytes.len() as c_int,
+                        )
+                        .cast()
                     });
                 }
             } else if op == 5 || op == 7 || op == 8 {
@@ -417,7 +378,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     if !rows.is_null() {
                         tuplestore_end(rows.cast());
                     }
-                    pg_mcxt_reset(cxt.cast());
+                    pg_mcxt_reset(cxt.cast::<sift_abi::HostMemCtx>().as_ref());
                     if op == 8 {
                         ExecDropSingleTupleTableSlot(rowslot.cast());
                         MemoryContextDelete(cxt.cast());
@@ -560,7 +521,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
                         });
                         !dcall.state.is_null() && sift_plan_recheck((*h).plan, dcall.state.cast())
                     });
-                    pg_mcxt_reset((*h).tmpcx);
+                    pg_mcxt_reset((*h).tmpcx.as_ref());
                 }
                 if ok {
                     let q = requests::ScanExpression::run_checked(|r| {

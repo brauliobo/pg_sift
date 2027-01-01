@@ -1,5 +1,5 @@
 use super::units::{cand_sb_count_rs, rank_make_units};
-use crate::eval_abi::{CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf_ub_weight, eval_posctx_create};
+use crate::eval_abi::{CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf_ub_weight};
 use crate::host::{ContextBox, alloc_typed, check_interrupts_err, mcxt_create};
 use crate::iter::{rank_cursor, seg_cursor_rs};
 use crate::parallel::CSiftPar;
@@ -46,10 +46,8 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         let leaves = opt_slice(p.leaves, nl);
         if !ic.is_null() && p.rescore {
             let mut cs2 = CSegCurs {
-                posting: rs.cs.posting,
-                ops: rs.cs.ops,
                 leafpc: alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?,
-                leafor: ptr::null_mut(),
+                ..rs.cs.take_cursors()
             };
             let ic2_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?;
             *ic2_p = CIterCurs { leafpc: cs2.leafpc, pos: r.phrpos };
@@ -62,8 +60,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     rs.phrase_score[i] = crate::cursor_ops::CursorLink::bind(phrase.as_mut());
                 }
             }
-            rs.cs.ops = cs2.ops;
-            rs.cs.posting = cs2.posting;
+            rs.cs.restore_cursors(cs2);
         }
         let kids = crate::bitmap_api::sift_cur_or_kids(root.read());
         if !kids.is_empty() {
@@ -365,10 +362,9 @@ pub(crate) unsafe fn rank_begin(
                 nhit: 0,
                 pos: 0,
                 spill_all: false,
-                spill: ptr::null_mut(),
+                spill: None,
                 spill_ok: false,
-                spill_ready: false,
-                spill_head: crate::kernels::SiftHit { key: 0, score: 0.0 },
+                spill_head: None,
                 searched: false,
                 fb_read0: 0,
                 fb_kept0: 0,
@@ -389,7 +385,7 @@ pub(crate) unsafe fn rank_begin(
         )?;
         let r = &mut *rank;
         if p.nphr > 0 {
-            r.phrpos = eval_posctx_create(plan);
+            r.phrpos = crate::phrase_api::posctx_create(p);
         }
         if p.complement {
             widen(p, f32::NEG_INFINITY)?;

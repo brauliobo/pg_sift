@@ -5,7 +5,6 @@ use crate::caches_api::{
     pg_rel_locator, seg_sr_release,
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
-use crate::dispatch::eval::RsWbufMtab;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
 use crate::host::{pg_alloc_res, pg_pfree, rs_register_drop, unwrap_or_raise};
 use crate::liveness::seg_live_totals_rs;
@@ -42,7 +41,7 @@ fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
             && l.deferred
             && !l.wide_key.is_null()
             && p.segments.len() > 0
-            && l.mtab.as_ref().is_none_or(RsWbufMtab::is_empty)
+            && l.wbuf_terms().is_none_or(std::collections::HashMap::is_empty)
     }
 }
 fn memo_name_key(p: &mut CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*mut u8, usize), SiftError> {

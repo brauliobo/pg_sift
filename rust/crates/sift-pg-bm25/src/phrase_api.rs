@@ -2,19 +2,17 @@ use super::SiftCur;
 use super::pos_api::post_positions_rs;
 use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
 use super::pos_phrase::sift_rs_posctx_rank;
-use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::host::{bm25_raise, check_interrupts_err, host_alloc_arr_checked, pg_alloc_aligned, unwrap_or_raise};
+use crate::host::{check_interrupts_err, host_alloc_arr_checked, pg_alloc_aligned, unwrap_or_raise};
 use crate::query_api::check_r3 as raise_r3_if_err;
 use crate::query_api::{sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf};
 use crate::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::{SiftPosBuf, SiftQNode, SiftQuery};
-use core::ffi::{c_int, c_void};
-use core::fmt::Write as _;
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -24,8 +22,8 @@ use sift_pg_core::bm25::simd::SiftGrp;
 pub struct CPosCtx {
     pub plan: *const CSiftPlan,
     pub mcxt: *mut HostMemCtx,
-    pub pc: *mut *mut c_void,
-    pub g: *mut *const SiftGrp,
+    pc: *mut Option<RankPosting>,
+    g: *mut *const SiftGrp,
     pub wpage: *mut c_int,
     pub widx: *mut u32,
     pub wrank: *mut u32,
@@ -45,30 +43,28 @@ struct PhraseCur {
     ph: c_int,
 }
 use crate::dispatch::pos_text_slice;
-use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
+use crate::posting_api::{CSiftPostingCursor, RankPosting};
 use crate::wbind::scoring::leaf_weighed;
 #[inline]
-pub(crate) unsafe fn posctx_group(c: *mut CPosCtx, leaf: c_int, pc: *mut c_void, g: *const SiftGrp) {
+pub(crate) unsafe fn posctx_group(c: &mut CPosCtx, leaf: c_int, pc: RankPosting, g: &SiftGrp) {
     let i = leaf as usize;
     unsafe {
-        let c = &mut *c;
         let n = (&*c.plan).nleaves.max(1) as usize;
-        opt_slice_mut(c.pc, n)[i] = pc;
+        opt_slice_mut(c.pc, n)[i] = Some(pc);
         opt_slice_mut(c.g, n)[i] = g;
         opt_slice_mut(c.wpage, n)[i] = 0;
         opt_slice_mut(c.widx, n)[i] = 0;
         opt_slice_mut(c.wrank, n)[i] = 0;
     }
 }
-pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
+pub(crate) unsafe fn posctx_create(p_ref: &mut CSiftPlan) -> &mut CPosCtx {
     unsafe {
-        let p_ref = &*p;
         let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
         let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false);
         let c = &mut *c_ptr;
-        c.plan = p;
+        c.plan = p_ref;
         c.mcxt = p_ref.mcxt;
-        c.pc = host_alloc_arr_checked::<*mut c_void>(mcxt, n, true, false);
+        c.pc = host_alloc_arr_checked::<Option<RankPosting>>(mcxt, n, true, false);
         c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false);
         c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false);
         c.widx = host_alloc_arr_checked::<u32>(mcxt, n, true, false);
@@ -78,7 +74,7 @@ pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
         for pb in opt_slice_mut(c.pb, n) {
             pb.mcxt = p_ref.mcxt;
         }
-        c_ptr
+        c
     }
 }
 unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
@@ -91,6 +87,9 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
             let stamps = opt_slice_mut(c.stamp, n);
             let pbs = opt_slice_mut(c.pb, n);
             if stamps[idx] != c.doc {
+                let posting = opt_slice_mut(c.pc, n)[idx]
+                    .as_mut()
+                    .ok_or_else(|| sift_host::SiftError::invariant("sift: missing phrase posting"))?;
                 let g = &*opt_slice(c.g, n)[idx];
                 let wpage = opt_slice_mut(c.wpage, n);
                 let widx = opt_slice_mut(c.widx, n);
@@ -106,11 +105,7 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
                     &raw mut widx[idx],
                     &raw mut wrank[idx],
                 );
-                post_positions_rs(
-                    &mut *(opt_slice(c.pc, n)[idx]).cast::<CSiftPostingCursor>(),
-                    rank,
-                    &raw mut pbs[idx],
-                )?;
+                post_positions_rs(posting.write(), rank, &raw mut pbs[idx])?;
                 stamps[idx] = c.doc;
             }
             let pb = &pbs[idx];
@@ -138,45 +133,33 @@ pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx, s: c_int, page: c_int, off: c
     }
     true
 }
-fn raise_phrase_invariant(gid: u32) -> ! {
-    struct BufFmt<'a> {
-        b: &'a mut [u8],
-        pos: usize,
-    }
-    impl core::fmt::Write for BufFmt<'_> {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            let bytes = s.as_bytes();
-            let take = bytes.len().min(self.b.len().saturating_sub(self.pos));
-            self.b[self.pos..self.pos + take].copy_from_slice(&bytes[..take]);
-            self.pos += take;
-            Ok(())
+pub(crate) unsafe fn bind_leaf(
+    ctx: &mut CPosCtx,
+    leaf: c_int,
+    pc: &mut CSiftPostingCursor,
+    gid: u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let posting = RankPosting::bind(pc);
+        let cursor = &posting.read().cur;
+        if cursor.state != 1 || cursor.g.gid != gid {
+            return Err(sift_host::SiftError::invariant(format!(
+                "sift: a phrase term is not positioned at superblock {gid}"
+            )));
         }
+        posctx_group(ctx, leaf, posting, &cursor.g);
+        Ok(())
     }
-    let mut tmp = [0u8; 128];
-    let len = {
-        let mut f = BufFmt { b: &mut tmp, pos: 0 };
-        let _ = write!(f, "sift: a phrase term is not positioned at superblock {gid}");
-        f.pos
-    };
-    let mut eb = SiftErrBuf::default();
-    eb.status = SiftStatus::ErrInvariant as u32;
-    eb.set_msg(&tmp[..len]);
-    unsafe { bm25_raise(SiftStatus::ErrInvariant, &eb) };
 }
 unsafe fn phrase_group(pc: &mut PhraseCur, g: &SiftGrp) -> bool {
     unsafe {
         let ic = &*pc.ic;
-        let ctx = &mut *ic.pos.cast::<CPosCtx>();
+        let ctx = &mut *ic.pos;
         let plan = &*ctx.plan;
         let ph = &opt_slice(plan.phr, plan.nphr.max(0) as usize)[pc.ph as usize];
         let leafpc = opt_slice(ic.leafpc, plan.nleaves.max(1) as usize);
         for &leaf in opt_slice(ph.leaf, ph.nterms.max(0) as usize) {
-            let tc = *leafpc[leaf as usize];
-            let cur = &*sift_post_cursor(tc.cast::<CSiftPostingCursor>());
-            if cur.state != 1 || cur.g.gid != g.gid {
-                raise_phrase_invariant(g.gid);
-            }
-            posctx_group(ctx, leaf, tc, &raw const cur.g);
+            unwrap_or_raise(bind_leaf(ctx, leaf, &mut *(*leafpc[leaf as usize]).cast(), g.gid));
         }
         unwrap_or_raise(sift_rs_phrase_filter_group(
             g,
@@ -307,12 +290,9 @@ unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
     }
 }
 pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
-    let mut ptr = ptr::null();
-    let mut len: c_int = 0;
     unsafe {
-        let p = p;
-        pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open(((&*p.st).analyzer.cast::<RsAnalyzer>()).as_ref(), ptr, len);
+        let bytes = pos_text_slice(&*doc);
+        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes.as_ptr().cast(), bytes.len() as c_int);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
             if !sift_doc_recheck(q.cast::<SiftQuery>(), d) {
                 return false;
@@ -325,12 +305,9 @@ pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlen
     true
 }
 pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
-    let mut ptr = ptr::null();
-    let mut len: c_int = 0;
     unsafe {
-        let p = p;
-        pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open(((&*p.st).analyzer.cast::<RsAnalyzer>()).as_ref(), ptr, len);
+        let bytes = pos_text_slice(&*doc);
+        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes.as_ptr().cast(), bytes.len() as c_int);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
             if !sift_doc_match(d, (&*q).root.cast::<SiftQNode>()) {
                 return false;

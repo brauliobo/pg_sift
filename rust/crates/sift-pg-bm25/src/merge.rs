@@ -1,6 +1,6 @@
 use super::SiftSegEntry;
 use crate::consts::SIFT_SEG_DIRTY;
-use crate::dispatch::io::{pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase};
+use crate::dispatch::io::{pg_dir_segs, pg_merge_phase};
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 use crate::dispatch::stats::update_merge_work;
 use crate::guard::opt_slice_mut;
@@ -189,7 +189,7 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
             sift_seg_close(seg);
             counted
         })();
-        pg_mcxt_delete(segcx);
+        pg_mcxt_delete(segcx.as_ref());
         Ok(live? * 100 <= entry.ndocs * ((100 - pct) as u64))
     }
 }
@@ -207,13 +207,9 @@ unsafe fn pick_into(
     ) -> Result<Vec<SiftSegEntry>, SiftError>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let segs = pg_dir_segs(snap);
+        let segs = pg_dir_segs(&*snap.cast());
         let picked = pick(&mut MergeQueue::new(segs, pol.max_merge_bytes), segs, &mut |entry| match pol.mostly_dead {
-            Some(test) => pg_call_mostly_dead_try(
-                test,
-                sift_pg_base::pg::held(ptr::from_ref(index).cast::<sift_abi::HostRel>()),
-                entry,
-            ),
+            Some(test) => crate::dispatch::host_try(|| test(ptr::from_ref(index).cast_mut().cast(), entry)),
             None => segment_mostly_dead(index, entry, pol.dead_pct),
         })?;
         opt_slice_mut(sel, picked.len()).copy_from_slice(&picked);

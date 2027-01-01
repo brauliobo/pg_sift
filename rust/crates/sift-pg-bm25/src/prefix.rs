@@ -260,7 +260,7 @@ fn union_postings(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<(), SiftE
             }
             group = cur_next(&mut *cur);
         }
-        pg_mcxt_reset(u.tcxt.as_ptr());
+        pg_mcxt_reset(Some(u.tcxt));
     }
     Ok(())
 }
@@ -523,7 +523,7 @@ pub(crate) unsafe fn build_union(
         let tcxt = match mcxt_create(cx.as_ref(), c"sift prefix term", false) {
             Ok(t) => t,
             Err(e) => {
-                pg_mcxt_delete(cx);
+                pg_mcxt_delete(cx.as_ref());
                 return Err(e);
             }
         };
@@ -531,7 +531,7 @@ pub(crate) unsafe fn build_union(
         let nfields = match seg_nfields_rs(seg) {
             Ok(v) => v,
             Err(e) => {
-                pg_mcxt_delete(cx);
+                pg_mcxt_delete(cx.as_ref());
                 return Err(e);
             }
         };
@@ -596,7 +596,7 @@ pub(crate) unsafe fn build_union(
         })();
         spill_close_all(&mut u.parts);
         drop(u);
-        pg_mcxt_delete(cx);
+        pg_mcxt_delete(cx.as_ref());
         res
     }
 }

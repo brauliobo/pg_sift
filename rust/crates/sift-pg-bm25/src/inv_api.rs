@@ -134,19 +134,19 @@ unsafe fn with_temp_mcxt<T>(
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
     unsafe {
         let cx = mcxt_create(parent, name, false)?;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cx);
+        let _old_mcxt = crate::dispatch::switch_context(cx.as_ref());
         let res = body(&*cx);
         drop(_old_mcxt);
-        pg_mcxt_delete(cx);
+        pg_mcxt_delete(cx.as_ref());
         res
     }
 }
 
-pub(crate) unsafe fn spill_buffer(
+pub(crate) unsafe fn spill_buffer<'a>(
     driver: &mut InvDriver,
-    parent: &HostMemCtx,
+    parent: &'a HostMemCtx,
     home: &mut crate::runs::CRunHome,
-) -> Result<*mut CSiftRun, SiftError> {
+) -> Result<&'a mut CSiftRun, SiftError> {
     unsafe {
         let run = run_new_home(Some(parent), home, driver.nf);
         with_temp_mcxt(Some(parent), c"sift inv spill", |_| {
@@ -163,6 +163,6 @@ pub(crate) unsafe fn spill_buffer(
             run.dict = meta.dict_bytes;
             Ok(())
         })?;
-        Ok(run)
+        Ok(&mut *run)
     }
 }

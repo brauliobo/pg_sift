@@ -3,17 +3,15 @@ use crate::consts::MAX_MERGE_FANIN;
 #[cfg(feature = "testing")]
 use crate::index_access::build::io::{UniqueGate, hold_at_unique_gate};
 use crate::index_access::build::{BuildCtx, build_unique_partition};
-use crate::index_access::host::build::Bm25aRunMeta;
 use crate::index_access::ranges_exec::{
-    build_run_meta_rs, ranges_prepare_write_rs, ranges_stitch_finish_rs, ranges_stitch_one_rs,
-    ranges_stitch_plan_fits_rs, ranges_stream_worker_rs, ranges_write_fst_rs, ranges_write_one_rs,
+    ranges_prepare_write_rs, ranges_stitch_finish_rs, ranges_stitch_one_rs, ranges_stitch_plan_fits_rs,
+    ranges_stream_worker_rs, ranges_write_fst_rs, ranges_write_one_rs,
 };
 use crate::index_access::safe_requests::{count_visit, test_setting};
 use crate::index_access::shared_build::{BuildShare, Wait};
 use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE};
 use crate::writer::CSiftSegmentWriter;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::DsmSegment;
 use sift_bm25::SIFT_MAX_FIELDS;
@@ -113,14 +111,14 @@ pub(crate) fn ranges_stitch_impl(
 pub(crate) fn ranges_write(
     bs: &mut BuildCtx<'_>,
     shared: &BuildShare,
-    first: usize,
-    nruns: usize,
+    runs: &mut [&mut crate::runs::CSiftRun],
     spool: bool,
     seg_gen: u64,
     entry: &mut SiftSegEntry,
 ) -> Result<bool, SiftError> {
     unsafe {
         count_visit(VISIT_RANGES_WRITE);
+        let nruns = runs.len();
         if nruns > MAX_MERGE_FANIN || nruns == 0 {
             return Ok(false);
         }
@@ -129,9 +127,7 @@ pub(crate) fn ranges_write(
         let mut sum_fdl = [[0u64; SIFT_MAX_FIELDS]; MAX_MERGE_FANIN];
         let mut nfields: [c_int; MAX_MERGE_FANIN] = [0; MAX_MERGE_FANIN];
         let mut blobs = [0u64; MAX_MERGE_FANIN];
-        for i in 0..nruns {
-            let mut m = Bm25aRunMeta::default();
-            build_run_meta_rs((bs.runs[first + i]).cast_const().cast(), &mut m);
+        for (i, m) in runs.iter().enumerate() {
             ndocs[i] = m.ndocs;
             sum_dl[i] = m.sum_dl;
             nfields[i] = m.nfields;
@@ -147,52 +143,25 @@ pub(crate) fn ranges_write(
         if !skip_fields {
             sref.avgdl_ref = avgdl_ref;
         }
-        let (mut ncuts, mut reader_mem, mut splittable) = (0, 0usize, false);
-        let mut plan_opaque = ptr::null_mut();
-        ranges_prepare_write_rs(
-            shared,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as i32,
-            spool,
-            0,
-            0,
-            &sref,
-            &mut ncuts,
-            &mut reader_mem,
-            &mut splittable,
-            &mut plan_opaque,
-        )?;
-        if !splittable {
+        if !crate::runs::entry::sift_runs_splittable(runs) {
             return Ok(false);
         }
+        let reader_mem = crate::runs::sift_runs_reader_mem(nruns as i32);
         let (writer_mem, writers) =
             admit_range_writers(bs.nworkers_launched, bs.shared_budget, reader_mem, &blobs[..nruns]);
         if writers <= 0 {
             return Ok(false);
         }
-        ranges_prepare_write_rs(
-            shared,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as i32,
-            spool,
-            writers,
-            writer_mem,
-            &sref,
-            &mut ncuts,
-            &mut reader_mem,
-            &mut splittable,
-            &mut plan_opaque,
-        )?;
+        let ncuts = ranges_prepare_write_rs(shared, runs, spool, writers, writer_mem, &sref)?;
         if ncuts <= 0 {
             return Ok(false);
         }
         crate::index_access::ranges_exec::ranges_exec_write_rs(
             shared,
-            bs.pcxt,
+            bs.pcxt.ok_or_else(|| SiftError::invariant("parallel build has no context"))?,
             bs.index,
-            bs.wt,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as i32,
+            bs.target()?,
+            runs,
             spool,
             bs.attr_layout != 0,
             ncuts,

@@ -70,7 +70,7 @@ pub type SiftWalkVisitFn = Option<
 pub(super) use crate::dispatch::io::{
     pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
 };
-use crate::dispatch::io::{pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget};
+use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget};
 #[inline]
 pub(super) const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
@@ -93,7 +93,11 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     out.b[out.n] = 0;
     unsafe {
         let seg_ref = &*seg;
-        crate::host::unwrap_or_raise(seg_corrupt_msg(seg_ref.index(), seg_ref.entry.seg_gen, out.b.as_ptr().cast()));
+        crate::host::unwrap_or_raise(seg_corrupt_msg(
+            seg_ref.index(),
+            seg_ref.entry.seg_gen,
+            core::ffi::CStr::from_ptr(out.b.as_ptr().cast()),
+        ));
     }
     sift_pg_base::guard::diverge_abort("walk_corrupt_fmt")
 }
@@ -206,7 +210,7 @@ unsafe fn walk_term(
     unsafe {
         let seg = w.seg;
         let seg_fmt = (&*seg).fmt;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.tcxt);
+        let _old_mcxt = crate::dispatch::switch_context(w.tcxt.as_ref());
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
         let block_start = (&*w.st).nterms % SIFT_DICT_BLOCK == 0;
         let prev = usize::try_from(w.prevlen).ok().map(|len| &w.prev[..len]);
@@ -361,10 +365,10 @@ unsafe fn walk_term(
                 pg_pfree(bdl);
             }
             prev = tids_sl[(k - 1) as usize];
-            if w.visit.is_some() {
-                crate::host::unwrap_or_raise(pg_walk_visit_try(
-                    w.visit, w.arg, term, len, info, w.tids, w.gtf, w.gdl, k as i32,
-                ));
+            if let Some(visit) = w.visit {
+                crate::host::unwrap_or_raise(crate::dispatch::host_try(|| {
+                    visit(w.arg, term, len, info, w.tids, w.gtf, w.gdl, k as i32)
+                }));
             }
             n += k;
         }
@@ -386,7 +390,7 @@ unsafe fn walk_term(
         st.nterms += 1;
         st.postings += u64::from(n);
         drop(_old_mcxt);
-        pg_mcxt_reset(w.tcxt);
+        pg_mcxt_reset(w.tcxt.as_ref());
         Ok(true)
     }
 }
@@ -406,7 +410,7 @@ pub unsafe fn sift_seg_walk(
         let seg_fmt = (&*seg).fmt;
         let mut ref_s = *ref_p;
         ref_s.avgdl = hdr.avgdl_ref;
-        let cfg = crate::host::unwrap_or_raise(index_analyzer_config(seg_index.as_ptr()));
+        let cfg = crate::host::unwrap_or_raise(index_analyzer_config(seg_index));
         let stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
         let cur = pg_mcxt_current();
         let tcxt = host_mcxt_create_checked(cur.as_ref(), c"sift walk term", false);
@@ -466,6 +470,6 @@ pub unsafe fn sift_seg_walk(
         if verify && seg_fmt >= SIFT_SEGFMT_LIVEROWS {
             verify_dead2(&mut w);
         }
-        pg_mcxt_delete(tcxt);
+        pg_mcxt_delete(tcxt.as_ref());
     }
 }

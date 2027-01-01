@@ -1,7 +1,7 @@
 pub(crate) use crate::dispatch::io::{pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported};
 pub(crate) use crate::dispatch::{
-    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current,
-    pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop, rs_register_drop_handle,
+    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete,
+    pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop, rs_register_drop_handle,
     sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 use core::ffi::{c_int, c_void};
@@ -90,7 +90,14 @@ pub(crate) fn check_interrupts_err() -> Result<(), SiftError> {
 }
 #[inline]
 pub(crate) fn check_stack_err() -> Result<(), SiftError> {
-    call_host(|eb| unsafe { pg_check_stack(eb) })
+    #[cfg(feature = "host-pg")]
+    unsafe {
+        crate::dispatch::host_try(|| sift_pg_sys::pg::check_stack_depth())
+    }
+    #[cfg(not(feature = "host-pg"))]
+    unsafe {
+        crate::dispatch::StackCheck {}.try_call()
+    }
 }
 #[inline]
 pub(crate) unsafe fn host_grow_typed<T>(
@@ -165,10 +172,10 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
 ) -> R {
     unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), name, small);
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
+        let _old_mcxt = crate::dispatch::switch_context(cxt.as_ref());
         let res = f(&*cxt);
         drop(_old_mcxt);
-        pg_mcxt_delete(cxt);
+        pg_mcxt_delete(cxt.as_ref());
         res
     }
 }

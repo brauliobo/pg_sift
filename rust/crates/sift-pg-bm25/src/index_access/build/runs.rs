@@ -6,28 +6,24 @@ use crate::index_access::build::ranges::ranges_write;
 use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs, progress_phase,
 };
-use crate::index_access::host::build::{
-    Bm25aRunMeta, bm25a_build_merge_limits, bm25a_build_merge_to_run_try, bm25a_build_progress_mem,
-    bm25a_build_shrink_runs_try,
-};
+use crate::index_access::check_interrupts;
+use crate::index_access::host::build::{bm25a_build_merge_limits, bm25a_build_progress_mem};
 use crate::index_access::host::system::{
     bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
 };
 use crate::index_access::pack_tid;
-use crate::index_access::ranges_exec::{build_home_merge_progress_rs, build_run_meta_rs, build_run_set_level_rs};
 use crate::index_access::safe_requests::{limit, test_setting};
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
-use crate::index_access::{check_interrupts, with_mcxt};
 use crate::inv_api::{add_document, spill_buffer};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use crate::runs::CSiftRun;
+use core::ffi::c_int;
 use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax_df_limit};
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::PgError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 const BUILD_SMALL_SCAN: usize = 1usize << 20;
 const LIMIT_MAX_SEGMENTS: c_int = 5;
 #[inline]
@@ -39,9 +35,7 @@ pub(crate) fn build_group_docs(bs: &BuildCtx<'_>) -> u64 {
     let scan = build_scan_total(bs);
     if scan <= BUILD_SMALL_SCAN { (scan / 64) as u64 } else { u64::MAX }
 }
-pub(crate) fn run_metric_of(run: *const c_void) -> RunMetric {
-    let mut m = Bm25aRunMeta::default();
-    unsafe { build_run_meta_rs(run.cast(), &mut m) };
+pub(crate) fn run_metric_of(m: &CSiftRun) -> RunMetric {
     RunMetric { ndocs: m.ndocs, maxdf: m.maxdf, maxblob: m.maxblob, dict: m.dict, level: m.level }
 }
 pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usize> {
@@ -52,13 +46,13 @@ pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usiz
 pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
     unsafe {
         let inv_bytes = bs.inv.as_deref().map_or(0, |driver| driver.allocated_bytes());
-        bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt, true) + inv_bytes;
+        bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt.as_ptr(), true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)
     }
 }
 fn next_seg_gen(bs: &mut BuildCtx<'_>) -> Result<u64, SiftError> {
     if bs.segs.len() >= SIFT_DIR_WIDE_MAX {
-        let rname = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index.as_ptr())) };
+        let rname = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
         return Err(SiftError::invariant(format!("sift: build of \"{rname}\" ran out of directory entries")));
     }
     let seg_gen = (bs.segs.len() + 1) as u64;
@@ -83,7 +77,10 @@ impl WriteProgress {
 fn closed_buffer() -> SiftError {
     SiftError::invariant("sift: posting buffer is closed")
 }
-impl BuildCtx<'_> {
+impl<'a> BuildCtx<'a> {
+    pub(crate) fn target(&self) -> Result<&'a sift_abi::HostWriteTarget, SiftError> {
+        self.wt.ok_or_else(|| SiftError::invariant("index build has no write target"))
+    }
     pub(crate) fn inv_empty(&self) -> bool {
         self.inv.as_deref().is_none_or(|driver| driver.ndocs == 0)
     }
@@ -115,35 +112,25 @@ impl RunHost for CompactionHost<'_, '_> {
         bm25a_build_merge_limits(self.budget, self.bs.f21, &mut _df, &mut _bl, &mut _di, &mut fanin);
         Ok(fanin.max(1) as usize)
     }
-    fn place(&mut self, first: usize, count: usize, slot: usize, level: i32) -> Result<RunMetric, SiftError> {
-        let mut run = self.bs.runs[first];
+    fn place(&mut self, _first: usize, count: usize, slot: usize, level: i32) -> Result<RunMetric, SiftError> {
         if count > 1 {
-            run = with_mcxt(self.bs.cxt, || {
-                let mut out = ptr::null_mut();
-                unsafe {
-                    bm25a_build_merge_to_run_try(
-                        self.bs.runs[first..].as_mut_ptr(),
-                        count as i32,
-                        self.budget,
-                        self.bs.home,
-                        &mut out,
-                    )
-                }?;
-                Ok(out)
+            let bs = &mut *self.bs;
+            let inputs = bs.runs.drain(slot..slot + count).collect();
+            let merged = bs.cxt.switch(|| unsafe {
+                crate::dispatch::host_try(|| crate::runs::entry::sift_merge_to_run(inputs, self.budget, bs.home))?
             })?;
+            bs.runs.insert(slot, merged);
         }
-        unsafe { build_run_set_level_rs(run.cast(), level) };
-        self.bs.runs[slot] = run;
+        let run = &mut *self.bs.runs[slot];
+        run.level = level;
         Ok(run_metric_of(run))
     }
     fn unpark(&mut self) -> Result<(), SiftError> {
         self.bs.unpark_inv()
     }
 }
-pub(crate) fn build_add_run(bs: &mut BuildCtx<'_>, run: *mut c_void) -> Result<(), SiftError> {
-    let mut rm = Bm25aRunMeta::default();
-    unsafe { build_run_meta_rs(run.cast_const().cast(), &mut rm) };
-    if rm.is_spilled {
+fn build_add_run<'a>(bs: &mut BuildCtx<'a>, run: &'a mut CSiftRun) -> Result<(), SiftError> {
+    if run.storage.mem < run.storage.len {
         bs.spills += 1;
     }
     bm25a_build_progress_mem(bs.scan_bytes, bs.budget, bs.spills);
@@ -151,10 +138,9 @@ pub(crate) fn build_add_run(bs: &mut BuildCtx<'_>, run: *mut c_void) -> Result<(
     let (mut df, mut blob, mut dict, mut fanin) = (0u64, 0u64, 0u64, 0);
     bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut fanin);
     let lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
-    let mut metrics: Vec<RunMetric> = bs.runs.iter().map(|&r| run_metric_of(r)).collect();
+    let mut metrics: Vec<RunMetric> = bs.runs.iter().map(|r| run_metric_of(r)).collect();
     let mut host = CompactionHost { bs, budget: 0 };
     compact_runs(&mut host, &mut metrics, fanin.max(1) as usize, lim)?;
-    host.bs.runs.truncate(metrics.len());
     Ok(())
 }
 pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
@@ -162,9 +148,9 @@ pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     bm25a_mem_sample();
     progress_phase(bs, PHASE_SPILL)?;
     let run = crate::host::guarded(|| unsafe {
-        spill_buffer(bs.inv.as_deref_mut().ok_or_else(closed_buffer)?, &*bs.cxt, &mut *bs.home.cast())
+        spill_buffer(bs.inv.as_deref_mut().ok_or_else(closed_buffer)?, bs.cxt, bs.home)
     })?;
-    build_add_run(bs, run.cast())?;
+    build_add_run(bs, run)?;
     progress_phase(bs, phase)
 }
 #[sift_pg_base::pg::pg_entry(entry = progress_merge_cb_entry, abi = "C")]
@@ -177,21 +163,22 @@ unsafe fn progress_merge_cb(done: u64, total: u64) -> Result<(), sift_host::Sift
     }
     Ok(())
 }
-fn spool_ranges(bs: &BuildCtx<'_>, runs: &[*mut c_void]) -> bool {
+fn spool_ranges(bs: &BuildCtx<'_>, runs: &[&mut CSiftRun]) -> bool {
     if bs.shared.is_none() {
         return false;
     }
     if test_setting(KNOB_RANGE_BYTES) > 0 {
         return true;
     }
-    for &r in runs {
-        let mut m = Bm25aRunMeta::default();
-        unsafe { build_run_meta_rs(r.cast_const().cast(), &mut m) };
-        if m.is_spilled {
-            return true;
-        }
-    }
-    false
+    runs.iter().any(|r| r.storage.mem < r.storage.len)
+}
+pub(crate) fn shrink_group<'a>(
+    runs: Vec<&'a mut CSiftRun>,
+    target: usize,
+    budget: usize,
+    home: &mut crate::runs::CRunHome,
+) -> Result<Vec<&'a mut CSiftRun>, SiftError> {
+    unsafe { crate::dispatch::host_try(|| crate::runs::entry::sift_shrink_runs(runs, target as i32, budget, home))? }
 }
 fn group_fanin(bs: &BuildCtx<'_>, spool: bool) -> c_int {
     let b = if spool { bs.shared_budget } else { bs.budget };
@@ -241,23 +228,22 @@ impl BuildCtx<'_> {
     fn write_buffer(&mut self, generation: u64) -> Result<SiftSegEntry, SiftError> {
         let spec = self.segment_spec(generation)?;
         let progress = self.write_progress();
+        let target = self.target()?;
         let driver = self.inv.as_deref_mut().ok_or_else(closed_buffer)?;
         let work = crate::write::IndexWorkspace { budget: driver.budget, arena: None, columns: None, progress };
-        let pages = crate::write::TargetPages::new(unsafe { &*self.wt });
+        let pages = crate::write::TargetPages::new(target);
         driver.write_to_segment(pages, spec, &work).map(|(entry, _)| entry.into())
     }
 
     fn write_runs(
         &mut self,
-        group: core::ops::Range<usize>,
+        runs: &mut [&mut CSiftRun],
         generation: u64,
         budget: usize,
     ) -> Result<SiftSegEntry, SiftError> {
         let mut spec = self.segment_spec(generation)?;
         crate::index_access::in_context(c"sift run merge", true, |_| unsafe {
-            let mut runs: Vec<_> =
-                self.runs[group].iter().map(|&run| &mut *run.cast::<crate::runs::CSiftRun>()).collect();
-            let (readers, positions, _) = crate::runs::sift_rs_r3_runs_open_readers(&mut runs, budget)?;
+            let (readers, positions, _) = crate::runs::sift_rs_r3_runs_open_readers(runs, budget)?;
             let inputs = readers.iter_mut().map(|reader| reader.build_input()).collect::<Result<Vec<_>, _>>()?;
             spec.positions = positions;
             let progress = self.write_progress();
@@ -265,9 +251,9 @@ impl BuildCtx<'_> {
                 .shared
                 .and_then(|shared| shared.storage().arena.cast::<sift_abi::handles::SiftSpoolArena>().as_ref());
             let work = crate::write::IndexWorkspace { budget, arena, columns: None, progress };
-            let pages = crate::write::TargetPages::new(&*self.wt);
+            let pages = crate::write::TargetPages::new(self.target()?);
             let (entry, _) = sift_bm25::write::write_sorted_runs(inputs, pages, spec, &work)?;
-            crate::runs::entry::sift_runs_close(&mut runs)?;
+            crate::runs::entry::sift_runs_close(runs)?;
             Ok(entry.into())
         })
     }
@@ -312,10 +298,10 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
                 bs.free_inv()?;
             }
         }
-        let metrics: Vec<RunMetric> = bs.runs.iter().map(|&r| run_metric_of(r)).collect();
+        let metrics: Vec<RunMetric> = bs.runs.iter().map(|r| run_metric_of(r)).collect();
         let relaxed = build_relax_df_limit(&metrics, lim, room.max(0) as usize, wide_room.max(0) as usize);
         let Some(new_lim) = relaxed else {
-            let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index.as_ptr()));
+            let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index));
             return Err(PgError::new(
                 PROGRAM_LIMIT_EXCEEDED,
                 format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
@@ -334,15 +320,9 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
                 total_work += crate::runs::entry::sift_shrink_work(&docs, group_fanin(bs, sp), bs.budget);
                 i = end;
             }
-            let (mut _d, mut _t) = (0u64, 0u64);
-            build_home_merge_progress_rs(
-                bs.home.cast(),
-                true,
-                if bs.is_worker { None } else { Some(progress_merge_cb_entry) },
-                &mut _d,
-                &mut _t,
-                total_work,
-            );
+            bs.home.merge_done = 0;
+            bs.home.merge_total = total_work;
+            bs.home.progress = if bs.is_worker { None } else { Some(progress_merge_cb_entry) };
             if !bs.is_worker {
                 crate::index_access::build::progress::begin_merge(
                     bs.runs.len() as u64,
@@ -352,54 +332,45 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
             }
         }
         progress_phase(bs, PHASE_MERGE)?;
+        let mut inputs = core::mem::take(&mut bs.runs).into_iter();
         let mut first = 0usize;
         for &end in &ends {
-            let mut n = end - first;
-            let sp = spool_ranges(bs, &bs.runs[first..end]);
+            let mut runs: Vec<_> = inputs.by_ref().take(end - first).collect();
+            let sp = spool_ranges(bs, &runs);
             let fanin = group_fanin(bs, sp) as usize;
-            if n > fanin {
+            if runs.len() > fanin {
                 if bs.scanned && !bs.is_worker {
-                    let (mut done, mut total) = (0u64, 0u64);
-                    build_home_merge_progress_rs(bs.home.cast(), false, None, &mut done, &mut total, 0);
+                    let (done, total) = (bs.home.merge_done, bs.home.merge_total);
                     if total > 0 {
                         build_progress_merge_rs(done, total, false)?;
                     }
                 }
                 progress_phase(bs, PHASE_MERGE)?;
-                let kept = bm25a_build_shrink_runs_try(
-                    bs.runs[first..].as_mut_ptr(),
-                    n as i32,
-                    fanin as i32,
-                    bs.budget,
-                    bs.home,
-                )?;
-                n = kept.max(0) as usize;
+                runs = shrink_group(runs, fanin, bs.budget, bs.home)?;
             }
             let seg_gen = next_seg_gen(bs)?;
             let mut entry = SiftSegEntry::default();
-            let sp_now = spool_ranges(bs, &bs.runs[first..first + n]);
+            let sp_now = spool_ranges(bs, &runs);
             let wrote_parallel = match bs.shared {
-                Some(shared) => ranges_write(bs, shared, first, n, sp_now, seg_gen, &mut entry)?,
+                Some(shared) => ranges_write(bs, shared, &mut runs, sp_now, seg_gen, &mut entry)?,
                 None => false,
             };
             if !wrote_parallel {
-                entry = bs.write_runs(first..first + n, seg_gen, write_budget)?;
+                entry = bs.write_runs(&mut runs, seg_gen, write_budget)?;
             }
-            for i in 0..n {
-                bm25a_pfree((bs.runs[first + i]).cast());
+            for run in runs {
+                bm25a_pfree(run);
             }
             bs.segs.push(entry);
             progress_written(bs, &entry)?;
             first = end;
         }
         if bs.scanned {
-            let (mut done, mut total) = (0u64, 0u64);
-            build_home_merge_progress_rs(bs.home.cast(), false, None, &mut done, &mut total, 0);
+            let (done, total) = (bs.home.merge_done, bs.home.merge_total);
             if done != total {
                 return Err(SiftError::invariant("sift: build run merge work did not match its plan"));
             }
         }
-        bs.runs.clear();
         progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
     }
 }
@@ -432,13 +403,13 @@ pub(crate) fn build_stream_doc(
     bs.park_inv()?;
     progress_phase(bs, PHASE_SPILL)?;
     // SAFETY: the context is reset after everything in it has been dropped.
-    let cx = unsafe { McxtRef::from_raw(bs.streamcxt) };
+    let cx = bs.scan()?.stream;
     let run = cx.switch(|| build_document_run(bs, doc, source, cx));
-    unsafe { bm25a_mcxt_reset(bs.streamcxt) };
+    unsafe { bm25a_mcxt_reset(Some(cx)) };
     let unparked = bs.unpark_inv();
     let run = run?;
     unparked?;
-    build_add_run(bs, run.cast())?;
+    build_add_run(bs, run)?;
     progress_phase(bs, phase)
 }
 /// Adds a document to the buffer and tells if that is full now, or returns `None` when it has no room.
@@ -451,7 +422,7 @@ fn add_doc(bs: &mut BuildCtx<'_>, doc: &PageDoc, text: &[u8]) -> Result<Option<b
     let room = room.saturating_sub(words.terms.len() * 16);
     add_document(
         bs.inv.as_deref_mut().ok_or_else(closed_buffer)?,
-        unsafe { &*bs.cxt },
+        bs.cxt,
         pack_tid(doc.blk, doc.off_num),
         words.terms,
         words.length,

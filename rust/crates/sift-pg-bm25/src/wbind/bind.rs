@@ -1,4 +1,4 @@
-use crate::eval_abi::{CSharedBind, CSharedHit, CSiftPlan, CWbufHit, CWbufTermEnt, eval_mtab_inc};
+use crate::eval_abi::{CSharedBind, CSharedHit, CSiftPlan, CWbufHit, CWbufTermEnt};
 use crate::host::alloc_typed;
 use core::mem::size_of;
 use core::ptr;
@@ -41,7 +41,7 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
             for _ in 0..n {
                 let ent = ptr::read_unaligned(at.cast::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
-                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt.as_ref(), ent.term.as_ptr(), ent.df, true);
+                lf.wbuf_term(p.mcxt.as_ref(), ent.term)?.df = ent.df;
             }
         }
         bind_stats(p, h.wbuf_ndocs, h.wbuf_sum_dl);

@@ -1,29 +1,11 @@
+use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::scan::*;
-use crate::index_access::requests::Request;
-use crate::index_access::{guarded_call, requests};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_FIELDS;
 pub use sift_bm25::build_abi_types::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aRangesInfo, Bm25aScanStats, Bm25aSharedInfo,
 };
 use sift_host::SiftError;
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct Bm25aRunMeta {
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub trailer: u64,
-    pub maxdf: u64,
-    pub maxblob: u64,
-    pub dict: u64,
-    pub level: i32,
-    pub id: c_int,
-    pub worker: c_int,
-    pub nfields: c_int,
-    pub is_spilled: bool,
-    pub resident_bytes: usize,
-    pub sum_fdl: [u64; SIFT_MAX_FIELDS],
-}
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_blob_max: c_int;
@@ -77,8 +59,8 @@ pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt) })
+pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: &HostWriteTarget) -> Result<(), SiftError> {
+    guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt.as_ptr()) })
 }
 pub(crate) fn bm25a_build_result_alloc_try(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
     // SAFETY: `IndexBuildResult` is `{ double heap_tuples; double index_tuples; }`.
@@ -111,61 +93,4 @@ pub(crate) fn bm25a_build_merge_limits(
     *dict_out = dict_cap;
     *fanin_out = crate::runs::sift_merge_fanin(budget);
 }
-pub(crate) unsafe fn bm25a_build_merge_to_run_try(
-    runs: *mut *mut c_void,
-    count: c_int,
-    budget: usize,
-    home: *mut c_void,
-    out_run: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        let inputs = crate::guard::opt_slice(runs, count.max(0) as usize).iter().map(|&run| &mut *run.cast()).collect();
-        let merged = crate::runs::entry::sift_merge_to_run(inputs, budget, &mut *home.cast())?;
-        *out_run = core::ptr::from_mut(merged).cast();
-        Ok(())
-    })?
-}
-pub(crate) unsafe fn bm25a_build_shrink_runs_try(
-    runs: *mut *mut c_void,
-    n: c_int,
-    target: c_int,
-    budget: usize,
-    home: *mut c_void,
-) -> Result<c_int, SiftError> {
-    guarded_call(|| unsafe {
-        let slots = crate::guard::opt_slice_mut(runs, n.max(0) as usize);
-        let inputs = slots.iter().map(|&run| &mut *run.cast()).collect();
-        let kept = crate::runs::entry::sift_shrink_runs(inputs, target, budget, &mut *home.cast())?;
-        let count = kept.len() as c_int;
-        for (slot, run) in slots.iter_mut().zip(kept) {
-            *slot = core::ptr::from_mut(run).cast();
-        }
-        Ok(count)
-    })?
-}
 pub(crate) use crate::bm25::sift_par_divisor as bm25a_build_par_divisor;
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_worker_begin_try(
-    seg: *mut c_void,
-    toc: *mut c_void,
-    out_w: &mut *mut c_void,
-    out_shared: &mut *mut c_void,
-    out_part: &mut *mut c_void,
-    out_heap: &mut *mut HostRel,
-    out_index: &mut *mut HostRel,
-    out_info: &mut *mut c_void,
-    worker_num_out: &mut c_int,
-) -> Result<(), SiftError> {
-    let a = unsafe { requests::BeginWorker { segment: seg.cast(), toc: toc.cast(), ..Default::default() }.invoke() }?;
-    *out_w = a.worker.cast();
-    *out_shared = a.shared.cast();
-    *out_part = a.part.cast();
-    *out_heap = a.heap.cast();
-    *out_index = a.index.cast();
-    *out_info = a.info.cast();
-    *worker_num_out = a.worker_id as c_int;
-    Ok(())
-}
-pub(crate) unsafe fn bm25a_build_worker_end_try(w: *mut c_void) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::bm25::sift_par_worker_end(w.cast()) })
-}

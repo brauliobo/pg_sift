@@ -224,7 +224,7 @@ pub(super) fn lock_open_tail(index: &TextIndex, h: &mut WbufHint) -> Result<Lock
         check_interrupts()?;
         if h.seg_gen == 0 {
             // SAFETY: the caller holds the index open.
-            let cfg = unsafe { index_analyzer_config(index.as_ptr()) }?;
+            let cfg = unsafe { index_analyzer_config(index) }?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(
                 index,

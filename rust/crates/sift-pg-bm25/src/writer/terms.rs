@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_r3_segw_finish(
         for i in 0..(n.max(0) as usize) {
             blocks += u64::from((*ext.add(i)).nblocks);
         }
-        let hdr_blk = seg_wt_write_seghdr(w.wt, &w.hdr, crate::guard::opt_slice(ext, n as usize))?;
+        let hdr_blk = seg_wt_write_seghdr(&*w.wt, &w.hdr, crate::guard::opt_slice(ext, n as usize))?;
         *entry = SiftSegEntry {
             seg_gen: w.seg_gen,
             kind: SIFT_SEG_IMMUTABLE,

@@ -1,8 +1,7 @@
 use crate::SiftCur;
 use crate::bitmap_api::cur_seek;
 use crate::eval_abi::{
-    CSiftPageMatch, CSiftPlan, SIFT_TIDPROBE_NO, eval_phrases_hold, eval_tidbridge_probe_tid, sift_key_from_tid,
-    sift_key_to_tid,
+    CSiftPageMatch, CSiftPlan, SIFT_TIDPROBE_NO, eval_tidbridge_probe_tid, sift_key_from_tid, sift_key_to_tid,
 };
 use crate::host::check_interrupts_err;
 use crate::iter::{iter_begin_rs, iter_next_rs, sift_iter_end};
@@ -12,9 +11,9 @@ use crate::rank::{
 };
 use crate::rank_abi::block_pages;
 use crate::rank_abi::{
-    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_cur_reset_ops,
-    rank_doc_pass_score, rank_hitspill_begin, rank_hitspill_end, rank_hitspill_next_pair, rank_hitspill_put,
-    rank_stat_inc, rank_theta_rs, rank_visit_phase, rank_work_mem_kb, unit_block_mask, unit_mask_pages,
+    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_doc_pass_score,
+    rank_hitspill_begin, rank_stat_inc, rank_theta_rs, rank_visit_phase, rank_work_mem_kb, unit_block_mask,
+    unit_mask_pages,
 };
 use crate::rank_bounds::rank_make_units;
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
@@ -105,34 +104,30 @@ pub(super) fn hot_take(r: &mut Ranker, vis: u64) -> u64 {
     r.hot.remove(&vis).unwrap_or(vis)
 }
 pub(super) fn rank_spill_end_rs(r: &mut Ranker) {
-    if !r.spill.is_null() {
-        unsafe { rank_hitspill_end(r.spill) };
-        r.spill = ptr::null_mut();
-    }
-    r.spill_ready = false;
+    r.spill = None;
+    r.spill_head = None;
 }
-pub(super) unsafe fn rank_spill_head(r: &mut Ranker) -> Result<SiftHit, SiftError> {
-    if !r.spill_ready {
-        let (mut key, mut root, mut score) = (0u64, 0u64, 0.0f32);
-        let ok = unsafe { rank_hitspill_next_pair(r.spill, &raw mut key, &raw mut root, &raw mut score)? };
-        r.spill_head = SiftHit { key: root, score };
-        r.spill_ready = ok;
+pub(super) fn rank_spill_head(r: &mut Ranker) -> Result<SiftHit, SiftError> {
+    if let Some(hit) = r.spill_head {
+        return Ok(hit);
     }
-    Ok(r.spill_head)
+    let spill = r.spill.as_mut().ok_or_else(|| SiftError::invariant("sift: no ranked spill"))?;
+    let hit = spill.next()?.ok_or_else(|| SiftError::invariant("sift: ranked spill ended before the last hit"))?;
+    let head = SiftHit { key: hit.root, score: hit.score };
+    r.spill_head = Some(head);
+    Ok(head)
 }
 unsafe fn spill_hits_slice(r: &mut Ranker, hits: &[SiftHit]) -> Result<bool, SiftError> {
-    unsafe {
-        if r.spill.is_null() {
-            r.spill = rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, false)?;
-            if r.spill.is_null() {
-                r.spill_ok = false;
-                return Ok(false);
-            }
-        }
-        for &h in hits {
-            let root = hot_take(r, h.key);
-            rank_hitspill_put(r.spill, h.key, root, h.score)?;
-        }
+    if r.spill.is_none() {
+        r.spill = unsafe { rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, false) }?;
+    }
+    let Some(spill) = &mut r.spill else {
+        r.spill_ok = false;
+        return Ok(false);
+    };
+    for h in hits {
+        let root = r.hot.remove(&h.key).unwrap_or(h.key);
+        spill.put(h.key, root, h.score)?;
     }
     Ok(true)
 }
@@ -166,7 +161,7 @@ pub(super) unsafe fn tie_add(
     score: f32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if r.spill.is_null() && stg.ties.len() == stg.ties.capacity() {
+        if r.spill.is_none() && stg.ties.len() == stg.ties.capacity() {
             let cap = (stg.ties.capacity() * 2).max(256);
             let need_bytes =
                 ((stg.tk.cap as usize) + cap) * size_of::<SiftHit>() + stg.lazy.capacity() * size_of::<SiftLazyHit>();
@@ -176,8 +171,8 @@ pub(super) unsafe fn tie_add(
                 rank_budget(stg, stg.tk.cap)?;
             }
         }
-        if !r.spill.is_null() {
-            rank_hitspill_put(r.spill, key, root, score)?;
+        if let Some(spill) = &mut r.spill {
+            spill.put(key, root, score)?;
             r.nhit += 1;
             return Ok(false);
         }
@@ -202,8 +197,8 @@ unsafe fn rank_candidate(
             return Ok(());
         }
         if seg >= 0 && r.posok {
-            let ok_ph = eval_phrases_hold(
-                r.phrpos,
+            let ok_ph = crate::phrase_api::phrases_hold(
+                &mut *r.phrpos,
                 seg,
                 ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
                 ((key & 0xFFFF) as i32) - 1,
@@ -212,7 +207,7 @@ unsafe fn rank_candidate(
                 return Ok(());
             }
         }
-        if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_null() {
+        if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_none() {
             if stg.lazy.len() == stg.lazy.capacity() {
                 let cap = (stg.lazy.capacity() * 2).max(256);
                 let need_bytes = ((stg.tk.cap as usize) + stg.ties.capacity()) * size_of::<SiftHit>()
@@ -270,7 +265,7 @@ unsafe fn rank_candidate(
                     stg.ties.clear();
                     stg.lazy.clear();
                     stg.sync_ptrs();
-                    if !r.spill.is_null() {
+                    if r.spill.is_some() {
                         rank_spill_end_rs(r);
                         r.nhit = 0;
                     }
@@ -382,7 +377,9 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     add_posting(kids, &mut r.seg[s].term[first], epoch);
                 }
             }
-            rank_cur_reset_ops(r.seg[s].cs.ops);
+            for mut cur in r.seg[s].cs.ops.iter().filter_map(|link| link.get()) {
+                cur.write().state = 0;
+            }
             let mut g = None;
             let mut pages = PageMask::default();
             let mut have = rank_seek_unit_pages_rs(r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages);
@@ -428,8 +425,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     posok = false;
                     break;
                 };
-                let mut gc = t.gc;
-                crate::phrase_api::posctx_group(r.phrpos.cast(), pl as i32, ptr::from_mut(gc.write()).cast(), group);
+                crate::phrase_api::posctx_group(&mut *r.phrpos, pl as i32, t.gc, group);
             }
             r.posok = posok;
             sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| u.ub[b].total_cmp(&u.ub[a]));

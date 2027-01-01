@@ -243,7 +243,7 @@ impl Lexemes {
 }
 pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     unsafe {
-        pg_call(core::ptr::null_mut(), || {
+        pg_call(None, || {
             let s = sift_pg_base::guard::cstr_or_empty(name);
             if builtin_stemmer(s.as_bytes()).is_some() {
                 return Ok(());

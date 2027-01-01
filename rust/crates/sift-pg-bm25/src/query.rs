@@ -1,5 +1,5 @@
 use crate::analyze::RsAnalyzer;
-use crate::dispatch::{float_shortest, sift_bm25_host_regex_compile};
+use crate::dispatch::{compile_regex, float_shortest};
 use crate::guard::opt_slice;
 use crate::host::check_stack_err;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
@@ -31,6 +31,31 @@ pub(crate) fn u32_to_qkind(k: u32) -> QKind {
 #[inline]
 pub(crate) fn qkind_to_u32(k: QKind) -> u32 {
     k as u32
+}
+#[cfg(feature = "host-pg")]
+impl SiftQuery {
+    pub(crate) unsafe fn root_mut(&mut self) -> &mut SiftQNode {
+        unsafe { &mut *self.root }
+    }
+}
+impl SiftQNode {
+    pub(crate) unsafe fn children(&self) -> impl Iterator<Item = &Self> {
+        unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &*p) }
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn children_mut(&mut self) -> impl Iterator<Item = &mut Self> {
+        unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &mut *p) }
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn phrase_terms(&self) -> impl Iterator<Item = &[u8]> {
+        let count = self.nterms.max(0) as usize;
+        unsafe {
+            opt_slice(self.terms, count)
+                .iter()
+                .zip(opt_slice(self.termlens, count))
+                .map(|(&term, &len)| opt_slice(term.cast(), len.max(0) as usize))
+        }
+    }
 }
 pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> Result<QNode, SiftError> {
     unsafe {
@@ -152,8 +177,7 @@ unsafe fn rust_node_to_c(
             if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
                 re_ptr = compiled_res[pos].1;
             } else {
-                let (re, _) = sift_bm25_host_regex_compile(text_ptr, n.text.len() as i32, n.loc as i32)?;
-                re_ptr = re;
+                re_ptr = compile_regex(&n.text, n.loc as i32)?.map_or(ptr::null_mut(), |re| re.cast());
             }
         }
         *raw = SiftQNode {
@@ -205,15 +229,8 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         self.an.fold(text)
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
-        let mut nul = Vec::with_capacity(pat.len() + 1);
-        nul.extend_from_slice(pat);
-        nul.push(0);
-        let (re_ptr, nothing) =
-            unsafe { sift_bm25_host_regex_compile(nul.as_ptr().cast::<c_char>(), pat.len() as i32, loc as i32)? };
-        if nothing {
-            return Ok(false);
-        }
-        self.compiled_res.push((pat.to_vec(), re_ptr));
+        let Some(re) = (unsafe { compile_regex(pat, loc as i32)? }) else { return Ok(false) };
+        self.compiled_res.push((pat.to_vec(), re.cast()));
         Ok(true)
     }
 }
@@ -235,27 +252,21 @@ pub unsafe fn sift_rs_query_parse(
     }
 }
 pub unsafe fn sift_rs_query_parse_any(
-    srcs: *const *const c_char,
-    lens: *const c_int,
-    n: c_int,
+    sources: &[&[u8]],
     lim: &SiftBm25Limits,
     utf8: bool,
     out_q: &mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if srcs.is_null() || lens.is_null() || n <= 0 {
+        if sources.is_empty() {
             return Err(SiftError::invalid("sift_query_parse_any: invalid arguments"));
         }
         let qlim = query_lim_from_ptr(Some(lim));
-        let nu = n as usize;
-        let src_slice = opt_slice(srcs, nu);
-        let len_slice = opt_slice(lens, nu);
         let mut total_bytes: u64 = 0;
         let mut total_leaves: usize = 0;
         let mut kids: Vec<QNode> = Vec::new();
-        for i in 0..nu {
-            let l = len_slice[i].max(0) as usize;
-            total_bytes = total_bytes.saturating_add(l as u64);
+        for &bytes in sources {
+            total_bytes = total_bytes.saturating_add(bytes.len() as u64);
             if total_bytes > qlim.query_any_bytes as u64 {
                 return Err(SiftError::limit("sift query array is too long", "Search fewer terms or split the query.")
                     .with_detail(format!(
@@ -263,7 +274,6 @@ pub unsafe fn sift_rs_query_parse_any(
                         qlim.query_any_bytes
                     )));
             }
-            let bytes = opt_slice(src_slice[i].cast::<u8>(), l);
             let q = parse_query_bytes_with_limits(bytes, total_leaves, qlim, utf8)?;
             total_leaves = q.nleaves;
             if q.root.kind == QKind::Or && q.root.boost == 1.0 {

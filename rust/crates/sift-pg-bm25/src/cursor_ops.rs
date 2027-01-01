@@ -54,7 +54,7 @@ impl CursorScratch {
     }
     /// Only PostgreSQL-allocated scratch has a chunk header.
     pub(super) unsafe fn allocation_bytes(&self) -> usize {
-        self.data.map_or(0, |p| unsafe { crate::dispatch::pg_mem_chunk_space(p.as_ptr().cast()) })
+        self.data.map_or(0, |p| unsafe { crate::dispatch::pg_mem_chunk_space(p.as_ref()) })
     }
 }
 #[repr(transparent)]

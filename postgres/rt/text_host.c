@@ -206,10 +206,6 @@ BM25_RUNTIME_LEAF(sift_host_chunk_space, (void *ptr, Size *out, SiftErrBuf *err)
 	*out = 0;
 #endif
 } BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_free, (void *arg_p0, SiftErrBuf *err)) {
-	if (arg_p0 != NULL)
-		pfree(arg_p0);
-} BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_host_stack_check, (SiftErrBuf *err)) {
 	check_stack_depth();
 } BM25_RUNTIME_END
@@ -275,8 +271,7 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_regex, (int64 arg_i0, int64 *arg_i1, void *arg_p0
 		pfree(arg_p0);
 	} else if (sub == 4) {
 		sift_on_reset(CurrentMemoryContext, bm25_regex_free, arg_p0);
-	} else if (sub == 5)
-		(*arg_i1) = pg_mblen((const char *) arg_p0);
+	}
 } BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_bm25_pg_encoding, (int64 arg_i0, bool *arg_b0, void *arg_p0, void **arg_p2, void **arg_p1, int64 *arg_i1, int64 *arg_i2, bool *arg_b1, bool *arg_b2, SiftErrBuf *err)) {
 	int sub = (int) arg_i0;
@@ -436,13 +431,6 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_query, (int64 arg_i0, int64 *arg_i1, void *arg_p2
 	int sub = (int) arg_i0;
 	if (sub == 0)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift query exceeds the limit of %d leaves across predicates", (int) (*arg_i1)), errhint("Combine fewer @@> predicates or simplify the query.")));
-	else if (sub == 1) {
-		MemoryContext old = MemoryContextSwitchTo((MemoryContext) arg_p2);
-		*(List **) (*arg_p0) = lappend(*(List **) (*arg_p0), (*arg_p1));
-		MemoryContextSwitchTo(old);
-	} else if (sub == 2) {
-		(*arg_p1) = (*arg_p0) ? (void *) ((List *) (*arg_p0))->elements : NULL;
-		(*arg_i1) = list_length((List *) (*arg_p0));
-	} else if (sub == 3)
+	else if (sub == 3)
 		(*arg_b0) = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) (*arg_p0), (const uint64 *) (*arg_p1), (uint64 *) arg_p2);
 } BM25_RUNTIME_END

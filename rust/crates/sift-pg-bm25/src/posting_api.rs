@@ -52,7 +52,7 @@ pub struct CSiftPostingCursor {
     pub(super) bounds: crate::posting::PostingSlice<CGroupBounds>,
     pub mcxt: *mut HostMemCtx,
 }
-pub(super) use crate::dispatch::io::{pg_post_phase, pg_segcache_get_sr, segcache_ready};
+pub(super) use crate::dispatch::io::{pg_post_phase, pg_segcache_get_sr};
 use crate::dispatch::io::{pg_segcache_can_keep, seg_sr_read};
 use crate::dispatch::pg_mem_chunk_space;
 pub(super) use crate::dispatch::stats::pg_post_stat;
@@ -260,7 +260,7 @@ unsafe fn post_open_mode(
     mode: PostOpenMode,
 ) -> *mut CSiftPostingCursor {
     let mut blob: *mut u8 = ptr::null_mut();
-    let mut handle = ptr::null_mut();
+    let mut handle = None;
     unsafe {
         if (info.flags & SIFT_TERM_INLINE) == 0 {
             let len = blob_len_checked(info);
@@ -284,7 +284,7 @@ unsafe fn post_open_mode(
                     SIFT_SEGCACHE_BLOB,
                     info.post_off,
                     len + SIFT_KERN_PAD,
-                    crate::host::context_ptr(mcxt),
+                    mcxt,
                 ));
                 (kept, handle) = (cached.hit, cached.handle);
                 blob = cached.obj.cast::<u8>();
@@ -300,8 +300,8 @@ unsafe fn post_open_mode(
         }
         let c = post_attach(info, mcxt, blob, sr, mode == PostOpenMode::Verified);
         (&mut *c).uncached = mode == PostOpenMode::Uncached;
-        if !handle.is_null() {
-            segcache_ready(handle);
+        if let Some(pin) = handle {
+            pin.ready();
         }
         c
     }
@@ -357,9 +357,7 @@ pub(super) unsafe fn sift_post_window_seek(c: &mut CSiftPostingCursor, start: u3
 impl CSiftPostingCursor {
     unsafe fn allocation_bytes(&self) -> usize {
         unsafe {
-            pg_mem_chunk_space(ptr::from_ref(self).cast_mut().cast())
-                + self.cur.buf.allocation_bytes()
-                + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB
+            pg_mem_chunk_space(self) + self.cur.buf.allocation_bytes() + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB
         }
     }
     unsafe fn attach_stream(&mut self, state: PostStreamState) {
@@ -419,6 +417,7 @@ pub unsafe fn sift_post_open_stream(
     }
 }
 #[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
 pub(crate) struct RankPosting(core::ptr::NonNull<core::cell::Cell<CSiftPostingCursor>>);
 impl RankPosting {
     /// The segment keeps the posting pinned until ranking ends. Its operator tree and

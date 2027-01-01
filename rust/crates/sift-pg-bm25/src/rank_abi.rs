@@ -206,10 +206,9 @@ pub struct Ranker {
     pub nhit: i64,
     pub pos: i64,
     pub spill_all: bool,
-    pub spill: *mut c_void,
+    pub(crate) spill: Option<crate::dispatch::eval::HitSpill>,
     pub spill_ok: bool,
-    pub spill_ready: bool,
-    pub spill_head: SiftHit,
+    pub spill_head: Option<SiftHit>,
     pub searched: bool,
     pub fb_read0: i64,
     pub fb_kept0: i64,
@@ -223,7 +222,7 @@ pub struct Ranker {
     pub par: Option<Searcher<'static>>,
     pub par_active: bool,
     pub par_seg: bool,
-    pub phrpos: *mut c_void,
+    pub phrpos: *mut crate::phrase_api::CPosCtx,
     pub(crate) verification: std::rc::Rc<Verification>,
     pub posok: bool,
 }
@@ -272,9 +271,8 @@ pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta
 }
 pub(crate) use crate::dispatch::eval::rank_bridge_intersect_pages;
 pub(crate) use crate::dispatch::eval::{
-    rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list, rank_hitspill_begin, rank_hitspill_end,
-    rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put, rank_limit_batch_leaves, rank_limit_batch_units,
-    rank_test_mode, rank_visit_phase, rank_work_mem_kb,
+    rank_budget_check, rank_hitspill_begin, rank_limit_batch_leaves, rank_limit_batch_units, rank_test_mode,
+    rank_visit_phase, rank_work_mem_kb,
 };
 pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;

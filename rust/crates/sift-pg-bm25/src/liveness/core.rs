@@ -31,7 +31,7 @@ pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, Sif
     }
     unsafe {
         let l = seg_live_of(seg);
-        let raw = alloc_typed::<CLive2>(seg.mcxt.as_ref(), 1, true, false)?;
+        let raw = alloc_typed::<CLive2>(seg.context(), 1, true, false)?;
         let l2 = &mut *raw;
         l2.h = seg_live2_header(&l)?;
         let nfields = crate::segment::seg_nfields_rs(seg)?;
@@ -82,7 +82,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Op
                 return Err(seg_corrupt_err(seg, sift_bm25::damage::LIVE_ROWS_LENGTH));
             }
             let need = (len as usize) + 24;
-            host_ensure_aligned_buf(seg.mcxt.as_ref(), &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
+            host_ensure_aligned_buf(seg.context(), &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
             seg_live_copy(&l, l2.rstart, opt_slice_mut(l2.rbuf.add(24), len as usize))?;
             let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
@@ -175,7 +175,7 @@ unsafe fn live_sb_bits(seg: &mut CSiftSegment, dm: &mut CDocMap, dc: &CSiftDocCh
             dm.live_ok = false;
             dm.live_om_ok = false;
             host_ensure_aligned_buf(
-                seg.mcxt.as_ref(),
+                seg.context(),
                 &mut dm.live_bits,
                 &mut dm.live_cap,
                 len + pad,
@@ -231,7 +231,7 @@ unsafe fn live_sb_offsets(
         }
         if dm.live_om.is_null() {
             dm.live_om =
-                alloc_aligned::<u64>(seg.mcxt.as_ref(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
+                alloc_aligned::<u64>(seg.context(), SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
         }
         let (nw, np, rows) = (dm.nwmax as usize, dm.np as usize, dm.live_om);
         for k in 0..np {

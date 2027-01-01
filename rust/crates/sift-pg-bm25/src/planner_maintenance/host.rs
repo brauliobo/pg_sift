@@ -1,3 +1,4 @@
+use super::plan::ast::{PgListRef, PlanIndex, PlanList, PlanNode, PlanRel, PlanSet};
 use core::ffi::{c_char, c_void};
 use sift_abi::{
     HostCallInfo, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap, HostWriteTarget,
@@ -184,43 +185,13 @@ pub(crate) fn io_usage() -> [i64; 7] {
     io_usage().0
 }
 guarded!(warn_exhausted(index: &HostRel, bytes: u64, count: i64, total: i64));
-pub(crate) fn list_len(list: *mut PgList) -> usize {
-    // SAFETY: `list` is NIL or a live PostgreSQL `List`.
-    unsafe { sift_pg_base::pg::list_len(list) }
-}
-pub(crate) fn list_iter(list: *mut PgList) -> pg::ast::PgListPtrIter<PgNode> {
-    // SAFETY: `list` is NIL or a live pointer `List`.
-    unsafe { pg::ast::list_iter_ptr(list.cast()) }
-}
-pub(crate) fn list_ptr_at(list: *mut PgList, pos: usize) -> *mut PgNode {
-    list_iter(list).nth(pos).unwrap_or(core::ptr::null_mut())
-}
-pub(crate) fn list_pair(list: *mut PgList) -> (*mut PgNode, *mut PgNode) {
-    let mut it = list_iter(list);
-    (it.next().unwrap_or(core::ptr::null_mut()), it.next().unwrap_or(core::ptr::null_mut()))
-}
-pub(crate) fn list_int_at(list: *mut c_void, pos: usize) -> i32 {
-    // SAFETY: `list` is NIL or a live `T_IntList`.
-    unsafe { pg::ast::list_iter_int(list.cast()) }.nth(pos).unwrap_or(0)
-}
-pub(crate) fn list_oid_first(list: *mut PgList) -> u32 {
-    // SAFETY: `list` is NIL or a live `T_OidList`.
-    unsafe { pg::ast::list_iter_oid(list.cast()) }.next().unwrap_or(0)
-}
-pub(crate) fn list_set_nth(list: *mut PgList, pos: usize, value: *mut PgNode) {
-    // SAFETY: `list` is a live writable pointer `List`.
-    unsafe {
-        if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
-            cell.byte_add(sift_pg_base::sys::pg_layout().cell_ptr).cast::<*mut PgNode>().write(value);
-        }
-    }
-}
-pub(crate) fn list_set_nth_int(list: *mut c_void, pos: usize, value: i32) {
-    // SAFETY: `list` is a live writable `T_IntList`.
-    unsafe {
-        if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
-            cell.byte_add(sift_pg_base::sys::pg_layout().cell_int).cast::<i32>().write(value);
-        }
+pub(super) fn set_private<C: sift_pg_base::pg::borrow::PgCell>(
+    list: sift_pg_base::pg::borrow::PgCells<'_, C>,
+    index: usize,
+    value: C::Item,
+) {
+    if index < list.len() {
+        unsafe { (*list.as_ptr()).elements.add(index).write(C::cell(value)) };
     }
 }
 pub(crate) fn make_set(set: &[i64]) -> Result<*mut PgNode, SiftError> {
@@ -274,7 +245,8 @@ pub(crate) fn settings() -> Settings {
         }
     }
 }
-pub(crate) fn semi_bad(node: *mut PgNode) -> Result<bool, SiftError> {
+pub(crate) fn semi_bad(node: PlanNode<'_>) -> Result<bool, SiftError> {
+    let node = node.as_ptr().cast();
     unsafe extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
         if n.is_null() {
             return false;
@@ -296,21 +268,31 @@ pub(crate) fn semi_bad(node: *mut PgNode) -> Result<bool, SiftError> {
         })
     }
 }
-record!(RelInfo, restricts: *mut PgList, indexes: *mut PgList, joins: *mut PgList, eclasses: *mut PgBitmapset, parents: *mut PgBitmapset, lateral: *mut c_void, relids: *mut PgBitmapset, kind: i64, relid: u64);
-pub(crate) fn rel_info(rel: *mut HostRelOptInfo) -> RelInfo {
-    let r = rel.cast::<sift_pg_base::sys::RelOptInfo>();
+pub(crate) struct RelInfo<'a> {
+    pub restricts: PlanList<'a>,
+    pub indexes: PgListRef<'a, sift_pg_sys::pg::IndexOptInfo>,
+    pub joins: PlanList<'a>,
+    pub eclasses: PlanSet<'a>,
+    pub parents: PlanSet<'a>,
+    pub lateral: PlanSet<'a>,
+    pub relids: PlanSet<'a>,
+    pub kind: i64,
+    pub relid: u32,
+}
+pub(crate) fn rel_info(rel: PlanRel<'_>) -> RelInfo<'_> {
+    let r = rel.as_ptr().cast();
     // SAFETY: `rel` is a live PostgreSQL `RelOptInfo`.
     unsafe {
         RelInfo {
-            restricts: sift_pg_base::sys::pg_relopt_baserestrictinfo(r).cast(),
-            indexes: sift_pg_base::sys::pg_relopt_indexlist(r).cast(),
-            joins: sift_pg_base::sys::pg_relopt_joininfo(r).cast(),
-            eclasses: sift_pg_base::sys::pg_relopt_eclass_indexes(r).cast(),
-            parents: sift_pg_base::sys::pg_relopt_top_parent_relids(r).cast(),
-            lateral: sift_pg_base::sys::pg_relopt_lateral_relids(r).cast(),
-            relids: sift_pg_base::sys::pg_relopt_relids(r).cast(),
+            restricts: PlanList::from_raw(sift_pg_base::sys::pg_relopt_baserestrictinfo(r).cast()),
+            indexes: PgListRef::from_raw(sift_pg_base::sys::pg_relopt_indexlist(r).cast()),
+            joins: PlanList::from_raw(sift_pg_base::sys::pg_relopt_joininfo(r).cast()),
+            eclasses: PlanSet::from_raw(sift_pg_base::sys::pg_relopt_eclass_indexes(r).cast()),
+            parents: PlanSet::from_raw(sift_pg_base::sys::pg_relopt_top_parent_relids(r).cast()),
+            lateral: PlanSet::from_raw(sift_pg_base::sys::pg_relopt_lateral_relids(r).cast()),
+            relids: PlanSet::from_raw(sift_pg_base::sys::pg_relopt_relids(r).cast()),
             kind: i64::from(sift_pg_base::sys::pg_relopt_reloptkind(r)),
-            relid: u64::from(sift_pg_base::sys::pg_relopt_relid(r)),
+            relid: sift_pg_base::sys::pg_relopt_relid(r),
         }
     }
 }
@@ -343,9 +325,9 @@ impl IdxInfo {
         self.keys().first().copied().unwrap_or(0)
     }
 }
-pub(crate) fn idx_info(index: *mut HostIndexOptInfo) -> IdxInfo {
+pub(crate) fn idx_info(index: PlanIndex<'_>) -> IdxInfo {
     leaf!(idx_info(index: *mut HostIndexOptInfo) -> RawIdxInfo);
-    let raw = idx_info(index);
+    let raw = idx_info(index.as_ptr().cast());
     let mut keys = [0i32; crate::consts::INDEX_MAX_KEYS];
     let ncols = (raw.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS);
     // SAFETY: PostgreSQL `IndexOptInfo.indexkeys` holds `raw.columns` attribute numbers.
@@ -508,23 +490,24 @@ guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, confi
 #[cfg(feature = "testing")]
 record!(RawBytesArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
-unsafe fn raw_slice<'a>(data: *mut c_void, len: u64) -> &'a [u8] {
-    // SAFETY: caller guarantees detoasted argument bytes stay alive for `'a`.
-    unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) }
+impl RawBytesArg {
+    unsafe fn bytes(self, _call: &HostCallInfo) -> &[u8] {
+        unsafe { sift_pg_base::guard::opt_slice(self.data.cast(), self.len as usize) }
+    }
 }
 #[cfg(feature = "testing")]
 pub(crate) fn blob_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
     guarded!(blob_arg(call_info: &HostCallInfo) -> RawBytesArg);
     let r = blob_arg(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(unsafe { raw_slice(r.data, r.len) })
+    Ok(unsafe { r.bytes(call_info) })
 }
 #[cfg(feature = "testing")]
 pub(crate) fn text_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
     guarded!(text_arg(call_info: &HostCallInfo) -> RawBytesArg);
     let r = text_arg(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(unsafe { raw_slice(r.data, r.len) })
+    Ok(unsafe { r.bytes(call_info) })
 }
 #[cfg(feature = "testing")]
 record!(PositionArgs, count: i64, value: u64);
@@ -541,7 +524,7 @@ pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i6
     guarded!(walk_args(call_info: &HostCallInfo) -> RawWalkArgs);
     let r = walk_args(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok((unsafe { raw_slice(r.data, r.len) }, r.a, r.b, r.c, r.d))
+    Ok((unsafe { RawBytesArg { data: r.data, len: r.len }.bytes(call_info) }, r.a, r.b, r.c, r.d))
 }
 #[cfg(feature = "testing")]
 #[derive(Clone, Copy, Debug)]
@@ -559,7 +542,7 @@ pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeSearchInput<
     let r = bridge_args(call_info)?;
     // SAFETY: detoasted query text stays alive for `call_info`.
     Ok(BridgeSearchInput {
-        query: unsafe { raw_slice(r.query, r.len) },
+        query: unsafe { RawBytesArg { data: r.query, len: r.len }.bytes(call_info) },
         array: r.array,
         limit: r.limit,
         oid: r.oid,

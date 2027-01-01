@@ -1,6 +1,6 @@
 use crate::guard::opt_slice;
 use crate::index_access::check_interrupts;
-use core::ffi::c_void;
+use sift_abi::handles::Varlena;
 use sift_bm25::toast::{Compression, decode};
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, OpenRel, PgError, TableRel, guard};
@@ -12,10 +12,13 @@ const LENGTH_PREFIX: usize = size_of::<u32>();
 /// The bytes of a value after its header.
 ///
 /// # Safety
-/// `value` must hold its bytes itself, uncompressed or read as they are stored, for all of `'a`.
-pub(crate) unsafe fn payload<'a>(value: *const c_void) -> &'a [u8] {
+/// `value` must hold its bytes itself, uncompressed or read as they are stored, while borrowed.
+pub(crate) unsafe fn payload(value: &Varlena) -> &[u8] {
     // SAFETY: the header holds the size of the value.
-    unsafe { opt_slice(pg::VARDATA_ANY(value).cast(), pg::VARSIZE_ANY_EXHDR(value)) }
+    unsafe {
+        let ptr = value.as_ptr().cast();
+        opt_slice(pg::VARDATA_ANY(ptr).cast(), pg::VARSIZE_ANY_EXHDR(ptr))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -41,28 +44,29 @@ pub(crate) struct External {
     packing: Option<Packing>,
 }
 
-impl Stored<'_> {
+impl<'r> Stored<'r> {
     /// Finds out how the value is held, or returns `None` for a value that is only expanded in memory.
     ///
     /// # Safety
     /// `value` must be a value of a type of variable length that lives for the lifetime of the result.
-    pub(crate) unsafe fn of(value: *const c_void) -> Option<Self> {
+    pub(crate) unsafe fn of(value: &'r Varlena) -> Option<Self> {
         // SAFETY: the caller passes a live value, and its header tells which of the forms it has.
         unsafe {
-            if !pg::VARATT_IS_EXTERNAL(value) {
+            let ptr = value.as_ptr().cast::<core::ffi::c_void>();
+            if !pg::VARATT_IS_EXTERNAL(ptr) {
                 return Some(Self::inline(value));
             }
-            let pointer = value.byte_add(pg::VARHDRSZ_EXTERNAL);
-            match pg::VARTAG_EXTERNAL(value) {
+            let pointer = ptr.byte_add(pg::VARHDRSZ_EXTERNAL);
+            match pg::VARTAG_EXTERNAL(ptr) {
                 vartag_external::VARTAG_INDIRECT => {
-                    Self::of(pointer.cast::<varatt_indirect>().read_unaligned().pointer.cast())
+                    Self::of(&*pointer.cast::<varatt_indirect>().read_unaligned().pointer.cast())
                 }
                 vartag_external::VARTAG_ONDISK => {
                     let external = pointer.cast::<varatt_external>().read_unaligned();
                     Some(Self::External(External {
                         table: external.va_toastrelid,
                         id: external.va_valueid,
-                        size: pg::toast_datum_size(pg::PointerGetDatum(value)),
+                        size: pg::toast_datum_size(pg::PointerGetDatum(value.as_ptr())),
                         packing: Packing::of(value),
                     }))
                 }
@@ -73,7 +77,7 @@ impl Stored<'_> {
 
     /// # Safety
     /// As for `of`, and the value must not be external.
-    unsafe fn inline(value: *const c_void) -> Self {
+    unsafe fn inline(value: &'r Varlena) -> Self {
         // SAFETY: the value holds its bytes itself, and a compressed one has its length before them.
         unsafe {
             let bytes = payload(value);
@@ -118,15 +122,18 @@ impl Stored<'_> {
 impl Packing {
     /// # Safety
     /// `value` must be a live value of variable length.
-    unsafe fn of(value: *const c_void) -> Option<Self> {
+    unsafe fn of(value: &Varlena) -> Option<Self> {
         // SAFETY: both functions read only the header of the value.
         unsafe {
-            let compression = match pg::toast_get_compression_id(value.cast_mut().cast()) {
+            let compression = match pg::toast_get_compression_id(value.as_ptr().cast()) {
                 ToastCompressionId::TOAST_PGLZ_COMPRESSION_ID => Compression::Pglz,
                 ToastCompressionId::TOAST_LZ4_COMPRESSION_ID => Compression::Lz4,
                 _ => return None,
             };
-            Some(Self { compression, len: pg::toast_raw_datum_size(pg::PointerGetDatum(value)) - LENGTH_PREFIX })
+            Some(Self {
+                compression,
+                len: pg::toast_raw_datum_size(pg::PointerGetDatum(value.as_ptr())) - LENGTH_PREFIX,
+            })
         }
     }
 

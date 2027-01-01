@@ -96,7 +96,7 @@ pub fn sift_seg_cursor_nfields(c: &CSiftSegCursor<'_>) -> c_int {
 pub unsafe fn sift_seg_cursor_close(c: &mut CSiftSegCursor<'_>) {
     unsafe {
         term_close(c);
-        pg_mcxt_delete(c.cxt);
+        pg_mcxt_delete(c.cxt.as_ref());
     }
 }
 pub fn sift_seg_input_bytes() -> usize {

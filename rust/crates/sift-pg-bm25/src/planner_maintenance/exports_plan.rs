@@ -28,13 +28,6 @@ pub struct CScoreRefs {
     pub found: *mut sift_abi::PgList,
 }
 pub use sift_pg_base::abi::shared_types::CSiftIndexStats;
-#[cfg(feature = "testing")]
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftMemTrackerHead {
-    pub name: *const core::ffi::c_char,
-    pub root_cx: *mut sift_abi::HostMemCtx,
-}
 /// C-ABI mirror of `Bm25VerifyWrap` prefix in `host_pg/bm25_pg_runtime.c`.
 #[repr(C)]
 #[derive(Debug)]
@@ -94,7 +87,7 @@ pub unsafe fn bm25_v_step_store_rs(check: &mut CBm25VerifyWrap) -> Result<(), si
                     sift_store_verify(check.index);
                     sift_dir_read(check.index)
                 })?;
-                *check.seen = Some(VerifyCtx::begin(TextIndex::from_raw(check.index), check.snap)?);
+                *check.seen = Some(VerifyCtx::begin(TextIndex::from_raw(check.index), &*check.snap)?);
                 Ok(())
             })(),
             check.index.cast::<sift_abi::HostRel>().as_ref(),
@@ -136,18 +129,18 @@ pub unsafe fn mem_sample() -> Result<(), sift_host::SiftError> {
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(cx.cast(), ptr::null_mut())) };
+    unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, None)) };
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
+pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
     unsafe {
         let cx = (*tracker).root_cx;
-        call_void(None, || segment_diagnostics::mem_watch_rs(cx.cast(), tracker.cast()));
+        call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, Some(&*tracker)));
     }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
-    segment_diagnostics::mem_watch_gone_rs(arg)
+    unsafe { segment_diagnostics::mem_watch_gone_rs(&*arg.cast()) }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
@@ -191,7 +184,7 @@ bm25_exports! {
 bm25_exports! {
     pub unsafe extern "C-unwind" fn sift_amcostestimate(root: *mut pg::PlannerInfo, index_path: *mut pg::IndexPath, loop_count: f64, startup: *mut f64, total: *mut f64, selectivity: *mut f64, correlation: *mut f64, pages: *mut f64) => void(ptr::null_mut(), { [*startup, *total, *selectivity, *correlation, *pages] = path::amcostestimate(plan_live(root)?, plan_live(index_path)?, loop_count)?; Ok(()) });
     pub unsafe extern "C" fn sift_finish_plan(stmt: *mut sift_pg_base::sys::pg::PlannedStmt, scans: bool) => void(ptr::null_mut(), plan::finish_plan(plan_live(stmt)?, scans));
-    pub unsafe extern "C" fn sift_bm25_stats_snap(index: *mut sift_abi::HostRel, snap: *const SiftDirSnapshot, st: *mut CSiftIndexStats) => void(index, { *st = stats(TextIndex::from_raw(index), &IndexDirectory::copy_of(snap.cast()))?; Ok(()) });
+    pub unsafe extern "C" fn sift_bm25_stats_snap(index: *mut sift_abi::HostRel, snap: *const SiftDirSnapshot, st: *mut CSiftIndexStats) => void(index, { *st = stats(TextIndex::from_raw(index), &IndexDirectory::copy_of(&*snap.cast()))?; Ok(()) });
     pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) => void(index, { let index = TextIndex::from_raw(index); *st = stats(index, &IndexDirectory::read(index)?)?; Ok(()) });
     pub unsafe extern "C" fn sift_bm25_check(ck: *mut sift_abi::handles::SiftCheck, indexoid: u32, heapallindexed: bool) => void(ptr::null_mut(), { verify_index(ck.cast(), indexoid, heapallindexed) });
 }

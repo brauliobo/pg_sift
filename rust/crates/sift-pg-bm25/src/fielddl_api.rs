@@ -11,7 +11,7 @@ use crate::host::{
 use crate::livebounds_api::pg_seg_index_nfields_pg;
 use crate::livebounds_api::{
     pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget, seg_post_open_local,
-    segcache_get, segcache_ready,
+    segcache_get,
 };
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
 use crate::posting::PostingSlice;
@@ -142,8 +142,8 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: &mut CSiftSegment, sum_dl: &m
                 let (lo, hi) = (seg.header().sb_lo, seg.header().sb_hi);
                 let mut fctx = FdlCtx::new(seg, nf);
                 unwrap_or_raise(compute_dead_field_sums(&mut fctx, nf_u, lo, hi, dead));
-                if !handle.is_null() {
-                    segcache_ready(handle);
+                if let Some(pin) = handle {
+                    pin.ready();
                 }
             }
             for (dst, &d) in sum_sl.iter_mut().zip(dead.iter()) {
@@ -195,14 +195,18 @@ unsafe fn add_legacy_term(
                         page
                     );
                     let seg_ref = &*seg;
-                    seg_corrupt_msg(seg_ref.index(), seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
+                    seg_corrupt_msg(
+                        seg_ref.index(),
+                        seg_ref.entry.seg_gen,
+                        core::ffi::CStr::from_ptr(msg.as_ptr().cast()),
+                    )?;
                 }
                 let rank = doc_rank_local(&dc, &*dm, page as i32, off) as usize;
                 let slot = &mut lf.dl[rank * lf.nf + f];
                 *slot = slot.saturating_add(u16::from(tf_v));
             }
         }
-        pg_mcxt_reset(lf.cx.as_ptr());
+        pg_mcxt_reset(Some(lf.cx));
         Ok(true)
     }
 }
@@ -219,8 +223,8 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         unwrap_or_raise(pg_budget_check_label(
             bytes,
             lim_kb,
-            c"the field lengths of a segment of an older format".as_ptr(),
-            c"maintenance_work_mem".as_ptr(),
+            c"the field lengths of a segment of an older format",
+            c"maintenance_work_mem",
         ));
         let cur = pg_mcxt_current();
         let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true);
@@ -239,7 +243,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         unwrap_or_raise(
             dict.scan(Some(&[SIFT_FIELD_BASE]), Some(&[hi]), |term, info| add_legacy_term(seg, &mut lf, term, info)),
         );
-        pg_mcxt_delete(cx);
+        pg_mcxt_delete(cx.as_ref());
         pg_pfree(tids_ptr);
         pg_pfree(tf_ptr);
         PostingSlice::bind(lf.dl)

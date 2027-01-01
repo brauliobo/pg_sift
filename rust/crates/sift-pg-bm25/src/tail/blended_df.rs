@@ -13,10 +13,10 @@ use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
 pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm) -> Result<c_int, SiftError> {
     unsafe {
-        let Some(tab) = l.mtab.as_ref().filter(|tab| !tab.is_empty()) else {
+        let Some(tab) = l.wbuf_terms().filter(|tab| !tab.is_empty()) else {
             return Ok(0);
         };
-        for (idx, e) in tab.entries().enumerate() {
+        for (idx, e) in tab.values().enumerate() {
             let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?;
             let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
             let raw_s = pg_alloc_res::<u8>(None, tlen + 1, false, false)?;
@@ -177,8 +177,8 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             });
         }
         let mut wb_terms: Vec<(Vec<u8>, f64)> = Vec::new();
-        if let Some(tab) = l.mtab.as_ref() {
-            for e in tab.entries() {
+        if let Some(tab) = l.wbuf_terms() {
+            for e in tab.values() {
                 let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
                 wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
             }

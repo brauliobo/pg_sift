@@ -28,7 +28,7 @@ impl IndexDirectory {
         // SAFETY: the index is open, and the snapshot is copied before it is freed.
         unsafe {
             let snap = pg_try(|| sift_dir_read(index.as_ptr()))?;
-            let directory = Self::copy_of(snap);
+            let directory = Self::copy_of(&*snap);
             pg_try(|| sift_dir_free(snap))?;
             Ok(directory)
         }
@@ -36,13 +36,13 @@ impl IndexDirectory {
 
     /// # Safety
     /// `snap` must be a live snapshot.
-    pub(crate) unsafe fn copy_of(snap: *const CSiftDirSnapshot) -> Self {
+    pub(crate) unsafe fn copy_of(snap: &CSiftDirSnapshot) -> Self {
         // SAFETY: the caller's; `CSiftF1MetaPage` is the layout of `meta`.
         unsafe {
             Self {
-                meta: ptr::read_unaligned((&raw const (*snap).meta).cast::<CSiftF1MetaPage>()),
-                version: (*snap).version,
-                segs: pg_dir_segs(snap).to_vec(),
+                meta: ptr::read_unaligned((&raw const snap.meta).cast::<CSiftF1MetaPage>()),
+                version: snap.version,
+                segs: pg_dir_segs(&*ptr::from_ref(snap).cast()).to_vec(),
             }
         }
     }
