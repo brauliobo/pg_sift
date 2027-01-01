@@ -46,11 +46,11 @@ where
                     || u64::from(e.start) + u64::from(e.nblocks) > u64::from(hwm)
                 {
                     let bno = info.blk;
-                    drop(guard);
                     let msg = format!(
                         "Free list block {bno} has record {}+{} past the high-water mark {hwm}.",
                         e.start, e.nblocks
                     );
+                    drop(guard);
                     return try_raise_store_corrupt(index, &msg);
                 }
             }
