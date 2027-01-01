@@ -184,7 +184,8 @@ pub(crate) unsafe fn val_run_scan_leaf(
     let mut wb = 0u64;
     if !snap.is_null() {
         call_host(|eb| unsafe {
-            sift_r3_f2_validate_concurrent(heap,
+            sift_r3_f2_validate_concurrent(
+                heap,
                 index,
                 info.as_ptr().cast(),
                 snapshot,

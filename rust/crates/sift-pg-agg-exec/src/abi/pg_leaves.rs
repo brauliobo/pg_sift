@@ -136,7 +136,7 @@ pub fn phase_visit(idx: u64) {
     fast_phase(idx);
 }
 pub fn fast_phase(idx: u64) -> u64 {
-    unsafe { sift_fast_phase(idx) }
+    unsafe { sift_pg_base::pg::externs::sift_fast_phase(idx) }
 }
 pub use sift_pg_base::pg::{
     check_interrupts, palloc_checked as palloc, palloc0_checked as palloc0, pstrdup_checked as alloc_null_safe_cstr,

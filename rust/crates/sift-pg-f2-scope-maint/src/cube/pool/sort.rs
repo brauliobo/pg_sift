@@ -168,7 +168,7 @@ impl SortRecord for crate::cube::abi::SiftArrivalRangeC {
         self.first
     }
 }
-unsafe extern "C" fn compare<T: SortRecord>(a: *const c_void, b: *const c_void) -> i32 {
+unsafe extern "C" fn compare_sort_records<T: SortRecord>(a: *const c_void, b: *const c_void) -> i32 {
     let (a, b) = unsafe { (a.cast::<T>().read_unaligned(), b.cast::<T>().read_unaligned()) };
     crate::cube::ord_i32(a.key().cmp(&b.key()))
 }
@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_scsort_init<T: SortRecord>(
         sr.budget = budget.as_ptr();
         let size = size_of::<T>() as u32;
         sr.size = size;
-        sr.cmp = Some(compare::<T>);
+        sr.cmp = Some(compare_sort_records::<T>);
         sr.unique = unique;
         sr.cap = (BLCKSZ as u32) / size;
         sr.max_cap = (max_bytes as u32) / size;

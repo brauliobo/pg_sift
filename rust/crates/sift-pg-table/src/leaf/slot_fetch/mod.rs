@@ -277,7 +277,8 @@ unsafe fn fill_att(
                 false
             } else {
                 let mut dec_out = false;
-                sift_r3_gbuf_cell(rel,
+                sift_r3_gbuf_cell(
+                    rel,
                     (*src.gb).cast(),
                     ph,
                     k as c_int,

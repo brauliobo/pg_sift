@@ -231,8 +231,7 @@ pub fn sift_tbl_vm_lease_evict_cb() {
 }
 
 pub unsafe fn sift_tbl_vm_lease_wake(rel: &sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store) {
-    let (loc, next_vblock) =
-        unsafe { (crate::table::leaf::rel_locator(rel), sift_pg_vml_store_next_vblock(&*store)) };
+    let (loc, next_vblock) = unsafe { (crate::table::leaf::rel_locator(rel), sift_pg_vml_store_next_vblock(&*store)) };
     let wake_info = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.woken_epoch == st.xact_epoch && st.woken == loc {

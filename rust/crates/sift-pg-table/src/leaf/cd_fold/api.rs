@@ -178,8 +178,7 @@ pub fn cd_cddir_cov_append_prep(
     hdr.encode_le(&mut page[PAGE_DATA_OFF..]);
 }
 pub fn cd_invariant_fail(msg: &'static core::ffi::CStr) -> ! {
-    let _ = crate::f2::pg::cd_error(core::ptr::null_mut(), 2, msg.as_ptr());
-    unreachable!()
+    crate::leaf::CdError::Invariant.raise(msg)
 }
 /* ---- Patch widening ---- */
 pub(super) fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) -> Result<(), SiftError> {

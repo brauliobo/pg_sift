@@ -625,33 +625,26 @@ pub(super) unsafe fn par_plan_stream_rs(
 }
 use crate::storage::root::scan::parallel::*;
 
-sift_pg_base::pg_extern! {
-    fn sift_fast_phase(index: u64) -> u64;
-}
 pub(crate) unsafe fn read_cdview(
     spool: core::ptr::NonNull<sift_abi::handles::SiftSpool>,
     off: u32,
     cx: &sift_abi::HostMemCtx,
 ) -> Result<core::ptr::NonNull<sift_table_f2::col_delta_abi::CSiftParCdViewHdr>, sift_host::SiftError> {
-    use sift_pg_base::pg::{palloc_in_checked, pg_try_call};
+    use sift_pg_base::pg::{McxtOps, pg_try_call};
     use sift_pg_core::sys::runtime::spool::{CSiftSpool, sift_spool_seek, spool_read_try};
     use sift_table_f2::col_delta::dir_cov::{COV_ITEM_SIZE, PAR_CDVIEW_HDR_SIZE as HEADER, par_cdview_decode_hdr};
     let mut hdr = [0u8; HEADER];
     unsafe {
-        sift_fast_phase(10);
+        sift_pg_base::pg::externs::sift_fast_phase(10);
         let spool = &mut *spool.as_ptr().cast::<CSiftSpool<'_>>();
         pg_try_call(|| sift_spool_seek(spool, u64::from(off)))?;
         spool_read_try(spool, &mut hdr)?;
         let layout = par_cdview_decode_hdr(&hdr)
             .map_err(|_| sift_host::SiftError::corrupt_data("invalid parallel column delta header"))?;
         let size = layout.cov_off + layout.ncov as usize * COV_ITEM_SIZE;
-        let body = size - HEADER;
-        let buf = palloc_in_checked(cx.as_ptr(), size)?;
-        buf.cast::<[u8; HEADER]>().write(hdr);
-        if body != 0 {
-            spool_read_try(spool, core::slice::from_raw_parts_mut(buf.add(HEADER), body))?;
-        }
-        core::ptr::NonNull::new(buf.cast())
-            .ok_or_else(|| sift_host::SiftError::invariant("missing column delta buffer"))
+        let buf = cx.alloc_zeroed_slice::<u8>(size)?;
+        buf[..HEADER].copy_from_slice(&hdr);
+        spool_read_try(spool, &mut buf[HEADER..])?;
+        Ok(core::ptr::NonNull::from(buf).cast())
     }
 }

@@ -54,7 +54,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
     pub fn sift_fast_disabled(path: *mut Path) -> u64;
     pub fn sift_fast_size(datum: *mut c_void) -> u64;

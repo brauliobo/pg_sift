@@ -229,7 +229,8 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 if sift_f2v_rel_indisvalid(vr.rel) && (crate::host::bindings().f1.sift_col_track_on)(vr.rel.as_ptr()) {
                     let _ = sift_f2_track_seal_step(vr.rel, false, !sift_f2v_is_autovac(), 0);
                 }
-                sift_f2_tier_maintain(vr.rel,
+                sift_f2_tier_maintain(
+                    vr.rel,
                     sift_f2_store_open(vr.rel.as_ptr()),
                     vr.horizon,
                     sift_f2v_keeps_dead(vr.rel),

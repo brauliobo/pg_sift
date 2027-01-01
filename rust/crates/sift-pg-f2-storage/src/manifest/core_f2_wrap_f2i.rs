@@ -127,9 +127,7 @@ pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
     total_bytes: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        pg_try_call(|| {
-            sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(ptr::from_ref(cd).cast()), total_bytes)
-        })
+        pg_try_call(|| sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(ptr::from_ref(cd).cast()), total_bytes))
     }
 }
 

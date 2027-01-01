@@ -242,12 +242,7 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
         tier_out(&mut runner, budget)
     }
 }
-pub unsafe fn sift_f2_tier_maintain(
-    rel: &sift_abi::HostRel,
-    store: *mut CSiftF2Store,
-    horizon: u64,
-    keep_dead: bool,
-) {
+pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: *mut CSiftF2Store, horizon: u64, keep_dead: bool) {
     unsafe {
         run_pg(Some(rel), || {
             let s = Step { rel: rel.as_ptr(), store, horizon, now: current_ts(), keep_dead };
@@ -284,7 +279,8 @@ pub unsafe fn sift_f2_tier_maintain(
                     );
                 } else {
                     let cut = sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us);
-                    let mut runner = TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel.as_ptr())? };
+                    let mut runner =
+                        TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel.as_ptr())? };
                     ttl_step(&mut runner)?;
                 }
             }

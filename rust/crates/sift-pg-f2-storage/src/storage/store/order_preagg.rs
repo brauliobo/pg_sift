@@ -36,14 +36,14 @@ fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     }
     false
 }
-struct CubeMatch<'a> {
+struct OrderedCubeMatch<'a> {
     rel: &'a sift_abi::HostRel,
     store: &'a CSiftF2Store,
     att_first: &'a [c_int],
     physical: &'a [i16],
     quals: Option<&'a sift_abi::PgList>,
 }
-impl CubeMatch<'_> {
+impl OrderedCubeMatch<'_> {
     fn phys_leaf(&self, leaf: c_int) -> c_int {
         if leaf < 0 || leaf >= self.store.ncols {
             -1
@@ -413,7 +413,7 @@ impl PreaggPlan<'_> {
                            mut part: *mut CSiftPart,
                            mut header: Option<&CSiftPreaggPart>,
                            hit: bool| {
-                let query = CubeMatch {
+                let query = OrderedCubeMatch {
                     rel: &*rel,
                     store: st,
                     att_first: crate::guard::opt_slice(st.att_first, st.natts.max(0) as usize + 1),

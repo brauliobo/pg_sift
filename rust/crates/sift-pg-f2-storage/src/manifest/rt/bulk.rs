@@ -299,11 +299,7 @@ pub unsafe extern "C" fn sift_fsm_try_bulk_extent(rel: *mut HostRel, want_blocks
     let (rel_ref, out_ref) = unsafe { (&*rel, &mut *out) };
     pg_call_res(unsafe { rel.as_ref() }, || alloc_bulk_extent_inner(rel_ref, want_blocks, out_ref, None, true))
 }
-pub unsafe extern "C" fn sift_bulk_run_begin(
-    rel: &HostRel,
-    ext: *const CSiftExtent,
-    next: c_int,
-) -> *mut CSiftBulkRun {
+pub unsafe extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
     let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
     pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl))
 }

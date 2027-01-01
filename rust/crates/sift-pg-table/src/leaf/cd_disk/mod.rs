@@ -150,8 +150,7 @@ pub fn cd_corrupt_err(rel: &HostRel, msg: &str) -> SiftError {
 #[inline]
 pub fn cd_corrupt_raise(rel: &HostRel, msg: &str) -> ! {
     let c = sift_pg_base::cstr::cstring_lossy(msg);
-    let _ = crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), &c);
-    unreachable!()
+    crate::leaf::CdError::Corrupt(rel).raise(c)
 }
 /* ---- Compact helpers (`cd_compact.rs`) ---- */
 pub const fn cdc_page_room() -> u32 {

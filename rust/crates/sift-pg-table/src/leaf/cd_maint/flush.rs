@@ -239,7 +239,8 @@ fn cdf_table_fallback(
                 let nip = allocator.next()?;
                 let nt = nip.to_u64();
                 let mut nk = [0u8; SIFT_BOUND_BYTES];
-                sift_f2_store_pack_row(rel,
+                sift_f2_store_pack_row(
+                    rel,
                     store_p,
                     rcx.mcxt().as_ptr().cast(),
                     ptr::from_ref(&nip).cast(),

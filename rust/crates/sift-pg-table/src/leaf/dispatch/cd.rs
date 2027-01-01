@@ -44,19 +44,35 @@ pub fn cd_visit_id(id: u32) {
 pub enum CdError<'a> {
     Corrupt(&'a HostRel),
     Damage,
+    Invariant,
     Retry(&'a HostRel),
     Missing,
     DiskFull,
 }
 
+impl CdError<'_> {
+    fn args(self) -> (u32, *mut HostRel) {
+        match self {
+            CdError::Corrupt(rel) => (0, rel.as_ptr()),
+            CdError::Damage => (1, ptr::null_mut()),
+            CdError::Invariant => (2, ptr::null_mut()),
+            CdError::Retry(rel) => (3, rel.as_ptr()),
+            CdError::Missing => (4, ptr::null_mut()),
+            CdError::DiskFull => (5, ptr::null_mut()),
+        }
+    }
+
+    pub fn raise(self, msg: impl AsRef<core::ffi::CStr>) -> ! {
+        let (kind, rel) = self.args();
+        let mut err = sift_abi::SiftErrBuf::zero();
+        let status = unsafe { crate::f2::pg::sift_table_pg_cd_error(rel, kind, msg.as_ref().as_ptr(), &mut err) };
+        drop(msg);
+        unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), status, &err) }
+    }
+}
+
 pub fn cd_report_err(error: CdError<'_>, msg: &core::ffi::CStr) -> Result<(), SiftError> {
-    let (b, rel) = match error {
-        CdError::Corrupt(rel) => (0, rel.as_ptr()),
-        CdError::Damage => (1, ptr::null_mut()),
-        CdError::Retry(rel) => (3, rel.as_ptr()),
-        CdError::Missing => (4, ptr::null_mut()),
-        CdError::DiskFull => (5, ptr::null_mut()),
-    };
+    let (b, rel) = error.args();
     crate::f2::pg::cd_error(rel, b, msg.as_ptr())
 }
 

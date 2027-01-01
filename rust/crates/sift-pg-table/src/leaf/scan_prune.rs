@@ -145,7 +145,8 @@ pub(crate) unsafe fn pr_spans_try<'a>(
         let (data, mapped) = (held.data().part_ptr(), !held.data().col_map.is_null());
         if let Some(p) = prune.filter(|_| !mapped) {
             let n = unsafe {
-                sift_f2_granule_spans(rel,
+                sift_f2_granule_spans(
+                    rel,
                     data,
                     ptr::from_ref(&p.f).cast(),
                     ptr::from_ref(&p.keys),
@@ -257,7 +258,8 @@ pub(crate) unsafe fn pr_granule_try(
         }
         if pm.part_miss[k]
             && !unsafe {
-                sift_f2_exc_blocks_pred(rel,
+                sift_f2_exc_blocks_pred(
+                    rel,
                     pin_raw.cast(),
                     part,
                     &raw const schema_cols[lf],

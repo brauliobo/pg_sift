@@ -196,7 +196,8 @@ unsafe fn bi_bulk_insert_try(
                     let attrs = slot_get_all_attrs(slot, s.natts)?;
                     let tid = allocator.next()?;
                     let packed = tid.to_u64();
-                    sift_f2_store_pack_row(rel,
+                    sift_f2_store_pack_row(
+                        rel,
                         ptr::from_ref(s).cast_mut(),
                         b.batch_cx,
                         ptr::from_ref(&tid).cast(),
@@ -210,7 +211,8 @@ unsafe fn bi_bulk_insert_try(
                     *b.tids.add(i) = packed;
                     slot_set_tid(slot, packed, allocator.relid);
                 }
-                host_result!(sift_r3_stage_add_batch(rel,
+                host_result!(sift_r3_stage_add_batch(
+                    rel,
                     ts.as_ptr(),
                     batch.len() as i32,
                     b.keys,

@@ -43,8 +43,14 @@ fn strdup_cx<'a>(cx: sift_pg_base::pg::McxtRef<'a>, s: Option<&CStr>) -> Result<
     })
     .transpose()
 }
-fn ids_hash(ids: &[CSiftPartColIdentity]) -> Result<u32, SiftError> {
-    Ok(sift_pg_base::hash::hash_bytes(unsafe { core::slice::from_raw_parts(ids.as_ptr().cast(), size_of_val(ids)) }))
+fn ids_hash(ids: &[CSiftPartColIdentity]) -> u32 {
+    let mut bytes = Vec::with_capacity(ids.len() * 8);
+    for id in ids {
+        bytes.extend_from_slice(&id.attnum.to_ne_bytes());
+        bytes.extend_from_slice(&[id.phys_kind, id.phys_hint, id.phys_scale, id.flags]);
+        bytes.extend_from_slice(&id.path_hash16.to_ne_bytes());
+    }
+    sift_pg_base::hash::hash_bytes(&bytes)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
     !s.path_def.is_null() && !unsafe { opt_slice(s.path_def, leaf + 1)[leaf].path }.is_null()
@@ -183,7 +189,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         }
         st.spec.col_ids = cx.alloc_slice(&ids)?.as_mut_ptr().cast();
         st.spec.ncol_ids = n;
-        st.schema_hash = ids_hash(&ids)?;
+        st.schema_hash = ids_hash(&ids);
         crate::host::sift_r3_rs_store_hydrate_inner(rel, ptr::from_mut(st).cast())?;
         let pd = cx.alloc_zeroed_slice::<u8>(1024)?.as_mut_ptr();
         let mut off = false;
@@ -260,7 +266,7 @@ pub unsafe fn ddl_build_col_map_try<'a>(
         };
         let Some(ids) = sift_rs_tbl_f2_schema_identities(&schema)? else { return Ok(None) };
         let nids = ids.len() as i32;
-        if ids_hash(&ids)? == s.schema_hash {
+        if ids_hash(&ids) == s.schema_hash {
             return Ok(None);
         }
         let ncols = s.ncols.max(0) as usize;

@@ -339,8 +339,7 @@ pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
 }
 pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
     if has_out && npages > 0 && crate::leaf::cd_test_flag(c"compact_fold_prepared") {
-        let _ = crate::leaf::cd_report_err(crate::leaf::CdError::DiskFull, c"compact_fold_prepared");
-        unreachable!();
+        crate::leaf::CdError::DiskFull.raise(c"compact_fold_prepared");
     }
 }
 #[derive(Debug)]

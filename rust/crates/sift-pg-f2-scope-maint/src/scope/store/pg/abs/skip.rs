@@ -19,21 +19,15 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            nspans = crate::host::sift_f2_granule_spans(rel,
-                part,
-                f.cast(),
-                keys.cast(),
-                plan.cast(),
-                sp_buf.cast(),
-                mcxt,
-            );
+            nspans =
+                crate::host::sift_f2_granule_spans(rel, part, f.cast(), keys.cast(), plan.cast(), sp_buf.cast(), mcxt);
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
         })
     }?;
     Ok(nspans)
 }
 pub(crate) unsafe fn sift_pg_mc_skip_open(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     def: *const c_void,
     has_mem: bool,
@@ -52,7 +46,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         let pr = CColPred { col: lf, op: COL_CMP_IN, nvals: n as i32, vals: vals.cast(), ..Default::default() };
         let mut dt = ptr::null();
         if has_mem {
-            sift_pg_part_dict_load(rel, part, lf, &mut dt)?;
+            sift_pg_part_dict_load(Some(rel), part, lf, &mut dt)?;
         }
         let mut dc: *mut c_void = ptr::null_mut();
         if !dt.is_null() {
@@ -76,14 +70,14 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         crate::scope::store::pg::pg_try_copy(|| {
             let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.cx = ps_cx.as_ptr();
-            let sk = crate::host::sift_skip_open(rel.expect("skip open needs a relation"), part);
+            let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
             *q_out = crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast()).cast();
         })
     }
 }
 pub(crate) unsafe fn sift_pg_mc_skip_probe(
-    rel: Option<&HostRel>,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     sk: *mut c_void,
     q: *mut c_void,
@@ -92,14 +86,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *prune_out = crate::host::sift_skip_probe(
-                rel.expect("skip probe needs a relation"),
-                part,
-                sk.cast(),
-                q.cast(),
-                g,
-                false,
-            ) == 0; // SIFT_SKIP_PRUNE
+            *prune_out = crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
         })
     }
 }

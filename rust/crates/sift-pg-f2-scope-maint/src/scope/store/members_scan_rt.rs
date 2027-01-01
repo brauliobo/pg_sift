@@ -86,7 +86,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
             let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
             status = unsafe {
                 sift_pg_mc_skip_open(
-                    p.base_relation(),
+                    p.relation(),
                     part,
                     def,
                     true,
@@ -108,9 +108,8 @@ pub(crate) unsafe fn member_mask_probe_rust(
                         *kept = true;
                     } else {
                         let mut pruned = false;
-                        status = unsafe {
-                            sift_pg_mc_skip_probe(p.base_relation(), part, sk, q, local + g as u32, &mut pruned)
-                        };
+                        status =
+                            unsafe { sift_pg_mc_skip_probe(p.relation(), part, sk, q, local + g as u32, &mut pruned) };
                         if status.is_err() {
                             break;
                         }
@@ -225,7 +224,7 @@ unsafe fn members_cubes_scan_inner(
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
                         sift_pg_mc_skip_open(
-                            p.base_relation(),
+                            p.relation(),
                             part,
                             def,
                             !mem.is_null(),
@@ -274,7 +273,7 @@ unsafe fn members_cubes_scan_inner(
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        sift_pg_mc_skip_probe(p.base_relation(), part, sk, q, g, &mut pruned)?;
+                                        sift_pg_mc_skip_probe(p.relation(), part, sk, q, g, &mut pruned)?;
                                         if pruned {
                                             continue;
                                         }

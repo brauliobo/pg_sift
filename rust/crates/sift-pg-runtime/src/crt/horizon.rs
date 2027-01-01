@@ -112,11 +112,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(index: *mut HostRel, pin: bool, err
 }
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
-pub unsafe fn sift_rs_r3_horizon_read_guard(
-    index: &HostRel,
-    guarded: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_horizon_read_guard(index: &HostRel, guarded: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: the caller upholds the same contract.
     unsafe { settle(read_guard(index).map(|yes| *guarded = yes), err) }
 }

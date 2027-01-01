@@ -75,10 +75,10 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
     let cur = unsafe { &*sift_r3_mcxt_current() };
     let tmp = PgMemCtx::growing(cur, c"sift_table paths check")?;
     tmp.mcxt().switch(|| {
-        let mut sh: *mut c_void = core::ptr::null_mut();
-        if let Some(paths) = paths {
-            sh = crate::f2::pg::shred_create_host(rel.as_ptr(), tmp.mcxt().as_ptr(), paths.as_ptr(), false)?.cast();
-        }
+        let sh = paths
+            .map(|paths| crate::f2::pg::shred_create_host(rel.as_ptr(), tmp.mcxt().as_ptr(), paths.as_ptr(), false))
+            .transpose()?
+            .and_then(|sh| unsafe { sh.cast::<sift_pg_col::host::types::SiftColShredAdapter>().as_ref() });
         let natts = rel_natts(rel)?;
         let mut n = 0;
         for a in 1..=natts {
@@ -86,18 +86,20 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
             if (f & 4) == 0 {
                 continue;
             }
-            let k = if sh.is_null() { 0 } else { unsafe { sift_col_shred_nleaves(&*sh.cast(), a) } };
+            n += 1;
+            let Some(sh) = sh else { continue };
+            let k = sift_col_shred_nleaves(sh, a);
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
                     let mut d = crate::types::CColDef::new_zeroed();
-                    unsafe { sift_col_shred_leaf(&*sh.cast(), a, i, &mut *ptr::from_mut(&mut d).cast()) };
+                    unsafe { sift_col_shred_leaf(sh, a, i, &mut *ptr::from_mut(&mut d).cast()) };
                     d.name = nm.as_ptr();
                     metas.push(d);
                 }
                 unsafe { sift_rs_tbl_f2_paths_distinct(rel, &metas, Some(nm)) }?;
             }
-            n += 1 + k;
+            n += k;
         }
         Ok(n)
     })

@@ -6,15 +6,24 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_scope_store::delta_plan::UnnamedSummaries;
 use sift_pg_base::pg::{RelFields, xact::current_subxact};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 sift_pg_base::pg_backend_local! {
-    static UNNAMED: RefCell<UnnamedSummaries> = const { RefCell::new(UnnamedSummaries::EMPTY) };
+    static UNNAMED: Cell<UnnamedSummaries> = const { Cell::new(UnnamedSummaries::EMPTY) };
     static UNNAMED_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
+fn update_summaries<T>(update: impl FnOnce(&mut UnnamedSummaries) -> T) -> T {
+    UNNAMED.with(|state| {
+        let mut summaries = state.take();
+        let result = update(&mut summaries);
+        state.set(summaries);
+        result
+    })
+}
+
 fn abort_summaries(subid: Option<u32>) {
-    let orphans = UNNAMED.with(|state| state.borrow_mut().abort(subid));
+    let orphans = update_summaries(|state| state.abort(subid));
     for loc in orphans {
         crate::host::sift_fsm_note_orphans(&loc);
     }
@@ -25,7 +34,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
         if is_abort {
             abort_summaries(None);
         } else {
-            UNNAMED.with(|state| *state.borrow_mut() = UnnamedSummaries::EMPTY);
+            UNNAMED.with(|state| state.set(UnnamedSummaries::EMPTY));
         }
     });
 }
@@ -40,7 +49,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
         if is_abort_sub {
             abort_summaries(Some(my_subid));
         } else if is_commit_sub {
-            UNNAMED.with(|state| state.borrow_mut().release(my_subid, parent_subid));
+            update_summaries(|state| state.release(my_subid, parent_subid));
         }
     });
 }
@@ -51,7 +60,7 @@ pub(crate) fn mark_unpublished(rel: &HostRel) -> Result<(), sift_host::SiftError
     }
     sift_pg_unnamed_xact_touch();
     let (loc, subid) = (rel.locator(), current_subxact());
-    if let Err(count) = UNNAMED.with(|state| state.borrow_mut().written(loc, subid)) {
+    if let Err(count) = update_summaries(|state| state.written(loc, subid)) {
         return unsafe { sift_f2b_hook_unnamed_invariant(count as i32) };
     }
     Ok(())
@@ -59,7 +68,7 @@ pub(crate) fn mark_unpublished(rel: &HostRel) -> Result<(), sift_host::SiftError
 
 pub fn mark_published(rel: &HostRel) {
     let (loc, subid) = (rel.locator(), current_subxact());
-    UNNAMED.with(|state| state.borrow_mut().published(loc, subid));
+    update_summaries(|state| state.published(loc, subid));
 }
 /* ---- xstats.c ---- */
 pub use sift_f2_scope_store::store_unnamed_wire_types::{CParBgPolicyEnv, CSiftXsCache};
