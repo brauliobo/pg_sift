@@ -21,6 +21,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList};
 use sift_agg_exec::agg_tail::topn_tournament_rows;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath};
 use sift_pg_base::pg::executor::{Executor, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -69,9 +70,13 @@ impl PlanPath for TopNState {
         // SAFETY: the planner passed a live root, and the guard catches an error.
         guard(|| unsafe { sift_agg_arm_used((*path.root()).query_level as i32, c"topn".as_ptr().cast_mut()) })?;
         for expr in [spec.limit, spec.offset, lists.quals.cast()] {
-            // SAFETY: `custom_exprs` is a PostgreSQL `List *`, compatible with `*mut PgNode`.
-            let out = unsafe { &mut *(&raw mut scan.custom_exprs).cast() };
-            sift_agg_collect_params(expr, out)?;
+            // SAFETY: the chosen path owns the expressions and the scan list for this planner call.
+            unsafe {
+                sift_agg_collect_params(PgRef::from_raw(expr.cast()), &mut |param| {
+                    scan.custom_exprs = guard(|| pg::lappend(scan.custom_exprs, param.as_ptr().cast()))?;
+                    Ok(())
+                })?;
+            }
         }
         Ok(scan)
     }

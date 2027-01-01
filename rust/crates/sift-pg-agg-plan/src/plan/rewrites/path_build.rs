@@ -140,7 +140,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
 
 pub fn collect_params_impl(
     n: Option<PgRef<'_, sys::Node>>,
-    out: &mut impl FnMut(PgRef<'_, sys::Node>) -> Result<(), SiftError>,
+    out: &mut dyn FnMut(PgRef<'_, sys::Node>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let Some(node) = n else { return Ok(()) };
     let n = node.as_ptr().cast();
