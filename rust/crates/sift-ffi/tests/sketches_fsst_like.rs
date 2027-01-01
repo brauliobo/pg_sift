@@ -6,7 +6,6 @@ mod common;
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::guard::opt_slice;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -22,12 +21,12 @@ use sift_pg_core::codec::{
     sift_fsst_encode_table, sift_fsst_read_table, sift_fsst_train,
 };
 use sift_pg_core::kll::{
-    SiftKll, SiftKllSecIn, SiftKllSpecCol, sift_kll_add, sift_kll_dirty_ok, sift_kll_free, sift_kll_init,
-    sift_kll_init_seeded, sift_kll_merge, sift_kll_merge_wire, sift_kll_size, sift_kll_weight,
+    SiftKll, SiftKllSpecCol, sift_kll_add, sift_kll_dirty_ok, sift_kll_free, sift_kll_init, sift_kll_init_seeded,
+    sift_kll_merge, sift_kll_merge_wire, sift_kll_size, sift_kll_weight,
 };
 use sift_pg_core::kll_wire::{
-    sift_kll_check, sift_kll_decode, sift_kll_encode, sift_kll_quantiles, sift_kll_sec_build, sift_kll_sec_check,
-    sift_kll_spec_col_is, sift_kll_spec_parse, sift_kll_wire_size,
+    sift_kll_check, sift_kll_decode, sift_kll_encode, sift_kll_quantiles, sift_kll_sec_build, sift_kll_spec_col_is,
+    sift_kll_spec_parse, sift_kll_wire_size,
 };
 use sift_pg_core::shred::{
     SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_find_scalar,
@@ -42,7 +41,7 @@ use sift_pg_core::sketches::{
 };
 use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
-use sift_sketches::kll::sec_find;
+use sift_sketches::kll::{sec_check, sec_find};
 
 // Minimal C-host allocator stubs for testing KLL FFI without PostgreSQL/SQLite.
 // Stores `(size, align)` in a 16-byte header right before the returned pointer.
@@ -221,15 +220,11 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         assert!((q[1] - 500.0).abs() <= 25.0);
         assert_eq!(q[2], 1000.0);
 
-        let sec_in = [SiftKllSecIn { col: 3, granule: u32::MAX, sketch: a_ptr }];
-        let mut sec_len = 0u32;
-        let sec_ptr = sift_kll_sec_build(&sec_in, None, &mut sec_len);
-        assert!(!sec_ptr.is_null() && sec_len > 0);
-        assert!(sift_kll_sec_check(opt_slice(sec_ptr, sec_len as usize)));
-        let found = sec_find(opt_slice(sec_ptr, sec_len as usize), 3, u32::MAX).unwrap().unwrap();
+        let section = sift_kll_sec_build(core::iter::once((3, u32::MAX, &*a_ptr))).unwrap();
+        assert!(sec_check(&section).is_ok());
+        let found = sec_find(&section, 3, u32::MAX).unwrap().unwrap();
         assert_eq!(found.n, 1000);
         assert!(sift_kll_check(found.blob.as_ptr(), found.blob.len() as u32));
-        sift_host_free(sec_ptr.cast());
 
         let mut merged = MaybeUninit::<SiftKll>::uninit();
         assert!(sift_kll_init(merged.as_mut_ptr(), 100, ptr::null_mut()));

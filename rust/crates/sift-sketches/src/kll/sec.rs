@@ -72,7 +72,7 @@ pub fn sec_build(entries: &[KllSecInput<'_>]) -> Result<Vec<u8>, SiftError> {
     Ok(sec)
 }
 
-/// Strictly validates a `SEC_KLL` (`KLS1`) section (exact parity with `sift_kll_sec_check`).
+/// Strictly validates a `SEC_KLL` (`KLS1`) section.
 pub fn sec_check(sec: &[u8]) -> Result<(), SiftError> {
     if sec.len() < KLL_SEC_HDR_LEN {
         return Err(corrupt("SEC_KLL shorter than 16-byte header"));

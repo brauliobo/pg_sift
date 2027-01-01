@@ -10,21 +10,21 @@ use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftKll {
-    pub cxt: *mut HostMemCtx,
+    pub(crate) cxt: *mut HostMemCtx,
     pub k: u16,
-    pub nlevels: u8,
+    pub(crate) nlevels: u8,
     pub l0_sorted: bool,
     pub n: u64,
     pub min: f64,
     pub max: f64,
     pub rng: u64,
     pub parity_bits: u64,
-    pub cap: u32,
+    pub(crate) cap: u32,
     pub tcap: u32,
-    pub tmp_cap: u32,
-    pub tmp: *mut f64,
-    pub lvl: [u32; KLL_MAX_LEVELS + 1],
-    pub items: *mut f64,
+    pub(crate) tmp_cap: u32,
+    pub(crate) tmp: *mut f64,
+    pub(crate) lvl: [u32; KLL_MAX_LEVELS + 1],
+    pub(crate) items: *mut f64,
 }
 sift_pg_base::from_zeros!(SiftKll);
 pub(crate) struct KllLevels<'a> {
@@ -51,14 +51,6 @@ impl KllLevels<'_> {
         let offset = |i: usize| (s.lvl[i] - s.lvl[0]) as usize;
         &self.values[offset(h)..offset(h + 1)]
     }
-}
-/// C-ABI mirror of `SiftKllSecIn` in `src/col/kll.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftKllSecIn {
-    pub col: u16,
-    pub granule: u32,
-    pub sketch: *mut SiftKll,
 }
 /// C-ABI mirror of `SiftKllSpecCol` in `src/col/kll.h`.
 #[repr(C)]

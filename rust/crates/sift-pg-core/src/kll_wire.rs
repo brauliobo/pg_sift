@@ -1,11 +1,11 @@
-use crate::kll::{KllLevels, SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
+use crate::kll::{KllLevels, SiftKll, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_base::guard::ErrorText;
 use sift_simd::agg::crc32c_without_field;
 use sift_sketches::kll::{
-    KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build, sec_check,
+    KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build,
 };
 #[inline]
 const fn kll_align8(n: u32) -> u32 {
@@ -161,37 +161,17 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
         true
     }
 }
-pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], cxt: Option<&HostMemCtx>, len: &mut u32) -> *mut u8 {
-    unsafe {
-        if input.is_empty() {
-            return ptr::null_mut();
-        }
-        let mut owned = Vec::with_capacity(input.len());
-        for entry in input {
-            if entry.sketch.is_null() {
-                return ptr::null_mut();
-            }
-            let Some(kll) = kll_to_rust((*entry.sketch).levels()) else {
-                return ptr::null_mut();
-            };
-            owned.push((entry.col, entry.granule, kll));
-        }
-        let sec_inputs: Vec<KllSecInput<'_>> =
-            owned.iter().map(|(col, granule, sketch)| KllSecInput { col: *col, granule: *granule, sketch }).collect();
-        let Ok(sec) = sec_build(&sec_inputs) else {
-            return ptr::null_mut();
-        };
-        let out = kll_alloc_in(cxt.map_or(ptr::null_mut(), |cx| cx.as_ptr()), sec.len(), 8);
-        if out.is_null() {
-            return ptr::null_mut();
-        }
-        sift_pg_base::guard::write_slice(out, sec.as_ref());
-        *len = sec.len() as u32;
-        out
+/// Each input must be an initialized sketch with live item storage.
+pub unsafe fn sift_kll_sec_build<'a>(input: impl Iterator<Item = (u16, u32, &'a SiftKll)>) -> Option<Vec<u8>> {
+    let owned = input
+        .map(|(col, granule, sketch)| Some((col, granule, kll_to_rust(unsafe { sketch.levels() })?)))
+        .collect::<Option<Vec<_>>>()?;
+    if owned.is_empty() {
+        return None;
     }
-}
-pub fn sift_kll_sec_check(bytes: &[u8]) -> bool {
-    sec_check(bytes).is_ok()
+    let entries: Vec<_> =
+        owned.iter().map(|&(col, granule, ref sketch)| KllSecInput { col, granule, sketch }).collect();
+    sec_build(&entries).ok()
 }
 pub unsafe extern "C" fn sift_kll_spec_col_is(c: *const SiftKllSpecCol, name: *const c_char) -> bool {
     unsafe {

@@ -19,7 +19,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgSlice};
 use sift_pg_core::kll_wire::sift_kll_sec_build;
 
 use sift_pg_core::{
-    kll::SiftKll, kll::SiftKllSecIn, kll::sift_kll_add, kll::sift_kll_free, kll::sift_kll_init_seeded,
+    kll::SiftKll, kll::sift_kll_add, kll::sift_kll_free, kll::sift_kll_init_seeded,
     kll::sift_kll_merge_wire,
 };
 use sift_sketches::kll::{KllSpecCol, sec_check, sec_find};
@@ -235,16 +235,11 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
     }
 }
 pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSecInput> {
-    let inputs: Vec<_> = build
-        .cols
-        .col
-        .iter()
-        .zip(build.sketches.iter_mut())
-        .map(|(&col, sketch)| SiftKllSecIn { col, granule: SIFT_KLL_WHOLE_PART, sketch })
-        .collect();
-    let mut len = 0u32;
-    let data = unsafe { sift_kll_sec_build(&inputs, build.cxt.as_ptr().as_ref(), &mut len) };
-    (!data.is_null()).then(|| CSecInput { tag: 0x020C, data, len: u64::from(len), ..CSecInput::default() })
+    let inputs =
+        build.cols.col.iter().zip(build.sketches.iter()).map(|(&col, sketch)| (col, SIFT_KLL_WHOLE_PART, sketch));
+    let section = unsafe { sift_kll_sec_build(inputs) }?;
+    let data = build.cxt.alloc_slice(&section).ok()?;
+    Some(CSecInput { tag: 0x020C, data: data.as_ptr(), len: data.len() as u64, ..CSecInput::default() })
 }
 /// The current context must stay live until the returned section is dropped.
 pub unsafe fn sift_rs_f2_kll_load<'a>(
