@@ -74,8 +74,8 @@ sift-pg-agg-plan-cold raw_ptr 39
 sift-pg-base extern_c 20
 sift-pg-base many_args 3
 sift-pg-base out_param 17
-sift-pg-base raw_ptr 539
-sift-pg-bm25 extern_c 299
+sift-pg-base raw_ptr 542
+sift-pg-bm25 extern_c 300
 sift-pg-bm25 many_args 87
 sift-pg-bm25 out_param 233
 sift-pg-bm25 raw_ptr 1440
@@ -110,7 +110,7 @@ sift-pg-f2-storage raw_ptr 3500
 sift-pg-f2-storage-maint extern_c 69
 sift-pg-f2-storage-maint many_args 17
 sift-pg-f2-storage-maint out_param 16
-sift-pg-f2-storage-maint raw_ptr 419
+sift-pg-f2-storage-maint raw_ptr 416
 sift-pg-runtime extern_c 647
 sift-pg-runtime many_args 13
 sift-pg-runtime out_param 64
