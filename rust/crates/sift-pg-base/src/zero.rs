@@ -64,6 +64,8 @@ unsafe impl<T> FromZeros for *const T {}
 unsafe impl<T> FromZeros for *mut T {}
 // SAFETY: every element accepts all-zero bytes.
 unsafe impl<T: FromZeros, const N: usize> FromZeros for [T; N] {}
+// SAFETY: every bit pattern is a valid MaybeUninit.
+unsafe impl<T> FromZeros for MaybeUninit<T> {}
 from_zeros!(sift_abi::ffi::CSiftColDef);
 from_zeros!(sift_abi::ffi::CSiftArrayLayout);
 from_zeros!(sift_abi::ffi::CSiftExtent);

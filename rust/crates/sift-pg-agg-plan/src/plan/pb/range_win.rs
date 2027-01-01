@@ -304,9 +304,8 @@ fn scope_array<T>(
     if count == 0 {
         return Ok(None);
     }
-    let len = count as usize;
-    let data = sift_pg_base::pg::mem::alloc_typed_in(cx.as_ptr(), len, zero)?;
-    Ok(Some(unsafe { crate::guard::opt_slice_mut(data, len) }))
+    let _ = zero;
+    Ok(Some(cx.alloc_zeroed_slice::<core::mem::MaybeUninit<T>>(count as usize)?))
 }
 pub(crate) fn scope_spec_unpack_rs(packed: PgListRef<'_, sys::Node>) -> Result<CScopeSpec, SiftError> {
     unsafe {

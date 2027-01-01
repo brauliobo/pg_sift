@@ -34,6 +34,7 @@ pub mod scan;
 pub mod shared;
 #[cfg(feature = "host-pg")]
 pub mod spill;
+pub mod star_lazy;
 #[cfg(feature = "host-pg")]
 pub mod store_scan;
 #[cfg(feature = "host-pg")]

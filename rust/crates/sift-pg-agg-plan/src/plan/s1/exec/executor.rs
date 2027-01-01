@@ -75,9 +75,7 @@ pub fn put_result(
     let results = fd_ptr(expression, FD_SIFTAGGPGEXPR_RESULT_CX);
     let context = if results.is_null() { tuple_memory(fd_ptr(expression, FD_SIFTAGGPGEXPR_ECONTEXT)) } else { results };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-    result_put_res(typid as u32, value as usize, |width| unsafe {
-        crate::guard::opt_slice_mut(vector.byte_add(usize::from(row as u16) * width).cast(), width)
-    })
+    result_put_res(typid as u32, value as usize, vector.cast(), row as u16)
 }
 pub fn sort_next_raw(sort: *mut PgNode) -> Result<(u64, *mut PgNode), SiftError> {
     match unsafe { bsort_next_raw_impl(sort.cast())? } {

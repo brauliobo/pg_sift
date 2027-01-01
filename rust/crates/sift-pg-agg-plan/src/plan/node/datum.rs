@@ -168,11 +168,10 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     }
 }
 
-pub(crate) fn result_put_res<'a>(
-    typid: u32,
-    d: usize,
-    cell: impl FnOnce(usize) -> &'a mut [core::mem::MaybeUninit<u8>],
-) -> Result<(), SiftError> {
+pub(crate) fn result_put_res(typid: u32, d: usize, data: *mut u8, r: u16) -> Result<(), SiftError> {
+    let cell = |width| -> &mut [core::mem::MaybeUninit<u8>] {
+        unsafe { crate::guard::opt_slice_mut(data.byte_add(usize::from(r) * width).cast(), width) }
+    };
     let bits = match typid {
         INT2OID => i64::from(d as i16) as u64,
         INT4OID | DATEOID => i64::from(d as i32) as u64,
@@ -369,11 +368,7 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 /// `data` must point to a writable array of the appropriate element type covering row `r`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
-    rs_void(|| {
-        result_put_res(typid, d, |width| unsafe {
-            crate::guard::opt_slice_mut(data.byte_add(usize::from(r) * width).cast(), width)
-        })
-    });
+    rs_void(|| result_put_res(typid, d, data.cast(), r));
 }
 fn f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))

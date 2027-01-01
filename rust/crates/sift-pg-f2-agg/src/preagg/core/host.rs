@@ -390,7 +390,7 @@ pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
 }
 #[inline]
 pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(l.cast()) }.any(|item| item.cast_const() == p)
+    sift_pg_agg_plan::plan::unnest::host::list_member(l.cast(), p.cast()).unwrap_or(false)
 }
 #[inline]
 pub(crate) unsafe fn pg_bms_next(a: *const sift_abi::PgBitmapset, prev: i32) -> i32 {

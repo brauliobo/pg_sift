@@ -127,16 +127,19 @@ fn window_put(st: &mut WindowState, tag: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn emit_res(
+unsafe fn emit_res(
     st: &mut WindowState,
     tag: u64,
-    vals_s: &[CSiftWinVal],
-    nulls_s: &[bool],
-    nans_s: &[bool],
+    vals: *const CSiftWinVal,
+    nulls: *const bool,
+    nans: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let nf = (*st.spec).win.n_funcs as usize;
+        let vals_s = opt_slice(vals, nf);
+        let nulls_s = opt_slice(nulls, nf);
+        let nans_s = if nans.is_null() { &[] } else { opt_slice(nans, nf) };
         for f in 0..nf {
             st.res_null[f] = nulls_s[f];
             st.res[f] = if st.res_null[f] {
@@ -155,8 +158,7 @@ unsafe extern "C" fn window_emit_vals_cb(arg: *mut c_void, tag: u64, val: *const
     unsafe {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
-            let nf = (*st.spec).win.n_funcs as usize;
-            emit_res(st, tag, opt_slice(val, nf), opt_slice(nulls, nf), &[])
+            unsafe { emit_res(st, tag, val, nulls, core::ptr::null()) }
         });
     }
 }
@@ -168,7 +170,7 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
             let tag = core::ptr::read_unaligned(row.cast::<u64>());
             let res = row.add(16).cast::<CSiftWinVal>();
             let flags = res.add(nf).cast::<bool>();
-            emit_res(st, tag, opt_slice(res, nf), opt_slice(flags, nf), opt_slice(flags.add(nf), nf))
+            unsafe { emit_res(st, tag, res, flags, flags.add(nf)) }
         });
     }
 }

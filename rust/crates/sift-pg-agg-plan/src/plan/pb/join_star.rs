@@ -15,7 +15,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_agg_exec::star_lazy_index::{lazy_const_op_matches, match_index_keys_at};
+use sift_agg_exec::star_lazy_index::lazy_const_op_matches;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
@@ -443,24 +443,24 @@ pub(crate) fn export_star_lazy_match_keys(
 ) -> Result<bool, SiftError> {
     let (indnkeyatts, indkey, indcollation) = backend::jstar_fuse::join_inputs::index_metadata(ix)?;
 
-    use crate::guard::{opt_slice, opt_slice_mut};
     if indnkeyatts < 0 || of < 0 || nk < 0 {
         return Ok(false);
     }
     let (na, nk) = (indnkeyatts as usize, nk as usize);
     unsafe {
-        Ok(match_index_keys_at(
-            na,
-            of as usize,
-            opt_slice(indkey.as_ptr().cast(), na),
-            opt_slice(indcollation.as_ptr().cast(), na),
-            opt_slice(ka.as_ptr().cast(), nk),
-            opt_slice(kt.as_ptr().cast(), nk),
-            opt_slice(kc.as_ptr().cast(), nk),
-            opt_slice_mut(ic.as_ptr().cast(), nk),
-            opt_slice_mut(ep.as_ptr().cast(), nk),
-            |col, ty| resolve_eq(ix, col, ty),
-        ))
+        Ok(sift_pg_agg_exec::star_lazy::match_index_keys_ptrs(sift_pg_agg_exec::star_lazy::MatchIndexKeysPtrs {
+            indnkeyatts: na,
+            offset: of as usize,
+            indkey: indkey.as_ptr().cast(),
+            indcollation: indcollation.as_ptr().cast(),
+            key_attnum: ka.as_ptr().cast(),
+            key_typid: kt.as_ptr().cast(),
+            key_coll: kc.as_ptr().cast(),
+            idx_col: ic.as_ptr().cast(),
+            eq_proc: ep.as_ptr().cast(),
+            nkeys: nk,
+            resolve_eq: |col, ty| resolve_eq(ix, col, ty),
+        }))
     }
 }
 fn int_key_type(t: u32) -> bool {
