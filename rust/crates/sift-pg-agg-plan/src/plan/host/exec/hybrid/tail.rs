@@ -1,9 +1,13 @@
+use crate::plan::fields::child;
+use sift_pg_base::pg::borrow::PgRefOpt;
+
 use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::{inlines, invoke, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{GetMemoryChunkSpace, ReinitializeParallelWorkers, ReleaseBuffer};
 
 use crate::plan::node::direct;
@@ -312,8 +316,8 @@ fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Resu
         .ok_or_else(|| sift_host::SiftError::invariant("store has no hybrid operations"))?;
     match a.flags {
         0 => {
-            let es = fd_ptr(a.state.cast_const().cast(), FD_PLANSTATE_STATE);
-            let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
+            let es = child!(&a.state.cast(), PlanState, state).as_ptr();
+            let snap = crate::pg::required_node::<pg_type::EState>(&es)?.es_snapshot();
             let begin = invoke::need(hy.fold_begin, "hybrid has no fold begin")?;
             let f = invoke::caught!(
                 begin,
@@ -628,8 +632,8 @@ fn handle_state_flags_high(a: &mut crate::plan::host::operations::ApStarExec) ->
                     4 => a.action = u64::from(tuplestore_gettupleslot(p1.cast(), true, false, p2.cast())),
                     5 => tuplestore_end(p1.cast()),
                     _ => {
-                        let estate = fd_ptr(a.state.cast(), FD_PLANSTATE_STATE);
-                        let snap = fd_ptr(estate, FD_ESTATE_ES_SNAPSHOT);
+                        let estate = child!(&a.state.cast(), PlanState, state).as_ptr();
+                        let snap = crate::plan::fields::field!(&estate, EState, es_snapshot);
                         PredicateLockRelation(p1.cast(), snap.cast());
                     }
                 })

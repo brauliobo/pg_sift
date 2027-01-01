@@ -1,9 +1,17 @@
+use crate::plan::fields::{Child, child};
+
 use super::*;
-use crate::pg::NodeOpt;
-use crate::pg::p2u;
+use crate::pg::{NodeOpt, p2u};
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{Path, PlannerInfo, Query, RelOptInfo};
+
+macro_rules! child_words {
+    ($($child:expr),+ $(,)?) => {
+        [$(Child::node_opt($child)),+].map(|node| p2u(node.as_ptr()))
+    };
+}
 
 pub(crate) fn query(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
     let Some(n) = node else {
@@ -32,12 +40,19 @@ pub(crate) fn query(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
         | (u64::from(n.group_distinct()) << 20)
         | (u64::from(n.can_set_tag()) << 21)
         | (u64::from(!n.rteperminfos().is_empty()) << 22)
-        | (u64::from(fd_get(n.as_ptr().cast(), FD_QUERY_HASGROUPRTE) != 0) << 23);
-    [flags, p2u(n.rtable().as_ptr()), p2u(n.jointree().as_ptr()), p2u(n.target_list().as_ptr())]
+        | (u64::from(crate::plan::fields::has_group_rte(n)) << 23);
+    let [a, b, c] = child_words!(n.rtable(), n.jointree(), n.target_list());
+    [flags, a, b, c]
 }
 
 pub(crate) fn dependencies(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
-    fd_batch(node.as_ptr().cast(), [FD_QUERY_CTELIST, FD_QUERY_WINDOWCLAUSE, FD_QUERY_RTEPERMINFOS, FD_QUERY_QUERYID])
+    let Some(n) = node else { return [0; 4] };
+    [
+        n.cte_list().as_ptr() as u64,
+        n.window_clause().as_ptr() as u64,
+        n.rteperminfos().as_ptr() as u64,
+        n.query_id() as u64,
+    ]
 }
 
 pub(crate) fn statement(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
@@ -71,38 +86,26 @@ pub(crate) fn rte(entry: Entry<'_>) -> [u64; 4] {
 
 pub(crate) fn rte_source(entry: Entry<'_>) -> [u64; 4] {
     let Some(r) = entry else { return [0; 4] };
-    let p = r.as_ptr().cast();
-    let [subquery, cte, values] =
-        fd_batch(p, [FD_RANGETBLENTRY_SUBQUERY, FD_RANGETBLENTRY_CTENAME, FD_RANGETBLENTRY_VALUES_LISTS]);
-    let name = r.alias().map_or(0, |a| fd_get(a.as_ptr().cast(), FD_ALIAS_ALIASNAME));
-    [subquery, cte, name, values]
+    let name = r.alias().and_then(|a| a.aliasname());
+    child_words!(r.subquery(), r.ctename(), name, r.values_lists())
 }
 pub(crate) fn rte_join(entry: Entry<'_>) -> [u64; 4] {
     let Some(r) = entry else { return [0; 4] };
-    let [aliases, funcs, groups] = fd_batch(
-        r.as_ptr().cast(),
-        [FD_RANGETBLENTRY_JOINALIASVARS, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_GROUPEXPRS],
-    );
-    [aliases, funcs, groups, pl_jc(u64::from(r.jointype().0))]
+    let groups = crate::plan::fields::group_expressions(crate::pg::opt_abi(entry));
+    let [aliases, functions, groups] = child_words!(r.joinaliasvars(), r.functions(), groups);
+    [aliases, functions, groups, pl_jc(u64::from(r.jointype().0))]
 }
 pub(crate) fn column_names(entry: Entry<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node> {
     entry.and_then(|r| r.eref()).map(|a| a.colnames()).unwrap_or_default()
 }
 pub(crate) fn planner(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
-    fd_batch(
-        node.as_ptr().cast(),
-        [
-            FD_PLANNERINFO_PARSE,
-            FD_PLANNERINFO_PARENT_ROOT,
-            FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
-            FD_PLANNERINFO_PROCESSED_TLIST,
-        ],
-    )
+    let Some(n) = node else { return [0; 4] };
+    child_words!(n.parse(), n.parent_root(), n.processed_group_clause(), n.processed_tlist())
 }
 
 pub(crate) fn planner_global(node: Option<PgRef<'_, PlannerInfo>>) -> [u64; 4] {
     let Some(n) = node else { return [0; 4] };
-    let [plans, oids] = fd_batch(n.glob().as_ptr().cast(), [FD_PLANNERGLOBAL_SUBPLANS, FD_PLANNERGLOBAL_RELATIONOIDS]);
+    let [plans, oids] = n.glob().map_or([0; 2], |g| child_words!(g.subplans(), g.relation_oids()));
     [
         u64::from(n.simple_rel_array_size().cast_unsigned()) | (u64::from(n.num_ordered_aggs().cast_unsigned()) << 32),
         u64::from(n.has_pseudo_constant_quals()) | (u64::from(n.query_level()) << 8),
@@ -119,7 +122,8 @@ pub(crate) fn relation(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
         | (u64::from(n.rtekind().0) << 24)
         | (u64::from(n.max_attr().cast_unsigned()) << 32)
         | ((flags & 3) << 48);
-    [id, p2u(n.relids().as_ptr()), p2u(n.notnullattnums().as_ptr()), p2u(n.baserestrictinfo().as_ptr())]
+    let [a, b, c] = child_words!(n.relids(), n.notnullattnums(), n.baserestrictinfo());
+    [id, a, b, c]
 }
 
 pub(crate) fn relation_cost(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
@@ -137,8 +141,8 @@ pub(crate) fn path(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
         | (u64::from(n.parallel_aware()) << 16)
         | (u64::from(n.parallel_safe()) << 17)
         | (u64::from(n.param_info().is_none()) << 18);
-    let [parent, target, keys] = fd_batch(n.as_ptr().cast(), [FD_PATH_PARENT, FD_PATH_PATHTARGET, FD_PATH_PATHKEYS]);
-    [flags, parent, target, keys]
+    let [a, b, c] = child_words!(n.parent(), n.pathtarget(), n.pathkeys());
+    [flags, a, b, c]
 }
 
 pub(crate) fn path_cost(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
@@ -155,43 +159,32 @@ pub(crate) fn path_children(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
     let p = node.as_ptr().cast();
     let (_, _, _, path_tag, _) = node_tags(p, false);
     match path_tag {
-        10 => fd_batch(
-            p,
-            [FD_CUSTOMPATH_CUSTOM_PATHS, FD_CUSTOMPATH_METHODS, FD_CUSTOMPATH_CUSTOM_PRIVATE, FD_CUSTOMPATH_FLAGS],
-        ),
-        11..=13 => {
-            let o = fd_get(p, FD_JOINPATH_OUTERJOINPATH);
-            let i = fd_get(p, FD_JOINPATH_INNERJOINPATH);
-            [o, i, 0, 0]
-        }
-        14 => [fd_get(p, FD_APPENDPATH_SUBPATHS), 0, 0, 0],
-        15 => [fd_get(p, FD_MERGEAPPENDPATH_SUBPATHS), 0, 0, 0],
-        24 | 25 => [fd_get(p, FD_SORTPATH_SUBPATH), 0, 0, 0],
-        22 => [fd_get(p, FD_PROJECTIONPATH_SUBPATH), 0, 0, 0],
-        17 => [fd_get(p, FD_MATERIALPATH_SUBPATH), 0, 0, 0],
-        18 => [fd_get(p, FD_MEMOIZEPATH_SUBPATH), 0, 0, 0],
-        19 => [fd_get(p, FD_UNIQUEPATH_SUBPATH), 0, 0, 0],
-        8 => [fd_get(p, FD_SUBQUERYSCANPATH_SUBPATH), 0, 0, 0],
-        36 => [fd_get(p, FD_LIMITPATH_SUBPATH), 0, 0, 0],
-        34 => [fd_get(p, FD_LOCKROWSPATH_SUBPATH), 0, 0, 0],
-        28 => {
-            let sp = fd_get(p, FD_AGGPATH_SUBPATH);
-            let ng = fd_get(p, FD_AGGPATH_NUMGROUPS);
-            [sp, ng, 0, 0]
-        }
-        26 => [fd_get(p, FD_GROUPPATH_SUBPATH), 0, 0, 0],
-        29 => {
-            let sp = fd_get(p, FD_GROUPINGSETSPATH_SUBPATH);
-            let st = fd_get(p, FD_GROUPINGSETSPATH_AGGSTRATEGY);
-            let rl = fd_get(p, FD_GROUPINGSETSPATH_ROLLUPS);
-            [sp, st, rl, 0]
-        }
-        31 => {
-            let sp = fd_get(p, FD_WINDOWAGGPATH_SUBPATH);
-            let wc = fd_get(p, FD_WINDOWAGGPATH_WINCLAUSE);
-            [sp, wc, 0, 0]
-        }
-        21 => [fd_get(p, FD_GATHERMERGEPATH_SUBPATH), 0, 0, 0],
+        10 => node.and_then(|n| n.cast::<pg_type::CustomPath>()).map_or([0; 4], |c| {
+            let [paths, private] = child_words!(c.custom_paths(), c.custom_private());
+            [paths, p2u(c.methods()), private, u64::from(c.flags())]
+        }),
+        11..=13 => node.and_then(|n| n.cast::<pg_type::JoinPath>()).map_or([0; 4], |j| {
+            let [outer, inner] = child_words!(j.outerjoinpath(), j.innerjoinpath());
+            [outer, inner, 0, 0]
+        }),
+        14 => [child!(&p, AppendPath, subpaths).as_ptr() as u64, 0, 0, 0],
+        15 => [child!(&p, MergeAppendPath, subpaths).as_ptr() as u64, 0, 0, 0],
+        17 | 19 | 21 | 22 | 24..=26 => [p2u(node.and_then(|n| n.whole_input()).as_ptr()), 0, 0, 0],
+        18 => [child!(&p, MemoizePath, subpath).as_ptr() as u64, 0, 0, 0],
+        8 => [child!(&p, SubqueryScanPath, subpath).as_ptr() as u64, 0, 0, 0],
+        36 => [child!(&p, LimitPath, subpath).as_ptr() as u64, 0, 0, 0],
+        34 => [child!(&p, LockRowsPath, subpath).as_ptr() as u64, 0, 0, 0],
+        28 => node
+            .and_then(|n| n.cast::<pg_type::AggPath>())
+            .map_or([0; 4], |a| [p2u(a.subpath().as_ptr()), a.num_groups().to_bits(), 0, 0]),
+        29 => node.and_then(|n| n.cast::<pg_type::GroupingSetsPath>()).map_or([0; 4], |g| {
+            let [path, rollups] = child_words!(g.subpath(), g.rollups());
+            [path, u64::from(g.aggstrategy().0), rollups, 0]
+        }),
+        31 => node.and_then(|n| n.cast::<pg_type::WindowAggPath>()).map_or([0; 4], |w| {
+            let [path, clause] = child_words!(w.subpath(), w.winclause());
+            [path, clause, 0, 0]
+        }),
         _ => [0; 4],
     }
 }
@@ -201,15 +194,11 @@ pub(crate) fn attribute(root: NodeOpt<'_>, index: u64) -> u64 {
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
 }
 pub(crate) fn grouping(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
-    fd_batch(
-        node.as_ptr().cast(),
-        [FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS, FD_QUERY_HAVINGQUAL, FD_QUERY_SETOPERATIONS],
-    )
+    let Some(n) = node else { return [0; 4] };
+    child_words!(n.group_clause(), n.grouping_sets(), n.having_qual(), n.set_operations())
 }
 pub(crate) fn ordering(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
-    fd_batch(
-        node.as_ptr().cast(),
-        [FD_QUERY_DISTINCTCLAUSE, FD_QUERY_SORTCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET],
-    )
+    let Some(n) = node else { return [0; 4] };
+    child_words!(n.distinct_clause(), n.sort_clause(), n.limit_count(), n.limit_offset())
 }
 pub(crate) use inspect::upper_target;

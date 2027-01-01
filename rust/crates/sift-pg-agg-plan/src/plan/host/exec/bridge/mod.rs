@@ -1,4 +1,5 @@
 use crate::pg::NodeOpt;
+use crate::plan::fields::child;
 use sift_abi::PgNode;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -7,7 +8,7 @@ use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::pg;
@@ -312,7 +313,7 @@ pub fn scan_keys(
                 );
             })?;
             if nrt > 0 {
-                let ec = fd_ptr(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                let ec = child!(&ps, PlanState, ps_expr_context).as_ptr();
                 pg_try_call(|| {
                     ExecIndexEvalRuntimeKeys(ec.cast(), rt.cast(), (nrt as u64) as i32);
                 })?;
@@ -324,7 +325,7 @@ pub fn scan_keys(
             } else {
                 let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
                 let sq = crate::plan::host::pg::zone_compile(zn, hp, quals.cast(), jq, context)?;
-                let ec = fd_ptr(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                let ec = child!(&ps, PlanState, ps_expr_context).as_ptr();
                 crate::plan::host::pg::zone_bind(zn, hp, sq, ec)?;
                 if !crate::plan::host::pg::quals_keys(zn, sq, (&raw mut ks).cast(), count)? {
                     *nk_p = -1;

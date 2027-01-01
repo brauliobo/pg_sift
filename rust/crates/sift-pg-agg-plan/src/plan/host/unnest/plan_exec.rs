@@ -1,59 +1,47 @@
-use super::u2p;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer};
+use crate::pg::required_node;
 use crate::plan::host::exec;
-use crate::plan::host::fields::*;
 use crate::plan::unnest::host::requests;
-use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_sys::pg::{PlannerInfo, RelOptInfo};
 impl requests::PlannerInfo {
     pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        let parse = fd_ptr(r.arg0, FD_PLANNERINFO_PARSE);
-        let glob = fd_ptr(r.arg0, FD_PLANNERINFO_GLOB);
-        let br = fd_ptr(r.arg0, FD_PLANNERINFO_ALL_BASERELS);
-        let oj = fd_ptr(r.arg0, FD_PLANNERINFO_OUTER_JOIN_RELS);
-        let ji = fd_ptr(r.arg0, FD_PLANNERINFO_JOIN_INFO_LIST);
-        let pr = fd_ptr(r.arg0, FD_PLANNERINFO_PARENT_ROOT);
-        let pp = fd_ptr(r.arg0, FD_PLANNERINFO_PLAN_PARAMS);
-        let sz = fd_get(r.arg0, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
-        let ip = fd_get(r.arg0, FD_PLANNERINFO_INIT_PLANS);
-        let [sr, sp] = if !glob.is_null() {
-            fd_batch(glob, [FD_PLANNERGLOBAL_SUBROOTS, FD_PLANNERGLOBAL_SUBPLANS])
-        } else {
-            [0, 0]
-        };
-        r = Self::default();
-        [r.arg0, r.arg1, r.arg2, r.arg3, r.arg4, r.arg5, r.arg6, r.arg7] =
-            [parse, u2p(sr), u2p(sp), br, oj, ji, pr, pp];
-        r.i32s[0] = sz as i32;
-        r.u64s[0] = (glob) as usize as u64;
-        r.u64s[1] = ip;
+        let root = required_node::<PlannerInfo>(&self.arg0)?;
+        let mut r = Self::default();
+        r.arg0 = root.parse().as_ptr().cast();
+        if let Some(global) = root.glob() {
+            r.arg1 = global.subroots().as_ptr().cast();
+            r.arg2 = global.subplans().as_ptr().cast();
+            r.u64s[0] = global.as_ptr() as u64;
+        }
+        r.arg3 = root.all_baserels().as_ptr().cast();
+        r.arg4 = root.outer_join_rels().as_ptr().cast();
+        r.arg5 = root.join_info_list().as_ptr().cast();
+        r.arg6 = root.parent_root().as_ptr().cast();
+        r.arg7 = root.plan_params().as_ptr().cast();
+        r.i32s[0] = root.simple_rel_array_size();
+        r.u64s[1] = root.init_plans().as_ptr() as u64;
         Ok(r)
     }
 }
 impl requests::RelationPaths {
     pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        let rid = fd_get(r.arg0, FD_RELOPTINFO_RELID);
-        let rok = fd_get(r.arg0, FD_RELOPTINFO_RELOPTKIND);
-        let rk = fd_get(r.arg0, FD_RELOPTINFO_RTEKIND);
-        let ts = fd_get(r.arg0, FD_RELOPTINFO_RELTABLESPACE);
-        let rw = fd_get(r.arg0, FD_RELOPTINFO_ROWS);
-        let tp = fd_get(r.arg0, FD_RELOPTINFO_TUPLES);
-        let rids = fd_ptr(r.arg0, FD_RELOPTINFO_RELIDS);
-        let lrel = fd_ptr(r.arg0, FD_RELOPTINFO_LATERAL_RELIDS);
-        let ji = fd_ptr(r.arg0, FD_RELOPTINFO_JOININFO);
-        let bri = fd_ptr(r.arg0, FD_RELOPTINFO_BASERESTRICTINFO);
-        let rt = fd_ptr(r.arg0, FD_RELOPTINFO_RELTARGET);
-        let ctp = fd_ptr(r.arg0, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH);
-        let pl = fd_ptr(r.arg0, FD_RELOPTINFO_PATHLIST);
-        let rtex = if !rt.is_null() { field_pointer(rt, FD_PATHTARGET_EXPRS) } else { ptr::null_mut() };
-        r = Self::default();
-        r.i32s[0..3].copy_from_slice(&[rid as i32, rok as i32, rk as i32]);
-        r.u32s[0] = ts as u32;
-        r.f64s[0] = f64::from_bits(rw);
-        r.f64s[1] = f64::from_bits(tp);
-        [r.arg0, r.arg1, r.arg2, r.arg3, r.arg4, r.arg5, r.arg6, r.arg7] = [rids, lrel, ji, bri, rt, rtex, ctp, pl];
+        let rel = required_node::<RelOptInfo>(&self.arg0)?;
+        let mut r = Self::default();
+        r.i32s[..3].copy_from_slice(&[rel.relid() as i32, rel.reloptkind().0 as i32, rel.rtekind().0 as i32]);
+        r.u32s[0] = rel.reltablespace();
+        r.f64s[0] = rel.rows();
+        r.f64s[1] = rel.tuples();
+        r.arg0 = rel.relids().as_ptr().cast();
+        r.arg1 = rel.lateral_relids().as_ptr().cast();
+        r.arg2 = rel.joininfo().as_ptr().cast();
+        r.arg3 = rel.baserestrictinfo().as_ptr().cast();
+        if let Some(target) = rel.reltarget() {
+            r.arg4 = target.as_ptr().cast();
+            r.arg5 = target.exprs().as_ptr().cast();
+        }
+        r.arg6 = rel.cheapest_total_path().as_ptr().cast();
+        r.arg7 = rel.pathlist().as_ptr().cast();
         Ok(r)
     }
 }

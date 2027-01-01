@@ -1,10 +1,10 @@
 pub use crate::hooks::sift_scope_legs_find;
 use crate::ile::keys_src;
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, planner_node};
 use crate::plan::expr::coalesce::derive_vec_typed;
 use crate::plan::expr::compile::pgexpr_derive_of;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+use crate::plan::fields::{field, set_fields};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, read, struct_size};
 use crate::plan::host::{inspect, invoke, pg};
 use core::{mem, ptr};
 use sift_abi::PgNode;
@@ -22,7 +22,6 @@ fn hash_enter<T>(tab: *mut PgNode, key: *const PgNode) -> Result<(*mut T, bool),
 }
 #[cfg(feature = "host-pg")]
 pub mod params_and_results;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_batch, fd_get, fd_set, read, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::scope::u2p;
 use core::ffi::{CStr, c_int, c_void};
@@ -212,7 +211,7 @@ pub(crate) fn lookup_cte_name(
     // SAFETY: a found entry is a live entry of the name table.
     let Some(entry) = (unsafe { named_cte(memo, &key, false)?.as_ref() }) else { return Ok(None) };
     let cte = entry.cte;
-    let recursive = fd_get(cte.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE) != 0;
+    let recursive = field!(&cte.cast_mut().cast(), CommonTableExpr, cterecursive);
     let mut read = ptr::null_mut();
     if !recursive {
         let ctes = fd_ptr(memo.as_ptr(), FD_SCANMEMO_CTES);
@@ -363,7 +362,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             let mut ar = a.object;
             if a.flags != 0 {
                 ar = pg::ast_copy(ar.cast())?.cast();
-                fd_set(ar.cast(), FD_AGGREF_AGGFILTER, 0);
+                set_fields!(ar.cast(), Aggref, aggfilter = core::ptr::null_mut());
             }
             let mut k: u32 = 0;
             // SAFETY: the caller passes an Aggref.

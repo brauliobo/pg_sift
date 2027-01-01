@@ -1,9 +1,9 @@
 use super::*;
 use crate::hooks;
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
-use crate::plan::host::inlines::new_node;
+use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
+use crate::plan::fields::{Child, child, set_fields, write_fields};
+use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, read};
+
 use crate::plan::host::scope::summary;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_char, c_void};
@@ -60,41 +60,45 @@ pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn register_relation_oid(root: *mut PgNode, relid: u64) -> Result<*mut PgNode, SiftError> {
-    let global = field_pointer(root, FD_PLANNERINFO_GLOB);
+    let global = child!(&root, PlannerInfo, glob).as_ptr();
     if relid != 0 && !global.is_null() {
-        let relations = field_pointer(global, FD_PLANNERGLOBAL_RELATIONOIDS);
-        fd_set_ptr(global, FD_PLANNERGLOBAL_RELATIONOIDS, pg::append_oid(relations, relid)?);
+        let global_planner_global = required_node::<sys::PlannerGlobal>(&global)?;
+        let relations = Child::node_opt(global_planner_global.relation_oids()).as_ptr();
+        write_fields!(global_planner_global, relationOids = pg::append_oid(relations, relid)?.cast());
     }
     Ok(planned_subplans(root)?.0)
 }
 pub fn planned_subplans(root: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let global = field_pointer(root, FD_PLANNERINFO_GLOB);
-    Ok((fd_ptr(global, FD_PLANNERGLOBAL_SUBROOTS), fd_ptr(global, FD_PLANNERGLOBAL_SUBPLANS)))
+    let global = child!(&root, PlannerInfo, glob).as_ptr();
+    let global_planner_global = crate::pg::planner_node::<sys::PlannerGlobal>(&global);
+    Ok((
+        global_planner_global.and_then(|v| Child::node_opt(v.subroots())).as_ptr(),
+        global_planner_global.and_then(|v| Child::node_opt(v.subplans())).as_ptr(),
+    ))
 }
 pub fn path_children(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let p = a;
     match node_tags(p, false).3 {
-        14 => out[0] = fd_get(p, FD_APPENDPATH_SUBPATHS),
-        15 => out[0] = fd_get(p, FD_MERGEAPPENDPATH_SUBPATHS),
-        8 => out[0] = fd_get(p, FD_SUBQUERYSCANPATH_SUBPATH),
+        14 => out[0] = child!(&p, AppendPath, subpaths).as_ptr() as u64,
+        15 => out[0] = child!(&p, MergeAppendPath, subpaths).as_ptr() as u64,
+        8 => out[0] = child!(&p, SubqueryScanPath, subpath).as_ptr() as u64,
         33 => {
-            let l = fd_get(p, FD_RECURSIVEUNIONPATH_LEFTPATH);
-            let r = fd_get(p, FD_RECURSIVEUNIONPATH_RIGHTPATH);
-            out = [l, r, 0, 0];
+            let path = crate::pg::required_node::<sys::RecursiveUnionPath>(&p)?;
+            out = [path.leftpath().as_ptr() as u64, path.rightpath().as_ptr() as u64, 0, 0];
         }
         32 => {
-            let l = fd_get(p, FD_SETOPPATH_LEFTPATH);
-            let r = fd_get(p, FD_SETOPPATH_RIGHTPATH);
-            out = [l, r, 0, 0];
+            let [left, right] = crate::pg::required_node::<sys::SetOpPath>(&p)?.inputs();
+            out = [left.as_ptr() as u64, right.as_ptr() as u64, 0, 0];
         }
         _ => {}
     }
     Ok(out)
 }
 pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
-    let ic_list = fd_ptr(a, FD_INDEXPATH_INDEXCLAUSES);
-    let ix = fd_ptr(a, FD_INDEXPATH_INDEXINFO);
+    let a_index_path = crate::pg::planner_node::<sys::IndexPath>(&a);
+    let ic_list = a_index_path.and_then(|v| Child::node_opt(v.indexclauses())).as_ptr();
+    let ix = a_index_path.and_then(|v| Child::node_opt(v.indexinfo())).as_ptr();
     let mut rinfos = ptr::null_mut();
     let mut first_ri = core::ptr::null_mut::<PgNode>();
     for (idx, ic) in crate::plan::host::client::list_ptrs(ic_list).enumerate() {
@@ -148,19 +152,18 @@ pub fn custom_scan_plan(
 ) -> Result<[*mut PgNode; 4], SiftError> {
     let mut out = [core::ptr::null_mut(); 4];
     let m = join_cb(21 + b)?;
-    let cs = new_node(
-        22,
-        [
-            (FD_PLAN_TARGETLIST, value0 as usize as u64),
-            (FD_PLAN_QUAL, value1 as usize as u64),
-            (FD_CUSTOMSCAN_FLAGS, value2 & 0xFFFF_FFFF),
-            (FD_CUSTOMSCAN_CUSTOM_PLANS, value3 as usize as u64),
-        ],
-    )?;
-    fd_set(cs, FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, value4 as usize as u64);
-    fd_set_ptr(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE, value5);
-    fd_set(cs, FD_CUSTOMSCAN_CUSTOM_EXPRS, value6);
-    fd_set_ptr(cs, FD_CUSTOMSCAN_METHODS, m);
+    let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
+    set_fields!(cs, Plan, targetlist = value0.cast(), qual = value1.cast());
+    set_fields!(
+        cs,
+        CustomScan,
+        flags = value2 as _,
+        custom_plans = value3.cast(),
+        custom_scan_tlist = value4.cast(),
+        custom_private = value5.cast(),
+        custom_exprs = u2p(value6).cast(),
+        methods = m.cast()
+    );
     out[0] = cs.cast();
     Ok(out)
 }
@@ -194,10 +197,10 @@ pub(crate) fn materialize_paths(
     paths: &[PgRef<'_, sys::NestPath>],
 ) -> Result<(), SiftError> {
     pg::materialize_paths(
-        crate::pg::opt_abi(Some(root)),
-        crate::pg::opt_abi(Some(join)),
-        crate::pg::opt_abi(Some(inner)),
-        crate::pg::opt_abi(Some(extra)),
+        opt_abi(Some(root)),
+        opt_abi(Some(join)),
+        opt_abi(Some(inner)),
+        opt_abi(Some(extra)),
         kind as u64,
         unsafe { PgRef::from_raw(paths.as_ptr().cast_mut().cast()) },
         paths.len() as i64,

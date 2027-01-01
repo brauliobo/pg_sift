@@ -1,11 +1,14 @@
-use super::*;
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
+use crate::plan::fields::{child, set_fields};
+
+use super::*;
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::{inlines, inspect, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 pub(crate) fn sort_support(
     lz: NodeOpt<'_>,
     index: u64,
@@ -40,10 +43,9 @@ pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64
     fd_set(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA_CAP, 1024);
     if !ql.is_null() {
         let ec = pg::standalone_context()?;
-        let es = fd_ptr(state.as_ptr(), FD_PLANSTATE_STATE);
-        let pli = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
-        fd_set_ptr(ec, FD_EXPRCONTEXT_ECXT_SCANTUPLE, sl);
-        fd_set_ptr(ec, FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, pli);
+        let es = child!(&state.as_ptr(), PlanState, state).as_ptr();
+        let pli = crate::pg::required_node::<pg_type::EState>(&es)?.es_param_list_info();
+        set_fields!(ec, ExprContext, ecxt_scantuple = sl.cast(), ecxt_param_list_info = pli as _);
         fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_ECONTEXT, ec);
     }
     let memo = pg::alloc_zero(64 * struct_size(SZ_LAZYMEMOENTRY))?;
@@ -117,7 +119,7 @@ pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64)
     drop(_mcxt);
     for ps in [iss, lim] {
         if !ps.is_null() {
-            let ins = fd_ptr(ps, FD_PLANSTATE_INSTRUMENT);
+            let ins = crate::pg::required_node::<pg_type::PlanState>(&ps)?.instrument().cast::<sift_abi::PgNode>();
             if !ins.is_null() {
                 let nl = f64::from_bits(fd_get(ins, FD_INSTRUMENTATION_NLOOPS)) + 1.0;
                 fd_set(ins, FD_INSTRUMENTATION_NLOOPS, nl.to_bits());
@@ -234,9 +236,11 @@ pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut 
     let ps = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_PS);
     let hp = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_HEAP);
     let ql = fd_ptr(first.as_ptr(), FD_SIFTAGGFIRSTROW_QUAL);
-    let es = fd_ptr(ps, FD_PLANSTATE_STATE);
-    let qcx = fd_ptr(es, FD_ESTATE_ES_QUERY_CXT);
-    let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
+    let es = child!(&ps, PlanState, state).as_ptr();
+    let estate = es;
+    let estate = crate::pg::required_node::<pg_type::EState>(&estate)?;
+    let qcx = estate.es_query_cxt();
+    let snap = estate.es_snapshot();
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
     if ql.is_null() {
         let nq = unsafe { pg_try_call(|| (ExecInitQual(quals.as_ptr().cast(), ps.cast())).cast::<PgNode>()) }?;

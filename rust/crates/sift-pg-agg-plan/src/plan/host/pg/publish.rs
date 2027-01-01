@@ -1,4 +1,6 @@
 use super::*;
+use crate::pg::required_node;
+use crate::plan::fields::set_fields;
 pg_action!(@emit pub(self), add_path, sift_ap_add_path, (rel:Ptr, path:Ptr));
 pg_action!(@emit pub(self), add_partial_path, sift_ap_add_partial_path, (rel:Ptr, path:Ptr));
 
@@ -34,8 +36,8 @@ impl<'p> RelationPaths<'p> {
         }
         let subset = sift_pg_base::pg::exprs::list_of(&selected)?;
         let copy = make_or_copy(26, self.rel.as_ptr().cast())?;
-        let rel = crate::pg::required_node::<RelOptInfo>(&copy)?;
-        crate::plan::host::client::fd_set_ptr(copy, crate::plan::host::fields::FD_RELOPTINFO_PATHLIST, subset.as_ptr());
+        let rel = required_node::<RelOptInfo>(&copy)?;
+        set_fields!(copy, RelOptInfo, pathlist = subset.as_ptr().cast());
         cheapest(copy)?;
         let chosen = rel.cheapest_total_path();
         Ok(selected.into_iter().find_map(|item| item.cast::<Path>().filter(|&path| Some(path) == chosen)))
@@ -53,11 +55,7 @@ impl<'p> RelationPaths<'p> {
             .and_then(|node| node.cast::<Path>())
             .ok_or_else(|| SiftError::invariant("missing path in relation"))?;
         let remaining = delete_ptr(list.as_ptr().cast(), path.as_ptr().cast())?;
-        crate::plan::host::client::fd_set_ptr(
-            self.rel.as_ptr().cast(),
-            crate::plan::host::fields::FD_RELOPTINFO_PATHLIST,
-            remaining,
-        );
+        set_fields!(self.rel.as_ptr().cast(), RelOptInfo, pathlist = remaining.cast());
         Ok(PathCandidate { path, owner: self.rel, partial: false })
     }
 }

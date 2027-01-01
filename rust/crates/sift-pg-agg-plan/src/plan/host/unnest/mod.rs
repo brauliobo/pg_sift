@@ -3,8 +3,10 @@ pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 pub use crate::pg::p2u;
-use crate::pg::{planner_node, required_node};
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer, list_length, list_node, node_tags, read};
+use crate::pg::{planner_node, planner_operator, required_node};
+use crate::plan::fields::{Child, child, field};
+
+use crate::plan::host::client::{fd_batch, fd_get, field_pointer, list_length, list_node, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
@@ -13,7 +15,8 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
-fn inspect_plan_or_state(n: *const PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
+use sift_pg_sys::pg as pg_type;
+fn inspect_plan_or_state(n: *mut PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
         17 => 1,
@@ -38,20 +41,22 @@ fn inspect_plan_or_state(n: *const PgNode, hint: u32, plan_tag: u8, out: &mut Si
         _ => 0,
     };
     if hint == 1 || plan_sk != 0 {
-        let cost = fd_get(n, FD_PLAN_TOTAL_COST);
-        let tl = fd_ptr(n, FD_PLAN_TARGETLIST);
-        let ql = fd_ptr(n, FD_PLAN_QUAL);
+        let cost = crate::pg::planner_node::<pg_type::Plan>(&n).map_or(0, |v| v.total_cost().to_bits() as u64);
+        let n_plan = crate::pg::planner_node::<pg_type::Plan>(&n);
+        let tl = n_plan.and_then(|v| Child::node_opt(v.targetlist())).as_ptr();
+        let ql = n_plan.and_then(|v| Child::node_opt(v.qual())).as_ptr();
         let a1 = match plan_sk {
-            1..=4 | 8 => fd_get(n, FD_SCAN_SCANRELID) as i32,
-            5 => fd_get(n, FD_JOIN_JOINTYPE) as i32,
-            6 => fd_get(n, FD_LIMIT_LIMITOPTION) as i32,
+            1..=4 | 8 => field!(&n, Scan, scanrelid) as i32,
+            5 => field!(&n, Join, jointype.0) as i32,
+            6 => field!(&n, Limit, limit_option.0) as i32,
             _ => 0,
         };
         let p2 = match plan_sk {
             2 => field_ptr(FD_INDEXSCAN_INDEXQUALORIG),
             3 => {
-                let rc = fd_get(n, FD_INDEXONLYSCAN_RECHECKQUAL);
-                let iq = fd_get(n, FD_INDEXONLYSCAN_INDEXQUAL);
+                let n_index_only_scan = crate::pg::planner_node::<pg_type::IndexOnlyScan>(&n);
+                let rc = n_index_only_scan.and_then(|v| Child::node_opt(v.recheckqual())).as_ptr() as u64;
+                let iq = n_index_only_scan.and_then(|v| Child::node_opt(v.indexqual())).as_ptr() as u64;
                 u2p(if rc != 0 { rc } else { iq })
             }
             4 => field_ptr(FD_BITMAPHEAPSCAN_BITMAPQUALORIG),
@@ -71,9 +76,10 @@ fn inspect_plan_or_state(n: *const PgNode, hint: u32, plan_tag: u8, out: &mut Si
         pack!(out, i32s = [plan_sk, a1]);
         pack!(out, ptrs = [tl, ql, p2, p3]);
     } else if hint == 2 || state_sk != 0 {
-        let pl = fd_ptr(n, FD_PLANSTATE_PLAN);
-        let lt = fd_ptr(n, FD_PLANSTATE_LEFTTREE);
-        let rt = fd_ptr(n, FD_PLANSTATE_RIGHTTREE);
+        let n_plan_state = crate::pg::planner_node::<pg_type::PlanState>(&n);
+        let pl = n_plan_state.and_then(|v| Child::node_opt(v.plan())).as_ptr();
+        let lt = n_plan_state.and_then(|v| Child::node_opt(v.lefttree())).as_ptr();
+        let rt = n_plan_state.and_then(|v| Child::node_opt(v.righttree())).as_ptr();
         let p3 = match state_sk {
             1 => field_ptr(FD_SUBQUERYSCANSTATE_SUBPLAN),
             2 => {
@@ -111,7 +117,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
     }
     let (_, ast_tag, plan_tag, _, _) = node_tags(n, false);
     if hint != 0 {
-        inspect_plan_or_state(n, hint, plan_tag, &mut out);
+        inspect_plan_or_state(n.cast_mut(), hint, plan_tag, &mut out);
         return Ok(out);
     }
     let nu = n.cast_mut();
@@ -140,7 +146,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         8 => decode(n, &mut out, 3, PARAM_NODE),
         9 => {
             out.tag = 4;
-            out.i32s[0] = fd_get(n, FD_OPEXPR_LOCATION) as i32;
+            out.i32s[0] = planner_operator(&nu).map_or(0, |v| v.location() as i32);
             out.u32s[0] = read::op_no(nu) as u32;
             out.u32s[1] = read::op_funcid(nu) as u32;
             out.u32s[2] = read::op_resulttype(nu) as u32;
@@ -150,9 +156,9 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         10 => {
             let node = planner_node(&nu);
             out.tag = 5;
-            out.i32s[0] = fd_get(n, FD_FUNCEXPR_FUNCFORMAT) as i32;
-            out.i32s[1] = fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) as i32;
-            out.i32s[2] = fd_get(n, FD_FUNCEXPR_LOCATION) as i32;
+            out.i32s[0] = field!(&nu, FuncExpr, funcformat.0) as i32;
+            out.i32s[1] = u64::from(field!(&nu, FuncExpr, funcvariadic)) as i32;
+            out.i32s[2] = field!(&nu, FuncExpr, location) as i32;
             out.u32s[0] = read::func_id(node) as u32;
             out.u32s[1] = read::func_resulttype(node) as u32;
             out.u32s[2] = read::func_inputcollid(node) as u32;
@@ -244,7 +250,7 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
             let fl = u32::from(read::query_has_aggs(node) != 0)
                 | (u32::from(read::query_has_window_funcs(node) != 0) << 1)
                 | (u32::from(read::query_has_target_srfs(node) != 0) << 2)
-                | (u32::from(fd_get(n, FD_QUERY_HASFORUPDATE) != 0) << 3)
+                | (u32::from(field!(&nu, Query, has_for_update)) << 3)
                 | (u32::from(read::query_has_modifying_cte(node) != 0) << 4)
                 | (u32::from(read::query_has_sub_links(node) != 0) << 5)
                 | (u32::from(!gc.is_null()) << 6)
@@ -319,18 +325,19 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         }
         18 => {
             out.tag = 32;
-            out.ptrs[0] = field_pointer(n.cast(), FD_COALESCEEXPR_ARGS);
+            out.ptrs[0] = child!(&nu, CoalesceExpr, args).as_ptr().cast();
         }
         44 => out.tag = 33,
         40 => {
             decode(n, &mut out, 34, [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)]);
         }
         45 => {
-            let fe = fd_ptr(n, FD_JSONEXPR_FORMATTED_EXPR);
-            let ps = fd_ptr(n, FD_JSONEXPR_PATH_SPEC);
-            let pv = fd_ptr(n, FD_JSONEXPR_PASSING_VALUES);
-            let oe = fd_ptr(n, FD_JSONEXPR_ON_EMPTY);
-            let oer = fd_ptr(n, FD_JSONEXPR_ON_ERROR);
+            let json = crate::pg::required_node::<pg_type::JsonExpr>(&nu)?;
+            let fe = json.formatted_expr().as_ptr();
+            let ps = json.path_spec().as_ptr();
+            let pv = json.passing_values().as_ptr().cast();
+            let oe = json.on_empty();
+            let oer = json.on_error();
             out.tag = 35;
             pack!(out, ptrs = [fe, ps, pv]);
             out.ptrs[3] = if !oe.is_null() {
@@ -346,32 +353,34 @@ pub fn node_inspect_hint(n: *const PgNode, hint: u32) -> Result<SiftUnPgNode, Si
         }
         46 => {
             out.tag = 36;
-            out.ptrs[0] = field_pointer(n.cast(), FD_ARRAYEXPR_ELEMENTS);
+            out.ptrs[0] = child!(&nu, ArrayExpr, elements).as_ptr().cast();
         }
         37 => out.tag = 37,
         47 => {
-            let jt = fd_get(n, FD_SPECIALJOININFO_JOINTYPE);
-            let mr = fd_ptr(n, FD_SPECIALJOININFO_MIN_RIGHTHAND);
+            let n_special_join_info = crate::pg::planner_node::<pg_type::SpecialJoinInfo>(&nu);
+            let jt = n_special_join_info.map(|v| v.jointype().0).unwrap_or_default() as u64;
+            let mr = n_special_join_info.and_then(|v| Child::node_opt(v.min_righthand())).as_ptr();
             out.tag = 38;
             out.i32s[0] = jt as i32;
             out.ptrs[0] = mr.cast();
         }
         25 => {
             out.tag = 39;
-            out.ptrs[0] = field_pointer(n.cast(), FD_COMMONTABLEEXPR_CTEQUERY);
+            out.ptrs[0] = child!(&nu, CommonTableExpr, ctequery).as_ptr().cast();
         }
         48 => {
             out.tag = 40;
             out.i32s[0] = fd_get(n, FD_PLANNERPARAMITEM_PARAMID) as i32;
         }
         49 => {
-            let no = fd_get(n, FD_NESTLOOPPARAM_PARAMNO);
-            let val = fd_ptr(n, FD_NESTLOOPPARAM_PARAMVAL);
+            let n_nest_loop_param = crate::pg::planner_node::<pg_type::NestLoopParam>(&nu);
+            let no = n_nest_loop_param.map(|v| v.paramno()).unwrap_or_default() as u64;
+            let val = n_nest_loop_param.and_then(|v| Child::node_opt(v.paramval())).as_ptr();
             out.tag = 41;
             out.i32s[0] = no as i32;
             out.ptrs[0] = val.cast();
         }
-        _ => inspect_plan_or_state(n, 0, plan_tag, &mut out),
+        _ => inspect_plan_or_state(n.cast_mut(), 0, plan_tag, &mut out),
     }
     Ok(out)
 }

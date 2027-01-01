@@ -1,18 +1,17 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::u2p;
-use crate::pg::NodeOpt;
-use crate::pg::planner_node;
+use crate::pg::{NodeOpt, planner_node};
+use crate::plan::fields::Child;
 use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_ptr, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
     match ty {
@@ -22,29 +21,18 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
     }
 }
 pub fn path_whole_sub(p: Option<PgRef<'_, sys::Path>>, mode: u64) -> Result<u64, SiftError> {
-    let p = p.as_ptr().cast::<PgNode>().cast_const();
-    let ap = pg::unique_subpath(p.cast_mut())?;
-    if !ap.is_null() {
-        return Ok((ap) as usize as u64);
+    let unique = pg::unique_subpath(p.as_ptr().cast())?;
+    if !unique.is_null() {
+        return Ok(unique as u64);
     }
-    let pt = node_tags(p, false).3;
-    Ok(match pt {
-        28 => fd_get(p, FD_AGGPATH_SUBPATH),
-        26 => fd_get(p, FD_GROUPPATH_SUBPATH),
-        29 => fd_get(p, FD_GROUPINGSETSPATH_SUBPATH),
-        31 => fd_get(p, FD_WINDOWAGGPATH_SUBPATH),
-        24 => fd_get(p, FD_SORTPATH_SUBPATH),
-        25 => fd_get(p, FD_INCREMENTALSORTPATH_SPATH_SUBPATH),
-        22 => fd_get(p, FD_PROJECTIONPATH_SUBPATH),
-        23 => fd_get(p, FD_PROJECTSETPATH_SUBPATH),
-        17 => fd_get(p, FD_MATERIALPATH_SUBPATH),
-        19 => fd_get(p, FD_UNIQUEPATH_SUBPATH),
-        20 => fd_get(p, FD_GATHERPATH_SUBPATH),
-        21 => fd_get(p, FD_GATHERMERGEPATH_SUBPATH),
-        18 if mode == 1 => fd_get(p, FD_MEMOIZEPATH_SUBPATH),
-        36 if mode == 2 => fd_get(p, FD_LIMITPATH_SUBPATH),
-        _ => 0,
-    })
+    let input = p.and_then(|path| {
+        path.whole_input().or_else(|| match mode {
+            1 => path.cast::<sys::MemoizePath>()?.subpath(),
+            2 => path.cast::<sys::LimitPath>()?.subpath(),
+            _ => None,
+        })
+    });
+    Ok(input.as_ptr() as u64)
 }
 pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
     match plan_tag {
@@ -100,10 +88,9 @@ pub fn operator(a: Option<PgRef<'_, sys::OpExpr>>) -> Result<[u64; 4], SiftError
     Ok([on, (len & 0xFFFF_FFFF) | (ic << 32), (a0) as usize as u64, (a1) as usize as u64])
 }
 pub fn function(a: Option<PgRef<'_, sys::FuncExpr>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let fid = fd_get(p, FD_FUNCEXPR_FUNCID);
-    let va = fd_get(p, FD_FUNCEXPR_FUNCVARIADIC);
-    let args = fd_ptr(p, FD_FUNCEXPR_ARGS);
+    let fid = a.map(|v| v.funcid()).unwrap_or_default() as u64;
+    let va = u64::from(a.map(|v| v.funcvariadic()).unwrap_or_default());
+    let args = a.and_then(|v| Child::node_opt(v.args())).as_ptr();
     let len = list_length(args.cast());
     let a0 = if !args.is_null() { list_ptr(args.cast(), 0).cast::<PgNode>() } else { ptr::null_mut() };
     Ok([fid | (u64::from(va != 0) << 32), len, (args) as usize as u64, (a0) as usize as u64])
@@ -124,12 +111,11 @@ pub fn parameter(a: u64, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn case_expr(a: Option<PgRef<'_, sys::CaseExpr>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let args = fd_get(p, FD_CASEEXPR_ARGS);
-    let arg = fd_get(p, FD_CASEEXPR_ARG);
-    let def = fd_get(p, FD_CASEEXPR_DEFRESULT);
-    let ct = fd_get(p, FD_CASEEXPR_CASETYPE);
-    let cc = fd_get(p, FD_CASEEXPR_CASECOLLID);
+    let args = a.and_then(|v| Child::node_opt(v.args())).as_ptr() as u64;
+    let arg = a.and_then(|v| Child::node_opt(v.arg())).as_ptr() as u64;
+    let def = a.and_then(|v| Child::node_opt(v.defresult())).as_ptr() as u64;
+    let ct = a.map(|v| v.casetype()).unwrap_or_default() as u64;
+    let cc = a.map(|v| v.casecollid()).unwrap_or_default() as u64;
     Ok([args, arg, def, ct | (cc << 32)])
 }
 pub fn case_when(a: Option<PgRef<'_, sys::CaseWhen>>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
@@ -141,13 +127,11 @@ pub fn case_when(a: Option<PgRef<'_, sys::CaseWhen>>, b: NodeOpt<'_>) -> Result<
 }
 #[inline]
 pub fn target(a: Option<PgRef<'_, sys::TargetEntry>>) -> Result<[u64; 4], SiftError> {
-    let borrowed = a;
-    let a = a.as_ptr().cast::<PgNode>();
     Ok([
-        fd_get(a, FD_TARGETENTRY_EXPR),
-        read::tle_resno(borrowed),
-        read::tle_resjunk(borrowed),
-        read::tle_sortgroupref(borrowed),
+        a.and_then(|v| Child::node_opt(v.expr())).as_ptr() as u64,
+        read::tle_resno(a),
+        read::tle_resjunk(a),
+        read::tle_sortgroupref(a),
     ])
 }
 #[inline]
@@ -214,17 +198,15 @@ pub fn query_tree(a: u64) -> Result<[*mut PgNode; 4], SiftError> {
     Ok([ct, fl, ql, ptr::null_mut()])
 }
 pub fn set_operation(a: Option<PgRef<'_, sys::SetOperationStmt>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let sop = fd_get(p, FD_SETOPERATIONSTMT_OP);
-    let all = fd_get(p, FD_SETOPERATIONSTMT_ALL);
-    let l = fd_get(p, FD_SETOPERATIONSTMT_LARG);
-    let r = fd_get(p, FD_SETOPERATIONSTMT_RARG);
+    let sop = a.map(|v| v.op().0).unwrap_or_default() as u64;
+    let all = u64::from(a.map(|v| v.all()).unwrap_or_default());
+    let l = a.and_then(|v| Child::node_opt(v.larg())).as_ptr() as u64;
+    let r = a.and_then(|v| Child::node_opt(v.rarg())).as_ptr() as u64;
     Ok([u64::from(sop == 1 && all != 0), l, r, 0])
 }
 pub fn cte(a: Option<PgRef<'_, sys::CommonTableExpr>>, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let cq = fd_get(p, FD_COMMONTABLEEXPR_CTEQUERY);
-    let cn = fd_ptr(p, FD_COMMONTABLEEXPR_CTENAME);
+    let cq = a.and_then(|v| Child::node_opt(v.ctequery())).as_ptr() as u64;
+    let cn = a.and_then(|v| Child::node_opt(v.ctename())).as_ptr();
     let eq = if !b.is_null() && !cn.is_null() {
         unsafe { CStr::from_ptr(cn.cast::<c_char>()) == CStr::from_ptr(b.cast::<c_char>()) }
     } else {
@@ -235,15 +217,15 @@ pub fn cte(a: Option<PgRef<'_, sys::CommonTableExpr>>, b: *mut PgNode) -> Result
 #[inline]
 pub fn restriction(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
-    let cl = fd_get(p, FD_RESTRICTINFO_CLAUSE);
-    let cj = fd_get(p, FD_RESTRICTINFO_CAN_JOIN);
-    let hj = fd_get(p, FD_RESTRICTINFO_HASHJOINOPERATOR);
-    let mop = fd_get(p, FD_RESTRICTINFO_MERGEOPFAMILIES);
-    let ipd = fd_get(p, FD_RESTRICTINFO_IS_PUSHED_DOWN);
-    let pc = fd_get(p, FD_RESTRICTINFO_PSEUDOCONSTANT);
-    let icl = fd_get(p, FD_RESTRICTINFO_IS_CLONE);
-    let cr = fd_get(p, FD_RESTRICTINFO_CLAUSE_RELIDS);
-    let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
+    let cl = a.and_then(|v| Child::node_opt(v.clause())).as_ptr() as u64;
+    let cj = u64::from(a.map(|v| v.can_join()).unwrap_or_default());
+    let hj = a.map(|v| v.hashjoinoperator()).unwrap_or_default() as u64;
+    let mop = a.and_then(|v| Child::node_opt(v.mergeopfamilies())).as_ptr() as u64;
+    let ipd = u64::from(a.map(|v| v.is_pushed_down()).unwrap_or_default());
+    let pc = u64::from(a.map(|v| v.pseudoconstant()).unwrap_or_default());
+    let icl = u64::from(a.map(|v| v.is_clone()).unwrap_or_default());
+    let cr = a.and_then(|v| Child::node_opt(v.clause_relids())).as_ptr() as u64;
+    let rr = a.and_then(|v| Child::node_opt(v.required_relids())).as_ptr() as u64;
     let rpd = if b != 0 {
         let ap = pg::pushed_down(p, u2p(b))?;
         ap
@@ -264,9 +246,9 @@ pub fn restriction(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Result<[u
 }
 pub fn restriction_relids(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
-    let or = fd_get(p, FD_RESTRICTINFO_OUTER_RELIDS);
-    let lr = fd_get(p, FD_RESTRICTINFO_LEFT_RELIDS);
-    let rr = fd_get(p, FD_RESTRICTINFO_RIGHT_RELIDS);
+    let or = a.and_then(|v| Child::node_opt(v.outer_relids())).as_ptr() as u64;
+    let lr = a.and_then(|v| Child::node_opt(v.left_relids())).as_ptr() as u64;
+    let rr = a.and_then(|v| Child::node_opt(v.right_relids())).as_ptr() as u64;
     let o3 = fd_get(
         p,
         if b == 1 {
@@ -281,21 +263,19 @@ pub fn restriction_relids(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Re
 }
 #[inline]
 pub fn equivalence(a: Option<PgRef<'_, sys::EquivalenceClass>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let hc = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_CONST);
-    let hv = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_VOLATILE);
-    let bk = fd_get(p, FD_EQUIVALENCECLASS_EC_BROKEN);
-    let co = fd_get(p, FD_EQUIVALENCECLASS_EC_COLLATION);
-    let ms = fd_get(p, FD_EQUIVALENCECLASS_EC_MEMBERS);
-    let opf = fd_get(p, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
-    let src = fd_get(p, FD_EQUIVALENCECLASS_EC_SOURCES);
+    let hc = u64::from(a.map(|v| v.ec_has_const()).unwrap_or_default());
+    let hv = u64::from(a.map(|v| v.ec_has_volatile()).unwrap_or_default());
+    let bk = u64::from(a.map(|v| v.ec_broken()).unwrap_or_default());
+    let co = a.map(|v| v.ec_collation()).unwrap_or_default() as u64;
+    let ms = a.and_then(|v| Child::node_opt(v.ec_members())).as_ptr() as u64;
+    let opf = a.and_then(|v| Child::node_opt(v.ec_opfamilies())).as_ptr() as u64;
+    let src = a.and_then(|v| Child::node_opt(v.ec_sources())).as_ptr() as u64;
     Ok([u64::from(hc != 0) | (u64::from(hv != 0) << 1) | (u64::from(bk != 0) << 2) | (co << 32), ms, opf, src])
 }
 #[inline]
 pub fn member(a: Option<PgRef<'_, sys::EquivalenceMember>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let ex = fd_get(p, FD_EQUIVALENCEMEMBER_EM_EXPR);
-    let ic = fd_get(p, FD_EQUIVALENCEMEMBER_EM_IS_CHILD);
+    let ex = a.and_then(|v| Child::node_opt(v.em_expr())).as_ptr() as u64;
+    let ic = u64::from(a.map(|v| v.em_is_child()).unwrap_or_default());
     Ok([ex, ic, 0, 0])
 }
 #[inline]
@@ -306,9 +286,10 @@ pub fn planner(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftE
     let pr = u64_p(read::planner_parse(planner_node(&p)));
     let par = u64_p(read::planner_parent(planner_node(&p)));
     let sz = if p.is_null() { 0 } else { unsafe { sift_pg_sys::pg_planner_rel_count(p.cast()) as u64 } };
-    let hl = fd_get(p, FD_PLANNERINFO_HASLATERALRTES);
-    let hpc = fd_get(p, FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS);
-    let qsl = fd_get(p, FD_PLANNERINFO_QUAL_SECURITY_LEVEL);
+    let p_planner_info = crate::pg::required_node::<sys::PlannerInfo>(&p)?;
+    let hl = u64::from(p_planner_info.has_lateral_rtes());
+    let hpc = u64::from(p_planner_info.has_pseudo_constant_quals());
+    let qsl = p_planner_info.qual_security_level() as u64;
     Ok([pr, par, sz, u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2)])
 }
 pub fn planner_relids(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
@@ -422,11 +403,11 @@ pub(crate) fn relation_subquery_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [
     )
 }
 pub fn relation_partitions(a: Option<PgRef<'_, sys::RelOptInfo>>, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let pr = fd_ptr(p, FD_RELOPTINFO_PART_RELS);
-    let tp = fd_get(p, FD_RELOPTINFO_ROOT_PARENT);
-    let av = fd_get(p, FD_RELOPTINFO_ALLVISFRAC);
-    let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
+    let Some(rel) = a else { return Ok([0; 4]) };
+    let pr = rel.part_rels().cast::<PgNode>();
+    let tp = rel.top_parent().as_ptr() as u64;
+    let av = rel.allvisfrac().to_bits();
+    let rt = rel.reltarget().as_ptr() as u64;
     Ok([if b > 0 && !pr.is_null() { ap_host::arr_rw(pr, 8, b - 1, false, 0) } else { 0 }, tp, av, rt])
 }
 const PLANNER_KEYS_FIELDS: [u16; 4] = [

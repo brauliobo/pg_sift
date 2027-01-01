@@ -8,7 +8,8 @@ use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::hooks::runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create;
 use crate::pg::NodeOpt;
 pub use crate::pg::p2u;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr, field_pointer, list_ptr, node_tags};
+use crate::plan::fields::{child, field, set_fields};
+use crate::plan::host::client::{fd_get, list_ptr, node_tags};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::CSiftLookupReads;
@@ -25,7 +26,7 @@ pub fn jpg_node_tag(n: *const PgNode) -> Result<u64, SiftError> {
     }
     let (_, ast, _, _, _) = node_tags(n, false);
     if ast == 12 {
-        let bop = fd_get(n, FD_BOOLEXPR_BOOLOP);
+        let bop = field!(&n.cast_mut(), BoolExpr, boolop.0) as u64;
         return Ok(if bop == 0 {
             21
         } else if bop == 1 {
@@ -103,10 +104,10 @@ pub fn boolean_argument(a: NodeOpt<'_>) -> NodeOpt<'_> {
     let arg = if pg::ast_is_not(a.as_ptr()) != 0 {
         pg::ast_not_arg(a.as_ptr())
     } else if node_tags(a.as_ptr(), false).1 == 14 {
-        let args = field_pointer(a.as_ptr(), FD_SCALARARRAYOPEXPR_ARGS);
+        let args = child!(&a.as_ptr(), ScalarArrayOpExpr, args).as_ptr();
         list_ptr(args.cast(), 0).cast()
     } else {
-        fd_ptr(a.as_ptr(), FD_BOOLEXPR_ARGS)
+        child!(&a.as_ptr(), BoolExpr, args).as_ptr()
     };
     // SAFETY: the argument is a child of the input expression.
     unsafe { crate::pg::borrow_node(arg) }
@@ -191,15 +192,15 @@ pub fn reset_expr_context(a: u64) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub fn set_exprcontext_ecxt_outertuple(a: u64, b: *mut PgNode) -> Result<u64, SiftError> {
-    fd_set_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_OUTERTUPLE, b);
+    set_fields!(u2p(a), ExprContext, ecxt_outertuple = b.cast());
     Ok(0)
 }
 pub fn set_exprcontext_ecxt_innertuple(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_INNERTUPLE, b);
+    set_fields!(a, ExprContext, ecxt_innertuple = b.cast());
     Ok(0)
 }
 pub fn set_exprcontext_ecxt_scantuple(a: u64, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    fd_set_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_SCANTUPLE, b.as_ptr());
+    set_fields!(u2p(a), ExprContext, ecxt_scantuple = b.as_ptr().cast());
     Ok(0)
 }
 pub fn finish_node(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
@@ -213,9 +214,9 @@ pub fn finish_node(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Resul
                 _ => crate::plan::host::inlines::reset_expr_context,
             })(a)?;
         }
-        3 => fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_SCANTUPLE, b),
-        4 => fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_OUTERTUPLE, b),
-        5 => fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_INNERTUPLE, b),
+        3 => set_fields!(a, ExprContext, ecxt_scantuple = b.cast()),
+        4 => set_fields!(a, ExprContext, ecxt_outertuple = b.cast()),
+        5 => set_fields!(a, ExprContext, ecxt_innertuple = b.cast()),
         _ => {
             pg::runtime_keys(a, b, g(0) as i64)?;
         }
@@ -257,9 +258,9 @@ pub fn explain_unsigned<T>(
 pub fn update_expression(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64; 4], SiftError> {
     let out = [0u64; 4];
     if c == 0 {
-        fd_set_ptr(a, FD_CASEWHEN_RESULT, b);
+        set_fields!(a, CaseWhen, result = b.cast());
     } else {
-        let args = field_pointer(a, FD_SCALARARRAYOPEXPR_ARGS);
+        let args = child!(&a, ScalarArrayOpExpr, args).as_ptr();
         crate::plan::host::client::list_replace(args.cast(), 1, b);
     };
     Ok(out)
@@ -275,7 +276,7 @@ pub fn make_target_entry(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok((pg::target_entry(u2p(a), b as i64, ptr::null_mut(), 0, 0)?) as usize as u64)
 }
 pub fn exprcontext_ecxt_per_tuple_memory(a: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(fd_ptr(u2p(a), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY))
+    Ok(crate::pg::required_node::<sys::ExprContext>(&u2p(a))?.ecxt_per_tuple_memory().cast())
 }
 pub fn copy_datum(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
     pg::copy_datum(a, i64::from(b != 0), value0 as i64)
@@ -287,31 +288,31 @@ pub fn boolean_value(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(inspect::boolean_value(a.as_ptr()))
 }
 pub fn relabeltype_arg(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_RELABELTYPE_ARG))
+    Ok(child!(&a, RelabelType, arg).as_ptr() as u64)
 }
 pub fn sqlvaluefunction_op(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(fd_get(a, FD_SQLVALUEFUNCTION_OP) == 2))
+    Ok(u64::from(field!(&a, SQLValueFunction, op.0) as u64 == 2))
 }
 pub fn subplan_plan_id(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_SUBPLAN_PLAN_ID))
+    Ok(field!(&a, SubPlan, plan_id) as u64)
 }
 pub fn coerceviaio_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(fd_get(a.as_ptr(), FD_COERCEVIAIO_ARG))
+    Ok(child!(&a.as_ptr(), CoerceViaIO, arg).as_ptr() as u64)
 }
 pub fn booleantest_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(fd_get(a.as_ptr(), FD_BOOLEANTEST_ARG))
+    Ok(child!(&a.as_ptr(), BooleanTest, arg).as_ptr() as u64)
 }
 pub fn rangetblref_rtindex(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_RANGETBLREF_RTINDEX))
+    Ok(field!(&a, RangeTblRef, rtindex) as u64)
 }
 pub fn pathkey_pk_eclass(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(fd_get(a, FD_PATHKEY_PK_ECLASS)))
+    Ok(child!(&a, PathKey, pk_eclass).as_ptr())
 }
 pub fn pathkeys_contained(a: u64, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::pathkeys_contained(u2p(a), b.as_ptr())
 }
 pub fn pathtarget_exprs(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_PATHTARGET_EXPRS))
+    Ok(child!(&a, PathTarget, exprs).as_ptr() as u64)
 }
 pub fn grouppathextradata_havingqual(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_GROUPPATHEXTRADATA_HAVINGQUAL))

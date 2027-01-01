@@ -1,6 +1,8 @@
+use crate::plan::fields::child;
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys as pg;
 pub(crate) mod read {
     use sift_abi::{PgList, PgNode};
@@ -320,20 +322,19 @@ fn emit_list<E>(
     Ok(false)
 }
 pub(crate) fn extra_expr_children(node: *const PgNode, ast: u8) -> Option<([*mut PgNode; 2], [*mut PgNode; 2])> {
-    use crate::plan::host::fields::{
-        FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_RANGETBLFUNCTION_FUNCEXPR, FD_SETOPERATIONSTMT_LARG,
-        FD_SETOPERATIONSTMT_RARG, FD_SUBPLAN_ARGS, FD_SUBPLAN_TESTEXPR, FD_WINDOWCLAUSE_ENDOFFSET,
-        FD_WINDOWCLAUSE_ORDERCLAUSE, FD_WINDOWCLAUSE_PARTITIONCLAUSE, FD_WINDOWCLAUSE_STARTOFFSET,
-    };
+    let node = node.cast_mut();
     let n = ptr::null_mut();
     Some(match ast {
-        5 => ([n, n], [fd_ptr(node, FD_SETOPERATIONSTMT_LARG), fd_ptr(node, FD_SETOPERATIONSTMT_RARG)]),
-        26 => ([n, n], [fd_ptr(node, FD_RANGETBLFUNCTION_FUNCEXPR), n]),
-        27 => ([fd_ptr(node, FD_SUBPLAN_ARGS), n], [fd_ptr(node, FD_SUBPLAN_TESTEXPR), n]),
-        28 => ([fd_ptr(node, FD_ALTERNATIVESUBPLAN_SUBPLANS), n], [n, n]),
+        5 => ([n, n], [child!(&node, SetOperationStmt, larg).as_ptr(), child!(&node, SetOperationStmt, rarg).as_ptr()]),
+        26 => ([n, n], [child!(&node, RangeTblFunction, funcexpr).as_ptr(), n]),
+        27 => ([child!(&node, SubPlan, args).as_ptr(), n], [child!(&node, SubPlan, testexpr).as_ptr(), n]),
+        28 => ([child!(&node, AlternativeSubPlan, subplans).as_ptr(), n], [n, n]),
         63 => (
-            [fd_ptr(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE), fd_ptr(node, FD_WINDOWCLAUSE_ORDERCLAUSE)],
-            [fd_ptr(node, FD_WINDOWCLAUSE_STARTOFFSET), fd_ptr(node, FD_WINDOWCLAUSE_ENDOFFSET)],
+            [
+                child!(&node, WindowClause, partition_clause).as_ptr(),
+                child!(&node, WindowClause, order_clause).as_ptr(),
+            ],
+            [child!(&node, WindowClause, start_offset).as_ptr(), child!(&node, WindowClause, end_offset).as_ptr()],
         ),
         _ => return None,
     })

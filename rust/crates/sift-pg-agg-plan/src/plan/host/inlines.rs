@@ -1,9 +1,12 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, planner_node};
+use crate::plan::fields::{child, set_fields};
+
 use crate::hooks;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::bridge::support;
-use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr};
+use crate::plan::host::client::{
+    fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, list_length, read, struct_size,
+};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::scope::route_cache;
@@ -14,6 +17,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, pg_try_call};
 use sift_pg_base::{guard, host_result};
+use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     static sift_ap_hyb_index_text: sift_pg_agg_exec::abi::spec::HybridIndexTextFn;
 }
@@ -210,7 +214,7 @@ pub fn sift_merge_outer_presorted(m: *const sift_abi::PgNode) -> Result<u64, Sif
 }
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 pub fn reset_expr_context(ec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    let ptm = fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+    let ptm = crate::pg::required_node::<pg_type::ExprContext>(&ec)?.ecxt_per_tuple_memory();
     // SAFETY: `ptm` is the live per-tuple memory context of `ec`.
     unsafe { externs::MemoryContextReset(ptm.cast()) };
     Ok(())
@@ -407,20 +411,19 @@ pub fn sift_agg_join_hash_outer_first(h: *const sift_abi::PgNode) -> bool {
     if sift_agg_join_keeps_side(jt, true) {
         return true;
     }
-    f64::from_bits(read::path_startup(crate::pg::planner_node(&op)))
-        < f64::from_bits(read::path_total(crate::pg::planner_node(&ip)))
+    f64::from_bits(read::path_startup(planner_node(&op))) < f64::from_bits(read::path_total(planner_node(&ip)))
 }
 pub fn sift_agg_join_merge_sorts_outer(m: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if fd_get(m, FD_MERGEPATH_OUTERSORTKEYS) == 0 {
+    if child!(&m.cast_mut(), MergePath, outersortkeys).is_none() {
         return Ok(false);
     }
     Ok(sift_merge_outer_presorted(m)? == 0)
 }
 pub fn sift_agg_join_rels_of(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    let par = read::path_parent(crate::pg::planner_node(&p.cast_mut()));
-    let rk = fd_get(par.cast_const().cast(), FD_RELOPTINFO_RELOPTKIND);
-    let top = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_ROOT_PARENT_RELIDS);
-    let rids = fd_ptr(par.cast_const().cast(), FD_RELOPTINFO_RELIDS);
+    let par = read::path_parent(planner_node(&p.cast_mut()));
+    let rk = planner_node::<pg_type::RelOptInfo>(&par.cast()).map_or(0, |v| v.reloptkind().0 as u64);
+    let top = child!(&par.cast(), RelOptInfo, top_parent_relids).as_ptr();
+    let rids = child!(&par.cast(), RelOptInfo, relids).as_ptr();
     let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
     src
 }
@@ -576,26 +579,31 @@ pub(crate) fn scalar_array(
     collation: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let args = pg::list2(left, right)?;
-    let expr = new_node(
-        18,
-        [
-            (FD_SCALARARRAYOPEXPR_OPNO, operator),
-            (FD_SCALARARRAYOPEXPR_OPFUNCID, function),
-            (FD_SCALARARRAYOPEXPR_USEOR, 1),
-            (FD_SCALARARRAYOPEXPR_INPUTCOLLID, collation),
-        ],
-    )?;
-    fd_set_ptr(expr, FD_SCALARARRAYOPEXPR_ARGS, args);
-    fd_set(expr, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
+    let expr = pg::make_or_copy(18, ptr::null_mut())?;
+    set_fields!(
+        expr,
+        ScalarArrayOpExpr,
+        opno = operator as _,
+        opfuncid = function as _,
+        useOr = true,
+        inputcollid = collation as _,
+        args = args.cast(),
+        location = -1
+    );
     Ok(expr)
 }
 pub(crate) fn extern_param(id: u64, typ: u64, typmod: u64, coll: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let node = new_node(
-        8,
-        [(FD_PARAM_PARAMKIND, 0), (FD_PARAM_PARAMID, id), (FD_PARAM_PARAMTYPE, typ), (FD_PARAM_PARAMTYPMOD, typmod)],
-    )?;
-    super::client::fd_set(node, FD_PARAM_PARAMCOLLID, coll);
-    super::client::fd_set(node, FD_PARAM_LOCATION, (-1i64) as u64);
+    let node = pg::make_or_copy(8, ptr::null_mut())?;
+    set_fields!(
+        node,
+        Param,
+        paramkind = pg_type::ParamKind(0),
+        paramid = id as _,
+        paramtype = typ as _,
+        paramtypmod = typmod as _,
+        paramcollid = coll as _,
+        location = -1
+    );
     Ok(node)
 }
 use crate::plan::host::join::u2p;

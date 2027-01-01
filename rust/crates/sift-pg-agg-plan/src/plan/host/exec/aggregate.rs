@@ -1,7 +1,10 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::planner_node;
+
 use super::u2p;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{
+    arr_rw, fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, struct_size,
+};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, operations, pg};
 use core::ffi::{c_int, c_void};
@@ -11,6 +14,7 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{AclResult, GetUserId, NullableDatum, get_func_name, resolve_aggregate_transtype};
 #[repr(C)]
 struct ApHugeBytes {
@@ -186,7 +190,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     b1[5],
                     b1[6],
                     b1[7],
-                    fd_get(ref_p.cast_const().cast(), FD_AGGREF_INPUTCOLLID),
+                    planner_node::<pg_type::Aggref>(&ref_p.cast()).map_or(0, |v| v.inputcollid() as u64),
                 ]
             };
             let mut cat =
@@ -357,7 +361,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let tlen = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TLEN);
             let gacx = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_CX);
             if tbv == 0 && nv != ov {
-                let ptm = fd_ptr(gacx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+                let ptm = crate::pg::required_node::<pg_type::ExprContext>(&gacx)?.ecxt_per_tuple_memory();
                 if !nl {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
                     let mut ea = crate::plan::host::operations::ApStarBuild {
@@ -436,7 +440,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
         }
         3 => {
             let tmp = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_TMP);
-            let ptm = fd_ptr(tmp, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+            let ptm = crate::pg::required_node::<pg_type::ExprContext>(&tmp)?.ecxt_per_tuple_memory();
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
             if a.kind == 0 {
                 let buf = a.input.cast::<ApHugeBytes>();

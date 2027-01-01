@@ -1,14 +1,16 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::{NodeOpt, planner_node};
+use crate::plan::fields::child;
+
 use crate::hooks::sift_dkey_datum_type;
 use crate::hooks::store_ops_for_oid;
 use crate::ile::jsonb::{quiet_param_impl, sift_agg_has_jsonb_srf};
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::safety::agg_aggref_trans_raises;
 use crate::ile::{host_spec, safety};
-use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggRel};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
-use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
+use crate::plan::host::client::{fd_get, fd_ptr, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, pg};
@@ -29,8 +31,8 @@ use safety::agg_query_dropped_may_raise;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as pg_type;
 pub(crate) mod checks;
 #[inline]
 fn write_col(dst: &mut CSiftAggCol, col: Option<CSiftAggCol>) -> bool {
@@ -192,7 +194,7 @@ pub(crate) fn custom_scan_indexes(scan: NodeOpt<'_>) -> Result<*mut PgNode, Sift
     let flags = inspect::method_flags(cs.cast_const().cast());
     let has_spec = ((flags >> 2) & 1) != 0;
     let is_sc = ((flags >> 1) & 1) != 0;
-    let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
+    let cp = child!(&cs, CustomScan, custom_private).as_ptr();
     let mut oids = ptr::null_mut::<PgNode>();
     if has_spec {
         let sp = host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
@@ -234,7 +236,7 @@ pub(crate) fn refuse_single(plan: NodeOpt<'_>, detail: NodeOpt<'_>) -> Result<()
     let p = plan.as_ptr();
     let why = fd_get(p, FD_AGGPLAN_WHY);
     let rl = fd_ptr(p, FD_AGGPLAN_REL);
-    let tup = fd_get(rl, FD_RELOPTINFO_TUPLES);
+    let tup = planner_node::<pg_type::RelOptInfo>(&rl).map_or(0, |v| v.tuples().to_bits() as u64);
     // SAFETY: the arm is a static string.
     let arm = unsafe { PgRef::from_raw(c"single".as_ptr().cast_mut().cast()) };
     unsafe { sift_agg_arm_refused_rows(arm, why as u32, detail, f64::from_bits(tup)) }

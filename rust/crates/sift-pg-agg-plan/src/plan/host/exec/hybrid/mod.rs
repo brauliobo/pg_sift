@@ -1,9 +1,14 @@
 pub use crate::hooks::key_value;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+
+use crate::plan::fields::{child, set_fields};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::{inspect, invoke, pg, snapshot};
 use crate::plan::node::direct::tuplestore_gettupleslot;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::u2p;
@@ -18,7 +23,6 @@ use crate::hooks::{
     sift_rank_begin, sift_rank_feedback, sift_rank_next, sift_rank_ties, sift_shared_dir, sift_state_close,
     sift_state_open, sift_state_open_dir, sift_state_open_shared, sift_vis_fetch,
 };
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size};
 use crate::plan::host::externs::{ExecIndexBuildScanKeys, deparse_expression, sift_ap_s1_cb};
 use crate::plan::host::fields::*;
 use core::ffi::{c_int, c_void};
@@ -75,7 +79,6 @@ use crate::plan::hybrid::bitmask::CSiftMatchKeys;
 use core::cell::Cell;
 use sift_abi::handles::{SiftAggParShape, SiftAggScanStats, SiftPar, SiftStoreSchema, SiftVis};
 use sift_pg_agg_exec::abi::par::{CSiftAggParEngine, CSiftAggParOwner};
-use sift_pg_base::pg::borrow::PgRef;
 #[repr(C)]
 pub(crate) struct HybridFields<'a> {
     rs: &'a Cell<*mut PgNode>,
@@ -120,7 +123,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
         1 => {
             let hp = a.hybrid_fields();
             if !a.input.is_null() {
-                let qcx = fd_ptr(a.context.cast_const().cast(), FD_ESTATE_ES_QUERY_CXT);
+                let qcx = crate::pg::required_node::<pg_type::EState>(&a.context.cast())?.es_query_cxt();
                 let own = crate::plan::host::invoke::caught!(
                     sift_rs_own,
                     qcx.cast(),
@@ -161,8 +164,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let hs = pg::table_slot(p2.cast())?;
             hp.iinfo.set(ii.cast());
             hp.heapslot.set(hs.cast());
-            let es = fd_ptr(a.state.cast_const().cast(), FD_PLANSTATE_STATE);
-            let qcx = fd_ptr(es, FD_ESTATE_ES_QUERY_CXT);
+            let es = child!(&a.state.cast(), PlanState, state).as_ptr();
+            let qcx = crate::pg::required_node::<pg_type::EState>(&es)?.es_query_cxt();
             let ec1 = pg::expr_context(es.cast())?;
             let ec2 = pg::expr_context(es.cast())?;
             let mcx = unsafe {
@@ -313,29 +316,32 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             let jd = mk(40)?; // JoinDomain
             let rte = mk(2)?; // RangeTblEntry
             let jds = pg::list1(jd)?;
-            let es = field_pointer(a.state, FD_PLANSTATE_STATE);
-            let bp = fd_get(es.cast_const().cast(), FD_ESTATE_ES_PARAM_LIST_INFO);
-            fd_set(glob, FD_PLANNERGLOBAL_BOUNDPARAMS, bp);
-            fd_set(q, FD_QUERY_COMMANDTYPE, 1); // CMD_SELECT
-            fd_set_batch(
+            let state = a.state.cast();
+            let plan = crate::pg::required_node::<pg_type::PlanState>(&state)?;
+            let bp = plan.state().map(|es| es.es_param_list_info()).unwrap_or_default();
+            set_fields!(glob, PlannerGlobal, boundParams = bp);
+            set_fields!(
                 r,
-                [
-                    (FD_PLANNERINFO_PARSE, (q) as usize as u64),
-                    (FD_PLANNERINFO_GLOB, (glob) as usize as u64),
-                    (FD_PLANNERINFO_QUERY_LEVEL, 1),
-                    (FD_PLANNERINFO_PLANNER_CXT, (cx) as usize as u64),
-                ],
+                PlannerInfo,
+                parse = q.cast(),
+                glob = glob.cast(),
+                query_level = 1,
+                planner_cxt = cx.cast(),
+                wt_param_id = -1,
+                join_domains = jds.cast()
             );
-            fd_set(r, FD_PLANNERINFO_WT_PARAM_ID, (-1i64) as u64);
-            fd_set_ptr(r, FD_PLANNERINFO_JOIN_DOMAINS, jds);
             let relid = fd_get(a.input.cast_const().cast(), FD_RELATIONDATA_RD_ID);
-            fd_set(rte, FD_RANGETBLENTRY_RTEKIND, 0);
-            fd_set(rte, FD_RANGETBLENTRY_RELID, relid);
-            fd_set(rte, FD_RANGETBLENTRY_RELKIND, u64::from(b'r'));
-            fd_set(rte, FD_RANGETBLENTRY_RELLOCKMODE, 1);
-            fd_set(rte, FD_RANGETBLENTRY_INFROMCL, 1);
+            set_fields!(
+                rte,
+                RangeTblEntry,
+                rtekind = pg_type::RTEKind(0),
+                relid = relid as _,
+                relkind = b'r' as _,
+                rellockmode = 1,
+                inFromCl = true
+            );
             let rtbl = pg::list1(rte)?;
-            fd_set_ptr(q, FD_QUERY_RTABLE, rtbl);
+            set_fields!(q, Query, commandType = pg_type::CmdType(1), rtable = rtbl.cast());
             unsafe {
                 pg_try_call(|| {
                     addRTEPermissionInfo(fd_addr(q, FD_QUERY_RTEPERMINFOS).cast(), rte.cast());
@@ -354,8 +360,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
         9 if a.value == 1 => {
             let hp = a.hybrid_fields();
             let par = hp.par.as_ptr();
-            let es = fd_ptr(a.state.cast_const().cast(), FD_PLANSTATE_STATE);
-            let dsa = fd_ptr(es, FD_ESTATE_ES_QUERY_DSA);
+            let es = child!(&a.state.cast(), PlanState, state).as_ptr();
+            let dsa = crate::pg::required_node::<pg_type::EState>(&es)?.es_query_dsa().cast::<sift_abi::PgNode>();
             if a.flags == 3 {
                 fd_set_ptr(par.cast(), FD_SIFTPAR_SH, p2);
                 fd_set_ptr(par.cast(), FD_SIFTPAR_AREA, dsa);
@@ -393,8 +399,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             Ok(true)
         }
         9 if a.value == 2 && a.flags != 0 => {
-            let es = fd_ptr(a.state.cast_const().cast(), FD_PLANSTATE_STATE);
-            let dsa = fd_ptr(es, FD_ESTATE_ES_QUERY_DSA);
+            let es = child!(&a.state.cast(), PlanState, state).as_ptr();
+            let dsa = crate::pg::required_node::<pg_type::EState>(&es)?.es_query_dsa().cast::<sift_abi::PgNode>();
             if a.flags == 1 {
                 if a.count != 0 && !dsa.is_null() {
                     unsafe {
@@ -424,10 +430,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             )?;
             let mut run = a.output;
             if run.is_null() {
-                let ec = field_pointer(a.state, FD_PLANSTATE_PS_EXPRCONTEXT);
-                let ptm = fd_ptr(ec.cast_const().cast(), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-                let es = field_pointer(a.state, FD_PLANSTATE_STATE);
-                let snap = fd_ptr(es.cast_const().cast(), FD_ESTATE_ES_SNAPSHOT);
+                let ec = child!(&a.state.cast(), PlanState, ps_expr_context).as_ptr();
+                let ptm = crate::pg::required_node::<pg_type::ExprContext>(&ec.cast())?.ecxt_per_tuple_memory();
+                let es = child!(&a.state.cast(), PlanState, state).as_ptr();
+                let snap = crate::pg::required_node::<pg_type::EState>(&es.cast())?.es_snapshot();
                 crate::plan::host::invoke::caught!(
                     sift_agg_par_engine_make,
                     eng.cast(),

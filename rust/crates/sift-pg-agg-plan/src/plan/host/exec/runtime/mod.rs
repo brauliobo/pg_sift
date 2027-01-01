@@ -1,7 +1,8 @@
 use crate::hooks::{sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run, sift_agg_pipe_semi};
 use crate::plan::bridge::shells::sift_star_probe;
+use crate::plan::fields::set_fields;
 use crate::plan::group::node::sift_agg_group_update;
-use crate::plan::host::client::{fd_addr, fd_get, fd_set, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{fd_addr, fd_get, fd_set, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::s1::exports::{
@@ -73,7 +74,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         _ => {
             if !a.arg2.is_null() {
                 let ec = field_pointer(a.arg0, FD_SIFTAGGPGEXPR_ECONTEXT);
-                fd_set_ptr(ec, FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, p2);
+                set_fields!(ec, ExprContext, ecxt_param_list_info = p2 as _);
             }
             if a.u64s[0] != 0 {
                 fd_set(a.arg0, FD_SIFTAGGPGEXPR_RESTYPE, a.u64s[0]);

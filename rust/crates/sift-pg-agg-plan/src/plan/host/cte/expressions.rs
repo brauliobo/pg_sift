@@ -1,12 +1,14 @@
-use super::*;
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, planner_node, required_node};
+use crate::plan::fields::child;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
-use crate::plan::host::client::{fd_get, fd_ptr};
+use super::*;
+use sift_pg_sys::pg as pg_type;
+
 use crate::plan::host::operations::ApCtePredicate;
 use crate::plan::host::{fields, snapshot};
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 
 pub(crate) fn implicit_ands(node: NodeOpt<'_>) -> Result<PgListRef<'_, sift_abi::PgNode>, SiftError> {
     Ok(crate::plan::cte::leaf::node_list(implicit_and_list(node)?))
@@ -21,8 +23,8 @@ pub(crate) fn sort_expression<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> R
     Ok(unsafe { PgRef::from_raw(ap) })
 }
 pub(crate) fn group_sets<'pg>(node: NodeOpt<'pg>, other: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    let gs = fd_ptr(node.as_ptr().cast(), fields::FD_QUERY_GROUPINGSETS);
-    let gd = fd_get(node.as_ptr().cast(), fields::FD_QUERY_GROUPDISTINCT);
+    let gs = child!(&node.as_ptr().cast(), Query, grouping_sets).as_ptr();
+    let gd = u64::from(planner_node::<pg_type::Query>(&node.as_ptr().cast()).is_some_and(|v| v.group_distinct()));
     let ap = pg::group_sets(gs, gd, other as i64)?;
     Ok(unsafe { PgRef::from_raw(ap) })
 }
@@ -200,7 +202,7 @@ cte_node_ops! {
     make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u32) => pg::make_var(u64::from(varno), i64::from(attno), u64::from(typ), i64::from(typmod), u64::from(coll), u64::from(lvl))?;
     range_ref(rti: u32) => {
         let node = pg::make_or_copy(3, ptr::null_mut())?;
-        crate::plan::host::rewrite::set::range_index(crate::pg::required_node(&node)?, u64::from(rti));
+        crate::plan::host::rewrite::set::range_index(required_node(&node)?, u64::from(rti));
         node
     };
     from_expr(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::from_expr(node.as_ptr().cast(), other.as_ptr().cast())?;
@@ -210,5 +212,3 @@ cte_node_ops! {
     make_integer(node: u64) => pg::make_integer(node as i64)?;
     grouping_set(node: u64, other: NodeOpt<'pg>) => pg::grouping_set( node as i64, other.as_ptr().cast(), -1, )?;
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

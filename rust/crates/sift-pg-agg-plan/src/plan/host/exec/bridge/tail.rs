@@ -1,12 +1,14 @@
+use crate::pg::{NodeOpt, planner_node};
+
 use super::*;
-use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::node::datum;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::get_array_type;
 pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, flags: i64) -> Result<(), SiftError> {
     let s = spec;
@@ -24,8 +26,9 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
     let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
     let relation_attr = inspect::relation_attr(ix, mcol as i64);
     let (at_ty, at_tm, at_coll) = (relation_attr.ty, relation_attr.typmod, relation_attr.collation);
-    let kty = fd_get(mks, FD_CONST_CONSTTYPE);
-    let kval = fd_get(mks, FD_CONST_CONSTVALUE);
+    let mks_const = planner_node::<pg_type::Const>(&mks);
+    let kty = mks_const.map(|v| v.consttype()).unwrap_or_default() as u64;
+    let kval = mks_const.map(|v| v.constvalue()).unwrap_or_default() as u64;
     let (ks, nk) = unsafe {
         if kty != 1016 {
             let p = pg::alloc(8)?;
@@ -38,22 +41,24 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
     };
     let ops = pg::store_ops(relid, false)?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
-    let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
-    let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
+    let estate = es.cast();
+    let estate = crate::pg::required_node::<pg_type::EState>(&estate)?;
+    let snap = estate.es_snapshot();
+    let qcx = estate.es_query_cxt();
     let mut mm = SiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
     crate::plan::host::pg::key_members(
         sc,
         hp,
         ix,
         ord as i32,
-        snap,
+        snap.cast(),
         20,
         ks,
         nk as i32,
         at_ty as u32,
         core::ptr::null_mut(),
         0,
-        qcx,
+        qcx.cast(),
         false,
         (&raw mut mm).cast(),
         fd_addr(m, FD_SIFTAGGMARKER_ROUTER),

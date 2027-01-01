@@ -1,17 +1,21 @@
+use crate::pg::planner_node;
+use crate::plan::fields::{child, field};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+
 use crate::plan::abi::star;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node};
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer, list_node};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::scope::run::*;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use crate::plan::order::osa::osa_shippable;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::{GetDefaultOpClass, func_parallel, func_volatile, get_func_name};
 pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bool, SiftError> {
     match a.action {
-        1 if fd_get(a.plan.cast_const().cast(), FD_PARAM_PARAMKIND) != 1 => {
-            let pk = fd_get(a.plan.cast_const().cast(), FD_PARAM_PARAMKIND);
+        1 if planner_node::<pg_type::Param>(&a.plan.cast()).map_or(0, |v| v.paramkind().0 as u64) != 1 => {
+            let pk = planner_node::<pg_type::Param>(&a.plan.cast()).map_or(0, |v| v.paramkind().0 as u64);
             if pk != 0 || a.expression.is_null() {
                 a.action = if pk == 0 && a.kind != 0 { 2 } else { 0 };
                 return Ok(true);
@@ -96,7 +100,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                     invoke::live!(jb.cast::<sift_pg_agg_exec::abi::win_topn::CSiftJsonbOps>()).and_then(|j| j.key_leaf),
                     "jsonb ops have no key leaf",
                 )?;
-                let oid = if !tbl.is_null() { rid } else { fd_get(ix, FD_INDEXOPTINFO_INDEXOID) };
+                let oid = if !tbl.is_null() { rid } else { field!(&ix, IndexOptInfo, indexoid) as u64 };
                 i64::from(invoke::caught!(kl, oid as u32, !tbl.is_null(), a.kind as i32, a.input.cast())?)
             };
             let d = if leaf >= 0 {
@@ -159,7 +163,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let att = int_val(q.cast(), 1);
             let ops = pg::store_ops(a.value, a.flags != 0)?;
             let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
-            let key = if kind == 3 { ptr::null_mut() } else { field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL) };
+            let key = if kind == 3 { ptr::null_mut() } else { child!(&list_node(q.cast(), 2), String, sval).as_ptr() };
             let leaf: i64 = if !key.is_null() {
                 let dup = copy_string(key.cast())?;
                 let snode = pg::make_string(dup, 0)?;
