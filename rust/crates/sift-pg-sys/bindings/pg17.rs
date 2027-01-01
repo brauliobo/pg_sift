@@ -7659,6 +7659,7 @@ unsafe extern "C-unwind" {
     );
     pub fn tlist_member(node: *mut Expr, targetlist: *mut List) -> *mut TargetEntry;
     pub fn make_pathtarget_from_tlist(tlist: *mut List) -> *mut PathTarget;
+    pub fn make_tlist_from_pathtarget(target: *mut PathTarget) -> *mut List;
     pub fn copy_pathtarget(src: *mut PathTarget) -> *mut PathTarget;
     pub fn create_empty_pathtarget() -> *mut PathTarget;
     pub fn add_column_to_pathtarget(target: *mut PathTarget, expr: *mut Expr, sortgroupref: Index);

@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::{mem, pg_try_call, planner};
 use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
 
 pub(super) struct MemberArmMeta {
@@ -369,13 +370,19 @@ pub(super) fn build_member_subquery_path(meta: &MemberArmMeta, scan_rti: i32) ->
         let ov = cat::make_var(scan_rti as u64, u64::from(ty), tm as i64 as u64, u64::from(coll), (j + 2) as u64)?;
         let _ = cat::add_column(outer_pt, ov)?;
     }
-    let proj_cost =
-        unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::Path, _>(proj)? }.total_cost().to_bits();
+    // create_plan labels this projection, not the aggregate output of the full arm.
+    // SAFETY: the arm and projection live in planner memory, as does the private copy.
+    let (child, proj_cost) = unsafe {
+        let path = planner::live::<sift_pg_sys::pg::Path, _>(proj)?;
+        let mut child = *meta.subroot.cast::<PlannerInfo>();
+        child.processed_tlist = pg_try_call(|| sift_pg_sys::pg::make_tlist_from_pathtarget(inner_pt.cast()))?;
+        (mem::alloc_slice_current(&[child])?, path.total_cost().to_bits())
+    };
     let subq_path = crate::ile::make_subquery_scan_path(
         scan_rti as u64,
         u64::from(RTE_SUBQUERY),
         ptr_addr(outer_pt),
-        meta.subroot.cast(),
+        child.cast(),
         ptr_addr(proj),
         proj_cost,
     )?;

@@ -1683,6 +1683,7 @@ make_orclause
 make_pathkeys_for_sortclauses
 make_pathtarget_from_tlist
 make_range
+make_tlist_from_pathtarget
 mark_partial_aggref
 max_parallel_maintenance_workers
 max_parallel_workers
