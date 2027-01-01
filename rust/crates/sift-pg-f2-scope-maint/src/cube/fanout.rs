@@ -15,14 +15,15 @@ pub(crate) fn hash_entry(hash: &mut u64, entry: &SiftScopeL0SliceEntryC) {
     *hash = hash_bytes_seeded(record_bytes(core::slice::from_ref(entry)), *hash);
 }
 
-unsafe fn pool_bytes(pool: &SiftScopePoolC) -> usize {
+fn pool_bytes(pool: &SiftScopePoolC) -> usize {
     let data = pool.bytes.data;
+    // SAFETY: when non-null, `pool.bytes.data` is a live palloc'd buffer owned by the pool.
     let inline = if data.is_null() { 0 } else { unsafe { GetMemoryChunkSpace(data.cast()) } };
     size_of::<SiftScopePoolC>() + inline + pool.spill.file_bytes()
 }
 
-pub(crate) unsafe fn transition(pool: &SiftScopePoolC) {
-    report("directory transition", format_args!("bytes={}", unsafe { pool_bytes(pool) }));
+pub(crate) fn transition(pool: &SiftScopePoolC) {
+    report("directory transition", format_args!("bytes={}", pool_bytes(pool)));
 }
 
 #[derive(Debug)]
@@ -32,8 +33,8 @@ pub(crate) struct Fanout {
     pub(crate) hash: u64,
 }
 
-pub(crate) unsafe fn producer(b: &RustScopeBuild, em: &mut SiftEmitC) {
-    em.directory_bytes = unsafe { pool_bytes(&b.entries_pool) } as u32;
+pub(crate) fn producer(b: &RustScopeBuild, em: &mut SiftEmitC) {
+    em.directory_bytes = pool_bytes(&b.entries_pool) as u32;
     let stats = &b.stats_core;
     report(
         "fanout",
