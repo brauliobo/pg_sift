@@ -60,7 +60,6 @@ fn sql_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError> 
         6 => seg_sql::worker_state(call),
         7 => seg_sql::worker_history(call),
         8 => seg_sql::segment_postings(call),
-        9 => seg_verify::verify(call),
         10 => seg_verify::test_legacy_summary(call),
         #[cfg(feature = "testing")]
         _ => test_function(id, call),

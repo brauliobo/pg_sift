@@ -121,7 +121,7 @@ DO $$ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION sift._verify_storage(index regclass, heapallindexed bool DEFAULT false) RETURNS void
-	AS 'MODULE_PATHNAME', 'sift_check_raise' LANGUAGE C STRICT VOLATILE;
+	AS 'MODULE_PATHNAME', 'sift_verify' LANGUAGE C STRICT VOLATILE;
 
 CREATE OR REPLACE FUNCTION sift.check(index regclass DEFAULT NULL, heapallindexed bool DEFAULT false, max_problems int DEFAULT 100, summaries bool DEFAULT false)
 RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUAGE sql VOLATILE SET search_path = pg_catalog, sift, pg_temp AS $$

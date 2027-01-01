@@ -29,6 +29,11 @@ pub fn sift_check_raise(call: SqlCall<'_>) -> Result<(), PgError> {
 }
 
 #[pg_entry(sql)]
+pub fn sift_verify(call: SqlCall<'_>) -> Result<(), PgError> {
+    sift_check_raise(call)
+}
+
+#[pg_entry(sql)]
 pub fn sift_may_inspect_sql(call: SqlCall<'_>) -> Result<bool, PgError> {
     Ok(unsafe { sql_inspect::sift_crt_may_inspect_sql(call.value(0), false) }?)
 }

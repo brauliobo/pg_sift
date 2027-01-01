@@ -502,8 +502,6 @@ leaf!(set_targets(query: *mut c_void, targets: *mut PgList) -> ());
 leaf!(cte_query(cte: *mut PgNode) -> *mut c_void);
 record!(InspectTarget, target: *mut c_void, exprs: *mut PgList, shared: bool);
 checked!(inspect_target(path: *mut PgNode, copy: bool) -> InspectTarget);
-record!(VerifyArgs, result: u64, oid: u64, columnar: bool, heap: bool);
-guarded!(verify_args(call_info: &HostCallInfo) -> VerifyArgs);
 leaf!(arg(call: &HostCallInfo, position: u32) -> u64);
 guarded!(unsafe verify(check: *mut c_void, index: &HostRel, seen: *mut c_void, heap: bool));
 pub(super) type HeapCheckCallback =

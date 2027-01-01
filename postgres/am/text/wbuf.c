@@ -651,7 +651,6 @@ BM25_SQL_DEF(sift_index_info, 5)
 BM25_SQL(sift_worker_state_dir, 6)
 BM25_SQL(sift_worker_history_dir, 7)
 BM25_SQL_DEF(sift_segment_postings, 8)
-BM25_SQL_DEF(sift_verify, 9)
 #ifdef SIFT_TESTING
 BM25_SQL(sift_test_wbuf_walk_calls, 1)
 BM25_SQL(sift_test_merge_work, 2)

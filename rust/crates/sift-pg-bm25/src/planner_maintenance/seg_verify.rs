@@ -403,16 +403,6 @@ pub(super) unsafe fn verify_index(check: *mut c_void, oid: u32, heap: bool) -> R
     unsafe { host::verify(check, &index, (&raw mut seen).cast(), heap) }
 }
 
-pub(super) fn verify(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
-    let args = host::verify_args(call)?;
-    if args.columnar {
-        return Ok(Some(args.result));
-    }
-    // SAFETY: there is no other check.
-    unsafe { verify_index(ptr::null_mut(), args.oid as u32, args.heap) }?;
-    Ok(Some(0))
-}
-
 /// Takes the totals out of the first sealed write buffer, as an older version left it.
 pub(super) fn test_legacy_summary(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     with_index(call, Some("test_wbuf_legacy_summary"), |index, dir| {

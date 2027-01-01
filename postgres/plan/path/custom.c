@@ -698,17 +698,6 @@ BM25_TRY(bm25_pg_inspect_target, (Path *path, bool copy, InspectTarget *result, 
 		p->pathtarget = copy_pathtarget(p->pathtarget);
 	*result = (InspectTarget) {.target = p->pathtarget, .exprs = p->pathtarget->exprs, .shared = p->pathtarget == p->parent->reltarget};
 } BM25_END
-typedef struct {
-	uint64 result;
-	uint64 oid;
-	bool columnar;
-	bool heap;
-} VerifyArgs;
-BM25_TRY(bm25_pg_verify_args, (FunctionCallInfo fcinfo, VerifyArgs *result, SiftErrBuf *err)) {
-	Oid oid = PG_GETARG_OID(0);
-	bool is_col = sift_col_is_index_oid(oid);
-	*result = (VerifyArgs) {.result = is_col ? (uint64) sift_col_verify(fcinfo) : 0, .oid = oid, .columnar = is_col, .heap = PG_GETARG_BOOL(1)};
-} BM25_END
 BM25_LEAF(uint64, bm25_pg_arg, (FunctionCallInfo fcinfo, uint32 position)) { return position < (uint32) fcinfo->nargs ? fcinfo->args[position].value : 0; }
 BM25_TRY(bm25_pg_verify, (void *check, Relation index, void *seen, bool heap, SiftErrBuf *err)) {
 	Bm25VerifyWrap *bv = palloc0(sizeof(*bv));
