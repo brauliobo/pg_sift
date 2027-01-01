@@ -19,10 +19,10 @@ use crate::table::am::leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_va
 use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, pg_alloc_in, raise_pg_err, tbl_pg_ptr,
     tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
+use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
 use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -46,7 +46,7 @@ struct SiftTblSlotTail {
     owned: *mut *mut c_void,
     nowned: c_int,
     capowned: c_int,
-    rel: *mut HostRel,
+    _reserved_rel: *mut HostRel,
     g: Option<ScanPin>,
     token: u32,
     pos: u32,
@@ -72,6 +72,7 @@ fn slot_tail(sl: &mut HostSlot) -> &mut SiftTblSlotTail {
 }
 #[inline]
 fn slot_parts(sl: &mut HostSlot) -> (&mut TupleTableSlot, &mut SiftTblSlotTail) {
+    assert!(slot_is_lazy_rs(Some(sl)));
     let sl_ptr = ptr::from_mut(sl);
     // SAFETY: `TupleTableSlot` (offset 0) and `SiftTblSlotTail` (offset `scan_off::slot_tail()`) are disjoint.
     unsafe {
@@ -116,8 +117,7 @@ fn slot_own_tail(mcxt: Option<&HostMemCtx>, ss: &mut SiftTblSlotTail, p: PallocO
         ss.capowned = new_cap;
     }
     // SAFETY: `ss.nowned < ss.capowned` so `ss.owned` has room at `ss.nowned`.
-    let arr = unsafe { opt_slice_mut(ss.owned, ss.capowned as usize) };
-    arr[ss.nowned as usize] = p.0.as_ptr();
+    unsafe { ss.owned.add(ss.nowned as usize).write(p.0.as_ptr()) };
     ss.nowned += 1;
     Ok(())
 }
@@ -153,6 +153,17 @@ pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut HostSlot) {
         tbl_pg_void(ptr::null_mut(), || crate::table::f2::pg::virtual_clear(sl.cast()).map(|_| ()));
     }
 }
+fn with_slot_relation<T>(oid: u32, read: impl FnOnce(&HostRel) -> Result<T, SiftError>) -> Result<T, SiftError> {
+    let rel = crate::table::f2::pg::relation_get(oid)?;
+    // SAFETY: the reference cannot escape the call or outlive relation_release.
+    let result = unsafe { rel.cast::<HostRel>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("missing slot relation"))
+        .and_then(read);
+    if !rel.is_null() {
+        let _ = crate::table::f2::pg::relation_release(rel.cast());
+    }
+    result
+}
 fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), SiftError> {
     let (slot, ss) = slot_parts(sl);
     // SAFETY: `slot.tts_tupleDescriptor` and `slot.tts_mcxt` are live for `slot`.
@@ -169,19 +180,19 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
     let res: Result<(), SiftError> = (|| {
         let pin = ss.g.as_mut().ok_or_else(|| SiftError::invariant("missing lazy scan"))?;
         if !gscan_fill_rs(pin, ss.token, ss.pos, nvalid, natts, vals_sl, isn_sl)? {
-            // SAFETY: `ss.rel` is an open relation.
-            let rel_ref = unsafe { &*ss.rel };
-            let st = tbl_rel(rel_ref)?;
-            let Some((ng_ref, ntok, npos)) = group_locate_rs(rel_ref, st, tid)? else {
-                // SAFETY: `ss.rel` is open.
-                let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, ss.rel.cast(), ptr::null(), 0)) };
-                return Err(raise_pg_err(
+            let (ng_ref, ntok, npos) = with_slot_relation(slot.tts_tableOid, |rel| {
+                let table = F1Table::open(rel)?;
+                if let Some(found) = group_locate_rs(rel, table.f1_rel(), tid)? {
+                    return Ok(found);
+                }
+                let rname = table.name();
+                Err(raise_pg_err(
                     TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!("sift_table: the row ({},{}) of \"{rname}\" is gone", tid.block(), tid.ip_posid),
                     None,
                     Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
-                ));
-            };
+                ))
+            })?;
             let pin = ss.g.insert(ng_ref);
             ss.token = ntok;
             ss.pos = npos;
@@ -235,16 +246,12 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
     if ip.ip_posid == 0 {
         return Ok(0);
     }
-    let rel = crate::table::f2::pg::relation_get(slot.tts_tableOid)?;
-    let res: Result<usize, SiftError> = (|| {
-        // SAFETY: `rel` was just opened by `relation_get`.
-        let rel_ref = unsafe { &*rel.cast::<HostRel>() };
+    with_slot_relation(slot.tts_tableOid, |rel_ref| {
         let st = tbl_rel(rel_ref)?;
         refresh(rel_ref, st)?;
         let mut rv = CSiftTblRowVer::default();
         if !fetch_row(rel_ref, st, ip, &mut rv, true)? {
-            // SAFETY: `rel` is open.
-            let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
+            let rname = F1Table::with_state(rel_ref, st).name();
             return Err(raise_pg_err(
                 TABLE_ERR_SERIALIZATION_FAILURE,
                 &format!("sift_table: the row ({},{}) of \"{rname}\" is gone", ip.block(), ip.ip_posid),
@@ -268,9 +275,7 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
             _ => tcid,
         };
         Ok(v as usize)
-    })();
-    let _ = crate::table::f2::pg::relation_release(rel.cast());
-    res
+    })
 }
 pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(sl: *mut HostSlot, attnum: c_int, isnull: *mut bool) -> usize {
     // SAFETY: PostgreSQL slot callback passing a live slot and `isnull` pointer.
@@ -356,7 +361,6 @@ pub(crate) fn slot_store_group_rs(
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
     let (slot, ss) = slot_parts(sl);
     ss.g = Some(g);
-    ss.rel = rel.as_ptr();
     ss.token = token;
     ss.pos = pos;
     set_slot_tid_oid(slot, tid, relid);
