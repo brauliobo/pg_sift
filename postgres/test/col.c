@@ -196,6 +196,7 @@ F1T_D(sift_test_wbuf_format, 140)
 F1T_D(sift_test_store_par, 141)
 F1T_D(sift_test_cfilt_stats, 142)
 F1T_D(sift_test_col_ioss_pending, 143)
+F1T_D(sift_test_unit_room_at_exit, 144)
 static SiftStatus qt_parse_special(const SiftColDef *def, const char *tok, SiftColValue *v, SiftErrBuf *eb) {
 	CF_TRY(eb,
 		if (sift_col_def_value_lanes(def) > 1 && def->type == SIFT_COLT_INTERVAL) {

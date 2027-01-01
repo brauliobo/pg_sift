@@ -226,6 +226,9 @@ CREATE FUNCTION sift._test_cache_register_dummies(n int4) RETURNS int4
 -- a unit buffer that cannot be made leaves nothing for the next segment (src/col/f1/test/alloc.c): true when the next segment reads and writes its whole buffer
 CREATE FUNCTION sift._test_unit_room_failure() RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_unit_room_failure' LANGUAGE C STRICT;
+-- ends the backend while it holds a unit buffer
+CREATE FUNCTION sift._test_unit_room_at_exit() RETURNS bool
+	AS 'MODULE_PATHNAME', 'sift_test_unit_room_at_exit' LANGUAGE C STRICT;
 
 -- n log lines, each reported under the error context of an index (test/mem/slope.tsv leak_errctx_report): the memory they leave in the backend
 CREATE FUNCTION sift._test_errctx_report(rel regclass, n int) RETURNS void

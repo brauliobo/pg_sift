@@ -398,7 +398,7 @@ pub struct SegPriv<'cx> {
     /// One for each leaf of the schema.
     pub leaves: Cell<&'cx [Cell<SegLeaf<'cx>>]>,
     pub key_tables_read: Cell<bool>,
-    pub unitbuf: RefCell<Option<ManuallyDrop<UnitBuffer>>>,
+    pub unitbuf: Cell<Option<ManuallyDrop<UnitBuffer>>>,
     /// `unitbuf` goes back to the backend's spare buffers when the segment's context ends
     pub unit_kept: Cell<bool>,
     /// The sidecar's header, read on first use

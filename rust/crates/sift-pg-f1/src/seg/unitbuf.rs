@@ -1,8 +1,9 @@
 use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
 use crate::seg::{SIFT_COL_PAD, SegPriv, SiftColSegmentC};
-use core::cell::{Ref, RefCell};
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::mem::ManuallyDrop;
+use core::mem::{ManuallyDrop, MaybeUninit};
+use core::ops::Deref;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
@@ -27,8 +28,7 @@ pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
     unsafe { crate::host::sift_cache_free(ManuallyDrop::into_inner(spare).into_raw().cast()) };
     true
 }
-fn unit_give_back(state: &SegPriv<'_>) {
-    let Some(buf) = state.unitbuf.borrow_mut().take() else { return };
+fn spare(buf: ManuallyDrop<UnitBuffer>) {
     let limit = UNIT_KEEP_BYTES.min(crate::host::sift_cache_scan_bytes());
     if buf.len() > limit || UNIT_POOL.with_borrow(|pool| pool.spares.len() == UNIT_KEEP) {
         drop(ManuallyDrop::into_inner(buf));
@@ -39,6 +39,37 @@ fn unit_give_back(state: &SegPriv<'_>) {
         pool.tick = crate::host::sift_cache_tick();
     });
 }
+fn unit_give_back(state: &SegPriv<'_>) {
+    if let Some(buf) = state.unitbuf.take() {
+        spare(buf);
+    }
+}
+/// The unit buffer of a segment while a reader has it. The segment has none meanwhile, so nothing is borrowed across
+/// a read, and a context reset that runs on top of a reader that never returns (the process exits) gives nothing back.
+pub(crate) struct UnitHold<'s> {
+    slot: &'s Cell<Option<ManuallyDrop<UnitBuffer>>>,
+    buf: Option<ManuallyDrop<UnitBuffer>>,
+}
+impl<'s> UnitHold<'s> {
+    pub(crate) fn of(state: &'s SegPriv<'_>) -> Self {
+        Self { slot: &state.unitbuf, buf: state.unitbuf.take() }
+    }
+}
+impl Deref for UnitHold<'_> {
+    type Target = [Cell<MaybeUninit<u8>>];
+    fn deref(&self) -> &Self::Target {
+        self.buf.as_ref().map_or(&[], |buf| buf)
+    }
+}
+impl Drop for UnitHold<'_> {
+    fn drop(&mut self) {
+        if let Some(buf) = self.buf.take()
+            && let Some(other) = self.slot.replace(Some(buf))
+        {
+            spare(other);
+        }
+    }
+}
 pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
     unsafe { unit_give_back(&*arg.cast::<SegPriv<'_>>()) };
 }
@@ -46,7 +77,7 @@ pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
     unsafe { unit_give_back((*seg).state()) };
 }
 pub fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
-    seg.state().unitbuf.borrow().as_ref().map_or(0, |b| b.len())
+    UnitHold::of(seg.state()).len()
 }
 fn take_spare(need: usize) -> Option<ManuallyDrop<UnitBuffer>> {
     UNIT_POOL.with_borrow_mut(|pool| {
@@ -69,10 +100,10 @@ pub(crate) unsafe fn unit_room<'s>(
     mcxt: McxtRef<'_>,
     state: &'s SegPriv<'_>,
     len: u32,
-) -> Result<Ref<'s, UnitBuffer>, SiftError> {
+) -> Result<UnitHold<'s>, SiftError> {
     let need = len as usize + SIFT_COL_PAD;
-    let mut slot = state.unitbuf.borrow_mut();
-    let cap = slot.as_ref().map_or(0, |buf| buf.len());
+    let mut held = UnitHold::of(state);
+    let cap = held.len();
     if need > cap {
         let memory = if let Some(cx) = UNIT_POOL.with_borrow(|pool| pool.memory) {
             cx
@@ -86,19 +117,17 @@ pub(crate) unsafe fn unit_room<'s>(
             unsafe { mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(state).cast_mut().cast())? };
             state.unit_kept.set(true);
         }
-        if slot.is_none() {
-            *slot = take_spare(need);
+        if held.buf.is_none() {
+            held.buf = take_spare(need);
         }
-        if slot.as_ref().is_none_or(|buf| buf.len() < need) {
+        if held.len() < need {
             let next = need.max(cap.saturating_mul(2));
-            let old = slot.as_ref().map_or(ptr::null_mut(), |buf| buf.as_ptr().cast_mut().cast());
-            // SAFETY: the slot owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
+            let old = held.buf.as_ref().map_or(ptr::null_mut(), |buf| buf.as_ptr().cast_mut().cast());
+            // SAFETY: the reader owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
             let data = unsafe { crate::common::regrow_huge_in(memory.as_ptr(), old, next)? };
             let grown = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next)) };
-            *slot = grown.map(ManuallyDrop::new);
+            held.buf = grown.map(ManuallyDrop::new);
         }
     }
-    drop(slot);
-    Ref::filter_map(state.unitbuf.borrow(), |slot| slot.as_deref())
-        .map_err(|_| SiftError::invariant("missing unit buffer"))
+    Ok(held)
 }

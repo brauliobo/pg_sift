@@ -215,6 +215,8 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe unit_room_after_failure() -> Result<bool, sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
+    safe unit_room_at_exit() -> Result<bool, sift_host::SiftError>;
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_changed_emit(
         rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
         why: i32,

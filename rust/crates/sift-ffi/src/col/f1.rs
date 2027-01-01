@@ -127,6 +127,8 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     unit_room_after_failure: crate::f1::seg::test::unit_room_after_failure,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
+    unit_room_at_exit: crate::f1::seg::test::unit_room_at_exit,
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_changed_emit: crate::f1::root::test_scope_sql::sift_rs_test_changed_emit,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_i64_contains: crate::f1::root::test_scope_sql::sift_rs_test_i64_contains,

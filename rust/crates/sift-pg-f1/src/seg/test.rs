@@ -7,29 +7,50 @@ use crate::seg::sets::{LeafPart, RUNS, SETS, key_tables_span, super_span, unit_r
 use crate::seg::unitbuf::unit_room;
 use crate::seg::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CSET_HDR, SegPriv, seg_corrupt};
 use crate::table::col::ktab::sift_ktab_decode;
+use core::ffi::CStr;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::check_interrupts;
+use sift_pg_base::pg::externs::{MyProcPid, kill};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 /* ---------- test.c (testing feature only) ---------- */
-/// Whether a segment gets a whole buffer for its units after another one failed to get its own.
-pub fn unit_room_after_failure() -> Result<bool, SiftError> {
+const SIGTERM: core::ffi::c_int = 15;
+/// A context of one test segment, below the current one.
+fn test_segment(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: the test runs on the backend thread, and the current context outlives it.
-    let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-    let failed = PgMemCtx::small(outer, c"sift test failed segment")?;
-    let private = failed.mcxt().alloc(SegPriv::default())?;
-    // SAFETY: `failed` owns `private`.
-    let _ = unsafe { unit_room(failed.mcxt(), private, 1 << 31) };
-    drop(failed);
-    let next = PgMemCtx::small(outer, c"sift test next segment")?;
-    let private = next.mcxt().alloc(SegPriv::default())?;
-    // SAFETY: the second context owns its segment state.
-    let buf = unsafe { unit_room(next.mcxt(), private, 100_000)? };
+    Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(ptr::null_mut()) }, name)?)
+}
+fn test_unit_room(segment: &PgMemCtx<'_>, len: u32) -> Result<usize, SiftError> {
+    let private = segment.mcxt().alloc(SegPriv::default())?;
+    // SAFETY: `segment` owns `private`.
+    let buf = unsafe { unit_room(segment.mcxt(), private, len)? };
     for byte in buf.iter() {
         byte.set(core::mem::MaybeUninit::new(0x5a));
     }
-    Ok(buf.len() >= 100_000 + SIFT_COL_PAD)
+    Ok(buf.len())
+}
+/// Whether a segment gets a whole buffer for its units after another one failed to get its own.
+pub fn unit_room_after_failure() -> Result<bool, SiftError> {
+    let failed = test_segment(c"sift test failed segment")?;
+    let _ = test_unit_room(&failed, 1 << 31);
+    drop(failed);
+    let next = test_segment(c"sift test next segment")?;
+    Ok(test_unit_room(&next, 100_000)? >= 100_000 + SIFT_COL_PAD)
+}
+/// Ends the backend while it holds a unit buffer, as a stop request during a unit read does.
+pub fn unit_room_at_exit() -> Result<bool, SiftError> {
+    let segment = test_segment(c"sift test segment at exit")?;
+    let private = segment.mcxt().alloc(SegPriv::default())?;
+    // SAFETY: `segment` owns `private`, and the process asks itself to stop: the interrupt check takes the request.
+    let buf = unsafe {
+        let buf = unit_room(segment.mcxt(), private, 100_000)?;
+        kill(MyProcPid, SIGTERM);
+        buf
+    };
+    check_interrupts()?;
+    Ok(buf.is_empty())
 }
 pub(super) struct DamageSpan<'a> {
     pub offset: u64,

@@ -17,12 +17,13 @@ use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
 use crate::seg::dict::cseg_dict_release;
 use crate::seg::segment::{Segment, SegmentReader, Stream, stored_bytes};
-use crate::seg::unitbuf::unit_room;
+use crate::seg::unitbuf::{UnitHold, unit_room};
 use crate::seg::verify::{mirror_attach, mirror_copy};
 use crate::seg::{
     SIFT_COL_PAD, SegHeadC, SegLeaf, SegPriv, SiftColSegmentC, as_cells, head_cached, payload_bytes, seg_corrupt,
     seg_hdrlen, seg_sec_ref,
 };
+use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -447,7 +448,7 @@ pub(crate) fn unit_head_span(seg: Segment<'_>, u: u32) -> (u64, u64) {
     (seg.section(SIFT_SEC_POSTINGS).off + r.off, u64::from(r.len).min(SIFT_COL_UNIT_HEAD))
 }
 pub(crate) struct UnitRecord<'s> {
-    buf: core::cell::Ref<'s, sift_pg_col::host::types::UnitBuffer>,
+    buf: UnitHold<'s>,
     seg: Segment<'s>,
     len: u32,
 }
@@ -457,7 +458,7 @@ impl UnitRecord<'_> {
     }
     pub(crate) fn parse(&self, view: &mut SiftCUnitViewC) -> bool {
         let (rec, len) = self.address();
-        // SAFETY: only complete records are exposed and the borrow pins the buffer through parsing.
+        // SAFETY: only complete records are exposed and the record holds the buffer through parsing.
         unsafe { sift_cunit_parse(rec, len, self.seg.schema, view) }
     }
 }
@@ -465,7 +466,7 @@ pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<UnitRecord<'_>, Sift
     let len = seg.units()[u as usize].len;
     // SAFETY: the segment owns its state until its context resets.
     let buf = unsafe { unit_room(seg.memory(), seg.state(), len)? };
-    cseg_unit_fill(seg, u, 0, len)?;
+    fill_unit(seg, u, &buf, 0, len)?;
     Ok(UnitRecord { buf, seg, len })
 }
 pub(super) fn full_unit_view<'s>(
@@ -481,13 +482,15 @@ pub(super) fn full_unit_view<'s>(
     Ok(record)
 }
 pub(crate) fn cseg_unit_fill(seg: Segment<'_>, u: u32, off: u32, len: u32) -> Result<(), SiftError> {
-    let held = seg.state().unitbuf.borrow();
+    fill_unit(seg, u, &UnitHold::of(seg.state()), off, len)
+}
+fn fill_unit(seg: Segment<'_>, u: u32, buf: &[Cell<MaybeUninit<u8>>], off: u32, len: u32) -> Result<(), SiftError> {
     let r = &seg.units()[u as usize];
     let size = r.len as usize;
     let end = off as usize + len as usize;
-    let Some(buf) = held.as_ref().filter(|b| end <= size && b.len() >= size + SIFT_COL_PAD) else {
+    if end > size || buf.len() < size + SIFT_COL_PAD {
         return Err(seg_corrupt(format!("Read of {len} bytes at {off} exceeds the buffer for unit {u}.")));
-    };
+    }
     let stream_off = seg.section(SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
     let dst = &buf[off as usize..end];
     // SAFETY: the unit reader fills only this range of cells. Other chunks can remain borrowed.
@@ -506,7 +509,7 @@ pub(super) fn unit_head_view(seg: Segment<'_>, u: u32, view: &mut SiftCUnitViewC
     let held = unsafe { unit_room(seg.memory(), seg.state(), len)? };
     let buf = held.as_ptr().cast();
     loop {
-        cseg_unit_fill(seg, u, avail, need - avail)?;
+        fill_unit(seg, u, &held, avail, need - avail)?;
         avail = need;
         if avail == len {
             break;

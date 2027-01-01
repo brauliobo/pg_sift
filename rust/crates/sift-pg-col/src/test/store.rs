@@ -449,6 +449,7 @@ pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mu
             Ok(out)
         }
         143 => Ok(sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len() as u32 as usize),
+        144 => crate::host::f1::unit_room_at_exit().map(usize::from),
         _ => Ok(0),
     }
 }
