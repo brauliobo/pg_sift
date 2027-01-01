@@ -264,7 +264,6 @@ SiftStatus sift_pg_f2agg_mem_alloc(void **p_0, uint64 u_0, SiftErrBuf *err) { SI
 SiftStatus sift_pg_f2agg_mem_pressure(void *p_0, uint32 *w_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = (uint32) sift_mem_pressure((SiftMemTracker *) p_0, b_0))); }
 SiftStatus sift_pg_f2agg_mem_used(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_mem_used((SiftMemTracker *) p_0))); }
 SiftStatus sift_pg_f2agg_mem_budget_bytes(uint64 *u_0, int32 s_0, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_mem_budget_bytes((SiftBudgetClass) s_0, s_1, s_2))); }
-SiftStatus sift_pg_f2agg_mem_init_sub(void *p_0, void *p_1, void *p_2, uint64 u_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_init_sub((SiftMemTracker *) p_0, (const char *) p_1, (MemoryContext) p_2, b_0, (Size) u_0)); }
 SiftStatus sift_pg_f2agg_mem_init_3_8(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = palloc0(sizeof(SiftMemTracker)), sift_mem_init((SiftMemTracker *) (*p_0), "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 2)); }
 SiftStatus sift_pg_f2agg_mem_end_3_9(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_end((SiftMemTracker *) p_0), pfree(p_0)); }
 SiftStatus sift_pg_f2agg_list_append_unique_ptr(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = list_append_unique_ptr((List *) (*p_0), p_1))); }
@@ -373,10 +372,6 @@ SiftStatus sift_pg_f2agg_oid_is_valid_21_6(void *p_0, void *p_1, uint32 *w_0, Si
 											  : InvalidOid)
 									   : RelnameGetRelid((const char *) p_1)));
 }
-SiftStatus sift_pg_f2agg_pgstat_count_index_scan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Relation	r = (Relation) p_0;
-		pgstat_count_index_scan(r);
-	); }
 SiftStatus sift_pg_f2agg_tuple_desc_attr(void **p_0, uint32 *w_0, int32 *s_0, int32 *s_1, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) {
 	Form_pg_attribute attr = TupleDescAttr((TupleDesc) *p_0, *s_0 - 1);
 	*w_0 = attr->atttypid;

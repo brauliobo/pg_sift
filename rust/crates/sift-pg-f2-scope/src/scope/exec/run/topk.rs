@@ -12,8 +12,8 @@ use crate::f2::scope::store::over::core::CSiftF2ScopeCell;
 use crate::host::agg_class_of_oid;
 use crate::scope::exec::run::core::{PfreeGuard, meta_topk_in_reach_impl};
 use crate::scope::exec::run::pg::{
-    cstring_to_text, f2s_pg_datum_op, relation_store_shape, scope_excl_cube_checked, scope_l2_find,
-    scope_months_live_vec, scope_root_ordinal_checked, scube_free,
+    cstring_to_text, f2s_pg_datum_op, scope_excl_cube_checked, scope_l2_find, scope_months_live_vec,
+    scope_root_ordinal_checked, scube_free,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -29,6 +29,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of, scope_year_of};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::leaf;
 
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
 
@@ -37,10 +38,16 @@ pub(super) unsafe fn rel_schema_first(
     rel: *mut HostRel,
     is_table: bool,
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftError> {
+    let store = call_host_init(leaf::primitives::F2StoreOpen::new(rel.cast(), is_table), |r, e| unsafe { r.call(e) })?;
+    // SAFETY: the relation cache keeps the store and the columns of an open relation.
     unsafe {
-        let (mut cols_p, mut first_p, mut indkey_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p)?;
-        Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
+        let columns = (*store.arg1.cast::<crate::shared::SiftColSchema>()).cols().as_ptr();
+        let indexed = if is_table {
+            ptr::null()
+        } else {
+            leaf::primitives::RelationGetDescr::new(rel.cast()).query().arg3.cast::<i16>().cast_const()
+        };
+        Ok((columns.cast(), store.arg2.cast(), indexed))
     }
 }
 

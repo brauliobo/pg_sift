@@ -14,6 +14,7 @@ use crate::f2::scope::exec::map_each::{
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, to_f2b_span};
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
+use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use crate::shared::{
@@ -108,10 +109,10 @@ pub(super) unsafe fn resolve_array_dist_members(
         return Ok(None);
     };
     let mut merged: Vec<i64> = Vec::new();
+    // SAFETY: the key map of the node outlives this read.
+    let codes = unsafe { KeyCodes::from_raw(st.km.cast()) };
     for &k in &kl.keys {
-        let Some(live) =
-            (unsafe { crate::f2::scope::exec::map_each::fetch_scope_live_members(sc, sp_ref, k, st.km.cast()) })?
-        else {
+        let Some(live) = crate::f2::scope::exec::map_each::fetch_scope_live_members(sc, sp_ref, k, codes)? else {
             return Ok(None);
         };
         merged.extend_from_slice(&live);

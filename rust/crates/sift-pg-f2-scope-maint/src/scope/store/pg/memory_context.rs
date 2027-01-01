@@ -7,17 +7,17 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
-use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::string_info;
 #[inline]
 pub(crate) unsafe fn sift_pg_mcxt_create(
-    parent: *mut sift_abi::HostMemCtx,
+    parent: *mut HostMemCtx,
     name: *const c_char,
     small_sizes: bool,
-    out: *mut *mut sift_abi::HostMemCtx,
+    out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
@@ -38,9 +38,9 @@ pub(crate) unsafe fn sift_pg_mcxt_create(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_mcxt_create_exact(
-    parent: *mut sift_abi::HostMemCtx,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-    out: &mut *mut sift_abi::HostMemCtx,
+    out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     *out = call_host_out(ptr::null_mut(), |p, err| unsafe {
         access::sift_f2s_pg_mem_allocset_exact_create(parent, name.cast(), p, err)
@@ -58,16 +58,16 @@ pub(crate) unsafe fn sift_pg_cache_create_cx<T>(
     Ok(())
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_mem_delete_release(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_mem_delete_release(cx, err) });
-    pub(crate) sift_pg_w5b_mcxt_reg_cb(cx: *mut sift_abi::HostMemCtx, fn_cb: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_memory_context_alloc_zero(cx, (fn_cb as *const c_void).cast_mut(), arg, 0, err,) });
-    pub(crate) sift_pg_bridge_register_mcxt(cx: *mut sift_abi::HostMemCtx, owner: *const c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_memory_context_alloc_zero(cx, core::ptr::null_mut(), owner.cast_mut(), 1, err,) });
+    pub(crate) sift_pg_mem_delete_release(cx: *mut HostMemCtx) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_mem_delete_release(cx, err) });
+    pub(crate) sift_pg_w5b_mcxt_reg_cb(cx: *mut HostMemCtx, fn_cb: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_memory_context_alloc_zero(cx, (fn_cb as *const c_void).cast_mut(), arg, 0, err,) });
+    pub(crate) sift_pg_bridge_register_mcxt(cx: *mut HostMemCtx, owner: *const c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_memory_context_alloc_zero(cx, core::ptr::null_mut(), owner.cast_mut(), 1, err,) });
     pub(crate) sift_pg_w6b_alloc_huge(sz: usize, zero: bool, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_memory_context_alloc_huge(sz as u64, u64::from(zero), out, err) });
     pub(crate) sift_pg_w5a_mcxt_alloc_huge(bytes: usize, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_w6b_alloc_huge(bytes, false, out);
     pub(crate) sift_pg_w6b_repalloc_huge(p: *mut c_void, sz: usize, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_repalloc_huge(p, sz as u64, out, err) });
 }
 pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
     p: &CScopeParts,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: *mut HostMemCtx,
     size: usize,
 ) -> Result<*mut c_char, sift_host::SiftError> {
     let bm = p.batch_mem;
@@ -90,6 +90,17 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
         access::sift_f2s_pg_mem_alloc(bm.cast(), cx, size as u64, &raw mut a_p2, err)
     })?;
     Ok(a_p2.cast())
+}
+pub(crate) fn sift_pg_mem_init_within(
+    mem: &mut sift_pg_base::abi::engine::CMemTracker,
+    name: &'static core::ffi::CStr,
+    cx: sift_pg_base::pg::McxtRef<'_>,
+    bytes: usize,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `mem` is exclusively borrowed, `name` is static, and `cx` is a live context.
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_mem_init_sub(core::ptr::from_mut(mem).cast(), name.as_ptr(), cx.as_ptr(), bytes as u64, err)
+    })
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_mem_init(mem: *mut c_void, name: *const c_char, denom: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_mem_init(i64::from(denom), mem.cast(), name.cast(), err) });
@@ -138,7 +149,7 @@ pub(crate) unsafe fn sift_pg_spool_new_file(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_buffile_create_temp(
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: *mut HostMemCtx,
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { *out = ptr::null_mut() };
@@ -153,7 +164,7 @@ sift_pg_base::pg_plain_fns! {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_fs_create(
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: *mut HostMemCtx,
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     file_out: *mut *mut HostBufFile,
@@ -199,7 +210,7 @@ pub(crate) unsafe fn sift_pg_fileset_create_parts(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_fileset_open_parts_rd(
-    parent_cx: *mut sift_abi::HostMemCtx,
+    parent_cx: *mut HostMemCtx,
     fs: *mut sift_abi::PgSharedFileSet,
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {

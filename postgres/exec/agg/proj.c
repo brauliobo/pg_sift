@@ -47,11 +47,6 @@ static inline bool sift_agg_col_same(const SiftAggCol *a, const SiftAggCol *b) {
 	return a->attno == b->attno && a->typid == b->typid && a->jleaf == b->jleaf && a->jmember == b->jmember && a->jtype == b->jtype && a->jsonb_cast == b->jsonb_cast &&
 		a->jint == b->jint && a->src == b->src && a->dim == b->dim && a->slot == b->slot && a->derive == b->derive;
 }
-typedef struct F2sVarFind {
-	int			ninputs, max_dim;
-	SiftScopeDerivedInput inputs[32];
-	bool		bad;
-} F2sVarFind;
 typedef struct CExprMutCtx {
 	int			mode, param;
 	Index		rti;
@@ -69,7 +64,7 @@ typedef struct UGateRun {
 	SiftStatus	(*fn) (void *, SiftErrBuf *);
 	void	   *arg;
 } UGateRun;
-#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[119])
+#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[118])
 extern void sift_rs_scope_begin(CustomScanState *, EState *, int);
 extern TupleTableSlot *sift_rs_scope_exec(CustomScanState *);
 extern void sift_rs_scope_end(CustomScanState *);
@@ -86,23 +81,6 @@ static const CustomExecMethods scope_exec_methods = {.CustomName = "Sift Scope S
 													 .ExplainCustomScan = sift_rs_scope_explain};
 SIFT_CSCAN_CREATE_STATE(scope_create_state, ScopeState, scope_exec_methods, NULL)
 const CustomScanMethods sift_agg_scope_plan_methods = {"Sift Scope Summary", scope_create_state};
-static bool f2s_find_var_walk(Node *n, F2sVarFind *f)
-{
-	if (!n || f->bad)
-		return f->bad;
-	if (!IsA(n, Var))
-		return expression_tree_walker(n, f2s_find_var_walk, f);
-	if (((const Var *) n)->varno != INDEX_VAR || ((const Var *) n)->varattno < 1)
-		return false;
-	if (((const Var *) n)->varattno - 1 >= 32 || f->ninputs >= 32)
-		return (f->bad = true);
-	for (int i = 0; i < f->ninputs; i++) {
-		if (f->inputs[i].dim == ((const Var *) n)->varattno - 1)
-			return false;
-	}
-	f->inputs[f->ninputs++] = (SiftScopeDerivedInput) {.dim = ((const Var *) n)->varattno - 1, .in_type = ((const Var *) n)->vartype, .in_typmod = ((const Var *) n)->vartypmod, .in_collid = ((const Var *) n)->varcollid};
-	return (f->max_dim = ((const Var *) n)->varattno - 1 > f->max_dim ? ((const Var *) n)->varattno - 1 : f->max_dim, false);
-}
 static Node * leaf_c_expr_mut(Node *n, CExprMutCtx *c)
 {
 	if (!n)
@@ -459,10 +437,6 @@ SiftStatus sift_pg_f2exec_agg_scope_repair_reason(void **p_0, bool b_0, bool b_1
 									   : sift_agg_scope_repair_reason(b_0, b_1, sift_scope_xs.delta.updates > 0))));
 }
 SiftStatus sift_pg_f2exec_agg_scope_const_lists_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_scope_const_lists_equal((const List *) p_0, (const List *) p_1))); }
-SiftStatus sift_pg_f2exec_scope_key_code(void *p_0, int64 *i_0, uint64 u_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*i_0) = sift_scope_key_code((Oid) w_1, (SiftKeyMap *) p_0, (Datum) u_0))); }
-SiftStatus sift_pg_f2exec_scope_key_datum(void *p_0, int64 i_0, uint64 *u_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_scope_key_datum((Oid) w_1, (SiftKeyMap *) p_0, i_0))); }
-SiftStatus sift_pg_f2exec_es_snapshot(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((EState *) p_0)->es_snapshot && ((EState *) p_0)->es_snapshot->curcid > FirstCommandId)); }
-SiftStatus sift_pg_f2exec_f2s_find_var_walk(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(memset(p_1, 0, sizeof(F2sVarFind)), (void) f2s_find_var_walk((Node *) p_0, (F2sVarFind *) p_1)); }
 SiftStatus sift_pg_f2exec_custom_ps(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((CustomScanState *) p_0)->custom_ps = (List *) p_1)); }
 SiftStatus sift_pg_f2exec_agg_range_join_periods(void *p_0, void *p_1, void *p_2, void *p_3, bool *b_0, double *f_0, double *f_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_range_join_periods((PlannerInfo *) p_0, (RelOptInfo *) p_1,

@@ -29,8 +29,8 @@ use crate::scope::exec::run::core::{
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
-    css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, plan_keymap,
-    rel_close, rel_info, rel_open, release_relation, repeatable_read_state, scope_open_summary, scube_free, scube_none,
+    count_index_scan, css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
+    planned_key_map, reads_own_changes, rel_close, rel_open, scope_open_summary, scube_free, scube_none,
     start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::scope::store::open::{KeyCodes, OpenScope};
@@ -46,6 +46,7 @@ use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 use topk::topk_run;
 
@@ -113,12 +114,11 @@ unsafe fn open_nth_source(
         let spec = &*spec_p;
         st.spec = spec_p;
         if idx > 0 {
-            st.rel = rel_open(spec.relid, spec.is_table, false)?;
+            st.rel = rel_open(spec.relid, spec.is_table)?;
             if saved.km.is_null() {
                 st.km = ptr::null_mut();
             } else {
-                let new_km = plan_keymap(spec.summary_oid, st.rel, spec.ord)?;
-                st.km = new_km.cast();
+                st.km = planned_key_map(&*st.rel, spec.summary_oid, spec.ord)?.cast();
             }
         } else {
             st.rel = saved.rel;
@@ -130,12 +130,10 @@ unsafe fn open_nth_source(
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
-        let rid = rel_info(st.rel).1;
+        let rid = (*st.rel).oid();
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {
-            let mut es_ptr = estate.cast();
-            let rr_dml = repeatable_read_state(&mut es_ptr)?;
-            if rr_dml != 0 {
+            if reads_own_changes(&*estate) {
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
             }
@@ -161,10 +159,8 @@ unsafe fn open_nth_source(
                 || verify_member_cover(
                     st_ptr,
                     spec,
-                    st.rel.cast(),
                     &sc,
-                    st.km.cast(),
-                    cm.snap,
+                    codes,
                     st.member_cover.cast(),
                     st.member_cover_type,
                     &os.keys,
@@ -192,7 +188,7 @@ unsafe fn read_one_source(
         let Some(open) = os.sc.as_mut() else { return Ok(false) };
         let saved_keys = st.keys_read;
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
-        let rid = rel_info(os.rel).1;
+        let rid = (*os.rel).oid();
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {
             st.spec = os.spec;
@@ -384,13 +380,13 @@ unsafe fn close_sources(
                 if st.from_summary
                     && let Some(summary) = sc.summary()
                 {
-                    let _ = release_relation(summary.as_ptr().cast());
+                    count_index_scan(summary.as_ref())?;
                 }
                 closed = closed.and(sc.close());
             }
             st.keys_read = st.keys_read.wrapping_add(os.keys_read);
             if !os.rel.is_null() && os.rel != saved.rel {
-                rel_close(os.rel, true, false);
+                rel_close(os.rel);
             }
         }
         st.spec = saved.spec;

@@ -2,32 +2,56 @@ use super::abi::{SpecView, to_f2b_span};
 use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::pg::{
     base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open, btree_cursor_probe,
-    close_relation, open_relation, relation_identity, scan_column_type, slot_step, store_result_row,
+    scan_column_type, slot_step, store_result_row,
 };
 use crate::scope::leaf::call_host_init;
-use crate::scope::store::open::{KeyCodes, OpenRequest, OpenScope, PlannedMaps, ScopeRead};
+use crate::scope::store::open::{KeyCodes, OpenRequest, OpenScope, PlannedMaps, ScopeRead, sift_f2_scope_plan_keymap};
 use crate::shared::CScopeSpec;
 use core::ffi::c_void;
-use sift_abi::{HostRel, HostSnap, PgCustomScanState};
+use sift_abi::{HostRel, HostSnap, PgCustomScanState, PgExecutorState};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftKeyMap;
+use sift_pg_base::pg::executor::Executor;
+use sift_pg_base::pg::{LockMode, guard};
+use sift_pg_sys::pg;
 
-#[inline]
-pub unsafe fn rel_open(oid: u32, is_table: bool, try_open: bool) -> Result<*mut HostRel, SiftError> {
-    unsafe { open_relation(oid, is_table, try_open) }.map(|p| p.cast())
+/// Opens a relation of the plan, whose lock the executor holds. [`rel_close`] closes it.
+pub fn rel_open(oid: u32, is_table: bool) -> Result<*mut HostRel, SiftError> {
+    let open = if is_table { pg::table_open } else { pg::index_open };
+    // SAFETY: both take any object id, and raise for one that they refuse.
+    Ok(guard(|| unsafe { open(oid, LockMode::ACCESS_SHARE.as_raw()) })?.cast())
 }
 
-#[inline]
-pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
-    if !rel.is_null() {
-        unsafe { close_relation(is_table, unlock, rel) };
-    }
+/// Closes a relation and keeps its lock.
+///
+/// # Safety
+/// The relation is one of [`rel_open`], and nothing uses it after this.
+pub unsafe fn rel_close(rel: *mut HostRel) {
+    // SAFETY: the caller's promise. Closing what is open raises nothing.
+    unsafe { pg::relation_close(rel.cast(), LockMode::NO_LOCK.as_raw()) };
 }
 
-#[inline]
-pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
-    let (oid_d, is_tbl) = unsafe { relation_identity(rel) };
-    (is_tbl != 0, oid_d as u32)
+pub fn count_index_scan(index: &HostRel) -> Result<(), SiftError> {
+    // SAFETY: the index is open.
+    Ok(guard(|| unsafe { pg::pgstat_count_index_scan(index.as_ptr().cast()) })?)
+}
+
+/// Whether a query of a transaction with one snapshot comes after changes of that transaction.
+pub fn reads_own_changes(query: &PgExecutorState) -> bool {
+    let changed = |snap: &HostSnap| {
+        // SAFETY: a `&HostSnap` is a live snapshot.
+        unsafe { (*snap.as_ptr().cast::<pg::SnapshotData>()).curcid > 0 }
+    };
+    // SAFETY: a setting of this backend.
+    let one_snapshot = unsafe { pg::XactIsoLevel >= pg::XACT_REPEATABLE_READ as i32 };
+    one_snapshot && query.snapshot().is_some_and(changed)
+}
+
+/// The codes of the keys of scope `ord`, null for keys that are their own codes.
+pub fn planned_key_map(rel: &HostRel, summary: u32, ord: i32) -> Result<*mut CSiftKeyMap, SiftError> {
+    // SAFETY: the relation is open.
+    unsafe { Ok(guard(|| sift_f2_scope_plan_keymap(rel.as_ptr(), summary, ord))?) }
 }
 
 #[inline]

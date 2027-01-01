@@ -6,6 +6,7 @@ pub use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 pub use sift_f2_scope_store::exec_run_abi_types::{
@@ -97,6 +98,15 @@ pub struct CSiftScopeDerivedDim {
     pub ectx: *mut sift_abi::PgExprContext,
     pub ninputs: c_int,
     pub inputs: *mut CSiftScopeDerivedInput,
+}
+impl CSiftScopeDerivedDim {
+    pub const NONE: Self = Self {
+        state: ptr::null_mut(),
+        slot: ptr::null_mut(),
+        ectx: ptr::null_mut(),
+        ninputs: 0,
+        inputs: ptr::null_mut(),
+    };
 }
 /// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/ffi.h`).
 #[derive(Copy, Clone, Debug)]

@@ -159,7 +159,7 @@ postgres/exec/store/filter.c	allocate	sift_f2_card_view_alloc
 postgres/exec/store/filter.c	loop	leaf_b_bin_key
 postgres/exec/agg/proj.c	allocate	sift_pg_f2exec_tuplesort_begin_heap
 postgres/exec/agg/proj.c	callback	leaf_c_raise_jexpr
-postgres/exec/agg/proj.c	loop	f2s_find_var_walk leaf_c_expr_mut
+postgres/exec/agg/proj.c	loop	leaf_c_expr_mut
 postgres/exec/agg/proj.c	read write	sift_cd_pg_tmp_read
 postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of

@@ -10,7 +10,8 @@ use super::super::pg::pg_try_copy;
 use super::super::slot_abi::CScopeRowsFull;
 use super::super::slot_rt::sift_f2s_slot_of_gen;
 use super::super::structs::CScopeRowSet;
-use super::{CScopeCfgFull, CScopeParts, CSiftScopeSpan, ScopeHandle};
+use super::super::twohop_rt::live_members;
+use super::{CScopeCfgFull, CScopeParts, CSiftScopeSpan, KeyCodes, ScopeHandle};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
 };
@@ -234,6 +235,13 @@ impl ScopeHandle {
     /// Reads the rows deleted in `span`; false when they are too many.
     pub fn prepare_gone(&self, span: CSiftScopeSpan) -> Result<bool, SiftError> {
         prepare_gone(self.parts(), span)
+    }
+    /// The members that `key` has now, sorted, none when they need more than their share of `work_mem`.
+    pub fn live_members(&self, codes: Option<KeyCodes<'_>>, key: i64) -> Result<Option<Vec<i64>>, SiftError> {
+        // SAFETY: the relations and the snapshot of an open scope stay open with it.
+        let (heap, owner, snap) =
+            unsafe { (&*self.heap, self.summary().map_or(&*self.rel, |at| at.as_ref()), &*self.snap) };
+        live_members(heap, owner, self.ord, snap, codes, key)
     }
     /// The members of `key`, in palloc'd arrays.
     pub fn key_members(&self, key: i64) -> Result<CScopeMemberArrays, SiftError> {

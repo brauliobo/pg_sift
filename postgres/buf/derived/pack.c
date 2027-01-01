@@ -85,10 +85,10 @@ typedef struct PdlWalkCtx {
 	int32		kind;
 	void	   *arg;
 } PdlWalkCtx;
-#define sift_rs_pdl_expr_walk_node ((bool (*)(int32 kind, Node *node, void *arg)) sift_vtbl_f2_scope_host_pg[113])
-#define sift_rs_pdl_expr_mut_node ((Node *(*)(int32 kind, Node *node, void *arg)) sift_vtbl_f2_scope_host_pg[112])
-#define sift_rs_pdl_is_bypass_suffix ((bool (*)(const char *p)) sift_vtbl_f2_scope_host_pg[114])
-#define sift_rs_pdl_owner_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[116])
+#define sift_rs_pdl_expr_walk_node ((bool (*)(int32 kind, Node *node, void *arg)) sift_vtbl_f2_scope_host_pg[112])
+#define sift_rs_pdl_expr_mut_node ((Node *(*)(int32 kind, Node *node, void *arg)) sift_vtbl_f2_scope_host_pg[111])
+#define sift_rs_pdl_is_bypass_suffix ((bool (*)(const char *p)) sift_vtbl_f2_scope_host_pg[113])
+#define sift_rs_pdl_owner_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[115])
 static bool pdl_expr_walk_cb(Node *node, void *ctx) { return sift_rs_pdl_expr_walk_node(((const PdlWalkCtx *) ctx)->kind, node, ((const PdlWalkCtx *) ctx)->arg); }
 static Node *pdl_expr_mut_cb(Node *node, void *ctx) { return sift_rs_pdl_expr_mut_node(((const PdlWalkCtx *) ctx)->kind, node, ((const PdlWalkCtx *) ctx)->arg); }
 static bool pdl_prior_cd_visible(void *ctx, TransactionId xmin, CommandId cid) { return sift_vis_inserted_cached((SiftXidCache *) ctx, xmin, cid); }

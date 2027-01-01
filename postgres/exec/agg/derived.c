@@ -124,20 +124,10 @@ SiftStatus sift_pg_f2exec_make_attrmap(void **p_0, void *p_1, void *p_2, SiftErr
 			(rel->rd_index->indkey.values[i] > 0 && mp->attnums[rel->rd_index->indkey.values[i] - 1] == 0) ? (void) (mp->attnums[rel->rd_index->indkey.values[i] - 1] = i + 1) : (void) 0;
 		(*p_0) = map_variable_attnos((Node *) p_2, 1, 0, mp, InvalidOid, &wr), ChangeVarNodes((Node *) (*p_0), 1, INDEX_VAR, 0), free_attrmap(mp);
 	); }
-SiftStatus sift_pg_f2exec_f2s_fresh_snapshot(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? sift_f2s_fresh_snapshot() : (UnregisterSnapshot((Snapshot) (*p_0)), NULL))); }
 SiftStatus sift_pg_f2exec_scope_specs(void **p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = (sift_scope_specs((Relation) (*p_0)) && s_1 < sift_scope_specs((Relation) (*p_0))->n)
 							 ? (void *) sift_scope_specs((Relation) (*p_0))->s[s_1]
 							 : NULL));
-}
-SiftStatus sift_pg_f2exec_f2s_read_members(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2s_read_members((SiftF2MemberRead *) p_0, (Relation) p_1, (Relation) p_2,
-										(const SiftScopeSpec *) p_3, (Snapshot) p_4, (SiftKeyMap *) p_5));
-}
-SiftStatus sift_pg_f2exec_spool_budget(void **p_0, void *p_1, uint64 u_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(s_1 == 0	 ? (void) ((*p_0) = sift_spool_budget((Size) u_0))
-				  : s_1 == 1 ? sift_spool_write((SiftSpool *) (*p_0), p_1, (Size) u_0)
-				  : s_1 == 2 ? sift_spool_rewind((SiftSpool *) (*p_0))
-				  : s_1 == 3 ? (void) sift_spool_read((SiftSpool *) (*p_0), p_1, (Size) u_0)
-							 : sift_spool_close((SiftSpool *) (*p_0)));
 }
 SiftStatus sift_pg_f2exec_scan_key_init(void *p_0, void *p_1, uint64 u_0, uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ScanKeyData key;

@@ -1,3 +1,5 @@
+mod derived;
+use self::derived::derived_dimension;
 use super::abi::{
     CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec, CSiftScopeFilterExec,
     CSiftScopeJoinExt, CSiftScopeJoinKeys, SCOPE_FCLAUSE_DIM_EQ_INT, SCOPE_FCLAUSE_DIM_EQ_STR,
@@ -16,9 +18,9 @@ use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init, init_and_eval_expr,
-    list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct,
-    scube_flatten_leaves, slot_col, type_ops,
+    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, init_and_eval_expr, list_int_pair, list_len,
+    list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col,
+    type_ops,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -40,6 +42,9 @@ use sift_f2_cube::shape::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::Node;
 
 pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     unsafe {
@@ -337,29 +342,20 @@ pub unsafe fn dim_prepare_common(
                     }
                     ex.derived = cached;
                 } else {
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(query_cx);
-                    let derived_res = (|| -> Result<(*mut CSiftScopeDerivedDim, bool), SiftError> {
-                        let arr = pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true)?
-                            .cast::<CSiftScopeDerivedDim>();
-                        let arr_s = opt_slice_mut(arr, ngd);
-                        let nds = list_len(sp.dim_strs.cast());
-                        for (dst, dg) in arr_s.iter_mut().zip(sp_dim_groups) {
-                            if dg.join != -2 {
-                                continue;
-                            }
-                            if dg.attr < 0 || dg.attr >= nds {
-                                return Ok((arr, false));
-                            }
-                            let de = list_nth(sp.dim_strs.cast(), dg.attr);
-                            let one_ok = f2s_pg_derived_init(css, de.cast(), dst)?;
-                            if !one_ok {
-                                return Ok((arr, false));
-                            }
-                        }
-                        Ok((arr, true))
-                    })();
-                    drop(_mcxt);
-                    let (arr, ok) = derived_res?;
+                    let nds = list_len(sp.dim_strs.cast());
+                    let mut derived = vec![CSiftScopeDerivedDim::NONE; ngd.max(1)];
+                    let mut ok = true;
+                    for (dst, dg) in derived.iter_mut().zip(sp_dim_groups).filter(|(_, dg)| dg.join == -2) {
+                        let expr = PgRef::from_raw(list_nth(sp.dim_strs.cast(), dg.attr).cast::<Node>());
+                        let made = match expr {
+                            Some(expr) if dg.attr < nds => derived_dimension(&*css, expr)?,
+                            _ => None,
+                        };
+                        ok = made.is_some();
+                        let Some(made) = made else { break };
+                        *dst = made;
+                    }
+                    let arr = McxtRef::from_raw(query_cx).alloc_slice(&derived)?.as_mut_ptr();
                     *derived_cache = arr;
                     ex.derived = arr;
                     if !ok {

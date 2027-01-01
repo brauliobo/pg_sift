@@ -80,7 +80,7 @@ c_unsafe fn sift_f2_scope_fuse_par_worker(
 );
 c_unsafe fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, dsa: *mut sift_abi::PgDsaArea);
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
-c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
+rs_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
 rs_unsafe fn sift_f2s_pair_edits(
     rel: *mut sift_abi::HostRel,
     ord: i32,

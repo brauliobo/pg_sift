@@ -64,11 +64,9 @@ leaf_request!(MakeRelabelType(arg0, arg1), sift_pg_f2agg_make_relabel_type, out 
 leaf_request!(MakeString(flag0, arg0), sift_pg_f2agg_make_string, out arg0: *mut core::ffi::c_char, in flag0: bool);
 leaf_request!(MemAlloc(arg0, value0), sift_pg_f2agg_mem_alloc, out arg0: *mut sift_abi::HostMemTracker, in value0: u64);
 leaf_request!(MemAllocsetCreate(arg0, arg1), sift_pg_f2agg_mem_allocset_create, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut core::ffi::c_char);
-leaf_request!(MemAllocsetExactCreate(arg0, arg1), sift_pg_f2agg_mem_allocset_exact_create, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut core::ffi::c_char);
 leaf_request!(MemBudgetBytes(index0, index1, index2), sift_pg_f2agg_mem_budget_bytes, out value0: u64, in index0: i32, in index1: i32, in index2: i32);
 leaf_request!(MemInit(arg0, arg1, flag0, index0, index1, index2), sift_pg_f2agg_mem_init, in arg0: *mut sift_abi::HostMemTracker, in arg1: *mut core::ffi::c_char, in arg2: *mut sift_abi::HostMemCtx, in index0: i32, in index1: i32, in index2: i32, in flag0: bool);
 leaf_request!(MemInit38, sift_pg_f2agg_mem_init_3_8, out arg0: *mut sift_abi::HostMemTracker);
-leaf_request!(MemInitSub(arg0, arg1, arg2, value0), sift_pg_f2agg_mem_init_sub, in arg0: *mut sift_abi::HostMemTracker, in arg1: *mut core::ffi::c_char, in arg2: *mut sift_abi::HostMemCtx, in value0: u64, in flag0: bool);
 leaf_request!(MemUsed(arg0), sift_pg_f2agg_mem_used, in arg0: *mut sift_abi::HostMemTracker, out value0: u64);
 leaf_request!(MemWouldExceed(arg0, value0), sift_pg_f2agg_mem_would_exceed, in arg0: *mut sift_abi::HostMemTracker, in value0: u64, out flag0: bool);
 leaf_request!(OidIsValid(oid1, arg0), sift_pg_f2agg_oid_is_valid, out arg0: *mut sift_abi::PgList, in oid1: u32);
@@ -110,7 +108,6 @@ leaf_request!(TableClose(arg0), sift_pg_f2agg_table_close, in arg0: *mut sift_ab
 leaf_request!(ConstructArray(arg0, oid1, index0), sift_pg_f2agg_get_typlenbyvalalign_32_2, in arg0: *mut u64, out value0: u64, in oid1: u32, in index0: i32);
 leaf_request!(TryIndexOpenNowait, sift_pg_f2agg_try_index_open_nowait, out arg0: *mut c_void, in oid1: u32, in index0: i32, out flag0: bool);
 leaf_request!(DatumGetArrayTypeP, sift_pg_f2agg_datum_get_array_type_p, out arg0: *mut u64, out arg1: *mut bool, in value0: u64, out oid0: u32, out index0: i32);
-leaf_request!(PgstatCountIndexScan, sift_pg_f2agg_pgstat_count_index_scan, in arg0: *mut sift_abi::HostRel);
 leaf_request!(TextBytesEqual, sift_pg_f2agg_text_bytes_equal, in oid1: u32, out flag0: bool);
 leaf_request!(CacheCreateContextIn, sift_pg_f2agg_cache_create_context_in, out arg0: *mut sift_abi::HostMemCtx, in arg1: *mut core::ffi::c_char);
 leaf_request!(Ereport, sift_pg_f2agg_ereport, in arg0: *mut core::ffi::c_char);
@@ -133,8 +130,6 @@ leaf_request!(ContainsSubplans(node), sift_pg_f2agg_contain_subplans, in node: *
 leaf_request!(ContainsVolatile(node), sift_pg_f2agg_contain_volatile_functions, in node: *mut sift_abi::PgNode, out result: bool);
 leaf_request!(DeterministicCollation(collation), sift_pg_f2agg_agg_coll_det, in collation: u32, out result: bool);
 leaf_request!(ContainsVariable(node), sift_pg_f2agg_contain_var_clause, in node: *mut sift_abi::PgNode, out result: bool);
-leaf_request!(TryOpenRelation(oid, lock), sift_pg_f2agg_try_relation_open, out relation: *mut sift_abi::HostRel, in oid: u32, in lock: i32);
-leaf_request!(TryOpenIndex(oid, lock), sift_pg_f2agg_try_index_open, out index: *mut sift_abi::HostRel, in oid: u32, in lock: i32);
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn f2s_pg_datum_op(
     op: i32,

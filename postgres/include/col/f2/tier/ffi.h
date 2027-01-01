@@ -61,16 +61,15 @@ sift_f2s_is_table(const SiftF2Store *store)
 {
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
-#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[130])
-#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[131])
-#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[132])
+#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[129])
+#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[130])
+#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[131])
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
-#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[30])
+#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[29])
 struct SiftColDeltaGranMap;
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
-extern Snapshot sift_f2s_fresh_snapshot(void);
 extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);

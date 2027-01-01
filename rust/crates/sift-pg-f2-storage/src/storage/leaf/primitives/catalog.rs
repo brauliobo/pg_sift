@@ -15,7 +15,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_mem_pressure(p_0: *mut sift_abi::HostMemTracker, w_0: *mut u32, b_0: bool);
     pub(super) fn sift_pg_f2agg_mem_used(p_0: *mut sift_abi::HostMemTracker, u_0: *mut u64);
     pub(super) fn sift_pg_f2agg_mem_budget_bytes(u_0: *mut u64, s_0: i32, s_1: i32, s_2: i32);
-    pub(super) fn sift_pg_f2agg_mem_init_sub(p_0: *mut sift_abi::HostMemTracker, p_1: *mut core::ffi::c_char, p_2: *mut HostMemCtx, u_0: u64, b_0: bool);
     pub(super) fn sift_pg_f2agg_mem_init_3_8(p_0: *mut *mut sift_abi::HostMemTracker);
     pub(super) fn sift_pg_f2agg_mem_end_3_9(p_0: *mut sift_abi::HostMemTracker);
     pub fn sift_pg_f2agg_list_append_unique_ptr(p_0: *mut *mut PgList, p_1: *mut c_void);
@@ -42,7 +41,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_rd_index(p_0: *mut HostRel, s_0: i32, s_1: *mut i32);
     pub fn sift_pg_f2agg_relid_relam(w_0: *mut u32, w_1: u32);
     pub(super) fn sift_pg_f2agg_oid_is_valid_21_6(p_0: *mut core::ffi::c_char, p_1: *mut core::ffi::c_char, w_0: *mut u32);
-    pub(super) fn sift_pg_f2agg_pgstat_count_index_scan(p_0: *mut HostRel);
     pub(super) fn sift_pg_f2agg_tuple_desc_attr(p_0: *mut *mut sift_abi::PgTupleDesc, w_0: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
     pub(super) fn sift_pg_f2agg_f2_store_open(p_0: *mut *mut HostRel, p_1: *mut *mut SiftColSchema, p_2: *mut *mut i32, p_3: *mut *mut c_void, p_4: *mut *mut bool, p_5: *mut *mut u16, p_6: *mut *mut SiftColRel, w_0: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
 }
@@ -76,8 +74,6 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_pg_f2agg_table_open(p_0: *mut *mut c_void, w_1: u32, s_0: i32) => *p_0 = server::table_open(w_1, s_0).cast();
     pub sift_pg_f2agg_index_open(p_0: *mut *mut c_void, w_1: u32, s_0: i32) => *p_0 = server::index_open(w_1, s_0).cast();
     pub sift_pg_f2agg_relation_open(p_0: *mut *mut c_void, w_1: u32, s_0: i32) => *p_0 = server::relation_open(w_1, s_0).cast();
-    pub(super) sift_pg_f2agg_try_relation_open(p_0: *mut *mut HostRel, w_1: u32, s_0: i32) => *p_0 = externs::try_relation_open(w_1, s_0);
-    pub(super) sift_pg_f2agg_try_index_open(p_0: *mut *mut HostRel, w_1: u32, s_0: i32) => *p_0 = server::try_index_open(w_1, s_0);
     pub sift_pg_f2agg_get_rel_name(p_0: *mut *mut c_void, w_1: u32) => *p_0 = externs::get_rel_name(w_1).cast();
     pub(super) sift_pg_f2agg_get_atttype(w_0: *mut u32, w_1: u32, s_0: i32) => *w_0 = externs::get_atttype(w_1, s_0 as i16);
     pub(super) sift_pg_f2agg_make_null_const(p_0: *mut *mut Const, w_1: u32) => *p_0 = makeNullConst(w_1, -1, 0);

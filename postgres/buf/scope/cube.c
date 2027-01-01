@@ -35,7 +35,7 @@ typedef struct F2aProbeBox {
 	void	   *rs_state;
 	SiftScopePairProbe probe;
 } F2aProbeBox;
-#define sift_rs_f2a_scope_inspect ((SiftStatus (*)(void *fcinfo, bool section_sizes, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg[100])
+#define sift_rs_f2a_scope_inspect ((SiftStatus (*)(void *fcinfo, bool section_sizes, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg[99])
 #ifdef SIFT_TESTING
 #define sift_rs_f2a_test_scope_summary ((SiftStatus (*)(const char *name, int64_t seed, char **out_ptr, uint32_t *out_len, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg_testing[1])
 extern void (*sift_scope_par_merge_stitch_hook) (uint32 shard_idx, const struct SiftEmitStreamStitch *info);

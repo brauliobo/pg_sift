@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<134> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<133> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::level::sift_agg_two_scope_level as *const (),
     crate::preagg::lookup::deps_sec::sift_deps_sec_validate_spec as *const (),
     crate::preagg::lookup::cache::sift_derived_cache_close as *const (),
@@ -30,7 +30,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<134> = sift_pg_base
     crate::scope::store::lineage::api::sift_f2_scope_prebuildable as *const (),
     crate::scope::store::ops_api::sift_f2_scope_request_refresh as *const (),
     crate::scope::store::dims::rt::sift_f2s_dims_of as *const (),
-    crate::scope::store::cur_rt::pair_currency::sift_f2s_fresh_snapshot as *const (),
     crate::scope::store::pairs_probe::sift_f2s_int_type as *const (),
     crate::scope::store::lineage::api::sift_f2s_lineage_parse_bytes as *const (),
     crate::scope::store::cur_rt::pair_currency::sift_f2s_readiness as *const (),

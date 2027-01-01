@@ -28,6 +28,7 @@ use sift_pg_col::scope::make::{sift_rs_scope_hop_journal, sift_rs_scope_journal_
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::GetMemoryChunkSpace;
 mod pair_merge;
+pub use self::pair_merge::live_members;
 pub(crate) use self::pair_merge::{read_members, sift_f2s_merge_pairs};
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

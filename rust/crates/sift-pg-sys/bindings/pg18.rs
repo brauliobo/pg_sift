@@ -8420,6 +8420,7 @@ pub const WJB_END_ARRAY: i32 = 5;
 pub const WJB_END_OBJECT: i32 = 7;
 pub const WJB_KEY: i32 = 1;
 pub const WJB_VALUE: i32 = 2;
+pub const XACT_REPEATABLE_READ: i32 = 2;
 pub const XACT_SERIALIZABLE: i32 = 3;
 pub const XIDOID: Oid = 28;
 pub const XLR_INFO_MASK: i32 = 15;

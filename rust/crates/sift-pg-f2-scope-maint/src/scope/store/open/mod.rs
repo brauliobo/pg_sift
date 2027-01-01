@@ -52,6 +52,9 @@ impl KeyCodes<'_> {
     pub unsafe fn from_raw(codes: *mut CSiftKeyMap) -> Option<Self> {
         ptr::NonNull::new(codes).map(|codes| Self(codes, PhantomData))
     }
+    pub(crate) fn as_ptr(codes: Option<Self>) -> *mut CSiftKeyMap {
+        codes.map_or(ptr::null_mut(), |codes| codes.0.as_ptr())
+    }
 }
 /// The maps that a plan reads.
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +95,7 @@ impl<'a> ScopeRead<'a, '_> {
         }
     }
     fn key_map(&self) -> *mut CSiftKeyMap {
-        self.key_map.map_or(ptr::null_mut(), |codes| codes.0.as_ptr())
+        KeyCodes::as_ptr(self.key_map)
     }
     /// Opens the summary for the statement of the snapshot, none when it cannot serve it.
     pub fn open_live(mut self) -> Result<Option<OpenScope<'a>>, SiftError> {

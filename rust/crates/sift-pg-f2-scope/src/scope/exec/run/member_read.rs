@@ -316,7 +316,7 @@ where
                 if base_all.0.row_count > 0
                     && (base_all.0.shape.ndsets == 0 || base_all.0.dset[0].is_null() || (*base_all.0.dset[0]).overflow)
                 {
-                    let Some(live) = fetch_scope_live_members(sc, sp, key, ptr::null_mut())? else {
+                    let Some(live) = fetch_scope_live_members(sc, sp, key, None)? else {
                         *inexact = true;
                         return Ok(false);
                     };

@@ -365,6 +365,16 @@ impl PairMemory {
         unsafe { super::pg::sift_pg_w5b_mem_init(memory.tracker().cast(), name.as_ptr(), share) }?;
         Ok(memory)
     }
+    /// At most `bytes`.
+    pub(crate) fn within(
+        name: &'static CStr,
+        cx: sift_pg_base::pg::McxtRef<'_>,
+        bytes: usize,
+    ) -> Result<Self, SiftError> {
+        let mut memory = Box::new(UnsafeCell::new(CMemTracker::default()));
+        super::pg::sift_pg_mem_init_within(memory.get_mut(), name, cx, bytes)?;
+        Ok(Self(memory))
+    }
     fn tracker(&self) -> *mut CMemTracker {
         self.0.get()
     }

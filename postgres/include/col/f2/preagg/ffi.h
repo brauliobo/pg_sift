@@ -89,8 +89,8 @@ typedef struct SiftPreaggMergeDicts
 	int			ncols;
 	int			nderived;
 } SiftPreaggMergeDicts;
-#define sift_preagg_merge_dictionary ((bool (*)(const SiftPartDict *const *source, int n, SiftDictEnc **out)) sift_vtbl_f2_scope_host_pg[76])
-#define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[77])
+#define sift_preagg_merge_dictionary ((bool (*)(const SiftPartDict *const *source, int n, SiftDictEnc **out)) sift_vtbl_f2_scope_host_pg[75])
+#define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[76])
 struct SiftDerivedLedger;
 struct SiftDerivedRecord;
 struct SiftCompactLineageGran;
@@ -146,13 +146,13 @@ typedef struct SiftPreaggDistIter
 	bool		fixed;
 	bool		bad;
 } SiftPreaggDistIter;
-#define sift_preagg_dist_iter_init ((bool (*)(SiftPreaggDistIter *it, const SiftPreaggDistRef *ref, const uint8 *bytes)) sift_vtbl_f2_scope_host_pg[50])
-#define sift_preagg_dist_iter_next ((bool (*)(SiftPreaggDistIter *it, int64 *value, uint32 *mult)) sift_vtbl_f2_scope_host_pg[51])
-#define sift_preagg_distinct_add ((void (*)(SiftPreaggDistinct *set, int64 value, const SiftDictEnc *dict, uint32 count)) sift_vtbl_f2_scope_host_pg[55])
-#define sift_preagg_distinct_unpack ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values, uint32 *mult, uint32 cap)) sift_vtbl_f2_scope_host_pg[57])
-#define sift_preagg_dist_values ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)) sift_vtbl_f2_scope_host_pg[54])
-#define sift_preagg_distinct_write ((SiftPreaggDistRef (*)(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict)) sift_vtbl_f2_scope_host_pg[58])
-#define sift_preagg_distinct_retract ((bool (*)(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken, SiftPreaggDistRef *kept, bool *saturated)) sift_vtbl_f2_scope_host_pg[56])
+#define sift_preagg_dist_iter_init ((bool (*)(SiftPreaggDistIter *it, const SiftPreaggDistRef *ref, const uint8 *bytes)) sift_vtbl_f2_scope_host_pg[49])
+#define sift_preagg_dist_iter_next ((bool (*)(SiftPreaggDistIter *it, int64 *value, uint32 *mult)) sift_vtbl_f2_scope_host_pg[50])
+#define sift_preagg_distinct_add ((void (*)(SiftPreaggDistinct *set, int64 value, const SiftDictEnc *dict, uint32 count)) sift_vtbl_f2_scope_host_pg[54])
+#define sift_preagg_distinct_unpack ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values, uint32 *mult, uint32 cap)) sift_vtbl_f2_scope_host_pg[56])
+#define sift_preagg_dist_values ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)) sift_vtbl_f2_scope_host_pg[53])
+#define sift_preagg_distinct_write ((SiftPreaggDistRef (*)(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict)) sift_vtbl_f2_scope_host_pg[57])
+#define sift_preagg_distinct_retract ((bool (*)(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken, SiftPreaggDistRef *kept, bool *saturated)) sift_vtbl_f2_scope_host_pg[55])
 struct SiftHll;
 typedef union SiftPreaggSketch
 {
@@ -160,7 +160,7 @@ typedef union SiftPreaggSketch
 	struct SiftHll *hll;
 	SiftKll    *kll;
 } SiftPreaggSketch;
-#define sift_preagg_sketch_merge ((bool (*)(SiftPreaggSketch *sk, const SiftPreaggSketchSpec *spec, const uint8 *blob, uint32 len, MemoryContext cx)) sift_vtbl_f2_scope_host_pg[84])
+#define sift_preagg_sketch_merge ((bool (*)(SiftPreaggSketch *sk, const SiftPreaggSketchSpec *spec, const uint8 *blob, uint32 len, MemoryContext cx)) sift_vtbl_f2_scope_host_pg[83])
 extern int	sift_test_preagg_cancel_runs;
 typedef struct SiftPreaggPathMeasure
 {
@@ -190,8 +190,8 @@ typedef struct SiftPreaggPaths
 	int			enum_leaf;
 	int			fk, raw[2], bypass;
 } SiftPreaggPaths;
-#define sift_preagg_paths_validate ((const char *(*)(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)) sift_vtbl_f2_scope_host_pg[82])
-#define sift_preagg_sketch_path ((const char *(*)(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k, SiftPreaggSketchSpec *out)) sift_vtbl_f2_scope_host_pg[85])
+#define sift_preagg_paths_validate ((const char *(*)(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)) sift_vtbl_f2_scope_host_pg[81])
+#define sift_preagg_sketch_path ((const char *(*)(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k, SiftPreaggSketchSpec *out)) sift_vtbl_f2_scope_host_pg[84])
 #define SIFT_PREAGG_DEAD_PCT	15
 struct SiftPartDict;
 struct SiftColDeltaGranMap;
@@ -207,8 +207,8 @@ typedef struct SiftPreaggReads
 	const struct SiftColDeltaGranMap *prior_patch;	/* optional col-delta state baked into gran */
 	Size       *peak_bytes;
 } SiftPreaggReads;
-#define sift_preagg_v2_subtract ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)) sift_vtbl_f2_scope_host_pg[94])
-#define sift_preagg_v2_repatch ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, int m, const uint16 *rows, const int64 *values, const bool *isnull, uint16 nrows)) sift_vtbl_f2_scope_host_pg[93])
+#define sift_preagg_v2_subtract ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)) sift_vtbl_f2_scope_host_pg[93])
+#define sift_preagg_v2_repatch ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, int m, const uint16 *rows, const int64 *values, const bool *isnull, uint16 nrows)) sift_vtbl_f2_scope_host_pg[92])
 struct SiftPreaggBuild;
 #ifdef SIFT_TESTING
 #include "fmgr.h"
@@ -297,8 +297,8 @@ typedef struct SiftPreaggFamilyMeta
 	SiftPreaggFamilyMetaHdr hdr;
 	SiftPreaggCubeMeta cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggFamilyMeta;
-#define sift_preagg_family_meta_decode ((bool (*)(const void *raw, uint64 len, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[59])
-#define sift_preagg_family_meta_read ((bool (*)(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[60])
+#define sift_preagg_family_meta_decode ((bool (*)(const void *raw, uint64 len, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[58])
+#define sift_preagg_family_meta_read ((bool (*)(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[59])
 #define sift_preagg_family_meta_accum ((void (*)(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyMeta *src)) sift_vtbl_f2_scope_preagg[16])
 #define sift_preagg_family_meta_scale ((void (*)(SiftPreaggFamilyMeta *fm, double factor)) sift_vtbl_f2_scope_preagg[17])
 struct SiftPreaggIndexSpec;

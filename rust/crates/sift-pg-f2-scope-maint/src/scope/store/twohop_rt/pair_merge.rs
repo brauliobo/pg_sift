@@ -1,12 +1,69 @@
 use super::super::impact_members::{CSiftF2MemberRead, sift_f2s_selected_key, sift_rs_f2b_member_add};
 use super::super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::*;
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
+use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at, sift_rs_f2a_spm_ordinal_at,
 };
 use crate::scope::store::Phase;
+use crate::scope::store::open::KeyCodes;
+use crate::scope::store::pg::probe::declared_scope;
 use crate::scope::store::pg::probe::key_index::leading_column;
+use crate::shared::SIFT_MEM_GEN_BLOCK;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+/// Gives `add` each member of the wanted keys with the place of its key, in the order of the members, until it is `false`.
+fn each_member(
+    reader: PairReader<'_>,
+    memory: SpoolMemory<'_>,
+    keys: &[i64],
+    place: &dyn Fn(i64) -> Option<u32>,
+    mut add: impl FnMut(i64, u32) -> Result<bool, SiftError>,
+) -> Result<(), SiftError> {
+    Phase::ReadMembers.visit();
+    let direct = reader.direct()?;
+    let (member, key) = (reader.member_column(&direct.rel, direct.a)?, reader.key_column(&direct.rel, direct.b)?);
+    let wanted = |key| place(key).is_some();
+    let mut pairs = if let Some(by_key) = key_index(&direct.rel, direct.btree, direct.b, direct.a)? {
+        let mut pairs = memory.spool(Spooled::Pairs)?;
+        let mut found = PairSink { spool: &mut pairs, filter: None, key_first: false };
+        reader.probe(&direct.rel, &by_key, member, key)?.put_each(keys, &mut found)?;
+        pairs
+    } else {
+        let btree = direct.index()?;
+        let ordered = leading_column(&btree) == Some((direct.a, false));
+        if ordered && !reader.is_joined() && !reader.members.is_some() {
+            let mut scan = reader.scan(&direct.rel, &btree, member, key)?;
+            let mut rows = scan.seek([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(place) = place(row.b()?)
+                    && !add(row.a()?, place)?
+                {
+                    break;
+                }
+            }
+            note_visits(scan.visits());
+            return Ok(());
+        }
+        let mut pairs = memory.spool(Spooled::Pairs)?;
+        reader.put_all(&direct, member, key, Some(&wanted), &mut pairs)?;
+        pairs
+    };
+    if reader.is_joined() && !reader.probe_hops(keys, memory, &mut pairs)? {
+        reader.put_hops(memory, Some(&wanted), &mut pairs)?;
+    }
+    pairs.sort()?;
+    while let Some((member, key)) = pairs.next_pair()? {
+        sift_pg_base::pg::error::check_interrupts()?;
+        if let Some(place) = place(key)
+            && !add(member, place)?
+        {
+            break;
+        }
+    }
+    Ok(())
+}
 /// Adds the members of the keys of `r`, in the order of the members.
 ///
 /// # Safety
@@ -19,88 +76,50 @@ pub(crate) unsafe fn read_members(
     snap: *mut HostSnap,
     key_map: *mut CSiftKeyMap,
 ) -> Result<(), SiftError> {
-    Phase::ReadMembers.visit();
-    // SAFETY: the caller answers for all of them. The spools use the tracker alone.
-    let (reader, memory, keys) = unsafe {
+    // SAFETY: the caller answers for all of them. The spools use the tracker alone, and the keys do not change.
+    unsafe {
         let reader = PairReader::new(heap, index, &*spec, &*snap, r.map, key_map);
-        (reader, SpoolMemory::from_raw((&raw mut r.mem).cast()), opt_slice(r.keys, r.nkeys as usize))
+        let (memory, keys) = (SpoolMemory::from_raw((&raw mut r.mem).cast()), opt_slice(r.keys, r.nkeys as usize));
+        let selection = *r;
+        let place = |key| sift_f2s_selected_key(&selection, key);
+        each_member(reader, memory, keys, &place, |member, place| sift_rs_f2b_member_add(r, member, place))
+    }
+}
+/// The members that `key` has for the snapshot, sorted, none when they need more than their share of `work_mem`.
+pub fn live_members(
+    heap: &HostRel,
+    index: &HostRel,
+    ord: i32,
+    snap: &HostSnap,
+    codes: Option<KeyCodes<'_>>,
+    key: i64,
+) -> Result<Option<Vec<i64>>, SiftError> {
+    let Some(spec) = declared_scope(index, ord)? else { return Ok(None) };
+    // SAFETY: a read of the settings, and the current context outlives this call.
+    let (share, current) = unsafe {
+        (
+            (sift_host_mem_budget_bytes(SIFT_BUDGET_WORK_MEM as u8, 1, 1) / 4).max(SIFT_MEM_GEN_BLOCK),
+            McxtRef::from_raw(ptr::null_mut()),
+        )
     };
-    let direct = reader.direct()?;
-    let (member, key) = (reader.member_column(&direct.rel, direct.a)?, reader.key_column(&direct.rel, direct.b)?);
-    let mut pairs = None;
-    let selection = *r;
-    // SAFETY: the keys of the read do not change.
-    let wanted = |key| unsafe { sift_f2s_selected_key(&selection, key) }.is_some();
-    if let Some(by_key) = key_index(&direct.rel, direct.btree, direct.b, direct.a)? {
-        let found = pairs.insert(memory.spool(Spooled::Pairs)?);
-        let mut found = PairSink { spool: found, filter: None, key_first: false };
-        reader.probe(&direct.rel, &by_key, member, key)?.put_each(keys, &mut found)?;
-    } else {
-        let btree = direct.index()?;
-        let ordered = leading_column(&btree) == Some((direct.a, false));
-        if ordered && !reader.is_joined() && !reader.members.is_some() {
-            let mut scan = reader.scan(&direct.rel, &btree, member, key)?;
-            let mut rows = scan.seek([])?;
-            while let Some(row) = rows.next()? {
-                // SAFETY: the read is set up.
-                if !unsafe { add_member(r, row.b()?, || row.a()) }? {
-                    break;
+    let limit = share / (size_of::<i64>() + size_of::<u32>());
+    let scratch = PgMemCtx::growing(current, c"sift scope cover members")?;
+    let (mut members, mut fits) = (Vec::new(), true);
+    scratch.mcxt().switch(|| {
+        let memory = PairMemory::within(c"agg_scope_dedup", scratch.mcxt(), share)?;
+        // SAFETY: the declaration is one of the index, and nothing else reads the codes during this call.
+        let reader = unsafe { PairReader::new(heap, index, spec, snap, ptr::null_mut(), KeyCodes::as_ptr(codes)) };
+        each_member(reader, memory.lent(), &[key], &|found| (found == key).then_some(0), |member, _| {
+            if members.last() != Some(&member) {
+                fits = members.len() < limit;
+                if fits {
+                    members.push(member);
                 }
             }
-            note_visits(scan.visits());
-        } else {
-            let found = pairs.insert(memory.spool(Spooled::Pairs)?);
-            reader.put_all(&direct, member, key, Some(&wanted), found)?;
-        }
-    }
-    let Some(mut pairs) = pairs else {
-        return Ok(());
-    };
-    if reader.is_joined() && !reader.probe_hops(keys, memory, &mut pairs)? {
-        reader.put_hops(memory, Some(&wanted), &mut pairs)?;
-    }
-    pairs.sort()?;
-    while let Some((member, key)) = pairs.next_pair()? {
-        sift_pg_base::pg::error::check_interrupts()?;
-        // SAFETY: the read is set up.
-        if !unsafe { add_member(r, key, || Ok(member)) }? {
-            break;
-        }
-    }
-    Ok(())
-}
-/// Adds the member of a pair if the read wants its key, `false` when the read has all that it may hold.
-///
-/// # Safety
-/// The read is set up.
-unsafe fn add_member(
-    r: &mut CSiftF2MemberRead,
-    key: i64,
-    member: impl FnOnce() -> Result<i64, SiftError>,
-) -> Result<bool, SiftError> {
-    // SAFETY: the caller answers for the read.
-    unsafe {
-        match sift_f2s_selected_key(r, key) {
-            Some(key) => sift_rs_f2b_member_add(r, member()?, key),
-            None => Ok(true),
-        }
-    }
-}
-/// The entry of C for [`read_members`].
-///
-/// # Safety
-/// As for [`read_members`], for all of the pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_read_members(
-    r: *mut CSiftF2MemberRead,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CScopeKeyDecl,
-    snap: *mut HostSnap,
-    key_map: *mut CSiftKeyMap,
-) {
-    // SAFETY: the caller answers for them.
-    unsafe { crate::pg_result(index, || read_members(&mut *r, &*heap, &*index, spec, snap, key_map)) };
+            Ok(fits)
+        })
+    })?;
+    Ok(fits.then_some(members))
 }
 /// The pairs of `base` without the changed members, and those of `edits`. Frees `base`.
 ///

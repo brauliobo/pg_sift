@@ -8,10 +8,6 @@ pub(crate) use crate::f2::scope::leaf::entity_probe::{
     constant_fields, drop_tuple_slot, eval_outer, free_expression_context, make_expression_context, make_tuple_slot,
     reset_expression_context, slot_step,
 };
-pub(crate) use crate::f2::scope::leaf::plan::{
-    close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init, f2s_pg_live_key_members, open_relation,
-    plan_keymap, relation_identity, relation_store_shape, release_relation, repeatable_read_state,
-};
 use crate::scope::exec::run::abi::CScopeStateTail;
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;

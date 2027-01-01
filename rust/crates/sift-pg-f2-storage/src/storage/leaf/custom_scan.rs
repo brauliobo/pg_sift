@@ -75,9 +75,6 @@ leaf_request!(F2AggDocCacheGet(index1, value0, arg0, arg1), sift_pg_f2exec_f2_ag
 leaf_request!(F2AggZoneTests(arg0, arg1, arg2, arg3), sift_pg_f2exec_f2_agg_zone_tests, out arg0: *mut c_void, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::handles::SiftAggStarRun, in arg3: *mut sift_abi::handles::SiftAggScanStats, out index1: i32);
 leaf_request!(F2ScanSetScopeRouter(arg0, arg1, arg2), sift_pg_f2exec_f2_scan_set_scope_router, in arg0: *mut sift_abi::HostIndexScan, in arg1: *mut sift_abi::handles::SiftScopeRouter, in arg2: *mut sift_abi::handles::SiftParPlan, in arg3: *mut c_void, in arg4: *mut c_void, in value0: u64);
 leaf_request!(F2ScopePlanKeymap(oid1, index1, arg0), sift_pg_f2exec_f2_scope_plan_keymap, out arg0: *mut sift_abi::HostRel, in oid1: u32, in index1: i32);
-leaf_request!(F2SFindVarWalk(arg0, arg1), sift_pg_f2exec_f2s_find_var_walk, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::handles::F2sVarFind);
-leaf_request!(F2SFreshSnapshot(flag0), sift_pg_f2exec_f2s_fresh_snapshot, out arg0: *mut sift_abi::HostSnap, in flag0: bool);
-leaf_request!(F2SReadMembers(arg0, arg1, arg2, arg3, arg4, arg5), sift_pg_f2exec_f2s_read_members, in arg0: *mut sift_abi::handles::SiftF2MemberRead, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::HostRel, in arg3: *mut sift_abi::handles::SiftScopeSpec, in arg4: *mut sift_abi::HostSnap, in arg5: *mut sift_abi::handles::SiftKeyMap);
 leaf_request!(FreeExprContext(arg0), sift_pg_f2exec_free_expr_context, in arg0: *mut sift_abi::PgExprContext);
 leaf_request!(IndexBeginscan(index1, arg0, arg1, arg2), sift_pg_f2exec_index_beginscan, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::HostSnap, in index1: i32);
 leaf_request!(IndexEndscan(arg0), sift_pg_f2exec_index_endscan, in arg0: *mut c_void);
@@ -105,14 +102,11 @@ leaf_request!(PreaggStoredCanOpen(index1, arg0, arg1, arg2, arg3), sift_pg_f2exe
 leaf_request!(PreaggStoredOpenShared(index1, index2, arg0, arg1, arg2, arg3), sift_pg_f2exec_preagg_stored_open_shared, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::PgList, in arg3: *mut *const sift_abi::PgList, in index1: i32, in index2: i32);
 leaf_request!(ResetExprContext(arg0), sift_pg_f2exec_reset_expr_context, in arg0: *mut sift_abi::PgExprContext);
 leaf_request!(ScanKeyInit(oid1, value0, arg0, arg1), sift_pg_f2exec_scan_key_init, in arg0: *mut sift_abi::HostIndexScan, in arg1: *mut sift_abi::HostSlot, in value0: u64, in oid1: u32, out flag0: bool);
-leaf_request!(ScopeKeyCode(oid1, arg0, value0), sift_pg_f2exec_scope_key_code, in arg0: *mut sift_abi::handles::SiftKeyMap, out number0: i64, in value0: u64, in oid1: u32);
-leaf_request!(ScopeKeyDatum(oid1, arg0, number0), sift_pg_f2exec_scope_key_datum, in arg0: *mut sift_abi::handles::SiftKeyMap, in number0: i64, out value0: u64, in oid1: u32);
 leaf_request!(ScopeSpecs(index1, arg0), sift_pg_f2exec_scope_specs, out arg0: *mut sift_abi::HostRel, in index1: i32);
 leaf_request!(Sink(arg0, arg1), sift_pg_f2exec_sink, in arg0: *mut sift_abi::handles::SiftAggPipe, in arg1: *mut sift_abi::handles::SiftBatchSel);
 leaf_request!(SlotGetallattrs(arg0), sift_pg_f2exec_slot_getallattrs, in arg0: *mut sift_abi::HostSlot);
 leaf_request!(SlotGetattr(index1, arg0), sift_pg_f2exec_slot_getattr, in arg0: *mut sift_abi::HostSlot, out arg1: *mut sift_abi::PgTupleDesc, out value0: u64, in index1: i32, out flag0: bool);
 leaf_request!(Spec(arg0), sift_pg_f2exec_spec, out arg0: *mut c_void, out arg1: *mut sift_abi::PgList, out arg2: *mut sift_abi::PgList, out arg3: *mut sift_abi::PgList, out arg4: *mut sift_abi::PgExprContext, out arg5: *mut sift_abi::HostSnap, out arg6: *mut PlanState, out arg7: *mut sift_abi::PgList, out arg8: *mut sift_abi::HostSlot, out arg9: *mut sift_abi::HostSlot, out value0: u64, out value1: u64, out index0: i32, out index1: i32, out flag0: bool);
-leaf_request!(SpoolBudget(index1, arg0, arg1, value0), sift_pg_f2exec_spool_budget, out arg0: *mut sift_abi::handles::SiftSpool, in arg1: *mut c_void, in value0: u64, in index1: i32);
 leaf_request!(TableSlotCreate(arg0), sift_pg_f2exec_table_slot_create, out arg0: *mut sift_abi::HostRel);
 leaf_request!(TtsValues(index0, arg0), sift_pg_f2exec_tts_values, out arg0: *mut sift_abi::HostSlot, out arg1: *mut bool, out arg2: *mut sift_abi::PgTupleDesc, out index0: i32);
 leaf_request!(TupdescFinalize(arg0), sift_pg_f2exec_tupdesc_finalize, in arg0: *mut sift_abi::PgTupleDesc);
@@ -165,7 +159,6 @@ leaf_request!(TuplestoreGettupleslot(arg0, arg1), sift_pg_f2exec_tuplestore_gett
 leaf_request!(FreeExecutorState(state), sift_pg_f2exec_free_executor_state, in state: *mut sift_abi::PgExecutorState);
 leaf_request!(FreeRecordFunction(record), sift_pg_f2exec_agg_recfn_free, in record: *mut sift_abi::handles::SiftAggRecFn);
 leaf_request!(ConstantListsEqual(left, right), sift_pg_f2exec_agg_scope_const_lists_equal, in left: *mut sift_abi::PgList, in right: *mut sift_abi::PgList, out equal: bool);
-leaf_request!(EsSnapshot, sift_pg_f2exec_es_snapshot, in arg0: *mut sift_abi::PgExecutorState, out flag0: bool);
 leaf_request!(PreaggGranReadProjectedOwned, sift_pg_f2exec_preagg_gran_read_projected_owned, in arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::handles::SiftPreaggPart, in arg2: *mut sift_abi::handles::SiftPreaggReadSpec, in arg3: *mut sift_abi::handles::SiftPreaggGran, in oid1: u32, in index1: i32);
 leaf_request!(PrepareExpr(expr, estate), sift_pg_f2exec_exec_prepare_expr, out expr: *mut sift_pg_sys::pg::Expr, in estate: *mut sift_pg_sys::pg::EState);
 leaf_request!(OpenLateProbe(keys, values, estate, record), sift_pg_f2exec_agg_late_probe_open, out keys: *mut sift_abi::PgList, in values: *mut sift_abi::PgList, in estate: *mut sift_pg_sys::pg::EState, in record: *mut sift_abi::handles::SiftAggRecFn);

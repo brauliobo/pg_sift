@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
     }
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
-pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
+pub unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let snap = unsafe { crate::pg_result_val(ptr::null_mut(), || Ok(RegisteredSnap::fresh()?)) };
     snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
 }

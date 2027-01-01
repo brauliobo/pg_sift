@@ -487,7 +487,7 @@ extern bool sift_rs_f2b_managed_journal_comment(const char *comment);
 extern void sift_rs_f2b_pending_journal_add(uint32 index_oid, uint32 subxid);
 extern void sift_rs_f2b_pending_journal_forget(uint32 index_oid);
 extern void sift_rs_f2b_pending_journal_subxact(bool is_abort, uint32 subxid, uint32 parent_subxid);
-#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[106])
+#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[105])
 extern uint32 sift_rs_f2b_journal_range_start(uint32 blocks, int32 workers, int32 worker);
 typedef struct SiftScopeRel
 {

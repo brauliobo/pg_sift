@@ -258,3 +258,12 @@ pub(super) unsafe fn scope_specs(rel: *mut sift_abi::HostRel) -> *const ScopeSpe
     unsafe { reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(rel, &raw mut specs) };
     specs.cast()
 }
+/// Scope `ord` as the index declares it, none when it has fewer.
+pub(crate) fn declared_scope(index: &HostRel, ord: i32) -> Result<Option<&CScopeKeyDecl>, sift_host::SiftError> {
+    // SAFETY: the relation cache keeps the declarations of an open index.
+    unsafe {
+        let specs = sift_pg_base::pg::guard(|| scope_specs(index.as_ptr()))?.as_ref();
+        let declared = specs.map_or(&[][..], |specs| &specs.s[..specs.n as usize]);
+        Ok(declared.get(ord as usize).and_then(|spec| spec.cast::<CScopeKeyDecl>().as_ref()))
+    }
+}

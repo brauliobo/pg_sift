@@ -6,7 +6,8 @@ use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
 use crate::scope::exec::run::abi::to_f2b_span;
 use crate::scope::exec::run::core::scope_key_code;
-use crate::scope::exec::run::pg::{css_meta, eval_expr, f2s_pg_live_key_members, pg_pfree, state_tail};
+use crate::scope::exec::run::pg::{css_meta, eval_expr, state_tail};
+use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{
     CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
@@ -245,31 +246,16 @@ fn read_exact_dset_count(
 fn dset_exact_available(c: &SiftScopeCubeAccC, slot: u32) -> bool {
     c.shape.ndsets > slot as u8 && cube_dset_at(c, slot as usize).is_none_or(|d| !d.overflow)
 }
-pub(crate) unsafe fn fetch_scope_live_members(
+pub(crate) fn fetch_scope_live_members(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
     key: i64,
-    km: *mut u8,
+    codes: Option<KeyCodes<'_>>,
 ) -> Result<Option<Vec<i64>>, sift_host::SiftError> {
-    unsafe {
-        if km.is_null() && sp.key_type != INT2OID && sp.key_type != INT4OID && sp.key_type != INT8OID {
-            return Ok(None);
-        }
-        let base = sc.rel().cast::<u8>();
-        if base.is_null() {
-            return Ok(None);
-        }
-        let owner = sc.summary().map_or(base, |summary| summary.as_ptr().cast());
-        let Some((live_ptr, nlive)) = f2s_pg_live_key_members(base, owner, sp.is_table, sp.ord, sc.snap(), km, key)?
-        else {
-            return Ok(None);
-        };
-        let out = crate::guard::opt_slice(live_ptr, nlive.max(0) as usize).to_vec();
-        if !live_ptr.is_null() {
-            pg_pfree(live_ptr);
-        }
-        Ok(Some(out))
+    if codes.is_none() && ![INT2OID, INT4OID, INT8OID].contains(&sp.key_type) {
+        return Ok(None);
     }
+    sc.live_members(codes, key)
 }
 pub(crate) fn resolve_dist_member_ids<'a>(
     sp_ref: &CScopeSpec,
@@ -307,7 +293,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         return Ok(None);
     }
     let key = unsafe { scope_key_code(st.key_type, st.km.cast(), kd) }?;
-    let Some(live) = (unsafe { fetch_scope_live_members(sc, sp_ref, key, st.km.cast()) })? else {
+    let Some(live) = fetch_scope_live_members(sc, sp_ref, key, unsafe { KeyCodes::from_raw(st.km.cast()) })? else {
         return Ok(None);
     };
     if live.len() > max_members as usize {

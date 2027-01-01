@@ -6,13 +6,15 @@ use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr,
-    f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc, pg_pfree, rel_close, rel_info, rel_open,
-    scope_dict_count, scope_dict_find, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
+    child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr, init_and_eval_expr,
+    list_nth, pg_alloc, pg_pfree, scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free,
+    sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::leaf::call_host_init;
+use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
+use crate::scope::store::twohop_rt::live_members;
 use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -21,7 +23,10 @@ use sift_abi::sorted::sort_dedup;
 use sift_f2_agg::scope::exec::{subset_sorted_i64, topk_month_rows_above, topk_reach_max_req};
 use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
+use sift_pg_agg_plan::plan::scope::keymap::{sift_scope_key_code, sift_scope_key_datum};
+use sift_pg_base::pg::exprs::in_parallel_mode;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap, RelFields, guard};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_route_keys, scope_legs};
 
 pub(crate) struct PfreeGuard<T>(pub(crate) *mut T);
@@ -62,11 +67,11 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
 }
 
 pub unsafe fn scope_key_code(typid: Oid, km: *mut u8, d: Datum) -> Result<i64, SiftError> {
-    unsafe { encode_scope_key(typid, km, d) }
+    Ok(guard(|| unsafe { sift_scope_key_code(typid, km.cast(), d) })?)
 }
 
 pub unsafe fn scope_key_datum(typid: Oid, km: *mut u8, code: i64) -> Result<Datum, SiftError> {
-    unsafe { decode_scope_key(typid, km, code) }
+    Ok(guard(|| unsafe { sift_scope_key_datum(typid, km.cast(), code) })?)
 }
 
 unsafe fn prepare_set(
@@ -275,53 +280,28 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     unsafe { pg_global::result_out(false, |ok| meta_topk_in_reach_impl(meta, keys, nkeys, hi, want).map(|v| *ok = v)) }
 }
 
-unsafe fn members_covered_impl(
-    base_oid: Oid,
-    summary_oid: Oid,
-    ord: i32,
-    key: i64,
-    vals: *const i64,
-    nvals: i32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let base = rel_open(base_oid, true, true)?;
-        let summary = if summary_oid != 0 {
-            match rel_open(summary_oid, false, true) {
-                Ok(s) => s,
-                Err(e) => {
-                    rel_close(base, true, false);
-                    return Err(e);
-                }
-            }
-        } else {
-            ptr::null_mut()
-        };
-        let mut ok = false;
-        let mut ret = Ok(());
-        if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
-            let owner = if !summary.is_null() { summary } else { base };
-            let is_tbl = rel_info(base).0;
-            let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
-            ret =
-                f2s_pg_live_key_members(base.cast(), owner.cast(), is_tbl, ord, ptr::null_mut(), ptr::null_mut(), key)
-                    .map(|opt| {
-                        if let Some((p, n)) = opt {
-                            live = p;
-                            nlive = n;
-                            got_live = true;
-                        }
-                    });
-            if ret.is_ok() && got_live {
-                let lsl = crate::guard::opt_slice(live, nlive as usize);
-                let vsl = crate::guard::opt_slice(vals, nvals as usize);
-                ok = subset_sorted_i64(lsl, vsl);
-            }
-            pg_pfree(live);
+fn members_covered(base: Oid, summary: Oid, ord: i32, key: i64, members: &[i64]) -> Result<bool, SiftError> {
+    let Some(base) = OpenRel::<sift_abi::HostRel>::existing(base, LockMode::ACCESS_SHARE)? else { return Ok(false) };
+    let summary = if summary == 0 {
+        None
+    } else {
+        Some(OpenRel::<sift_abi::HostRel>::existing(summary, LockMode::ACCESS_SHARE)?)
+    };
+    let snap = if in_parallel_mode()? { RegisteredSnap::transaction() } else { RegisteredSnap::latest() }?;
+    let table = base
+        .indexed_table()
+        .map(|table| OpenRel::<sift_abi::HostRel>::open(table, LockMode::ACCESS_SHARE))
+        .transpose()?;
+    let covered = match &summary {
+        Some(None) => false,
+        summary => {
+            let owner = summary.as_ref().and_then(Option::as_deref).unwrap_or(&base);
+            let live = live_members(table.as_deref().unwrap_or(&base), owner, ord, &snap, None, key)?;
+            live.is_some_and(|live| subset_sorted_i64(&live, members))
         }
-        rel_close(summary, false, false);
-        rel_close(base, true, false);
-        ret.map(|()| ok)
-    }
+    };
+    [table, summary.flatten(), Some(base)].into_iter().flatten().for_each(OpenRel::keep_lock);
+    Ok(covered)
 }
 
 pub unsafe extern "C" fn sift_f2_scope_members_covered(
@@ -334,7 +314,8 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            members_covered_impl(base_oid, summary_oid, ord, key, vals, nvals).map(|v| *ok = v)
+            let members = crate::guard::opt_slice(vals, nvals as usize);
+            members_covered(base_oid, summary_oid, ord, key, members).map(|v| *ok = v)
         })
     }
 }
@@ -342,10 +323,8 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 pub unsafe fn verify_member_cover(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    base: *mut u8,
     sc: &ScopeHandle,
-    km: *mut u8,
-    snap: *mut sift_abi::HostSnap,
+    codes: Option<KeyCodes<'_>>,
     member_cover: *mut u8,
     member_cover_type: Oid,
     keys: &[i64],
@@ -359,16 +338,14 @@ pub unsafe fn verify_member_cover(
             *fallback = c"member coverage proof requires a single bound scope key".as_ptr();
             return Ok(false);
         }
-        let owner = sc.summary().map_or(base.cast(), ptr::NonNull::as_ptr);
-        let cm = css_meta(css);
-        let load_live = |fallback: &mut *const c_char| -> Result<Option<(PfreeGuard<i64>, i32)>, SiftError> {
-            let (live, nlive, got_live) = fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0])?;
-            let guard = PfreeGuard(live);
-            if !got_live {
+        let owner = sc.summary().map_or(sc.rel(), ptr::NonNull::as_ptr);
+        let (cm, snap) = (css_meta(css), sc.snap());
+        let load_live = |fallback: &mut *const c_char| -> Result<Option<Vec<i64>>, SiftError> {
+            let live = sc.live_members(codes, keys[0])?;
+            if live.is_none() {
                 *fallback = c"live scope member set exceeds memory budget for coverage proof".as_ptr();
-                return Ok(None);
             }
-            Ok(Some((guard, nlive)))
+            Ok(live)
         };
         if sp.has_cover_probe {
             let mut pr = CSiftScopeUnionProbe::default();
@@ -389,20 +366,24 @@ pub unsafe fn verify_member_cover(
             if leg_match && crate::host::sift_agg_scope_union_probe_has_via_key(&mut pr.0, keys[0], snap) {
                 return Ok(true);
             }
-            let Some((live, nlive)) = load_live(fallback)? else {
+            let Some(live) = load_live(fallback)? else {
                 return Ok(false);
             };
-            let ok =
-                crate::host::sift_agg_scope_union_probe_covers_sorted(&mut pr.0, live.0, nlive, cm.ec.cast(), snap);
+            let ok = crate::host::sift_agg_scope_union_probe_covers_sorted(
+                &mut pr.0,
+                live.as_ptr(),
+                live.len() as i32,
+                cm.ec.cast(),
+                snap,
+            );
             if !ok {
                 *fallback = c"covering scope does not contain all live members of the scope key".as_ptr();
             }
             return Ok(ok);
         }
-        let Some((live, nlive)) = load_live(fallback)? else {
+        let Some(live) = load_live(fallback)? else {
             return Ok(false);
         };
-        let live_sl = crate::guard::opt_slice(live.0, nlive as usize);
         let mut ok = false;
         if sp.has_member_cover {
             if member_cover.is_null() {
@@ -432,7 +413,7 @@ pub unsafe fn verify_member_cover(
                     res?;
                     let nvals = nvals_u as i32;
                     let vsl = crate::guard::opt_slice(vals, nvals.max(0) as usize);
-                    if nvals >= 0 && subset_sorted_i64(live_sl, vsl) {
+                    if nvals >= 0 && subset_sorted_i64(&live, vsl) {
                         ok = true;
                     } else {
                         *fallback = c"member filter does not cover all live members of the scope key".as_ptr();
@@ -440,12 +421,12 @@ pub unsafe fn verify_member_cover(
                 }
             }
         } else if sp.has_member_rel {
-            if sp.has_member_subset && nlive == 0 {
+            if sp.has_member_subset && live.is_empty() {
                 ok = true;
             } else {
                 let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
                 let ps = list_nth(cm.ps_list.cast(), layout.ps_member_rel);
-                let mut seen = vec![0u8; (nlive as usize).div_ceil(8)];
+                let mut seen = vec![0u8; live.len().div_ceil(8)];
                 let mut nseen = 0usize;
                 let mut bad = false;
                 loop {
@@ -463,7 +444,7 @@ pub unsafe fn verify_member_cover(
                         break;
                     }
                     let v = int_key_of(typid, d);
-                    match live_sl.binary_search(&v) {
+                    match live.binary_search(&v) {
                         Ok(pos) => {
                             let bit = 1u8 << (pos & 7);
                             let already = (seen[pos >> 3] & bit) != 0;
@@ -471,7 +452,7 @@ pub unsafe fn verify_member_cover(
                                 if !already {
                                     seen[pos >> 3] |= bit;
                                     nseen += 1;
-                                    if nseen == live_sl.len() {
+                                    if nseen == live.len() {
                                         break;
                                     }
                                 }
@@ -490,7 +471,7 @@ pub unsafe fn verify_member_cover(
                         Err(_) => {}
                     }
                 }
-                ok = if sp.has_member_subset { nseen == live_sl.len() } else { !bad && nseen == live_sl.len() };
+                ok = if sp.has_member_subset { nseen == live.len() } else { !bad && nseen == live.len() };
                 if !ok {
                     *fallback = if sp.has_member_subset {
                         c"covering scope does not contain all live members of the scope key".as_ptr()
@@ -501,21 +482,5 @@ pub unsafe fn verify_member_cover(
             }
         }
         Ok(ok)
-    }
-}
-
-unsafe fn fetch_live_key_members(
-    base: *mut u8,
-    owner: *mut u8,
-    sp: &CScopeSpec,
-    snap: *mut sift_abi::HostSnap,
-    km: *mut u8,
-    key: i64,
-) -> Result<(*mut i64, i32, bool), SiftError> {
-    unsafe {
-        match f2s_pg_live_key_members(base, owner, sp.is_table, sp.ord, snap, km, key)? {
-            Some((live, nlive)) => Ok((live, nlive, true)),
-            None => Ok((ptr::null_mut(), 0, false)),
-        }
     }
 }

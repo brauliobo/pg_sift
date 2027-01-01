@@ -107,14 +107,14 @@ extern IndexBulkDeleteResult *sift_rs_pdl_ambulkdelete(IndexVacuumInfo *info, In
 extern IndexBulkDeleteResult *sift_rs_pdl_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 extern IndexBuildResult *sift_rs_pdl_ambuild(Relation heap, Relation index, IndexInfo *info);
 extern void sift_rs_pdl_ambuildempty(Relation index);
-#define sift_rs_pdl_validate_base ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[118])
+#define sift_rs_pdl_validate_base ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[117])
 extern void sift_rs_pdl_validate_list_lookup(const char *value);
-#define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[111])
+#define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[110])
 extern void sift_rs_pdl_preagg_span_worker(dsm_segment *seg, shm_toc *toc);
-#define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[115])
-#define sift_rs_pdl_subxact_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[117])
-#define sift_rs_pdl_demand_reset ((void (*)(void)) sift_vtbl_f2_scope_host_pg[110])
-#define sift_rs_pdl_demand_end_sub ((void (*)(bool is_abort, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_f2_scope_host_pg[109])
+#define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[114])
+#define sift_rs_pdl_subxact_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[116])
+#define sift_rs_pdl_demand_reset ((void (*)(void)) sift_vtbl_f2_scope_host_pg[109])
+#define sift_rs_pdl_demand_end_sub ((void (*)(bool is_abort, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_f2_scope_host_pg[108])
 void sift_f2c_phase_visit(int which) {
 #ifdef SIFT_TESTING
 	static const int pv_tab[172] = {
