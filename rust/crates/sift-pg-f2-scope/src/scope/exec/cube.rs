@@ -13,7 +13,6 @@ use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftScopeDimC, SiftScopeLeafAggC, SiftScopeShapeC};
-use core::ptr;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
@@ -149,19 +148,14 @@ pub(crate) enum KeyCube<'m> {
 
 impl<'s> OpenKey<'s> {
     pub(crate) fn find(scope: &'s ScopeHandle, key: i64) -> Result<Self, SiftError> {
-        let mut found = SiftScopeL2RootC::default();
-        // SAFETY: a root found is the scratch one or belongs to the open summary.
-        let root = unsafe { scope_l2_find(scope.meta(), key, &mut found)?.as_ref().copied() };
+        let root = scope_l2_find(scope.meta(), key)?;
         Ok(Self { scope, key, root })
-    }
-    fn root(&self) -> *const SiftScopeL2RootC {
-        self.root.as_ref().map_or(ptr::null(), ptr::from_ref)
     }
     /// The months that have rows, in order; `None` when the summary cannot tell.
     pub(crate) fn months(&self, needs: &CSiftScopeQueryNeeds) -> Result<Option<Vec<i32>>, SiftError> {
         let mut inexact = false;
         // SAFETY: the root is null or that of the key in the open scope.
-        let months = unsafe { key_months(self.scope, self.root(), self.key, needs, None, &mut inexact)? };
+        let months = unsafe { key_months(self.scope, self.root.as_ref(), self.key, needs, None, &mut inexact)? };
         Ok((!inexact).then_some(months))
     }
     /// The rows of the key in `window`.
@@ -174,7 +168,7 @@ impl<'s> OpenKey<'s> {
         let mut inexact = false;
         // SAFETY: the root is null or that of the key in the open scope.
         let cube =
-            cx.switch(|| unsafe { read_cube(self.scope, self.root(), self.key, *needs, window, &mut inexact) })?;
+            cx.switch(|| unsafe { read_cube(self.scope, self.root.as_ref(), self.key, *needs, window, &mut inexact) })?;
         Ok(match cube {
             _ if inexact => KeyCube::Inexact,
             Some(raw) => KeyCube::Cube(ScopeCube { raw, cx }),

@@ -189,7 +189,6 @@ pub unsafe fn dim_sets_prepare(
     Ok(())
 }
 
-
 pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, want: i32) -> Result<bool, SiftError> {
     let hi_month = scope_month_of(hi);
     let max_req = topk_reach_max_req(want);

@@ -19,9 +19,6 @@ use sift_host::SiftError;
 pub use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 
-pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
-    unsafe { pg_mcxt_create(parent.as_ptr().as_ref(), name) }
-}
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_sys::pg::{ExprState, FmgrInfo, PlanState};
@@ -42,6 +39,10 @@ pub use crate::pg::externs::{sift_f2agg_mcxt_create, sift_f2e_pg_collation_deter
 #[inline]
 pub unsafe fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
+}
+
+pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
+    unsafe { pg_mcxt_create(parent.as_ptr().as_ref(), name) }
 }
 
 #[inline]

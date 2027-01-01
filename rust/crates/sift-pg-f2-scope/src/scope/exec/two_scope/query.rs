@@ -5,7 +5,7 @@ use crate::abi::consts::SAGG_SRC_ATTR;
 use crate::f2::scope::exec::run::abi::to_f2b_span;
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
-    constant_fields, deconstruct_array_raw, init_and_eval_expr, list_len, list_nth, two_base_type_ex,
+    constant_fields, init_and_eval_expr, list_len, list_nth, two_base_type_ex, with_array,
 };
 use crate::f2::scope::unnest::run::abi::{CScanKeyData, CUnLeaves, UN_QUALS_EXACT};
 use crate::f2::scope::unnest::where_eval::{parse_quals_ctx, sift_f2_unnest_nn_elem};
@@ -83,17 +83,16 @@ impl AskedKeys {
         if elem == 0 {
             return Ok(Self::One(int_key_of(typid, value)));
         }
-        // SAFETY: the caller's promise; the array gives as many values as flags.
-        let (values, nulls) = unsafe {
-            let (_, values, nulls, n) = deconstruct_array_raw(value)?;
-            (opt_slice(values, n), opt_slice(nulls, n))
-        };
-        let mut keys = values.iter().zip(nulls).filter(|(_, null)| !**null).map(|(value, _)| int_key_of(elem, *value));
-        Ok(match keys.next() {
-            None => Self::None,
-            Some(first) if keys.all(|key| key == first) => Self::One(first),
-            Some(_) => Self::Many,
-        })
+        unsafe {
+            with_array(value, |_, array| {
+                let mut keys = array.iter().flatten().map(|v| int_key_of(elem, v));
+                Ok(match keys.next() {
+                    None => Self::None,
+                    Some(first) if keys.all(|key| key == first) => Self::One(first),
+                    Some(_) => Self::Many,
+                })
+            })
+        }
     }
 }
 
@@ -300,7 +299,14 @@ impl<'p> Query<'p> {
     pub(super) fn asked_keys(&self) -> Result<AskedKeys, SiftError> {
         // SAFETY: the expression belongs to the plan of `state`.
         unsafe {
-            let (value, null, typid) = init_and_eval_expr(self.state, self.inner.route.keys.cast(), ptr::null_mut())?;
+            let expr = self
+                .inner
+                .route
+                .keys
+                .cast::<sift_abi::PgNode>()
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("missing scope key expression"))?;
+            let (value, null, typid) = init_and_eval_expr(self.state.as_mut(), expr, None)?;
             AskedKeys::of(typid, (!null).then_some(value))
         }
     }

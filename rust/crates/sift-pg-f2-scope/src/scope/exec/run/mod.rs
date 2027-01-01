@@ -46,6 +46,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::executor::Executor;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::ExprState;
 use topk::topk_run;
@@ -104,13 +105,13 @@ impl Default for OpenSource<'_> {
     }
 }
 
-unsafe fn open_nth_source(
+unsafe fn open_nth_source<'a>(
     st_ref: &mut PgCustomScanState,
-    estate: &mut PgExecutorState,
+    estate: &'a PgExecutorState,
     saved: SavedSource,
     idx: i32,
     span: ScopeSpanC,
-    os: &mut OpenSource<'_>,
+    os: &mut OpenSource<'a>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (st, mut cm) = pg::scan_parts(st_ref);
@@ -142,7 +143,6 @@ unsafe fn open_nth_source(
             }
             let layout = abi::scope_input_layout(spec, cm.nps, -1);
             let ec = cm.ec;
-            let snap = cm.snap;
             let Some(kl) = scope_key_list(
                 st.key.cast::<ExprState>().as_mut(),
                 st.key_type,
@@ -159,7 +159,7 @@ unsafe fn open_nth_source(
             };
             os.inputs = kl;
             let codes = KeyCodes::from_raw(st.km.cast());
-            let snap = snap.ok_or_else(|| SiftError::invariant("missing scope snapshot"))?;
+            let snap = estate.snapshot().ok_or_else(|| SiftError::invariant("missing scope snapshot"))?;
             let Some(sc) = scope_open_summary(rel, spec, codes, snap, span, &os.inputs.keys)? else {
                 return Ok(false);
             };
@@ -461,7 +461,7 @@ unsafe fn finish_run(
     }
 }
 
-unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutorState) -> Result<(), SiftError> {
+unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ref);
         let spec_p = st.spec;
@@ -648,5 +648,5 @@ pub unsafe extern "C" fn sift_rs_scope_run(
     estate: *mut PgExecutorState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(&mut *st_ptr, &mut *estate) } })
+    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(&mut *st_ptr, &*estate) } })
 }

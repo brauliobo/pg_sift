@@ -19,7 +19,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 /// A type as the catalog has it.
 pub(super) fn datum_type(typid: u32) -> Result<DatumType, SiftError> {
     // SAFETY: a catalog lookup by value.
-    let (_, _, len, byval, _) = unsafe { type_ops(typid)? };
+    let (_, len, byval) = unsafe { type_ops(typid)? };
     Ok(DatumType { typid, len, byval })
 }
 
@@ -112,7 +112,10 @@ impl<'h> Spine<'h> {
         unsafe {
             let asked = AskedSlot(made(make_tuple_slot(arm)?.cast())?);
             let exprs = ExprContext(made(make_expression_context()?)?);
-            let key = |(expr, typid)| Ok((made(init_expr(core::ptr::null_mut(), expr)?.0)?, KeyType::of(typid)?));
+            let key = |(expr, typid): (*mut PgNode, u32)| {
+                let expr = expr.as_ref().ok_or_else(|| SiftError::invariant("missing spine key expression"))?;
+                Ok((made(init_expr(None, expr)?.0)?, KeyType::of(typid)?))
+            };
             Ok(Self {
                 hash,
                 row: None,
@@ -181,7 +184,7 @@ fn slot_datum(typid: u32, value: &CellValue<'_>) -> Result<Option<usize>, SiftEr
         CellValue::Null => None,
         CellValue::Bits(bits) => Some(sift_abi::datum::from_int(typid, *bits)),
         // SAFETY: the text is borrowed for the call.
-        CellValue::Text(text) => Some(unsafe { cstring_to_text(text.as_ptr().cast(), text.len() as i32)? }),
+        CellValue::Text(text) => Some(unsafe { cstring_to_text(text)? }),
         // SAFETY: a value of the type it is held with.
         CellValue::Datum(v) => Some(unsafe { datum_copy(v.datum(), v.typ().byval, v.typ().len)?.0 }),
     })
