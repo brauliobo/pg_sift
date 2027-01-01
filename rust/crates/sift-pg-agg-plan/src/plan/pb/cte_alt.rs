@@ -55,16 +55,8 @@ fn plan_adaptive_alt<'a>(
     rewritten: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, SiftError> {
     let aw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
-    let mut acx = None;
-    let (alt_snap, _acx_guard) = super::cte::cte_prepare_variant_guard(
-        pp.parse,
-        caller,
-        c"sift adaptive alt snap",
-        true,
-        mark_dimensions,
-        aw,
-        &mut acx,
-    )?;
+    let (alt_snap, acx, _acx_guard) =
+        super::cte::cte_prepare_variant_guard(pp.parse, caller, c"sift adaptive alt snap", true, mark_dimensions, aw)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(aw);
     let _ = cte_rewrite_rs(typed(alt_snap), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
     drop(_acx_guard);

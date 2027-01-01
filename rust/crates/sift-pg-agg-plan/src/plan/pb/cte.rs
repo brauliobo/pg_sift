@@ -245,17 +245,15 @@ pub(crate) fn cte_prepare_variant_guard<'a>(
     has_cte: bool,
     mark_dimensions: bool,
     w: NodeOpt<'a>,
-    cx_out: &mut CxOpt<'a>,
-) -> Result<(NodeOpt<'a>, sift_pg_base::pg::PgMcxtGuard), SiftError> {
+) -> Result<(NodeOpt<'a>, CxOpt<'a>, sift_pg_base::pg::PgMcxtGuard), SiftError> {
     let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
-    *cx_out = cx;
     let guard = switch_cx(cx);
     let q = copy_node(parse)?;
     if has_cte {
         backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
         cte_inline_ctes_rs(q, w, false, mark_dimensions)?;
     }
-    Ok((q, guard))
+    Ok((q, cx, guard))
 }
 fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut NodeOpt<'a>) -> Result<(), SiftError> {
     fn append_quals<'a>(quals: &mut NodeOpt<'a>, q: PgRef<'a, sys::Node>) -> Result<(), SiftError> {

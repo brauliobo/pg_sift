@@ -6,7 +6,7 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::pg;
 use crate::plan::host::scope::run::CteKey;
 use crate::plan::host::scope::run::hash_search;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -21,16 +21,16 @@ type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
 unsafe extern "C" {
     fn sift_ap_adaptive_plan(
-        parse: *mut c_void,
-        sql: *const c_void,
+        parse: *mut sys::Query,
+        sql: *const core::ffi::c_char,
         cursor_options: c_int,
-        params: *mut c_void,
-        store: *mut c_void,
-        descriptor: *mut c_void,
-        context: *mut c_void,
-        parameters: *mut c_void,
-        environment: *mut c_void,
-        out: &mut *mut c_void,
+        params: sys::ParamListInfo,
+        snapshot: *const sys::Query,
+        plan_cx: sys::MemoryContext,
+        caller_cx: sys::MemoryContext,
+        plain: *const sys::PlannedStmt,
+        rewritten: *const sys::PlannedStmt,
+        out: &mut *mut sys::PlannedStmt,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
@@ -192,12 +192,12 @@ pub(crate) fn copy_values<'a>(
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let (parse, bound_params) = (pp.parse.as_ptr(), pp.bound_params.as_ptr());
     let sql = pp.query_string.map_or(ptr::null(), |s| s.as_ptr());
-    let mut plan = ptr::null_mut::<c_void>();
+    let mut plan = ptr::null_mut();
     // SAFETY: the planner hook gave the query, and the caller the contexts and snapshots.
     unsafe {
         host_result!(sift_ap_adaptive_plan(
             parse.cast(),
-            sql.cast(),
+            sql,
             pp.cursor_options as c_int,
             bound_params.cast(),
             alt_snap.as_ptr().cast(),

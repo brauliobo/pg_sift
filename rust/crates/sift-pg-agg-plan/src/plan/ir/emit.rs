@@ -99,8 +99,7 @@ pub fn cte_prepare_variant(
     mark_dims: bool,
     w: &mut CCteWalk,
 ) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut cx = None;
-    let (q, _guard) = unsafe {
+    let (q, cx, _guard) = unsafe {
         crate::plan::pb::cte::cte_prepare_variant_guard(
             Some(parse),
             caller.and_then(|r| PgRef::from_raw(r.as_ptr().cast())),
@@ -108,7 +107,6 @@ pub fn cte_prepare_variant(
             has_cte,
             mark_dims,
             PgRef::from_raw(ptr::from_mut(w).cast()),
-            &mut cx,
         )?
     };
     Ok((q.map_or(ptr::null_mut(), PgRef::as_ptr), cx.map_or(ptr::null_mut(), |r| r.as_ptr().cast())))

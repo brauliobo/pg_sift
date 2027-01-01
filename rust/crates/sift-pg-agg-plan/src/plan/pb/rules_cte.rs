@@ -314,7 +314,10 @@ pub(crate) fn const_keys_number(p: NodeOpt<'_>, nexprs: i32) -> i32 {
     }
     nconst
 }
-pub(super) fn const_key_groupings_rs<'a>(p: NodeOpt<'a>, out: &mut PgListRef<'a, Node>) -> Result<bool, SiftError> {
+pub(super) fn const_key_groupings_rs<'a>(
+    p: NodeOpt<'a>,
+    mut groups: PgListRef<'a, Node>,
+) -> Result<(bool, PgListRef<'a, Node>), SiftError> {
     let api = query::node_fields::aggplan_info(p);
     let pi = query::planner_info(api.root.cast());
     let proc_gc = pi.group_clause;
@@ -343,7 +346,7 @@ pub(super) fn const_key_groupings_rs<'a>(p: NodeOpt<'a>, out: &mut PgListRef<'a,
         let si = query::tail::sgc_info(sgc);
         let call = grouping_call(c, si.sort_ref as u32)?;
         let mut dup = false;
-        for seen in out.iter() {
+        for seen in groups.iter() {
             if !pg_equal(seen.as_ptr().cast(), call.as_ptr().cast())? {
                 continue;
             }
@@ -351,16 +354,16 @@ pub(super) fn const_key_groupings_rs<'a>(p: NodeOpt<'a>, out: &mut PgListRef<'a,
             let seen_ref = refs.get(0).unwrap_or(0) as u32;
             if !const_key_same_set_presence(masks, key_bit_of(p, seen_ref), kb) {
                 let ra = backend::sift_range::refused_at(p, crate::pg::opt_abi(call), AGG_REFUSE_KEY as u64)?;
-                return Ok(ra != 0);
+                return Ok((ra != 0, groups));
             }
             dup = true;
             break;
         }
         if !dup {
-            *out = pg_lappend_ref(*out, call)?;
+            groups = pg_lappend_ref(groups, call)?;
         }
     }
-    Ok(true)
+    Ok((true, groups))
 }
 fn phv_mut<'a>(node: Expr<'a>, phvs: &[PgRef<'a, Node>]) -> Result<Expr<'a>, SiftError> {
     if let Some(phv) = node.and_then(PgRef::cast::<sys::PlaceHolderVar>) {

@@ -368,12 +368,12 @@ pub unsafe fn sift_agg_const_keys_as_written(p: NodeOpt<'_>) -> Result<bool, Sif
 }
 pub unsafe fn sift_agg_const_key_groupings(p: NodeOpt<'_>, o: NodeOpt<'_>) -> Result<bool, SiftError> {
     // SAFETY: `o` is the slot of the list that the caller builds.
-    let (slot, mut list) = unsafe {
+    let (slot, list) = unsafe {
         let slot = &mut *o.as_ptr().cast::<*mut PgNode>();
         let list = PgListRef::from_raw(slot.cast());
         (slot, list)
     };
-    let found = rules_cte::const_key_groupings_rs(p, &mut list)?;
+    let (found, list) = rules_cte::const_key_groupings_rs(p, list)?;
     *slot = list.as_ptr().cast();
     Ok(found)
 }
