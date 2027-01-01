@@ -179,7 +179,7 @@ impl<T> SpinLock<T> {
     pub unsafe fn init(at: *mut Self, fill: impl FnOnce(&mut T)) {
         // SAFETY: the caller passes memory of its own.
         unsafe {
-            crate::pg::externs::sift_cf2_rt_spin_init((&raw mut (*at).lock).cast());
+            crate::pg::externs::sift_cf2_rt_spin_init(UnsafeCell::raw_get(&raw mut (*at).lock));
             fill(&mut *(*at).value.get());
         }
     }
@@ -188,7 +188,7 @@ impl<T> SpinLock<T> {
     #[inline]
     pub fn lock(&self) -> SpinGuard<'_, T> {
         // SAFETY: `self` was initialized with `SpinLock::init`.
-        unsafe { crate::pg::externs::sift_shm_host_spin_lock(self.lock.get().cast()) };
+        unsafe { crate::pg::externs::sift_shm_host_spin_lock(self.lock.get()) };
         SpinGuard { lock: &self.lock, value: &self.value, _no_send: PhantomData }
     }
 }
@@ -205,7 +205,7 @@ impl<T> Drop for SpinGuard<'_, T> {
     #[inline]
     fn drop(&mut self) {
         // SAFETY: this guard was created by `SpinLock::lock`, which acquired the spinlock.
-        unsafe { crate::pg::externs::sift_shm_host_spin_unlock(self.lock.get().cast()) };
+        unsafe { crate::pg::externs::sift_shm_host_spin_unlock(self.lock.get()) };
     }
 }
 

@@ -1,7 +1,6 @@
 use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftParCoord, CSiftRadixChunk, SAGG_P_ROWS, SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_PAYLOAD,
 };
-use crate::abi::pg_leaves::{fast_lock_acquire, fast_lock_release};
 use crate::scan::stats::CSiftAggParWorkerStats;
 use core::ffi::{c_char, c_void};
 use core::marker::PhantomData;
@@ -212,9 +211,8 @@ impl<'a> ChunkWriter<'a> {
                 Ok((idx, at)) => return coord.chunk(idx).map(|chunk| (chunk, at)),
                 Err(full) => full,
             };
-            fast_lock_acquire(&part.rollover);
+            let _guard = part.rollover.lock();
             if head_chunk(part.head.load(Ordering::Acquire)) != full {
-                fast_lock_release(&part.rollover);
                 continue;
             }
             let taken = self.take_chunk();
@@ -223,7 +221,6 @@ impl<'a> ChunkWriter<'a> {
                 chunk.hdr.next_chunk.store(full, Ordering::Relaxed);
                 part.head.swap(head_word(idx, len), Ordering::AcqRel);
             }
-            fast_lock_release(&part.rollover);
             return taken.map(|(_, chunk)| (chunk, 0));
         }
     }

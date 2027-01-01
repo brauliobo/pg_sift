@@ -102,16 +102,6 @@ pub struct QuotaSlot {
     pub counted: bool,
 }
 
-/// The quotas of all cache directories in shared memory; `lock` is a spinlock of the server.
-#[derive(Debug)]
-#[repr(C)]
-pub struct TierQuota {
-    pub lock: u8,
-    pub slots: [QuotaSlot; QUOTA_SLOTS],
-}
-
-const _: () = assert!(size_of::<TierQuota>() == 8 + 24 * QUOTA_SLOTS);
-
 /// Evicted victim returned to the caller for unlinking.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct FcEvictOut {

@@ -146,12 +146,12 @@ sift_pg_base::from_zeros!(CSiftAggParDsmHdr);
 #[derive(Debug)]
 pub struct CSiftRadixPart {
     pub head: AtomicU64,
-    pub rollover: SharedBytes<1>,
-    _pad0: [u8; 7],
+    pub rollover: sift_pg_base::pg::shmem::SpinLock<()>,
     pub est_rows: AtomicU64,
     pub spilled: AtomicU32,
     _pad1: [u8; 100],
 }
+const _: () = assert!(core::mem::offset_of!(CSiftRadixPart, est_rows) == 16);
 /// C-ABI mirror of `SiftRadixChunk` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]

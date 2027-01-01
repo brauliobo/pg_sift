@@ -7,10 +7,10 @@ use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_f2_tier::fc_shm::TierQuota;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_f2_storage::host::TierQuota;
 use sift_shm::RelFileLocator;
 super::host_fns! { unsafe
     pub fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool => super::pg_syms::LWLockConditionalAcquire(lock.cast(), 0);
@@ -148,9 +148,9 @@ sift_pg_base::pg_backend_local! {
 }
 unsafe extern "C" fn tier_quota_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        let q = &mut *ptr.cast::<TierQuota>();
-        sift_pg_base::zero::zero_slice(q, 1);
-        pg::sift_crt_pg_spin_init((&raw mut q.lock).cast());
+        let q = ptr.cast::<TierQuota>();
+        q.write_bytes(0, 1);
+        TierQuota::init(q, |_| {});
     }
 }
 /// The quotas of the tier caches, or null when shared memory has no room for them.

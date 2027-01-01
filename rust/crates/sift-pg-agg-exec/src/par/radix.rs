@@ -3,8 +3,8 @@ use crate::abi::par::{
     SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK,
 };
 use crate::abi::pg_leaves::{
-    BarrierArriveAndWait, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try, fast_lock_init,
-    fast_worker, fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach, shm_mq_create,
+    BarrierArriveAndWait, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try, fast_worker,
+    fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach, shm_mq_create,
     shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
 };
 use crate::host::{
@@ -95,12 +95,13 @@ unsafe fn coord_init<'a>(
         (&raw mut (*c).morsel_off).write(coord_hdr);
         (&raw mut (*c).chunk_pool_off).write(chunk_pool_off);
         (&raw mut (*c).mq_off).write(chunk_pool_off + SIFT_RADIX_CHUNK_SIZE * (max_chunks as usize));
+        let parts = &mut (*c).parts;
+        for part in &mut parts[..n_parts as usize] {
+            sift_pg_base::pg::shmem::SpinLock::init(&raw mut part.rollover, |_| {});
+        }
         ParCoord::from_raw(c)
     };
     morsels_init(coord, 1)?;
-    for part in &coord.parts[..n_parts as usize] {
-        fast_lock_init(&part.rollover);
-    }
     coord_reset_parts(coord)?;
     unsafe { c_try(|| SharedFileSetInit(coord.files().cast(), seg.cast())) }?;
     Ok(coord)

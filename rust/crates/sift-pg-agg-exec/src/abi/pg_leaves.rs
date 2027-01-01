@@ -97,15 +97,6 @@ pub fn fast_worker(pcxt: &pg::pg::ParallelContext, idx: usize) -> u64 {
 pub fn fast_estate(es: &PgExecutorState) -> [u64; 2] {
     [es.snapshot().map_or(0, |s| p_u64(s.as_ptr())), p_u64(es.parameters())]
 }
-pub fn fast_lock_init(lock: &crate::abi::par::SharedBytes<1>) {
-    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(lock.as_ptr()) };
-}
-pub fn fast_lock_acquire(lock: &crate::abi::par::SharedBytes<1>) {
-    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_lock(lock.as_ptr()) };
-}
-pub fn fast_lock_release(lock: &crate::abi::par::SharedBytes<1>) {
-    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_unlock(lock.as_ptr()) };
-}
 pub fn fast_barrier() {
     core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
 }

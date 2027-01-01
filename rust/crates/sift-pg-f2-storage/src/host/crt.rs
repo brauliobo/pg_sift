@@ -1,5 +1,8 @@
 use super::*;
 use core::ffi::c_void;
+use sift_f2_tier::fc_shm::{QUOTA_SLOTS, QuotaSlot};
+pub type TierQuota = sift_pg_base::pg::shmem::SpinLock<[QuotaSlot; QUOTA_SLOTS]>;
+const _: () = assert!(size_of::<TierQuota>() == 8 + 24 * QUOTA_SLOTS);
 fn host() -> &'static CrtHost {
     &super::host().crt
 }
@@ -80,7 +83,7 @@ rs_safe fn sift_struct_epoch_attach() -> Result<bool, sift_host::SiftError>;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut sift_abi::HostRel);
-rs_safe fn sift_tier_quota() -> *mut sift_f2_tier::fc_shm::TierQuota;
+rs_safe fn sift_tier_quota() -> *mut TierQuota;
 c_unsafe fn sift_try_index_open_nowait(relid: u32, lock: c_int, busy: *mut bool) -> *mut sift_abi::HostRel;
 c_unsafe fn sift_par_end(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_enter(concurrent: bool) -> *mut sift_abi::HostParallelLeader;

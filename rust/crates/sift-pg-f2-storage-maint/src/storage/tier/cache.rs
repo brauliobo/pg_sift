@@ -6,7 +6,7 @@ use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::store::Store;
 use crate::host::{sift_tier_index, sift_tier_quota};
-use crate::pg::externs::{kill, sift_shm_host_spin_lock, sift_shm_host_spin_unlock};
+use crate::pg::externs::kill;
 use core::ffi::{c_char, c_int};
 pub use sift_f2_tier::chunk_cache::TierCache;
 use sift_f2_tier::chunk_cache::{CacheHost, CachePhase, FetchError, SharedIndex};
@@ -18,24 +18,17 @@ use sift_pg_sys::pg::ReleaseExternalFD;
 
 /// Runs `f` on the quota of a directory; without `create`, only when it has one.
 fn with_quota<R>(dir_hash: u64, create: bool, f: impl FnOnce(&mut QuotaSlot) -> R) -> Option<R> {
-    let quota = sift_tier_quota();
-    if quota.is_null() {
+    // SAFETY: the shared quota lives for the lifetime of the process.
+    let quota = unsafe { sift_tier_quota().as_ref() }?;
+    let mut slots = quota.lock();
+    let home = dir_hash as u32 as usize % QUOTA_SLOTS;
+    let mut order = (home..QUOTA_SLOTS).chain(0..home);
+    let at = order.find(|&i| [dir_hash, 0].contains(&slots[i].dir_hash))?;
+    if !create && slots[at].dir_hash != dir_hash {
         return None;
     }
-    // SAFETY: the block lives as long as the process; its lock is held while the slots are borrowed, and `f` does not raise.
-    unsafe {
-        sift_shm_host_spin_lock(&raw mut (*quota).lock);
-        let slots = &mut (*quota).slots;
-        let home = dir_hash as u32 as usize % QUOTA_SLOTS;
-        let mut order = (home..QUOTA_SLOTS).chain(0..home);
-        let at = order.find(|&i| [dir_hash, 0].contains(&slots[i].dir_hash));
-        let out = at.filter(|&i| create || slots[i].dir_hash == dir_hash).map(|i| {
-            slots[i].dir_hash = dir_hash;
-            f(&mut slots[i])
-        });
-        sift_shm_host_spin_unlock(&raw mut (*quota).lock);
-        out
-    }
+    slots[at].dir_hash = dir_hash;
+    Some(f(&mut slots[at]))
 }
 
 #[derive(Debug)]

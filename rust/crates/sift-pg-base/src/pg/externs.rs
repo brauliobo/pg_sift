@@ -7,7 +7,7 @@ pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::handles::{SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
-use sift_pg_sys::pg::{BufferAccessStrategyData, LWLock};
+use sift_pg_sys::pg::{BufferAccessStrategyData, LWLock, slock_t};
 /// The signal of a termination request.
 pub const SIGTERM: c_int = 15;
 unsafe extern "C" {
@@ -141,8 +141,8 @@ unsafe extern "C" {
     pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut u8) -> *mut HostMemCtx;
     pub fn sift_r3_host_read_next_fxid() -> u64;
     pub fn sift_r3_host_recovery_in_progress() -> bool;
-    pub fn sift_shm_host_spin_lock(lock: *mut u8);
-    pub fn sift_shm_host_spin_unlock(lock: *mut u8);
+    pub fn sift_shm_host_spin_lock(lock: *mut slock_t);
+    pub fn sift_shm_host_spin_unlock(lock: *mut slock_t);
     pub fn sift_shm_host_dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut u8;
     pub fn sift_shm_host_dsa_alloc_nooom(area: *mut PgDsaArea, bytes: usize) -> u64;
     pub fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut PgDsaArea, bytes: usize) -> u64;
@@ -152,7 +152,7 @@ unsafe extern "C" {
     pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_rs_owned_drop(slot: *mut SiftRsOwned);
     pub fn sift_library_build() -> *const c_char;
-    pub fn sift_cf2_rt_spin_init(lock: *mut u8);
+    pub fn sift_cf2_rt_spin_init(lock: *mut slock_t);
     pub fn sift_cf2_rt_spin_acquire(lock: *mut u8);
     pub fn sift_cf2_rt_spin_release(lock: *mut u8);
     pub fn sift_crc32c(data: *const u8, len: usize) -> u32;
