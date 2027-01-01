@@ -5,8 +5,8 @@ use sift_abi::handles::{
 };
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_pg_sys::pg::{
-    Const, CustomPath, Expr, ExprState, GatherPath, ParallelContext, Path, PathTarget, Plan, PlanState, Query,
-    RangeTblEntry, RowExpr, ScanState, SortGroupClause, String, SubscriptingRef, TargetEntry,
+    CustomPath, Expr, ExprState, GatherPath, ParallelContext, Path, PathTarget, Plan, PlanState, Query, RangeTblEntry,
+    RowExpr, ScanState, SortGroupClause, String, SubscriptingRef, TargetEntry,
 };
 sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_paths(arg0: *mut *mut HostPlannerInfo, arg1: *mut *mut Query, arg2: *mut *mut Path, arg3: &mut *mut PgNode, arg4: *mut *mut HostRelOptInfo, arg5: *mut *mut Path, arg6: *mut *mut PgNode, arg7: *mut *mut PgNode, index0: &mut i32) -> SiftStatus;
@@ -28,7 +28,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_ca_limit(arg0: *mut Query, value0: &mut u64);
     pub(super) fn sift_ca_window_clause(flag0: bool, flag1: bool, arg0: *mut Query, arg1: *mut TargetEntry, arg2: &mut *mut PgNode, oid1: u32, oid2: &mut u32, oid3: u32);
     pub(super) fn sift_ca_unique(flag0: &mut bool, arg1: *mut sift_pg_base::abi::CSiftAggKey, index0: i32, oid1: u32);
-    pub(super) fn sift_ca_int_const(arg1: &mut *mut Const, index0: i32);
     pub(super) fn sift_ca_subquery(flag0: bool, arg0: *mut Query, arg1: *mut RangeTblEntry, arg2: *mut Query, arg3: *mut PgList);
     pub(super) fn sift_ca_distinct(arg0: *mut Query, arg1: *mut PgList, index0: i32);
     pub(super) fn sift_ca_row(arg1: *mut PgList, arg2: &mut *mut RowExpr);

@@ -133,15 +133,17 @@ pub fn open_source(is_tbl: bool, st: &SiftAggState, idx: i32, oid: u32) -> Resul
     unsafe { host_result!(sift_ca_source(is_tbl, st.as_ptr(), idx, oid)) }
 }
 
-pub fn init_child(
+pub fn init_child<'a>(
     flag0: bool,
     estate: &PgExecutorState,
-    plan: PgRef<'_, Plan>,
+    plan: PgRef<'a, Plan>,
     eflags: i32,
-) -> Result<*mut PlanState, SiftError> {
+) -> Result<PgRef<'a, PlanState>, SiftError> {
     let mut ps = ptr::null_mut();
-    unsafe { host_result!(sift_ca_child(flag0, estate.as_ptr(), plan.as_ptr(), &mut ps, eflags))? };
-    Ok(ps)
+    unsafe {
+        host_result!(sift_ca_child(flag0, estate.as_ptr(), plan.as_ptr(), &mut ps, eflags))?;
+        sift_pg_base::pg::planner::live(ps)
+    }
 }
 
 pub fn runtime(
@@ -236,7 +238,7 @@ pub fn star_init(
     empty_first: bool,
     st: &SiftAggState,
     estate: &PgExecutorState,
-    children: &mut [*mut PlanState],
+    children: &mut [Option<PgRef<'_, PlanState>>],
 ) -> Result<(), SiftError> {
     unsafe { host_result!(sift_ca_star(empty_first, st.as_ptr(), estate.as_ptr(), children.as_mut_ptr().cast())) }
 }
@@ -330,13 +332,15 @@ pub fn order_op(f1: bool, f2: bool, state: &SiftAggState, slot: &HostSlot) -> Re
     Ok(found)
 }
 
-pub fn fallback_slot(state: &SiftAggState) -> Result<*mut HostSlot, SiftError> {
+pub fn fallback_slot(state: &SiftAggState) -> Result<Option<PgRef<'_, HostSlot>>, SiftError> {
     let (mut slot, mut a3) = (ptr::null_mut(), ptr::null_mut());
-    unsafe { host_result!(sift_ca_fallback(state.as_ptr(), &mut slot, &mut a3))? };
-    Ok(slot)
+    unsafe {
+        host_result!(sift_ca_fallback(state.as_ptr(), &mut slot, &mut a3))?;
+        Ok(PgRef::from_raw(slot))
+    }
 }
 
-pub fn node_op(op: NodeOp<'_>) -> Result<*mut HostSlot, SiftError> {
+pub fn node_op<'a>(op: NodeOp<'a>) -> Result<Option<PgRef<'a, HostSlot>>, SiftError> {
     let (f0, f1, f2, a0, a1, mut a2) = match op {
         NodeOp::RescanFallback(st) => (true, false, false, st.as_ptr(), ptr::null_mut(), ptr::null_mut()),
         NodeOp::End(ps) => (false, true, false, ptr::null_mut(), ps.as_ptr(), ptr::null_mut()),
@@ -345,8 +349,10 @@ pub fn node_op(op: NodeOp<'_>) -> Result<*mut HostSlot, SiftError> {
             (false, false, false, ptr::null_mut(), ptr::from_mut(batch).cast(), slot.as_ptr())
         }
     };
-    unsafe { host_result!(sift_ca_rescan_node(f0, f1, f2, a0, a1, &mut a2))? };
-    Ok(a2)
+    unsafe {
+        host_result!(sift_ca_rescan_node(f0, f1, f2, a0, a1, &mut a2))?;
+        Ok(PgRef::from_raw(a2))
+    }
 }
 
 pub fn end_scan(f0: bool, f1: bool, st: &SiftAggState) -> Result<(), SiftError> {
@@ -473,10 +479,10 @@ pub fn outputs(st: &SiftAggState) -> Result<Outputs<'_>, SiftError> {
     }
 }
 
-pub fn release_contexts(state: &SiftAggState) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
+pub fn release_contexts(state: &SiftAggState) -> Result<[Option<PgRef<'_, HostMemCtx>>; 2], SiftError> {
     let (mut group, mut run) = (ptr::null_mut(), ptr::null_mut());
     call_host(|_| unsafe { sift_ca_release(state.as_ptr(), &mut group, &mut run) })?;
-    Ok((group, run))
+    Ok(unsafe { [PgRef::from_raw(group), PgRef::from_raw(run)] })
 }
 
 pub fn keys(st: &SiftAggState) -> Result<AggKeyInfo<'_>, SiftError> {

@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
                 ca::order_op(true, false, st, slot)?;
                 rm = ca::outputs(st)?;
             }
-            crate::plan::node::clear_slot(slot.as_ptr())?;
+            sift_pg_base::pg::executor::Slot::clear(slot)?;
             let (_, _, ptm) = super::exec_slot_meta(&*n0.estate.cast(), slot, &*n0.context.cast())?;
             let _mcxt = PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
             let got = if let Some(rows) = rm.rows {
@@ -104,6 +104,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut sift_abi::PgCustomScanState
             }
             if snap.has_fallback { ca::fallback_slot(st) } else { ca::scan_slot(ScanSlotOp::ExecAggregate(&*node)) }
         })
+        .as_ptr()
         .cast()
     }
 }

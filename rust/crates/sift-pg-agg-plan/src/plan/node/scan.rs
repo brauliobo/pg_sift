@@ -72,15 +72,10 @@ fn agg_run_end(st: &SiftAggState) -> Result<usize, SiftError> {
         if let Some(group) = a.group {
             group_free_run(group.as_ptr().cast::<CSiftAggGroup>())?;
         }
-        let (gcx, rcx) = ca::release_contexts(st)?;
         let mut peak = 0usize;
-        if !gcx.is_null() {
-            peak += sift_cache_cx_bytes(gcx);
-            sift_r3_mcxt_delete(gcx);
-        }
-        if !rcx.is_null() {
-            peak += sift_cache_cx_bytes(rcx);
-            sift_r3_mcxt_delete(rcx);
+        for context in ca::release_contexts(st)?.into_iter().flatten() {
+            peak += sift_cache_cx_bytes(context.as_ptr());
+            sift_r3_mcxt_delete(context.as_ptr());
         }
         Ok(peak)
     }
@@ -415,7 +410,7 @@ pub fn exec_begin_star_and_tail(
             let n0 = snapshot::scan_node(st.as_ptr().cast())?;
             let p1 = snapshot::plan_details(n0.plan)?;
             let leader_reads = !(pg_gucs()?.flag3 && snap.parallel_aware && spec.par_strategy != 0);
-            let mut children = [ptr::null_mut::<PlanState>(); SIFT_STAR_MAX_DIMS];
+            let mut children = [None; SIFT_STAR_MAX_DIMS];
             let mut cps = n0.children;
             let ndims = ext.ndims.max(0) as usize;
             if ndims > SIFT_STAR_MAX_DIMS {
@@ -432,8 +427,8 @@ pub fn exec_begin_star_and_tail(
                         plan,
                         eflags,
                     )?;
-                    children[d] = ia;
-                    cps = pg_lappend(cps.cast(), ia.cast())?;
+                    children[d] = Some(ia);
+                    cps = pg_lappend(cps.cast(), ia.as_ptr().cast())?;
                 }
                 ca::custom_op(CustomOp::SetCustomPs(&*st.as_ptr().cast(), PgListRef::from_raw(cps.cast())))?;
             }

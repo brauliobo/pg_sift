@@ -34,7 +34,7 @@ unsafe fn preagg_arm_plan(
         if id_attno < 0 {
             return Ok(false);
         }
-        let Some((subplan, custom_scan)) = super::ops_exec::inspect_arm(arm.cast())? else {
+        let Some((subplan, custom_scan)) = super::ops_exec::inspect_arm(sift_pg_base::pg::planner::live(arm)?)? else {
             return Ok(false);
         };
         let state = crate::abi::state::agg_state_tail(custom_scan.cast());

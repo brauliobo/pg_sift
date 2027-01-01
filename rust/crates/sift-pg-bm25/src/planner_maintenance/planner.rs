@@ -218,4 +218,4 @@ pub(super) fn touches_sift(root: PlanRoot<'_>) -> Result<bool, SiftError> {
 }
 pg_function!(publish_fallback<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> () =>
     crate::index_access::fallback::sift_fallback_publish(root.as_ptr().cast(), rel.as_ptr().cast()));
-pg_function!(finish_tlist<'a>(plan: PlanNode<'a>) -> () => crate::bm25::sift_agg_window_finish_tlist(plan.as_ptr().cast()));
+pg_function!(finish_tlist<'a>(plan: PlanNode<'a>) -> () => crate::bm25::sift_agg_window_finish_tlist(plan));

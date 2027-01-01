@@ -187,16 +187,10 @@ fn lu_ext_dispatch(
                 let rt = read::query_rtable(crate::pg::planner_node(&a)).cast::<c_void>();
                 for rf in list_ptrs(refs.cast()) {
                     let sub = crate::pg::node_ptr(
-                        nodes::rte_source(unsafe {
-                            PgRef::from_raw(
-                                rt_fetch(
-                                    read::range_index(crate::pg::planner_node(&rf)) as u32,
-                                    crate::pg::planner_list(&rt.cast()),
-                                )
-                                .as_ptr()
-                                .cast(),
-                            )
-                        })[0],
+                        nodes::rte_source(rt_fetch(
+                            read::range_index(crate::pg::planner_node(&rf)) as u32,
+                            crate::pg::planner_list(&rt.cast()),
+                        ))[0],
                     );
                     let jt = nodes::from(crate::pg::planner_node(
                         &read::query_jointree(crate::pg::planner_node(&sub)).cast(),

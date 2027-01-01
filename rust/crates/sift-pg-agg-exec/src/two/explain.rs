@@ -51,9 +51,7 @@ pub(super) unsafe fn explain_labels(
                 if p.is_null() { c"" } else { CStr::from_ptr(p) }
             })
             .collect();
-        c_try(|| {
-            crate::host::sift_agg_explain_grouping(st_p.spec, &keys, es);
-        })?;
+        crate::host::sift_agg_explain_grouping(&*st_p.spec, &keys, &*es)?;
         let cells_node = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), cell_index as i32);
         let cells = u64_p::<c_char>(fast_string(&*cells_node.cast()));
         if !cells.is_null() && *cells != 0 {

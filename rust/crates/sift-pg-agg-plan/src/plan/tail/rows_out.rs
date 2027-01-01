@@ -201,7 +201,8 @@ fn rows_out_ext(
                 {
                     let root = root.ok_or_else(|| SiftError::invariant("missing planner root"))?;
                     let expr = expr.ok_or_else(|| SiftError::invariant("missing expression"))?;
-                    crate::plan::node::ca::deparse(true, root, expr)?.cast()
+                    crate::plan::node::ca::deparse(true, root, expr)?
+                        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast())
                 }
             } else {
                 let _ = crate::plan::host::pg::ast_change_vars(named, rel0[0] & 0xFFFF, 1, 0)?;

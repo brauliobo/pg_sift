@@ -208,7 +208,7 @@ impl PreaggSpec<'_> {
                 });
             }
             let ok = pg_try(move || {
-                (crate::host::bindings().agg.sift_agg_spec_cubeable)(sp_ptr, false, true, true)
+                (crate::host::bindings().agg.sift_agg_spec_cubeable)(self.spec, false, true, true)
                     && (crate::host::bindings().agg.sift_agg_preagg_fcols_cubeable)(sp_ptr.cast())
             })?;
             if !ok {

@@ -165,14 +165,15 @@ pub(super) unsafe fn dimension_info(
         let cheapest: *mut c_void;
         use crate::abi::pg_leaves::{list_len, node_fields, u64_p};
         let dr = dimension;
-        let dp = crate::host::dimension_path(root.cast(), dr.cast())?;
+        let dp = live::<sift_pg_base::sys::pg::RelOptInfo, _>(dr)?.cheapest_total_path();
         let lat = node_fields::rel_target(live(dr)?)[3];
         relids = c_try(|| sift_agg_plan_base_relids(root, dr))?.cast();
-        cheapest = dp.cast();
-        let ok = !dp.is_null() && lat == 0 && node_fields::path(live(dp)?)[3] == 0;
-        if ok {
-            let f15 = node_fields::path(live(dp)?);
-            let f16 = node_fields::path_data(live(dp)?);
+        cheapest = dp.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
+        let usable = dp.filter(|&path| lat == 0 && node_fields::path(path)[3] == 0);
+        let ok = usable.is_some();
+        if let Some(path) = usable {
+            let f15 = node_fields::path(path);
+            let f16 = node_fields::path_data(path);
             dimension_rows = f64::from_bits(f15[5]);
             dimension_width = f16[1] as i64;
             columns = i64::from(list_len(u64_p::<PgList>(f16[2]).as_ref()));
@@ -233,16 +234,16 @@ pub(super) unsafe fn subquery_path(
 }
 pub(super) fn group_index(root: *mut sift_abi::HostPlannerInfo, sort_ref: u64) -> Result<i64, SiftError> {
     use crate::abi::pg_leaves::{node_fields, u64_p};
-    let pgc = u64_p::<c_void>(node_fields::grouping(unsafe { live(root) }?)[0]);
-    Ok(i64::from(group_position(pgc, sort_ref as u32)?))
+    let pgc = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u64_p(node_fields::grouping(live(root)?)[0])) };
+    Ok(i64::from(group_position(pgc, sort_ref as u32)))
 }
-pub(super) fn group_position(pgc: *mut c_void, sort_ref: u32) -> Result<c_int, SiftError> {
-    for (idx, sgc) in unsafe { crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast()) }.enumerate() {
-        if crate::host::group_sort_ref(sgc.cast())? == sort_ref {
-            return Ok(idx as c_int);
-        }
-    }
-    Ok(-1)
+pub(super) fn group_position(
+    pgc: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_base::sys::pg::SortGroupClause>,
+    sort_ref: u32,
+) -> c_int {
+    pgc.iter()
+        .position(|clause| clause.is_some_and(|sgc| sgc.tle_sort_group_ref() == sort_ref))
+        .map_or(-1, |i| i as c_int)
 }
 pub(super) unsafe fn cheapest_cost(
     root: *mut sift_abi::HostPlannerInfo,

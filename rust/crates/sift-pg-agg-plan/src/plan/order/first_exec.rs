@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         .map_or(0, |i| i.ival());
         let plan_r = PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&cplans.cast()), 0)?.as_ptr().cast())
             .ok_or_else(|| SiftError::invariant("missing child plan"))?;
-        let child = ca::init_child(false, &*estate, plan_r, eflags)?.cast();
+        let child = ca::init_child(false, &*estate, plan_r, eflags)?.as_ptr().cast();
         let cps = pg_lappend(ptr::null_mut(), child)?;
         ca::custom_op(CustomOp::SetCustomPs(&*node, PgListRef::from_raw(cps.cast())))?;
         let (qcx, _, _) = exec_slot_meta(&*estate, &*n0.slot.cast(), &*n0.context.cast())?;
@@ -114,11 +114,11 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
         let first = st.first.as_mut().ok_or_else(|| SiftError::invariant("missing first-row state"))?;
         loop {
             let row = ca::node_op(NodeOp::Next(child))?;
-            if !slot_has_row(row.cast()) {
+            if !slot_has_row(row.as_ptr().cast()) {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
-            ptm_ref.switch(|| pg_try_call(|| first.offer(&*row.cast())))??;
+            ptm_ref.switch(|| pg_try_call(|| first.offer(&*row.as_ptr().cast())))??;
             crate::plan::node::reset_expr(PgRef::from_raw(n0.context))?;
         }
         if st.keys.nsort > 0 {
@@ -126,17 +126,18 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
                 let desc_ref = desc.as_ref().ok_or_else(|| SiftError::invariant("missing tuple desc"))?;
                 let group = ca::scan_slot(ScanSlotOp::MakeMinimal(desc_ref))?;
                 let bound = if st.bound > 0 { i64::from(st.bound) } else { -1 };
-                st.sorted =
-                    ca::rescan_op(RescanOp::BlockSort(st_cx, desc_ref, &st.keys, half_kb * 1024, bound))?.cast();
+                st.sorted = ca::rescan_op(RescanOp::BlockSort(st_cx, desc_ref, &st.keys, half_kb * 1024, bound))?
+                    .as_ptr()
+                    .cast();
                 if let Some(first) = st.first.as_mut() {
-                    while pg_try_call(|| first.next(&*group.cast()))?? {
+                    while pg_try_call(|| first.next(&*group.as_ptr().cast()))?? {
                         crate::plan::node::direct::bsort_put_slot(
                             PgRef::from_raw(st.sorted),
-                            PgRef::from_raw(group.cast()),
+                            PgRef::from_raw(group.as_ptr().cast()),
                         )?;
                     }
                 }
-                crate::plan::host::pg::drop_slot(group.cast())?;
+                crate::plan::host::pg::drop_slot(group.as_ptr().cast())?;
                 if let Some(first) = st.first.take() {
                     st.done = first.finish();
                 }
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
                 if !st.ran {
                     first_run(PgRef::from_raw(ss.cast()), &mut st)?;
                 }
-                crate::plan::node::clear_slot(slot.cast())?;
+                sift_pg_base::pg::executor::Slot::clear(&*slot.cast::<sift_abi::HostSlot>())?;
                 if let Some(first) = st.first.as_mut() {
                     let has_next = McxtRef::from_raw(st.cx).switch(|| pg_try_call(|| first.next(&*slot.cast())))??;
                     return Ok(if has_next { slot } else { ptr::null_mut() });
@@ -185,7 +186,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_exec(node: *mut sift_abi::PgCustomScanState) -> *mut sift_abi::HostSlot {
-    rs_out(|| ca::scan_slot(ScanSlotOp::ExecFirst(unsafe { &*node })))
+    rs_out(|| ca::scan_slot(ScanSlotOp::ExecFirst(unsafe { &*node }))).as_ptr()
 }
 pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanState) {
     rs_void(|| {

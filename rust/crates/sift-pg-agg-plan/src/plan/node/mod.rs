@@ -240,32 +240,28 @@ pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
 pub fn pg_bms_subset(sub: *const PgNode, sup: *const sift_abi::PgBitmapset) -> Result<bool, SiftError> {
     Ok(unsafe { sift_pg_base::pg::externs::bms_is_subset(sub.cast(), sup) })
 }
-pub fn arm_state(state: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let s = snapshot::plan_state(state, false)?;
-    Ok((s.outer, s.plan))
+use sift_pg_sys::pg::{Plan, PlanState};
+
+pub fn arm_state(state: PgRef<'_, PlanState>) -> Result<(Option<PgRef<'_, PlanState>>, PgRef<'_, Plan>), SiftError> {
+    let s = snapshot::plan_state(state.as_ptr().cast(), false)?;
+    unsafe { Ok((PgRef::from_raw(s.outer.cast()), sift_pg_base::pg::planner::live(s.plan)?)) }
 }
-pub fn arm_scan(state: *mut PgNode) -> Result<(u32, *mut PgNode), SiftError> {
-    let s = snapshot::scan_state(state, ptr::null_mut())?;
-    Ok((s.kind, s.child_or_index))
+pub fn arm_scan(state: PgRef<'_, PlanState>) -> Result<(bool, Option<PgRef<'_, PlanState>>), SiftError> {
+    let s = snapshot::scan_state(state.as_ptr().cast(), ptr::null_mut())?;
+    let subquery = s.kind == 3;
+    let child = if subquery { unsafe { PgRef::from_raw(s.child_or_index.cast()) } } else { None };
+    Ok((subquery, child))
 }
-pub fn arm_tree(plan: *mut PgNode) -> Result<(bool, *mut PgNode), SiftError> {
-    let s = snapshot::plan_tree(plan, ptr::null_mut())?;
-    Ok((s.sort_or_gather, s.quals))
+pub fn arm_tree(plan: PgRef<'_, Plan>) -> Result<(bool, bool), SiftError> {
+    let s = snapshot::plan_tree(plan.as_ptr().cast(), ptr::null_mut())?;
+    Ok((s.sort_or_gather, !s.quals.is_null()))
 }
-pub fn arm_details(plan: *mut PgNode) -> Result<(u32, u32, bool), SiftError> {
-    let s = snapshot::plan_details(plan)?;
+pub fn arm_details(plan: PgRef<'_, Plan>) -> Result<(u32, u32, bool), SiftError> {
+    let s = snapshot::plan_details(plan.as_ptr().cast())?;
     Ok((s.kind, s.subtype, s.aggregate))
 }
-pub fn scan_plan_qual(state: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let s = snapshot::scan_node(state)?;
-    Ok((s.plan, s.arg6))
-}
-pub fn dimension_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
-) -> Result<*mut sift_pg_sys::pg::Path, SiftError> {
-    let rel: *mut PgNode = rel.cast();
-    Ok(ca::Paths { arg0: root.cast(), arg4: rel, ..Default::default() }.run()?.arg2.cast())
+pub fn scan_plan_qual(state: &sift_abi::handles::SiftAggState) -> Result<bool, SiftError> {
+    Ok(!snapshot::scan_node(state.as_ptr().cast())?.arg6.is_null())
 }
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(native_ast::byte_equal(u32::from(collid))? != 0)
@@ -281,19 +277,4 @@ pub fn cstring_lossy(s: &str) -> CString {
 }
 pub fn reset_expr(ctx: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx.as_ptr().cast())) }
-}
-pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
-}
-pub fn group_sort_ref(clause: *mut PgNode) -> Result<u32, SiftError> {
-    Ok(unsafe { PgRef::<sift_pg_sys::pg::SortGroupClause>::from_raw(clause.cast()) }
-        .map_or(0, |s| s.tle_sort_group_ref()))
-}
-pub fn projection_context(
-    _expr_context: *mut sift_abi::PgExprContext,
-    _slot: *mut PgNode,
-    projection: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    use sift_pg_base::pg::executor::ExprScope;
-    Ok(unsafe { &*projection.cast::<sift_abi::PgExprContext>() }.row_memory().as_ptr().cast())
 }

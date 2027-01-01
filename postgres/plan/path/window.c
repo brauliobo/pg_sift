@@ -442,7 +442,6 @@ SiftStatus sift_ca_unique(bool *flag0, const SiftAggKey *arg1, int32 index0, uin
 		(void)((*flag0) =
 				   !has_subclass(oid1) && sift_agg_unique_key(oid1, 1, 0, index0, (const SiftAggKey *)arg1));
 	); }
-SiftStatus sift_ca_int_const(void **arg1, int32 index0, SiftErrBuf *err) { SIFT_LEAF_TRY((void)((*arg1) = makeConst(INT4OID, -1, InvalidOid, 4, Int32GetDatum(index0), false, true))); }
 SiftStatus sift_ca_subquery(bool flag0, Query *arg0, RangeTblEntry *arg1, Query *arg2, List *arg3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Query *s = (Query *)arg0;
 		(void)(((RangeTblEntry *)arg1)->subquery = (Query *)arg2,

@@ -1,9 +1,9 @@
 use super::*;
-use core::ffi::c_char;
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::handles::SiftAggInput;
-use sift_abi::{HostRel, HostSnap, PgCustomScanState, PgExplainState, PgList, PgTupleDesc};
+use sift_abi::{HostRel, HostSnap, PgCustomScanState, PgExplainState, PgTupleDesc};
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::core_periodic::CSiftAggRangeSet;
 use sift_pg_base::guard::call_host;
@@ -12,12 +12,6 @@ use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::explain::Explain as _;
 use sift_pg_sys::pg::{Node, Param, ParamListInfoData, PlanState, PlannerInfo, SortSupportData, Var};
-
-#[derive(Debug)]
-pub enum SerializeOut<'a> {
-    Into(&'a mut CSiftHugeBytes),
-    Alloc,
-}
 
 #[derive(Debug)]
 pub enum LocatorOp<'a> {
@@ -125,36 +119,54 @@ pub fn image_eq(byval: bool, len: i32, mut a: u64, b: u64) -> Result<u64, SiftEr
     Ok(a)
 }
 
-pub fn serialize(byval: bool, out: SerializeOut<'_>, typlen: i32, mut val: u64) -> Result<(*mut u8, u32), SiftError> {
-    let (mut arg0, mut op) = match out {
-        SerializeOut::Into(buf) => (ptr::from_mut(buf).cast(), 0u32),
-        SerializeOut::Alloc => (NULL, 2u32),
-    };
-    unsafe { host_result!(sift_ca_serialize(byval, &mut arg0, typlen, &mut val, &mut op))? };
-    Ok((arg0.cast(), op))
+pub fn append_datum(byval: bool, buffer: &mut CSiftHugeBytes, typlen: i32, mut val: u64) -> Result<(), SiftError> {
+    let mut dest = ptr::from_mut(buffer).cast();
+    unsafe { host_result!(sift_ca_serialize(byval, &mut dest, typlen, &mut val, &mut 0)) }
 }
 
-/// # Safety
-/// `at` must point to a valid PostgreSQL `datumSerialize` byte sequence readable until its end.
-pub unsafe fn deserialize_datum(at: *const u8) -> Result<(*const u8, u64), SiftError> {
-    let (mut arg0, mut val, mut op) = (at.cast_mut().cast(), 0u64, 1u32);
-    unsafe { host_result!(sift_ca_serialize(false, &mut arg0, 0, &mut val, &mut op))? };
-    Ok((arg0.cast_const().cast(), val))
+pub fn write_datum(
+    byval: bool,
+    typlen: i32,
+    mut val: u64,
+    write: impl FnOnce(&[u8]) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let (mut buf, mut len) = (NULL, 2u32);
+    unsafe {
+        host_result!(sift_ca_serialize(byval, &mut buf, typlen, &mut val, &mut len))?;
+        let bytes = ptr::slice_from_raw_parts_mut(buf.cast::<u8>(), len as usize);
+        let data =
+            sift_pg_base::pg::PgBox::from_raw(bytes).ok_or_else(|| SiftError::invariant("missing serialized datum"))?;
+        write(&data)
+    }
 }
 
-pub fn sort_support(cx: McxtRef<'_>, collid: u32, sortop: u32) -> Result<*mut SortSupportData, SiftError> {
+pub unsafe fn deserialize_datum(at: PgRef<'_, u8>) -> Result<(usize, u64), SiftError> {
+    let (mut arg0, mut val, mut op) = (at.as_ptr().cast(), 0u64, 1u32);
+    unsafe {
+        host_result!(sift_ca_serialize(false, &mut arg0, 0, &mut val, &mut op))?;
+        Ok((arg0.cast::<u8>().offset_from_unsigned(at.as_ptr()), val))
+    }
+}
+
+pub fn sort_support<'a>(cx: McxtRef<'a>, collid: u32, sortop: u32) -> Result<PgRef<'a, SortSupportData>, SiftError> {
     let mut out = NULL;
-    unsafe { host_result!(sift_ca_sort_support(cx.as_ptr().cast(), &mut out, collid, sortop))? };
-    Ok(out.cast())
+    unsafe {
+        host_result!(sift_ca_sort_support(cx.as_ptr().cast(), &mut out, collid, sortop))?;
+        sift_pg_base::pg::planner::live(out)
+    }
 }
 pub fn compare(order: PgRef<'_, SortSupportData>, a: u64, b: u64) -> Result<i32, SiftError> {
     let mut cmp = 0i32;
     unsafe { host_result!(sift_ca_compare(order.as_ptr().cast(), &mut cmp, a, b))? };
     Ok(cmp)
 }
-pub fn indexes(heap: &HostRel) -> Result<*mut PgList, SiftError> {
+pub fn indexes(heap: &HostRel) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationGetIndexList(heap.as_ptr().cast()).cast())
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::borrow::PgOidList::from_raw(
+                sift_pg_base::pg::externs::RelationGetIndexList(heap.as_ptr().cast()).cast(),
+            )
+        })
     }
 }
 
@@ -181,7 +193,7 @@ pub fn covers(heap: &HostRel, ioid: u32) -> Result<bool, SiftError> {
 pub fn relation_info<'a>(
     heap: &'a HostRel,
     loc_out: Option<&mut CRelFileLocator>,
-    desc_copy_out: Option<&mut *mut PgTupleDesc>,
+    desc_copy_out: Option<&mut Option<ptr::NonNull<PgTupleDesc>>>,
 ) -> Result<(u32, u32, u32, Option<&'a PgTupleDesc>, bool), SiftError> {
     let (mut op, mut h, mut loc_p, mut desc_p) = (
         2u32,
@@ -382,10 +394,14 @@ pub fn phase(idx: i32) -> Result<(), SiftError> {
     unsafe { host_result!(sift_ca_phase(idx)) }
 }
 
-pub fn deparse(prefix: bool, root: PgRef<'_, PlannerInfo>, e: PgRef<'_, Node>) -> Result<*mut c_char, SiftError> {
+pub fn deparse<'a>(
+    prefix: bool,
+    root: PgRef<'a, PlannerInfo>,
+    e: PgRef<'a, Node>,
+) -> Result<Option<&'a CStr>, SiftError> {
     let mut out = NULL;
     unsafe { host_result!(sift_ca_deparse(prefix, root.as_ptr().cast(), e.as_ptr().cast(), &mut out))? };
-    Ok(out.cast())
+    Ok((!out.is_null()).then(|| unsafe { CStr::from_ptr(out.cast()) }))
 }
 
 pub fn context<'a>(op: DeparseContext<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
@@ -437,20 +453,20 @@ pub fn rewrite(
     Ok(a3)
 }
 
-pub fn cut_agg(agg: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Result<*mut c_char, SiftError> {
+pub fn cut_agg<'a>(agg: PgRef<'a, Node>, dpctx: PgListRef<'a, Node>) -> Result<Option<&'a CStr>, SiftError> {
     let mut out = NULL;
     unsafe { host_result!(sift_ca_cut(agg.as_ptr().cast(), dpctx.as_ptr().cast(), &mut out))? };
-    Ok(out.cast())
+    Ok((!out.is_null()).then(|| unsafe { CStr::from_ptr(out.cast()) }))
 }
 
 pub fn step<'a>(
     flag0: bool,
     expr: PgRef<'a, Node>,
-) -> Result<(i64, Option<PgRef<'a, Node>>, *const c_char), SiftError> {
+) -> Result<(i64, Option<PgRef<'a, Node>>, Option<&'a CStr>), SiftError> {
     let (mut step, mut e, mut var, mut label) = (0i64, expr.as_ptr().cast(), NULL, NULL);
     unsafe {
         host_result!(sift_ca_step(flag0, &mut step, &mut e, &mut var, &mut label))?;
-        Ok((step, PgRef::from_raw(var.cast()), label.cast()))
+        Ok((step, PgRef::from_raw(var.cast()), (!label.is_null()).then(|| CStr::from_ptr(label.cast()))))
     }
 }
 
@@ -460,10 +476,10 @@ pub fn walk(state: PgRef<'_, PlanState>, mode: u32) -> Result<(Ptr, u64), SiftEr
     Ok((states, result))
 }
 
-pub fn alias_info(mut op: u32, rti: i32, es: &PgExplainState) -> Result<(*const c_char, u32), SiftError> {
+pub fn alias_info(mut op: u32, rti: i32, es: &PgExplainState) -> Result<(&CStr, u32), SiftError> {
     let (mut a0, mut es_p, mut a2, mut o1) = (NULL, es.as_ptr().cast(), NULL, 0u32);
     call_host(|_| unsafe { sift_ca_alias(&mut a0, &mut es_p, &mut a2, rti, &mut op, &mut o1) })?;
-    Ok((a2.cast(), o1))
+    Ok((if a2.is_null() { c"" } else { unsafe { CStr::from_ptr(a2.cast()) } }, o1))
 }
 
 pub fn lookup_reads(state: PgRef<'_, PlanState>) -> Result<(u64, u64, u64, u64), SiftError> {
@@ -478,12 +494,12 @@ pub fn param_val(params: PgRef<'_, ParamListInfoData>, p: PgRef<'_, Param>) -> R
     Ok(ok.then_some((val, isnull)))
 }
 
-pub fn array_ints(
-    expr: PgRef<'_, Node>,
+pub fn array_ints<'a>(
+    expr: PgRef<'a, Node>,
     vt: u32,
-    params: Option<PgRef<'_, ParamListInfoData>>,
+    params: Option<PgRef<'a, ParamListInfoData>>,
     input: Option<&SiftAggInput>,
-) -> Result<Option<(*const i64, i32)>, SiftError> {
+) -> Result<Option<&'a [i64]>, SiftError> {
     let (mut ok, mut e, mut p, mut inp, mut out, mut len) = (
         false,
         expr.as_ptr().cast(),
@@ -493,7 +509,7 @@ pub fn array_ints(
         0i32,
     );
     unsafe { host_result!(sift_ca_array(&mut ok, &mut e, &mut p, &mut inp, &mut out, &mut len, vt))? };
-    Ok(ok.then_some((out.cast(), len)))
+    Ok(ok.then(|| unsafe { sift_pg_base::guard::opt_slice(out.cast(), len as usize) }))
 }
 
 request!(

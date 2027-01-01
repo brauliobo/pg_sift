@@ -1,6 +1,5 @@
 use super::{
-    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth_int, pg_strdup_cx, rs_out,
-    rs_void,
+    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth_int, pg_strdup_cx, rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::hooks::{pg_fields, sift_agg_spec_fold_set};
@@ -166,8 +165,10 @@ fn deparse_expr(
 }
 fn explain_computed_key(e: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Result<String, SiftError> {
     let (step, first_var, label) = ca::step(false, e)?;
-    let step_txt = if step > 0 && !label.is_null() {
-        unsafe { sift_pg_base::cstr::cstr_lossy(label) }.into_owned()
+    let step_txt = if step > 0
+        && let Some(label) = label
+    {
+        label.to_string_lossy().into_owned()
     } else {
         String::new()
     };
@@ -179,16 +180,12 @@ fn explain_computed_key(e: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Resul
         Ok(format!("{expr_s}{step_txt}"))
     }
 }
-pub unsafe fn sift_agg_deparse_planning(
-    root: *mut sift_abi::HostPlannerInfo,
-    e: *mut PgNode,
+pub fn sift_agg_deparse_planning(
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    e: PgRef<'_, Node>,
     prefix: bool,
-) -> *mut c_char {
-    rs_out(|| unsafe {
-        let root = PgRef::from_raw(root.cast()).ok_or_else(|| SiftError::invariant("missing planner root"))?;
-        let e = PgRef::from_raw(e.cast()).ok_or_else(|| SiftError::invariant("missing expression"))?;
-        ca::deparse(prefix, root, e)
-    })
+) -> Result<String, SiftError> {
+    Ok(ca::deparse(prefix, root, e)?.map(|text| text.to_string_lossy().into_owned()).unwrap_or_default())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_reads(
@@ -222,8 +219,10 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                     }
                     let step_txt = if is_vqual {
                         let (step, _, label) = ca::step(true, q_ref)?;
-                        if step > 0 && !label.is_null() {
-                            sift_pg_base::cstr::cstr_lossy(label).into_owned()
+                        if step > 0
+                            && let Some(label) = label
+                        {
+                            label.to_string_lossy().into_owned()
                         } else {
                             String::new()
                         }
@@ -286,7 +285,7 @@ fn dimension_names(
     let tag = explain_join_tag(mode);
     for rti in crate::plan::node::pg_bms_members(rels.cast()) {
         let (alias_p, rtekind) = ca::alias_info(7, rti, es)?;
-        let alias = unsafe { sift_pg_base::cstr::cstr_lossy(alias_p) }.into_owned();
+        let alias = alias_p.to_string_lossy().into_owned();
         let label = match rtekind {
             RTE_FUNCTION => format!("{alias} (function){tag}"),
             RTE_SUBQUERY => format!("{alias} (subquery){tag}"),
@@ -363,7 +362,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         });
     }
 }
-fn explain_grouping_res<K: AsRef<CStr>>(
+pub fn explain_grouping_res<K: AsRef<CStr>>(
     spec: &CSiftAggSpec,
     keys: &[K],
     es: &sift_abi::PgExplainState,
@@ -383,9 +382,6 @@ fn explain_grouping_res<K: AsRef<CStr>>(
         es.measure(c"Grouping Set", None, Property::NestedList(&set.collect::<Vec<_>>()))?;
     }
     Ok(es.close_group(c"Grouping Sets", Some(c"Grouping Sets"), false)?)
-}
-pub unsafe fn sift_agg_explain_grouping(spec: *const CSiftAggSpec, keys: &[&CStr], es: *mut sift_abi::PgExplainState) {
-    rs_void(|| unsafe { explain_grouping_res(&*spec, keys, &*es) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_group_keys(
@@ -492,9 +488,8 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
             let dpctx = ca::context(DeparseContext::Oid(es_ref, heapoid))?;
             let mut labels = ptr::null_mut::<PgList>();
             for key in PgListRef::<Node>::from_raw(keys.cast()).iter().flatten() {
-                let e = ca::change_var(key, varno)?;
-                let e_ref = PgRef::<Node>::from_raw(e).ok_or_else(|| SiftError::invariant("missing stream key"))?;
-                let s = if pg_fields::tag(e.cast()) == 1 {
+                let e_ref = ca::change_var(key, varno)?;
+                let s = if pg_fields::tag(e_ref.as_ptr().cast()) == 1 {
                     deparse_expr(e_ref, dpctx, false, None)?
                 } else {
                     explain_computed_key(e_ref, dpctx)?
@@ -527,7 +522,11 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
             })?;
             let mut labels = ptr::null_mut::<PgList>();
             for agg in aggs {
-                labels = pg_lappend(labels, ca::cut_agg(agg, dpctx)?.cast())?.cast();
+                labels = pg_lappend(
+                    labels,
+                    ca::cut_agg(agg, dpctx)?.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                )?
+                .cast();
             }
             if !labels.is_null() {
                 Explain(&*es).list(c"Aggregates", PgListRef::from_raw(labels.cast()), false)?;

@@ -118,11 +118,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         let mut arms = Vec::new();
         for r in list_to_vec(refs.cast())? {
             let rti = read::range_index(crate::pg::planner_node(&crate::pg::node_ptr(r))) as u32;
-            let sub = crate::pg::node_ptr(
-                nodes::rte_source(unsafe {
-                    PgRef::from_raw(rt_fetch(rti, crate::pg::planner_list(&rtable.cast())).as_ptr().cast())
-                })[0],
-            );
+            let sub = crate::pg::node_ptr(nodes::rte_source(rt_fetch(rti, crate::pg::planner_list(&rtable.cast())))[0]);
             if read::query_jointree(crate::pg::planner_node(&sub)).is_null()
                 || !query_is_simple_arm_impl(sub.cast(), false, true)
                 || has_outer_vars_impl(sub.cast(), 0)?
@@ -206,16 +202,8 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                         crate::pg::planner_node(&left.cast()),
                     )?;
                 } else {
-                    let rte = rt_fetch(
-                        v0[0] as u32,
-                        crate::pg::planner_list(
-                            &read::query_rtable(crate::pg::tagged(arm_q).and_then(|node| node.cast())).cast(),
-                        ),
-                    )
-                    .as_ptr()
-                    .cast::<sift_abi::PgList>()
-                    .cast::<c_void>();
-                    let r0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) });
+                    let query = crate::pg::tagged(arm_q).and_then(PgRef::cast::<sift_pg_sys::pg::Query>);
+                    let r0 = nodes::rte(query.and_then(|q| rt_fetch(v0[0] as u32, q.rtable())));
                     let vcoll = v0[3] as u32;
                     if (r0[0] & 0xFF) == 1 && keys_src::rel_scannable_impl(r0[1] as u32)? && coll_det(vcoll)? {
                         let vt = (v0[2] >> 32) as u32;
@@ -379,14 +367,8 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         Ok(cq)
     }
     fn fact_rel_info(&mut self, arm: NodeOpt<'pg>, fact_rti: u32) -> Result<(u32, bool), SiftError> {
-        let rte = rt_fetch(
-            fact_rti,
-            crate::pg::planner_list(&read::query_rtable(crate::pg::tagged(arm).and_then(|node| node.cast())).cast()),
-        )
-        .as_ptr()
-        .cast::<sift_abi::PgList>()
-        .cast::<c_void>();
-        let r0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) });
+        let query = crate::pg::tagged(arm).and_then(PgRef::cast::<sift_pg_sys::pg::Query>);
+        let r0 = nodes::rte(query.and_then(|q| rt_fetch(fact_rti, q.rtable())));
         let relid = r0[1] as u32;
         let rk = ((r0[0] >> 8) & 0xFF) as u8;
         let inh = ((r0[0] >> 16) & 1) != 0;

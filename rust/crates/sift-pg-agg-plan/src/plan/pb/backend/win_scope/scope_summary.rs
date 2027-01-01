@@ -286,15 +286,9 @@ pub(crate) fn join_equivalence(
             }
         }
         if !ky.is_null() && !ot.is_null() {
-            let msg = unsafe {
-                let dk =
-                    pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ky.cast(), true)).cast::<PgNode>())?;
-                let do_ =
-                    pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ot.cast(), true)).cast::<PgNode>())?;
-                let s1 = sift_pg_base::guard::cstr_or_empty(dk.cast());
-                let s2s = sift_pg_base::guard::cstr_or_empty(do_.cast());
-                format!("({s1} = {s2s})")
-            };
+            let s1 = sift_agg_deparse_planning(rt, crate::pg::required_node(&ky.cast())?, true)?;
+            let s2s = sift_agg_deparse_planning(rt, crate::pg::required_node(&ot.cast())?, true)?;
+            let msg = format!("({s1} = {s2s})");
             return Ok(Some(msg));
         }
     }

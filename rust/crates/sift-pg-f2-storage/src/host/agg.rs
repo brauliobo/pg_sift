@@ -16,7 +16,7 @@ pub struct AggHost {
         sift_pg_base::host_type!(rs_unsafe, (*const SiftCardStatsView, *const SiftCardQuery, *mut SiftCardEst), ()),
     pub sift_agg_spec_count_only: sift_pg_base::host_type!(c_unsafe, (*const CSiftAggSpec), bool),
     pub sift_index_quarantined: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
-    pub sift_agg_spec_cubeable: sift_pg_base::host_type!(rs_unsafe, (*const CSiftAggSpec, bool, bool, bool), bool),
+    pub sift_agg_spec_cubeable: sift_pg_base::host_type!(rs_unsafe, (&CSiftAggSpec, bool, bool, bool), bool),
     pub sift_scope_key_code: sift_pg_base::host_type!(c_unsafe, (u32, *mut CSiftKeyMap, usize), i64),
     pub scope_route_member: sift_pg_base::host_type!(
         rs_unsafe,

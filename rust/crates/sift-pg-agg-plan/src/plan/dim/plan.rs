@@ -327,18 +327,18 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<NonNull<DimEnt>, SiftError> {
             if !t.stamps.is_empty() {
                 e.stamps.reserve(t.stamps.len());
                 for s in &t.stamps {
-                    let mut desc = ptr::null_mut();
+                    let mut desc = None;
                     let _ = rel_meta(s.heap_ref()?, None, Some(&mut desc))?;
-                    e.stamps.push((*s).with_desc(NonNull::new(desc)));
+                    e.stamps.push((*s).with_desc(desc));
                 }
             } else {
                 let (Some(heap), _) = t.rel_snap()? else {
                     return Err(SiftError::invariant("missing dimension relation"));
                 };
-                let (mut loc, mut desc) = (CRelFileLocator::default(), ptr::null_mut());
+                let (mut loc, mut desc) = (CRelFileLocator::default(), None);
                 let (_, rhash, _, _, _) = rel_meta(heap, Some(&mut loc), Some(&mut desc))?;
                 let (_, ihash) = index_loc_and_hash(t.index)?;
-                e.set_desc(NonNull::new(desc));
+                e.set_desc(desc);
                 e.rel_hash = rhash;
                 e.index_hash = ihash;
                 e.loc = loc;

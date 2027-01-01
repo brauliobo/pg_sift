@@ -322,8 +322,7 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
                 .ok_or_else(|| SiftError::invariant("missing expression"))?;
             crate::plan::node::ca::deparse(true, root, expr)?
         };
-        let s1 =
-            if dep.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(dep.cast()) }.to_str().unwrap_or("") };
+        let s1 = dep.and_then(|name| name.to_str().ok()).unwrap_or("");
         let s2 = if a2 == 0 { "" } else { unsafe { sift_pg_base::guard::cstr_or_empty(u2p(a2).cast()) } };
         let mut msg = format!("{s1}: {s2}");
         msg.push('\0');

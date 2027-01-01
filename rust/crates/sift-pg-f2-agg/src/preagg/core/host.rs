@@ -49,14 +49,11 @@ pub(crate) struct CSiftPreaggCdDigest {
 pub(crate) use crate::leaf::pg_context::bms_free;
 pub(crate) use crate::leaf::pg_context::sift_r3_pg_count_index_scan;
 pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
+pub(crate) use sift_pg_agg_plan::plan::node::misc::sift_agg_agg_linear;
 pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
 pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 pub(crate) use sift_pg_f2_storage::storage::root::stor::{sift_derived_proj_orderable, sift_f2_pin_unhold};
-#[inline]
-pub(crate) unsafe fn sift_agg_agg_linear(spec: *const c_void, agg: *const c_void, out: *mut c_void) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_agg_linear(spec.cast(), agg.cast(), out.cast()) }
-}
 #[inline]
 pub(crate) unsafe fn sift_agg_star_dim_try(
     spec: *const SiftAggStarRun,
@@ -93,7 +90,7 @@ pub(crate) unsafe fn sift_derived_get(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_cubeable(spec: *const c_void, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable(spec.cast(), sketches, paths, sets) }
+    unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable(&*spec.cast(), sketches, paths, sets) }
 }
 pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
 #[inline]

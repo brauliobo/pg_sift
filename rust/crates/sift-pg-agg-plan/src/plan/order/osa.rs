@@ -2,7 +2,7 @@ use crate::c::sift_host_log;
 use crate::hooks::sift_cache_cx_bytes;
 use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, GenInfoOp};
-use crate::plan::node::{FLOAT8OID, pg_free, pg_mcxt_create, rs_void};
+use crate::plan::node::{FLOAT8OID, pg_mcxt_create, rs_void};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -114,7 +114,7 @@ pub unsafe fn agg_mode_new(
     let mcx = pg_mcxt_create(0, cx, c"sift agg mode")?;
     unsafe {
         let ss = ca::sort_support(McxtRef::from_raw(cx), collid, sortop)?;
-        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.cast() };
+        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.as_ptr().cast() };
         let mode = RsAggMode { meta, tbl: ModeTable::new(mem_kb) };
         let owned = McxtRef::from_raw(mcx).own(mode)?;
         Ok(owned.as_opaque().cast())
@@ -216,13 +216,10 @@ fn hold_pair(h: &mut RsOsaHeld, sid: u32, value: u64, count: i64) -> Result<(), 
         let pos = h.pairs.position()?;
         h.rs.set_pos(sid, pos.part, pos.at, None);
     }
-    let (buf, len) = ca::serialize(h.typbyval, ca::SerializeOut::Alloc, i32::from(h.typlen), value)?;
-    let write_res: Result<(), SiftError> = (|| {
-        h.pairs.write_all(&[PairHead { count, len: len as u32 }])?;
-        h.pairs.write(unsafe { opt_slice(buf, len as usize) })
-    })();
-    pg_free(buf.cast());
-    write_res
+    ca::write_datum(h.typbyval, i32::from(h.typlen), value, |bytes| {
+        h.pairs.write_all(&[PairHead { count, len: bytes.len() as u32 }])?;
+        h.pairs.write(bytes)
+    })
 }
 
 pub(crate) unsafe fn osa_hold_impl(
@@ -341,7 +338,7 @@ pub unsafe fn agg_osa_take(
                 let hdr = opt_slice(tail.cast::<u8>(), 12);
                 let count = i64::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7]]);
                 let len = u32::from_ne_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]);
-                let (_, val_u64) = ca::deserialize_datum(tail.add(12).cast())?;
+                let (_, val_u64) = ca::deserialize_datum(sift_pg_base::pg::planner::live(tail.add(12))?)?;
                 let value = val_u64 as usize;
                 (*dst).aux += count;
                 let cur_mode = ga_mode_info(ga)?.arg1;

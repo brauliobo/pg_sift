@@ -60,7 +60,7 @@ pub(crate) fn star_counts(state: &SiftAggState) -> Result<(u32, u32), SiftError>
 }
 pub(crate) fn custom_scan(state: &sift_abi::PgCustomScanState) -> Result<(Ptr, Ptr, Ptr), SiftError> {
     let (_, rewritten, targets, children) = ca::custom_op(ca::CustomOp::Inspect(state))?;
-    Ok((rewritten.cast(), targets.cast(), children.cast()))
+    Ok((rewritten.as_ptr().cast(), targets.as_ptr().cast(), children.as_ptr().cast()))
 }
 pub(crate) fn reset_expr_cache(expression: NodeOpt<'_>) -> Result<(), SiftError> {
     direct::pgexpr_reset_cache(expression)

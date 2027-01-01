@@ -3,23 +3,15 @@ use sift_pg_agg_exec::host::PlanNodeHooks;
 use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
-    arm_state: |a0| crate::agg::plan::node::arm_state(a0.cast()).map(|(x, y)| (x.cast(), y.cast())),
+    arm_state: crate::agg::plan::node::arm_state,
     #[cfg(feature = "host-pg")]
-    arm_scan: |a0| crate::agg::plan::node::arm_scan(a0.cast()).map(|(x, y)| (x, y.cast())),
+    arm_scan: crate::agg::plan::node::arm_scan,
     #[cfg(feature = "host-pg")]
-    arm_tree: |a0| crate::agg::plan::node::arm_tree(a0.cast()).map(|(x, y)| (x, y.cast())),
+    arm_tree: crate::agg::plan::node::arm_tree,
     #[cfg(feature = "host-pg")]
-    arm_details: |a0| crate::agg::plan::node::arm_details(a0.cast()),
+    arm_details: crate::agg::plan::node::arm_details,
     #[cfg(feature = "host-pg")]
-    group_sort_ref: |a0| crate::agg::plan::node::group_sort_ref(a0.cast()),
-    #[cfg(feature = "host-pg")]
-    scan_plan_qual: |a0| crate::agg::plan::node::scan_plan_qual(a0.cast()).map(|(x, y)| (x.cast(), y.cast())),
-    #[cfg(feature = "host-pg")]
-    dimension_path: crate::agg::plan::node::dimension_path,
-    #[cfg(feature = "host-pg")]
-    projection_context: |a0, a1, a2| {
-        crate::agg::plan::node::projection_context(a0, a1.cast(), a2.cast()).map(|p| p.cast())
-    },
+    scan_plan_qual: crate::agg::plan::node::scan_plan_qual,
     #[cfg(feature = "host-pg")]
     exec_agg_bind_params: |a0| unsafe {
         crate::agg::plan::node::callbacks::exec_agg_bind_params(PgRef::from_raw(a0.cast()))
@@ -52,7 +44,7 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_deparse_planning: crate::agg::plan::node::explain::sift_agg_deparse_planning,
     #[cfg(feature = "host-pg")]
-    sift_agg_explain_grouping: crate::agg::plan::node::explain::sift_agg_explain_grouping,
+    sift_agg_explain_grouping: |spec, keys, es| crate::agg::plan::node::explain::explain_grouping_res(spec, keys, es),
     #[cfg(feature = "host-pg")]
     sift_agg_explain_parallel_strategy: crate::agg::plan::node::explain_parallel::sift_agg_explain_parallel_strategy,
     #[cfg(feature = "host-pg")]
@@ -60,7 +52,7 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_agg_linear: crate::agg::plan::node::misc::sift_agg_agg_linear,
     #[cfg(feature = "host-pg")]
-    sift_agg_fifo_close: |a0| unsafe { crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast()) },
+    sift_agg_fifo_close: crate::agg::plan::node::misc::sift_agg_fifo_close,
     #[cfg(feature = "host-pg")]
     pipe_is_pure: crate::agg::plan::node::pipe::exports::pipe_is_pure,
     #[cfg(feature = "host-pg")]

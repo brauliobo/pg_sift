@@ -441,58 +441,60 @@ pub(crate) unsafe fn bind_cube(
         for j in 0..sr.calls.len() {
             let a = &sr.calls[j];
             let out_ptr = pbr.agg.add(j);
-            let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, &*pb.cast(), j as c_int, out_ptr.cast())?
-            {
-                true
-            } else {
-                let today = *par.agg_leaf.add(j);
-                let leaf = if today < 0 { today } else { or.leaf(today) };
-                let (cinfo, dk) = if today >= 0 && (today as usize) < ncols {
-                    let cd_col = &cols[today as usize];
-                    (Some(col_def_info(cd_col)), sift_preagg_dimension_kind(ptr::from_ref(cd_col)) as u8)
-                } else {
-                    (None, 0)
-                };
-                let dist_idx = if leaf >= 0 { sift_agg_preagg_find_dist(cd, leaf) } else { -1 };
-                let inp = PreaggBindAggInput {
-                    agg_kind: a.kind,
-                    arg_typid: a.arg.typid,
-                    arg_scale: a.arg.scale,
-                    arg_jleaf: a.arg.jleaf,
-                    arg_jtype: a.arg.jtype,
-                    arg_jsonb_cast: a.arg.jsonb_cast,
-                    arg_jint: a.arg.jint,
-                    arg_derive: a.arg.derive,
-                    phys_leaf: leaf,
-                    col_def: cinfo,
-                    dim_kind_for_col: dk,
-                    dist_idx,
-                    cube_flags: cd.flags,
-                    dim_leaf: &cd.dim_leaf[..ndims],
-                    dim_kind: &cd.dim_kind[..ndims],
-                    meas_leaf: &cd.meas_leaf[..nmeas],
-                    meas_kind: &cd.meas_kind[..nmeas],
-                    sketch_leaves: &sk_leaves[..nsk_c],
-                    sketch_kinds: &sk_kinds[..nsk_c],
-                    exact_float,
-                };
-                if let Some(dec) = bind_preagg_agg_core(&inp) {
-                    sift_pg_base::guard::opt_slice_mut(out_ptr.cast::<u8>(), size_of::<CPaAggBind>()).fill(0);
-                    let out = &mut *out_ptr;
-                    out.src = dec.src;
-                    out.idx = dec.idx;
-                    out.leaf = dec.leaf;
-                    out.dist_kind = u32::from(dec.dist_kind);
-                    if dec.check_linear {
-                        out.linear =
-                            sift_agg_agg_linear(par.spec.cast(), ptr::from_ref(a).cast(), out.lin.as_mut_ptr().cast());
-                    }
+            let bound =
+                if !elements && sift_agg_preagg_bind_cond_agg(pa.cast(), o, &*pb.cast(), j as c_int, out_ptr.cast())? {
                     true
                 } else {
-                    false
-                }
-            };
+                    let today = *par.agg_leaf.add(j);
+                    let leaf = if today < 0 { today } else { or.leaf(today) };
+                    let (cinfo, dk) = if today >= 0 && (today as usize) < ncols {
+                        let cd_col = &cols[today as usize];
+                        (Some(col_def_info(cd_col)), sift_preagg_dimension_kind(ptr::from_ref(cd_col)) as u8)
+                    } else {
+                        (None, 0)
+                    };
+                    let dist_idx = if leaf >= 0 { sift_agg_preagg_find_dist(cd, leaf) } else { -1 };
+                    let inp = PreaggBindAggInput {
+                        agg_kind: a.kind,
+                        arg_typid: a.arg.typid,
+                        arg_scale: a.arg.scale,
+                        arg_jleaf: a.arg.jleaf,
+                        arg_jtype: a.arg.jtype,
+                        arg_jsonb_cast: a.arg.jsonb_cast,
+                        arg_jint: a.arg.jint,
+                        arg_derive: a.arg.derive,
+                        phys_leaf: leaf,
+                        col_def: cinfo,
+                        dim_kind_for_col: dk,
+                        dist_idx,
+                        cube_flags: cd.flags,
+                        dim_leaf: &cd.dim_leaf[..ndims],
+                        dim_kind: &cd.dim_kind[..ndims],
+                        meas_leaf: &cd.meas_leaf[..nmeas],
+                        meas_kind: &cd.meas_kind[..nmeas],
+                        sketch_leaves: &sk_leaves[..nsk_c],
+                        sketch_kinds: &sk_kinds[..nsk_c],
+                        exact_float,
+                    };
+                    if let Some(dec) = bind_preagg_agg_core(&inp) {
+                        sift_pg_base::guard::opt_slice_mut(out_ptr.cast::<u8>(), size_of::<CPaAggBind>()).fill(0);
+                        let out = &mut *out_ptr;
+                        out.src = dec.src;
+                        out.idx = dec.idx;
+                        out.leaf = dec.leaf;
+                        out.dist_kind = u32::from(dec.dist_kind);
+                        if dec.check_linear {
+                            let linear = sift_agg_agg_linear(&*par.spec.cast(), &*ptr::from_ref(a).cast());
+                            out.linear = linear.is_some();
+                            if let Some(linear) = linear {
+                                ptr::write_unaligned(out.lin.as_mut_ptr().cast(), linear);
+                            }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
             if !sift_agg_preagg_bind_agg_filter(pa.cast(), o, cd, &*pb.cast(), j as c_int, bound, allow_residual) {
                 return Ok(-1);
             }

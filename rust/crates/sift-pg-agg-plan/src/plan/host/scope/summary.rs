@@ -5,7 +5,7 @@ use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::join::pg::p_u64;
-use crate::plan::node::explain::sift_agg_deparse_planning;
+
 use crate::plan::pb::exports::card::{
     sift_agg_card_group_estimate, sift_agg_scope_index_advice, sift_agg_scope_join_cost,
 };
@@ -149,5 +149,6 @@ pub fn distinct_key_of_row(target: NodeOpt<'_>, row: NodeOpt<'_>) -> Result<u64,
     }
 }
 pub fn deparse_planning(target: *mut PgNode, context: *mut PgNode, pretty: bool) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| (sift_agg_deparse_planning(target.cast(), context.cast(), pretty)).cast::<PgNode>()) }
+    Ok(crate::plan::node::ca::deparse(pretty, crate::pg::required_node(&target)?, crate::pg::required_node(&context)?)?
+        .map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()))
 }

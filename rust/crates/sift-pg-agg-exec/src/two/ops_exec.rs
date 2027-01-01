@@ -20,7 +20,7 @@ use sift_abi::handles::{SiftTwoCoverage, TwoFold, TwoHash};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::executor::{ExprScope, Slot};
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg::PlanState;
 sift_pg_base::pg_extern! {
@@ -34,15 +34,16 @@ sift_pg_base::pg_extern! {
 }
 pub(super) unsafe fn find_arm_agg_st(mut p: *mut u8) -> Result<*mut u8, SiftError> {
     while !p.is_null() {
-        let (scan_kind, child) = crate::host::arm_scan(p.cast())?;
-        if scan_kind == 3 {
-            p = child.cast();
+        let state = unsafe { live(p)? };
+        let (subquery, child) = crate::host::arm_scan(state)?;
+        if subquery {
+            p = child.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
             continue;
         }
-        let (outer, plan) = crate::host::arm_state(p.cast())?;
+        let (outer, plan) = crate::host::arm_state(state)?;
         let (tag, kind, custom) = crate::host::arm_details(plan)?;
         if tag == 7 || (tag == 8 && (kind == 3 || (kind == 0 && crate::host::arm_tree(plan)?.0))) {
-            p = outer.cast();
+            p = outer.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
             continue;
         }
         if tag == 15 && custom {
@@ -475,27 +476,22 @@ pub(super) unsafe fn end_sort(sort: *mut u8) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn arm_plan(state: *mut u8) -> Result<*mut u8, SiftError> {
-    let (_, plan) = crate::host::arm_state(state.cast())?;
-    Ok(plan.cast())
-}
-fn has_qual(plan: *mut sift_pg_base::sys::pg::Plan) -> Result<bool, SiftError> {
-    let (_, qual) = crate::host::arm_tree(plan.cast())?;
-    Ok(!qual.is_null())
-}
-pub(super) fn inspect_arm(arm: *mut u8) -> Result<Option<(*mut u8, *mut u8)>, SiftError> {
-    let plan = arm_plan(arm)?;
-    let (scan_kind, child) = crate::host::arm_scan(arm.cast())?;
-    let (sub, css, scan_plan) = if scan_kind == 3 {
-        if child.is_null() || has_qual(plan.cast())? {
+pub(super) fn inspect_arm(
+    state: sift_pg_base::pg::borrow::PgRef<'_, PlanState>,
+) -> Result<Option<(*mut u8, *mut u8)>, SiftError> {
+    let (_, plan) = crate::host::arm_state(state)?;
+    let (subquery, child) = crate::host::arm_scan(state)?;
+    let (sub, css, scan_plan) = if subquery {
+        let Some(child) = child else { return Ok(None) };
+        if crate::host::arm_tree(plan)?.1 {
             return Ok(None);
         }
-        (arm, child, arm_plan(child.cast())?)
+        (state.as_ptr().cast(), child, crate::host::arm_state(child)?.1)
     } else {
-        (ptr::null_mut(), arm.cast(), plan)
+        (ptr::null_mut(), state, plan)
     };
-    let (tag, _, custom) = crate::host::arm_details(scan_plan.cast())?;
-    Ok((tag == 15 && custom && !has_qual(scan_plan.cast())?).then_some((sub, css.cast())))
+    let (tag, _, custom) = crate::host::arm_details(scan_plan)?;
+    Ok((tag == 15 && custom && !crate::host::arm_tree(scan_plan)?.1).then_some((sub, css.as_ptr().cast())))
 }
 pub(super) unsafe fn clear_star(inner_state: *mut u8, run_preagg: bool) -> Result<(), SiftError> {
     unsafe {
@@ -532,11 +528,11 @@ pub(super) unsafe fn compile_grouping(
         let mut ok = (nargs as usize) <= SIFT_AGG_MAX_KEYS && gfp.agglevelsup == 0;
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];
         if ok {
-            let pgc = u64_p::<c_void>(node_fields::grouping(live(t.root)?)[0]);
+            let pgc = sift_pg_base::pg::borrow::PgListRef::from_raw(u64_p(node_fields::grouping(live(t.root)?)[0]));
             for (ri, r) in list_iter_int(gfp.refs.cast()).take(nargs as usize).enumerate() {
                 let ri = ri as i32;
                 let r = r as u32;
-                let ki = super::ops::group_position(pgc.cast(), r)?;
+                let ki = super::ops::group_position(pgc, r);
                 if ki < 0 {
                     ok = false;
                     break;
@@ -621,8 +617,8 @@ pub(super) unsafe fn next_row(state: super::abi::TwoState<'_>) -> Result<*mut u8
         let sl = u64_p::<c_void>(css[1]);
         let slot = &*sl.cast::<sift_abi::HostSlot>();
         slot.clear()?;
-        let context = crate::host::projection_context(u64_p(css[2]), sl, u64_p(css[3]))?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.cast());
+        let context = (&*u64_p::<sift_abi::PgExprContext>(css[3])).row_memory();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
         let got = if st.sorted.is_null() {
             let mut at = st.arm_group_at;
             let got = next_group(st, slot, &mut at)?;

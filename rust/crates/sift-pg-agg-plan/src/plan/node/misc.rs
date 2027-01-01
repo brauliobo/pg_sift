@@ -26,7 +26,6 @@ use super::{
 };
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
-use sift_pg_agg_abi::core_cube_approx::CSiftAggLinear;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
@@ -83,9 +82,8 @@ pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
     rs_void(|| unsafe { c_try(|| tuplestore_clear((*f).store.cast())) });
 }
 
-pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
-    rs_void(|| unsafe {
-        let fifo = &mut *f;
+pub fn sift_agg_fifo_close(fifo: &mut CSiftAggFifo) -> Result<(), SiftError> {
+    unsafe {
         if !fifo.store.is_null() {
             c_try(|| tuplestore_end(fifo.store.cast()))?;
             fifo.store = ptr::null_mut();
@@ -95,21 +93,21 @@ pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
             fifo.row_cx = ptr::null_mut();
         }
         Ok(())
-    });
+    }
 }
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
-pub unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot) {
+pub fn sift_agg_window_finish_tlist(plan: PgRef<'_, Node>) {
     unsafe {
         rs_void(|| {
-            let Some(plan_r) = PgRef::<Plan>::from_raw(plan.cast()) else {
+            let Some(plan_r) = plan.cast::<Plan>() else {
                 return Ok(());
             };
             if !ca::custom_op(CustomOp::IsWindowPlan(plan_r))?.0 {
                 return Ok(());
             }
-            let p1 = snapshot::plan_details(plan.cast())?;
+            let p1 = snapshot::plan_details(plan.as_ptr().cast())?;
             let orig_tlist = PgListRef::<Node>::from_raw(p1.keys.cast());
             let mut out_tlist = ptr::null_mut();
             for te in orig_tlist.of::<TargetEntry>() {
@@ -120,10 +118,10 @@ pub unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPla
                     for (j, arg) in wf.args().iter().enumerate() {
                         let Some(arg) = arg else { continue };
                         let te_arg = ca::entry_op(false, false, true, None, Some(arg), (j + 1) as i32, 0, 0, 0, 0, 0)?;
-                        a_args = pg_lappend(a_args, te_arg.cast())?.cast();
+                        a_args = pg_lappend(a_args, te_arg.as_ptr().cast())?.cast();
                         a_types = pg_lappend_oid(a_types, native_ast::expr_type(arg.as_ptr().cast())? as u32)?.cast();
                     }
-                    PgRef::from_raw(ca::aggref(
+                    Some(ca::aggref(
                         wf.winstar(),
                         wf.aggfilter(),
                         PgListRef::from_raw(a_args.cast()),
@@ -139,7 +137,7 @@ pub unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPla
                     None
                 };
                 let (_, _, targets, _) = ca::custom_op(CustomOp::CopyTargetEntry(te, new_expr))?;
-                out_tlist = pg_lappend(out_tlist, targets.cast())?.cast();
+                out_tlist = pg_lappend(out_tlist, targets.as_ptr().cast())?.cast();
             }
             ca::custom_op(CustomOp::SetScanTlist(plan_r, PgListRef::from_raw(out_tlist.cast())))?;
             Ok(())
@@ -154,6 +152,7 @@ pub use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Result<(), SiftError> {
     unsafe {
         let (qual, qual_uncast, heap_qual, cx_raw) = ca::quals(true, spec, ps, None)?;
+        let cx_raw = cx_raw.ok_or_else(|| SiftError::invariant("missing execution context"))?.as_ptr();
         let cx = McxtRef::from_raw(cx_raw);
         let x =
             pg_alloc_cx(cx_raw, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?.cast::<CSiftAggExec>();
@@ -162,15 +161,15 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
         let items = pg_alloc_cx(cx_raw, nitems.max(1) * size_of::<*mut PgNode>(), 8, true)?.cast::<*mut PgNode>();
         let x_ref = &mut *x;
         x_ref.ps = ps.as_ptr().cast();
-        x_ref.qual = qual.cast();
-        x_ref.qual_uncast = qual_uncast.cast();
-        x_ref.heap_qual = heap_qual.cast();
+        x_ref.qual = qual.as_ptr().cast();
+        x_ref.qual_uncast = qual_uncast.as_ptr().cast();
+        x_ref.heap_qual = heap_qual.as_ptr().cast();
         x_ref.item = items.cast();
         for (i, item) in sift_pg_base::pg::ast::list_iter_ptr::<PgList>(pgexpr.cast()).take(nitems).enumerate() {
             let e0 = pg_list_nth(crate::pg::planner_list(&item.cast()), 0)?.as_ptr().cast::<sift_abi::PgNode>();
             if super::direct::pgexpr_exec(PgRef::from_raw(e0))? {
                 let oa = ca::expression(spec, cx, ps, i as i32)?;
-                sift_pg_base::guard::opt_slice_mut(items, nitems)[i] = oa.cast();
+                sift_pg_base::guard::opt_slice_mut(items, nitems)[i] = oa.as_ptr().cast();
             }
         }
         if let Some(extension) = spec.ext.as_ref() {
@@ -186,7 +185,7 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
                         x_ref.joined = joined.cast();
                     }
                     let (_, ka) = ca::eval(EvalOp::NewKeyExpr(cx, ps, extension, e_ref))?;
-                    sift_pg_base::guard::opt_slice_mut(joined, nj)[i] = ka.cast();
+                    sift_pg_base::guard::opt_slice_mut(joined, nj)[i] = ka.as_ptr().cast();
                 }
             }
         }
@@ -241,7 +240,7 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
 }
 
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
-    rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec))?.1) }).cast()
+    rs_out(|| unsafe { Ok(ca::eval(EvalOp::CreateExprCtx(&*spec))?.1) }).as_ptr().cast()
 }
 
 pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result<(), SiftError> {
@@ -255,7 +254,7 @@ pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result
         let x = pg_alloc_cx(cx.as_ptr(), size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), false)?
             .cast::<CSiftAggExec>();
         let (qual, qual_uncast, _, _) = ca::quals(false, spec, ps, Some(cx))?;
-        x.write(CSiftAggExec { qual: qual.cast(), qual_uncast: qual_uncast.cast(), ..old_x });
+        x.write(CSiftAggExec { qual: qual.as_ptr().cast(), qual_uncast: qual_uncast.as_ptr().cast(), ..old_x });
         spec.exec = x.cast();
         Ok(())
     }
@@ -294,8 +293,8 @@ pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> b
     unsafe { agg_preagg_star_ok_inner(spec.as_ref()) }
 }
 
-pub unsafe fn sift_agg_spec_cubeable(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe { agg_spec_cubeable_inner(spec.as_ref(), sketches, paths, sets) }
+pub fn sift_agg_spec_cubeable(spec: &CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
+    unsafe { agg_spec_cubeable_inner(Some(spec), sketches, paths, sets) }
 }
 
 #[inline]
@@ -303,56 +302,51 @@ const fn oid_is_int(oid: u32) -> bool {
     matches!(oid, INT2OID | INT4OID | INT8OID)
 }
 
-pub unsafe fn sift_agg_agg_linear(
-    spec_ptr: *const CSiftAggSpec,
-    a_ptr: *const CSiftAggCall,
-    lin_ptr: *mut CSiftAggLinear,
-) -> bool {
+use sift_pg_agg_abi::core_cube_approx::CSiftAggLinear;
+pub fn sift_agg_agg_linear(spec: &CSiftAggSpec, a: &CSiftAggCall) -> Option<CSiftAggLinear> {
     unsafe {
         rs_out(|| {
-            // SAFETY: caller guarantees `spec_ptr`, `a_ptr`, `lin_ptr` are valid.
-            let (spec, a) = (&*spec_ptr, &*a_ptr);
             if a.arg.derive <= 0 || (a.kind != SAGG_SUM && a.kind != SAGG_AVG) {
-                return Ok(false);
+                return Ok(None);
             }
             let d = &spec.derive[(a.arg.derive - 1) as usize];
             if d.kind != SVD_PG_EXPR {
-                return Ok(false);
+                return Ok(None);
             }
             let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             {
-                sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
+                sift_agg_pgexpr_item(spec, d as *const core_expr_str::CSiftAggDerive, &mut it);
             }
             if it.nin != 1 || it.col[0].src != SAGG_SRC_ATTR || it.col[0].jleaf != 0 || !oid_is_int(it.col[0].typid) {
-                return Ok(false);
+                return Ok(None);
             }
             let Some(op) = PgRef::<Node>::from_raw(it.expr.cast()).and_then(PgRef::cast::<OpExpr>) else {
-                return Ok(false);
+                return Ok(None);
             };
             let args = op.args();
             let res_type = native_ast::expr_type(it.expr.cast())? as u32;
             if args.len() != 2 || !oid_is_int(res_type) {
-                return Ok(false);
+                return Ok(None);
             }
             let fa = ca::column_op(1, 0, 0, 0, op.opfuncid(), 0)?;
             if fa.arg1.is_null() {
-                return Ok(false);
+                return Ok(None);
             }
             let o = parse_pg_int_op(CStr::from_ptr(fa.arg1.cast::<c_char>()).to_str().unwrap_or(""));
             if o == 0 {
-                return Ok(false);
+                return Ok(None);
             }
             let (Some(l), Some(r)) = (args.get(0), args.get(1)) else {
-                return Ok(false);
+                return Ok(None);
             };
             let (var, k_node, var_left) = match (l.cast::<Var>(), r.cast::<Const>(), l.cast::<Const>(), r.cast::<Var>())
             {
                 (Some(v), Some(c), _, _) => (v, c, true),
                 (_, _, Some(c), Some(v)) => (v, c, false),
-                _ => return Ok(false),
+                _ => return Ok(None),
             };
             if k_node.constisnull() || !oid_is_int(k_node.consttype()) || !oid_is_int(var.vartype()) {
-                return Ok(false);
+                return Ok(None);
             }
             let kv = match k_node.consttype() {
                 INT2OID => i64::from(k_node.constvalue() as i16),
@@ -360,9 +354,9 @@ pub unsafe fn sift_agg_agg_linear(
                 _ => k_node.constvalue() as i64,
             };
             if o == b'-' && var_left && kv == i64::MIN {
-                return Ok(false);
+                return Ok(None);
             }
-            *lin_ptr = CSiftAggLinear {
+            Ok(Some(CSiftAggLinear {
                 mul: if o == b'*' {
                     kv
                 } else if o == b'-' && !var_left {
@@ -378,8 +372,7 @@ pub unsafe fn sift_agg_agg_linear(
                     -kv
                 },
                 r#type: res_type,
-            };
-            Ok(true)
+            }))
         })
     }
 }

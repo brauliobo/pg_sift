@@ -339,13 +339,13 @@ pub(super) fn dimcache_type_sensitive(node: Option<PgRef<'_, Node>>) -> Result<b
 pub fn journal_index(heap: &HostRel) -> Result<u32, SiftError> {
     let oids = ca::indexes(heap)?;
     let mut found = 0u32;
-    for ioid in crate::plan::host::client::list_oids(oids.cast()) {
+    for ioid in oids.iter() {
         if ca::covers(heap, ioid)? {
             found = ioid;
             break;
         }
     }
-    pg_list_free(oids)?;
+    pg_list_free(oids.as_ptr().cast())?;
     Ok(found)
 }
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {

@@ -96,16 +96,10 @@ fn collect_plain_arms(s: NodeOpt<'_>) -> Result<(bool, u64), SiftError> {
     let rt = read::query_rtable(crate::pg::tagged(s).and_then(|node| node.cast())).cast::<c_void>();
     for r in list_ptrs(refs.cast()) {
         let sub = crate::pg::node_ptr(
-            nodes::rte_source(unsafe {
-                PgRef::from_raw(
-                    rt_fetch(
-                        read::range_index(crate::pg::planner_node(&r)) as u32,
-                        crate::pg::planner_list(&rt.cast()),
-                    )
-                    .as_ptr()
-                    .cast(),
-                )
-            })[0],
+            nodes::rte_source(rt_fetch(
+                read::range_index(crate::pg::planner_node(&r)) as u32,
+                crate::pg::planner_list(&rt.cast()),
+            ))[0],
         );
         if !query_is_simple_arm_impl(sub, false, true) {
             return Ok((false, 0));

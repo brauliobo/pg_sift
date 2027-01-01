@@ -407,7 +407,7 @@ impl<'a> AggScanRun<'a> {
             let st = agg_state_tail(self.0.as_ptr().cast());
             let desc = self.slot_desc()?;
             if spec.parts.is_empty() && spec.ext.is_null() && spec.text_indexoid == 0 {
-                let (_plan, qual) = crate::host::scan_plan_qual(self.0.as_ptr().cast())?;
+                let has_qual = crate::host::scan_plan_qual(&*self.0.as_ptr().cast())?;
                 let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(
                     self.0.as_ptr().cast::<sift_pg_sys::pg::PlanState>().as_ref(),
                 );
@@ -418,7 +418,7 @@ impl<'a> AggScanRun<'a> {
                     s0.index.as_ref(),
                     snap,
                     plan_rows,
-                    !qual.is_null(),
+                    has_qual,
                     McxtRef::from_raw(st.gcx),
                     desc.map(|d| &*d.as_ptr()),
                     &mut st.gpu,

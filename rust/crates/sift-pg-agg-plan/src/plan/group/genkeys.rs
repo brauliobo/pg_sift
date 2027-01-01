@@ -545,7 +545,7 @@ pub unsafe fn sift_agg_genkeys_put(g: &RsAggGenKeys, k: c_int, code: i64, out: &
     rs_void(|| {
         let ki = k as usize;
         let d = g.key(ki)?.table().datum(code as u32);
-        ca::serialize(g.typbyval[ki], ca::SerializeOut::Into(out), i32::from(g.typlen[ki]), d as u64)?;
+        ca::append_datum(g.typbyval[ki], out, i32::from(g.typlen[ki]), d as u64)?;
         Ok(())
     });
 }
@@ -554,9 +554,9 @@ pub unsafe fn sift_agg_genkeys_get(g: &mut RsAggGenKeys, k: c_int, p: &mut *cons
         rs_out(|| {
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-                let (next_p, val) = ca::deserialize_datum((*p).cast())?;
+                let (used, val) = ca::deserialize_datum(sift_pg_base::pg::planner::live(*p)?)?;
                 let code = g.key_mut(k as usize)?.intern(val as usize)?;
-                *p = next_p.cast::<c_char>();
+                *p = (*p).add(used);
                 Ok(i64::from(code))
             })();
             sift_r3_mcxt_reset(g.scratch);
@@ -575,8 +575,8 @@ pub unsafe fn sift_agg_genkeys_equal(
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let read_key = |pp: &mut *const c_char| -> Result<usize, SiftError> {
-                    let (next_p, val) = ca::deserialize_datum((*pp).cast())?;
-                    *pp = next_p.cast::<c_char>();
+                    let (used, val) = ca::deserialize_datum(sift_pg_base::pg::planner::live(*pp)?)?;
+                    *pp = (*pp).add(used);
                     Ok(val as usize)
                 };
                 let da = read_key(a_ptr)?;

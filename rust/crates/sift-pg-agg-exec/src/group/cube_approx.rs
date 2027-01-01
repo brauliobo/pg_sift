@@ -141,8 +141,7 @@ unsafe fn agg_cubeable(spec: &CSiftAggSpec, a: &CSiftAggCall, sketches: bool, pa
             return false;
         }
         if a.arg.derive > 0 {
-            let mut lin = CSiftAggLinear { mul: 0, add: 0, r#type: 0 };
-            return sift_agg_agg_linear(spec, a, &mut lin);
+            return sift_agg_agg_linear(spec, a).is_some();
         }
         match a.kind {
             SAGG_COUNT_STAR => true,

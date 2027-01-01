@@ -211,8 +211,8 @@ pub unsafe fn sift_r3_rw_free_held(
     unsafe {
         super::direct::try_pg(|| {
             crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot.as_ptr());
-            crate::host::sift_agg_fifo_close(ptr::from_mut(held).cast());
-        })
+        })?;
+        crate::host::sift_agg_fifo_close(held)
     }
 }
 pub unsafe fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {

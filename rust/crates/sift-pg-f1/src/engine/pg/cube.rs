@@ -36,7 +36,7 @@ use sift_abi::pg::{NUMERICOID, TEXTOID};
 use sift_f1_col::engine::preagg_eval::dict_count_implies;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_collate_is_c;
-use sift_pg_agg_exec::cube_approx::{CSiftAggLinear, sift_agg_key_cubeable, sift_agg_spec_cube_aggs};
+use sift_pg_agg_exec::cube_approx::{sift_agg_key_cubeable, sift_agg_spec_cube_aggs};
 use sift_pg_agg_exec::host::sift_agg_agg_linear;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::McxtRef;
@@ -198,10 +198,7 @@ impl AggregateBinder<'_> {
                 let stored = !keyed && l.is_some_and(|l| leaf_plain(l) && self.stored.hll[l.id as usize]);
                 return Ok(stored.then_some(aggregate));
             }
-            let mut linear = CSiftAggLinear { mul: 0, add: 0, r#type: 0 };
-            if sift_agg_agg_linear(self.a.spec.cast(), call, &mut linear) {
-                aggregate.linear = Some(linear);
-            }
+            aggregate.linear = sift_agg_agg_linear(&*self.a.spec.cast(), call);
             if call.fclause > 0 {
                 if call.kind == SAGG_COUNT_DISTINCT {
                     return Ok(None);

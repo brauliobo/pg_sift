@@ -339,18 +339,18 @@ pub fn register_dim(
     unsafe { host_result!(sift_ca_register(root.as_ptr().cast(), dim.as_ptr().cast(), plan.as_ptr().cast())) }
 }
 #[allow(clippy::too_many_arguments)]
-pub fn aggref(
+pub fn aggref<'a>(
     flag0: bool,
-    filter: Option<NRef<'_>>,
-    args: NList<'_>,
-    argtypes: PgOidList<'_>,
-    order: NList<'_>,
+    filter: Option<NRef<'a>>,
+    args: NList<'a>,
+    argtypes: PgOidList<'a>,
+    order: NList<'a>,
     index0: i32,
     oid1: u32,
     oid2: u32,
     oid3: u32,
     oid4: u32,
-) -> Result<*mut Node, SiftError> {
+) -> Result<PgRef<'a, Node>, SiftError> {
     let (f, a, t, o, mut out) = (
         filter.map_or(NULL, |x| x.as_ptr().cast()),
         args.as_ptr().cast(),
@@ -358,10 +358,14 @@ pub fn aggref(
         order.as_ptr().cast(),
         NULL,
     );
-    unsafe { host_result!(sift_ca_aggref(flag0, f, a, t, o, &mut out, index0, oid1, oid2, oid3, oid4))? };
-    Ok(out.cast())
+    unsafe {
+        host_result!(sift_ca_aggref(flag0, f, a, t, o, &mut out, index0, oid1, oid2, oid3, oid4))?;
+        sift_pg_base::pg::planner::live(out)
+    }
 }
-pub fn custom_op(op: CustomOp<'_>) -> Result<(bool, *mut Node, *mut Node, *mut Node), SiftError> {
+pub fn custom_op<'a>(
+    op: CustomOp<'a>,
+) -> Result<(bool, Option<PgRef<'a, Node>>, Option<PgRef<'a, Node>>, Option<PgRef<'a, Node>>), SiftError> {
     let (f0, f1, f3, f4, mut state, mut rewritten) = match op {
         CustomOp::SetCustomPs(css, cps) => (false, false, false, true, css.as_ptr().cast(), cps.as_ptr().cast()),
         CustomOp::SetScanTlist(plan, tlist) => (true, false, false, false, plan.as_ptr().cast(), tlist.as_ptr().cast()),
@@ -374,38 +378,59 @@ pub fn custom_op(op: CustomOp<'_>) -> Result<(bool, *mut Node, *mut Node, *mut N
     let (mut f2, mut targets, mut children, in_state) = (false, NULL, NULL, state);
     let (ps, pr, pt, pc) = (&raw mut state, &raw mut rewritten, &raw mut targets, &raw mut children);
     unsafe { host_result!(sift_ca_custom(f0, f1, &mut f2, f3, f4, ps, pr, pt, pc, in_state))? };
-    Ok((f2, rewritten.cast(), targets.cast(), children.cast()))
+    unsafe {
+        Ok((f2, PgRef::from_raw(rewritten.cast()), PgRef::from_raw(targets.cast()), PgRef::from_raw(children.cast())))
+    }
 }
-pub fn change_var(key: NRef<'_>, varno: i32) -> Result<*mut Node, SiftError> {
+pub fn change_var<'a>(key: NRef<'a>, varno: i32) -> Result<PgRef<'a, Node>, SiftError> {
     let mut out = NULL;
-    unsafe { host_result!(sift_ca_change_var(key.as_ptr().cast(), &mut out, varno))? };
-    Ok(out.cast())
+    unsafe {
+        host_result!(sift_ca_change_var(key.as_ptr().cast(), &mut out, varno))?;
+        sift_pg_base::pg::planner::live(out)
+    }
 }
-pub fn quals(
+pub fn quals<'a>(
     init_heap: bool,
     spec: &CSiftAggSpec,
-    ps: PgRef<'_, PlanState>,
-    cx: Option<McxtRef<'_>>,
-) -> Result<(*mut Node, *mut Node, *mut Node, *mut HostMemCtx), SiftError> {
+    ps: PgRef<'a, PlanState>,
+    cx: Option<McxtRef<'a>>,
+) -> Result<
+    (
+        Option<PgRef<'a, sift_abi::PgNode>>,
+        Option<PgRef<'a, sift_abi::PgNode>>,
+        Option<PgRef<'a, sift_pg_sys::pg::ExprState>>,
+        Option<PgRef<'a, HostMemCtx>>,
+    ),
+    SiftError,
+> {
     let (mut a0, mut a1, mut a2) =
         (ptr::from_ref(spec).cast_mut().cast(), ps.as_ptr().cast(), cx.map_or(NULL, |c| c.as_ptr().cast()));
     let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
     let (p0, p1, p2, p3, p4, p5, p6) =
         (&raw mut a0, &raw mut a1, &raw mut a2, &raw mut a3, &raw mut a4, &raw mut a5, &raw mut a6);
     unsafe { host_result!(sift_ca_quals(p0, p1, p2, p3, p4, p5, p6, init_heap))? };
-    Ok((a3.cast(), a4.cast(), a5.cast(), a6.cast()))
+    unsafe {
+        Ok((
+            PgRef::from_raw(a3.cast()),
+            PgRef::from_raw(a4.cast()),
+            PgRef::from_raw(a5.cast()),
+            PgRef::from_raw(a6.cast()),
+        ))
+    }
 }
-pub fn expression(
+pub fn expression<'a>(
     spec: &CSiftAggSpec,
-    cx: McxtRef<'_>,
-    ps: PgRef<'_, PlanState>,
+    cx: McxtRef<'a>,
+    ps: PgRef<'a, PlanState>,
     idx: i32,
-) -> Result<*mut Node, SiftError> {
+) -> Result<PgRef<'a, sift_abi::handles::SiftAggPgExpr>, SiftError> {
     let (s, c, p, mut out) = (ptr::from_ref(spec).cast_mut().cast(), cx.as_ptr().cast(), ps.as_ptr().cast(), NULL);
-    unsafe { host_result!(sift_ca_expression(s, c, p, &mut out, idx))? };
-    Ok(out.cast())
+    unsafe {
+        host_result!(sift_ca_expression(s, c, p, &mut out, idx))?;
+        sift_pg_base::pg::planner::live(out)
+    }
 }
-pub fn eval(op: EvalOp<'_>) -> Result<(bool, *mut Node), SiftError> {
+pub fn eval<'a>(op: EvalOp<'a>) -> Result<(bool, Option<PgRef<'a, sift_abi::PgNode>>), SiftError> {
     let (mut flag0, a0, a1, a2, a3, idx) = match op {
         EvalOp::CreateExprCtx(spec) => (true, ptr::from_ref(spec).cast_mut().cast(), NULL, NULL, NULL, 0),
         EvalOp::NewKeyExpr(cx, ps, ext, expr) => (
@@ -419,8 +444,10 @@ pub fn eval(op: EvalOp<'_>) -> Result<(bool, *mut Node), SiftError> {
         EvalOp::OsaEligible(node) => (false, node.as_ptr().cast(), NULL, NULL, NULL, 4),
     };
     let mut out = NULL;
-    unsafe { host_result!(sift_ca_eval(&mut flag0, a0, a1, a2, a3, &mut out, idx))? };
-    Ok((flag0, out.cast()))
+    unsafe {
+        host_result!(sift_ca_eval(&mut flag0, a0, a1, a2, a3, &mut out, idx))?;
+        Ok((flag0, PgRef::from_raw(out.cast())))
+    }
 }
 pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
     let (flag1, mut index0, mut arg0, arg1, oid5) = match op {

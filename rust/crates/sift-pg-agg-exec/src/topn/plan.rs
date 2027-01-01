@@ -56,8 +56,7 @@ pub unsafe fn sift_agg_topn_desc<'a>(
             let nf = sf[1] != 0;
             let expr = c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?;
             let initialized = c_try(|| sift_plan_init(expr.cast(), root.as_ptr().cast()))?;
-            let raw = c_try(|| sift_agg_deparse_planning(root.as_ptr().cast(), initialized.cast(), false))?;
-            let txt = cstr_or_empty(raw);
+            let txt = sift_agg_deparse_planning(root, live(initialized)?, false)?;
             let d_s = if desc { " DESC" } else { "" };
             let n_s = if nf == desc {
                 ""

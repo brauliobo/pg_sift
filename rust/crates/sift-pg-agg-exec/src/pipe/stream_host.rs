@@ -533,7 +533,7 @@ pub(super) fn stream_advance(se: &mut CSiftStreamExec) -> Result<bool, SiftError
 }
 
 pub(super) fn stream_end_fifo(fifo: &mut CSiftAggFifo) -> Result<(), SiftError> {
-    unsafe { c_try(|| crate::host::sift_agg_fifo_close(ptr::from_mut(fifo).cast())) }
+    crate::host::sift_agg_fifo_close(fifo)
 }
 
 pub(super) fn stream_rescan_fifo(cs: StreamNode<'_>, fifo: &mut CSiftAggFifo) -> Result<(), SiftError> {

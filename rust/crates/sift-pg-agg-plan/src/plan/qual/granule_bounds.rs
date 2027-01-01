@@ -276,10 +276,10 @@ fn scalar_array_ints<'a>(
     if !is_bound_type(var.vartype()) {
         return Ok(None);
     }
-    let Some((vals, len)) = ca::array_ints(arr_n, var.vartype(), c.params, c.input)? else {
+    let Some(vals) = ca::array_ints(arr_n, var.vartype(), c.params, c.input)? else {
         return Ok(None);
     };
-    Ok(Some((var, vals, len.max(0) as usize)))
+    Ok(Some((var, vals.as_ptr(), vals.len())))
 }
 
 fn bounds_of_res(
