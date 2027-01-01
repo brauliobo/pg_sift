@@ -9,11 +9,11 @@ use crate::f2::cube::abi::{
     SiftScopeExclMonthCellC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeParMergeItemC,
     SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeYearCellC, merge_limits, sift_f2a_allocset_exact_create,
     sift_f2a_handoff_delete_file, sift_f2a_handoff_finish, sift_f2a_handoff_reader_close, sift_f2a_handoff_reader_open,
-    sift_f2a_handoff_writer_abort, sift_f2a_handoff_writer_init, sift_f2a_mcxt_delete_release,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset_release, sift_f2a_merge_job_await_ranges,
-    sift_f2a_merge_job_range_done, sift_f2a_par_plan_next_order_add, sift_f2a_par_plan_slot_acquire,
-    sift_f2a_par_plan_slot_release, sift_f2a_par_plan_spin_init, sift_f2a_par_stitch_hook,
-    sift_f2a_phase_visit_merge_par, sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth,
+    sift_f2a_handoff_writer_abort, sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_mcxt_reset_release, sift_f2a_merge_job_await_ranges, sift_f2a_merge_job_range_done,
+    sift_f2a_par_plan_next_order_add, sift_f2a_par_plan_slot_acquire, sift_f2a_par_plan_slot_release,
+    sift_f2a_par_plan_spin_init, sift_f2a_par_stitch_hook, sift_f2a_phase_visit_merge_par,
+    sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth,
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
@@ -359,62 +359,61 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             let name = format_shard_name(sift_pg_base::cstr::opt_c_str(prefix), idx);
             let mut slot =
                 if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(&mut *plan) } else { -1 };
-            let mut hw = [0u64; 182];
+            let mut hw = core::mem::MaybeUninit::uninit();
 
             let (slot_shm, slot_cap) = if slot >= 0 {
                 (shm.add((slot as usize) * (pr.pool_slot_cap as usize)), pr.pool_slot_cap)
             } else {
                 (ptr::null_mut(), 0)
             };
-            let mut item_st = sift_f2a_handoff_writer_init(
-                hw.as_mut_ptr().cast(),
-                slot_shm,
+            crate::scope::store::spill_handoff::sift_handoff_writer_init(
+                hw.as_mut_ptr(),
+                slot_shm.cast(),
                 slot_cap,
-                fs,
-                name.as_ptr().cast::<c_char>(),
+                &mut *fs,
+                name.as_ptr().cast(),
                 sift_pg_base::pg::context(wcx),
             );
+            let wr = hw.assume_init_mut();
+            let mut item_st;
+            if !is_key_item {
+                item_st = merge_members(jr, pr, idx - pr.nitems, wr, shard_lim, pb);
+            } else {
+                let it = pr.items[idx as usize];
+                item_st = (|| {
+                    let mut st_ptr =
+                        sift_rs_f2a_emit_stream_shard_begin(wr, pr.wide, pr.nrings, has_time, has_excl, shard_lim)?;
+                    sift_emit_stream_set_budget(&mut *st_ptr, pb);
+                    sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
+                    sift_rs_f2a_scope_merge_key_range(
+                        &*job,
+                        pr.slice_base.as_ptr(),
+                        &pr.depth,
+                        pr.nrings,
+                        pr.wide,
+                        it.key_lo,
+                        it.key_hi,
+                        &mut *st_ptr,
+                        sift_pg_base::pg::context(wcx),
+                    )?;
+                    sift_rs_f2a_emit_stream_shard_finish(st_ptr, wr, &mut SiftParShardFooterC::default())
+                })();
+            }
             if item_st.is_ok() {
-                let wr = &mut *hw.as_mut_ptr().cast::<crate::scope::store::spill_handoff::CSiftHandoffWriter>();
-                if !is_key_item {
-                    item_st = merge_members(jr, pr, idx - pr.nitems, wr, shard_lim, pb);
-                } else {
-                    let it = pr.items[idx as usize];
-                    item_st = (|| {
-                        let mut st_ptr =
-                            sift_rs_f2a_emit_stream_shard_begin(wr, pr.wide, pr.nrings, has_time, has_excl, shard_lim)?;
-                        sift_emit_stream_set_budget(&mut *st_ptr, pb);
-                        sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-                        sift_rs_f2a_scope_merge_key_range(
-                            &*job,
-                            pr.slice_base.as_ptr(),
-                            &pr.depth,
-                            pr.nrings,
-                            pr.wide,
-                            it.key_lo,
-                            it.key_hi,
-                            &mut *st_ptr,
-                            sift_pg_base::pg::context(wcx),
-                        )?;
-                        sift_rs_f2a_emit_stream_shard_finish(st_ptr, wr, &mut SiftParShardFooterC::default())
-                    })();
-                }
+                let mut hlen = SiftHandoffLenC::default();
+                item_st = sift_f2a_handoff_finish(wr, &mut hlen);
                 if item_st.is_ok() {
-                    let mut hlen = SiftHandoffLenC::default();
-                    item_st = sift_f2a_handoff_finish(hw.as_mut_ptr().cast(), &mut hlen);
-                    if item_st.is_ok() {
-                        if slot >= 0 && hlen.shm_len == 0 {
-                            sift_f2a_par_plan_slot_release(&mut *plan, slot);
-                            slot = -1;
-                        }
-                        pr.shard_slot[idx as usize] = if slot >= 0 { (slot + 1) as u16 } else { 0 };
-                        pr.shard_len[idx as usize] = hlen;
+                    if slot >= 0 && hlen.shm_len == 0 {
+                        sift_f2a_par_plan_slot_release(&mut *plan, slot);
                         slot = -1;
                     }
+                    pr.shard_slot[idx as usize] = if slot >= 0 { (slot + 1) as u16 } else { 0 };
+                    pr.shard_len[idx as usize] = hlen;
+                    slot = -1;
                 }
             }
             if !item_st.is_ok() {
-                sift_f2a_handoff_writer_abort(&mut *hw.as_mut_ptr().cast());
+                sift_f2a_handoff_writer_abort(wr);
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(&mut *plan, slot);
                 }

@@ -97,8 +97,7 @@ impl SectionRead for MergeL0<'_> {
                 self.cur_off += u64::from(e.cube_len);
                 e.global_granule_idx = unsafe {
                     sift_f2a_src_map_gidx(
-                        src.part_gidx_map.cast::<u32>(),
-                        src.npart_gidx_map,
+                        sift_pg_base::guard::opt_slice(src.part_gidx_map.cast(), src.npart_gidx_map as usize),
                         src.gidx_shift,
                         e.global_granule_idx,
                     )

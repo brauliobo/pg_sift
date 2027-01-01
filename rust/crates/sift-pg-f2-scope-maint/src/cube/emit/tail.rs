@@ -82,15 +82,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         let mut st_meta: Result<(), sift_host::SiftError> = Ok(());
         if !emr.map_meas.is_null() {
             st_meta = emit_meta_buf(SEC_SCOPE_MAP_MEAS, SIFT_SMETA_MAP_MEAS, &mut |b, w| {
-                sift_f2a_map_meas_write(b, emr.map_meas, w)
+                sift_f2a_map_meas_write(b, &*emr.map_meas.cast(), w)
             });
         }
         if st_meta.is_ok() && !emr.base_bins.is_null() {
-            st_meta = emit_meta_buf(SEC_SCOPE_BASE_BINS, 0, &mut |b, w| sift_f2a_base_bins_write(b, emr.base_bins, w));
+            st_meta = emit_meta_buf(SEC_SCOPE_BASE_BINS, 0, &mut |b, w| {
+                sift_f2a_base_bins_write(b, &*emr.base_bins.cast(), w)
+            });
         }
         if st_meta.is_ok() && !emr.list_meas.is_null() {
             st_meta = emit_meta_buf(SEC_SCOPE_LIST_MEAS, SIFT_SMETA_LIST_MEAS, &mut |b, w| {
-                sift_f2a_list_meas_write(b, emr.list_meas, w)
+                sift_f2a_list_meas_write(b, &*emr.list_meas.cast(), w)
             });
         }
         st_meta?;
@@ -127,7 +129,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         out.put(hr)?;
         if !has_owners {
             if !emr.source.is_null() {
-                sift_f2a_part_source_write(emr.source, out)?;
+                sift_f2a_part_source_write(&*emr.source.cast(), out)?;
             } else if hr.nparts > 0 {
                 out.append(opt_slice(
                     emr.parts.cast(),

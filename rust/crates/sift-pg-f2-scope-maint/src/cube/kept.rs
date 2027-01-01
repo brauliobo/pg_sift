@@ -5,7 +5,7 @@ use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
-    sift_f2a_scope_inline_pool_cap, sift_f2a_spec_pool_info,
+    sift_f2a_scope_inline_pool_cap,
 };
 use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free};
 use crate::f2::cube::dayblock::sift_sday_free;
@@ -21,11 +21,8 @@ const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
-    let mut pool_limit = 0u64;
-    let mut pool_budget = ptr::null_mut();
-    sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
-    if pool_limit != 0 {
-        pool_limit
+    if spec.pool_limit != 0 {
+        spec.pool_limit
     } else {
         let bytes = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 8, 1) } as u64;
         sift_f2a_scope_inline_pool_cap(bytes)
@@ -36,13 +33,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pool_limit = 0u64;
-        let mut pool_budget = ptr::null_mut();
-        sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
         sift_scpool_init(&mut job.kept, sift_pg_base::pg::context(mcxt), limit)?;
-        sift_scpool_attach_budget(&mut job.kept, pool_budget.cast());
+        sift_scpool_attach_budget(&mut job.kept, spec.pool_budget);
         Ok(())
     }
 }

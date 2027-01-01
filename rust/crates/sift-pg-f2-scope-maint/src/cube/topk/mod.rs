@@ -1,4 +1,5 @@
 use crate::cube::abi::Section;
+use crate::cube::abi::{PG_MAX_ALLOC_SIZE, SiftScopeDayEntryC, SiftScopeMonthEntryC};
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROW_BITS, SIFT_GRANULE_ROW_MASK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_TOPK,
@@ -13,7 +14,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{sift_scope_month_end, sift_scope_month_start};
-use crate::f2::cube::dim::{sift_idix_find, sift_idix_note, sift_rs_f2a_idix_rebuild};
 use crate::f2::cube::heap::{sift_newest_cmp, sift_rs_f2a_topk_write, sift_topk_excl_mask, sift_topk_truncated};
 use crate::f2::cube::object::topk_desc;
 use crate::f2::cube::object_excl::{sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask};
@@ -155,94 +155,129 @@ pub unsafe fn sift_rs_f2a_rings_write(
 pub unsafe fn sift_rings_excl_masks(rings: &[SiftTopKHeapC]) -> [u64; SIFT_SCOPE_TOPK_RINGS_CAP] {
     core::array::from_fn(|i| rings.get(i).map_or(0, |ring| unsafe { sift_topk_excl_mask(ring) }))
 }
-pub(crate) struct IdixTable<'a> {
+pub(crate) trait TimeEntry {
+    fn id(&self) -> i32;
+}
+impl TimeEntry for SiftScopeMonthEntryC {
+    fn id(&self) -> i32 {
+        self.month_id
+    }
+}
+impl TimeEntry for SiftScopeDayEntryC {
+    fn id(&self) -> i32 {
+        self.day_id
+    }
+}
+impl TimeEntry for SiftMonthMapEntryC {
+    fn id(&self) -> i32 {
+        self.month_id
+    }
+}
+fn bucket(id: i32, len: usize) -> usize {
+    (id as u32).wrapping_mul(2_654_435_761) as usize & (len - 1)
+}
+pub(crate) fn note(ht: &mut [u32], id: i32, slot: u32) {
+    let mut at = bucket(id, ht.len());
+    while ht[at] != 0 {
+        at = (at + 1) & (ht.len() - 1);
+    }
+    ht[at] = slot + 1;
+}
+pub(crate) fn indexed_time<T: TimeEntry>(ht: &[u32], entries: &[T], id: i32) -> Result<usize, usize> {
+    let mut at = bucket(id, ht.len());
+    loop {
+        let slot = ht[at];
+        if slot == 0 {
+            return Err(entries.len());
+        }
+        let i = (slot - 1) as usize;
+        if entries[i].id() == id {
+            return Ok(i);
+        }
+        at = (at + 1) & (ht.len() - 1);
+    }
+}
+pub(crate) struct IdixTable<'a, T> {
     pub(crate) unsorted: &'a mut bool,
     pub(crate) ht: &'a mut *mut u32,
     pub(crate) ht_cap: &'a mut u32,
-    pub(crate) entries: *mut c_void,
-    pub(crate) stride: usize,
+    pub(crate) entries: *mut T,
     pub(crate) n: u32,
 }
-impl<'a> IdixTable<'a> {
-    pub(crate) fn from_months(tr: &'a mut crate::f2::cube::abi::SiftScopeMonthTableC) -> Self {
-        Self {
-            unsorted: &mut tr.unsorted,
-            ht: &mut tr.ht,
-            ht_cap: &mut tr.ht_cap,
-            entries: tr.e.cast(),
-            stride: size_of::<crate::f2::cube::abi::SiftScopeMonthEntryC>(),
-            n: tr.n,
+impl<'a> IdixTable<'a, SiftScopeMonthEntryC> {
+    pub(crate) fn from_months(t: &'a mut crate::cube::abi::SiftScopeMonthTableC) -> Self {
+        Self { unsorted: &mut t.unsorted, ht: &mut t.ht, ht_cap: &mut t.ht_cap, entries: t.e, n: t.n }
+    }
+}
+impl<'a> IdixTable<'a, SiftMonthMapEntryC> {
+    fn from_map(t: &'a mut SiftMonthMapAccC) -> Self {
+        Self { unsorted: &mut t.unsorted, ht: &mut t.ht, ht_cap: &mut t.ht_cap, entries: t.e, n: t.n }
+    }
+}
+impl<T: TimeEntry> IdixTable<'_, T> {
+    unsafe fn rebuild(&mut self) -> Result<(), sift_host::SiftError> {
+        let c = (u64::from(self.n) * 2).next_power_of_two().max(128);
+        if c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
+            return Err(crate::err_of_hint(
+                SiftStatus::ErrLimit,
+                "scope summary time index exceeds size limit",
+                "Use fewer distinct days or months per scope key.",
+            ));
         }
+        unsafe {
+            pfree(core::mem::take(self.ht));
+            *self.ht_cap = 0;
+            *self.ht = sift_pg_base::pg::palloc0_checked(c as usize * size_of::<u32>())?.cast();
+            *self.ht_cap = c as u32;
+            let table = sift_pg_base::guard::opt_slice_mut(*self.ht, c as usize);
+            for (i, e) in sift_pg_base::guard::opt_slice(self.entries, self.n as usize).iter().enumerate() {
+                note(table, e.id(), i as u32);
+            }
+        }
+        Ok(())
     }
     pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
-        unsafe {
-            if *self.unsorted {
-                let i = sift_idix_find(
-                    sift_pg_base::guard::opt_slice(*self.ht, (*self.ht_cap) as usize),
-                    *self.ht_cap,
-                    self.entries.cast_const().cast(),
-                    self.stride,
-                    key,
-                );
-                if i >= 0 { (true, i as u32) } else { (false, self.n) }
-            } else {
-                let mut f = false;
-                let idx = crate::f2::cube::dim::sift_idix_search(
-                    self.entries.cast_const().cast(),
-                    self.stride,
-                    self.n,
-                    key,
-                    &mut f,
-                );
-                (f, idx)
-            }
+        let entries = unsafe { sift_pg_base::guard::opt_slice(self.entries, self.n as usize) };
+        let at = if *self.unsorted {
+            indexed_time(unsafe { sift_pg_base::guard::opt_slice(*self.ht, *self.ht_cap as usize) }, entries, key)
+        } else {
+            entries.binary_search_by_key(&key, TimeEntry::id)
+        };
+        match at {
+            Ok(i) => (true, i as u32),
+            Err(i) => (false, i as u32),
         }
     }
     pub(crate) unsafe fn prepare_insert(&mut self, lo: &mut u32, sorted_max: u32) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            if !*self.unsorted && *lo < self.n && self.n >= sorted_max {
+        if !*self.unsorted && *lo < self.n {
+            if self.n >= sorted_max {
+                unsafe { self.rebuild()? };
                 *self.unsorted = true;
-                sift_rs_f2a_idix_rebuild(self.ht, self.ht_cap, self.entries.cast_const().cast(), self.stride, self.n)?;
                 *lo = self.n;
+            } else {
+                unsafe {
+                    let p = self.entries.add(*lo as usize);
+                    ptr::copy(p, p.add(1), (self.n - *lo) as usize);
+                }
             }
-            if !*self.unsorted && *lo < self.n {
-                ptr::copy(
-                    self.entries.cast::<u8>().add((*lo as usize) * self.stride),
-                    self.entries.cast::<u8>().add((*lo as usize + 1) * self.stride),
-                    ((self.n - *lo) as usize) * self.stride,
+        }
+        Ok(())
+    }
+    pub(crate) unsafe fn after_insert(&mut self, lo: u32) -> Result<(), sift_host::SiftError> {
+        if *self.unsorted {
+            if self.n * 2 > *self.ht_cap {
+                return unsafe { self.rebuild() };
+            }
+            unsafe {
+                note(
+                    sift_pg_base::guard::opt_slice_mut(*self.ht, *self.ht_cap as usize),
+                    (*self.entries.add(lo as usize)).id(),
+                    lo,
                 );
             }
-            Ok(())
         }
+        Ok(())
     }
-    pub(crate) unsafe fn after_insert(&mut self, new_n: u32, lo: u32) -> Result<(), sift_host::SiftError> {
-        unsafe { idix_after_insert(*self.unsorted, self.ht, self.ht_cap, self.entries.cast(), self.stride, new_n, lo) }
-    }
-}
-unsafe fn idix_after_insert(
-    unsorted: bool,
-    ht: &mut *mut u32,
-    ht_cap: &mut u32,
-    entries: *const u8,
-    stride: usize,
-    n: u32,
-    lo: u32,
-) -> Result<(), sift_host::SiftError> {
-    if unsorted && n * 2 > *ht_cap {
-        return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries.cast(), stride, n) };
-    }
-    if unsorted {
-        unsafe {
-            sift_idix_note(
-                sift_pg_base::guard::opt_slice_mut(*ht, (*ht_cap) as usize),
-                *ht_cap,
-                entries.cast(),
-                stride,
-                lo,
-            )
-        };
-    }
-    Ok(())
 }
 pub(crate) unsafe fn sift_scope_ring_present(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -345,20 +380,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         let last_hit = ar.last < ar.n && {
             sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[ar.last as usize].month_id == month_id
         };
-        let mut lo = if last_hit {
-            ar.last
-        } else if ar.unsorted {
-            let at = sift_idix_find(
-                sift_pg_base::guard::opt_slice(ar.ht, (ar.ht_cap) as usize),
-                ar.ht_cap,
-                ar.e.cast::<c_void>().cast_const().cast(),
-                size_of::<SiftMonthMapEntryC>(),
-                month_id,
-            );
-            if at < 0 { ar.n } else { at as u32 }
-        } else {
-            sift_pg_base::guard::opt_slice(ar.e, ar.n as usize).partition_point(|e| e.month_id < month_id) as u32
-        };
+        let mut lo = if last_hit { ar.last } else { IdixTable::from_map(ar).lookup(month_id).1 };
         let missing =
             lo == ar.n || { sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[lo as usize].month_id != month_id };
         if missing {
@@ -371,26 +393,10 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 )
                 .cast::<SiftMonthMapEntryC>();
             }
-            IdixTable {
-                unsorted: &mut ar.unsorted,
-                ht: &mut ar.ht,
-                ht_cap: &mut ar.ht_cap,
-                entries: ar.e.cast::<c_void>(),
-                stride: size_of::<SiftMonthMapEntryC>(),
-                n: ar.n,
-            }
-            .prepare_insert(&mut lo, MMAP_SORTED_MAX)?;
+            IdixTable::from_map(ar).prepare_insert(&mut lo, MMAP_SORTED_MAX)?;
             ar.n += 1;
             ar.e.add(lo as usize).write(SiftMonthMapEntryC { month_id, n: 0, cap: 0, pad: 0, ord: ptr::null_mut() });
-            idix_after_insert(
-                ar.unsorted,
-                &mut ar.ht,
-                &mut ar.ht_cap,
-                ar.e.cast(),
-                size_of::<SiftMonthMapEntryC>(),
-                ar.n,
-                lo,
-            )?;
+            IdixTable::from_map(ar).after_insert(lo)?;
         }
         ar.last = lo;
         let e = &mut sift_pg_base::guard::opt_slice_mut(ar.e, ar.n as usize)[lo as usize];
@@ -413,11 +419,8 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         Ok(())
     }
 }
-pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
+pub unsafe fn sift_mmap_free(a: &mut SiftMonthMapAccC) {
     unsafe {
-        if a.is_null() {
-            return;
-        }
         let ar = &mut *a;
         let e_s = sift_pg_base::guard::opt_slice(ar.e, (ar.n) as usize);
         for i in 0..ar.n {

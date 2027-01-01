@@ -310,7 +310,11 @@ unsafe fn ensure_refs(
     for q in 0..(nl.nrefs as usize) {
         let mut rf = nl.refs[q];
         rf.global_granule_idx = unsafe {
-            sift_f2a_src_map_gidx(s.part_gidx_map.cast::<u32>(), s.npart_gidx_map, s.gidx_shift, rf.global_granule_idx)
+            sift_f2a_src_map_gidx(
+                sift_pg_base::guard::opt_slice(s.part_gidx_map.cast(), s.npart_gidx_map as usize),
+                s.gidx_shift,
+                rf.global_granule_idx,
+            )
         };
         if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
             rf.slice_id += s.slice_base;

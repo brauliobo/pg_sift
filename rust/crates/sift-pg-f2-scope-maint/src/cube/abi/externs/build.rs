@@ -27,7 +27,11 @@ pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
 pub unsafe fn sift_f2a_mpost_map_gidx(msrc: &SiftScopeMergeSrcC, gidx: u32) -> u32 {
     unsafe {
         let m = &*msrc;
-        sift_f2a_src_map_gidx(m.part_gidx_map.cast(), m.npart_gidx_map, m.gidx_shift, gidx)
+        sift_f2a_src_map_gidx(
+            sift_pg_base::guard::opt_slice(m.part_gidx_map.cast(), m.npart_gidx_map as usize),
+            m.gidx_shift,
+            gidx,
+        )
     }
 }
 #[inline]

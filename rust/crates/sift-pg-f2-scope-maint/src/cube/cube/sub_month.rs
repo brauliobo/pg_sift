@@ -246,8 +246,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         ent.month_id = month_id;
         scube_init_inner(&mut ent.cube, shape)?;
         tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
-        let new_n = tr.n;
-        crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at)?;
+        crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(at)?;
         tr.last = at;
         Ok(&mut ent.cube)
     }
@@ -257,16 +256,11 @@ impl SiftScopeMonthTableC {
     unsafe fn locate(&self, month: i32) -> Result<usize, usize> {
         if self.unsorted {
             let index = unsafe { sift_pg_base::guard::opt_slice(self.ht, self.ht_cap as usize) };
-            let slot = unsafe {
-                crate::cube::dim::sift_idix_find(
-                    index,
-                    self.ht_cap,
-                    self.e.cast(),
-                    size_of::<SiftScopeMonthEntryC>(),
-                    month,
-                )
-            };
-            usize::try_from(slot).map_err(|_| self.n as usize)
+            crate::cube::topk::indexed_time(
+                index,
+                unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) },
+                month,
+            )
         } else {
             let entries = unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) };
             entries.binary_search_by_key(&month, |e| e.month_id)

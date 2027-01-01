@@ -32,12 +32,6 @@ pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8
         sift_pg_base::guard::copy_opt(extra.as_ptr(), sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
     }
 }
-#[inline]
-pub fn sift_f2a_spec_pool_info(spec: &SiftScopeBuildSpecC, pool_limit: &mut u64, pool_budget: &mut *mut c_void) {
-    let sp = spec;
-    *pool_limit = sp.pool_limit;
-    *pool_budget = sp.pool_budget.cast();
-}
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_member_hash(member: i64) -> u64 => hash_bytes_uint32_extended(member as u32, (member >> 32) as u64);
 }

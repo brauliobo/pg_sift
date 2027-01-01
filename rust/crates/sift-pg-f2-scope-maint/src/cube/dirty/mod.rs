@@ -3,11 +3,10 @@ use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
     SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET,
     SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC, SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
-    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_part_id,
+    SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC,
+    SiftScopeMetaC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC, SiftScopeRowHitsC,
+    SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off,
+    sift_f2a_phase_visit_dirty, sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
@@ -24,7 +23,7 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::palloc;
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
-use core::ffi::c_char;
+
 use core::mem::size_of;
 use sift_abi::SiftStatus;
 use sift_pg_f2_storage::host::SectionBytes;
@@ -105,31 +104,7 @@ pub(crate) fn scube_leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
         }
     }
 }
-#[inline]
-fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
-    let mut sz = ((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>();
-    if s.minmax {
-        sz += (s.nmeas as usize) * size_of::<SiftScopeGroupExtC>();
-    }
-    if s.dim_bins && mm_any(s.bin_meas) {
-        let nbin = s.bin_meas.to_wire().popcount() as usize;
-        sz += nbin * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
-    }
-    sz
-}
-#[inline]
-unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
-    unsafe { d.groups.add((i as usize) * shape_rec_size(s, u32::from(d.nk))) }
-}
-#[inline]
-unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
-    unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>()) }.cast::<SiftScopeGroupMC>()
-}
-#[inline]
-unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
-    unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>()) }
-        .cast::<SiftScopeGroupExtC>()
-}
+use crate::cube::extrema::{dim_rec, rec_ext_mut as rec_ext, rec_m_mut as rec_m};
 fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<(), sift_host::SiftError> {
     let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
     if v.len() >= max_entries {

@@ -107,13 +107,12 @@ impl SiftScopeDayTableC {
         self.n = w as u32;
     }
     #[inline]
-    pub(crate) fn idix(&mut self) -> crate::f2::cube::topk::IdixTable<'_> {
+    pub(crate) fn idix(&mut self) -> crate::f2::cube::topk::IdixTable<'_, SiftScopeDayEntryC> {
         crate::f2::cube::topk::IdixTable {
             unsorted: &mut self.unsorted,
             ht: &mut self.ht,
             ht_cap: &mut self.ht_cap,
-            entries: self.e.cast(),
-            stride: size_of::<SiftScopeDayEntryC>(),
+            entries: self.e,
             n: self.n,
         }
     }
@@ -311,8 +310,7 @@ fn sday_slot(tr: &mut SiftScopeDayTableC, day_id: i32, shape: SiftScopeShapeC) -
                 leaf.zflags = leaf_flags(&tr.shape, m);
             }
         }
-        let new_n = tr.n;
-        tr.idix().after_insert(new_n, at)?;
+        tr.idix().after_insert(at)?;
         tr.last = at;
         Ok(at as usize)
     }

@@ -224,8 +224,11 @@ unsafe fn join_ring(
             if is_partial {
                 if k > 0 {
                     let mut last = slot[(k - 1) as usize];
-                    last.gidx =
-                        sift_f2a_src_map_gidx(s.part_gidx_map.cast::<u32>(), s.npart_gidx_map, s.gidx_shift, last.gidx);
+                    last.gidx = sift_f2a_src_map_gidx(
+                        sift_pg_base::guard::opt_slice(s.part_gidx_map.cast(), s.npart_gidx_map as usize),
+                        s.gidx_shift,
+                        last.gidx,
+                    );
                     if !limited || newest_cmp(&last, &limit) == core::cmp::Ordering::Greater {
                         limit = last;
                     }
@@ -253,7 +256,11 @@ unsafe fn join_ring(
                     continue;
                 }
                 let mut ce = e;
-                ce.gidx = sift_f2a_src_map_gidx(s.part_gidx_map.cast::<u32>(), s.npart_gidx_map, s.gidx_shift, ce.gidx);
+                ce.gidx = sift_f2a_src_map_gidx(
+                    sift_pg_base::guard::opt_slice(s.part_gidx_map.cast(), s.npart_gidx_map as usize),
+                    s.gidx_shift,
+                    ce.gidx,
+                );
                 cand.push(ce);
                 cand_excl.push(((excl >> i) & 1) != 0);
             }

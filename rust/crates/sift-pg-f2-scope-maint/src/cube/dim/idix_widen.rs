@@ -1,73 +1,4 @@
 use super::*;
-#[inline]
-const fn id_hash(id: i32) -> u32 {
-    (id as u32).wrapping_mul(2_654_435_761)
-}
-pub unsafe fn sift_rs_f2a_idix_rebuild(
-    ht: &mut *mut u32,
-    cap: &mut u32,
-    base: *const u8,
-    stride: usize,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let c = (u64::from(n) * 2).next_power_of_two().max(u64::from(SDIM_HT_MIN));
-        if c > u64::from(u32::MAX) || c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
-            return Err(crate::err_of_hint(
-                SiftStatus::ErrLimit,
-                "scope summary time index exceeds size limit",
-                "Use fewer distinct days or months per scope key.",
-            ));
-        }
-        pfree(core::mem::take(&mut *ht));
-        *cap = 0;
-        let new_ht = palloc0_checked((c as usize) * size_of::<u32>())?.cast::<u32>();
-        *ht = new_ht;
-        *cap = c as u32;
-        for i in 0..n {
-            sift_idix_note(sift_pg_base::guard::opt_slice_mut(new_ht, (c as u32) as usize), c as u32, base, stride, i);
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_idix_note(ht: &mut [u32], cap: u32, base: *const u8, stride: usize, slot: u32) {
-    unsafe {
-        let id = core::ptr::read_unaligned(base.byte_add((slot as usize) * stride).cast::<i32>());
-        let mask = cap - 1;
-        let mut at = id_hash(id) & mask;
-        let ht = &mut *ht;
-        while ht[at as usize] != 0 {
-            at = (at + 1) & mask;
-        }
-        ht[at as usize] = slot + 1;
-    }
-}
-pub unsafe fn sift_idix_find(ht: &[u32], cap: u32, base: *const u8, stride: usize, id: i32) -> i32 {
-    let mask = cap - 1;
-    let mut at = id_hash(id) & mask;
-    let ht = ht;
-    loop {
-        let slot = ht[at as usize];
-        if slot == 0 {
-            return -1;
-        }
-        let cand = unsafe { core::ptr::read_unaligned(base.byte_add(((slot - 1) as usize) * stride).cast::<i32>()) };
-        if cand == id {
-            return (slot - 1) as i32;
-        }
-        at = (at + 1) & mask;
-    }
-}
-pub unsafe fn sift_idix_search(base: *const u8, stride: usize, n: u32, id: i32, found: &mut bool) -> u32 {
-    unsafe {
-        let lo = sift_host::sort::partition_point_usize(0, n as usize, |mid| {
-            core::ptr::read_unaligned(base.byte_add(mid * stride).cast::<i32>()) < id
-        }) as u32;
-        let hit = lo < n && { core::ptr::read_unaligned(base.byte_add((lo as usize) * stride).cast::<i32>()) == id };
-        *found = hit;
-        lo
-    }
-}
 pub unsafe fn sift_scube_shape_dim_note(
     sr: &SiftScopeShapeC,
     rec: *mut c_char,
@@ -332,4 +263,8 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
         }
     }
     Ok(())
+}
+pub unsafe fn sift_idix_note(ht: &mut [u32], cap: u32, base: *const u8, stride: usize, slot: u32) {
+    let id = unsafe { ptr::read_unaligned(base.add(slot as usize * stride).cast::<i32>()) };
+    crate::cube::topk::note(&mut ht[..cap as usize], id, slot);
 }
