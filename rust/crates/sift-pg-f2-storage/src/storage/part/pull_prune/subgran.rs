@@ -160,7 +160,7 @@ pub(super) unsafe fn subgran_prune_rows(
         if nrows == 0 || (pv.preds.is_empty() && pv.zone_tests.is_empty()) {
             return Ok(true);
         }
-        let f = sift_f2d_f2_rel(pv.index);
+        let f = sift_f2_rel(pv.index.as_ptr());
         let marks = sift_rs_part_key_marks(pv.index, part, &*f.cast())?;
         let Some(km) = marks.and_then(HeldKeyMarks::get) else { return Ok(true) };
         let nf = km.sub_count(g);

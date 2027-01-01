@@ -50,7 +50,7 @@ pg_try_status_fns! {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
         *p_3 = crate::common::host_arg(sift_pg_f2_storage::storage::root::cache::sift_plan_cache_get(p_0, cx));
     };
-    pub(crate) sift_pg_f2scan_plan_cache_get_plan(p_0: *mut sift_abi::HostRel, p_3: *mut *mut sift_abi::handles::SiftPlanSnapshot) => *p_3 = crate::common::host_arg(sift_pg_f2_storage::storage::root::cache::sift_plan_cache_get_plan(&*p_0));
+    pub(crate) sift_pg_f2scan_plan_cache_get_plan(p_0: *mut sift_abi::HostRel, p_3: *mut *mut sift_abi::handles::SiftPlanSnapshot) => *p_3 = crate::common::host_arg(sift_pg_f2_storage::storage::root::cache::sift_plan_cache_get_plan(&*p_0).map_or(core::ptr::null(), core::ptr::from_ref));
     pub(crate) sift_pg_f2scan_plan_ensure_hydrated(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPlanSnapshot, p_2: *mut c_void) => {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
         sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_ensure_hydrated(p_0, p_1.cast(), cx);
@@ -67,7 +67,7 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_f2_slab_view(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftPlanSnapshot, p_4: *mut sift_abi::handles::SiftPlanSnapshot, b_0: bool) => {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
         *p_3 = if b_0 {
-            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_slab_view(&*p_0, &*p_1.cast(), &*p_4.cast(), &*cx)
+            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_slab_view(&*p_0, &*p_1.cast(), &*p_4.cast(), &*cx).map_or(core::ptr::null(), core::ptr::from_ref)
         } else {
             sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_parallel_view(&*p_0, &*p_1.cast(), &*cx)
         }.cast::<sift_abi::handles::SiftPlanSnapshot>().cast_mut();

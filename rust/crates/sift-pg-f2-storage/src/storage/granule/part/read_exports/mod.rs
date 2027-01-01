@@ -17,6 +17,7 @@ use crate::f2::storage::granule::dec::{chunk_nonnull_rows_impl, chunk_validity_l
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
+use crate::host::HostBytes;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -97,7 +98,7 @@ pub fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Opti
 /// The descriptors of all granules, in the current memory context.
 pub fn part_granule_dir(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut [CGranuleDesc], SiftError> {
     let ng = part.ngranules() as usize;
-    let dir = part.section(SEC_GRANULE_DIR).map(|sec| sec.read(rel)).transpose()?;
+    let dir = part.section(SEC_GRANULE_DIR).map(|sec| sec.read(rel).map(HostBytes::into_raw)).transpose()?;
     // SAFETY: the counter takes nothing.
     unsafe { sift_r3_gp_count_gdir_load() };
     match dir {

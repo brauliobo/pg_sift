@@ -139,14 +139,13 @@ pub unsafe fn sift_rs_col_digest_cols(
         if cols.is_null() || ncols <= 0 {
             return Ok(());
         }
-        let store = sift_f2d_store_open_try(rel)?;
-        if store.is_null() {
+        let Some(store) = sift_f2d_store_open_try(rel)? else {
             return Ok(());
-        }
+        };
         let nc = ncols as usize;
         let mut tmp = Vec::with_capacity(nc);
         for c in 0..nc {
-            let att = sift_f2d_store_delta_attnum(&*store, c as i32);
+            let att = sift_f2d_store_delta_attnum(store, c as i32);
             let Some(d) = digest_one_col(cols, c, nrows, att) else {
                 return Ok(());
             };

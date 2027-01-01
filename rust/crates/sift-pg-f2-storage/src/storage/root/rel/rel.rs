@@ -129,16 +129,13 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
-                let (ctx, defs_ptr, is_json_ptr) = rel_build_prep(&*index)?;
+                let (ctx, defs, is_json) = rel_build_prep(&*index)?;
                 if !ctx.cached.is_null() {
                     *out = ctx.cached;
                     return Ok(());
                 }
                 let cx = ctx.indexcxt.as_ref();
                 let n = usize::try_from(ctx.ncols).unwrap_or(0);
-                let snc = usize::try_from(ctx.schema_ncols).unwrap_or(0);
-                let defs = opt_slice(defs_ptr, snc);
-                let is_json = opt_slice(is_json_ptr, snc);
                 let f = alloc_in(cx, size_of::<CSiftF2Rel>(), true)?.cast::<CSiftF2Rel>();
                 let fr = &mut *f;
                 fr.ncols = ctx.ncols;
@@ -290,8 +287,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     _pad4: 0,
                     r#gen: 0,
                 };
-                pg_free(defs_ptr);
-                pg_free(is_json_ptr);
                 sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast()))?;
                 *out = f;
                 Ok(())

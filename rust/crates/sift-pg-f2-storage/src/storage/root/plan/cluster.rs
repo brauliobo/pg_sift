@@ -20,7 +20,8 @@ struct ClustPart {
     part_id: u32,
     ngranules: u32,
 }
-use super::prims::cluster_pin_zones;
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
+use crate::f2::storage::part::pin_scan::{sift_rs_f2_pin_exc, sift_rs_f2_pin_zones};
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 #[inline]
 fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
@@ -46,7 +47,7 @@ unsafe fn col_clustering_inner(
                 }
                 let part_id = e.part_id as u32;
                 let part = sift_f2s3_chk_part_open_try(index, d, part_id)?;
-                let ngranules = (*part).hdr().ngranules;
+                let ngranules = part.hdr().ngranules;
                 items.push(ClustPart { desc: *d, part_id, ngranules });
                 units += i64::from(ngranules);
             }
@@ -62,26 +63,31 @@ unsafe fn col_clustering_inner(
             let mut nbad = 0i64;
             if scored {
                 for item in &items {
-                    let (pin, zones_ptr, exc_ptr, nexc, gdir_ptr) =
-                        cluster_pin_zones(index, &item.desc, item.part_id, c)?;
-                    if zones_ptr.is_null() {
-                        nbad += i64::from(item.ngranules);
-                    } else {
-                        let ng = item.ngranules as usize;
-                        let zones = opt_slice(zones_ptr, ng);
-                        let exc = opt_slice(exc_ptr, usize::try_from(nexc).unwrap_or(0));
-                        let gdir = opt_slice(gdir_ptr, ng);
-                        for g in 0..ng {
-                            if exc_has(exc, g as u32, c) {
-                                nbad += 1;
-                            } else if (zones[g].flags & SIFT_ZONE_NONE) == 0
-                                && zones[g].nnull < u32::from(gdir[g].nrows)
-                            {
-                                za.push(CClusterZone {
-                                    tid_min: gdir[g].tid_min,
-                                    lo: (zones[g].lo_bits as i64) as f64,
-                                    hi: (zones[g].hi_bits as i64) as f64,
-                                });
+                    let pin = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        leaf::f2r_pin_part(index.as_ptr(), &item.desc, item.part_id, output, eb)
+                    })?;
+                    let zones = sift_rs_f2_pin_zones(index, &mut *pin, c)?;
+                    let exc = sift_rs_f2_pin_exc(index, &mut *pin)?;
+                    match zones {
+                        None => {
+                            nbad += i64::from(item.ngranules);
+                        }
+                        Some(zones) => {
+                            let ng = item.ngranules as usize;
+                            let zones = opt_slice(zones.as_ptr().cast::<CSiftZone>(), ng);
+                            let gdir = opt_slice((*pin).gdir, ng);
+                            for g in 0..ng {
+                                if exc_has(exc, g as u32, c) {
+                                    nbad += 1;
+                                } else if (zones[g].flags & SIFT_ZONE_NONE) == 0
+                                    && zones[g].nnull < u32::from(gdir[g].nrows)
+                                {
+                                    za.push(CClusterZone {
+                                        tid_min: gdir[g].tid_min,
+                                        lo: (zones[g].lo_bits as i64) as f64,
+                                        hi: (zones[g].hi_bits as i64) as f64,
+                                    });
+                                }
                             }
                         }
                     }

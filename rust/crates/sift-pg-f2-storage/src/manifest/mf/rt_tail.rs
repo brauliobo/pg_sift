@@ -481,7 +481,9 @@ fn plan_tails_inner<'a>(
         let fetch = || {
             let meta = metadata()?;
             pg_try_call(|| {
-                crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt).cast::<SiftPlanSnapshot>()
+                crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt)
+                    .map_or(core::ptr::null(), core::ptr::from_ref)
+                    .cast::<SiftPlanSnapshot>()
             })
         };
         let current = if let Some(plan) = plan_p.as_ref() {
@@ -493,7 +495,9 @@ fn plan_tails_inner<'a>(
             let meta = metadata()?;
             pg_try_call(|| {
                 crate::storage::root::cache::sift_plan_cache_matches(rel, &meta).then(|| {
-                    crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt).cast::<SiftPlanSnapshot>()
+                    crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt)
+                        .map_or(core::ptr::null(), core::ptr::from_ref)
+                        .cast::<SiftPlanSnapshot>()
                 })
             })?
         };

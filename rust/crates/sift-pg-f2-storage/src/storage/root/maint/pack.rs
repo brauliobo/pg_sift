@@ -97,15 +97,9 @@ fn survey_part(
 }
 unsafe fn survey(rel: &HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
-        let (ents, nents) = pack_read_packable(rel)?;
+        let ents = pack_read_packable(rel)?;
         let mut cands = Vec::with_capacity(64);
-        let res = super::walk_entry_parts(
-            rel,
-            sift_pg_base::guard::opt_slice(ents, nents.max(0) as usize),
-            c"sift pack survey",
-            |e, d| survey_part(rel, e, d, &mut cands),
-        );
-        sift_host_free(ents);
+        let res = super::walk_entry_parts(rel, &ents, c"sift pack survey", |e, d| survey_part(rel, e, d, &mut cands));
         res?;
         if cands.is_empty() {
             return Ok(cands);

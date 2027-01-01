@@ -1,8 +1,10 @@
 use crate::f2::storage::abi::PartViewRef;
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::packed::PackItem;
 use crate::f2::storage::root::maint::inspect::{CInspFastMeta, CInspRelInfo, CInspScopeLens};
 use core::ffi::c_int;
+use sift_pg_base::c::sift_host_free;
 
 use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -79,7 +81,7 @@ pub(super) use crate::storage::root::maint::host::maint_leaves_part_stats_rs as 
 
 pub(super) use crate::storage::root::maint::sql::maint_sql_dispatch_rs as sift_f2s3_maint_sql_dispatch_try;
 pub(super) use crate::storage::root::maint::sql::maint_verify_rs as sift_f2s3_maint_verify_try;
-pub(super) fn pack_read_packable(rel: &HostRel) -> Result<(*mut CSiftPartitionEntry, c_int), SiftError> {
+pub(super) fn pack_read_packable(rel: &HostRel) -> Result<Vec<CSiftPartitionEntry>, SiftError> {
     let mr = crate::f2::manifest::mf::rt_read::read_range_guarded(
         rel,
         core::ptr::null(),
@@ -89,7 +91,11 @@ pub(super) fn pack_read_packable(rel: &HostRel) -> Result<(*mut CSiftPartitionEn
         core::ptr::null_mut(),
         core::ptr::null_mut(),
     )?;
-    Ok((mr.entries, mr.n))
+    unsafe {
+        let entries = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize).to_vec();
+        sift_host_free(mr.entries);
+        Ok(entries)
+    }
 }
 pub(super) unsafe fn pack_item_len(rel: &HostRel, dr: &CSiftPartDesc, part_id: u32) -> Result<u32, SiftError> {
     use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
@@ -173,10 +179,24 @@ pub(super) fn insp_begin_census(rel: &HostRel, is_derived: bool) -> Result<(bool
 pub(super) fn insp_end_census(rel: &HostRel, guarded: bool) {
     unsafe { f2e_unguard(rel.as_ptr(), guarded) };
 }
-pub(super) fn insp_part_open_raw(rel: &HostRel, header_blk: u32, part_gen: u64) -> Result<*mut CSiftPart, SiftError> {
-    host_out(core::ptr::null_mut(), |p, err| unsafe {
-        crate::f2::storage::part::base::format_exports::sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, 0, p, err)
-    })
+pub(super) fn insp_part_open<'a>(
+    rel: &'a HostRel,
+    header_blk: u32,
+    part_gen: u64,
+) -> Result<PartViewRef<'a>, SiftError> {
+    unsafe {
+        let part = host_out(core::ptr::null_mut(), |p, err| {
+            crate::f2::storage::part::base::format_exports::sift_r3_part_open(
+                rel.as_ptr(),
+                header_blk,
+                part_gen,
+                0,
+                p,
+                err,
+            )
+        })?;
+        open_part(part)
+    }
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
 pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Result<CInspScopeLens, SiftError> {

@@ -414,7 +414,7 @@ pub(crate) unsafe fn read_root_try(rel: &HostRel, out: *mut CSiftTransformRootVi
             with_open_part(rel, sref.header_blk, sref.meta_gen, |part| {
                 note_root_read();
                 let Some(section) = part.section(SEC_TRANSFORM_EVENT) else { return Ok(false) };
-                let raw = section.read(rel)?;
+                let raw = section.read(rel)?.into_raw();
                 let ext = part.blocks();
                 let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller.as_ptr());
                 rcache_install_try(

@@ -16,6 +16,7 @@ use crate::f2::storage::root::stor::part_io::{
     part_read_page, part_read_page_slices, part_read_slices, part_read_streamed,
 };
 use crate::f2::storage::root::stor::{sift_f2d_tier_host_read_ranges_try, sift_f2d_tier_host_read_try};
+use crate::host::HostBytes;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::range_within;
@@ -225,13 +226,11 @@ impl<'a> PartSection<'a> {
     }
 
     /// The whole section as it is stored, in the current memory context.
-    fn load_stored(&self, rel: &HostRel) -> Result<*mut [u8], SiftError> {
-        let out = alloc_bytes(None, self.entry().len as usize)?;
-        // SAFETY: the memory was just allocated and nothing else names it.
-        let bytes = unsafe { &mut *out };
-        self.read_stored(rel, 0, bytes)?;
-        self.check_crc(bytes)?;
-        Ok(out)
+    fn load_stored(&self, rel: &HostRel) -> Result<HostBytes, SiftError> {
+        let mut bytes = HostBytes::zeroed(self.entry().len as usize)?;
+        self.read_stored(rel, 0, &mut bytes)?;
+        self.check_crc(&bytes)?;
+        Ok(bytes)
     }
 
     /// Runs `decode` on the stored bytes of a compressed section.
@@ -244,11 +243,7 @@ impl<'a> PartSection<'a> {
         if s.len >= SIFT_SEC_DECOMP_MAX {
             return Err(corrupt_err(format!("Compressed section 0x{:04x} exceeds its size limit.", s.tag)));
         }
-        let stored = self.load_stored(rel)?;
-        // SAFETY: `load_stored` returned this memory; it is freed once, after its last use.
-        let out = decode(unsafe { &*stored });
-        unsafe { scope_free(stored.cast::<u8>()) };
-        out
+        decode(&self.load_stored(rel)?)
     }
 
     pub(crate) fn blocked_dir(&self, rel: &HostRel) -> Result<&'a CSecBlockDir, SiftError> {
@@ -334,18 +329,17 @@ impl<'a> PartSection<'a> {
         if self.has_flag(SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED) {
             return Ok(self.decoded(rel)?);
         }
-        Ok(self.load_stored(rel)?)
+        Ok(self.load_stored(rel)?.into_raw())
     }
 
     /// The whole section after decompression, in the current memory context.
-    pub fn read(&self, rel: &HostRel) -> Result<*mut [u8], SiftError> {
+    pub fn read(&self, rel: &HostRel) -> Result<HostBytes, SiftError> {
         if !self.has_flag(SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED) {
             return self.load_stored(rel);
         }
         let bytes = self.decoded(rel)?;
-        let out = alloc_bytes(None, bytes.len())?;
-        // SAFETY: the memory was just allocated and nothing else names it.
-        unsafe { &mut *out }.copy_from_slice(bytes);
+        let mut out = HostBytes::zeroed(bytes.len())?;
+        out.copy_from_slice(bytes);
         Ok(out)
     }
 

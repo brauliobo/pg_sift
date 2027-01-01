@@ -172,9 +172,9 @@ fn settle_or_seal_parts_impl(
         let Some(e) = mf_find_entry(rel, cand.part_id, &cand.key_lo)? else {
             return Ok(());
         };
-        let (parts_ptr, np) = mf_read_parts(rel, &e)?;
-        let _parts_guard = PgFreePtr(parts_ptr.cast());
-        let parts = opt_slice(parts_ptr, np.max(0) as usize);
+        let own = mf_read_parts(rel, &e)?;
+        let ptr: *const CPartDesc = own.as_ptr().cast();
+        let parts = opt_slice(ptr, own.len());
         let sums = summarize_parts(parts);
         let has_hc = seal_hc.is_some();
         let mut host = RustSealHost {
@@ -213,9 +213,9 @@ fn seal_one_partition(
 ) -> Result<bool, SiftError> {
     unsafe {
         vac_delay_point()?;
-        let (parts_ptr, np) = mf_read_parts(rel, entry)?;
-        let _parts_guard = PgFreePtr(parts_ptr.cast());
-        let parts = opt_slice(parts_ptr, np.max(0) as usize);
+        let own = mf_read_parts(rel, entry)?;
+        let ptr: *const CPartDesc = own.as_ptr().cast();
+        let parts = opt_slice(ptr, own.len());
         let sums = summarize_parts(parts);
         let mut host = RustSealHost {
             rel,
@@ -231,7 +231,6 @@ fn seal_one_partition(
         };
         let scan = scan_unsealed_parts(&mut host, &sums)?;
         drop(host);
-        drop(_parts_guard);
         if scan.needs_commit {
             settle_or_seal_parts_impl(rel, entry, true, &[], true, horizon, None, &scan.sealable)?;
         }

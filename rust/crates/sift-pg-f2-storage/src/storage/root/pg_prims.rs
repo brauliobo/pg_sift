@@ -1,5 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 pub use crate::f2::storage::l0::del::pg_hooks::{del_manifest_find_entry, sift_r3_del_manifest_find_entry_try};
 use core::ffi::c_int;
@@ -35,10 +36,14 @@ impl Drop for VacReadGuard<'_> {
         unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel.as_ptr()) };
     }
 }
-pub unsafe fn mf_read_parts(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(*mut CPartDesc, c_int), SiftError> {
-    let (mut out, mut np) = (ptr::null_mut(), 0);
-    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel.as_ptr(), e, &mut out, &mut np)) }?;
-    Ok((out, np))
+pub fn mf_read_parts(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<Vec<CSiftPartDesc>, SiftError> {
+    let (mut out, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0);
+    unsafe {
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel.as_ptr(), e, (&raw mut out).cast(), &mut np))?;
+        let parts = sift_pg_base::guard::opt_slice(out, np.max(0) as usize).to_vec();
+        sift_pg_base::guard::free_opt(out);
+        Ok(parts)
+    }
 }
 pub fn mf_read_range(
     rel: &HostRel,

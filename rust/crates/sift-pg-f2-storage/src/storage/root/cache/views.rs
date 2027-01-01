@@ -24,8 +24,9 @@ fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
 pub fn sift_plan_card_built(s: &CSiftPlanSnapshot, schema_hash: u32) -> bool {
     s.card_built && s.card_schema_hash == schema_hash
 }
-pub fn sift_plan_card_get(s: &CSiftPlanSnapshot) -> *const SiftCardStatsView {
-    s.card_view.cast()
+pub fn sift_plan_card_get(s: &CSiftPlanSnapshot) -> Option<&SiftCardStatsView> {
+    // SAFETY: `card_view` is null or the view that `sift_plan_card_put` stored with the snapshot.
+    unsafe { s.card_view.cast::<SiftCardStatsView>().as_ref() }
 }
 pub unsafe fn sift_plan_card_put(
     sr: &mut CSiftPlanSnapshot,

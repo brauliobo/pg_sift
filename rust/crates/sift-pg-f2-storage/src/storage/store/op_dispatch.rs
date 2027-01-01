@@ -257,6 +257,7 @@ pub(super) fn cached_plan(rel: &sift_abi::HostRel, flushed: bool) -> Result<*mut
                 )
             } else {
                 crate::f2::storage::root::cache::sift_plan_cache_get_plan(rel)
+                    .map_or(core::ptr::null(), core::ptr::from_ref)
             }
             .cast_mut()
             .cast()

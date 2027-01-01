@@ -49,7 +49,7 @@ fn read_part_root_view_try(
     if unsafe { rcache_lookup_part_try(rel, part.header_blk(), part.part_gen(), rv) }? {
         return Ok(true);
     }
-    let raw = section.read(rel)?;
+    let raw = section.read(rel)?.into_raw();
     note_root_read();
     let Some(view) = (unsafe { parse_root_bytes_try(raw.cast(), raw.len() as u64) })? else { return Ok(false) };
     *rv = view;
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         let Some(section) = PartViewRef::from_ptr(root_part).and_then(|p| p.section(SEC_TRANSFORM_EVENT)) else {
             return Ok(());
         };
-        let raw = section.read(rel)?;
+        let raw = section.read(rel)?.into_raw();
         let Some(mut rv) = parse_root_bytes_try(raw.cast(), raw.len() as u64)? else { return Ok(()) };
         let dir = opt_slice(rv.dir, rv.dir_hdr.ndir as usize);
         let res = (|| -> Result<(), SiftError> {

@@ -1,4 +1,5 @@
 pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::part::base::format_abi::CPartMove;
@@ -285,13 +286,18 @@ pub fn sift_f2s3_tail_mf_rehome_owners_try(
 pub use crate::f2::manifest::aux::sift_rs_scopedir_from as sift_f2s3_tail_mf_scopedir_from_try;
 pub unsafe fn sift_f2s3_tail_part_move_try(
     rel: &HostRel,
-    part: &CSiftPart,
+    part: PartViewRef<'_>,
     cut: u32,
     to: &[CExtent],
 ) -> Result<CPartMove, sift_host::SiftError> {
     unsafe {
-        let mv =
-            crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(rel, &*part, cut, to, None)?;
+        let mv = crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
+            rel,
+            &*part.as_ptr(),
+            cut,
+            to,
+            None,
+        )?;
         #[cfg(feature = "testing")]
         sift_pg_base::host_result!(sift_tail_test_move())?;
         Ok(mv)

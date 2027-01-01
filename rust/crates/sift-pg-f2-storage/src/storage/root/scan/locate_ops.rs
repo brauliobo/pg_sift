@@ -46,11 +46,11 @@ unsafe fn try_tid_dir_grans(
         Ok(Some(v))
     }
 }
-unsafe fn gran_index(pin: &mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx, SiftError> {
+unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
     unsafe {
         let cur = pin.gidx;
         if !cur.is_null() {
-            return Ok(cur.cast());
+            return Ok(&*cur.cast());
         }
         let pm = sift_f2s3_loc_pin_meta(pin);
         let (ng, gdir) = (pm.ng, pm.gdir);
@@ -83,7 +83,7 @@ unsafe fn gran_index(pin: &mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
             pin.gidx = ix.cast();
             sift_f2s3_loc_pin_uncache_if_over(ptr::from_mut(pin));
         }
-        Ok(ix)
+        Ok(&*ix)
     }
 }
 unsafe fn part_granules(
@@ -99,7 +99,7 @@ unsafe fn part_granules(
                 return Ok(v);
             }
         }
-        let ix = &*gran_index(pin)?;
+        let ix = gran_index(pin)?;
         let len = usize::try_from(ix.n).unwrap_or(0);
         let mut out = vec![0u32; len];
         let sl = opt_slice(ix.slots, len);
@@ -181,15 +181,14 @@ unsafe fn visit_desc(
         }
         if possible && (hashed || (load_fn.is_some() && ng > GRAN_INDEX_MIN_GRANULES)) {
             let gids = if hashed {
-                let (hits_ptr, nhits) = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
-                let nh = usize::try_from(nhits).unwrap_or(0);
-                let hits = opt_slice(hits_ptr, nh);
+                let mut hits = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
+                let nh = hits.len();
                 let gd = {
                     let ptr: *const GranuleDescC = gdir.cast();
                     opt_slice(ptr, ng as usize)
                 };
                 let mut out = vec![0u32; nh];
-                let ok_n = validate_dedup_hash_hits_gdir(hits, gd, &mut out);
+                let ok_n = validate_dedup_hash_hits_gdir(&hits, gd, &mut out);
                 let mut packed_taken = false;
                 let pk_st = if ok_n.is_ok() && !packed_hit.function.is_null() && (eflags & SIFT_PART_EXT_ROW_PACK) != 0
                 {
@@ -197,8 +196,8 @@ unsafe fn visit_desc(
                         packed_hit.function,
                         ptr::from_mut(pin),
                         entry,
-                        hits_ptr,
-                        nhits,
+                        hits.as_mut_ptr(),
+                        nh as c_int,
                         packed_hit.argument,
                         &mut packed_taken,
                         &mut eb,
@@ -206,9 +205,6 @@ unsafe fn visit_desc(
                 } else {
                     SiftStatus::Ok
                 };
-                if !hits_ptr.is_null() {
-                    pg_free(hits_ptr);
-                }
                 let n_dedup =
                     ok_n.map_err(|_| corrupt_data_err("sift: an address hash entry names a row outside its granule"))?;
                 sift_pg_base::pg::error::check_status(pk_st, &eb)?;

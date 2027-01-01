@@ -566,6 +566,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                 );
                 let has_l0 = sift_pg_base::pg::error::pg_try(|eb| pts.call(eb)).map(|()| pts.flag0)?;
                 let mut cached = sift_pg_f2_storage::storage::root::cache::views::sift_plan_card_get(&*plan_ptr)
+                    .map_or(core::ptr::null(), core::ptr::from_ref)
                     .cast::<SiftCardStatsView>()
                     .cast_mut();
                 let plan = &mut *plan_ptr;
@@ -659,6 +660,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                     sift_pg_base::pg::error::pg_try(|eb| put.call(eb))?;
                 }
                 cached = sift_pg_f2_storage::storage::root::cache::views::sift_plan_card_get(&*plan_ptr)
+                    .map_or(core::ptr::null(), core::ptr::from_ref)
                     .cast::<SiftCardStatsView>()
                     .cast_mut();
                 if !cx.is_null() {

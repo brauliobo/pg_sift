@@ -333,7 +333,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             horizon,
             &mut stripped,
         );
-        if !dv.is_null() {
+        if let Some(dv) = dv {
             let mut ext_ign = CExtent::default();
             sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)?;
         }

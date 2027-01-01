@@ -164,13 +164,10 @@ fn time_dirty(rel: *mut sift_abi::HostRel, e: &CSiftPartitionEntry, slot: c_int)
 }
 fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
     unsafe {
-        let (parts_raw, np) = mf_read_parts(&*s.rel, e)?;
-        let parts = {
-            let ptr: *const CSiftPartDesc = parts_raw.cast();
-            crate::guard::opt_slice(ptr, np.max(0) as usize)
-        };
+        let parts = mf_read_parts(&*s.rel, e)?;
+        let np = parts.len() as i32;
         let eff_cut = if time_dirty(s.rel, e, slot)? { i64::MIN } else { cutoff };
-        let plan_p = sift_ttl_plan(parts_raw.cast(), np, slot, eff_cut, s.horizon);
+        let plan_p = sift_ttl_plan(parts.as_ptr().cast_mut().cast(), np, slot, eff_cut, s.horizon);
         struct PlanGuard(*mut crate::f2::storage::meta::ttl::SiftTtlPlanC);
         impl Drop for PlanGuard {
             fn drop(&mut self) {
@@ -219,7 +216,7 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
                 rel: s.rel,
                 store: s.store,
                 e,
-                p0: parts_raw.cast(),
+                p0: parts.as_ptr().cast_mut().cast(),
                 n0: np,
                 p1: plan.drop_gens.cast(),
                 n1: plan.ndrop,
@@ -230,7 +227,7 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
             if plan.ndrop > 0 {
                 let mut vop = CTierPgOp {
                     rel: s.rel,
-                    p0: parts_raw.cast(),
+                    p0: parts.as_ptr().cast_mut().cast(),
                     n0: np,
                     p1: plan.drop_gens.cast(),
                     n1: plan.ndrop,
@@ -279,8 +276,8 @@ pub(crate) fn ttl_cut(s: &Step, slot: c_int, cutoff: i64, listed: &CSiftPartitio
             if let Some(ref e) = eopt
                 && !time_dirty(s.rel, e, slot)?
             {
-                let (parts_raw, np) = mf_read_parts(&*s.rel, e)?;
-                gens = sift_ttl_cut_gens(opt_slice(parts_raw.cast(), np.max(0) as usize), slot, cutoff, s.horizon);
+                let parts = mf_read_parts(&*s.rel, e)?;
+                gens = sift_ttl_cut_gens(opt_slice(parts.as_ptr().cast(), parts.len()), slot, cutoff, s.horizon);
             }
             eopt
         };
@@ -367,11 +364,8 @@ fn commit_tiered(
         if cdop.b0 {
             return Ok(());
         }
-        let (parts_raw, np) = mf_read_parts(&*s.rel, &e)?;
-        let parts = {
-            let ptr: *const CSiftPartDesc = parts_raw.cast();
-            crate::guard::opt_slice(ptr, np.max(0) as usize)
-        };
+        let parts = mf_read_parts(&*s.rel, &e)?;
+        let np = parts.len() as i32;
         let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
         let mut remote = Vec::with_capacity(uploaded.len());
         let mut gens = Vec::with_capacity(uploaded.len());
@@ -397,7 +391,7 @@ fn commit_tiered(
                 rel: s.rel,
                 store: s.store,
                 e: &e,
-                p0: parts_raw.cast(),
+                p0: parts.as_ptr().cast_mut().cast(),
                 n0: np,
                 p1: gens.as_ptr() as *mut _,
                 n1: gens.len() as i32,
@@ -548,17 +542,13 @@ impl TierPartitions for TierOutRunner<'_> {
             if cdop.b0 {
                 return Ok(None);
             }
-            let (parts_raw, np) = mf_read_parts(&*self.s.rel, &e)?;
-            let cap = budget.min(np.max(0) as usize);
+            let parts = mf_read_parts(&*self.s.rel, &e)?;
+            let cap = budget.min(parts.len());
             if cap == 0 {
                 return Ok(None);
             }
             self.e = e;
-            self.parts = {
-                let ptr: *const CSiftPartDesc = parts_raw.cast();
-                crate::guard::opt_slice(ptr, np.max(0) as usize)
-            }
-            .to_vec();
+            self.parts = parts;
             Ok(Some(self.parts.len()))
         }
     }

@@ -4,6 +4,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream};
+use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_commit_update_try;
 use crate::f2::storage::test_sql::common::{
     col_meta_read, dir_rows_vec, find_gen_rs, find_parts_rs, for_each_part_rs, open_idx_share_nolock,
@@ -334,7 +335,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         unsafe {
             let mut visible = 0u64;
             for e in &entries {
-                let parts = crate::f2::storage::test_sql::common::read_parts_vec(rel.raw(), e)?;
+                let parts = mf_read_parts(&*rel.raw(), e)?;
                 for d in &parts {
                     let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, e.part_id as u32)?;
                     let dir = part_granule_dir_rs(rel.raw(), part)?;

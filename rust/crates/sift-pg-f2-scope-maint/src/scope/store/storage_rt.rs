@@ -337,11 +337,11 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             return Ok(());
         }
         let pl_ptr = guard(|| crate::host::sift_plan_cache_get_plan(&*base))?;
-        if pl_ptr.is_null() || hdr.synced_base_manifest_version == (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version {
+        let pl = pl_ptr.map(|p| &*core::ptr::from_ref(p).cast::<CPlanSnapshot>());
+        let Some(pl) = pl.filter(|pl| hdr.synced_base_manifest_version != pl.manifest_version) else {
             *st_out = SIFT_SCOPE_READY;
             return Ok(());
-        }
-        let pl = &*pl_ptr.cast::<CPlanSnapshot>();
+        };
         let (sc, old) =
             match crate::scope::store::types::enter_temp_mcxt_vac(sum.cast(), c"sift scope bridge check".as_ptr()) {
                 Ok(v) => v,

@@ -302,7 +302,7 @@ impl SectionBytes<'_> {
     pub fn into_raw(self) -> *const [u8] {
         match self {
             Self::Mapped(bytes) => bytes,
-            Self::Copied(copy, _) => &raw const **core::mem::ManuallyDrop::new(copy),
+            Self::Copied(copy, _) => copy.into_raw(),
         }
     }
 }
@@ -327,10 +327,15 @@ pub struct HostBytes {
 }
 
 impl HostBytes {
-    fn zeroed(len: usize) -> Result<Self, SiftError> {
+    pub fn zeroed(len: usize) -> Result<Self, SiftError> {
         let ptr = NonNull::new(sift_pg_base::pg::mcxt::pg_alloc_cur(len, true)?)
             .ok_or_else(|| SiftError::invariant("null host allocation"))?;
         Ok(Self { ptr, len })
+    }
+
+    /// Leaves the allocation to its memory context.
+    pub fn into_raw(self) -> *mut [u8] {
+        &raw mut **core::mem::ManuallyDrop::new(self)
     }
 }
 

@@ -102,12 +102,13 @@ pub unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: &SiftF2PartPin, leaf: c_int)
         })
     }
 }
-pub unsafe fn sift_f2_pin_point(rel: &HostRel, pin: &SiftF2PartPin) -> *const SiftPointDir {
+pub unsafe fn sift_f2_pin_point<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftPointDir> {
     unsafe {
         pg_result_out(rel.as_ptr(), ptr::null(), |out| {
             *out = sift_rs_f2_pin_point(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
             Ok(())
         })
+        .as_ref()
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_range_zone(
@@ -125,12 +126,13 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
         })
     }
 }
-pub unsafe fn sift_f2_pin_daymask(rel: &HostRel, pin: &SiftF2PartPin) -> *const SiftDaymask {
+pub unsafe fn sift_f2_pin_daymask<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftDaymask> {
     unsafe {
         pg_result_out(rel.as_ptr(), ptr::null(), |out| {
             *out = sift_rs_f2_pin_daymask(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
             Ok(())
         })
+        .as_ref()
     }
 }
 pub unsafe fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecDirEntry) -> u64 {

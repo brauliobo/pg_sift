@@ -4,9 +4,7 @@ use crate::f2::manifest::mf::rt_owners::require_owners_inner;
 use crate::f2::manifest::mf::rt_read::collect_range_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES};
-use crate::f2::storage::abi::structs::{
-    CSiftColRemap, CSiftColSchema, CSiftCompactIn, CSiftF2Rel, CSiftPartDesc, CSiftRowBuf,
-};
+use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftColSchema, CSiftCompactIn, CSiftPartDesc, CSiftRowBuf};
 use crate::f2::storage::build::du::{WriteDeletes, mf_find_entry_inner};
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::runner::{sift_compact_bits_of, sift_compact_open_input};
@@ -14,7 +12,6 @@ use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_extents_push;
 use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
-use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, StoreLayout};
 use crate::f2::storage::store::store_open_impl;
 use crate::f2::storage::tier::build_anchor::CColDeltaAnchor;
@@ -244,8 +241,10 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_i
     }
     Ok(merged)
 }
-pub unsafe fn sift_f2d_store_open_try(rel: &HostRel) -> Result<*const sift_pg_table::types::CSiftF2Store, SiftError> {
-    store_open_impl(rel.as_ptr()).map(|p| p.cast_const())
+pub unsafe fn sift_f2d_store_open_try<'a>(
+    rel: &'a HostRel,
+) -> Result<Option<&'a sift_pg_table::types::CSiftF2Store>, SiftError> {
+    store_open_impl(rel.as_ptr()).map(|p| unsafe { p.as_ref() })
 }
 pub unsafe fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c: c_int) -> i16 {
     unsafe {
@@ -275,9 +274,6 @@ pub(crate) fn schema_of(index: &HostRel) -> Result<&CSiftColSchema, SiftError> {
         let col = guard(|| sift_col_rel(index.as_ptr()))?.cast::<CSiftColRel>();
         (*col).schema.cast::<CSiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("an index has no schema"))
     }
-}
-pub fn sift_f2d_f2_rel(index: &HostRel) -> *const CSiftF2Rel {
-    unsafe { sift_f2_rel(index.as_ptr()) }
 }
 pub unsafe fn sift_f2d_tier_refs_try(rel: &HostRel) -> Result<Vec<SiftTierPartRefC>, SiftError> {
     let mut count = 0;
@@ -450,12 +446,12 @@ struct AnchorMemo {
     node: SiftCacheLruNode,
     anchor: CColDeltaAnchor,
 }
-#[inline]
-fn anchors_lru() -> *mut SiftCacheLru {
-    crate::f2::storage::root::stor::stor_sift_globals().anchors.cast()
-}
 pub fn sift_f2d_anchor_lru_evict() -> bool {
-    unsafe { (crate::host::bindings().root.sift_cache_lru_evict)(anchors_lru().cast()) }
+    unsafe {
+        (crate::host::bindings().root.sift_cache_lru_evict)(
+            crate::f2::storage::root::stor::stor_sift_globals().anchors.cast(),
+        )
+    }
 }
 pub unsafe fn sift_f2d_anchor_lru_get(
     loc: &CRelFileLocator,
@@ -465,7 +461,7 @@ pub unsafe fn sift_f2d_anchor_lru_get(
 ) -> Option<CColDeltaAnchor> {
     unsafe {
         let key = AnchorKey { part_id, gen_num, loc: *loc, blk };
-        let lru = anchors_lru();
+        let lru = crate::f2::storage::root::stor::stor_sift_globals().anchors.cast::<SiftCacheLru>();
         let m =
             { (crate::host::bindings().root.sift_cache_lru_find)(lru, (&raw const key).cast()) }.cast::<AnchorMemo>();
         let anchor = m.as_ref()?.anchor;
@@ -485,7 +481,7 @@ pub unsafe fn sift_f2d_anchor_lru_put(
             return Ok(());
         }
         let key = AnchorKey { part_id, gen_num, loc: *loc, blk };
-        let lru = anchors_lru();
+        let lru = crate::f2::storage::root::stor::stor_sift_globals().anchors.cast::<SiftCacheLru>();
         let m = (crate::host::bindings().root.sift_cache_lru_enter)(lru, (&raw const key).cast())?.cast::<AnchorMemo>();
         (*m).anchor = *val;
         if !{ (crate::host::bindings().crt.sift_cache_commit)() } {

@@ -5,7 +5,8 @@ use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::part::sec_comp::check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostMemCtx, HostRel};
@@ -50,18 +51,18 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
 };
 /* ---- 1. dv_join.c ---- */
-pub(crate) unsafe fn sift_dv_concat_shifted(
+pub(crate) unsafe fn sift_dv_concat_shifted<'a>(
     in_: &[CDvJoinIn],
     n: c_int,
     out_gen: u64,
     out_dv_gen: u64,
     strip_horizon: u64,
     stripped_out: &mut u64,
-) -> *mut CDv {
+) -> Option<&'a mut CDv> {
     unsafe {
         *stripped_out = 0;
         if n <= 0 || in_.is_empty() {
-            return ptr::null_mut();
+            return None;
         }
         let inputs = in_;
         let mut ndirty = 0usize;
@@ -71,12 +72,12 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
             }
         }
         if ndirty == 0 {
-            return ptr::null_mut();
+            return None;
         }
         let out = pg_alloc(None, core::mem::size_of::<CDv>(), true).cast::<CDv>();
         let gran = pg_alloc(None, ndirty * core::mem::size_of::<CDvGran>(), false).cast::<CDvGran>();
         if out.is_null() || gran.is_null() {
-            return ptr::null_mut();
+            return None;
         }
         let out_ref = &mut *out;
         out_ref.part_gen = out_gen;
@@ -103,7 +104,7 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         }
         out_ref.ngranules = shift;
         *stripped_out = stripped;
-        if out_ref.ndirty > 0 { out } else { ptr::null_mut() }
+        (out_ref.ndirty > 0).then_some(out_ref)
     }
 }
 pub(crate) fn sift_dv_join_sparse(parts: &[CSiftPartDesc], dead_pct: c_int) -> bool {
@@ -154,23 +155,24 @@ impl CStrArena {
         }
     }
 }
-fn arena_chunk_alloc(a: &mut CStrArena, payload: usize) -> *mut u8 {
+fn arena_chunk_alloc<'a>(a: &'a mut CStrArena, payload: usize) -> &'a mut [MaybeUninit<u8>] {
     unsafe {
         let c = pg_alloc(a.cx.as_ref(), 8 + payload, false).cast::<*mut c_void>();
         *c = a.chunks.cast();
         a.chunks = c;
         a.nchunks += 1;
-        c.cast::<u8>().add(8)
+        sift_pg_base::guard::opt_slice_mut(c.add(1).cast(), payload)
     }
 }
-pub(crate) unsafe fn sift_str_arena_copy(ar: &mut CStrArena, bytes: &[u8]) -> *mut c_char {
+/// A copy of `bytes` with a closing zero, which lives as long as the arena.
+pub(crate) unsafe fn sift_str_arena_copy<'a>(ar: &'a mut CStrArena, bytes: &[u8]) -> &'a [u8] {
     unsafe {
         let need = bytes.len() + 1;
         let p = if need > SIFT_BATCH_STR_CHUNK / 4 {
-            arena_chunk_alloc(ar, need)
+            arena_chunk_alloc(ar, need).as_mut_ptr().cast::<u8>()
         } else {
             if ar.left < need {
-                ar.at = arena_chunk_alloc(ar, SIFT_BATCH_STR_CHUNK);
+                ar.at = arena_chunk_alloc(ar, SIFT_BATCH_STR_CHUNK).as_mut_ptr().cast();
                 ar.left = SIFT_BATCH_STR_CHUNK;
             }
             let cur = ar.at;
@@ -181,7 +183,7 @@ pub(crate) unsafe fn sift_str_arena_copy(ar: &mut CStrArena, bytes: &[u8]) -> *m
         bytes.as_ptr().copy_to_nonoverlapping(p, bytes.len());
         *p.add(bytes.len()) = 0;
         ar.bytes += need;
-        p.cast::<c_char>()
+        sift_pg_base::guard::opt_slice(p, need)
     }
 }
 fn key_column(attnum: i16, flags: u8) -> [u8; 4] {
@@ -218,30 +220,27 @@ pub(crate) fn sift_rs_f2_part_key_sig(rel: &HostRel, part: PartViewRef<'_>) -> R
     let Some(section) = part.section(SEC_SCHEMA) else {
         return Ok(0);
     };
-    let raw = section.read(rel)?;
-    let _free = crate::f2::storage::common::PgFreePtr(raw.cast());
-    unsafe {
-        let schema = &*raw;
-        let Some(ids) = crate::host::sift_rs_tbl_f2_schema_identities(schema)? else { return Ok(0) };
-        let h0 = u16::from_ne_bytes([schema[0], schema[1]]);
-        let h1 = u16::from_ne_bytes([schema[2], schema[3]]);
-        let nsort = usize::from(h1 & 0x00FF);
-        if nsort > SIFT_KEY_ORDER_MAX {
-            return Err(corrupt_err(format!("The schema section of a part sorts by {nsort} columns.")));
-        }
-        let sort_off = (4 + usize::from(h0) + 1) & !1usize;
-        let sort = &schema[sort_off..];
-        let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
-        for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
-            let c = usize::from(u16::from_ne_bytes([sort[k * 2], sort[k * 2 + 1]]));
-            if c >= ids.len() {
-                return Err(corrupt_err("The schema section of a part sorts by a column it does not have."));
-            }
-            let (attnum, flags) = (ids[c].attnum, sort[nsort * 2 + k]);
-            *slot = key_column(attnum, flags);
-        }
-        Ok(compute_key_sig(&cols[..nsort]))
+    let schema = section.read(rel)?;
+
+    let Some(ids) = crate::host::sift_rs_tbl_f2_schema_identities(&schema)? else { return Ok(0) };
+    let h0 = u16::from_ne_bytes([schema[0], schema[1]]);
+    let h1 = u16::from_ne_bytes([schema[2], schema[3]]);
+    let nsort = usize::from(h1 & 0x00FF);
+    if nsort > SIFT_KEY_ORDER_MAX {
+        return Err(corrupt_err(format!("The schema section of a part sorts by {nsort} columns.")));
     }
+    let sort_off = (4 + usize::from(h0) + 1) & !1usize;
+    let sort = &schema[sort_off..];
+    let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
+    for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
+        let c = usize::from(u16::from_ne_bytes([sort[k * 2], sort[k * 2 + 1]]));
+        if c >= ids.len() {
+            return Err(corrupt_err("The schema section of a part sorts by a column it does not have."));
+        }
+        let (attnum, flags) = (ids[c].attnum, sort[nsort * 2 + k]);
+        *slot = key_column(attnum, flags);
+    }
+    Ok(compute_key_sig(&cols[..nsort]))
 }
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
     if p_1 == 0 {

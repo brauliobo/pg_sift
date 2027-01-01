@@ -1,8 +1,9 @@
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::meta::key_enc::SiftKeyValC;
+use crate::f2::storage::part::base::api::open_part;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -10,20 +11,23 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::handles::{ChkKeyCounts, SiftCdiValidation};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
-    rel: &HostRel,
+pub(crate) unsafe fn sift_f2s3_chk_part_open_try<'a>(
+    rel: &'a HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
-) -> Result<*mut CSiftPart, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| unsafe {
-        crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc(
-            rel.as_ptr(),
-            ptr::from_ref(d).cast(),
-            part_id,
-            p,
-            err,
-        )
-    })
+) -> Result<PartViewRef<'a>, SiftError> {
+    unsafe {
+        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
+            crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc(
+                rel.as_ptr(),
+                ptr::from_ref(d).cast(),
+                part_id,
+                p,
+                err,
+            )
+        })?;
+        open_part(part)
+    }
 }
 pub(crate) unsafe fn read_open_granule_inner(
     rel: &HostRel,
@@ -157,27 +161,6 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
             kv.p = p.cast();
             res
         }
-    }
-}
-pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
-    rel: &HostRel,
-    part: PartViewRef<'_>,
-    verify_dicts: bool,
-) -> Result<(*const CGranuleDesc, *const u32), SiftError> {
-    use crate::f2::storage::granule::part::read_exports;
-    unsafe {
-        let mut dir = ptr::null_mut();
-        if part.hdr().ngranules > 0 {
-            crate::guard::call_host(|eb| {
-                read_exports::sift_r3_part_granule_dir(rel.as_ptr(), part.as_ptr(), &mut dir, eb)
-            })?;
-        }
-
-        let dn = read_exports::part_dict_strings(rel, part)?;
-        if verify_dicts {
-            read_exports::part_dicts_verify(rel, part)?;
-        }
-        Ok((dir, dn))
     }
 }
 pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(

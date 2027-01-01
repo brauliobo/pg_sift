@@ -142,7 +142,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     rel: &HostRel,
     pin: &mut CSiftF2PartPin,
     tid: u64,
-) -> Result<(*mut TidHashHitC, c_int), sift_host::SiftError> {
+) -> Result<Vec<TidHashHitC>, sift_host::SiftError> {
     unsafe {
         let mut hits: *mut TidHashHitC = ptr::null_mut();
         let mut nhits: c_int = 0;
@@ -155,7 +155,9 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
             (&raw mut hits).cast(),
             &mut nhits,
         )?;
-        Ok((hits, nhits))
+        let found = sift_pg_base::guard::opt_slice(hits, usize::try_from(nhits).unwrap_or(0)).to_vec();
+        sift_pg_base::guard::free_opt(hits);
+        Ok(found)
     }
 }
 pub(super) unsafe fn sift_f2s3_loc_tidx_try(

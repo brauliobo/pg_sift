@@ -252,7 +252,9 @@ impl CRowBuf {
                     text = sift_str_arena_copy(
                         &mut *self.0.strs.as_mut_ptr().cast(),
                         sift_pg_base::guard::opt_slice(cell.s.cast(), cell.slen as usize),
-                    );
+                    )
+                    .as_ptr()
+                    .cast();
                     len = cell.slen;
                     self.0.mem_bytes += u64::from(len) + 1;
                 }

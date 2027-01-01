@@ -46,6 +46,7 @@ leaf_try!(F2SlabView, |r| r.arg0 = crate::storage::root::scan::slab_view::sift_f
     &*r.arg2.cast(),
     sift_pg_base::pg::McxtRef::from_raw(r.arg3)
 )
+.map_or(core::ptr::null(), core::ptr::from_ref)
 .cast::<sift_abi::HostRel>()
 .cast_mut());
 leaf_try!(L0SlabRows, |r| r.value0 =

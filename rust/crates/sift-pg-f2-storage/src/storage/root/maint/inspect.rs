@@ -2,7 +2,6 @@ use super::maint::sift_f2_part_chunk_refs;
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::pg_mcxt_delete;
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
@@ -90,10 +89,9 @@ impl Census {
     }
 }
 use super::prims::{
-    insp_begin_census, insp_cd_npages, insp_derived_parts, insp_end_census, insp_open, insp_part_open_raw,
-    insp_scope_lens, sift_f2s3_insp_emit_breakdown_try, sift_f2s3_insp_emit_sections_try,
-    sift_f2s3_insp_gran_exact_try, sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try,
-    sift_f2s3_insp_shrink_detail_try,
+    insp_begin_census, insp_cd_npages, insp_derived_parts, insp_end_census, insp_open, insp_part_open, insp_scope_lens,
+    sift_f2s3_insp_emit_breakdown_try, sift_f2s3_insp_emit_sections_try, sift_f2s3_insp_gran_exact_try,
+    sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try, sift_f2s3_insp_shrink_detail_try,
 };
 pub(crate) fn sift_f2s3_insp_chunk_cat_rs(enc: u16) -> c_int {
     chunk_category(enc) as i32
@@ -250,7 +248,7 @@ pub(super) unsafe extern "C" fn census_derived_cb(
             return;
         }
         let rel = &*rel;
-        let part = match sift_f2s3_tail_part_open_desc_try(rel, &*d, part_id as u32).and_then(|raw| open_part(raw)) {
+        let part = match sift_f2s3_tail_part_open_desc_try(rel, &*d, part_id as u32) {
             Ok(p) => p,
             Err(e) => {
                 ctx.err = Some(e);
@@ -292,7 +290,7 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
                         sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                         if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
                             let part = sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32)?;
-                            lp += stream_bytes(rel, open_part(part)?, c)?;
+                            lp += stream_bytes(rel, part, c)?;
                         }
                         Ok(())
                     },
@@ -304,8 +302,8 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
                 let sr = (|| -> Result<(), SiftError> {
                     for sc in &sift_f2s3_tail_mf_scopes_try(rel)? {
                         if (sc.flags & SIFT_SCOPEREF_HELD) != 0 && sc.header_blk != INVALID_BLOCK_NUMBER {
-                            let part = insp_part_open_raw(rel, sc.header_blk, sc.meta_gen)?;
-                            lp += stream_bytes(rel, open_part(part)?, c)?;
+                            let part = insp_part_open(rel, sc.header_blk, sc.meta_gen)?;
+                            lp += stream_bytes(rel, part, c)?;
                         }
                     }
                     Ok(())

@@ -15,9 +15,10 @@ use crate::f2::storage::compact::runner::hybrid::dict_api::remap_dict_chunk;
 use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_r3_chunk_open, sift_r3_chunk_strs_own};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::part::tid::sift_rs_tid_hash_find;
+use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::test_sql::common::{
     manifest_new_gen, part_blocks_rs, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_write_rs,
-    read_all_partitions, read_parts_vec,
+    read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64, err_msg, pg_xact_ctx,
@@ -452,7 +453,7 @@ pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 fn find_first_part(rel: *mut HostRel, only_dv: bool) -> Result<(CSiftPartitionEntry, CSiftPartDesc), SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     for e in entries {
-        let parts = read_parts_vec(rel, &e)?;
+        let parts = mf_read_parts(unsafe { &*rel }, &e)?;
         for p in parts {
             if !only_dv || p.dv_blk != INVALID_BLOCK_NUMBER {
                 return Ok((e, p));

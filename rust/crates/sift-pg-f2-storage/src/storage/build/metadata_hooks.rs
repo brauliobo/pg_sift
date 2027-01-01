@@ -175,7 +175,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
         let pin = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
             crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
                 rel.as_ptr(),
-                store.cast_mut(),
+                store.map_or(ptr::null(), ptr::from_ref).cast_mut(),
                 desc,
                 part_id,
                 false,

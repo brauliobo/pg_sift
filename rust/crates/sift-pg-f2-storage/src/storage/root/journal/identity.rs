@@ -3,9 +3,8 @@ use super::prims::{
     SIFT_JID_OK, rel_or_att_name, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_peek_pages_try,
     sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
-use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -94,17 +93,7 @@ pub unsafe fn resolve_identity(
                 });
             }
         }
-        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(heap)?;
-        let len = usize::try_from(nc).unwrap_or(0);
-        let pairs: Vec<(i16, u32)> =
-            opt_slice(atts_ptr, len).iter().copied().zip(opt_slice(oids_ptr, len).iter().copied()).collect();
-        if !atts_ptr.is_null() {
-            pg_free(atts_ptr);
-        }
-        if !oids_ptr.is_null() {
-            pg_free(oids_ptr);
-        }
-        let (st_enum, att, uoid) = resolve_sole_unique(&pairs);
+        let (st_enum, att, uoid) = resolve_sole_unique(&sift_f2s3_jrnl_sole_unique_cands_try(heap)?);
         let mut status = st_enum as i32;
         if status == SIFT_JID_NONE && pk_status == SIFT_JID_NOT_INTEGER {
             status = SIFT_JID_NOT_INTEGER;

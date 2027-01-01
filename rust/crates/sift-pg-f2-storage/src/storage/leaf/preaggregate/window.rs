@@ -26,5 +26,7 @@ leaf_try!(PlanTailStats, |r| r.flag0 = crate::manifest::mf::rt_tail::sift_plan_t
     <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(r.arg2)
 )
 .has_l0);
-leaf_try!(PlanCacheGetPlan, |r| r.arg0 =
-    crate::storage::root::cache::sift_plan_cache_get_plan(&*(r.arg0)).cast::<sift_abi::HostRel>().cast_mut());
+leaf_try!(PlanCacheGetPlan, |r| r.arg0 = crate::storage::root::cache::sift_plan_cache_get_plan(&*(r.arg0))
+    .map_or(core::ptr::null(), core::ptr::from_ref)
+    .cast::<sift_abi::HostRel>()
+    .cast_mut());

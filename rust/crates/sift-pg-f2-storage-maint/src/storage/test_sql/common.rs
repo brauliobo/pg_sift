@@ -224,28 +224,8 @@ pub fn find_parts_rs(
         if entry.part_id != part_id as u64 {
             return Err(err_msg(format!("partition {part_id} is not in the manifest")));
         }
-        let parts = read_parts_vec(rel, &entry)?;
+        let parts = mf_read_parts(&*rel, &entry)?;
         Ok((entry, parts))
-    }
-}
-pub fn read_parts_vec(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<Vec<CSiftPartDesc>, SiftError> {
-    unsafe {
-        let (ptr, np) = { mf_read_parts(&*rel, entry) }?;
-        let out = if np > 0 && !ptr.is_null() {
-            {
-                {
-                    let ptr: *const CSiftPartDesc = ptr.cast();
-                    sift_pg_base::guard::opt_slice(ptr, np.max(0) as usize)
-                }
-            }
-            .to_vec()
-        } else {
-            Vec::new()
-        };
-        if !ptr.is_null() {
-            pg_free(ptr);
-        }
-        Ok(out)
     }
 }
 pub fn read_all_partitions(rel: *mut HostRel) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
@@ -271,7 +251,7 @@ where
 {
     let (_, entries) = read_all_partitions(rel)?;
     for e in &entries {
-        let parts = read_parts_vec(rel, e)?;
+        let parts = mf_read_parts(unsafe { &*rel }, e)?;
         for pd in &parts {
             f(e, pd)?;
         }

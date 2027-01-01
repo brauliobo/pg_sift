@@ -1,7 +1,4 @@
-use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
-
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::compact::hybrid::ops::CSiftZone;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::root::cache::CPlanPartStats;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::order::CAutoCandInfo;
@@ -41,23 +38,6 @@ pub(super) fn choices_l0_has(
 }
 pub(super) use leaf::f2r_column_name as sift_f2s3_choices_col_label_try;
 pub(super) use leaf::f2r_emit_choice as sift_f2s3_choices_put_row_try;
-pub(super) unsafe fn cluster_pin_zones(
-    index: &HostRel,
-    desc: &CSiftPartDesc,
-    part_id: u32,
-    col: c_int,
-) -> Result<(*mut CSiftF2PartPin, *const CSiftZone, *const CVariantExcSummary, c_int, *const CGranuleDesc), SiftError> {
-    unsafe {
-        let pin = host_out(core::ptr::null_mut(), |output, eb| {
-            leaf::f2r_pin_part(index.as_ptr(), desc, part_id, output, eb)
-        })?;
-        let zptr = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, &mut *pin, col)?
-            .map_or(core::ptr::null(), |z| z.as_ptr().cast());
-        let ex = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(index, &mut *pin)?;
-        let (exc, nexc) = (if ex.is_empty() { core::ptr::null() } else { ex.as_ptr() }, ex.len() as c_int);
-        Ok((pin, zptr, exc, nexc, (*pin).gdir))
-    }
-}
 pub(super) unsafe fn connect_each_parent(heap: &HostRel, index: &HostRel, pass_kind: c_int) -> Result<(), SiftError> {
     unsafe {
         let mut tbls = [0u32; 32];

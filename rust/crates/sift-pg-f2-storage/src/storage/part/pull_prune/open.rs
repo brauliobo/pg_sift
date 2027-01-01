@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             }
         }
         let marks = if npred > 0 || nzt > 0 {
-            let f = sift_f2d_f2_rel(index);
+            let f = sift_f2_rel(index.as_ptr());
             crate::f2::storage::part::marks::sift_rs_part_key_marks(index, &*part, &*f.cast())?
                 .and_then(HeldKeyMarks::get)
         } else {
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                     pruned_leaf[tcol] = true;
                 }
             }
-            let f = sift_f2d_f2_rel(index);
+            let f = sift_f2_rel(index.as_ptr());
             let spec = &(&*f).spec;
             for &key in sift_pg_base::guard::opt_slice(spec.sort_cols, spec.nsort.max(0) as usize) {
                 let kcol = usize::from(key);
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             prr.spans.items = prr.spans.local.as_mut_ptr();
             prr.spans.local[0] = [0, ng];
         } else {
-            let f = sift_f2d_f2_rel(index);
+            let f = sift_f2_rel(index.as_ptr());
             let keys_ptr = ptr::from_ref(&prr.keys);
             let plan_ptr = ptr::from_ref(&prr.plan).cast::<u8>();
             let spans_ptr = ptr::from_mut(&mut prr.spans);

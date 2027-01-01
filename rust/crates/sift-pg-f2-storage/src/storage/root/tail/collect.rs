@@ -11,8 +11,10 @@ use crate::f2::manifest::fsm::check::{
 };
 use crate::f2::manifest::fsm::rehome_coalesce::move_meta_below;
 use crate::f2::manifest::fsm::rt_release::reclaim_rel;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CExtent, pg_free};
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_COMPACT_PART;
 use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
@@ -92,21 +94,21 @@ pub(super) unsafe fn tail_add(
         Ok(())
     }
 }
-pub(super) fn movable_part(t: &CTail, part: Option<&CSiftPart>) -> CTailPart {
+pub(super) fn movable_part(t: &CTail, part: Option<PartViewRef<'_>>) -> CTailPart {
     let mut m = CTailPart::default();
     let Some(pr) = part else { return m };
-    if pr.is_packed {
+    if pr.is_packed() {
         return m;
     }
     if t.resume.is_null() {
-        m.stream = pr.extents_ptr().cast::<Extent>();
+        m.stream = pr.extents().as_ptr().cast::<Extent>();
         m.nstream = pr.hdr().total_extents as i32;
     }
     let pages = pr.extlist_pages();
-    m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk, pages);
+    m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk(), pages);
     m
 }
-pub(super) unsafe fn admit_holder(t: &mut CTail, part: Option<&CSiftPart>, extra: u64) -> bool {
+pub(super) unsafe fn admit_holder(t: &mut CTail, part: Option<PartViewRef<'_>>, extra: u64) -> bool {
     unsafe {
         if t.resume.is_null() {
             return true;
@@ -121,21 +123,20 @@ pub(super) unsafe fn admit_holder(t: &mut CTail, part: Option<&CSiftPart>, extra
         a.admitted
     }
 }
-pub(super) unsafe fn part_blocks_try(part: &CSiftPart) -> Result<Vec<Extent>, SiftError> {
-    Ok(unsafe { open_part(part) }?.blocks())
-}
-pub(super) fn part_open_try(
-    rel: &HostRel,
+pub(super) fn part_open_try<'a>(
+    rel: &'a HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
-) -> Result<*mut CSiftPart, SiftError> {
+) -> Result<PartViewRef<'a>, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, part_id, &mut out)) }?;
-    Ok(out)
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, part_id, &mut out))?;
+        open_part(out)
+    }
 }
 #[inline]
-pub(super) fn inline_extents_of(p: &CSiftPart) -> u32 {
+pub(super) fn inline_extents_of(p: PartViewRef<'_>) -> u32 {
     let used = (p.hdr().extents_off as usize) + (p.hdr().inline_meta_len as usize);
     (SIFT_PAGE_PAYLOAD.saturating_sub(used) / size_of::<CExtent>()) as u32
 }
@@ -148,20 +149,20 @@ unsafe fn add_part(
 ) -> Result<bool, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
-        let res = (|| -> Result<(*mut CSiftPart, Vec<Extent>, CTailPart), SiftError> {
+        let res = (|| -> Result<(Option<PartViewRef<'_>>, Vec<Extent>, CTailPart), SiftError> {
             let remote = (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0;
             let packed = (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) != 0;
             let resuming = !t.resume.is_null();
-            let mut p = ptr::null_mut();
+            let mut p = None;
             if !remote && !(resuming && packed) {
                 let pid = e.part_id as u32;
-                p = sift_f2s3_tail_part_open_desc_try(rel, d, pid)?;
+                p = Some(sift_f2s3_tail_part_open_desc_try(rel, d, pid)?);
             }
             let mut exts = Vec::new();
             if !resuming && !remote {
-                exts = part_blocks_try(&*p)?;
+                exts = p.ok_or_else(|| corrupt_err("The part is not open."))?.blocks();
             }
-            let mut m = movable_part(t, p.as_ref());
+            let mut m = movable_part(t, p);
             if !resuming && d.dv_blk != INVALID_BLOCK_NUMBER {
                 let mut dvp = ptr::null_mut();
                 let mut ndv = 0;
@@ -169,7 +170,7 @@ unsafe fn add_part(
                 let dv_sl = opt_slice(dvp, ndv as usize);
                 exts.extend_from_slice(dv_sl);
                 m.dv_hi = m.dv_hi.max(dv_extents_hi(t.slab_lo, t.high_water, dv_sl));
-                if !p.is_null() && !(*p).is_packed {
+                if p.is_some_and(|p| !p.is_packed()) {
                     m.dv_blocks = d.dv_nblocks;
                 }
             }
@@ -177,7 +178,7 @@ unsafe fn add_part(
         })();
         drop(_mcxt);
         let (p, exts, m) = res?;
-        if !admit_holder(t, p.as_ref(), 0) {
+        if !admit_holder(t, p, 0) {
             return Ok(false);
         }
         let item = CTailItem {

@@ -1,15 +1,15 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::root::journal::prims::{sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit};
 use crate::guard::run_ffi;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering, fence};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::dirty::{JournalMapSpec, MAP_SPECS_MAX, MapSpecSet};
 use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_sys::pg::HeapTupleData;
 const SIFT_KJ_SHM_SLOTS: usize = 256;
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
@@ -17,11 +17,11 @@ use sift_pg_base::abi::consts::DEPENDENCY_NORMAL;
 #[repr(C, align(128))]
 struct SiftJrnlShmSlot {
     seq: AtomicU64,
-    locator: CRelFileLocator,
-    lineage: u64,
-    max_xid: u32,
-    max_trim: u32,
-    attrs: u64,
+    locator: [AtomicU32; 3],
+    lineage: AtomicU64,
+    max_xid: AtomicU32,
+    max_trim: AtomicU32,
+    attrs: AtomicU64,
 }
 #[repr(C)]
 struct SiftJrnlShmTable {
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
         sift_pg_base::guard::opt_slice_mut(t.cast::<u8>(), size_of::<SiftJrnlShmTable>()).fill(0);
     }
 }
-fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
+fn jrnl_shm_slot(loc: &CRelFileLocator) -> Option<&'static SiftJrnlShmSlot> {
     unsafe {
         if !JRNL_SHM_TRIED.load(Ordering::Acquire) {
             let mut raw = ptr::null_mut();
@@ -108,12 +108,12 @@ fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
             }
         }
         let tbl = JRNL_SHM.load(Ordering::Acquire);
-        if tbl.is_null() {
-            return ptr::null_mut();
-        }
-        let idx = hash_locator(loc);
-        (&raw mut (*tbl).slots[idx])
+        // SAFETY: the segment stays mapped until the backend ends, and all of it is atomics.
+        tbl.as_ref().map(|tbl| &tbl.slots[hash_locator(loc)])
     }
+}
+fn locator_words(loc: &CRelFileLocator) -> [u32; 3] {
+    [loc.spc_oid, loc.db_oid, loc.rel_number]
 }
 unsafe fn rel_locator(index: &HostRel, in_rec_out: &mut bool) -> CRelFileLocator {
     unsafe {
@@ -136,34 +136,29 @@ pub unsafe fn sift_f2s3_jrnl_shm_lookup(
         if in_rec {
             return false;
         }
-        let slot = jrnl_shm_slot(&loc_rel);
-        if slot.is_null() {
+        let Some(slot) = jrnl_shm_slot(&loc_rel) else {
             return false;
-        }
-        let s1 = (*slot).seq.load(Ordering::Relaxed);
+        };
+        let s1 = slot.seq.load(Ordering::Relaxed);
         if (s1 & 1) != 0 {
             return false;
         }
         fence(Ordering::Acquire);
-        let loc = ptr::read_volatile(&raw const (*slot).locator);
-        let lin = ptr::read_volatile(&raw const (*slot).lineage);
+        let loc = slot.locator.each_ref().map(|word| word.load(Ordering::Relaxed));
+        let lin = slot.lineage.load(Ordering::Relaxed);
         let val = JrnlShmCache {
-            max_xid: ptr::read_volatile(&raw const (*slot).max_xid),
-            max_trim: ptr::read_volatile(&raw const (*slot).max_trim),
-            attrs: ptr::read_volatile(&raw const (*slot).attrs),
+            max_xid: slot.max_xid.load(Ordering::Relaxed),
+            max_trim: slot.max_trim.load(Ordering::Relaxed),
+            attrs: slot.attrs.load(Ordering::Relaxed),
         };
         fence(Ordering::Acquire);
-        let s2 = (*slot).seq.load(Ordering::Relaxed);
+        let s2 = slot.seq.load(Ordering::Relaxed);
         if s1 != s2 {
             return false;
         }
         *seq_out = s1;
         *can_publish = true;
-        if lin == lineage
-            && loc.spc_oid == loc_rel.spc_oid
-            && loc.db_oid == loc_rel.db_oid
-            && loc.rel_number == loc_rel.rel_number
-        {
+        if lin == lineage && loc == locator_words(&loc_rel) {
             *out = val;
             return true;
         }
@@ -177,113 +172,82 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(index: &HostRel, lineage: u64, seq0: u6
         if in_rec || (seq0 & 1) != 0 {
             return;
         }
-        let slot = jrnl_shm_slot(&loc_rel);
-        if slot.is_null() {
+        let Some(slot) = jrnl_shm_slot(&loc_rel) else {
             return;
-        }
-        if (*slot).seq.compare_exchange(seq0, seq0 + 1, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        };
+        if slot.seq.compare_exchange(seq0, seq0 + 1, Ordering::AcqRel, Ordering::Relaxed).is_err() {
             return;
         }
         fence(Ordering::Release);
-        ptr::write_volatile(&raw mut (*slot).locator, loc_rel);
-        ptr::write_volatile(&raw mut (*slot).lineage, lineage);
-        ptr::write_volatile(&raw mut (*slot).max_xid, val.max_xid);
-        ptr::write_volatile(&raw mut (*slot).max_trim, val.max_trim);
-        ptr::write_volatile(&raw mut (*slot).attrs, val.attrs);
+        for (word, value) in slot.locator.iter().zip(locator_words(&loc_rel)) {
+            word.store(value, Ordering::Relaxed);
+        }
+        slot.lineage.store(lineage, Ordering::Relaxed);
+        slot.max_xid.store(val.max_xid, Ordering::Relaxed);
+        slot.max_trim.store(val.max_trim, Ordering::Relaxed);
+        slot.attrs.store(val.attrs, Ordering::Relaxed);
         fence(Ordering::Release);
-        (*slot).seq.store(seq0 + 2, Ordering::Release);
+        slot.seq.store(seq0 + 2, Ordering::Release);
     }
 }
 pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: &CRelFileLocator) {
     unsafe {
         sift_f2s3_jrnl_visit(25, 1);
-        let slot = jrnl_shm_slot(loc);
-        if slot.is_null() {
+        let Some(slot) = jrnl_shm_slot(loc) else {
             return;
-        }
+        };
         let mut seq;
         loop {
-            seq = (*slot).seq.load(Ordering::Relaxed);
+            seq = slot.seq.load(Ordering::Relaxed);
             if (seq & 1) != 0 {
                 core::hint::spin_loop();
                 continue;
             }
-            if (*slot).seq.compare_exchange(seq, seq + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if slot.seq.compare_exchange(seq, seq + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 break;
             }
         }
         fence(Ordering::Release);
-        ptr::write_volatile(&raw mut (*slot).lineage, 0);
+        slot.lineage.store(0, Ordering::Relaxed);
         fence(Ordering::Release);
-        (*slot).seq.store(seq + 2, Ordering::Release);
+        slot.seq.store(seq + 2, Ordering::Release);
     }
 }
-unsafe fn collect_depend_edges(
+fn collect_depend_edges(
     objid: u32,
     dependents: bool,
     consumer_heap: u32,
-) -> Result<(*mut CDependEdge, usize), sift_host::SiftError> {
+) -> Result<Vec<CDependEdge>, sift_host::SiftError> {
     let (mut edges, mut count) = (ptr::null_mut(), 0);
     unsafe {
-        sift_pg_base::host_result!(sift_jrnl_edges(objid, dependents, consumer_heap, &mut edges, &mut count,))?;
+        sift_pg_base::host_result!(sift_jrnl_edges(objid, dependents, consumer_heap, &mut edges, &mut count))?;
+        let list = opt_slice(edges, count).to_vec();
+        sift_pg_base::guard::free_opt(edges);
+        Ok(list)
     }
-    Ok((edges, count))
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_jrnl_has_consumer(origin, heap_oid, output, eb) })
 }
-fn collect_index_oids(heap: &HostRel) -> Result<(*mut u32, usize), sift_host::SiftError> {
+fn collect_index_oids(heap: &HostRel) -> Result<Vec<u32>, sift_host::SiftError> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
     unsafe {
         sift_pg_base::host_result!(sift_jrnl_index_oids(heap.as_ptr(), &mut oids, &mut count))?;
+        let list = opt_slice(oids, count).to_vec();
+        sift_pg_base::guard::free_opt(oids);
+        Ok(list)
     }
-    Ok((oids, count))
 }
-pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
-    heap: &HostRel,
-) -> Result<(*mut i16, *mut u32, c_int), sift_host::SiftError> {
-    unsafe {
-        let (raw_oids, nmax) = collect_index_oids(heap)?;
-        let mut atts: *mut i16 = ptr::null_mut();
-        let mut coids: *mut u32 = ptr::null_mut();
-        if nmax > 0 {
-            atts = match pg_alloc_cur(nmax * size_of::<i16>(), false) {
-                Ok(p) => p.cast(),
-                Err(e) => {
-                    pg_free(raw_oids);
-                    return Err(e);
-                }
-            };
-            coids = match pg_alloc_cur(nmax * size_of::<u32>(), false) {
-                Ok(p) => p.cast(),
-                Err(e) => {
-                    pg_free(atts);
-                    pg_free(raw_oids);
-                    return Err(e);
-                }
-            };
+pub fn sift_f2s3_jrnl_sole_unique_cands_try(heap: &HostRel) -> Result<Vec<(i16, u32)>, sift_host::SiftError> {
+    let mut cands = Vec::new();
+    for ioid in collect_index_oids(heap)? {
+        let mut att = 0;
+        unsafe { sift_pg_base::host_result!(sift_jrnl_unique_att(heap.as_ptr(), ioid, &mut att))? };
+        if att != 0 {
+            cands.push((att, ioid));
         }
-        let mut nc = 0usize;
-        for i in 0..nmax {
-            let ioid = *raw_oids.add(i);
-            let mut att = 0;
-            if let Err(e) = sift_pg_base::host_result!(sift_jrnl_unique_att(heap.as_ptr(), ioid, &mut att)) {
-                if !raw_oids.is_null() {
-                    pg_free(raw_oids);
-                }
-                return Err(e);
-            }
-            if att != 0 {
-                *atts.add(nc) = att;
-                *coids.add(nc) = ioid;
-                nc += 1;
-            }
-        }
-        if !raw_oids.is_null() {
-            pg_free(raw_oids);
-        }
-        Ok((atts, coids, nc as i32))
     }
+    Ok(cands)
 }
 pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     journal_oid: u32,
@@ -293,35 +257,15 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     unsafe {
         *att_out = 0;
         let heap_oid = sift_pg_base::sys::pg_relation_id(heap.as_ptr().cast());
-        let (edges, ne) = collect_depend_edges(journal_oid, true, heap_oid)?;
         let (mut found, mut conflict) = (0i16, false);
-        for i in 0..ne {
-            let e = *edges.add(i);
-            let (cedges, nce) = match collect_depend_edges(e.rel, false, 0) {
-                Ok(v) => v,
-                Err(e) => {
-                    if !edges.is_null() {
-                        pg_free(edges);
-                    }
-                    return Err(e);
-                }
-            };
-            for j in 0..nce {
-                let ce = *cedges.add(j);
+        for e in collect_depend_edges(journal_oid, true, heap_oid)? {
+            for ce in collect_depend_edges(e.rel, false, 0)? {
                 if ce.deptype != DEPENDENCY_NORMAL || ce.other_subid != 0 || ce.rel_subid != 0 || ce.rel == journal_oid
                 {
                     continue;
                 }
                 let mut att = 0;
-                if let Err(err) = sift_pg_base::host_result!(sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att)) {
-                    if !cedges.is_null() {
-                        pg_free(cedges);
-                    }
-                    if !edges.is_null() {
-                        pg_free(edges);
-                    }
-                    return Err(err);
-                }
+                sift_pg_base::host_result!(sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att))?;
                 if att == 0 {
                     continue;
                 }
@@ -333,15 +277,9 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                     break;
                 }
             }
-            if !cedges.is_null() {
-                pg_free(cedges);
-            }
             if conflict {
                 break;
             }
-        }
-        if !edges.is_null() {
-            pg_free(edges);
         }
         *att_out = found;
         Ok(())
@@ -353,43 +291,18 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: &mu
             let mut heap = ptr::null_mut();
             sift_pg_base::host_result!(sift_jrnl_heap_open(heap_oid, &mut heap))?;
             let res: Result<(), sift_host::SiftError> = (|| {
-                let (oids, noids) = collect_index_oids(&*heap.cast::<sift_abi::HostRel>())?;
-                for i in 0..noids {
-                    let ioid = *oids.add(i);
+                for ioid in collect_index_oids(&*heap.cast::<sift_abi::HostRel>())? {
                     let mut key = 0;
-                    if let Err(e) = sift_pg_base::host_result!(sift_jrnl_key_att(ioid, &mut key)) {
-                        pg_free(oids);
-                        return Err(e);
-                    }
+                    sift_pg_base::host_result!(sift_jrnl_key_att(ioid, &mut key))?;
                     if key != att {
                         continue;
                     }
-                    let (edges, ne) = match collect_depend_edges(ioid, true, 0) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            pg_free(oids);
-                            return Err(e);
-                        }
-                    };
-                    for j in 0..ne {
-                        let e = *edges.add(j);
+                    for e in collect_depend_edges(ioid, true, 0)? {
                         if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                             continue;
                         }
-                        if let Err(err) =
-                            sift_pg_base::host_result!(sift_jrnl_check_dependency(heap.cast(), e.rel, att))
-                        {
-                            pg_free(edges);
-                            pg_free(oids);
-                            return Err(err);
-                        }
+                        sift_pg_base::host_result!(sift_jrnl_check_dependency(heap.cast(), e.rel, att))?;
                     }
-                    if !edges.is_null() {
-                        pg_free(edges);
-                    }
-                }
-                if !oids.is_null() {
-                    pg_free(oids);
                 }
                 Ok(())
             })();
@@ -405,15 +318,13 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
 ) -> Result<MapSpecSet, sift_host::SiftError> {
     unsafe {
         let mut set = MapSpecSet { specs: [JournalMapSpec::default(); MAP_SPECS_MAX], n: 0, overflow: false };
-        let (edges, ne) = collect_depend_edges(index_oid, true, 0)?;
         let mut n = 0;
-        for i in 0..ne {
-            let e = *edges.add(i);
+        for e in collect_depend_edges(index_oid, true, 0)? {
             if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                 continue;
             }
             let (mut lk, mut k0, mut k1, mut valid) = (0, 0, 0, false);
-            if let Err(err) = sift_pg_base::host_result!(sift_jrnl_lookup_spec(
+            sift_pg_base::host_result!(sift_jrnl_lookup_spec(
                 heap.as_ptr(),
                 e.rel,
                 &mut lk,
@@ -421,12 +332,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                 &mut k1,
                 &mut valid,
                 &mut set.overflow
-            )) {
-                if !edges.is_null() {
-                    pg_free(edges);
-                }
-                return Err(err);
-            }
+            ))?;
             if valid {
                 if n < 64 {
                     sift_f2s3_jrnl_visit(15, 1);
@@ -437,7 +343,6 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                 }
             }
         }
-        sift_pg_base::guard::free_opt(edges);
         Ok(set)
     }
 }

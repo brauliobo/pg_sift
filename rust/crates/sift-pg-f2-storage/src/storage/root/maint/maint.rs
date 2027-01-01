@@ -111,7 +111,6 @@ unsafe fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftEr
                 c"sift leaves part",
                 |e, d| {
                     let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-                    let part = crate::f2::storage::part::base::api::open_part(part)?;
                     let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, lc)?;
                     if !has_cs {
                         if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {

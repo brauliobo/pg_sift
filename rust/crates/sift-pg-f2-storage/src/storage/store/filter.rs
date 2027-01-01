@@ -89,7 +89,14 @@ pub(super) unsafe fn probe_skip(
 pub(super) unsafe fn point_dir(rel: &HostRel, pin: &mut CSiftF2PartPin) -> Result<*mut CPointDir, SiftError> {
     let pin = ptr::from_mut(pin).cast();
     // SAFETY: `rel` is open and caller supplies a live `pin`.
-    unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, &*pin).cast_mut().cast()) }
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, &*pin)
+                .map_or(core::ptr::null(), core::ptr::from_ref)
+                .cast_mut()
+                .cast()
+        })
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn point_candidates(

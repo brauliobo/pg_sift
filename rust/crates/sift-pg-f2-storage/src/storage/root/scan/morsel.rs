@@ -115,21 +115,23 @@ pub(super) unsafe fn par_morsel_begin_rs(
         Ok(())
     }
 }
-unsafe fn get_morsel(scan: &sift_abi::HostIndexScan) -> *mut MorselCxRs {
+unsafe fn get_morsel<'a>(scan: &'a sift_abi::HostIndexScan) -> Option<&'a mut MorselCxRs> {
     let mut morsel = ptr::null_mut();
-    unsafe { f2e_morsel_get(scan.as_ptr().cast(), &mut morsel) };
-    morsel.cast()
+    unsafe {
+        f2e_morsel_get(scan.as_ptr().cast(), &mut morsel);
+        morsel.cast::<MorselCxRs>().as_mut()
+    }
 }
 pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: &[u64]) {
     unsafe {
-        if let Some(m) = get_morsel(scan).as_mut() {
+        if let Some(m) = get_morsel(scan) {
             m.view = view.as_ptr().cast();
         }
     }
 }
 pub(super) unsafe fn par_morsel_set_cdview_rs(scan: &sift_abi::HostIndexScan, cb: HostCallback) {
     unsafe {
-        if let Some(m) = get_morsel(scan).as_mut() {
+        if let Some(m) = get_morsel(scan) {
             m.cdview_read = cb.function;
             m.cdview_arg = cb.argument;
         }
@@ -137,7 +139,7 @@ pub(super) unsafe fn par_morsel_set_cdview_rs(scan: &sift_abi::HostIndexScan, cb
 }
 pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
     unsafe {
-        if let Some(m) = get_morsel(scan).as_mut() {
+        if let Some(m) = get_morsel(scan) {
             m.tids_unneeded = tids_unneeded;
         }
     }
@@ -149,7 +151,7 @@ pub(super) unsafe fn par_morsel_run_rs(
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let m = &mut *get_morsel(scan);
+        let m = get_morsel(scan).ok_or_else(|| sift_host::SiftError::invariant("the scan has no morsel"))?;
         let mut e: SiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         e.part_id = r.part_id;
         e.l0_slab_blk = r.l0_slab_blk;

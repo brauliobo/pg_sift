@@ -212,9 +212,8 @@ unsafe fn move_pieces_locked(
         {
             return Ok(PIECES_SKIPPED);
         }
-        let part_ptr = sift_f2s3_tail_part_open_desc_try(rel, &planned, entry.part_id as u32)?;
-        let part = &*part_ptr;
-        let pexts = opt_slice(part.extents_ptr().cast(), part.hdr().total_extents as usize);
+        let part = sift_f2s3_tail_part_open_desc_try(rel, &planned, entry.part_id as u32)?;
+        let pexts = part.extents();
         let want = tail_blocks_from(pexts, cut);
         if want == 0 && cut != HEADER_ONLY && planned.dv_blk == INVALID_BLOCK_NUMBER {
             return Ok(PIECES_SKIPPED);
@@ -265,7 +264,7 @@ unsafe fn move_pieces_locked(
         if want == 0 && dv.to.is_empty() && cut != HEADER_ONLY {
             return Ok(PIECES_SKIPPED);
         }
-        let mv = sift_f2s3_tail_part_move_try(rel, &*part, cut, &to)?;
+        let mv = sift_f2s3_tail_part_move_try(rel, part, cut, &to)?;
         let ok = publish_move(rel, it, &planned, &mv, &dv)?;
         Ok(if ok { PIECES_MOVED } else { PIECES_SKIPPED })
     }

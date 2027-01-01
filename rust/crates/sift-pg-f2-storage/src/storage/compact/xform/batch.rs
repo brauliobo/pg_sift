@@ -12,6 +12,7 @@ use crate::f2::storage::compact::xform::ops::{
 };
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
+use crate::host::HostBytes;
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::HostRel;
@@ -126,6 +127,7 @@ pub(crate) fn sift_rs_xform_read_event_full(
                 part.section(tag)
                     .ok_or_else(|| corrupt_err(format!("The transformation event part is missing {name}.")))?
                     .read(rel)
+                    .map(HostBytes::into_raw)
             };
             let bytes = unsafe { &mut *read(SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT")? };
             let mut view = parse_event(bytes)?;
@@ -158,7 +160,7 @@ pub(crate) fn sift_rs_xform_read_part_ev(
     if let Some(view) = ev_cache_get_pg(loc, pgen, hblk)? {
         return Ok(Some(view));
     }
-    let bytes = unsafe { &mut *section.read(rel)? };
+    let bytes = unsafe { &mut *section.read(rel)?.into_raw() };
     let view = parse_event(bytes)?;
     XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, bytes));
     Ok(Some(view))
@@ -222,7 +224,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         *ok_out = false;
         let (part_ng, part_nrows) = (part.ngranules(), part.nrows());
         if let Some(section) = part.section(SEC_COMPACT_LINEAGE) {
-            let blob = section.read(rel)?;
+            let blob = section.read(rel)?.into_raw();
             let bslice = &*blob;
             match validate_lineage_blob(bslice) {
                 LineageBlobCheck::Unrecognized => return Ok(()),

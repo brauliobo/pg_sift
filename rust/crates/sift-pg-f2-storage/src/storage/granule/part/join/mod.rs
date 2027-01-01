@@ -46,7 +46,7 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
 }
 fn read_sec<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(sec) = p.section(tag) else { return Ok(None) };
-    let bytes = sec.read(rel)?;
+    let bytes = sec.read(rel)?.into_raw();
     Ok(Some(unsafe { &*bytes }))
 }
 fn join_section<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16, need: u64) -> Result<&'a [u8], SiftError> {

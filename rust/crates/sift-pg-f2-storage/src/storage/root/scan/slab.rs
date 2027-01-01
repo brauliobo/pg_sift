@@ -138,12 +138,12 @@ pub(super) unsafe fn slab_locate_rs(
 unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
     unsafe { crate::f2::storage::part::prune::sift_f2_entry_overlaps(&*e.cast(), &*arg.cast()) }
 }
-pub(super) unsafe fn slab_hydrated_rs(
+pub(super) unsafe fn slab_hydrated_rs<'a>(
     rel: &HostRel,
-    mcxt: McxtRef<'_>,
+    mcxt: McxtRef<'a>,
     keys: Option<&CF2KeySet>,
     flush_stage: bool,
-) -> Result<*const CSiftPlanSnapshot, sift_host::SiftError> {
+) -> Result<&'a CSiftPlanSnapshot, sift_host::SiftError> {
     unsafe {
         if flush_stage && sift_stage_has_pending(rel.as_ptr()) {
             sift_r3_stage_flush(rel.as_ptr())?;
@@ -154,7 +154,7 @@ pub(super) unsafe fn slab_hydrated_rs(
             });
             f2e_slab_plan(rel.as_ptr(), mcxt.as_ptr(), callback, arg, output, eb)
         })?;
-        Ok(plan_out.cast())
+        plan_out.cast::<CSiftPlanSnapshot>().as_ref().ok_or_else(|| sift_host::SiftError::invariant("no slab plan"))
     }
 }
 pub(super) unsafe fn slab_flush_part_rs(

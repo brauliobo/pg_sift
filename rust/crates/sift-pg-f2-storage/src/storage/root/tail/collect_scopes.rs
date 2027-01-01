@@ -1,11 +1,12 @@
-use super::collect::{admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add};
+use super::collect::{admit_holder, inline_extents_of, movable_part, part_open_try, tail_add};
 use super::prims::{
     CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_LIVE,
     TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mf_scopes_try,
     sift_f2s3_tail_scope_extent_open_try, sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
 };
 use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
-use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::abi::PartViewRef;
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
@@ -37,66 +38,64 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                 continue;
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
-            let open_res = (|| -> Result<(*mut CSiftPart, Vec<Extent>, *const c_void), SiftError> {
+            let open_res = (|| -> Result<(PartViewRef<'_>, Vec<Extent>, *const c_void), SiftError> {
                 let part = part_open_try(rel, sref.header_blk, sref.meta_gen, 0)?;
-                let ext = if resuming { Vec::new() } else { part_blocks_try(&*part)? };
-                let root = sift_part_section(part, SEC_SCOPE_ROOT);
+                let ext = if resuming { Vec::new() } else { part.blocks() };
+                let root = sift_part_section(part.as_ptr(), SEC_SCOPE_ROOT);
                 Ok((part, ext, root.cast()))
             })();
             drop(_mcxt);
             let (part, ext, root) = open_res?;
-            let pr = &*part;
             let mut item = CTailItem {
                 scope_ord: c_int::from(sref.scope_ord),
                 generation: sref.meta_gen,
                 scope_header: sref.header_blk,
-                inline_extents: inline_extents_of(pr),
+                inline_extents: inline_extents_of(part),
                 ..CTailItem::default()
             };
             let need_scope_holder = if resuming { (*t.resume).chunk == 0 } else { true };
             if need_scope_holder {
-                if !admit_holder(t, part.as_ref(), 0) {
+                if !admit_holder(t, Some(part), 0) {
                     (*t.resume).scope = i as i32;
                     break;
                 }
-                let mv = movable_part(t, part.as_ref());
+                let mv = movable_part(t, Some(part));
                 tail_add(t, ranges, TAIL_SCOPE, item, &ext, mv)?;
             }
             if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-                if !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+                if !sift_part_section(part.as_ptr(), SEC_TRANSFORM_EVENT).is_null() {
                     let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                     let mut paused = false;
                     let xres = (|| -> Result<(), SiftError> {
                         let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
                         let mut ok = false;
-                        sift_f2s3_tail_xform_root_try(rel, pr, &mut rv, &mut ok)?;
+                        sift_f2s3_tail_xform_root_try(rel, part, &mut rv, &mut ok)?;
                         if ok {
                             let lres = (|| -> Result<(), SiftError> {
                                 let ndir = rv.dir_hdr.ndir;
                                 let start_j = if resuming { (*t.resume).chunk.saturating_sub(1) } else { 0 };
-                                let extra = 1 + u64::try_from(pr.nextlist_pages()).unwrap_or(0);
+                                let extra = 1 + u64::try_from(part.nextlist_pages()).unwrap_or(0);
                                 for j in start_j..ndir {
                                     let at_limit = resuming && t.n == (*t.resume).limit;
                                     let de = *rv.dir.add(j as usize);
-                                    let ep = if at_limit {
-                                        ptr::null_mut()
-                                    } else {
-                                        part_open_try(rel, de.header_blk, de.event_gen, 0)?
-                                    };
-                                    if !admit_holder(t, ep.as_ref(), extra) {
+                                    let ep = (!at_limit)
+                                        .then(|| part_open_try(rel, de.header_blk, de.event_gen, 0))
+                                        .transpose()?;
+                                    if !admit_holder(t, ep, extra) {
                                         (*t.resume).scope = i as i32;
                                         (*t.resume).chunk = j + 1;
                                         paused = true;
                                         return Ok(());
                                     }
-                                    let cext = if resuming { Vec::new() } else { part_blocks_try(&*ep)? };
+                                    let ep = ep.ok_or_else(|| corrupt_err("The part is not open."))?;
+                                    let cext = if resuming { Vec::new() } else { ep.blocks() };
                                     let mut ci = item;
                                     ci.scope_ord = c_int::from(SIFT_SCOPE_LINEAGE_ORD);
                                     ci.scope_slot = j;
                                     ci.generation = de.event_gen;
                                     ci.scope_header = de.header_blk;
-                                    ci.inline_extents = inline_extents_of(&*ep);
-                                    let mv = movable_part(t, ep.as_ref());
+                                    ci.inline_extents = inline_extents_of(ep);
+                                    let mv = movable_part(t, Some(ep));
                                     tail_add(t, ranges, TAIL_SCOPE_CHUNK, ci, &cext, mv)?;
                                 }
                                 Ok(())
@@ -117,12 +116,12 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                 let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
                 sift_pg_base::host_result!(sift_f2s3_tail_scope_root_read_try(
                     rel.as_ptr(),
-                    part,
+                    part.as_ptr(),
                     root.cast(),
                     &mut chunks_ptr,
                     &mut count
                 ))?;
-                for ex in pr.extents() {
+                for ex in part.extents() {
                     item.scope_root_blocks += u64::from(ex.nblocks);
                 }
                 let start_j = if resuming {
@@ -149,19 +148,21 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                     if !at_limit {
                         sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel.as_ptr(), ce, &mut chunk))?;
                     }
-                    let extra = item.scope_root_blocks + 1 + u64::try_from(pr.nextlist_pages()).unwrap_or(0);
-                    if !admit_holder(t, chunk.as_ref(), extra) {
+                    let chunk = PartViewRef::from_ptr(chunk);
+                    let extra = item.scope_root_blocks + 1 + u64::try_from(part.nextlist_pages()).unwrap_or(0);
+                    if !admit_holder(t, chunk, extra) {
                         (*t.resume).scope = i as i32;
                         (*t.resume).chunk = j + 1;
                         return Ok(());
                     }
-                    let cext = if resuming { Vec::new() } else { part_blocks_try(&*chunk)? };
+                    let chunk = chunk.ok_or_else(|| corrupt_err("The part is not open."))?;
+                    let cext = if resuming { Vec::new() } else { chunk.blocks() };
                     let mut ci = item;
                     ci.generation = ce.chunk_gen;
-                    ci.scope_header = (*chunk).header_blk;
+                    ci.scope_header = chunk.header_blk();
                     ci.scope_slot = j;
-                    ci.inline_extents = inline_extents_of(&*chunk);
-                    let mv = movable_part(t, chunk.as_ref());
+                    ci.inline_extents = inline_extents_of(chunk);
+                    let mv = movable_part(t, Some(chunk));
                     let add_res = tail_add(t, ranges, TAIL_SCOPE_CHUNK, ci, &cext, mv);
                     drop(_tmp_mcxt);
                     drop(tmp_guard);

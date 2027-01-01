@@ -1,4 +1,5 @@
 use super::prims::CScopeChunkExtent;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
@@ -6,14 +7,14 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_f2s3_tail_xform_root_try(
     rel: &HostRel,
-    part: &CSiftPart,
+    part: PartViewRef<'_>,
     rv_out: &mut CSiftTransformRootView,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let hblk = part.header_blk;
-        let pgen = part.hdr().part_gen;
+        let hblk = part.header_blk();
+        let pgen = part.part_gen();
         if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(rel, hblk, pgen, rv_out)? {
             *ok_out = true;
             return Ok(());
@@ -22,7 +23,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
             crate::f2::storage::part::base::api::sift_r3_part_read_section(
                 rel.as_ptr(),
-                part,
+                part.as_ptr(),
                 sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
                 output,
                 &mut raw,

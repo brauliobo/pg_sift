@@ -160,19 +160,15 @@ pub unsafe fn sift_f2_slab_locate_tid(
         })
     }
 }
-unsafe fn slab_view_impl(
+unsafe fn slab_view_impl<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
-    snap_in: &CSiftPlanSnapshot,
-    mcxt: McxtRef<'_>,
-) -> Result<*const CSiftPlanSnapshot, SiftError> {
+    snap_in: &'a CSiftPlanSnapshot,
+    mcxt: McxtRef<'a>,
+) -> Result<&'a CSiftPlanSnapshot, SiftError> {
     unsafe {
-        let snap = if snap_in.tails.is_null() {
-            sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)?
-        } else {
-            ptr::from_ref(snap_in)
-        };
-        let sr = &*snap;
+        let snap = if snap_in.tails.is_null() { sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)? } else { snap_in };
+        let sr = snap;
         let npart = usize::try_from(sr.npartitions).unwrap_or(0);
         let mut view: *mut CSiftPlanSnapshot = ptr::null_mut();
         for i in 0..npart {
@@ -210,22 +206,23 @@ unsafe fn slab_view_impl(
             list.parts = parts;
             list.nparts += 1;
         }
-        Ok(if !view.is_null() { view } else { snap })
+        Ok(view.as_ref().unwrap_or(snap))
     }
 }
-pub unsafe fn sift_f2_slab_view(
+pub unsafe fn sift_f2_slab_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
-    snap: &CSiftPlanSnapshot,
-    mcxt: McxtRef<'_>,
-) -> *const CSiftPlanSnapshot {
+    snap: &'a CSiftPlanSnapshot,
+    mcxt: McxtRef<'a>,
+) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
         pg_rs_call_out(rel.as_ptr(), ptr::from_ref(snap), |out, eb| {
             run_ffi(eb, || {
-                *out = slab_view_impl(rel, store, snap, mcxt)?;
+                *out = ptr::from_ref(slab_view_impl(rel, store, snap, mcxt)?);
                 Ok(())
             })
         })
+        .as_ref()
     }
 }
 pub unsafe fn view_matching_res(
@@ -237,21 +234,22 @@ pub unsafe fn view_matching_res(
     unsafe {
         let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, keys, true)?;
         let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
-        let vres = slab_view_impl(rel, store, &*snap, mcxt);
+        let vres = slab_view_impl(rel, store, snap, mcxt).map(ptr::from_ref);
         drop(_mcxt_caller);
         vres
     }
 }
-pub unsafe fn sift_f2_view(
+pub unsafe fn sift_f2_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
-    mcxt: McxtRef<'_>,
-) -> *const CSiftPlanSnapshot {
+    mcxt: McxtRef<'a>,
+) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
         pg_result_out(rel.as_ptr(), ptr::null(), |out| {
             *out = view_matching_res(rel, store, None, mcxt)?;
             Ok(())
         })
+        .as_ref()
     }
 }
 pub unsafe fn sift_f2_parallel_view(
@@ -261,12 +259,12 @@ pub unsafe fn sift_f2_parallel_view(
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         if sift_r3_host_recovery_in_progress() {
-            return sift_f2_view(rel, store, mcxt);
+            return sift_f2_view(rel, store, mcxt).map_or(ptr::null(), ptr::from_ref);
         }
         pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
             run_ffi(eb, || {
                 let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, None, true)?;
-                let sr = &*snap;
+                let sr = snap;
                 let npart = usize::try_from(sr.npartitions).unwrap_or(0);
                 let (mut saw_slab, mut unflushed) = (false, false);
                 for i in 0..npart {
@@ -280,9 +278,9 @@ pub unsafe fn sift_f2_parallel_view(
                 }
                 if unflushed || saw_slab {
                     let snap2 = sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)?;
-                    *out = if unflushed { slab_view_impl(rel, store, &*snap2, mcxt)? } else { snap2 };
+                    *out = ptr::from_ref(if unflushed { slab_view_impl(rel, store, snap2, mcxt)? } else { snap2 });
                 } else {
-                    *out = snap;
+                    *out = ptr::from_ref(snap);
                 }
                 Ok(())
             })

@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
-use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
@@ -156,10 +155,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         if has_l0 {
                             t.slab_partitions += 1;
                         }
-                        let (pd_ptr, np) = mf_read_parts(&*rel, ent)?;
-                        let npu = usize::try_from(np).unwrap_or(0);
-                        for p in 0..npu {
-                            let d = &*pd_ptr.cast::<CSiftPartDesc>().add(p);
+                        for d in &mf_read_parts(&*rel, ent)? {
                             t.parts += 1;
                             let tier = (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level) as usize)
                                 .min(TIER_SLOTS - 1);
@@ -175,13 +171,12 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 t.remote_bytes += d.nbytes;
                                 continue;
                             }
-                            let part_ptr = sift_f2s3_chk_part_open_try(&*rel, d, ent.part_id as u32)?;
-                            let part = crate::f2::storage::part::base::api::open_part(part_ptr)?;
+                            let part = sift_f2s3_chk_part_open_try(&*rel, d, ent.part_id as u32)?;
                             t.granules += u64::from(part.hdr().ngranules);
                             for (si, row) in SECTIONS.iter().enumerate() {
                                 let mut found = false;
                                 for &tag in row.tags {
-                                    let sec = sift_part_section(part_ptr, tag);
+                                    let sec = sift_part_section(part.as_ptr(), tag);
                                     if !sec.is_null() {
                                         found = true;
                                         t.sec_bytes[si] +=
@@ -219,7 +214,6 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 }
                             }
                         }
-                        pg_free(pd_ptr);
                     }
                     pg_free(mr.entries);
                     Ok(())

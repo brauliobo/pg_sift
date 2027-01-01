@@ -291,6 +291,12 @@ impl<'a> PartViewRef<'a> {
     }
 
     #[inline]
+    pub fn nextlist_pages(&self) -> c_int {
+        // SAFETY: as in `hdr`.
+        unsafe { self.raw.as_ref() }.nextlist_pages()
+    }
+
+    #[inline]
     pub fn secdir(&self) -> &'a [CSecDirEntry] {
         unsafe { self.raw.as_ref().secdir() }
     }

@@ -10,11 +10,12 @@ use crate::f2::storage::granule::core::{
 use crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
 use crate::f2::storage::l0::delvec::CDv;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream};
+use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
     bound_datum, col_def_has_path, col_def_label, dir_rows_vec, encode_key, find_parts_rs, for_each_part_rs,
     fsm_check_rs, manifest_check, open_idx_share_nolock, open_part_granule_rs, part_open_rs, part_tail_read_rs,
-    pending_dead_vec_rs, read_all_partitions, read_parts_vec,
+    pending_dead_vec_rs, read_all_partitions,
 };
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
@@ -279,7 +280,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let schema = &*fc.schema.cast::<CF2tColSchema>();
         let (_, entries) = read_all_partitions(rel.raw())?;
         for e in &entries {
-            let parts = read_parts_vec(rel.raw(), e)?;
+            let parts = mf_read_parts(&*rel.raw(), e)?;
             let pend = pending_dead_vec_rs(rel.raw(), e, snap)?;
             for pd in &parts {
                 let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;

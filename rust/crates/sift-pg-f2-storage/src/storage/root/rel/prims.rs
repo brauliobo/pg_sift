@@ -179,12 +179,20 @@ pub(super) fn rel_val_info(vr: &CColValueWire, kind: i32) -> CSiftCell {
     cell
 }
 pub(super) use leaf::f2r_scope_order as sift_f2s3_rel_scope_key_order_try;
-pub(super) unsafe fn rel_build_prep(index: &HostRel) -> Result<(CRelBuildCtx, *mut CColDefInfo, *mut bool), SiftError> {
+pub(super) unsafe fn rel_build_prep(index: &HostRel) -> Result<(CRelBuildCtx, Vec<CColDefInfo>, Vec<bool>), SiftError> {
     let mut ctx = CRelBuildCtx::default();
     let c = host_out(leaf::RootBuildRel::default(), |out, err| unsafe {
         leaf::f2r_build_rel(index.as_ptr(), (&raw mut ctx).cast(), out, err)
     })?;
-    Ok((ctx, c.defs.cast(), c.is_json))
+    let n = usize::try_from(ctx.schema_ncols).unwrap_or(0);
+    unsafe {
+        let ptr: *const CColDefInfo = c.defs.cast();
+        let defs = sift_pg_base::guard::opt_slice(ptr, n).to_vec();
+        let is_json = sift_pg_base::guard::opt_slice(c.is_json, n).to_vec();
+        sift_pg_base::guard::free_opt(c.defs);
+        sift_pg_base::guard::free_opt(c.is_json);
+        Ok((ctx, defs, is_json))
+    }
 }
 pub(super) fn rel_spec_sizes() -> leaf::RootRelSizes {
     let mut c = leaf::RootRelSizes::default();

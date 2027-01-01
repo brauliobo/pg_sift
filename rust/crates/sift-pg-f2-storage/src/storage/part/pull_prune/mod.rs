@@ -37,7 +37,8 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves, sift_f2d_router_part_ngranules,
     sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
 };
-use crate::f2::storage::root::stor::{schema_of, sift_f2d_f2_rel};
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::stor::schema_of;
 pub(super) struct PullPruneView<'a> {
     pub index: &'a HostRel,
     pub part: Option<&'a sift_pg_col::host::types::CSiftPart>,
@@ -114,7 +115,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
             let ok = sift_f2d_cfilt_compile(cf.add(k).cast(), cdef, pk);
             *cf_ok.add(k) = ok;
         }
-        let f = sift_f2d_f2_rel(index);
+        let f = sift_f2_rel(index.as_ptr());
         let ks_ok = sift_rs_f2_key_set(
             index,
             &*f.cast(),
@@ -170,7 +171,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         )?;
         let cd_flags = if tv.has_col_delta { tv.col_delta.flags } else { 0 };
         let clean = sift_f2_time_window_clean_flags(cd_flags, &prr.win);
-        let f = sift_f2d_f2_rel(index);
+        let f = sift_f2_rel(index.as_ptr());
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&(&*f).spec));
         Ok(!sift_f2_entry_meets_time(ptr::from_ref(e).cast(), &clean)
             && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast(), keys, &prr.win, sig))

@@ -7,9 +7,10 @@ use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::part::base::wide::sift_wide_disk_bytes;
 use crate::f2::storage::part::pin_scan::{pin_dyn_part, sift_rs_f2_scan_pin};
 use crate::f2::storage::part::sec_comp::{section_decoded_size, sift_blocked_sec_stats, sift_blocked_sec_stats_reset};
+use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::test_sql::common::{
     col_meta_read, for_each_part_rs, part_open_desc_rs, part_open_view_rs, part_read_granule_rs,
-    part_read_sec_bytes_rs, part_section_data_rs, part_sections_rs, read_all_partitions, read_parts_vec,
+    part_read_sec_bytes_rs, part_section_data_rs, part_sections_rs, read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i64, arg_string, d_bool,
@@ -235,7 +236,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let is_rpack = matches!(mode.as_str(), "rowpack_meta" | "rowpack_block");
         let (_, entries) = read_all_partitions(rel.raw())?;
         for e in &entries {
-            let parts = read_parts_vec(rel.raw(), e)?;
+            let parts = mf_read_parts(&*rel.raw(), e)?;
             for pd in &parts {
                 if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
                     continue;

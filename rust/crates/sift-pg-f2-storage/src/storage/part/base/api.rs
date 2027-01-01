@@ -112,7 +112,7 @@ pub unsafe fn sift_r3_part_read_section(
         run_ffi(err, || {
             *out = ptr::null_mut();
             if let Some(sec) = open_part(part)?.section(tag) {
-                let bytes = sec.read(&*rel)?;
+                let bytes = sec.read(&*rel)?.into_raw();
                 (*len_out, *out) = (bytes.len() as u64, bytes.cast());
             }
             Ok(())
@@ -298,6 +298,6 @@ pub unsafe fn sift_r3_wide_prefetch_pages(
 pub unsafe fn part_section<'a>(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     unsafe { open_part(part)? }
         .section(tag)
-        .map(|section| section.read(rel).map(|bytes| unsafe { &*bytes }))
+        .map(|section| section.read(rel).map(|bytes| unsafe { &*bytes.into_raw() }))
         .transpose()
 }
