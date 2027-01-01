@@ -241,12 +241,14 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         // SAFETY: PostgreSQL passes live planner objects for the duration of the hook.
         unsafe {
             sift_pg_base::pg::planning::planning(r.cast(), |query| {
+                let Some(in_ref) = query.given(in_rel.cast()) else {
+                    return Ok(());
+                };
                 let r_ref = query.root();
                 let touches = sift_query_touches_sift(r_ref);
                 if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
                     return Ok(());
                 }
-                let in_ref = query.required(in_rel.cast())?;
                 let out_ref = query.required(out_rel.cast())?;
                 let done = pg_try(|| {
                     let prev_level = sift_agg_refuse_enter_level(qlevel);

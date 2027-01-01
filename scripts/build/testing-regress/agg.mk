@@ -531,6 +531,7 @@ TESTING_REGRESS += agg/security_barrier_rls
 TESTING_REGRESS += agg/serial_because
 TESTING_REGRESS += agg/serializable_locks
 TESTING_REGRESS += agg/set_array_f1
+TESTING_REGRESS += agg/set_ops_of_indexed_tables
 TESTING_REGRESS += agg/sets_fold
 TESTING_REGRESS += agg/sets_fold_duplicate
 TESTING_REGRESS += agg/sets_unnest_distinct
