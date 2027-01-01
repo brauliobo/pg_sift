@@ -19,21 +19,22 @@ pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: &SiftScopeBuildSpecC, out: &m
     fill_refresh_spec_info(&*spec, &mut *out);
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_flush_stats(job: &RustRefreshJob<'_>, stats: *mut sift_abi::HostScopeBuildStats) {
-    if stats.is_null() {
-        return;
-    }
+pub unsafe fn sift_f2a_rjob_flush_stats(
+    job: &RustRefreshJob<'_>,
+    stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
+) {
+    let Some(st) = stats else { return };
     #[cfg(feature = "testing")]
-    unsafe {
-        let j = &*job;
-        let st = &mut *stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>();
+    {
+        let j = job;
+
         st.exact_posting_hit_granules += j.exact_posting_hit_granules;
         st.granules_after_part_expand += j.granules_after_part_expand;
         st.granules_after_key_expand += j.granules_after_key_expand;
         st.em_repair_rows += j.em_repair_rows;
     }
     #[cfg(not(feature = "testing"))]
-    let _ = job;
+    let _ = (job, st);
 }
 
 #[inline]
@@ -208,16 +209,16 @@ pub unsafe fn sift_f2a_bld_base_bins_of(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_stats_copy(vb: &RustScopeBuild, stats: *mut sift_abi::HostScopeBuildStats) {
-    if stats.is_null() {
-        return;
-    }
+pub unsafe fn sift_f2a_bld_stats_copy(
+    vb: &RustScopeBuild,
+    stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
+) {
+    let Some(st) = stats else { return };
     unsafe {
         let b = &*vb;
-        (*stats.cast::<SiftScopeBuildStatsBaseC>()).core = b.stats_core;
+        (*core::ptr::from_mut(st).cast::<SiftScopeBuildStatsBaseC>()).core = b.stats_core;
         #[cfg(feature = "testing")]
         {
-            let st = &mut *stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>();
             st.before_evict = st.before_evict.max(b.testing_before_evict as u64);
         }
     }

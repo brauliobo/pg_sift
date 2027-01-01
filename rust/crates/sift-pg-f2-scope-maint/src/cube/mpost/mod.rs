@@ -18,7 +18,6 @@ use crate::f2::cube::wire::{WireCursor, put_var};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod serialize;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;

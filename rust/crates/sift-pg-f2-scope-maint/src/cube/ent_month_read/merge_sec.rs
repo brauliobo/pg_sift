@@ -18,7 +18,7 @@ unsafe fn advance_secheap(heap: &mut Vec<usize>, cur: &mut [EmSecCur<'_>], idx: 
 }
 
 pub unsafe fn sift_rs_f2a_em_split(
-    job: *const c_void,
+    job: &crate::cube::abi::SiftScopeMergeJobC,
     cuts: &mut [i64],
     np: u32,
     n_out: &mut u32,
@@ -26,16 +26,12 @@ pub unsafe fn sift_rs_f2a_em_split(
     unsafe {
         sift_f2a_phase_visit_em_read(0);
         *n_out = 0;
-        let mut nsrc = 0u32;
-        let mut metas: *const *const SiftScopeMetaC = ptr::null();
-        sift_f2a_merge_job_em_metas(&*job.cast(), &mut nsrc, &mut metas)?;
         let mut largest = Section::EMPTY;
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut sources = 0u32;
         let mut total = 0u64;
-        let metas_s = sift_pg_base::guard::opt_slice(metas, (nsrc) as usize);
-        for s in 0..nsrc {
-            let m = &*(metas_s[s as usize]);
+        for source in sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize) {
+            let m = &*source.meta;
             if (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
                 return Ok(());
             }

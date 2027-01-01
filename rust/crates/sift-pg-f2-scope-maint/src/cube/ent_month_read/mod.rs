@@ -3,8 +3,8 @@ use crate::f2::cube::abi::{
     EM_FENCE, EmKeyC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
     SIFT_SLA_SKIP, SIFT_SMETA_ENTITY_MONTH, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeMetaC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeShapeC, record_bytes, sift_f2a_em_default_pool_limit, sift_f2a_merge_job_em_metas,
-    sift_f2a_phase_visit_em_read, sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
+    SiftScopeShapeC, record_bytes, sift_f2a_em_default_pool_limit, sift_f2a_phase_visit_em_read,
+    sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free};
 use crate::f2::cube::cubewire::{
@@ -22,9 +22,8 @@ use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::SiftStatus;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;

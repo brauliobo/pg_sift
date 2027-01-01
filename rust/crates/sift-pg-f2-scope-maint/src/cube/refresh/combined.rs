@@ -117,10 +117,9 @@ unsafe fn finish_part_swap_job(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
-    plans: *mut SiftCubeKeyPlanC,
     keys: &[i64],
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    mut stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
@@ -134,15 +133,13 @@ unsafe fn finish_part_swap_job(
                 job.total_granules,
                 job.all_lo,
                 job.all_hi,
-                opt_slice(plans, nkeys as usize),
+                opt_slice(job.plans, nkeys as usize),
                 &mut pass,
                 &mut npass,
             );
         }
         let mut rebuild = false;
         if status.is_ok() {
-            job.plans = plans;
-            job.nplans = nkeys;
             job.pass = pass;
             job.npass = npass;
             let mut live = 0u64;
@@ -163,7 +160,7 @@ unsafe fn finish_part_swap_job(
                 let reason = if rebuild {
                     Some(c"rebuild_cost")
                 } else {
-                    let plans = sift_pg_base::guard::opt_slice(plans, nkeys as usize);
+                    let plans = sift_pg_base::guard::opt_slice(job.plans, nkeys as usize);
                     let total_mask: u64 = plans.iter().map(|plan| u64::from(plan.nmask)).sum();
                     rebuild = sinfo.has_defer_rebuild && sinfo.mem_budget > 0 && total_mask > sinfo.mem_budget / 4;
                     rebuild.then_some(c"refresh_budget")
@@ -173,16 +170,14 @@ unsafe fn finish_part_swap_job(
                         old,
                         spec,
                         pm,
-                        sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize),
-                        job.part_ids,
-                        job.part_phys_first,
-                        job.nparts,
+                        PartMap::from_raw(job.parts, job.part_ids, job.nparts),
+                        sift_pg_base::guard::some_slice(job.part_phys_first, job.nparts as usize),
                         src,
                         stats,
-                        reason.as_ptr(),
+                        reason,
                     );
                 } else {
-                    status = sift_rs_f2a_refresh_run(job, src, stats);
+                    status = sift_rs_f2a_refresh_run(job, src, stats.as_deref_mut());
                     if status.is_ok() {
                         sift_f2a_rjob_flush_stats(job, stats);
                     }
@@ -191,8 +186,7 @@ unsafe fn finish_part_swap_job(
         }
 
         pfree(pass);
-        job.plans = plans;
-        job.nplans = nkeys;
+
         let _ = sift_rs_f2a_refresh_free_plans(job);
         pfree(job.parts);
         pfree(job.part_ids);
@@ -219,7 +213,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
         let mut retired = Vec::new();
         let job = &mut RustRefreshJob::new(old, spec, pm);
         let mut proceed = false;
-        prepare_part_swap(old, spec, pm, swap, src, stats, job, &mut retired, &mut proceed)?;
+        prepare_part_swap(
+            old,
+            spec,
+            pm,
+            swap,
+            src,
+            stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
+            job,
+            &mut retired,
+            &mut proceed,
+        )?;
         if !proceed {
             return Ok(());
         };
@@ -304,7 +308,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             }
         }
         if status.is_ok() {
-            status = finish_part_swap_job(job, old, spec, pm, plans, &keys, src, stats);
+            job.plans = plans;
+            job.nplans = keys.len() as u32;
+            status = finish_part_swap_job(
+                job,
+                old,
+                spec,
+                pm,
+                &keys,
+                src,
+                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
+            );
         }
 
         status
@@ -324,7 +338,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         let mut retired = Vec::new();
         let job = &mut RustRefreshJob::new(old, spec, pm);
         let mut proceed = false;
-        prepare_part_swap(old, spec, pm, swap, src, stats, job, &mut retired, &mut proceed)?;
+        prepare_part_swap(
+            old,
+            spec,
+            pm,
+            swap,
+            src,
+            stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
+            job,
+            &mut retired,
+            &mut proceed,
+        )?;
         if !proceed {
             return Ok(());
         };
@@ -434,7 +458,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
             status = sift_rs_f2a_refresh_job_changed(job, dirty);
         }
         if status.is_ok() {
-            status = finish_part_swap_job(job, old, spec, pm, plans, &keys, src, stats);
+            job.plans = plans;
+            job.nplans = keys.len() as u32;
+            status = finish_part_swap_job(
+                job,
+                old,
+                spec,
+                pm,
+                &keys,
+                src,
+                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
+            );
         }
 
         status

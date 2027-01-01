@@ -77,37 +77,30 @@ unsafe fn append_postings(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
-    w: *mut SiftMpostWriterC,
+    w: &mut SiftMpostWriterC,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
         let dsec = sift_scpool_section(&*wr.data.as_ptr().cast::<SiftScopePoolC>());
-        let (mut rdep_buf, mut rdep_len) = (ptr::null_mut(), 0u64);
-        if sift_f2_cube::pcontrib_order::mpost_should_build_rdep(wr.nparts, wr.nblocks) {
-            sift_f2a_mpost_build_rdep(w, dsec, &mut rdep_buf, &mut rdep_len)?;
-        }
+        let rdep = if sift_f2_cube::pcontrib_order::mpost_should_build_rdep(wr.nparts, wr.nblocks) {
+            sift_f2a_mpost_build_rdep(wr, dsec)?
+        } else {
+            None
+        };
         let mut hdr = SiftMemberPostHdrC {
             magic: if wr.use_v2 { SIFT_MPOST_V2_MAGIC } else { SIFT_MPOST_MAGIC },
             version: if wr.use_v2 { SIFT_MPOST_V2_VER } else { SIFT_MPOST_VER },
-            flags: if !rdep_buf.is_null() { SIFT_MPOST_HDR_RDEP } else { 0 },
+            flags: if rdep.is_some() { SIFT_MPOST_HDR_RDEP } else { 0 },
             nparts: wr.nparts,
-            reserved: rdep_len as u32,
+            reserved: rdep.as_ref().map_or(0, |bytes| bytes.len() as u32),
             parts_off: size_of::<SiftMemberPostHdrC>() as u64,
             blocks_off: 0,
             data_off: 0,
         };
         hdr.blocks_off = hdr.parts_off + u64::from(wr.nparts) * (size_of::<SiftMemberPostPartC>() as u64);
         hdr.data_off = hdr.blocks_off + u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64);
-        let written = append_postings(
-            out_pool,
-            &hdr,
-            wr,
-            dsec,
-            sift_pg_base::guard::opt_slice(rdep_buf.cast(), rdep_len as usize),
-        );
-        pfree(rdep_buf);
-        written?;
+        append_postings(out_pool, &hdr, wr, dsec, rdep.as_deref().unwrap_or_default())?;
         Ok(sift_scpool_section(out_pool))
     }
 }

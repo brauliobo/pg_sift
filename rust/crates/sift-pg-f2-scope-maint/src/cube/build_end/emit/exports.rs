@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
             (&mut *pb).live_cx = ptr::null_mut();
         }
         sift_f2a_bld_mem_end(&mut *b);
-        sift_f2a_bld_stats_copy(b, stats);
+        sift_f2a_bld_stats_copy(b, stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut());
         (*b).closed = true;
         sift_f2a_mcxt_delete((*b).mcxt);
         Ok(())

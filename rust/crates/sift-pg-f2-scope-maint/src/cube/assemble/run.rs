@@ -6,7 +6,7 @@ use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_refresh_run(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();

@@ -131,10 +131,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             status = sift_rs_f2a_refresh_job_changed(job, dirty);
         }
         if status.is_ok() {
-            status = sift_rs_f2a_refresh_run(job, src, stats);
+            status =
+                sift_rs_f2a_refresh_run(job, src, stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut());
         }
         if status.is_ok() {
-            sift_f2a_rjob_flush_stats(job, stats);
+            sift_f2a_rjob_flush_stats(job, stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut());
         }
 
         pfree(pass);
@@ -232,7 +233,7 @@ pub(super) unsafe fn prepare_part_swap(
     pm: &SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     retired_out: &mut Vec<SiftScopeGranRangeC>,
     proceed_out: &mut bool,
@@ -325,13 +326,11 @@ pub(super) unsafe fn prepare_part_swap(
                 old,
                 spec,
                 pm,
-                sift_pg_base::guard::opt_slice(parts, nparts as usize),
-                part_ids,
-                part_phys_first,
-                nparts,
+                PartMap::from_raw(parts, part_ids, nparts),
+                sift_pg_base::guard::some_slice(part_phys_first, nparts as usize),
                 src,
                 stats,
-                c"part_compaction".as_ptr(),
+                c"part_compaction",
             );
             pfree(parts);
             pfree(part_ids);

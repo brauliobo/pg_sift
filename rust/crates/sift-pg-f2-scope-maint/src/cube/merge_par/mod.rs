@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
         let target_items = max_items.min(12 * (np as u32));
         sift_f2a_par_plan_next_order_init(plan);
-        sift_rs_f2a_em_split(job.cast(), &mut pr.em_cuts, (np as u32).min(jr.nsrc), &mut pr.em_ranges)?;
+        sift_rs_f2a_em_split(jr, &mut pr.em_cuts, (np as u32).min(jr.nsrc), &mut pr.em_ranges)?;
         if target_items < 2 || total_l1 < 64 {
             *ok_out = pr.em_ranges > 0;
             return Ok(());
