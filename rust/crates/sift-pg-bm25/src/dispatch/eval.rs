@@ -147,7 +147,7 @@ pub(crate) unsafe fn eval_state_open_dir<'a>(
         let cfg = index_analyzer_config(index)?;
         pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index.as_ptr(), p1: dir_ptr, u0: u64::from(cfg.hash))
             .try_call()?;
-        let analyzer = core::ptr::NonNull::from(&mut *analyzer_in(RsAnalyzer::open(cfg)?, mcxt));
+        let analyzer = core::ptr::NonNull::from(analyzer_in(RsAnalyzer::open(cfg)?, mcxt));
         let nsegs = crate::dispatch::live::pg_dir_segs(&*dir_ptr.cast()).len().max(1);
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
         s.write(CSiftIndexState {

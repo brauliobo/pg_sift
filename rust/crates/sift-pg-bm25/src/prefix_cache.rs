@@ -266,8 +266,8 @@ pub fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_prefix_cache_put(
-    rel: *const CRelFileLocator,
+pub fn sift_rs_prefix_cache_put(
+    rel: &CRelFileLocator,
     seg_gen: u64,
     header_blk: u32,
     live_ndocs: u64,
@@ -275,25 +275,22 @@ pub unsafe fn sift_rs_prefix_cache_put(
     sb_hi: u32,
     scoring: bool,
     min_bound: c_int,
-    key: *const c_char,
-    keylen: c_int,
-    info: *const SiftTermInfo,
-    blob: *const u8,
+    key: &[u8],
+    info: &SiftTermInfo,
+    blob: Option<&[u8]>,
     left_out: u8,
     nterms: u64,
     limit_bytes: usize,
     tick: u64,
     stress: bool,
 ) {
-    unsafe {
-        if key.is_null() || keylen <= 0 || limit_bytes == 0 {
-            return;
-        }
-        let (rel_v, key_bytes, info_v) =
-            (*rel, sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen.max(0) as usize), *info);
-        let blob_len = if blob.is_null() { 0usize } else { info_v.post_len as usize };
+    if key.is_empty() || limit_bytes == 0 {
+        return;
+    }
+        let (rel_v, key_bytes, info_v) = (*rel, key, *info);
+        let blob_len = blob.map_or(0, |b| b.len());
         let entry_bytes =
-            core::mem::size_of::<PrefixEntry>() + if blob.is_null() { 0 } else { blob_len + SIFT_KERN_PAD };
+            core::mem::size_of::<PrefixEntry>() + if blob.is_none() { 0 } else { blob_len + SIFT_KERN_PAD };
         let pk = PrefixKey {
             rel: rel_v,
             seg_gen,
@@ -312,12 +309,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
         if !cache.ensure_room(limit_bytes, entry_bytes, stress) {
             return;
         }
-        let aligned = if blob.is_null() {
-            None
-        } else {
-            let src = sift_pg_base::guard::opt_slice(blob, blob_len);
-            Some(AlignedBlob::from_padded(src))
-        };
+        let aligned = blob.map(AlignedBlob::from_padded);
         let id = cache.next_id;
         cache.next_id += 1;
         cache.by_key.insert(pk.clone(), id);
@@ -335,6 +327,5 @@ pub unsafe fn sift_rs_prefix_cache_put(
                 pins: 0,
             },
         );
-        cache.lru.total_bytes += entry_bytes;
-    }
+    cache.lru.total_bytes += entry_bytes;
 }

@@ -196,8 +196,7 @@ unsafe fn union_seg(
         let (blob, pinned) = crate::wmemo_prefix_api::prefix_union(
             seg,
             &*l.m,
-            l.wide_key,
-            l.wide_keylen,
+            opt_slice(l.wide_key.cast(), l.wide_keylen.max(0) as usize),
             &rf,
             p.scoring && l.scoring,
             min_bound,

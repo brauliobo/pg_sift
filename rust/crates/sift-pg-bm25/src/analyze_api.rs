@@ -89,11 +89,13 @@ unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
 ///
 /// # Safety
 /// `context` must be a memory context. Can raise an error.
-pub(crate) unsafe fn analyzer_in(analyzer: RsAnalyzer, context: Option<&sift_abi::HostMemCtx>) -> *mut RsAnalyzer {
+pub(crate) fn analyzer_in<'a>(analyzer: RsAnalyzer, context: Option<&'a sift_abi::HostMemCtx>) -> &'a mut RsAnalyzer {
     let analyzer = Box::into_raw(Box::new(analyzer));
     // SAFETY: the context owns the value from here on.
-    unsafe { rs_register_drop(crate::host::context_ptr(context), analyzer.cast(), drop_analyzer) };
-    analyzer
+    unsafe {
+        rs_register_drop(crate::host::context_ptr(context), analyzer.cast(), drop_analyzer);
+        crate::host::in_context(context.expect("analyzer context"), analyzer)
+    }
 }
 
 pub unsafe extern "C" fn sift_analyzer_create(
@@ -101,7 +103,7 @@ pub unsafe extern "C" fn sift_analyzer_create(
     context: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
     // SAFETY: the caller passes a configuration and a memory context.
-    unsafe { analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context.as_ref()) }
+    unsafe { core::ptr::from_mut(analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context.as_ref())) }
 }
 
 pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {

@@ -118,7 +118,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let keylen = tail_wide_key_rs(node_ref, &mut key);
             if keylen > 0 {
                 if p.scoring && !p.recheck && leaf_scoring {
-                    if crate::wmemo_prefix_api::sift_wide_memo_check(p, key.as_ptr().cast(), keylen, lim) {
+                    if crate::wmemo_prefix_api::sift_wide_memo_check(p, &key[..keylen as usize], lim) {
                         tail_defer_leaf_rs(p, &mut *l_ptr)?;
                         return Ok(());
                     }
@@ -130,8 +130,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                         if sb_lo <= sb_hi
                             && !crate::wmemo_prefix_api::sift_prefix_cache_has(
                                 seg,
-                                key.as_ptr().cast(),
-                                keylen,
+                                &key[..keylen as usize],
                                 p.scoring && leaf_scoring,
                                 0,
                                 sb_lo,
