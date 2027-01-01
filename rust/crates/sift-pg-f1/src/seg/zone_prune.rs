@@ -3,7 +3,7 @@ use crate::abi::bm::{
     DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS,
     SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
-use crate::common::{align8, align8_u64, host_out};
+use crate::common::{align8_u64, host_out};
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
@@ -20,14 +20,14 @@ use crate::seg::{
     sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
-use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLD_ASTEXT;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::host::types::{LeafStatsBlock, ZoneWords, Zones};
 const SET_STATS_UNITS: u32 = 64;
 const OVF_STATS_UNITS: u32 = 4;
 #[inline]
@@ -115,189 +115,152 @@ pub unsafe fn sift_lst_leaf(
     lo: *mut i64,
     hi: *mut i64,
 ) {
+    unsafe {
+        let len = nsb as usize;
+        let zones = Zones {
+            sum: opt_slice(z.sum, len),
+            min: opt_slice(z.min, len),
+            max: opt_slice(z.max, len),
+            nnull: opt_slice(z.nnull, len),
+            nvals: opt_slice(z.nvals, len),
+            flags: opt_slice(z.flags, len),
+            any_inl: z.any_inl,
+            any_ovf: z.any_ovf,
+            ..Default::default()
+        };
+        let n = if lo.is_null() { 0 } else { sift_lst_nsample(nsb) as usize };
+        let samples = (opt_slice_mut(lo, n), opt_slice_mut(hi, n));
+        *out = stats_record(def, format, &zones, samples);
+    }
+}
+fn stats_record(def: &SiftColDef, format: i32, zones: &Zones<'_>, samples: (&mut [i64], &mut [i64])) -> LstLeafC {
+    let nsb = zones.flags.len() as u32;
     let mut a = SiftColLeafStatsC::default();
     leaf_stats_init(&mut a);
-    unsafe {
-        let zones = Zones::new(z, nsb as usize);
-        zone_stats(def, format, &zones, &mut a);
-        let (zr, mut fl) = (z, 0u32);
-        if a.has_range {
-            fl |= LST_HAS_RANGE;
-        }
-        if a.has_sum {
-            fl |= LST_HAS_SUM;
-        }
-        if a.has_ovf {
-            fl |= LST_HAS_OVF;
-        }
-        if a.has_jnull {
-            fl |= LST_HAS_JNULL;
-        }
-        if a.nokinds {
-            fl |= LST_NOKINDS;
-        }
-        if zr.any_inl {
-            fl |= LST_ANY_INL;
-        }
-        if zr.any_ovf {
-            fl |= LST_ANY_OVF;
-        }
-        *out = LstLeafC {
-            nvals: a.nvals,
-            nnull: a.nnull,
-            sum: a.sum,
-            span: a.span,
-            nzone: a.nzone,
-            novf: a.novf,
-            min: a.min,
-            max: a.max,
-            sample_off: 0,
-            flags: fl,
-            pad: 0,
-        };
-        if !lo.is_null() {
-            let ns = sift_lst_nsample(nsb);
-            let st = lst_stride(nsb);
-            let lo_sl = opt_slice_mut(lo, ns as usize);
-            let hi_sl = opt_slice_mut(hi, ns as usize);
-            for k in 0..ns {
-                let (l, h) = sample_zone(&zones, k * st);
-                lo_sl[k as usize] = l;
-                hi_sl[k as usize] = h;
-            }
+    zone_stats(def, format, zones, &mut a);
+    let mut fl = 0u32;
+    if a.has_range {
+        fl |= LST_HAS_RANGE;
+    }
+    if a.has_sum {
+        fl |= LST_HAS_SUM;
+    }
+    if a.has_ovf {
+        fl |= LST_HAS_OVF;
+    }
+    if a.has_jnull {
+        fl |= LST_HAS_JNULL;
+    }
+    if a.nokinds {
+        fl |= LST_NOKINDS;
+    }
+    if zones.any_inl {
+        fl |= LST_ANY_INL;
+    }
+    if zones.any_ovf {
+        fl |= LST_ANY_OVF;
+    }
+    let out = LstLeafC {
+        nvals: a.nvals,
+        nnull: a.nnull,
+        sum: a.sum,
+        span: a.span,
+        nzone: a.nzone,
+        novf: a.novf,
+        min: a.min,
+        max: a.max,
+        sample_off: 0,
+        flags: fl,
+        pad: 0,
+    };
+    if !samples.0.is_empty() {
+        let st = lst_stride(nsb);
+        let (lo, hi) = samples;
+        for (k, (l, h)) in lo.iter_mut().zip(hi).enumerate() {
+            (*l, *h) = sample_zone(zones, k as u32 * st);
         }
     }
+    out
 }
-pub(super) struct Zones<'a> {
-    pub sum: &'a [i64],
-    pub min: &'a [i64],
-    pub max: &'a [i64],
-    pub nnull: &'a [u32],
-    pub nvals: &'a [u32],
-    pub flags: &'a [u32],
-    pub set: &'a [[u64; 4]],
-    pub any_inl: bool,
-    pub any_ovf: bool,
-}
-impl<'a> Zones<'a> {
-    pub(super) unsafe fn new(raw: &'a ZoneArraysC, len: usize) -> Self {
-        unsafe {
-            Self {
-                sum: opt_slice(raw.sum, len),
-                min: opt_slice(raw.min, len),
-                max: opt_slice(raw.max, len),
-                nnull: opt_slice(raw.nnull, len),
-                nvals: opt_slice(raw.nvals, len),
-                flags: opt_slice(raw.flags, len),
-                set: opt_slice(raw.set, len),
-                any_inl: raw.any_inl,
-                any_ovf: raw.any_ovf,
-            }
+fn zone_words<'s>(memory: McxtRef<'s>, zones: &Zones<'_>) -> Result<ZoneWords<'s>, SiftError> {
+    let nw = zones.flags.len().div_ceil(64);
+    let (min, max) = memory.alloc_zeroed_slice::<i64>(2 * nw)?.split_at_mut(nw);
+    let bad = memory.alloc_zeroed_slice::<u64>(nw.div_ceil(64))?;
+    for (w, flags) in zones.flags.chunks(64).enumerate() {
+        let units = w * 64..w * 64 + flags.len();
+        min[w] = zones.min[units.clone()].iter().copied().fold(i64::MAX, i64::min);
+        max[w] = zones.max[units].iter().copied().fold(i64::MIN, i64::max);
+        if flags.iter().any(|f| f & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE) != 0) {
+            bad[w / 64] |= 1u64 << (w % 64);
         }
     }
+    Ok(ZoneWords { min, max, bad })
 }
-unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
-    unsafe {
-        let nw = (nsb as usize).div_ceil(64);
-        let (wmin, wmax, wbad) = {
-            let wm: *mut i64 = host_alloc(cx, 2 * nw * size_of::<i64>(), 8, false).cast();
-            let wx = wm.add(nw);
-            let wb: *mut u64 = host_alloc(cx, nw.div_ceil(64) * size_of::<u64>(), 8, true).cast();
-            (wm, wx, wb)
-        };
-        let zones = Zones::new(z, nsb as usize);
-        let bad = opt_slice_mut(wbad, nw.div_ceil(64));
-        let wmin_sl = opt_slice_mut(wmin, nw);
-        let wmax_sl = opt_slice_mut(wmax, nw);
-        for w in 0..nw {
-            let mut mn = i64::MAX;
-            let mut mx = i64::MIN;
-            let end = (nsb as usize).min((w + 1) * 64);
-            for u in (w * 64)..end {
-                let zv_min = zones.min[u];
-                let zv_max = zones.max[u];
-                if zv_min < mn {
-                    mn = zv_min;
-                }
-                if zv_max > mx {
-                    mx = zv_max;
-                }
-                if (zones.flags[u] & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0 {
-                    bad[w / 64] |= 1u64 << (w % 64);
-                }
-            }
-            wmin_sl[w] = mn;
-            wmax_sl[w] = mx;
-        }
-        z.wmin = wmin;
-        z.wmax = wmax;
-        z.wbad = wbad;
+fn zone_block(block: &[i64], n: usize) -> Zones<'_> {
+    let (min, rest) = block.split_at(n);
+    let (max, rest) = rest.split_at(n);
+    let (sum, rest) = rest.split_at(n);
+    let (counts, sets) = rest.split_at((3 * n).div_ceil(2));
+    // SAFETY: both ranges start on an eight-byte boundary. The counts may have one trailing padding word.
+    let (_, counts, _) = unsafe { counts.align_to::<u32>() };
+    let (_, set, _) = unsafe { sets.align_to::<[u64; 4]>() };
+    let (nnull, counts) = counts.split_at(n);
+    let (nvals, flags) = counts.split_at(n);
+    let flags = &flags[..n];
+    let combined = flags.iter().fold(0, |bits, f| bits | f);
+    Zones {
+        min,
+        max,
+        sum,
+        nnull,
+        nvals,
+        flags,
+        set,
+        words: None,
+        any_ovf: combined & SIFT_COLZ_OVERFLOW != 0,
+        any_inl: combined & SIFT_COLZ_INLINE != 0,
     }
 }
-pub(crate) fn zone_arrays(seg: Segment<'_>, col: c_int) -> Result<*const ZoneArraysC, SiftError> {
-    let ncols = seg.columns().len();
+fn read_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, SiftError> {
     let c = col as usize;
-    if seg.leaf(col).zones.is_null() && head_cached() {
-        // SAFETY: `seg` is an open segment.
-        let zones = unsafe { sift_cseg_zones_find(seg.as_ptr().cast(), col).cast() };
-        seg.change_leaf(col, |leaf| leaf.zones = zones);
+    let def = &seg.columns()[c];
+    let sec = seg.section(SIFT_SEC_DICTIDX);
+    let sz = zone_block_size(def, seg.nsb);
+    let off = read_leaf_offset_table(seg, sec.off, seg.columns().len(), ZONES_MAGIC, "ZONES")?[c];
+    if !off.is_multiple_of(8) || !super::pagg::seg_within(sec.len, off, sz as u64, 0) {
+        return Err(seg_corrupt(format!("The zones of leaf {col} ({off}, {sz} bytes) lie outside the section.")));
     }
-    if seg.leaf(col).zones.is_null() {
-        let def = &seg.columns()[c];
-        let sec = seg.section(SIFT_SEC_DICTIDX);
-        let sz = zone_block_size(def, seg.nsb);
-        // SAFETY: `seg.mcxt` is live.
-        let cx = unsafe { super::sets::create_small_mcxt(seg.mcxt, c"sift cache segment zones")? };
-        let tab = read_leaf_offset_table(seg, sec.off, ncols, ZONES_MAGIC, "ZONES")?;
-        let off = tab[c];
-        if !off.is_multiple_of(8) || off + (sz as u64) > sec.len {
-            return Err(seg_corrupt(format!("The zones of leaf {col} ({off}, {sz} bytes) lie outside the section.")));
-        }
-        let nsb = seg.nsb as usize;
-        // SAFETY: `cx` is a fresh context that owns `z` and `blk` for the segment or cache lifetime.
-        let z: *mut ZoneArraysC = unsafe {
-            let z: *mut ZoneArraysC = host_alloc(cx, size_of::<ZoneArraysC>(), 8, true).cast();
-            let blk: *mut u8 = host_alloc(cx, sz.max(1), 8, false).cast();
-            seg.read(sec.off + off, opt_slice_mut(blk, sz))?;
-            let zr = &mut *z;
-            let mn = blk.cast::<i64>();
-            let mx = mn.add(nsb);
-            let sum = mx.add(nsb);
-            let nnull = sum.add(nsb).cast::<u32>();
-            let nvals = nnull.add(nsb);
-            let flags = nvals.add(nsb);
-            zr.min = mn;
-            zr.max = mx;
-            zr.sum = sum;
-            zr.nnull = nnull;
-            zr.nvals = nvals;
-            zr.flags = flags;
-            if def.store == SIFT_COLS_STR {
-                let set_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>()));
-                zr.set = blk.add(set_off).cast();
-            }
-            for &f in opt_slice(flags, nsb) {
-                zr.any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
-                zr.any_inl |= (f & SIFT_COLZ_INLINE) != 0;
-            }
-            if def.store != SIFT_COLS_STR && seg.nsb > 64 {
-                zone_words(cx, zr, seg.nsb);
-            }
-            z
-        };
-        seg.change_leaf(col, |leaf| leaf.zones = z);
-        if head_cached() {
-            // SAFETY: `cx` owns `z` and is handed to the zone cache.
-            unsafe { sift_cseg_zones_keep(seg.as_ptr().cast(), col, cx, z.cast()) };
-        }
+    // SAFETY: the segment owns this child context until the cache takes it and pins the entry for the segment.
+    let memory = unsafe { McxtRef::from_raw(super::sets::create_small_mcxt(seg.mcxt, c"sift cache segment zones")?) };
+    let block = memory.alloc_zeroed_slice::<i64>(sz / 8)?;
+    seg.read(sec.off + off, block)?;
+    let mut zones = zone_block(block, seg.nsb as usize);
+    if def.store != SIFT_COLS_STR && seg.nsb > 64 {
+        zones.words = Some(zone_words(memory, &zones)?);
     }
-    Ok(seg.leaf(col).zones)
+    let zones = memory.alloc(zones)?;
+    if head_cached() {
+        // SAFETY: this opaque slot stores only Zones and owns all of its backing slices.
+        unsafe { sift_cseg_zones_keep(seg.as_ptr().cast(), col, memory.as_ptr(), ptr::from_mut(zones).cast()) };
+    }
+    Ok(zones)
 }
-/// The zones of leaf `col`.
-pub(super) fn leaf_zones(seg: Segment<'_>, col: c_int) -> Result<Zones<'_>, SiftError> {
-    let raw = zone_arrays(seg, col)?;
-    // SAFETY: the segment is open, its zones stay with it, and they have one value for each unit.
-    Ok(unsafe { Zones::new(&*raw, seg.nsb as usize) })
+pub(super) fn leaf_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, SiftError> {
+    if let Some(zones) = seg.leaf(col).zones {
+        return Ok(zones);
+    }
+    let cached = if head_cached() {
+        // SAFETY: a hit pins the zones and their backing context until the segment closes.
+        unsafe { sift_cseg_zones_find(seg.as_ptr().cast(), col).cast::<Zones<'_>>().as_ref() }
+    } else {
+        None
+    };
+    let zones = match cached {
+        Some(zones) => zones,
+        None => read_zones(seg, col)?,
+    };
+    seg.change_leaf(col, |leaf| leaf.zones = Some(zones));
+    Ok(zones)
 }
 pub(crate) fn leaf_zone(seg: Segment<'_>, col: c_int, u: u32) -> Result<SiftCZoneC, SiftError> {
     let z = leaf_zones(seg, col)?;
@@ -411,94 +374,65 @@ fn sample_overflow(seg: Segment<'_>, col: c_int, z: &Zones<'_>, acc: &mut SiftCo
     }
     Ok(())
 }
-pub(crate) fn lst_block(seg: Segment<'_>) -> Result<*const u8, SiftError> {
-    let pv = seg.state();
-    if !pv.lst_read.get() {
-        pv.lst_read.set(true);
-        if (seg.entry.flags & SIFT_SEG_LSTATS) != 0 {
-            let d = seg.section(SIFT_SEC_DOCMAP);
-            let at = align8_u64(d.off + d.len);
-            let size = payload_bytes(seg.npages());
-            if at + (size_of::<LstHeaderC>() as u64) > size {
-                return Err(seg_corrupt(format!(
-                    "The directory entry says the segment has leaf statistics, the stream ends at {size}."
-                )));
-            }
-            let h: LstHeaderC = seg.read_one(at)?;
-            let ncols = seg.columns().len() as u32;
-            if h.magic != LST_MAGIC
-                || h.ncols != ncols
-                || h.nsb != seg.nsb
-                || h.nsample != sift_lst_nsample(seg.nsb)
-                || h.len < (size_of::<LstHeaderC>() as u64) + u64::from(h.ncols) * (size_of::<LstLeafC>() as u64)
-                || at + h.len > size
-            {
-                return Err(seg_corrupt(format!(
-                    "The leaf statistics (0x{:08x}, {} leaves, {} units, {} bytes) do not fit the segment.",
-                    h.magic, h.ncols, h.nsb, h.len
-                )));
-            }
-            // SAFETY: `seg.mcxt` is live; `blk` lives as long as the segment.
-            let blk: *mut u8 = unsafe {
-                let blk: *mut u8 = host_alloc(seg.mcxt, h.len as usize, 8, false).cast();
-                seg.read(at, opt_slice_mut(blk, h.len as usize))?;
-                blk
-            };
-            pv.lst.set(blk);
-        }
+pub(super) fn lst_block(seg: Segment<'_>) -> Result<Option<LeafStatsBlock<'_>>, SiftError> {
+    if seg.entry.flags & SIFT_SEG_LSTATS == 0 {
+        return Ok(None);
     }
-    Ok(pv.lst.get())
+    let slot = &seg.state().lst;
+    if let Some(block) = slot.get() {
+        return Ok(Some(block));
+    }
+    let d = seg.section(SIFT_SEC_DOCMAP);
+    let at = align8_u64(d.off + d.len);
+    let size = payload_bytes(seg.npages());
+    if at + (size_of::<LstHeaderC>() as u64) > size {
+        return Err(seg_corrupt(format!(
+            "The directory entry says the segment has leaf statistics, the stream ends at {size}."
+        )));
+    }
+    let h: LstHeaderC = seg.read_one(at)?;
+    let ncols = seg.columns().len() as u32;
+    if h.magic != LST_MAGIC
+        || h.ncols != ncols
+        || h.nsb != seg.nsb
+        || h.nsample != sift_lst_nsample(seg.nsb)
+        || h.len < (size_of::<LstHeaderC>() as u64) + u64::from(h.ncols) * (size_of::<LstLeafC>() as u64)
+        || h.len > size - at
+    {
+        return Err(seg_corrupt(format!(
+            "The leaf statistics (0x{:08x}, {} leaves, {} units, {} bytes) do not fit the segment.",
+            h.magic, h.ncols, h.nsb, h.len
+        )));
+    }
+    let data = seg.memory().alloc_zeroed_slice::<i64>(h.len as usize / 8)?;
+    seg.read(at, data)?;
+    let records = &data[size_of::<LstHeaderC>() / 8..];
+    // SAFETY: the aligned records contain only numbers, and the header bounds the leaf count.
+    let (_, records, _) = unsafe { records.align_to::<LstLeafC>() };
+    let block = LeafStatsBlock { leaves: &records[..ncols as usize], data, nsample: h.nsample as usize };
+    slot.set(Some(block));
+    Ok(Some(block))
 }
-#[inline]
-unsafe fn lst_leaf_ref<'a>(blk: *const u8, col: usize) -> &'a LstLeafC {
-    unsafe {
-        let leaves: *const LstLeafC = blk.add(size_of::<LstHeaderC>()).cast();
-        &opt_slice(leaves, col + 1)[col]
-    }
-}
-pub(crate) unsafe fn lst_sample(blk: *const u8, col: usize) -> *const i64 {
-    unsafe {
-        let h = &*blk.cast::<LstHeaderC>();
-        let off = lst_leaf_ref(blk, col).sample_off;
-        if off == 0 || !off.is_multiple_of(8) || off + 2 * u64::from(h.nsample) * (size_of::<i64>() as u64) > h.len {
-            return ptr::null();
-        }
-        blk.add(off as usize).cast::<i64>()
-    }
+fn leaf_bits(leaf: &LstLeafC) -> &[u64] {
+    // SAFETY: the aligned wire record contains only numbers and no padding. Compare floating-point bits exactly.
+    unsafe { core::slice::from_ref(leaf).align_to::<u64>().1 }
 }
 pub(crate) fn verify_lst(seg: Segment<'_>) -> Result<(), SiftError> {
-    let blk = lst_block(seg)?;
-    if blk.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `blk` was validated by `lst_block` and lives in `seg.mcxt`.
-    unsafe {
-        let ns = (&*blk.cast::<LstHeaderC>()).nsample as usize;
-        for (c, def) in seg.columns().iter().enumerate() {
-            let have = lst_leaf_ref(blk, c);
-            let smp = lst_sample(blk, c);
-            let sampled = sift_lst_sampled(def);
-            if sampled != (have.sample_off != 0) || (have.sample_off != 0 && smp.is_null()) {
-                let kind = if have.sample_off != 0 { "a" } else { "no" };
-                return Err(seg_corrupt(format!("The leaf statistics of leaf {c} have {kind} sample.")));
-            }
-            let mut buf = if smp.is_null() { Vec::new() } else { vec![0i64; 2 * ns] };
-            let lo = if buf.is_empty() { ptr::null_mut() } else { buf.as_mut_ptr() };
-            let hi = if buf.is_empty() { ptr::null_mut() } else { lo.add(ns) };
-            let za = zone_arrays(seg, c as i32)?;
-            let mut want = LstLeafC::default();
-            sift_lst_leaf(def, i32::from(seg.entry.format), seg.nsb, &*za, &mut want, lo, hi);
-            want.sample_off = have.sample_off;
-            let want_bytes: *const u8 = (&raw const want).cast();
-            let have_bytes: *const u8 = (have as *const LstLeafC).cast();
-            let same_leaf =
-                opt_slice(want_bytes, size_of::<LstLeafC>()) == opt_slice(have_bytes, size_of::<LstLeafC>());
-            let same_smp = buf.is_empty() || opt_slice(smp, 2 * ns) == buf.as_slice();
-            if !same_leaf || !same_smp {
-                return Err(seg_corrupt(format!(
-                    "The leaf statistics of leaf {c} differ from the zones of its units."
-                )));
-            }
+    let Some(block) = lst_block(seg)? else { return Ok(()) };
+    for (c, def) in seg.columns().iter().enumerate() {
+        let have = &block.leaves[c];
+        let sample = block.sample(c);
+        if sift_lst_sampled(def) != (have.sample_off != 0) || (have.sample_off != 0 && sample.is_none()) {
+            let kind = if have.sample_off != 0 { "a" } else { "no" };
+            return Err(seg_corrupt(format!("The leaf statistics of leaf {c} have {kind} sample.")));
+        }
+        let sample = sample.unwrap_or_default();
+        let mut buf = vec![0i64; sample.len()];
+        let zones = leaf_zones(seg, c as i32)?;
+        let mut want = stats_record(def, i32::from(seg.entry.format), zones, buf.split_at_mut(sample.len() / 2));
+        want.sample_off = have.sample_off;
+        if leaf_bits(&want) != leaf_bits(have) || buf != sample {
+            return Err(seg_corrupt(format!("The leaf statistics of leaf {c} differ from the zones of its units.")));
         }
     }
     Ok(())
@@ -506,9 +440,7 @@ pub(crate) fn verify_lst(seg: Segment<'_>) -> Result<(), SiftError> {
 pub(crate) fn leaf_stats(seg: Segment<'_>, col: c_int, acc: &mut SiftColLeafStatsC) -> Result<(), SiftError> {
     let c = col as usize;
     let def = &seg.columns()[c];
-    let blk = lst_block(seg)?;
-    // SAFETY: `blk` is null or validated by `lst_block` in `seg.mcxt`.
-    let l = if blk.is_null() { None } else { Some(unsafe { lst_leaf_ref(blk, c) }) };
+    let l = lst_block(seg)?.map(|block| &block.leaves[c]);
     let inl = if let Some(l) = l.filter(|l| (l.flags & LST_ANY_OVF) == 0) {
         acc.nunits += f64::from(seg.nsb);
         acc.nvals += l.nvals;
@@ -531,9 +463,9 @@ pub(crate) fn leaf_stats(seg: Segment<'_>, col: c_int, acc: &mut SiftColLeafStat
         (l.flags & LST_ANY_INL) != 0
     } else {
         let z = leaf_zones(seg, col)?;
-        zone_stats(def, i32::from(seg.entry.format), &z, acc);
+        zone_stats(def, i32::from(seg.entry.format), z, acc);
         if z.any_ovf {
-            sample_overflow(seg, col, &z, acc)?;
+            sample_overflow(seg, col, z, acc)?;
         }
         z.any_inl
     };

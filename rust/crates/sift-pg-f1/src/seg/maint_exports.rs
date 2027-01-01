@@ -6,7 +6,7 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC};
 use crate::seg::core::{cseg_live, cseg_unit_view, unit_dirty};
 use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
-use crate::seg::zone_prune::zone_arrays;
+use crate::seg::zone_prune::leaf_zones;
 use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -51,11 +51,8 @@ pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
                     if stale {
                         break;
                     }
-                    let z = &*zone_arrays(seg, c as i32)?;
-                    if !z.any_ovf
-                        || (opt_slice(z.flags, seg.nsb as usize)[u as usize] & SIFT_COLZ_OVERFLOW) == 0
-                        || !unit_dirty(seg, u)?
-                    {
+                    let z = leaf_zones(seg, c as i32)?;
+                    if !z.any_ovf || (z.flags[u as usize] & SIFT_COLZ_OVERFLOW) == 0 || !unit_dirty(seg, u)? {
                         continue;
                     }
                     if !decoded {
@@ -90,8 +87,8 @@ pub(crate) unsafe fn reap_overflow(
                 let u = u_idx as u32;
                 let mut flagged = false;
                 for c in 0..ncols {
-                    let z = &*zone_arrays(seg, c as i32)?;
-                    flagged |= z.any_ovf && (opt_slice(z.flags, seg.nsb as usize)[u_idx] & SIFT_COLZ_OVERFLOW) != 0;
+                    let z = leaf_zones(seg, c as i32)?;
+                    flagged |= z.any_ovf && (z.flags[u_idx] & SIFT_COLZ_OVERFLOW) != 0;
                 }
                 if !flagged {
                     continue;

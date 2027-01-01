@@ -3,7 +3,7 @@ use super::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
     SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC,
     SiftCPackParC, SiftCStrPosC, SiftCSuperLeafC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC,
-    SuperHeaderC, VersUnitC, ZoneArraysC,
+    SuperHeaderC, VersUnitC,
 };
 #[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
@@ -25,6 +25,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_col_api::f1_store_abi_types::{
     DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC, SiftWbufSetStatsC,
 };
+use sift_f1_store::abi_bm_abi_types::LstLeafC;
 use sift_f1_store::mirror::Mirror;
 use sift_f1_store::seg_net_records::{NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
@@ -288,6 +289,25 @@ impl fmt::Debug for LeafBlobs<'_> {
 pub const fn as_cells<T>(values: &mut [T]) -> &[Cell<T>] {
     Cell::from_mut(values).as_slice_of_cells()
 }
+#[derive(Debug, Default)]
+pub struct Zones<'a> {
+    pub sum: &'a [i64],
+    pub min: &'a [i64],
+    pub max: &'a [i64],
+    pub nnull: &'a [u32],
+    pub nvals: &'a [u32],
+    pub flags: &'a [u32],
+    pub set: &'a [[u64; 4]],
+    pub words: Option<ZoneWords<'a>>,
+    pub any_inl: bool,
+    pub any_ovf: bool,
+}
+#[derive(Debug)]
+pub struct ZoneWords<'a> {
+    pub min: &'a [i64],
+    pub max: &'a [i64],
+    pub bad: &'a [u64],
+}
 /// What an open segment keeps for one leaf, each part read on first use.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SegLeaf<'cx> {
@@ -298,7 +318,7 @@ pub struct SegLeaf<'cx> {
     /// Null after `look_checked`: the dictionary is not of the form that single entries are read from.
     pub look: *mut DictLookC,
     pub look_checked: bool,
-    pub zones: *mut ZoneArraysC,
+    pub zones: Option<&'cx Zones<'cx>>,
     /// The records of an INT leaf over the groups of the superunit block.
     pub supers: Option<&'cx [SiftCSuperLeafC]>,
     pub key_table: Option<&'cx SiftCHistDimC>,
@@ -315,6 +335,21 @@ pub struct NetSidecar<'cx> {
 impl fmt::Debug for NetSidecar<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NetSidecar").field("at", &self.at).field("header", &self.header).finish_non_exhaustive()
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct LeafStatsBlock<'a> {
+    pub leaves: &'a [LstLeafC],
+    pub data: &'a [i64],
+    pub nsample: usize,
+}
+impl<'a> LeafStatsBlock<'a> {
+    pub fn sample(self, col: usize) -> Option<&'a [i64]> {
+        let off = self.leaves[col].sample_off;
+        if off == 0 || !off.is_multiple_of(8) {
+            return None;
+        }
+        self.data.get((off / 8) as usize..)?.get(..2 * self.nsample)
     }
 }
 pub type UnitBuffer = PgSlice<'static, Cell<core::mem::MaybeUninit<u8>>>;
@@ -341,9 +376,7 @@ pub struct SegPriv<'cx> {
     pub mirror_sound: Cell<bool>,
     /// The segment's head, which keeps that check for the backend.
     pub head: Cell<Option<&'cx SegHeadC>>,
-    /// The leaf statistics block (LstHeader first), NULL: the segment has none
-    pub lst: Cell<*const u8>,
-    pub lst_read: Cell<bool>,
+    pub lst: Cell<Option<LeafStatsBlock<'cx>>>,
     pub cube: UnitBlobs<'cx>,
     /// The superunit block, once looked for.
     pub super_units: Cell<Option<Option<&'cx SuperUnits<'cx>>>>,

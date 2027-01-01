@@ -1,5 +1,5 @@
 //! Prunes segment units using zone maps, set summaries, and pre-aggregation census.
-use crate::abi::bm::{LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC};
+use crate::abi::bm::{SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS};
 use crate::core::ctest::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL, COL_TEST_NOT_RANGE,
     COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SiftCTestC, sift_ctest_zone,
@@ -13,16 +13,14 @@ use crate::seg::gorder::sub::{gord_dirent, gord_leaf};
 use crate::seg::pagg::{unit_cube, unit_ecube};
 use crate::seg::segment::Segment;
 use crate::seg::sets::prune_sets;
-use crate::seg::zone_prune::{
-    Zones, kinds_exact, leaf_stats, leaf_stats_init, lst_block, lst_sample, sample_zone, zone_arrays,
-};
+use crate::seg::zone_prune::{kinds_exact, leaf_stats, leaf_stats_init, leaf_zones, lst_block, sample_zone};
 use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::sorted::set_meets_i64;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_col::host::types::Zones;
 use sift_simd::codec::{zone_notnull, zone_range, zone_set};
 pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
 pub(crate) fn gorder_chunks(seg: Segment<'_>, col: c_int, flags: u32, complete_only: bool) -> Result<f64, SiftError> {
@@ -80,58 +78,44 @@ unsafe fn sample_offer(zs: &mut SiftColZonesC) -> bool {
 pub(crate) unsafe fn zone_sample(seg: Segment<'_>, zsr: &mut SiftColZonesC) -> Result<(), SiftError> {
     unsafe {
         let ncols = seg.columns().len().min(zsr.ncols as usize);
-        let blk = lst_block(seg)?;
-        let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
-        let mut fast = !blk.is_null();
-        let zs_lo = opt_slice(zsr.lo, ncols);
-        for (c, slot) in smp.iter_mut().enumerate().take(ncols) {
-            if !zs_lo[c].is_null() && fast {
-                *slot = lst_sample(blk, c);
-                if slot.is_null() {
-                    fast = false;
+        let lows = opt_slice(zsr.lo, ncols);
+        let highs = opt_slice(zsr.hi, ncols);
+        #[derive(Clone, Copy)]
+        enum Source<'a> {
+            Sample(&'a [i64]),
+            Zones(&'a Zones<'a>),
+        }
+        let mut sources = [None; SIFT_COL_MAX_COLS];
+        let block = lst_block(seg)?.filter(|block| {
+            lows.iter().enumerate().all(|(c, lo)| {
+                if lo.is_null() {
+                    return true;
+                }
+                sources[c] = block.sample(c).map(Source::Sample);
+                sources[c].is_some()
+            })
+        });
+        if block.is_none() {
+            for (c, lo) in lows.iter().enumerate() {
+                if !lo.is_null() {
+                    sources[c] = Some(Source::Zones(leaf_zones(seg, c as i32)?));
                 }
             }
         }
-        if fast {
-            let ns = (&*blk.cast::<LstHeaderC>()).nsample as usize;
-            for k in 0..ns {
-                if !sample_offer(zsr) {
-                    continue;
-                }
-                let dst = zsr.n as usize;
-                let lo_arr = opt_slice(zsr.lo, ncols);
-                let hi_arr = opt_slice(zsr.hi, ncols);
-                for (c, &sp) in smp.iter().enumerate().take(ncols) {
-                    if !sp.is_null() {
-                        let sp_sl = opt_slice(sp, 2 * ns);
-                        opt_slice_mut(lo_arr[c], dst + 1)[dst] = sp_sl[k];
-                        opt_slice_mut(hi_arr[c], dst + 1)[dst] = sp_sl[ns + k];
-                    }
-                }
-                zsr.n += 1;
-            }
-            zsr.units += u64::from(seg.nsb);
-            return Ok(());
-        }
-        let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
-        for (c, slot) in z.iter_mut().enumerate().take(ncols) {
-            if !zs_lo[c].is_null() {
-                *slot = zone_arrays(seg, c as i32)?;
-            }
-        }
-        for u in 0..seg.nsb {
+        let count = block.map_or(seg.nsb as usize, |b| b.nsample);
+        for k in 0..count {
             if !sample_offer(zsr) {
                 continue;
             }
             let dst = zsr.n as usize;
-            let lo_arr = opt_slice(zsr.lo, ncols);
-            let hi_arr = opt_slice(zsr.hi, ncols);
-            for (c, &zp) in z.iter().enumerate().take(ncols) {
-                if !zp.is_null() {
-                    let (lo, hi) = sample_zone(&Zones::new(&*zp, seg.nsb as usize), u);
-                    opt_slice_mut(lo_arr[c], dst + 1)[dst] = lo;
-                    opt_slice_mut(hi_arr[c], dst + 1)[dst] = hi;
-                }
+            for c in 0..ncols {
+                let (lo, hi) = match sources[c] {
+                    Some(Source::Zones(z)) => sample_zone(z, k as u32),
+                    Some(Source::Sample(sample)) => (sample[k], sample[count + k]),
+                    None => continue,
+                };
+                opt_slice_mut(lows[c], dst + 1)[dst] = lo;
+                opt_slice_mut(highs[c], dst + 1)[dst] = hi;
             }
             zsr.n += 1;
         }
@@ -361,7 +345,7 @@ pub(crate) unsafe fn prune_units(
     setcut: &mut [u64],
     sets: bool,
 ) -> Result<(), SiftError> {
-    let z_ptr = zone_arrays(seg, col)?;
+    let zones = leaf_zones(seg, col)?;
     let nsb = seg.nsb;
     let (ulo, uhi) = (units.start, units.end.min(nsb));
     if ulo >= uhi {
@@ -371,20 +355,19 @@ pub(crate) unsafe fn prune_units(
     let hi = nsb.min(uhi.div_ceil(64) * 64);
     let w0 = (lo / 64) as usize;
     let w1 = (hi as usize).div_ceil(64);
-    // SAFETY: `z_ptr` is valid for `seg`'s lifetime; word summaries cover `w1` words when non-null.
-    unsafe {
-        let z = &*z_ptr;
-        if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
-            let wmin = opt_slice(z.wmin, w1);
-            let wmax = opt_slice(z.wmax, w1);
-            let wbad = opt_slice(z.wbad, w1.div_ceil(64));
-            for w in w0..w1 {
-                if keep[w] != 0 && ((wbad[w / 64] >> (w % 64)) & 1) == 0 && (wmax[w] < tr.lo || wmin[w] > tr.hi) {
-                    keep[w] = 0;
-                }
+    if let Some(words) = &zones.words
+        && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET)
+    {
+        for w in w0..w1 {
+            if keep[w] != 0
+                && ((words.bad[w / 64] >> (w % 64)) & 1) == 0
+                && (words.max[w] < tr.lo || words.min[w] > tr.hi)
+            {
+                keep[w] = 0;
             }
         }
-        let zones = Zones::new(z, nsb as usize);
+    }
+    unsafe {
         let mut w = w0;
         loop {
             if w >= w1 {
@@ -395,7 +378,7 @@ pub(crate) unsafe fn prune_units(
                 continue;
             }
             let e = w + 1 + keep[w + 1..w1].iter().take_while(|&&kv| kv != 0 || tr.kind == COL_TEST_NONE).count();
-            prune_words(seg, col, tr, keep, ulo, uhi, setcut, &zones, (w as u32) * 64, nsb.min((e as u32) * 64), sets)?;
+            prune_words(seg, col, tr, keep, ulo, uhi, setcut, zones, (w as u32) * 64, nsb.min((e as u32) * 64), sets)?;
             w = e;
         }
     }
