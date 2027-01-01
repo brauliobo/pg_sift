@@ -342,7 +342,17 @@ pub(crate) fn star_pass_cost_impl(
     children: PgListRef<'_, sys::Node>,
     scan: f64,
 ) -> Result<(f64, f64), SiftError> {
-    let Some(ext) = ext else { return Ok((1.0, 0.0)) };
+    aggregate_pass_cost(ext, |ext| star_pass_cost(ext, children, scan))
+}
+
+pub fn aggregate_pass_cost(
+    ext: Option<&CSiftAggExt>,
+    price: impl FnOnce(&CSiftAggExt) -> Result<(f64, f64), SiftError>,
+) -> Result<(f64, f64), SiftError> {
+    ext.map_or(Ok((1.0, 0.0)), price)
+}
+
+fn star_pass_cost(ext: &CSiftAggExt, children: PgListRef<'_, sys::Node>, scan: f64) -> Result<(f64, f64), SiftError> {
     let n = children.len();
     let mut dims = [SiftRsStarDimPassIn { reads: 0.0, parts: 0.0, bytes: 0.0, reread_cost: 0.0 }; SIFT_STAR_MAX_DIMS];
     for (d, (slot, child)) in dims.iter_mut().zip(children.iter().flatten()).enumerate() {

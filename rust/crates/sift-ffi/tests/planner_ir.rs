@@ -22,6 +22,15 @@ use sift_pg_agg_plan::plan::qual::normalize::{
     sift_rs_json_len_int4_const,
 };
 
+#[cfg(feature = "host-pg")]
+#[test]
+fn single_table_aggregate_needs_one_pass_without_a_star_surcharge() {
+    use sift_pg_agg_plan::plan::ir::emit_cost::aggregate_pass_cost;
+
+    let candidate = aggregate_pass_cost(None, |_| panic!("single-table path priced a star join"));
+    assert_eq!(candidate.unwrap(), (1.0, 0.0));
+}
+
 #[test]
 fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
     // SAFETY: all pointers are stack-allocated and valid for each call.
