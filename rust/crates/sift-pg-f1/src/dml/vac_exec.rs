@@ -44,16 +44,13 @@ unsafe extern "C" {
     static sift_maintenance_cost_delay: c_int;
     static sift_tbl_auto_defrag_max_active: c_int;
 }
-struct VacTargets {
-    irel: *mut HostRel,
-    nindexes: c_int,
-    istat: *mut c_void,
-    bstrategy: *mut c_void,
-}
-impl VacTargets {
-    const NONE: Self = Self { irel: ptr::null_mut(), nindexes: 0, istat: ptr::null_mut(), bstrategy: ptr::null_mut() };
-}
-fn batch_drain_rs(rel: &HostRel, st: &F1TblRel, batch: &mut F1VacBatch, targets: &VacTargets) -> Result<(), SiftError> {
+type DeleteIndexes<'a> = dyn Fn(&mut F1VacBatch) -> Result<(), SiftError> + 'a;
+fn batch_drain_rs(
+    rel: &HostRel,
+    st: &F1TblRel,
+    batch: &mut F1VacBatch,
+    delete: &DeleteIndexes<'_>,
+) -> Result<(), SiftError> {
     let (any, sb_lo, sb_hi) = batch.prepare_drain();
     if !any {
         return Ok(());
@@ -63,17 +60,7 @@ fn batch_drain_rs(rel: &HostRel, st: &F1TblRel, batch: &mut F1VacBatch, targets:
         cleared = group_bulkdelete_rs(rel, st, batch, sb_lo, sb_hi)?;
         refresh(rel, st)?;
     }
-    if targets.nindexes > 0 {
-        crate::table::f2::pg::bulk_delete(
-            rel.as_ptr(),
-            targets.irel.cast(),
-            targets.istat.cast(),
-            targets.bstrategy.cast(),
-            (vac_index_dead_has as *mut u8).cast(),
-            ptr::from_mut(batch).cast(),
-            targets.nindexes,
-        )?;
-    }
+    delete(batch)?;
     batch.finish_drain(cleared);
     Ok(())
 }
@@ -81,19 +68,24 @@ fn batch_drain_full_rs(
     rel: &HostRel,
     st: &F1TblRel,
     batch: &mut F1VacBatch,
-    targets: &VacTargets,
+    delete: &DeleteIndexes<'_>,
 ) -> Result<(), SiftError> {
     if batch.is_full() {
-        batch_drain_rs(rel, st, batch, targets)?;
+        batch_drain_rs(rel, st, batch, delete)?;
     }
     Ok(())
 }
-fn group_dead_rs(rel: &HostRel, st: &F1TblRel, batch: &mut F1VacBatch, targets: &VacTargets) -> Result<(), SiftError> {
+fn group_dead_rs(
+    rel: &HostRel,
+    st: &F1TblRel,
+    batch: &mut F1VacBatch,
+    delete: &DeleteIndexes<'_>,
+) -> Result<(), SiftError> {
     let spans: Vec<(u64, u32)> = st.wbufs_copy().iter().map(|s| (s.vbase, s.vcap)).collect();
     let mut oracle = VacOracle::new(st);
     let mut walk = oracle.walk()?;
     while let Some(e) = walk.next_entry()?.map(|e| tomb_view(&e)) {
-        batch_drain_full_rs(rel, st, batch, targets)?;
+        batch_drain_full_rs(rel, st, batch, delete)?;
         batch.eval_group_dead_entry(&mut oracle, &e, &spans)?;
     }
     Ok(())
@@ -160,7 +152,20 @@ fn relation_vacuum_rs(
     let res: Result<(), SiftError> = (|| {
         let ix = crate::table::f2::pg::vacuum_indexes(rel_ptr)?;
         nindexes = ix.count;
-        let targets = VacTargets { irel: ix.indexes.cast(), nindexes, istat: ix.stats, bstrategy: bstrategy_ptr };
+        let delete = |batch: &mut F1VacBatch| {
+            if nindexes == 0 {
+                return Ok(());
+            }
+            crate::table::f2::pg::bulk_delete(
+                rel_ptr,
+                ix.indexes.cast(),
+                ix.stats.cast(),
+                bstrategy_ptr,
+                (vac_index_dead_has as *mut u8).cast(),
+                ptr::from_mut(batch).cast(),
+                nindexes,
+            )
+        };
         if st.initialized.get() {
             st.tomb_sync_all_res(rel, true)?;
             // SAFETY: `rel` is open.
@@ -169,14 +174,14 @@ fn relation_vacuum_rs(
                 load_wbuf_rs(&pages, &mut seg)?;
                 for &blk in &seg.page[..seg.npages as usize] {
                     crate::table::f2::leaf_fast::check_interrupts()?;
-                    batch_drain_full_rs(rel, st, &mut batch, &targets)?;
+                    batch_drain_full_rs(rel, st, &mut batch, &delete)?;
                     change_page(&pages, blk, wbuf_page_id(seg.gen_id), |page| {
                         vacuum_wbuf_page(page, seg.gen_id, &mut batch, &mut oracle)
                     })?;
                     crate::table::f2::pg::vacuum_delay()?;
                 }
             }
-            group_dead_rs(rel, st, &mut batch, &targets)?;
+            group_dead_rs(rel, st, &mut batch, &delete)?;
             let mut scan = CSiftTblAbortScan::default();
             let mut runs = Vec::new();
             loop {
@@ -187,20 +192,20 @@ fn relation_vacuum_rs(
                 if !runs.is_empty() {
                     batch.push_dead_runs(&runs, sb_lo, sb_hi);
                 }
-                batch_drain_full_rs(rel, st, &mut batch, &targets)?;
+                batch_drain_full_rs(rel, st, &mut batch, &delete)?;
                 if done {
                     break;
                 }
             }
-            batch_drain_rs(rel, st, &mut batch, &targets)?;
+            batch_drain_rs(rel, st, &mut batch, &delete)?;
             let glive = group_live_rows_rs(rel, st)?;
             batch.live += glive - batch.group_dead;
         }
         crate::table::f2::pg::cleanup_indexes(
             rel_ptr,
-            targets.irel.cast(),
-            targets.istat.cast(),
-            targets.bstrategy.cast(),
+            ix.indexes.cast(),
+            ix.stats.cast(),
+            bstrategy_ptr,
             batch.live + batch.dead,
             nindexes,
         )?;
@@ -314,8 +319,8 @@ pub(crate) fn maintain_rs(
             let vbud = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 5);
             let mut batch = F1VacBatch::new(oldest, vbud);
             st.tomb_sync_all_res(rel, true)?;
-            group_dead_rs(rel, st, &mut batch, &VacTargets::NONE)?;
-            batch_drain_rs(rel, st, &mut batch, &VacTargets::NONE)?;
+            group_dead_rs(rel, st, &mut batch, &|_| Ok(()))?;
+            batch_drain_rs(rel, st, &mut batch, &|_| Ok(()))?;
             r.dead_rows = batch.cleared;
         }
         let _ = drop_dead_groups_rs(rel, st)?;
