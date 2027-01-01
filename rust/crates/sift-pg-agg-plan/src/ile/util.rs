@@ -114,15 +114,7 @@ pub(crate) fn rel_sorted_by_impl(relid: u32, is_table: bool, atts: &[c_int]) -> 
     if ord.is_null() {
         return Ok(false);
     }
-    native::store_stats_bool(
-        1,
-        ord,
-        u64::from(relid),
-        u64::from(is_table),
-        atts.as_ptr().cast_mut().cast::<PgNode>(),
-        atts.len() as u64,
-        0,
-    )
+    native::store_stats_bool(1, ord, u64::from(relid), u64::from(is_table), atts.as_ptr(), atts.len() as u64, 0)
 }
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts: *const c_int, n: c_int) -> bool {
     ile_pg_entry!(false, {

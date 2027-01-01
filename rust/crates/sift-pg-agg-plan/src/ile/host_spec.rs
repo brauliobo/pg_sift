@@ -232,7 +232,7 @@ pub(crate) unsafe fn pack_spec(sp: &CSiftAggSpec) -> Result<*mut PgNode, SiftErr
                 delims = list_append(delims, c)?;
             }
         }
-        let buf = pack_spec_core_ints(PackSpecCoreIntsArgs {
+        let mut buf = pack_spec_core_ints(PackSpecCoreIntsArgs {
             relid: sp.relid,
             is_table: sp.is_table,
             keys: cast_slice::<_, SpecCol>(&sp.keys),
@@ -247,8 +247,8 @@ pub(crate) unsafe fn pack_spec(sp: &CSiftAggSpec) -> Result<*mut PgNode, SiftErr
             tid_hi: sp.tid_hi,
             dtail: &dtail,
         });
-        let ints_raw = ints_to_list(&buf)?;
-        let ints = native::unpack_ptr(0, ints_raw, ptr::from_ref(sp).cast_mut().cast(), 0)?;
+        buf.extend(crate::plan::rewrites::planner::derive_pack_rs(sp)?);
+        let ints = ints_to_list(&buf)?;
         let ext_l = ext_pack(sp.ext.as_ref())?;
         let sb_l = if !sp.serial_because.is_null() {
             let str_node = native::string_ptr(sp.serial_because as *mut _)?;
@@ -256,7 +256,7 @@ pub(crate) unsafe fn pack_spec(sp: &CSiftAggSpec) -> Result<*mut PgNode, SiftErr
         } else {
             ptr::null_mut()
         };
-        let prune_l = native::unpack_ptr(2, ptr::from_ref(sp).cast_mut().cast(), ptr::null_mut(), 0)?;
+        let prune_l = crate::hooks::sift_agg_part_prune_pack(sp).cast();
         let marker_l = native::unpack_ptr(4, sp.marker.cast(), ptr::null_mut(), 0)?;
         let route_l = native::unpack_ptr(6, sp.route.cast(), ptr::null_mut(), 0)?;
         let ab = mem::size_of_val::<[i16]>(&sp.part_atts);
