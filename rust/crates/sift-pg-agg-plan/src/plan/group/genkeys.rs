@@ -57,16 +57,16 @@ impl RsAggGenKeys {
         self.nkeys
     }
     // Each populated slot owns a distinct key in the group context until teardown.
-    fn key_at(&self, i: usize) -> Option<&RsGenKey> {
+    fn key_at(&self, i: usize) -> Option<&RsGenKey<'_>> {
         unsafe { self.agen.get(i)?.as_ref() }
     }
-    fn key(&self, i: usize) -> Result<&RsGenKey, SiftError> {
+    fn key(&self, i: usize) -> Result<&RsGenKey<'_>, SiftError> {
         self.key_at(i).ok_or_else(|| SiftError::invariant("missing generic key"))
     }
-    fn key_at_mut(&mut self, i: usize) -> Option<&mut RsGenKey> {
+    fn key_at_mut(&mut self, i: usize) -> Option<&mut RsGenKey<'static>> {
         unsafe { self.agen.get_mut(i)?.as_mut() }
     }
-    fn key_mut(&mut self, i: usize) -> Result<&mut RsGenKey, SiftError> {
+    fn key_mut(&mut self, i: usize) -> Result<&mut RsGenKey<'static>, SiftError> {
         self.key_at_mut(i).ok_or_else(|| SiftError::invariant("missing generic key"))
     }
 }

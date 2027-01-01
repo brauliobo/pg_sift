@@ -13,6 +13,7 @@ use crate::plan::s1::exec::{star_lazy, star_leaves};
 use crate::plan::scope::scan_shell::{star_read, star_take_row};
 use crate::plan::star::exec::star_dim_add_key;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_abi::PgNode;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<(), SiftError> {
     let x_ptr = r.ext_ptr();

@@ -31,7 +31,7 @@ use sift_agg_vexpr::lateral_memo::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;

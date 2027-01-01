@@ -456,7 +456,7 @@ impl LatPlanHost for IleLatHost<'_> {
             let dqk = unsafe { planner::live(copy_object(dq.as_ptr().cast())?)? };
             #[cfg(feature = "testing")]
             crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
-            let planned = planner::plan_subquery(self.root, dq, planner::entry_name(self.lrte))?;
+            let planned = planner::plan_subquery(self.root, dq, planner::entry_name(self.lrte)?)?;
             let cheap = planner::final_path(planned, true)?;
             let mut plan = DimPlan { sub: planned, subpath: cheap };
             if ix.is_some() {

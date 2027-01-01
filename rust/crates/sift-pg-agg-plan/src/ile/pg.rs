@@ -42,11 +42,11 @@ pub enum MutAction {
     Recurse,
 }
 impl MutAction {
-    pub(super) fn replace(node: *mut PgNode) -> Self {
+    pub(crate) fn replace(node: *mut PgNode) -> Self {
         ptr::NonNull::new(node.cast()).map_or(Self::Remove, Self::Replace)
     }
 }
-pub(super) fn tree_mutate<F>(
+pub(crate) fn tree_mutate<F>(
     node: *mut PgNode,
     is_query: bool,
     flags: c_int,
