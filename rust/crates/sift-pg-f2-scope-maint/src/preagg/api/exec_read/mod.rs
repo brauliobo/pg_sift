@@ -130,10 +130,6 @@ unsafe fn sift_granule_str_codes(
 }
 use crate::host::sift_granule_tags;
 #[inline]
-unsafe fn sift_granule_strs_range(v: *const CGranuleView, phys: c_int, from: c_int, n: c_int, out: *mut CStrCell) {
-    unsafe { crate::host::sift_granule_strs_range(v.cast(), phys, from, n, out.cast()) };
-}
-#[inline]
 unsafe fn sift_granule_array_layout(v: *const CGranuleView, len_col: c_int, lay: *mut CArrayLayout) -> bool {
     unsafe { crate::host::sift_granule_array_layout(v.cast(), len_col, lay.cast()) }
 }
@@ -659,7 +655,11 @@ unsafe fn encode_dictionaries(
                 col_ref.s = sp;
                 col_ref.slen = sl;
                 col_ref.isnull = nv;
-                sift_granule_strs_range(view, phys, 0, n, sv);
+                crate::host::sift_granule_strs_range(
+                    &*core::ptr::from_ref(view).cast(),
+                    phys,
+                    sift_pg_base::guard::opt_slice_mut(sv.cast(), nu),
+                );
                 let strings = sift_pg_base::guard::opt_slice_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
                 let lengths = sift_pg_base::guard::opt_slice_mut(sl.cast::<MaybeUninit<u32>>(), nu);
                 let nulls = sift_pg_base::guard::opt_slice_mut(nv.cast::<MaybeUninit<bool>>(), nu);

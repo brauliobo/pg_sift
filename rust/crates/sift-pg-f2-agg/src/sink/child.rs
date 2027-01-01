@@ -1,10 +1,10 @@
 use crate::common::call_eb;
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read, sift_f2as_pg_gran_str_codes,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_vec_cursor_decode,
-    sift_f2as_pg_vec_cursor_open,
+    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
+    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
 };
+use crate::leaf::pg_req::try_pg_or;
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
     CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS, OFF_E, OFF_G,
@@ -24,6 +24,7 @@ use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, S
 use sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_int_cells;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
+use sift_pg_col::gran::{chunk_api::sift_granule_str_codes, tramps::sift_granule_str_codes_runs};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf};
 use sift_pg_f2_storage::storage::part::pull_prune::sift_rs_f2_pull_prune_next;
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
@@ -94,7 +95,18 @@ unsafe fn decode_child_codes(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         let valid = alloc_typed::<u64>(vwords, true)?;
         let gv = p.byte_add(OFF_GV).cast();
         if !gr.every_elem && run_elems.saturating_mul(2) < n {
-            if !call_eb(|eb| sift_f2as_pg_gran_str_codes(gv, leaf, gr.runs, gr.nruns, codes, valid.cast(), dict, eb))? {
+            if !call_eb(|eb| {
+                try_pg_or(eb, false, || {
+                    sift_granule_str_codes_runs(
+                        &*gv,
+                        leaf,
+                        opt_slice(gr.runs, gr.nruns.max(0) as usize),
+                        opt_slice_mut(codes, n as usize),
+                        opt_slice_mut(valid, vwords),
+                        &mut *dict.cast(),
+                    )
+                })
+            })? {
                 return Ok(false);
             }
             let dict_ref = &mut *dict;
@@ -105,7 +117,7 @@ unsafe fn decode_child_codes(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
             return Ok(true);
         }
         let isnull = palloc_aligned_in_checked(ptr::null_mut(), (n as usize).max(1), 1, false)?.cast::<bool>();
-        if !call_eb(|eb| sift_f2as_pg_gran_str_codes(gv, leaf, ptr::null(), 0, codes, isnull.cast(), dict, eb))? {
+        if !call_eb(|eb| try_pg_or(eb, false, || sift_granule_str_codes(gv, leaf, codes, isnull, dict.cast())))? {
             return Ok(false);
         }
         let dict_ref = &mut *dict;

@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CColDef, CColPred, CDictPredCache};
 use crate::f2::storage::abi::granule::CGranulePartDict;
 use crate::f2::storage::abi::structs::{CColView, CSiftF2PartPin};
-use crate::f2::storage::build::scan::op_dispatch::{sift_dict_pred_prepare, sift_fsst_pred_prepare};
+use crate::f2::storage::build::scan::op_dispatch::sift_dict_pred_prepare;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::meta::lazy::{SiftLazyFilter, SiftLfOps};
 use crate::f2::storage::part::point_dir::{CPointCands, CPointDir};
@@ -60,7 +60,14 @@ pub(super) unsafe fn prepare_dict(pred: *const c_void, dict: &CSiftPartDict) -> 
 }
 pub(super) unsafe fn prepare_fsst(pred: *const c_void, dict: &CSiftPartDict) -> Result<*mut c_void, SiftError> {
     // SAFETY: caller supplies a live predicate and `dict` with a valid FSST table.
-    unsafe { pg_try(move || sift_fsst_pred_prepare(dict.fsst, pred)) }
+    unsafe {
+        pg_try(move || {
+            sift_pg_col::gran::tramps::gran_result_out(None, core::ptr::null_mut(), |out| {
+                *out = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(dict.fsst, &*pred.cast())?.cast();
+                Ok(())
+            })
+        })
+    }
 }
 pub(super) unsafe fn open_skip(
     rel: &HostRel,

@@ -162,19 +162,19 @@ pub use sift_pg_col::{
         sift_r3_gpw_xid_to_fxid,
     },
     gran::tramps::{
-        sift_cfilt_compile, sift_dict_pred_prepare, sift_fsst_pred_prepare, sift_granule_exc_payload,
-        sift_granule_filter_compressed_live_ex, sift_granule_tids_head, sift_lazy_granule_load,
-        sift_lazy_granule_open_desc, sift_part_read_gdesc, sift_put_cc_ints,
+        sift_cfilt_compile, sift_dict_pred_prepare, sift_granule_exc_payload, sift_granule_filter_compressed_live_ex,
+        sift_granule_tids_head, sift_lazy_granule_load, sift_lazy_granule_open_desc, sift_part_read_gdesc,
+        sift_put_cc_ints,
     },
     gran::tramps_b::{
         sift_cfstr_memo_strs_in, sift_chunk_open, sift_chunk_validity_len, sift_granule_chunk_len,
         sift_granule_encode_buf, sift_granule_exc_payload_in, sift_granule_f8, sift_granule_ints, sift_granule_open,
         sift_granule_open_part, sift_granule_point_f8, sift_granule_point_ints, sift_granule_point_str_codes,
-        sift_granule_point_strs, sift_granule_str_codes, sift_granule_str_codes_cap, sift_granule_strs,
-        sift_granule_tags, sift_part_codec_dicts, sift_part_dict_load, sift_part_dicts, sift_part_granule_dir,
-        sift_part_read_granule, sift_part_read_granule_cols, sift_part_read_granule_into, sift_part_read_nonnull_rows,
-        sift_part_read_tids, sift_part_read_tstride, sift_part_read_vers, sift_part_write_rows, sift_promo_literal,
-        sift_range_zone_read, sift_vec_cursor_key_present, sift_vec_cursor_open_key_present,
+        sift_granule_point_strs, sift_granule_str_codes, sift_granule_strs, sift_granule_tags, sift_part_codec_dicts,
+        sift_part_dict_load, sift_part_dicts, sift_part_granule_dir, sift_part_read_granule,
+        sift_part_read_granule_cols, sift_part_read_granule_into, sift_part_read_nonnull_rows, sift_part_read_tids,
+        sift_part_read_tstride, sift_part_read_vers, sift_part_write_rows, sift_promo_literal, sift_range_zone_read,
+        sift_vec_cursor_key_present, sift_vec_cursor_open_key_present,
     },
 };
 #[cfg(feature = "host-pg")]

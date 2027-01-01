@@ -276,20 +276,6 @@ pub unsafe fn sift_r3_cfilt_compile(
         })
     }
 }
-pub unsafe fn sift_r3_fsst_pred_prepare(
-    fsst: *const c_void,
-    p: *const CColPred,
-    out: *mut *mut CFsstPredCache,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let fc = fsst_pred_prepare_impl(fsst.cast(), &*p)?;
-            *out = fc;
-            Ok(())
-        })
-    }
-}
 
 pub(crate) unsafe fn sift_r3_granule_filter_ex(
     memo: *mut CStrMemo,

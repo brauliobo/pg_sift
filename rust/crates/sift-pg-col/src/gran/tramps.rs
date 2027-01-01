@@ -5,8 +5,7 @@ use crate::host::types::CGranuleDesc;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
 use crate::{
     host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
-    host::f2_part::sift_r3_fsst_pred_prepare, host::f2_part::sift_r3_granule_filter_compressed_live,
-    host::f2_part::sift_r3_granule_filter_compressed_live_ex,
+    host::f2_part::sift_r3_granule_filter_compressed_live, host::f2_part::sift_r3_granule_filter_compressed_live_ex,
 };
 use crate::{host::f2_part::sift_r3_cfstr_bits_live, host::f2_part::sift_r3_cfstr_bits_live_in};
 use crate::{
@@ -197,31 +196,17 @@ macro_rules! gran_tramps {
     ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => result_out($rel:expr, $init:expr, |$o:ident| $b:expr);)*) => {
         $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) -> $r { unsafe { gran_result_out($rel, $init, |$o| $b) } })*
     };
-    ($($(#[$m:meta])* $v:vis unsafe fn $n:ident($($a:ident: $t:ty),* $(,)?) => result($rel:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe fn $n($($a: $t),*) { unsafe { gran_result($rel, || $b) } })*
-    };
-    ($($(#[$m:meta])* $v:vis unsafe fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => result_out($rel:expr, $init:expr, |$o:ident| $b:expr);)*) => {
-        $($(#[$m])* $v unsafe fn $n($($a: $t),*) -> $r { unsafe { gran_result_out($rel, $init, |$o| $b) } })*
-    };
     ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) => call($rel:expr, |$eb:ident| $b:expr);)*) => {
         $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) { unsafe { gran_call($rel, |$eb| $b) } })*
     };
     ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => ret($rel:expr, $init:expr, |$o:ident, $eb:ident| $b:expr);)*) => {
         $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) -> $r { unsafe { gran_ret($rel, $init, |$o, $eb| $b) } })*
     };
-    ($($(#[$m:meta])* $v:vis unsafe fn $n:ident($($a:ident: $t:ty),* $(,)?) => call($rel:expr, |$eb:ident| $b:expr);)*) => {
-        $($(#[$m])* $v unsafe fn $n($($a: $t),*) { unsafe { gran_call($rel, |$eb| $b) } })*
-    };
-    ($($(#[$m:meta])* $v:vis unsafe fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => ret($rel:expr, $init:expr, |$o:ident, $eb:ident| $b:expr);)*) => {
-        $($(#[$m])* $v unsafe fn $n($($a: $t),*) -> $r { unsafe { gran_ret($rel, $init, |$o, $eb| $b) } })*
-    };
 }
 pub(super) use gran_tramps;
-gran_tramps! {
-    #[inline] pub unsafe fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) => call(rel, |eb| crate::guard::run_ffi(eb, f));
-}
-gran_tramps! {
-    pub unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void => ret(None, ptr::null_mut(), |go, eb| { let mut out = ptr::null_mut(); let st = sift_r3_fsst_pred_prepare(fsst, p.cast(), &mut out, eb); *go = out.cast(); st });
+#[inline]
+pub unsafe fn gran_result(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    unsafe { gran_call(rel, |eb| crate::guard::run_ffi(eb, f)) }
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_chunk_f8_sel(c: *const SiftChunk, idx: *const u32, m: c_int, o: *mut f64) => call(None, |eb| { sift_r3_chunk_f8_sel(c.cast(), idx, m, o, eb) });
@@ -257,6 +242,27 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const SiftChunk, f: *mut SiftFsstChunk) -> bool => ret(None, false, |go, eb| { sift_rs_fsst_chunk_open(c.cast(), f.cast(), go, eb) });
     pub unsafe extern "C" fn sift_granule_filter_compressed_live_ex(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64, rm: *mut u64, hr: *mut bool) -> c_int => ret(None, 0, |go, eb| { sift_r3_granule_filter_compressed_live_ex(v.cast(), cp.cast(), l, om, rm, hr, go, eb) });
 }
-gran_tramps! {
-    pub unsafe fn sift_granule_str_codes_runs(v: *const SiftGranuleView, c: c_int, runs: *const [u32; 2], nr: c_int, co: *mut u32, va: *mut u64, d: *mut sift_pg_base::abi::SiftGranuleDict) -> bool => ret(None, false, |go, eb| { sift_rs_granule_str_codes_runs(v.cast(), c, runs, nr, co, va, d.cast(), go, eb) });
+pub unsafe fn sift_granule_str_codes_runs(
+    v: &CGranuleView,
+    col: c_int,
+    runs: &[[u32; 2]],
+    codes: &mut [u32],
+    valid: &mut [u64],
+    dict: &mut sift_pg_core::abi::SiftGranuleDict,
+) -> bool {
+    unsafe {
+        gran_ret(None, false, |out, eb| {
+            sift_rs_granule_str_codes_runs(
+                v,
+                col,
+                runs.as_ptr(),
+                runs.len() as c_int,
+                codes.as_mut_ptr(),
+                valid.as_mut_ptr(),
+                dict,
+                out,
+                eb,
+            )
+        })
+    }
 }

@@ -60,7 +60,7 @@ unsafe extern "C" {
 }
 use crate::host::sift_granule_chunk_len;
 use crate::host::sift_granule_exc_payload_in;
-use crate::host::sift_granule_str_codes_cap;
+
 #[inline]
 unsafe fn sift_granule_strs(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, sc: *mut CStrCell) {
     unsafe { crate::host::sift_granule_strs(v, c, sc.cast()) };
@@ -153,7 +153,10 @@ pub unsafe fn sift_f2_decode_payloads(v: *const sift_pg_col::host::types::CGranu
             let lengths = opt_slice_mut(xl, n as usize);
             for &row in opt_slice(rows, nexc as usize) {
                 let row = row as usize;
-                payloads[row] = sift_granule_exc_payload_in(v, c, row as i32, (&raw mut er).cast(), &mut lengths[row]);
+                if let Some(bytes) = sift_granule_exc_payload_in(&*v, c, row as i32, &mut er) {
+                    payloads[row] = bytes.as_ptr().cast();
+                    lengths[row] = bytes.len() as u32;
+                }
             }
             sift_exc_reader_close(&mut er);
         }
@@ -185,7 +188,9 @@ unsafe fn strs_view(
             let dc_bytes = (cap * size_of::<u32>()).max(nu * size_of::<u32>() + SIFT_VEC_PAD);
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
-            if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d.cast()) {
+            if sift_pg_col::gran::tramps::gran_result_out(None, false, |out| {
+                crate::storage::granule::codes::sift_rs_granule_str_codes_cap(v, c, dc, cap as u32, nl, d.cast(), out)
+            }) {
                 opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();
                 cv.dict = d;
@@ -504,14 +509,11 @@ pub unsafe fn sift_f2_decode_elem_view(
                     cv.xplen = xl.cast_const();
                 }
                 let payload = &mut opt_slice_mut(xp, nu)[r];
-                if payload.is_null() {
-                    *payload = sift_granule_exc_payload_in(
-                        v,
-                        c,
-                        r as i32,
-                        (&raw mut er).cast(),
-                        &mut opt_slice_mut(xl, nu)[r],
-                    );
+                if payload.is_null()
+                    && let Some(bytes) = sift_granule_exc_payload_in(&*v, c, r as i32, &mut er)
+                {
+                    *payload = bytes.as_ptr().cast();
+                    opt_slice_mut(xl, nu)[r] = bytes.len() as u32;
                 }
             }
             sift_exc_reader_close(&mut er);

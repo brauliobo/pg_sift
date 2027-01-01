@@ -201,8 +201,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_dict_pred_prepare: crate::f2::storage::granule::filter::fsst::eval::sift_r3_dict_pred_prepare,
     #[cfg(feature = "host-pg")]
-    sift_r3_fsst_pred_prepare: crate::f2::storage::granule::filter::fsst::eval::sift_r3_fsst_pred_prepare,
-    #[cfg(feature = "host-pg")]
     sift_r3_granule_filter_compressed_live:
         crate::f2::storage::granule::filter::fsst::eval::sift_r3_granule_filter_compressed_live,
     #[cfg(feature = "host-pg")]

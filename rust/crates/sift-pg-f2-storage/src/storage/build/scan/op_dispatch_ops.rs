@@ -465,7 +465,14 @@ pub(super) fn scan_dict_pred_load(
                 let dcr = &*dc.cast::<CSiftDictPredCache>();
                 count = u64::from(dcr.n_matches) + u64::from(dcr.n_maybe);
             } else if loaded {
-                cf.fsst_part = sift_fsst_pred_prepare((*dict).fsst, from_ref(pred).cast());
+                cf.fsst_part = sift_pg_col::gran::tramps::gran_result_out(None, ptr::null_mut(), |out| {
+                    *out = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
+                        (*dict).fsst,
+                        &*from_ref(pred).cast(),
+                    )?
+                    .cast();
+                    Ok(())
+                });
             }
             (loaded, count)
         })

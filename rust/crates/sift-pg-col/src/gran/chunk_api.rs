@@ -37,7 +37,7 @@ use crate::{
     host::f2_part::sift_rs_granule_point_ints,
 };
 use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{
     SiftChunk, SiftGranVecCursor, SiftGranuleIn, SiftGranuleView, SiftPart, SiftPartBuf, SiftPartDict, SiftRangeZone,
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_granule_str_codes(
     nl: *mut bool,
     d: *mut sift_pg_base::abi::SiftGranuleDict,
 ) -> bool {
-    unsafe { sift_granule_str_codes_cap(v, c, co, 0, nl, d.cast()) }
+    unsafe { gran_result_out(None, false, |out| sift_rs_granule_str_codes_cap(v, c, co, 0, nl, d.cast(), out)) }
 }
 pub unsafe extern "C" fn sift_granule_encode_buf(o: *mut SiftPartBuf, inp: *const SiftGranuleIn) -> CGranuleDesc {
     unsafe {
@@ -228,12 +228,28 @@ pub unsafe extern "C" fn sift_part_write_rows(
     }
 }
 use crate::gran::tramps::gran_tramps;
-gran_tramps! {
-    pub unsafe fn sift_granule_strs_range(v: *const c_void, c: c_int, f: c_int, t: c_int, o: *mut c_void) => result(None, { sift_rs_granule_strs_range(v.cast(), c, f, t, false, o.cast()) });
+pub unsafe fn sift_granule_strs_range(
+    v: &CGranuleView,
+    col: c_int,
+    out: &mut [core::mem::MaybeUninit<sift_pg_core::abi::CSiftStrCell>],
+) {
+    unsafe {
+        gran_result(None, || sift_rs_granule_strs_range(v, col, 0, out.len() as c_int, false, out.as_mut_ptr().cast()))
+    }
 }
-gran_tramps! {
-    pub unsafe fn sift_granule_str_codes_cap(v: *const crate::host::types::CGranuleView, c: c_int, co: *mut u32, cap: u32, nl: *mut bool, d: *mut c_void) -> bool => result_out(None, false, |go| { sift_rs_granule_str_codes_cap(v, c, co, cap, nl, d.cast(), go) });
-    pub unsafe fn sift_granule_exc_payload_in(v: *const crate::host::types::CGranuleView, c: c_int, i: c_int, er: *mut c_void, l: *mut u32) -> *const c_char => result_out(None, ptr::null(), |go| { sift_rs_granule_exc_payload_in(v, c, i, er.cast(), l, go) });
+pub unsafe fn sift_granule_exc_payload_in<'a>(
+    v: &'a CGranuleView,
+    col: c_int,
+    row: c_int,
+    reader: &mut crate::host::types::CExcReader,
+) -> Option<&'a [u8]> {
+    unsafe {
+        let mut len = 0;
+        let data = gran_result_out(None, ptr::null(), |out| {
+            sift_rs_granule_exc_payload_in(v, col, row, reader, &mut len, out)
+        });
+        (!data.is_null()).then(|| core::slice::from_raw_parts(data.cast(), len as usize))
+    }
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_array_layout_from_lengths(l: *const i64, nl: *const bool, n: u32, o: *mut sift_abi::ffi::CSiftArrayLayout) => call(None, |eb| { sift_r3_array_layout_from_lengths(l, nl, n, o.cast(), eb) });

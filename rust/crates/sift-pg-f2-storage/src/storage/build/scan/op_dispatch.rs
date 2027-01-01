@@ -68,7 +68,7 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
 ) -> bool {
     unsafe { crate::host::sift_f2_deferred_leaf_zone(ctx, leaf, zone_out, nrows_out) }
 }
-pub(crate) use crate::host::{sift_dict_pred_prepare, sift_fsst_pred_prepare};
+pub(crate) use crate::host::sift_dict_pred_prepare;
 #[inline]
 pub unsafe fn sift_part_dict_load(
     rel: *mut HostRel,

@@ -13,16 +13,16 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
+use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::f2::prefetch::sift_f2_prefetch_cols;
 use sift_pg_col::gran::chunk_api::{
-    sift_granule_f8, sift_granule_ints, sift_granule_str_codes, sift_granule_strs, sift_granule_tags,
-    sift_vec_cursor_key_present, sift_vec_cursor_open_key_present,
+    sift_granule_f8, sift_granule_ints, sift_granule_strs, sift_granule_tags, sift_vec_cursor_key_present,
+    sift_vec_cursor_open_key_present,
 };
 use sift_pg_col::gran::tramps::{
-    sift_granule_array_layout_valid, sift_granule_exc_payload, sift_granule_str_codes_runs, sift_granule_tids,
-    sift_granule_tids_head, sift_lazy_granule_load, sift_vec_cursor_open,
+    sift_granule_array_layout_valid, sift_granule_exc_payload, sift_granule_tids, sift_granule_tids_head,
+    sift_lazy_granule_load, sift_vec_cursor_open,
 };
 use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
@@ -447,26 +447,6 @@ pub unsafe fn sift_f2as_pg_gran_read(
         }
     };
     if st == SiftStatus::Ok { count } else { 0 }
-}
-pub unsafe fn sift_f2as_pg_gran_str_codes(
-    gv: *const c_void,
-    leaf: c_int,
-    runs: *const [u32; 2],
-    nruns: c_int,
-    codes: *mut u32,
-    valid_or_null: *mut c_void,
-    dict: *mut CSiftGranuleDict,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe {
-        try_pg_or(err, false, || {
-            if !runs.is_null() {
-                sift_granule_str_codes_runs(gv.cast(), leaf, runs, nruns, codes, valid_or_null.cast(), dict.cast())
-            } else {
-                sift_granule_str_codes(gv.cast(), leaf, codes, valid_or_null.cast(), dict.cast())
-            }
-        })
-    }
 }
 pub unsafe fn sift_f2as_pg_gran_exc_payload(
     gv: *const c_void,

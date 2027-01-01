@@ -248,13 +248,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_fsst_pred_prepare(
-        fsst: *const c_void,
-        p: *const crate::host::types::CColPred,
-        out: *mut *mut crate::host::types::CFsstPredCache,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_r3_granule_filter_compressed_live(
         v: *const crate::host::types::CGranuleView,
         cp: *const crate::host::types::CCfiltPred,
