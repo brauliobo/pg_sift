@@ -12,6 +12,8 @@ use crate::{SiftError, SiftErrorKind};
 pub struct SqlState(pub c_int);
 
 impl SqlState {
+    pub const FEATURE_NOT_SUPPORTED: Self = Self::new(b"0A000");
+
     pub const fn new(code: &[u8; 5]) -> Self {
         const fn six(byte: u8) -> c_int {
             (byte.wrapping_sub(b'0') & 0x3f) as c_int

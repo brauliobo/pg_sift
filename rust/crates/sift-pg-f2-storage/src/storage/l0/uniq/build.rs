@@ -21,7 +21,6 @@ use sift_pg_base::pg::{McxtOps as _, McxtRef, PgError, RelFields as _, SqlState,
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, Datum, Tuplesortstate};
 
-const FEATURE_NOT_SUPPORTED: SqlState = SqlState::new(b"0A000");
 const HINT: &str = "The key of a unique index is made of smallint, integer, bigint, boolean, date, timestamp, timestamptz, numeric, uuid, text and varchar (deterministic collation) columns; put other columns in INCLUDE.";
 
 /// Sorts the keys of the rows, so that equal ones follow each other. Drop ends the sort.
@@ -45,7 +44,7 @@ fn unsupported(name: &[u8], type_id: u32) -> SiftError {
     };
     let name = String::from_utf8_lossy(name);
     let message = format!("a UNIQUE sift_col index cannot have the key column \"{name}\" of type {kind}");
-    PgError::new(FEATURE_NOT_SUPPORTED, message).hint(HINT).into()
+    PgError::new(SqlState::FEATURE_NOT_SUPPORTED, message).hint(HINT).into()
 }
 
 /// Whether every column of the key is of a type whose equal values the index can tell.

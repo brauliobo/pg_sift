@@ -81,7 +81,6 @@
 14	fn	alloc_blocks_below
 12	fn	am_heap_str
 11	fn	arena_rebuild_release_cb
-4	fn	attribute_name
 3	fn	bit_clear
 3	fn	bit_get
 4	fn	bit_is_set
@@ -137,7 +136,6 @@
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
-2	fn	for_table
 2	fn	for_values
 3	fn	from_rs_tomb
 6	fn	get_byte
@@ -151,7 +149,6 @@
 6	fn	hyb_vtype
 8	fn	indexed_att_names
 2	fn	int_key_type
-1	fn	ip_to_key
 2	fn	ip_to_key
 3	fn	is_ov
 4	fn	is_scope_journal_rel
@@ -189,14 +186,13 @@
 7	fn	read_buf_op
 4	fn	read_choices_init
 12	fn	read_sel_impl
-11	fn	read_shell
 4	fn	rel_name
 4	fn	rel_name_string
 7	fn	rel_nblocks
 6	fn	relation_locator
 8	fn	repalloc
 9	fn	root_cap
-3	fn	row_hash
+2	fn	row_hash
 8	fn	row_list_len
 4	fn	run_col_caps
 3	fn	run_head_count

@@ -234,7 +234,6 @@
 10	fn	sift_derived_bind
 12	fn	sift_derived_bound
 8	fn	sift_derived_next_record
-4	fn	sift_derived_predicate_end
 13	fn	sift_em_begin
 9	fn	sift_em_dm_add_row
 15	fn	sift_f2_scope_fuse_begin

@@ -16,7 +16,7 @@ use crate::index_access::host::system::{
 };
 use crate::index_access::index_support::call_quiet_check_rs;
 use crate::index_access::safe_requests::limit;
-use crate::index_access::sqlstate::{FEATURE_NOT_SUPPORTED, INVALID_PARAMETER_VALUE, NULL_VALUE_NOT_ALLOWED};
+use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, NULL_VALUE_NOT_ALLOWED};
 use crate::index_access::{check_stack_depth, pg_call, status_from_err, with_mcxt};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
@@ -28,6 +28,7 @@ use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM};
 use sift_pg_base::pg::PgError;
+use sift_pg_base::pg::SqlState;
 use sift_pg_base::sys::pg::Query;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;
@@ -494,7 +495,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
             let mut args = Bm25aFuncArgs::default();
             bm25a_fcinfo_inspect(fcinfo, &mut args);
             if args.arg0_type == 0 {
-                return Err(PgError::new(FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
+                return Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
             }
             *eq_out = bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
             Ok(())
@@ -532,7 +533,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
             return Ok(());
         }
         let name = if is_max { "max_score" } else { "score" };
-        Err(PgError::new(FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
+        Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
     })
 }
 pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {

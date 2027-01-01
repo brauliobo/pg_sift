@@ -4,7 +4,7 @@ use crate::guard::copy_opt;
 use crate::index_access::build::text::BuildText;
 use crate::index_access::build::{BuildCtx, PageDoc, source::analyze_source};
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
-use crate::index_access::document::IndexedRow;
+use crate::index_access::document::BuildRow;
 use crate::index_access::host::system::{bm25a_blcksz, bm25a_mem_sample};
 use crate::index_access::safe_requests::limit;
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
@@ -47,7 +47,7 @@ pub(crate) fn build_document_space() -> usize {
 pub(crate) enum DocumentSource<'s, 'a> {
     Bytes(&'s [u8]),
     Text(&'s mut BuildText<'a>),
-    Row(IndexedRow<'a>),
+    Row(BuildRow<'a>),
 }
 
 /// The words of a document in the order of the document.

@@ -11,7 +11,7 @@ use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::seg_maint_budget;
 use crate::dispatch::live::index_analyzer_config;
 use crate::guard::opt_slice;
-use crate::index_access::document::{IndexedRow, KeyColumns};
+use crate::index_access::document::{BuildRow, KeyColumns};
 use crate::index_access::{child_context, in_context, unpack_tid};
 use crate::inv_api::tid_to_key;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegSink};
@@ -340,7 +340,7 @@ struct HeapCheck<'a> {
 }
 
 impl HeapCheck<'_> {
-    fn check(&mut self, key: u64, row: IndexedRow<'_>) -> Result<(), SiftError> {
+    fn check(&mut self, key: u64, row: BuildRow<'_>) -> Result<(), SiftError> {
         self.row.reset()?;
         match row.document(self.row.mcxt())? {
             Some(document) => self.held.check(key, document.bytes()),

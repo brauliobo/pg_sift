@@ -30,6 +30,7 @@
 3	fn	default
 2	fn	fmt
 7	fn	from_pg
+3	fn	from_raw
 3	fn	meta_u64
 10	fn	new
 3	fn	overlaps
@@ -75,6 +76,7 @@
 5	struct	PgMemoryContextCallback
 14	struct	SiftAdaptiveFilter
 14	struct	SiftColDef
+6	struct	SiftFilterSB
 7	struct	SiftGranuleDict
 6	struct	SiftPlanPartList
 6	struct	SiftTidBridgeMap

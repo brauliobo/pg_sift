@@ -57,7 +57,6 @@
 1	const	SIFT_MAX_TF
 1	const	SIFT_MAX_W
 1	const	SIFT_MAX_W
-1	const	SIFT_MERGE_MAX_SEGMENTS
 1	const	SIFT_META_FAILURES_MASK
 1	const	SIFT_MODE_RANKED
 1	const	SIFT_OR_HEAP_MIN
@@ -92,6 +91,7 @@
 12	fn	list_tf_seek
 4	fn	load_tail
 8	fn	make_byte_bm
+3	fn	next_units
 12	fn	parse_alt
 27	fn	plan_spool_end
 3	fn	push_varint
@@ -115,17 +115,15 @@
 6	struct	CListRestart
 6	struct	CLive2BoundEntry
 25	struct	CPartStats
-6	struct	CSegReadPlan
 5	struct	CSiftDocSBRef
 6	struct	CSiftFieldDlRef
 10	struct	CSiftLive2HeaderData
-5	struct	CSiftParHit
 13	struct	CSiftPlanStats
 6	struct	CTfCkpt
 5	struct	CTfPos
+7	struct	CUnit
 5	struct	CWinDirEnt
 6	struct	Live2BoundEntry
-7	struct	ParSlot
 6	struct	Query
 7	struct	SiftBm25
 5	struct	SiftBmw128

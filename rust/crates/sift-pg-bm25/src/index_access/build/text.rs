@@ -1,7 +1,7 @@
 use crate::guard::{opt_cstr_bytes, opt_slice_mut};
 use crate::index_access::build::BuildCtx;
 use crate::index_access::build::runs::{build_key_room, build_scan_left};
-use crate::index_access::document::{IndexedRow, IndexedValue, KeyText};
+use crate::index_access::document::{BuildRow, IndexedValue, KeyText};
 use crate::index_access::host::system::{bm25a_max_alloc_size, bm25a_mem_sample, bm25a_rel_name};
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::stored::Stored;
@@ -65,7 +65,7 @@ impl<'a> BuildText<'a> {
     }
 
     /// The texts of a row whose keys are all stored texts.
-    pub(crate) fn of_stored(row: IndexedRow<'_>, context: McxtRef<'a>) -> Result<Self, SiftError> {
+    pub(crate) fn of_stored(row: BuildRow<'_>, context: McxtRef<'a>) -> Result<Self, SiftError> {
         let mut text = Self::new(0, context);
         for (k, key) in row.keys().enumerate() {
             if k > 0 {
@@ -192,11 +192,7 @@ fn output_too_large(bs: &BuildCtx<'_>) -> SiftError {
 
 impl BuildCtx<'_> {
     /// Writes the document of a row whose keys need a conversion to text.
-    pub(super) fn write_document<'a>(
-        &mut self,
-        text: &mut BuildText<'a>,
-        row: IndexedRow<'a>,
-    ) -> Result<(), SiftError> {
+    pub(super) fn write_document<'a>(&mut self, text: &mut BuildText<'a>, row: BuildRow<'a>) -> Result<(), SiftError> {
         let mut parked = build_key_room(self, self.key_space)?;
         let written = self.write_keys(text, row, &mut parked);
         let unparked = if parked { self.unpark_inv() } else { Ok(()) };
@@ -206,7 +202,7 @@ impl BuildCtx<'_> {
     fn write_keys<'a>(
         &mut self,
         text: &mut BuildText<'a>,
-        row: IndexedRow<'a>,
+        row: BuildRow<'a>,
         parked: &mut bool,
     ) -> Result<(), SiftError> {
         for (k, key) in row.keys().enumerate() {

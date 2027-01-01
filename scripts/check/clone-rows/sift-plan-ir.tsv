@@ -262,7 +262,7 @@
 10	fn	record_cand_priced
 7	fn	record_refused
 8	fn	refusal_cat_name
-5	fn	reset
+4	fn	reset
 6	fn	run_cte_union_all
 12	fn	run_from_has_full_join
 17	fn	run_query_mat_barrier

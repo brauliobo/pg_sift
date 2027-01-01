@@ -7,7 +7,7 @@ use sift_pg_base::pg::{LockMode, OpenRel, PgError, TableRel, guard};
 use sift_pg_base::sys::pg::{self, Oid, ToastCompressionId, varatt_external, varatt_indirect, vartag_external};
 
 const FETCH_BYTES: usize = 8192;
-const HEADER: usize = size_of::<u32>();
+const LENGTH_PREFIX: usize = size_of::<u32>();
 
 /// The bytes of a value after its header.
 ///
@@ -78,7 +78,7 @@ impl Stored<'_> {
         unsafe {
             let bytes = payload(value);
             match Packing::of(value) {
-                Some(packing) => Self::Packed(&bytes[HEADER..], packing),
+                Some(packing) => Self::Packed(&bytes[LENGTH_PREFIX..], packing),
                 None => Self::Plain(bytes),
             }
         }
@@ -106,7 +106,7 @@ impl Stored<'_> {
                     }
                     return Ok(());
                 };
-                if !chunks.fill(&mut [0; HEADER])? {
+                if !chunks.fill(&mut [0; LENGTH_PREFIX])? {
                     return Err(SiftError::invariant("sift: truncated toast header for build"));
                 }
                 packing.read(|bytes| chunks.fill(bytes), write)
@@ -126,7 +126,7 @@ impl Packing {
                 ToastCompressionId::TOAST_LZ4_COMPRESSION_ID => Compression::Lz4,
                 _ => return None,
             };
-            Some(Self { compression, len: pg::toast_raw_datum_size(pg::PointerGetDatum(value)) - HEADER })
+            Some(Self { compression, len: pg::toast_raw_datum_size(pg::PointerGetDatum(value)) - LENGTH_PREFIX })
         }
     }
 
@@ -156,7 +156,7 @@ struct Chunks {
 impl Chunks {
     fn open(external: External) -> Result<Self, PgError> {
         let table = OpenRel::<TableRel>::open(external.table, LockMode::ACCESS_SHARE)?;
-        Ok(Self { table, external, fetched: 0, chunk: vec![0; 1 + FETCH_BYTES / HEADER], at: 0, end: 0 })
+        Ok(Self { table, external, fetched: 0, chunk: vec![0; 1 + FETCH_BYTES / LENGTH_PREFIX], at: 0, end: 0 })
     }
 
     fn rest(&self) -> &[u8] {

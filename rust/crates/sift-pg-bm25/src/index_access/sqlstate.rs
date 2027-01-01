@@ -1,6 +1,5 @@
 use sift_pg_base::pg::SqlState;
 
-pub(crate) const FEATURE_NOT_SUPPORTED: SqlState = SqlState::new(b"0A000");
 pub(crate) const INSUFFICIENT_RESOURCES: SqlState = SqlState::new(b"53000");
 pub(crate) const INTERNAL_ERROR: SqlState = SqlState::new(b"XX000");
 pub(crate) const INVALID_PARAMETER_VALUE: SqlState = SqlState::new(b"22023");

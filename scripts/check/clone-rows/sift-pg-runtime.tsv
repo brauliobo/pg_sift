@@ -1,4 +1,3 @@
-1	const	ALLOCSET_SMALL_MINSIZE
 1	const	CIDROID
 1	const	EXTENT_TARGET
 1	const	FG_IDLE_US
@@ -21,6 +20,7 @@
 1	const	SIFT_HYB_COL_TO_BM25
 1	const	SIFT_MC_QUEUES
 1	const	SIFT_MEM_HARD_PCT
+1	const	SIFT_MEM_MIN_SORT_KB
 1	const	SIFT_MEM_OK
 1	const	SIFT_MEM_SOFT
 1	const	SIFT_PACE_FULL
@@ -174,7 +174,6 @@
 5	struct	CPartResult
 14	struct	CRefusalNoteView
 6	struct	CSaopInspectOut
-11	struct	CSiftAnalyzerConfig
 7	struct	CSiftArgState
 17	struct	CSiftHybridRun
 12	struct	CSiftParWorker

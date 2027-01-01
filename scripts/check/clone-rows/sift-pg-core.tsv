@@ -37,7 +37,6 @@
 7	fn	sift_fmix64
 19	fn	sift_like_find_neon
 11	fn	sift_rs_crash_end
-13	fn	sift_rs_par_next_range
 6	fn	sift_rs_quar_find
 5	fn	sift_rs_quar_needs_mark
 6	fn	sift_rs_segcache_has

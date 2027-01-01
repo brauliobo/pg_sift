@@ -39,7 +39,7 @@ pub(crate) struct KeyColumns<'a> {
 
 /// The key values of one row.
 #[derive(Clone, Copy)]
-pub(crate) struct IndexedRow<'r> {
+pub(crate) struct BuildRow<'r> {
     keys: KeyColumns<'r>,
     values: &'r [Datum],
     nulls: &'r [bool],
@@ -129,18 +129,18 @@ impl<'a> KeyColumns<'a> {
     /// # Safety
     /// `values` and `nulls` must hold one entry for each key column, and a value that is not null must
     /// be a value of the type of its column. All of it must live for `'r`.
-    pub(crate) unsafe fn row<'r>(self, values: *const Datum, nulls: *const bool) -> IndexedRow<'r>
+    pub(crate) unsafe fn row<'r>(self, values: *const Datum, nulls: *const bool) -> BuildRow<'r>
     where
         'a: 'r,
     {
         let count = self.columns.len();
         // SAFETY: the caller passes arrays of this length.
         let (values, nulls) = unsafe { (opt_slice(values, count), opt_slice(nulls, count)) };
-        IndexedRow { keys: self, values, nulls }
+        BuildRow { keys: self, values, nulls }
     }
 }
 
-impl<'r> IndexedRow<'r> {
+impl<'r> BuildRow<'r> {
     /// The key values in the order of the columns, `None` for a null.
     pub(crate) fn keys(self) -> impl Iterator<Item = Option<IndexedValue<'r>>> {
         let values = self.values.iter().zip(self.nulls);

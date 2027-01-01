@@ -2,8 +2,6 @@ use crate::bm25::{
     sift_par_end, sift_par_wait, sift_progress_build, sift_progress_build_count, sift_progress_build_end,
     sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
 };
-#[cfg(feature = "testing")]
-use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
 use crate::host::rs_register_drop;
 use crate::index_access::requests::Request;
@@ -15,6 +13,8 @@ use crate::planner_maintenance::pg_syms::{
     FreeExecutorState, LockTuple, OidOutputFunctionCall, UnlockTuple, XactLockTableWait, deconstruct_array,
     get_typlenbyvalalign, pg_class_aclcheck, table_close,
 };
+#[cfg(feature = "testing")]
+use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot};

@@ -46,7 +46,10 @@ pub(crate) fn try_open(oid: u32, lock: LockMode) -> Result<Option<OpenRel>, PgEr
 /// Opens the index that a user names by `oid`.
 pub(crate) fn open_named(oid: u32, lock: LockMode) -> Result<OpenRel<IndexRel>, PgError> {
     // SAFETY: the function takes no pointers.
-    OpenRel::<IndexRel>::open(guard(|| unsafe { crate::planner_maintenance::pg_syms::bm25a_rel_must_exist(oid) })?, lock)
+    OpenRel::<IndexRel>::open(
+        guard(|| unsafe { crate::planner_maintenance::pg_syms::bm25a_rel_must_exist(oid) })?,
+        lock,
+    )
 }
 
 /// The name of an open relation.

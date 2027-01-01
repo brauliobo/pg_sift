@@ -3,7 +3,7 @@ use crate::bm25::{FetchOrder, sift_tbl_read_rules};
 use crate::entry::misc_api::index_analyzer_config;
 use crate::index_access::document::Document;
 use crate::index_access::host::system::bm25a_budget_bytes;
-use crate::index_access::key_values::KeyReader;
+use crate::index_access::key_values::RowKeys;
 use crate::index_access::safe_requests::{index_info, other_writers, test_setting};
 use crate::index_access::sorted_docs::SortedDocs;
 use crate::index_access::visible_rows::item_pointer;
@@ -62,7 +62,7 @@ impl TextWindow<'_> {
 /// Reads the rows of the indexed table again.
 struct Rows<'a> {
     source: Source,
-    keys: KeyReader<'a>,
+    keys: RowKeys<'a>,
     blocks: u32,
     waits_for_writers: bool,
     snapshot_left: Option<u32>,
@@ -114,7 +114,7 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
 
 impl Source {
     /// Reads the version of the row at `key`, whoever sees it, and forms its key values in `keys`.
-    fn read(&self, key: u64, keys: Option<&mut KeyReader<'_>>) -> Result<bool, PgError> {
+    fn read(&self, key: u64, keys: Option<&mut RowKeys<'_>>) -> Result<bool, PgError> {
         let (mut tid, mut again, mut all_dead) = (item_pointer(key), false, false);
         // SAFETY: the parts of `self` belong together, and the slot keeps the row until the next one is read.
         guard(|| unsafe {
@@ -173,7 +173,7 @@ impl<'a> RowTexts<'a> {
             })
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
-        let keys = unsafe { KeyReader::open(index.as_ptr(), slot, cx) }?;
+        let keys = unsafe { RowKeys::open(index.as_ptr(), slot, cx) }?;
         let mut analyzer = RsAnalyzer::open(config)?;
         analyzer.set_positions(true);
         let one_key = keys.keys().len() == 1;

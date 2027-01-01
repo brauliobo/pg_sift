@@ -1,6 +1,5 @@
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
-use crate::index_access::sqlstate::FEATURE_NOT_SUPPORTED;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity,
     contain_leaked_vars, contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array,
@@ -15,6 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
+use sift_pg_base::pg::SqlState;
 use sift_pg_base::{pg::PgError, sys::pg_layout};
 use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
@@ -193,12 +193,12 @@ pub(super) fn append_target(
     })
 }
 pub(super) fn score_in_merge_returning() -> SiftError {
-    PgError::new(FEATURE_NOT_SUPPORTED, "sift.score() is not available in the RETURNING of MERGE")
+    PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.score() is not available in the RETURNING of MERGE")
         .hint("Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.")
         .into()
 }
 pub(super) fn best_score_of_partitions() -> SiftError {
-    PgError::new(FEATURE_NOT_SUPPORTED, "sift.max_score() is not available through a partitioned table")
+    PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.max_score() is not available through a partitioned table")
         .hint("Call it on one partition, or use sift.score().")
         .into()
 }
@@ -210,7 +210,7 @@ pub(super) fn best_score_with_hidden_rows(relid: u32) -> Result<SiftError, SiftE
     let name = if name.is_empty() { "(unknown)" } else { &*name };
     let subject = format!("sift.max_score() is not available on \"{name}\"");
     let message = format!("{subject} while row-level security or a security barrier view applies");
-    Ok(PgError::new(FEATURE_NOT_SUPPORTED, message)
+    Ok(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, message)
         .detail("It is the best score of all the matches, the rows that the policy hides included.")
         .hint("Use sift.score(), which is that of a row the role may see.")
         .into())

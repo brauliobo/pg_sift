@@ -1,11 +1,11 @@
 use crate::consts::INDEX_MAX_KEYS;
-use crate::index_access::document::{Document, IndexedRow, KeyColumns};
+use crate::index_access::document::{BuildRow, Document, KeyColumns};
 use sift_abi::HostRel;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_base::sys::pg::{self, Datum, EState, ExprContext, IndexInfo, TupleTableSlot};
 
 /// Forms the key values of an index from a row in a slot of its table.
-pub(crate) struct KeyReader<'a> {
+pub(crate) struct RowKeys<'a> {
     keys: KeyColumns<'a>,
     info: *mut IndexInfo,
     executor: *mut EState,
@@ -15,7 +15,7 @@ pub(crate) struct KeyReader<'a> {
     nulls: [bool; INDEX_MAX_KEYS],
 }
 
-impl<'a> KeyReader<'a> {
+impl<'a> RowKeys<'a> {
     /// # Safety
     /// `index` must be an index and `slot` a slot of its table. Both must live for `'a`.
     pub(crate) unsafe fn open(
@@ -56,7 +56,7 @@ impl<'a> KeyReader<'a> {
         self.keys
     }
 
-    pub(crate) fn row(&self) -> IndexedRow<'_> {
+    pub(crate) fn row(&self) -> BuildRow<'_> {
         // SAFETY: every value is null or was formed for its key column.
         unsafe { self.keys.row(self.values.as_ptr(), self.nulls.as_ptr()) }
     }

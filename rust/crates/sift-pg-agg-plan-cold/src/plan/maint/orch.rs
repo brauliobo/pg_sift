@@ -23,6 +23,7 @@ use core::ffi::{CStr, c_int};
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::engine::GOAL_REWRITE as SIFT_GOAL_REWRITE;
 pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
+pub use sift_abi::engine::JOB_PROMOTE as SIFT_JOB_PROMOTE;
 use sift_abi::engine::{JOB_REWRITE as SIFT_JOB_REWRITE, SIFT_GOAL_BACKGROUND};
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostMaintOps, HostRel};
@@ -33,7 +34,6 @@ use sift_maint::orch::{
 };
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 use sift_pg_base::abi::engine::CSiftSegEntry;
-pub use sift_abi::engine::JOB_PROMOTE as SIFT_JOB_PROMOTE;
 use sift_pg_base::pg::check_interrupts;
 const MAX_MOPS_KINDS: usize = 4;
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);

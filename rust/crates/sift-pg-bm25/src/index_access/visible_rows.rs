@@ -1,7 +1,7 @@
 use crate::bm25::{sift_vis_begin, sift_vis_end, sift_vis_fetch};
 use crate::host::unwrap_or_raise;
 use crate::index_access::document::Document;
-use crate::index_access::key_values::KeyReader;
+use crate::index_access::key_values::RowKeys;
 use crate::index_access::{pack_tid, unpack_tid};
 use crate::seg_abi::CItemPointerData;
 use core::ffi::c_void;
@@ -16,7 +16,7 @@ use sift_pg_base::sys::pg::{self, BlockIdData, ItemPointerData, TupleTableSlot};
 pub(crate) struct VisibleRows<'a> {
     visibility: *mut CSiftVis,
     slot: *mut TupleTableSlot,
-    keys: Option<KeyReader<'a>>,
+    keys: Option<RowKeys<'a>>,
 }
 
 /// The version of the directory of an index that a search read, which tells what its rows can skip.
@@ -62,7 +62,7 @@ impl<'a> VisibleRows<'a> {
             })
         })?;
         // SAFETY: the index is open, and the slot is one of its table.
-        let keys = documents_of.map(|index| unsafe { KeyReader::open(index.as_ptr(), slot, cx) }).transpose()?;
+        let keys = documents_of.map(|index| unsafe { RowKeys::open(index.as_ptr(), slot, cx) }).transpose()?;
         Ok(Self { visibility, slot, keys })
     }
 
@@ -96,7 +96,7 @@ impl<'a> VisibleRows<'a> {
 
     pub(crate) fn close(self) -> Result<(), PgError> {
         let (visibility, slot) = (self.visibility, self.slot);
-        self.keys.map(KeyReader::close).transpose()?;
+        self.keys.map(RowKeys::close).transpose()?;
         // SAFETY: nothing uses the parts any more.
         guard(|| unsafe {
             sift_vis_end(visibility);

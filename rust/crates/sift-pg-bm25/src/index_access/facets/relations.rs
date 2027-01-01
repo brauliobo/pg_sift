@@ -2,11 +2,10 @@ use crate::bm25::sift_quarantine_require;
 use crate::consts::SIFT_ANALYZER_KEYWORD;
 use crate::index_access::host::system::Bm25aIndexInfo;
 use crate::index_access::safe_requests::index_info;
-use crate::index_access::sqlstate::{
-    FEATURE_NOT_SUPPORTED, INVALID_PARAMETER_VALUE, OBJECT_NOT_IN_PREREQUISITE_STATE, WRONG_OBJECT_TYPE,
-};
+use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, OBJECT_NOT_IN_PREREQUISITE_STATE, WRONG_OBJECT_TYPE};
 use crate::text_index::open_named;
 use sift_abi::HostRel;
+use sift_pg_base::pg::SqlState;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgError, RelFields, TableRel, guard};
 use sift_pg_base::sys::pg;
 
@@ -55,7 +54,7 @@ impl FacetIndex {
                 .hint("Create it with WITH (analyzer = keyword)."));
         }
         if self.info.has_pred {
-            return Err(PgError::new(FEATURE_NOT_SUPPORTED, format!("index \"{name}\" is a partial index"))
+            return Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("index \"{name}\" is a partial index"))
                 .detail("Rows outside its predicate would be counted as having no value.")
                 .hint("Create the keyword index without a predicate and filter in the query."));
         }

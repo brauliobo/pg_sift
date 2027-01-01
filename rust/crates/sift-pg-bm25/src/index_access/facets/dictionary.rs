@@ -35,7 +35,7 @@ const VISIT_COUNT_DICT: c_int = 6;
 const VISIT_OPEN_STREAMS: c_int = 7;
 
 /// A segment of the keyword index, and the term that it stands at.
-struct Segment<'a> {
+struct DictionarySegment<'a> {
     segment: *mut CSiftSegment,
     dirty: bool,
     docs: CSiftDocChunk,
@@ -45,21 +45,21 @@ struct Segment<'a> {
 }
 
 struct Segments<'a> {
-    open: Vec<Segment<'a>>,
+    open: Vec<DictionarySegment<'a>>,
     scratch: PgMemCtx<'a>,
     work_mem: usize,
 }
 
 type View = (Option<LiveView>, bool, usize);
 
-impl Drop for Segment<'_> {
+impl Drop for DictionarySegment<'_> {
     fn drop(&mut self) {
         // SAFETY: this value owns the segment.
         unsafe { sift_seg_close(self.segment) };
     }
 }
 
-impl Segment<'_> {
+impl DictionarySegment<'_> {
     fn release(&mut self) {
         // SAFETY: this value owns the segment, and nothing points into its pages any more.
         unsafe { seg_sr_release(&raw mut (*self.segment).sr) };
@@ -116,7 +116,7 @@ impl<'a> Segments<'a> {
         for entry in state.segments().iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
             // SAFETY: the state keeps the index open for `'a`.
             let segment = guard(|| unsafe { sift_seg_open(state.get().index, entry, cx.as_ptr()) })?;
-            segments.open.push(Segment {
+            segments.open.push(DictionarySegment {
                 segment,
                 dirty: entry.flags & SIFT_SEG_DIRTY != 0,
                 docs: CSiftDocChunk::new_zeroed(),
@@ -131,7 +131,14 @@ impl<'a> Segments<'a> {
     /// The matches of the superblock `i` that are live in a segment.
     fn view(&mut self, rows: &mut FacetChunkState, at: usize, i: usize, trims: bool) -> Result<View, SiftError> {
         let segment = &mut self.open[at];
-        let view = rows.build_live_view(segment, i, self.work_mem, trims, Segment::has_deleted, Segment::live_rows);
+        let view = rows.build_live_view(
+            segment,
+            i,
+            self.work_mem,
+            trims,
+            DictionarySegment::has_deleted,
+            DictionarySegment::live_rows,
+        );
         segment.release();
         let view = view?;
         if !trims && view.0.is_some() {
