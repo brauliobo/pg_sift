@@ -45,10 +45,11 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint_file_cache import apply_nice, map_files  # noqa: E402
 from rust_hygiene_macros import macro_c_functions  # noqa: E402
+from rust_hygiene_pointers import pointer_casts, temporary_output
 from rust_ratchet import over  # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
-TOOL_FILES = tuple(_HERE / name for name in ("rust-hygiene.py", "rust_hygiene_macros.py", "rust_ratchet.py"))
+TOOL_FILES = tuple(_HERE / name for name in ("rust-hygiene.py", "rust_hygiene_macros.py", "rust_hygiene_pointers.py", "rust_ratchet.py"))
 C_SYM_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_SYM_WORD_RE = re.compile(r"\b[A-Za-z_]\w*\b")
 
@@ -120,21 +121,6 @@ BAD_FILENAME_RE = re.compile(
 
 
 LOADER_CALL_RE = re.compile(r"#\[unsafe\(link_section = [^\]]*\)\]\s*(?:pub )?static \w+: [^=;]*= (\w+);")
-
-def temporary_output(words, i):
-    if words[i:i + 2] != ["&", "mut"]:
-        return False
-    i += 2
-    if words[i:i + 2] == ["opt_ptr", "("]:
-        return True
-    while i + 2 < len(words) and words[i + 1] == ".":
-        i += 2
-        if words[i] == "cast":
-            while i < len(words) and words[i] not in ("(", ")", ";", ",", "}"):
-                i += 1
-            return words[i:i + 2] == ["(", ")"] and words[i + 2:i + 3] != ["."]
-    return False
-
 
 class Source:
     """Normalized Rust token stream, line anchors, and inline hygiene findings for one src/ file."""
@@ -644,15 +630,6 @@ def read_baseline(path, version=BASELINE_VERSION):
             raise ValueError(f"{path}: invalid row {row!r}: PATH<tab>LINES, LINES over 0")
         rows[fields[0]] = int(fields[1])
     return rows
-
-
-def pointer_casts(src):
-    words = src.words
-    for i, word in enumerate(words):
-        if word in ("p2u", "u2p", "pg_ptr", "ptr_u") or (
-            word == "as" and words[i+1:i+4] == ["usize", "as", "u64"]
-        ):
-            yield src.lines[i]
 
 
 def check_pointers(tree, sources, update):
