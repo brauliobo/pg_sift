@@ -672,25 +672,6 @@ pub(super) fn scan_granule_spans(
         })
     }
 }
-pub(super) fn scan_prefetch_spans(
-    rel: &HostRel,
-    part: &CSiftPart,
-    gdir: Option<&CGranuleDesc>,
-    items: &[[u32; 2]],
-) -> Result<(), SiftError> {
-    let gdir_ptr = opt_ptr(gdir);
-    unsafe {
-        pg_try(move || {
-            let _ = host::sift_f2_prefetch_spans(
-                rel,
-                from_ref(part).cast(),
-                gdir_ptr,
-                items.as_ptr().cast(),
-                items.len() as c_int,
-            );
-        })
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_pinned_frontier(
     rel: &HostRel,

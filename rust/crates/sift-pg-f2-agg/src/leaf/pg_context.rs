@@ -634,7 +634,16 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
     want_tids: bool,
     err: *mut SiftErrBuf,
 ) -> u64 {
-    unsafe { try_pg_or(err, 0, || sift_f2_prefetch_cols(&*rel, part.cast(), dir.cast(), spans, ns, want, want_tids)) }
+    use sift_pg_base::guard::opt_slice;
+    unsafe {
+        try_pg_or(err, 0, || {
+            let part = &*part;
+            let directory = opt_slice(dir, part.hdr().ngranules as usize);
+            let spans = opt_slice(spans, ns.max(0) as usize);
+            let want = (!want.is_null()).then(|| opt_slice(want, usize::from(part.hdr().ncols)));
+            sift_f2_prefetch_cols(&*rel, part, directory, spans, want, want_tids)
+        })
+    }
 }
 pub unsafe fn sift_f2as_pg_call_gran_sink(
     fn_ptr: *const c_void,

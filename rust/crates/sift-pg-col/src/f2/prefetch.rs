@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
-use sift_abi::handles::SiftPart;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 const SIFT_PF_BATCH_PAGES: usize = 256;
@@ -19,174 +18,112 @@ const SIFT_GRANULE_HDR_FIXED: usize = 16;
 const SIFT_CHUNK_REF_SIZE: usize = 16;
 /// C-ABI mirror of `SiftGranuleDesc` in `src/col/granule/granule.h`.
 pub use crate::host::types::CGranuleDesc;
-#[derive(Copy, Clone, Debug)]
-pub struct PrefetchPartInfo {
-    pub is_wide: bool,
-    pub is_remote: bool,
-    pub is_inline_stream: bool,
-    pub has_granules_sec: bool,
-    pub gs_off: u64,
-    pub gs_len: u64,
-    pub ngranules: u32,
-    pub ncols: u16,
-}
 const _: () = assert!(core::mem::size_of::<CGranuleDesc>() == 64);
 const _: () = assert!(core::mem::size_of::<CByteRange>() == 16);
-#[repr(C)]
-struct DirRange {
-    dir: *const CGranuleDesc,
-    ng: u32,
+struct Prefetch<'a> {
+    rel: &'a HostRel,
+    part: &'a CSiftPart,
+    directory: &'a [CGranuleDesc],
+    spans: &'a [[u32; 2]],
 }
 unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool {
     unsafe {
-        let d = &*ctx.cast::<DirRange>();
-        if g >= d.ng {
-            return false;
-        }
-        {
-            let gd = &*d.dir.add(g as usize);
-            *off = gd.data_off;
-            *len = gd.data_len;
-        }
+        let directory = &*ctx.cast::<&[CGranuleDesc]>();
+        let Some(gd) = directory.get(g as usize) else { return false };
+        *off = gd.data_off;
+        *len = gd.data_len;
         true
     }
 }
 use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
-fn issue_pages(rel: &HostRel, part: *const sift_abi::handles::SiftPart, pages: &[u64]) -> Result<u64, SiftError> {
-    unsafe {
+impl Prefetch<'_> {
+    fn issue_pages(&self, pages: &[u64]) -> Result<u64, SiftError> {
         if pages.is_empty() {
             return Ok(0);
         }
         let mut blks = [0u32; SIFT_PF_BATCH_PAGES];
-        let n = pages.len().min(SIFT_PF_BATCH_PAGES);
-        for (i, &pg) in pages[..n].iter().enumerate() {
-            blks[i] = sift_part_page_block(part.cast(), pg);
+        let n = pages.len().min(blks.len());
+        unsafe {
+            for (blk, &pg) in blks.iter_mut().zip(pages) {
+                *blk = sift_part_page_block(self.part, pg);
+            }
+            sift_f2d_prefetch_blocks_try(self.rel.as_ptr(), blks.as_ptr(), n as u32)?;
         }
-        (sift_f2d_prefetch_blocks_try(rel.as_ptr(), blks.as_ptr(), n as u32))?;
         Ok(n as u64)
     }
-}
-fn load_pf_part_info(p: &CSiftPart) -> PrefetchPartInfo {
-    let dir = p.secdir();
-    let (has_granules_sec, gs_off, gs_len) = dir
-        .binary_search_by_key(&SEC_GRANULES, |e| e.tag)
-        .ok()
-        .map_or((false, 0, 0), |i| (true, dir[i].off, dir[i].len));
-    PrefetchPartInfo {
-        is_wide: !p.wide.is_null(),
-        is_remote: !p.remote.is_null(),
-        is_inline_stream: (p.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
-        has_granules_sec,
-        gs_off,
-        gs_len,
-        ngranules: p.hdr().ngranules,
-        ncols: p.hdr().ncols,
-    }
-}
-fn prefetch_wide_if_applicable(
-    rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    info: &PrefetchPartInfo,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
-    want_tids: bool,
-    pages: &mut [u64; SIFT_PF_BATCH_PAGES],
-) -> Result<Option<u64>, SiftError> {
-    if !(info.is_wide && !info.is_remote && nspans > 0) {
-        return Ok(None);
-    }
-    let n = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-        sift_r3_wide_prefetch_pages(
-            rel.as_ptr(),
-            part.cast(),
-            spans,
-            nspans,
-            want,
-            want_tids,
-            pages.as_mut_ptr(),
-            SIFT_PF_BATCH_PAGES as u32,
-            output,
-            eb,
-        )
-    })?;
-    Ok(Some(issue_pages(rel, part, &pages[..(n as usize).min(SIFT_PF_BATCH_PAGES)])?))
-}
-unsafe fn prefetch_spans_impl(
-    rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-) -> Result<u64, SiftError> {
-    unsafe {
-        let info = load_pf_part_info(&*part.cast::<CSiftPart>());
+
+    fn run(&self, want: Option<&[bool]>, want_tids: bool) -> Result<u64, SiftError> {
+        let part = self.part;
+        if self.spans.is_empty() || !part.remote.is_null() {
+            return Ok(0);
+        }
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) =
-            prefetch_wide_if_applicable(rel, part, &info, spans, nspans, ptr::null(), true, &mut pages)?
-        {
-            return Ok(issued);
+        if !part.wide.is_null() {
+            let n = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+                sift_r3_wide_prefetch_pages(
+                    self.rel.as_ptr(),
+                    part,
+                    self.spans.as_ptr(),
+                    self.spans.len() as c_int,
+                    want.map_or(ptr::null(), <[bool]>::as_ptr),
+                    want_tids,
+                    pages.as_mut_ptr(),
+                    pages.len() as u32,
+                    output,
+                    eb,
+                )
+            })?;
+            return self.issue_pages(&pages[..(n as usize).min(pages.len())]);
         }
-        if !info.has_granules_sec || dir.is_null() || info.is_inline_stream || info.is_remote {
+        if self.directory.is_empty() || part.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM != 0 {
             return Ok(0);
         }
-        let mut dr = DirRange { dir, ng: info.ngranules };
-        let plan =
-            sift_pf_plan(dir_range_cb, (&raw mut dr).cast(), info.gs_off, SIFT_PAGE_PAYLOAD as u32, spans, nspans);
-        if plan.is_null() {
-            return Ok(0);
+        let dir = part.secdir();
+        let Ok(i) = dir.binary_search_by_key(&SEC_GRANULES, |e| e.tag) else { return Ok(0) };
+        let section = &dir[i];
+        if let Some(cols) = want {
+            return self.columns(cols, want_tids, section.off, section.len, &mut pages);
         }
-        let n = sift_pf_batch(plan, SIFT_PF_BATCH_PAGES as u32, pages.as_mut_ptr()) as usize;
-        sift_pf_free(plan);
-        issue_pages(rel, part, &pages[..n.min(SIFT_PF_BATCH_PAGES)])
+        // The planner calls dir_range_cb synchronously and keeps only the page runs.
+        let mut directory = self.directory;
+        let n = unsafe {
+            let plan = sift_pf_plan(
+                dir_range_cb,
+                (&raw mut directory).cast(),
+                section.off,
+                SIFT_PAGE_PAYLOAD as u32,
+                self.spans.as_ptr(),
+                self.spans.len() as c_int,
+            );
+            if plan.is_null() {
+                return Ok(0);
+            }
+            let n = sift_pf_batch(plan, pages.len() as u32, pages.as_mut_ptr());
+            sift_pf_free(plan);
+            n as usize
+        };
+        self.issue_pages(&pages[..n.min(pages.len())])
     }
-}
-unsafe fn prefetch_cols_impl(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
-    want_tids: bool,
-) -> Result<u64, SiftError> {
-    unsafe {
-        let info = load_pf_part_info(&*part);
-        let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) =
-            prefetch_wide_if_applicable(rel, part.cast(), &info, spans, nspans, want, want_tids, &mut pages)?
-        {
-            return Ok(issued);
-        }
-        if want.is_null() {
-            return prefetch_spans_impl(rel, part.cast(), dir, spans, nspans);
-        }
-        if !info.has_granules_sec || dir.is_null() || nspans <= 0 || info.is_inline_stream || info.is_remote {
-            return Ok(0);
-        }
-        let ncols = usize::from(info.ncols);
-        let nchunks = ncols + 1;
-        let want_slice = sift_pg_base::guard::opt_slice(want, ncols);
+
+    fn columns(
+        &self,
+        want_slice: &[bool],
+        want_tids: bool,
+        gs_off: u64,
+        gs_len: u64,
+        pages: &mut [u64; SIFT_PF_BATCH_PAGES],
+    ) -> Result<u64, SiftError> {
+        let directory = self.directory;
+        let nchunks = want_slice.len() + 1;
         let nwant = want_slice.iter().filter(|&&w| w).count();
         if nwant == 0 && !want_tids {
             return Ok(0);
         }
-        let span_slice = sift_pg_base::guard::opt_slice(spans, nspans.max(0) as usize);
-        let directory = sift_pg_base::guard::opt_slice(dir, info.ngranules as usize);
         let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
-        let mut ng = 0usize;
-        'outer: for &[lo, hi] in span_slice {
-            for g in lo..hi {
-                if ng >= SIFT_PF_COLS_MAX_GRANULES {
-                    break 'outer;
-                }
-                if g < info.ngranules {
-                    if directory[g as usize].data_len > 0 {
-                        glist[ng] = g;
-                        ng += 1;
-                    }
-                }
-            }
+        let mut ng = 0;
+        for g in selected_granules(directory, self.spans) {
+            glist[ng] = g;
+            ng += 1;
         }
         if ng == 0 {
             return Ok(0);
@@ -202,24 +139,25 @@ unsafe fn prefetch_cols_impl(
         let mut hdr_ranges = [CByteRange { off: 0, len: 0, dst_off: 0 }; SIFT_PF_COLS_MAX_GRANULES];
         for i in 0..ng {
             let gd = &directory[glist[i] as usize];
-            if hdrlen as u32 > gd.data_len || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len {
+            if hdrlen as u32 > gd.data_len || gd.data_off.saturating_add(u64::from(gd.data_len)) > gs_len {
                 return Ok(0);
             }
-            hdr_ranges[i] =
-                CByteRange { off: info.gs_off + gd.data_off, len: hdrlen as u32, dst_off: (i * hdrlen) as u32 };
+            hdr_ranges[i] = CByteRange { off: gs_off + gd.data_off, len: hdrlen as u32, dst_off: (i * hdrlen) as u32 };
         }
         let mut hdrs = vec![0u8; ng * hdrlen];
-        let mut pcopy = *part.cast::<CSiftPart>();
+        let mut pcopy = *self.part;
         pcopy.read_page = ptr::null_mut();
         pcopy.read_page_mask = 0;
-        host_result!(sift_r3_part_read_ranges(
-            rel.as_ptr(),
-            (&raw const pcopy),
-            hdr_ranges.as_ptr(),
-            ng as c_int,
-            hdrs.as_mut_ptr().cast(),
-            SIFT_IOS_SELECTIVE
-        ))?;
+        unsafe {
+            host_result!(sift_r3_part_read_ranges(
+                self.rel.as_ptr(),
+                (&raw const pcopy),
+                hdr_ranges.as_ptr(),
+                ng as c_int,
+                hdrs.as_mut_ptr().cast(),
+                SIFT_IOS_SELECTIVE
+            ))?
+        };
         let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(ng * (nwant + usize::from(want_tids)));
         for i in 0..ng {
             let hbuf = &hdrs[i * hdrlen..(i + 1) * hdrlen];
@@ -280,62 +218,43 @@ unsafe fn prefetch_cols_impl(
         if total_pages < SIFT_PF_MIN_PAGES {
             return Ok(0);
         }
-        issue_pages(rel, part.cast(), &pages[..npages])
+        self.issue_pages(&pages[..npages])
     }
 }
-pub unsafe fn sift_rs_f2_prefetch_spans(
-    rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = prefetch_spans_impl(rel, part, dir, spans, nspans)?;
-        *out = n;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2_prefetch_cols(
-    rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
-    want_tids: bool,
-    out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let n = unsafe { prefetch_cols_impl(rel, part.cast(), dir, spans, nspans, want, want_tids)? };
-    unsafe { *out = n };
-    Ok(())
-}
-pub unsafe fn sift_f2_prefetch_spans(
-    rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-) -> u64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u64, |out| {
-            sift_rs_f2_prefetch_spans(rel, part.cast(), dir, spans, nspans, out)
-        })
-    }
-}
+/// The relation must own the open part and all of its backing storage throughout prefetch.
 pub unsafe fn sift_f2_prefetch_cols(
     rel: &HostRel,
-    part: *const SiftPart,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
+    part: &CSiftPart,
+    directory: &[CGranuleDesc],
+    spans: &[[u32; 2]],
+    want: Option<&[bool]>,
     want_tids: bool,
 ) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u64, |out| {
-            sift_rs_f2_prefetch_cols(rel, part.cast(), dir, spans, nspans, want, want_tids, out)
+            if want.is_some_and(|cols| cols.len() != usize::from(part.hdr().ncols)) {
+                return Err(SiftError::invariant("wrong number of prefetch columns"));
+            }
+            *out = Prefetch { rel, part, directory, spans }.run(want, want_tids)?;
+            Ok(())
         })
     }
+}
+
+fn selected_granules<'a>(directory: &'a [CGranuleDesc], spans: &'a [[u32; 2]]) -> impl Iterator<Item = u32> + 'a {
+    spans
+        .iter()
+        .flat_map(|&[lo, hi]| lo..hi.min(directory.len() as u32))
+        .filter(|&g| directory[g as usize].data_len != 0)
+        .take(SIFT_PF_COLS_MAX_GRANULES)
+}
+
+#[test]
+fn prefetch_skips_empty_granules_and_limits_the_batch() {
+    let mut dir = [CGranuleDesc { data_len: 8, ..Default::default() }; 40];
+    dir[1].data_len = 0;
+    let spans = [[0, 3], [4, 3], [39, u32::MAX]];
+    assert_eq!(selected_granules(&dir, &spans).collect::<Vec<_>>(), [0, 2, 39]);
+    assert_eq!(selected_granules(&dir, &[[0, 40]]).count(), 32);
+    assert_eq!(selected_granules(&[], &spans).next(), None);
 }

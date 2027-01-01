@@ -122,7 +122,7 @@ pub use sift_pg_col::{
         sift_rs_f2_kll_load, sift_rs_f2_kll_merge_part,
     },
     f2::kll_sql::sift_rs_approx_quantile,
-    f2::prefetch::sift_f2_prefetch_spans,
+    f2::prefetch::sift_f2_prefetch_cols,
     gran::host::{
         sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_strs_dict_try,
         sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_decode_try, sift_f2d_gran_cc_decode_u32_try,

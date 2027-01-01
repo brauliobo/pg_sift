@@ -135,12 +135,17 @@ unsafe fn scan_pinned(
             if part_open_slot_impl(rel, s, None, schema, e, tv, ver, pin, snap, only_g, &mut cx)? {
                 if items.len() > 1 && !info.router.is_null() && !info.flag(FLG_SURVEY) && !info.flag(FLG_HAS_GRAN_SINK)
                 {
-                    super::op_dispatch_ops::scan_prefetch_spans(
-                        rel,
-                        part,
-                        pin.gdir.as_ref(),
-                        &items[..items.len().min(32)],
-                    )?;
+                    let directory = crate::guard::opt_slice(pin.gdir, part.hdr().ngranules as usize);
+                    pg_try(|| {
+                        crate::host::sift_f2_prefetch_cols(
+                            rel,
+                            part,
+                            directory,
+                            &items[..items.len().min(32)],
+                            None,
+                            true,
+                        )
+                    })?;
                 }
                 if info.flag(FLG_FRONTIER_READY) && info.preloaded.is_null() {
                     super::op_dispatch_ops::scan_pinned_frontier(
