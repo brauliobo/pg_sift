@@ -2,7 +2,7 @@ use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::SIFT_MAX_EXTENTS;
 use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
-use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_decode};
+use crate::dml::tomb_dv::{CSiftDvRec, dv_decode_slots};
 use crate::maint::maintenance_hooks::{
     DvSettleC, sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb, sift_cpg_mnt_net_write_cb,
 };
@@ -95,7 +95,7 @@ pub fn sift_rs_dv_settle_free(mut boxed: Box<DvSettleRs>) -> Result<(), SiftErro
 impl DvSettleC {
     pub(super) fn decode(&mut self, slots: &[CSiftTomb]) {
         // SAFETY: `rec` has the size of a record.
-        unsafe { sift_dv_decode(slots.as_ptr(), slots.len() as u32, self.rec.cast()) };
+        dv_decode_slots(slots, unsafe { &mut *self.rec.cast() });
     }
     /// The segments of the index and the record that was decoded last.
     pub(super) fn parts(&mut self) -> (&mut DvSettleRs, &CSiftDvRec) {

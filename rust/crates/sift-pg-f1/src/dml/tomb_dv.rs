@@ -127,38 +127,41 @@ pub fn sift_dv_rekey_slots(slots: &mut [CSiftTomb], generation: u64, part: u32) 
     }
 }
 pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut CSiftDvRec) {
-    unsafe {
-        if nslots < 2 || e.is_null() || r.is_null() {
-            return;
-        }
-        let raw = crate::guard::opt_slice(e, nslots as usize);
-        let rs: Vec<RsTomb> = raw.iter().copied().map(RsTomb::from).collect();
-        let out = &mut *r;
-        if let Ok(dec) = dv_decode(&rs) {
-            out.generation = dec.generation;
-            out.xid = dec.xid;
-            out.cid = dec.cid;
-            out.desc = CSiftDvDesc {
-                part: dec.desc.part,
-                row_lo: dec.desc.row_lo,
-                count: dec.desc.count,
-                span: dec.desc.span,
-            };
-            out.bitmap = dec.bitmap;
-            let copy_len = dec.data.len().min(SIFT_DV_DATA_MAX);
-            out.data[..copy_len].copy_from_slice(&dec.data[..copy_len]);
-        } else {
-            out.generation = rs[0].succ;
-            out.xid = rs[0].xid;
-            out.cid = rs[0].cid;
-            out.bitmap = (rs[0].flags & SIFT_DV_BITMAP) != 0;
-            let desc = RsDvDesc::from_bytes(&rs[1].body_payload());
-            out.desc = CSiftDvDesc { part: desc.part, row_lo: desc.row_lo, count: desc.count, span: desc.span };
-            for (idx, s) in rs[2..].iter().enumerate() {
-                let off = idx * SIFT_DV_SLOT_BYTES;
-                if off + SIFT_DV_SLOT_BYTES <= SIFT_DV_DATA_MAX {
-                    out.data[off..off + SIFT_DV_SLOT_BYTES].copy_from_slice(&s.body_payload());
-                }
+    // SAFETY: the caller passes `nslots` slots and room for one record, or null.
+    let (slots, out) = unsafe { (crate::guard::opt_slice(e, nslots as usize), r.as_mut()) };
+    if let Some(out) = out {
+        dv_decode_slots(slots, out);
+    }
+}
+pub(crate) fn dv_decode_slots(slots: &[CSiftTomb], out: &mut CSiftDvRec) {
+    if slots.len() < 2 {
+        return;
+    }
+    let rs: Vec<RsTomb> = slots.iter().copied().map(RsTomb::from).collect();
+    if let Ok(dec) = dv_decode(&rs) {
+        out.generation = dec.generation;
+        out.xid = dec.xid;
+        out.cid = dec.cid;
+        out.desc = CSiftDvDesc {
+            part: dec.desc.part,
+            row_lo: dec.desc.row_lo,
+            count: dec.desc.count,
+            span: dec.desc.span,
+        };
+        out.bitmap = dec.bitmap;
+        let copy_len = dec.data.len().min(SIFT_DV_DATA_MAX);
+        out.data[..copy_len].copy_from_slice(&dec.data[..copy_len]);
+    } else {
+        out.generation = rs[0].succ;
+        out.xid = rs[0].xid;
+        out.cid = rs[0].cid;
+        out.bitmap = (rs[0].flags & SIFT_DV_BITMAP) != 0;
+        let desc = RsDvDesc::from_bytes(&rs[1].body_payload());
+        out.desc = CSiftDvDesc { part: desc.part, row_lo: desc.row_lo, count: desc.count, span: desc.span };
+        for (idx, s) in rs[2..].iter().enumerate() {
+            let off = idx * SIFT_DV_SLOT_BYTES;
+            if off + SIFT_DV_SLOT_BYTES <= SIFT_DV_DATA_MAX {
+                out.data[off..off + SIFT_DV_SLOT_BYTES].copy_from_slice(&s.body_payload());
             }
         }
     }

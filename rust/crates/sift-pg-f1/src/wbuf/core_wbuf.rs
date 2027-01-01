@@ -159,28 +159,32 @@ pub unsafe extern "C" fn wbuf_put_piece(
     len: usize,
     key: *const WbufKeyC,
 ) {
+    // SAFETY: the caller passes a write-buffer page with room for the piece, its address and `len` payload bytes.
+    let (page, tid, payload, key) = unsafe {
+        (&mut *page.cast::<[u8; BLCKSZ]>(), *tid, opt_slice(payload.cast::<u8>(), len), key.as_ref())
+    };
+    put_piece(page, tid, flags, payload, key);
+}
+fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload: &[u8], key: Option<&WbufKeyC>) {
+    let used = page_used(page);
+    let len = payload.len();
+    let size = recsize(len);
+    // SAFETY: the page has room for `size` more bytes after its `used` ones.
     unsafe {
-        let used = page_used(&*page.cast::<[u8; BLCKSZ]>());
-        let size = recsize(len);
-        let data = page.add(SIFT_PAGE_DATA_OFFSET);
-        if let Some(k) = key.as_ref() {
-            page_note_key(&mut *(data as *mut SiftColPageHeadC), k);
+        let data = page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
+        if let Some(k) = key {
+            page_note_key(&mut *data.cast::<SiftColPageHeadC>(), k);
         }
-        let h = data.add(used) as *mut SiftColRecHeadC;
-        *h = SiftColRecHeadC { tid: *tid, flags, len: len as u32 };
-        let dst = h.add(1) as *mut u8;
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(payload.cast::<u8>(), dst, len);
-        }
-        let pad = size - size_of::<SiftColRecHeadC>() - len;
-        if pad > 0 {
-            sift_pg_base::zero::zero_slice(dst.add(len), pad);
-        }
+        let h = data.add(used).cast::<SiftColRecHeadC>();
+        *h = SiftColRecHeadC { tid, flags, len: len as u32 };
+        let dst = h.add(1).cast::<u8>();
+        sift_pg_base::guard::copy_opt(payload.as_ptr(), dst, len);
+        sift_pg_base::zero::zero_slice(dst.add(len), size - size_of::<SiftColRecHeadC>() - len);
         if (flags & SIFT_COLR_CONT) == 0 {
-            (*(data as *mut SiftLanePageHeadC)).nrecs += 1;
+            (*data.cast::<SiftLanePageHeadC>()).nrecs += 1;
         }
-        page_set_used(&mut *page.cast::<[u8; BLCKSZ]>(), used + size);
     }
+    page_set_used(page, used + size);
 }
 fn wbuf_mask(dir: &SiftDirSnapshotC, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
     let entries = unsafe { opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize) };

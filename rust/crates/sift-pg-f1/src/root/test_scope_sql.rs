@@ -49,66 +49,84 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     vis_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: the caller passes open relation and context, `nsegs` entries and a batch of its own.
+    let (rsi, index, mcxt, segs, batch) = unsafe {
+        let segs = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
+        (&mut *rsi, &*index, &*mcxt, segs, &mut *batch)
+    };
+    let visible = |tid: &mut CItemPointerData| -> Result<bool, SiftError> {
+        if !visible_only {
+            return Ok(true);
+        }
+        let mut ok = false;
+        if let Some(fetch) = vis_fetch_cb {
+            // SAFETY: the callback gets the context it was handed over with.
+            unsafe { host_result!(fetch(vis_ctx, tid, &mut ok))? };
+        }
+        Ok(ok)
+    };
+    unsafe { sift_pg_base::guard::run_ffi(err, || scope_entries(rsi, index, mcxt, segs, batch, visible)) }
+}
+fn scope_entries(
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
+    index: &HostRel,
+    mcxt: &HostMemCtx,
+    segs: &[SiftSegEntry],
+    batch: &mut SiftColBatchC,
+    visible: impl Fn(&mut CItemPointerData) -> Result<bool, SiftError>,
+) -> Result<(), SiftError> {
+    // SAFETY: an opened segment and the batch decoded from it hold the arrays that their counts say.
     unsafe {
-        let _f = || {
-            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
-                if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
-                    continue;
-                }
-                let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(mcxt))?;
-                let res = (|| -> Result<(), SiftError> {
-                    let sg = &*seg;
-                    let sc = &*sg.schema;
-                    for u in 0..sg.nsb {
-                        decode_unit(seg, u, &mut *batch, None, None)?;
-                        let b = &*batch;
-                        for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize).iter().enumerate() {
-                            let mut tid = CItemPointerData {
-                                bi_hi: ((k >> 32) & 0xFFFF) as u16,
-                                bi_lo: ((k >> 16) & 0xFFFF) as u16,
-                                ip_posid: (k & 0xFFFF) as u16,
-                            };
-                            if visible_only {
-                                let mut vis_ok = false;
-                                if let Some(f) = vis_fetch_cb {
-                                    host_result!(f(vis_ctx, &mut tid, &mut vis_ok))?;
-                                }
-                                if !vis_ok {
-                                    continue;
-                                }
-                            }
-                            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                            let mut ord = 0i32;
-                            for c in 0..(sc.ncols()) {
-                                let def = &sc.cols()[c];
-                                if (def.flags & SIFT_COLD_SCOPE) == 0 {
-                                    continue;
-                                }
-                                let col = &*b.col.add(c);
-                                let is_null = !col.nulls.is_null() && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
-                                if !is_null {
-                                    let td = host_out(0usize, |output, err| {
-                                        sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
-                                    })?;
-                                    let kv = *col.key.add(r);
-                                    put_row(
-                                        rsi,
-                                        [e.seg_gen as usize, u as usize, td, ord as u32 as usize, kv as usize],
-                                        [false; 5],
-                                    )?;
-                                }
-                                ord += 1;
-                            }
-                        }
+    for e in segs {
+        if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
+            continue;
+        }
+        let seg = cseg_open_impl(index, e, mcxt)?;
+        let res = (|| -> Result<(), SiftError> {
+            let sg = &*seg;
+            let sc = &*sg.schema;
+            for u in 0..sg.nsb {
+                decode_unit(seg, u, batch, None, None)?;
+                let b = &*batch;
+                for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize).iter().enumerate() {
+                    let mut tid = CItemPointerData {
+                        bi_hi: ((k >> 32) & 0xFFFF) as u16,
+                        bi_lo: ((k >> 16) & 0xFFFF) as u16,
+                        ip_posid: (k & 0xFFFF) as u16,
+                    };
+                    if !visible(&mut tid)? {
+                        continue;
                     }
-                    Ok(())
-                })();
-                let _ = cseg_close_impl(seg);
-                res?;
+                    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                    let mut ord = 0i32;
+                    for c in 0..(sc.ncols()) {
+                        let def = &sc.cols()[c];
+                        if (def.flags & SIFT_COLD_SCOPE) == 0 {
+                            continue;
+                        }
+                        let col = &*b.col.add(c);
+                        let is_null = !col.nulls.is_null() && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
+                        if !is_null {
+                            let td = host_out(0usize, |output, err| {
+                                sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
+                            })?;
+                            let kv = *col.key.add(r);
+                            put_row(
+                                rsi,
+                                [e.seg_gen as usize, u as usize, td, ord as u32 as usize, kv as usize],
+                                [false; 5],
+                            )?;
+                        }
+                        ord += 1;
+                    }
+                }
             }
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })();
+        let _ = cseg_close_impl(seg);
+        res?;
+    }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(

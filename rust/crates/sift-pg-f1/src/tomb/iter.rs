@@ -2,7 +2,7 @@
 //! log replaces them.
 
 use crate::common::invariant_err;
-use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_decode};
+use crate::dml::tomb_dv::{CSiftDvRec, dv_decode_slots};
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::runs::{MergedTombs, TombCursor};
 use crate::tomb::runtime::tomb_flatten_inner;
@@ -141,8 +141,7 @@ impl<'a> TombKeyWalk<'a> {
                 want = record_len(&slots)?;
             }
         }
-        // SAFETY: `slots` holds one whole record and the caller passes the place for it.
-        unsafe { sift_dv_decode(slots.as_ptr(), want as u32, record) };
+        dv_decode_slots(&slots[..want], record);
         Ok(true)
     }
 }
