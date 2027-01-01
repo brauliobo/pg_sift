@@ -316,7 +316,7 @@ unsafe fn prune_preds(
                     sift_rs_colw_prune(
                         seg,
                         pi,
-                        sift_pg_base::guard::opt_slice_mut(keep, (seg.nsb as usize).div_ceil(64)),
+                        sift_pg_base::guard::opt_slice_mut(keep, col_nwords(seg.nsb as usize)),
                     )?;
                     continue;
                 }
