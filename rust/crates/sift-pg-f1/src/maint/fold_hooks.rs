@@ -11,6 +11,7 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::maint::maintenance_dispatch::{aborted, committed};
 use crate::maint::maintenance_hooks::{DvSettleC, dv_settle_begin_rs, dv_settle_end_rs};
+use crate::maint::merge::dispatch::segment_context;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::{column_directory, sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::seg::maint_exports::clear_keys;
@@ -28,13 +29,14 @@ use sift_f1_col::fold_marks::{FoldHost, LogMark, LogMarks, MarkSource};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::BufFileClose;
 use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::guard;
-use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::server::BufFileCreateTemp;
 use sift_pg_base::pg::server::BufFileReadExact;
 use sift_pg_base::pg::server::BufFileSeek;
@@ -171,8 +173,8 @@ impl<'a> Fold<'a> {
             let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(&*self.index)?;
             let order: Vec<_> =
                 crate::table::col::live::dir_clear_order_rs(opt_slice(segs.cast(), nsegs.max(0) as usize)).collect();
-            let scx = match pg::run(|eb| pg::raw::maint_segment_cx(eb)) {
-                Ok(cxc) => cxc as *mut HostMemCtx,
+            let mut scx = match segment_context() {
+                Ok(scx) => scx,
                 Err(e) => {
                     sift_cpg_dir_free(snap);
                     return Err(e);
@@ -182,25 +184,30 @@ impl<'a> Fold<'a> {
             let mut dead = DeadKeys { keys: self.keys, n: n as usize };
             let cleared = (|| {
                 for &at in &order {
-                    self.clear_segment(&segments[at as usize], &mut dead, &*scx)?;
+                    self.clear_segment(&segments[at as usize], &mut dead, &mut scx)?;
                     let _ = pg::run(|eb| pg::raw::clear_point(eb));
                 }
                 self.clear_tombs(segments, Some(&mut dead))
             })();
-            let _ = host_mcxt_delete(scx);
+            drop(scx);
             sift_cpg_dir_free(snap);
             cleared
         }
     }
-    fn clear_segment(&mut self, e: &SiftSegEntry, dead: &mut DeadKeys, scx: &HostMemCtx) -> Result<(), SiftError> {
-        let scx = scx.as_ptr();
+    fn clear_segment(
+        &mut self,
+        e: &SiftSegEntry,
+        dead: &mut DeadKeys,
+        scx: &mut PgMemCtx<'_>,
+    ) -> Result<(), SiftError> {
+        let cx = scx.mcxt().as_ptr();
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(&*self.index, e, &*scx, o, eb))?;
+                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(&*self.index, e, &*cx, o, eb))?;
                 let cleared = clear_keys(Segment::from_ref(&*seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
                 self.removed += cleared? as u64;
-                let _ = host_mcxt_reset(scx);
+                scx.reset()?;
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;
                 let (entry, stats) =

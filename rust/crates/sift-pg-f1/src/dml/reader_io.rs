@@ -2,7 +2,7 @@ use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMA
 use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC};
 use crate::core::store_card::SiftSrcStatsC;
 use crate::dml::aux_bulk::path_stats_rs;
-use crate::dml::c_prims::mcxt_reset;
+use crate::dml::c_prims::{ChildCtx, child_ctx};
 use crate::dml::core::{load_wbuf_rs, refresh};
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::gscan_exec::sb_is_plain;
@@ -439,16 +439,23 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
         })
     }
 }
-fn scratch_context<'a>(
+fn scratch_context<'s, 'a>(
     parent: &'a HostMemCtx,
-    slot: &mut Option<&'a HostMemCtx>,
+    slot: &'s mut Option<ChildCtx<'a>>,
     window: bool,
-) -> Result<&'a HostMemCtx, SiftError> {
-    if let Some(cx) = *slot {
-        mcxt_reset(Some(cx))?;
-        return Ok(cx);
-    }
-    Ok(*slot.insert(super::reader_exec::reader_context(parent, window)?))
+) -> Result<McxtRef<'s>, SiftError> {
+    let cx = match slot {
+        Some(cx) => {
+            cx.reset()?;
+            cx
+        }
+        None => {
+            let new = super::reader_exec::reader_context(parent, window)?.as_ptr();
+            // SAFETY: a new child of the context of the reader, which holds the slot.
+            slot.insert(unsafe { child_ctx(new) }?)
+        }
+    };
+    Ok(cx.mcxt())
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     t: &mut Reader<'_>,

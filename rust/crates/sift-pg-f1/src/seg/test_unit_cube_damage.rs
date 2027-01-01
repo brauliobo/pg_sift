@@ -20,7 +20,7 @@ use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 const DAMAGE_POSITIONS: u32 = 600;
@@ -132,12 +132,11 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
     u: u32,
     rows: bool,
     spec: Option<&SiftCPaggSpecC>,
-    memory: McxtRef<'_>,
+    memory: &mut PgMemCtx<'_>,
     r: &mut SiftTestDamageC,
 ) -> Result<(), SiftError> {
     unsafe {
         let s = Segment::from_ref(seg);
-        let cx = memory.as_ptr();
         let blob = if rows { unit_rollup(s, u, -1, false)? } else { unit_cube(s, u)? };
         let len = blob.len() as u32;
         if blob.is_empty() {
@@ -151,15 +150,21 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             let mut copy = vec![0u8; len_u];
             let mut ro: SiftCRollupC = FromZeros::new_zeroed();
             r.blobs += 1;
-            pg_mcxt_reset(cx);
-            if sift_cpagg_rollup_decode(schema_view, &orig, &*memory, &mut ro) {
+            memory.reset()?;
+            if sift_cpagg_rollup_decode(schema_view, &orig, sift_pg_base::pg::context(memory.mcxt().as_ptr()), &mut ro)
+            {
                 r.intact += 1;
             }
             for l in 0..len {
-                pg_mcxt_reset(cx);
+                memory.reset()?;
                 copy[..l as usize].copy_from_slice(&orig[..l as usize]);
                 r.cut += 1;
-                if sift_cpagg_rollup_decode(schema_view, &copy[..l as usize], &*memory, &mut ro) {
+                if sift_cpagg_rollup_decode(
+                    schema_view,
+                    &copy[..l as usize],
+                    sift_pg_base::pg::context(memory.mcxt().as_ptr()),
+                    &mut ro,
+                ) {
                     r.cut_accepted += 1;
                 }
             }
@@ -170,9 +175,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                         continue;
                     }
                     copy[i] = vbyte;
-                    pg_mcxt_reset(cx);
+                    memory.reset()?;
                     r.damaged += 1;
-                    if sift_cpagg_rollup_decode(schema_view, &copy, &*memory, &mut ro) {
+                    if sift_cpagg_rollup_decode(
+                        schema_view,
+                        &copy,
+                        sift_pg_base::pg::context(memory.mcxt().as_ptr()),
+                        &mut ro,
+                    ) {
                         r.accepted += 1;
                     }
                 }
@@ -186,7 +196,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                 len,
                 ecube.as_ptr(),
                 ecube.len() as u32,
-                cx,
+                memory.mcxt().as_ptr(),
                 r,
             );
         }

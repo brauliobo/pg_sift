@@ -163,10 +163,12 @@ pub(crate) fn explain_row(
     op_d(1, 4, ap)?;
     Ok(())
 }
-pub(crate) fn clear_memo(context: sift_pg_base::pg::McxtRef<'_>, slot: &mut [u8]) -> Result<(), SiftError> {
+/// Deletes the cache context that the slot owns and empties the slot.
+pub(crate) fn clear_memo(slot: &mut [u8]) -> Result<(), SiftError> {
+    let (context, _) = crate::plan::pb::backend::query::node_fields::memo_slot(slot.as_mut_ptr().cast());
     unsafe {
         pg_try_call(|| {
-            sift_cache_delete_context(context.as_ptr().cast());
+            sift_cache_delete_context(context.cast());
         })
     }?;
     slot.fill(0);

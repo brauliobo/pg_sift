@@ -2,7 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::c_prims::{
-    CSiftColVisibility, CSiftTblScanState, box_in_mcxt, mcxt_create_small, mcxt_delete, mcxt_reset,
+    CSiftColVisibility, CSiftTblScanState, ChildCtx, box_in_mcxt, child_ctx, mcxt_create_small, mcxt_delete,
 };
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
 use crate::dml::core_orch::F1TblRel;
@@ -66,9 +66,9 @@ pub(crate) struct GscanState<'a> {
     desc: &'a PgTupleDesc,
     snapshot: Option<&'a HostSnap>,
     cxt: &'a HostMemCtx,
-    rowcxt: &'a HostMemCtx,
-    unitcxt: &'a HostMemCtx,
-    wincxt: &'a HostMemCtx,
+    rowcxt: ChildCtx<'a>,
+    unitcxt: ChildCtx<'a>,
+    wincxt: ChildCtx<'a>,
     nav: F1GScanNav,
     _vis_arg: Box<VisArg>,
     sources: Vec<GroupSrc<'a>>,
@@ -141,7 +141,7 @@ fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32,
         g.vwin[col]
     };
     if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
-        mcxt_reset(Some(g.wincxt))?;
+        g.wincxt.reset()?;
         let ncols = g.sources[g.cur].schema.cols().len();
         for c in 0..ncols {
             if g.vwin[c] {
@@ -159,13 +159,13 @@ fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32,
                 col as i64,
                 &g.unit,
                 &mut rd,
-                g.wincxt,
+                g.wincxt.mcxt(),
                 u64::from(g.win_lo),
                 u64::from(g.win_n),
             )?;
         } else {
             // SAFETY: `g.unitcxt` is owned by `g` and outlives this call.
-            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.as_ptr()) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.mcxt().as_ptr()) };
             let r = crate::dml::stor_direct::col_read(col as i64, &g.unit, &mut rd);
             drop(_old_mcxt);
             r?;
@@ -211,7 +211,7 @@ pub(crate) fn row_tuple_rs(
     tid: CItemPointerData,
 ) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     // SAFETY: `g.rowcxt` is owned by `g`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt.as_ptr()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt.mcxt().as_ptr()) };
     let fill_res = (|| -> Result<(), SiftError> {
         for a in 1..=g.natts {
             let (val, isn) = fill_attr_rs(g, pos, a)?;
@@ -225,7 +225,7 @@ pub(crate) fn row_tuple_rs(
     let relid = u64::from(crate::table::leaf::rel_id(g.rel));
     let tup =
         unsafe { crate::table::f2::tuple::form_index_tuple(g.desc, &mut g.values, &mut g.isnull, tid, relid as u32) }?;
-    mcxt_reset(Some(g.rowcxt))?;
+    g.rowcxt.reset()?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
     unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup)) }
 }
@@ -301,7 +301,7 @@ pub(crate) fn unit_load_rs(g: &mut GscanState<'_>, k: usize, sb: u32) -> Result<
             return Err(unit_gone(ordinal, sb));
         }
     }
-    mcxt_reset(Some(g.unitcxt))?;
+    g.unitcxt.reset()?;
     g.forget_columns();
     g.rd_unit = k as c_int;
     g.rd_serial = g.serial;
@@ -428,7 +428,9 @@ pub(super) fn gscan_begin_rs(
         }
         let nav = F1GScanNav::new(sources.len() as c_int);
         // SAFETY: these contexts were just created for the scan and are deleted together.
-        let (cxt, rowcxt, unitcxt, wincxt) = unsafe { (&*cxt.cast::<HostMemCtx>(), &*rowcxt, &*unitcxt, &*wincxt) };
+        let cxt = unsafe { &*cxt.cast::<HostMemCtx>() };
+        // SAFETY: the three are new children of `cxt`, which holds this state.
+        let (rowcxt, unitcxt, wincxt) = unsafe { (child_ctx(rowcxt)?, child_ctx(unitcxt)?, child_ctx(wincxt)?) };
         let gs = GscanState {
             rel,
             st,
@@ -678,7 +680,7 @@ impl GscanState<'_> {
     }
     fn select_unit(&mut self) -> Result<u32, SiftError> {
         // SAFETY: `self.unitcxt` is owned by `self`.
-        let _cxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.unitcxt.as_ptr()) };
+        let _cxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.unitcxt.mcxt().as_ptr()) };
         let mut sel = crate::abi::ws::SiftColSelC::default();
         crate::dml::stor_direct::col_sel_all(&self.unit, &mut sel)?;
         self.tids.resize(sel.count.max(1) as usize, CItemPointerData::new(0, 0));
@@ -712,7 +714,7 @@ impl F1GScanNavHost for GscanState<'_> {
         self.cur = src as usize;
         self.rd_unit = -1;
         self.token = self.token.wrapping_add(1);
-        mcxt_reset(Some(self.unitcxt))?;
+        self.unitcxt.reset()?;
         self.xm.clear();
         self.cm.clear();
         self.usum = VerSum::default();

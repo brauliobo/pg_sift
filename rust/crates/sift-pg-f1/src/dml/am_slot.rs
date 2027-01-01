@@ -567,7 +567,6 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     out_ptr: Option<&mut core::mem::MaybeUninit<Option<core::ptr::NonNull<core::ffi::c_void>>>>,
 ) {
     use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
-    use crate::dml::c_prims::{mcxt_delete, mcxt_reset};
     use crate::dml::core::SiftTblPageHdr;
     use crate::dml::leaf::{SIFT_PT_WBUFDATA, SIFT_SEG_IMMUTABLE};
     use crate::dml::maint_orch::promote_rs;
@@ -639,7 +638,11 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             Ok(())
                         }
                         if which == 3 || which == 4 {
-                            let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
+                            let new = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
+                            // SAFETY: a new context under the current one, which only this owner has.
+                            let mut scratch = sift_pg_base::pg::PgMemCtx::from_owned(new.cast())
+                                .ok_or_else(|| SiftError::invariant("no memory context"))?;
+                            let cx = new;
                             let mut grains = [0i64; 4];
                             let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
                             let wr = walk_imm_segs(&*rel, &segs, |seg| {
@@ -660,7 +663,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                         }
                                         continue;
                                     }
-                                    let _ = mcxt_reset(cx.cast::<sift_abi::HostMemCtx>().as_ref());
+                                    scratch.reset()?;
                                     let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? else {
                                         continue;
                                     };
@@ -688,7 +691,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                 }
                                 Ok(())
                             });
-                            let _ = mcxt_delete(cx.cast());
+                            drop(scratch);
                             wr?;
                             let vals: &mut [i64] = if which == 3 {
                                 &mut [

@@ -27,6 +27,7 @@ use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::sift_srcsel_rows_left;
 use sift_abi::bits::mask_words;
 
+use crate::dml::c_prims::ChildCtx;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
@@ -121,9 +122,9 @@ pub(crate) struct Reader<'a> {
     pub absent: Vec<SiftSrcConstC>,
     pub(super) buf: Vec<Option<super::reader_io::LeafBuffer<'a>>>,
     pub raw: Vec<bool>,
-    pub wcxt: Vec<Option<&'a HostMemCtx>>,
+    pub wcxt: Vec<Option<ChildCtx<'a>>>,
     pub wseq: u64,
-    pub hcx: Option<&'a HostMemCtx>,
+    pub hcx: Option<ChildCtx<'a>>,
     pub hdict: SiftSrcDictC,
     pub rdict: [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
     pub parts: Vec<Box<TblPartRs<'a>>>,
@@ -336,7 +337,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         absent,
                         buf: (0..nl).map(|_| None).collect(),
                         raw: vec![false; nl],
-                        wcxt: vec![None; nl],
+                        wcxt: (0..nl).map(|_| None).collect(),
                         wseq: 0,
                         hcx: None,
                         hdict: ZERO_DICT,

@@ -21,7 +21,7 @@ use crate::core::batch_copy::{sift_cbatch_kinds_exact, sift_rs_cbatch_add_ver};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, RowBuf};
 use crate::order::sift_rs_colk_write;
-use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
 use crate::root::chunk_spool::{
     sift_rs_chunkplan_layer, sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes, sift_rs_chunkplan_rows,
@@ -42,8 +42,8 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::check_interrupts;
 use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
@@ -97,7 +97,6 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
     open_env: &BuildWriterEnvC,
     batch_io: *mut *mut SiftColBatchC,
     mut flush_batch: impl FnMut() -> Result<(), SiftError>,
-    pagecxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         if nrows <= 0 {
@@ -126,8 +125,6 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
             }
             host_result!(sift_rs_cbatch_add_ver(b, row, 0, 0))?;
         }
-        host_mcxt_reset(pagecxt.as_ptr())?;
-        check_interrupts()?;
         Ok(())
     }
 }
@@ -289,7 +286,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     index: &HostRel,
     final_name: &str,
     cxt: &HostMemCtx,
-    heldcxt: &HostMemCtx,
+    heldcxt: &mut PgMemCtx<'_>,
     sc: *const SiftColSchema,
     leaf: c_int,
     scope_leaf: c_int,
@@ -314,7 +311,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
 ) -> Result<(), SiftError> {
     *started_out = false;
     let fname = final_name;
-    let held_bytes = unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(heldcxt.as_ptr(), true) };
+    let held_bytes = unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(heldcxt.mcxt().as_ptr(), true) };
     let spill_row_bytes = |blk: usize| -> Result<f64, SiftError> {
         let mut pr = 0.0;
         unsafe { sift_rs_colb_spill_row_bytes(sc, held.as_ptr().cast(), held.len() as i32, held_rows, blk, &mut pr) }?;
@@ -519,7 +516,7 @@ need / 1_048_576.0
         }
         unsafe { sift_cbatch_release(ba.as_mut()) };
     }
-    unsafe { host_mcxt_reset(heldcxt.as_ptr()) }?;
+    heldcxt.reset()?;
     #[cfg(feature = "testing")]
     {
         gucs::SIFT_TEST_COL_SPOOL_EST_BYTES.store(need.min(c_int::MAX as f64) as i32, Ordering::Relaxed);

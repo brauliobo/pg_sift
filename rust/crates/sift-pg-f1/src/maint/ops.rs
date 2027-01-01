@@ -19,15 +19,15 @@ pub(crate) use super::maintenance_hooks::{
 };
 pub fn sift_rs_col_adopt_partitions(idx: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let c = crate::maint::maintenance_dispatch::adopt_prep(
+        let mut c = crate::maint::maintenance_dispatch::adopt_prep(
             idx,
             ADOPT_TRIED_INDEX.load(Ordering::Relaxed),
             ADOPT_TRIED_VER.load(Ordering::Relaxed),
         )?;
         let mut adopted = false;
         let res = (|| -> Result<(), SiftError> {
-            if c.ready {
-                let parts = adoptable_partitions(idx, &*c.scx, opt_slice(c.segs, c.nsegs.max(0) as usize))?;
+            if let Some(scx) = c.scx.as_mut() {
+                let parts = adoptable_partitions(idx, scx, opt_slice(c.segs, c.nsegs.max(0) as usize))?;
                 ADOPT_TRIED_INDEX.store(c.oid, Ordering::Relaxed);
                 ADOPT_TRIED_VER.store(c.ver, Ordering::Relaxed);
                 if parts.len() >= 2 {
@@ -39,9 +39,7 @@ pub fn sift_rs_col_adopt_partitions(idx: &HostRel) -> Result<bool, SiftError> {
             }
             Ok(())
         })();
-        if !c.scx.is_null() {
-            let _ = host_mcxt_delete(c.scx);
-        }
+        drop(c.scx);
         drop(c.guard);
         let _ = host_mcxt_delete(c.cx);
         res?;
@@ -92,18 +90,19 @@ pub fn sift_rs_maint_relocated(index: &HostRel, seg_gen: u64, gen2: u64, recut: 
 }
 pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let Some((scx, segs, nsegs, snap)) = crate::maint::maintenance_dispatch::net_refresh_begin(&*index.as_ptr())?
+        let Some((mut scx, segs, nsegs, snap)) =
+            crate::maint::maintenance_dispatch::net_refresh_begin(&*index.as_ptr())?
         else {
             return Ok(());
         };
-        let res = sift_rs_maint_net_refresh_scan(&*index.as_ptr(), &*scx, opt_slice(segs, nsegs.max(0) as usize));
-        let _ = host_mcxt_delete(scx);
+        let res = sift_rs_maint_net_refresh_scan(&*index.as_ptr(), &mut scx, opt_slice(segs, nsegs.max(0) as usize));
+        drop(scx);
         crate::col::pg_prim::sift_cpg_dir_free(snap);
         res
     }
 }
 pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
-    let Some((scx, segs, ord, n, dead_cb, state)) =
+    let Some((mut scx, segs, ord, n, dead_cb, state)) =
         crate::maint::maintenance_dispatch::reap_overflow_begin(index, heap)?
     else {
         return Ok(());
@@ -113,7 +112,7 @@ pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<()
         let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
         let segs_sl = if max_idx >= 0 { opt_slice(segs, max_idx as usize + 1) } else { &[] };
         match (sift_pg_base::pg::borrow::PgRef::from_raw(dead_cb), sift_pg_base::pg::borrow::PgRef::from_raw(state)) {
-            (Some(dc), Some(st)) => sift_rs_maint_reap_overflow_scan(index, &*scx, segs_sl, ord_sl, dc, st),
+            (Some(dc), Some(st)) => sift_rs_maint_reap_overflow_scan(index, &mut scx, segs_sl, ord_sl, dc, st),
             _ => Ok(()),
         }
     };

@@ -6,7 +6,6 @@ use crate::col::pg_prim::text_datum_bytes;
 use crate::common::put_row;
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::leaf::pg;
-use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::cseg_unit;
 use crate::seg::core_exports::live_rows;
 use crate::seg::dict::cseg_dict;
@@ -25,6 +24,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::ReturnSetInfo;
 const SIFT_COL_FORMAT_M1: u8 = 52;
@@ -67,7 +67,7 @@ pub(crate) fn sift_rs_maint_stats_scan(
 }
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     index: &HostRel,
-    scx: &HostMemCtx,
+    scx: &mut PgMemCtx<'_>,
     segs_sl: &[SiftSegEntry],
     ord_sl: &[c_int],
     dead_fn: PgRef<'_, c_void>,
@@ -79,13 +79,13 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            with_open_seg(index, e, scx, |seg| {
+            with_open_seg(index, e, scx.mcxt(), |seg| {
                 let _ = reap_overflow(seg, |key| {
                     crate::leaf::pg::key_to_tid(key, dead_fn.as_ptr(), dead_arg.as_ptr()).map(|v| v != 0)
                 })?;
                 Ok(())
             })?;
-            host_mcxt_reset(scx.as_ptr())?;
+            scx.reset()?;
         }
         Ok(())
     }

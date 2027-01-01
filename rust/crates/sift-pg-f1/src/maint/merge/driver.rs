@@ -108,13 +108,9 @@ fn clean_apart(index: &HostRel, snap_nsegs: c_int, sel: &[SiftSegEntry], vac_cap
         if snap_nsegs > SIFT_MERGE_ENTRIES_FANIN {
             return Ok(false);
         }
-        let c = merge::segment_context()?;
-        let scx = c.cast::<HostMemCtx>();
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let apart = orch::clean_apart(index, &*scx, sel, vac_cap);
-        drop(_old_mcxt);
-        let _ = host_mcxt_delete(scx);
-        apart
+        let scx = merge::segment_context()?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.mcxt().as_ptr());
+        orch::clean_apart(index, scx.mcxt(), sel, vac_cap)
     }
 }
 fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
@@ -406,12 +402,8 @@ fn scope_pick_impl(
     }
 }
 fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
-    let scx = merge::segment_context()?.cast::<HostMemCtx>();
-    unsafe {
-        let chain = orch::scope_chain(index, &*scx, sel, leaf);
-        let _ = host_mcxt_delete(scx);
-        chain
-    }
+    let mut scx = merge::segment_context()?;
+    orch::scope_chain(index, &mut scx, sel, leaf)
 }
 fn scope_merge_due_impl(index: &HostRel, force: bool) -> Result<bool, SiftError> {
     let env = read_env(index)?;

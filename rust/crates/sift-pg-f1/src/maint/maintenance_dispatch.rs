@@ -13,6 +13,7 @@ use crate::maint::MAINT_PART_KB;
 use crate::maint::dv_net_orch::DvSettleRs;
 use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
 use crate::maint::fold_hooks::xid_precedes;
+use crate::maint::merge::dispatch::segment_context;
 use crate::maint::merge::driver::{sift_rs_maint_wbuf_read_due_idx, sift_rs_maint_wbuf_share_due_idx};
 use crate::seg::core_exports::column_directory;
 use crate::tomb::iter::TombWalk;
@@ -26,11 +27,11 @@ use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
 
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::guard;
-use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::server::ExecDropSingleTupleTableSlot;
 use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
 use sift_pg_base::pg::server::table_slot_create;
@@ -46,12 +47,11 @@ struct HeapDeadRs {
     _pad: u32,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     ord: *mut c_int,
-    scx: *mut HostMemCtx,
 }
 pub(crate) struct AdoptPrepOut {
     pub(crate) cx: *mut HostMemCtx,
     pub(crate) guard: sift_pg_base::pg::PgMcxtGuard,
-    pub(crate) scx: *mut HostMemCtx,
+    pub(crate) scx: Option<PgMemCtx<'static>>,
     pub(crate) ready: bool,
     pub(crate) segs: *mut SiftSegEntry,
     pub(crate) nsegs: c_int,
@@ -68,7 +68,7 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
         let mut out = AdoptPrepOut {
             cx,
             guard,
-            scx: ptr::null_mut(),
+            scx: None,
             ready: false,
             segs: ptr::null_mut(),
             nsegs: 0,
@@ -87,9 +87,8 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
                 && !(tried_idx == myoid && tried_ver == u64::from(ver))
                 && pg::run(|eb| pg::raw::dir_parts_read(index.cast(), snap.cast(), eb))?.0 == 0
             {
-                let cxc = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
+                out.scx = Some(segment_context()?);
                 out.segs = snap.add(1).cast();
-                out.scx = ptr::with_exposed_provenance_mut(cxc as usize);
                 out.nsegs = dir.header().nsegs;
                 out.snap = core::mem::ManuallyDrop::new(dir).0.cast();
                 out.oid = myoid;
@@ -240,21 +239,20 @@ impl DvWalkState<'_> {
 }
 pub(crate) fn net_refresh_begin(
     relation: &HostRel,
-) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
+) -> Result<Option<(PgMemCtx<'static>, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
     unsafe {
         if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(&*relation) || !pg::rows_test_no_track().4
         {
             return Ok(None);
         }
         let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
-        let cxc = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
-        Ok(Some((cxc.cast(), segs, nsegs, snap)))
+        Ok(Some((segment_context()?, segs, nsegs, snap)))
     }
 }
 pub(crate) fn reap_overflow_begin(
     relation: &HostRel,
     heap: &HostRel,
-) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
+) -> Result<Option<(PgMemCtx<'static>, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
     let (index, heap) = (relation.as_ptr(), heap.as_ptr());
     unsafe {
         if pg::run(|eb| pg::raw::col_leaf_stats(index.cast(), eb))? == 0 {
@@ -266,7 +264,7 @@ pub(crate) fn reap_overflow_begin(
         let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap, 0))?;
         let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
         let ord_p = sift_cpg_palloc(None, (nsegs.max(1) as usize) * size_of::<c_int>(), false)?;
-        let scx = pg::run(|eb| pg::raw::maint_segment_cx(eb))? as *mut HostMemCtx;
+        let scx = segment_context()?;
         let h = Box::into_raw(Box::new(HeapDeadRs {
             scan,
             slot: slot.cast(),
@@ -274,7 +272,6 @@ pub(crate) fn reap_overflow_begin(
             _pad: 0,
             snap: snap.cast(),
             ord: ord_p.cast(),
-            scx,
         }));
         let order = crate::table::col::live::dir_clear_order_rs(sift_pg_base::guard::opt_slice(
             segs.cast(),
@@ -297,7 +294,6 @@ pub(crate) unsafe fn reap_overflow_end(state: Option<sift_pg_base::pg::borrow::P
         let Some(h) = sift_pg_base::guard::take_raw_box(state.as_ptr().cast::<HeapDeadRs>()) else {
             return;
         };
-        let _ = host_mcxt_delete(h.scx);
         if !h.slot.is_null() {
             ExecDropSingleTupleTableSlot(h.slot);
         }

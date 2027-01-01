@@ -42,6 +42,7 @@ use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
@@ -597,7 +598,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
     env: &BuildWriterEnvC,
     o: *mut ColOpenRs,
     batches: &[*mut SiftColBatchC],
-    heldcxt: &HostMemCtx,
+    heldcxt: &mut PgMemCtx<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (e, or) = (&*env, &mut *o);
@@ -614,7 +615,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
             Ok(())
         })();
         step?;
-        host_mcxt_reset(heldcxt.as_ptr())
+        heldcxt.reset()
     }
 }
 pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut ColOpenRs) -> Result<(), SiftError> {

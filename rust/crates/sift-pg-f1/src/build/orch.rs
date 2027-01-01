@@ -9,7 +9,6 @@ use crate::core::rows::Columns;
 use crate::core::rows::{RowBatch, RowBuf};
 use crate::order::crun_key;
 use crate::order::streams::sift_rs_colk_streams;
-use crate::pg::mcxt::host_mcxt_reset;
 #[cfg(feature = "testing")]
 use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
 use crate::root::chunk_spool::{
@@ -343,14 +342,14 @@ pub(super) struct OldSegments {
 pub(super) unsafe fn check_old_segments(
     view: &HostRel,
     cr: &super::pg::ops::ColRelInfo,
-    context: sift_pg_base::pg::McxtRef<'_>,
+    context: &mut sift_pg_base::pg::PgMemCtx<'_>,
     segs: &[SiftSegEntry],
     next_xid: u32,
 ) -> Result<OldSegments, SiftError> {
     unsafe {
         let view = view.as_ptr();
         let sc = cr.schema;
-        let seg_cx = context.as_ptr();
+        let seg_cx = context.mcxt().as_ptr();
         let (mut inputs, mut buffers, mut rows) = (Vec::new(), Vec::new(), 0u64);
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
@@ -373,7 +372,7 @@ pub(super) unsafe fn check_old_segments(
                 why = Some("the index has scope segments");
                 break;
             }
-            let seg = cseg_open_impl(&*view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
+            let seg = cseg_open_impl(&*view.cast(), e, context.mcxt())?;
             let r = (|| -> Result<(), SiftError> {
                 if !crate::pg::pg_try_call(|| {
                     let desc = sift_pg_base::sys::pg_relation_desc(view.cast());
@@ -390,7 +389,7 @@ pub(super) unsafe fn check_old_segments(
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
-            host_mcxt_reset(seg_cx)?;
+            context.reset()?;
         }
         if why.is_none() && cr.track {
             for e in &buffers {
@@ -412,7 +411,7 @@ pub(super) unsafe fn check_old_segments(
             if why.is_some() {
                 break;
             }
-            let seg = cseg_open_impl(&*view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
+            let seg = cseg_open_impl(&*view.cast(), e, context.mcxt())?;
             let (mut st, mut loose) = (false, false);
             let r = sift_rs_colk_streams(
                 &mut st,
@@ -426,7 +425,7 @@ pub(super) unsafe fn check_old_segments(
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
-            host_mcxt_reset(seg_cx)?;
+            context.reset()?;
             if loose || (cr.key_cut && !st) {
                 why = Some("the segments are cut by another key");
             }

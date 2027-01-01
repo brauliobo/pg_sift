@@ -22,6 +22,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, retain_prefix};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 #[derive(Debug)]
 pub struct DvSettleRs {
     index: *mut HostRel,
@@ -193,19 +194,19 @@ pub fn sift_rs_net_split_extents(
 }
 pub(crate) fn sift_rs_maint_net_refresh_scan(
     index: &HostRel,
-    scx: &HostMemCtx,
+    scx: &mut PgMemCtx<'_>,
     segs: &[SiftSegEntry],
 ) -> Result<(), SiftError> {
-    let (index, scx) = (index.as_ptr(), scx.as_ptr());
+    let (index, cx) = (index.as_ptr(), scx.mcxt().as_ptr());
     unsafe {
         let largest = segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).max().unwrap_or(0);
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_DIRTY) == 0 || e.ndocs.saturating_mul(2) < largest {
                 continue;
             }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let step = (|| -> Result<(), SiftError> {
-                let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
+                let seg = cseg_open_impl(&*index, e, scx.mcxt())?;
                 let mut net = ptr::null_mut();
                 let inner = (|| -> Result<(), SiftError> {
                     let handle = seg;
@@ -223,7 +224,7 @@ pub(crate) fn sift_rs_maint_net_refresh_scan(
                 Ok(())
             })();
             drop(_old_mcxt);
-            host_mcxt_reset(scx)?;
+            scx.reset()?;
             step?;
         }
         Ok(())

@@ -2,7 +2,7 @@ use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_small, mcxt_delete, mcxt_reset,
+    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_small, mcxt_delete,
     sift_host_mcxt_register_cb,
 };
 use crate::dml::core::{load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
@@ -602,7 +602,7 @@ pub(crate) unsafe extern "C" fn sift_tbl_filter_page(
                 let st = F1TblRel::from_host(&*f.st);
                 refresh(&*rel, st)?;
                 if !f.cxt.is_null() {
-                    mcxt_reset(f.cxt.as_ref())?;
+                    crate::pg::mcxt::host_mcxt_reset(f.cxt.cast())?;
                 } else {
                     f.cxt = mcxt_create_small(f.parent, c"sift_table fetch state")?;
                 }

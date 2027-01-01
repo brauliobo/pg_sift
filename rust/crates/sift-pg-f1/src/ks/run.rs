@@ -18,6 +18,7 @@ use sift_keystore::run_ops::{
 use sift_keystore::view::RunKey;
 use sift_pg_base::guard::free_opt;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
@@ -27,9 +28,6 @@ use crate::col::ks::{
     sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
 use crate::host::sift_member_hash_bytes;
-pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
-}
 fn rel_key(rel: &HostRel, epoch: u64, generation: u64) -> RunKey {
     RunKey { epoch, generation, store_oid: rel.oid(), rel_file: rel.locator().rel_number }
 }
@@ -90,21 +88,19 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sif
                 err,
             )
         })?;
+        // The run context is this function's until the cache or the view takes it.
+        let owner = PgMemCtx::from_owned(info.mcxt.cast())
+            .ok_or_else(|| ks_corrupt(ks.rel(), "a run has no memory context"))?;
         let head = VRunHead::decode(&vhead_bytes)
             .map_err(|_| ks_corrupt(ks.rel(), "a run does not match its directory entry"))?;
         if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
-            if !info.mcxt.is_null() {
-                sift_ks_mcxt_delete(info.mcxt.cast());
-            }
             return Err(ks_corrupt(ks.rel(), "a run does not match its directory entry"));
         }
         if dict.is_null() || info.n != head.n || !info.stored_order {
-            if !info.mcxt.is_null() {
-                sift_ks_mcxt_delete(info.mcxt.cast());
-            }
             return Err(ks_corrupt(ks.rel(), "a run does not parse"));
         }
-        ks.put_cached(key, &*dict.cast(), sift_pg_base::pg::context(info.mcxt), admitted)?;
+        let cx = owner.into_raw();
+        ks.put_cached(key, &*dict.cast(), sift_pg_base::pg::context(cx), admitted)?;
         Ok(())
     }
 }

@@ -381,15 +381,8 @@ pub fn scope_memo_evict_oldest_rs(ctx: NodeOpt<'_>) -> Result<bool, SiftError> {
     if slot.is_null() {
         return Ok(false);
     }
-    let (context, _) = query::node_fields::memo_slot(slot.cast());
-    let (cx_ref, slot_bytes) = unsafe {
-        use sift_pg_base::pg::McxtOps as _;
-        (
-            sift_pg_base::pg::McxtRef::from_raw(context.cast()),
-            sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride),
-        )
-    };
-    backend::run::path_properties::clear_memo(cx_ref, slot_bytes)?;
+    let slot_bytes = unsafe { sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride) };
+    backend::run::path_properties::clear_memo(slot_bytes)?;
     Ok(true)
 }
 pub fn scope_memo_register_rs(registered: &mut bool, kind: NodeOpt<'_>) -> Result<(), SiftError> {

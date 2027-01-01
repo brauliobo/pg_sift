@@ -32,6 +32,7 @@ use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim};
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::dml::c_prims::child_ctx;
 use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
@@ -93,7 +94,9 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
         *b.lvl.add((b.nsegs - 1) as usize) = 0;
         b.held_rows = 0;
         b.trimmed = 0;
-        let _ = crate::pg::mcxt::host_mcxt_reset(b.heldcxt);
+        if let Some(cx) = b.heldcxt.as_mut() {
+            cx.reset()?;
+        }
     }
     if !last {
         colb_make_room(b)?;
@@ -164,9 +167,9 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         return Ok(());
     }
     if b.r.key_cut {
-        let bef = unsafe { crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64 } as usize;
+        let bef = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64 } as usize;
         unsafe { sift_cbatch_trim(b.batch.as_mut()) };
-        let held = unsafe { crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64 } as usize;
+        let held = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64 } as usize;
         b.trimmed += bef.saturating_sub(held);
         b.held.push(b.batch);
         b.held_rows += u64::from(unsafe { (*b.batch).nrows });
@@ -182,7 +185,7 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
                 colb_write_run(b, false)?;
             }
         }
-        b.batch = unsafe { sift_cbatch_create(b.heldcxt, b.r.schema) };
+        b.batch = unsafe { sift_cbatch_create(b.held_ptr(), b.r.schema) };
         return Ok(());
     }
     if b.w.is_none() {
@@ -232,9 +235,10 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
             &env,
             &raw mut b.batch,
             || colb_flush_batch(&mut *b_ptr),
-            sift_pg_base::pg::context(b.pagecxt),
         )
     }?;
+    b.pagecxt.reset()?;
+    sift_pg_base::pg::check_interrupts()?;
     b.nrows = 0;
     Ok(())
 }
@@ -269,7 +273,7 @@ impl BuildRows for ColBuild {
         unsafe {
             pg_make_row(b.r.cr, tid, values, nulls, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
             let dst = &mut *b.rows.add(b.nrows as usize);
-            sift_rs_colb_copy_row(&*b.r.schema, &row, dst, sift_pg_base::pg::context(b.pagecxt));
+            sift_rs_colb_copy_row(&*b.r.schema, &row, dst, sift_pg_base::pg::context(b.pagecxt.mcxt().as_ptr()));
             b.nrows += 1;
             let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
         }
@@ -327,6 +331,8 @@ unsafe fn colb_alloc(
             scope_leaf = *r.scope_leaf.add(scope as usize);
         }
         let pagecxt = mcxt_create(cxt.as_ref(), c"sift_col build page", false)?;
+        // SAFETY: a new child of `cxt`, which the build deletes after its last use.
+        let pagecxt = child_ctx(pagecxt)?;
         let tmpcxt = mcxt_create(cxt.as_ref(), c"sift_col build tuple", false)?;
         let env = build_env_info();
         let budget = if r.key_cut { budget_in } else { sift_rs_colb_budget(parts) };
@@ -341,7 +347,7 @@ unsafe fn colb_alloc(
                 (budget, run_cap)
             }
         };
-        let (mut maxruns, mut heldcxt, mut lvl) = (0, ptr::null_mut(), ptr::null_mut());
+        let (mut maxruns, mut heldcxt, mut lvl) = (0, None, ptr::null_mut());
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
         let alloc_res = (|| -> Result<(*mut SiftColRowC, *mut SiftSegEntry, c_int), SiftError> {
             if r.key_cut {
@@ -353,7 +359,9 @@ unsafe fn colb_alloc(
                         maxruns = (br / (1 + nscope)).max(3);
                     }
                 }
-                heldcxt = mcxt_create(cxt.as_ref(), c"sift_col build rows", false)?;
+                let rows_cxt = mcxt_create(cxt.as_ref(), c"sift_col build rows", false)?;
+                // SAFETY: as for the page context.
+                heldcxt = Some(child_ctx(rows_cxt)?);
                 lvl = palloc_cur(maxruns as usize, true)?;
             }
             let rows = (palloc_cur(512 * size_of::<SiftColRowC>(), false)?).cast();
@@ -372,7 +380,7 @@ unsafe fn colb_alloc(
                 return Err(e);
             }
         };
-        let batch = sift_cbatch_create(if !heldcxt.is_null() { heldcxt } else { cxt }, r.schema);
+        let batch = sift_cbatch_create(heldcxt.as_ref().map_or(cxt, |cx| cx.mcxt().as_ptr()), r.schema);
         let im = rel_meta_info(index)?;
         let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let hm = rel_meta_info(&heap);

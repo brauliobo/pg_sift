@@ -11,7 +11,6 @@ use crate::maint::merge::hooks::{seg_spans_rs, sift_cpg_mrg_wbuf_decoded_cb};
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
 use crate::maint::sift_rs_maint_is_partition;
-use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::net_exports::net_uncovered;
@@ -28,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::{opt_slice_mut, retain_prefix};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_core::sys::root::range::{SiftBound, SiftRange, sift_range_apart};
 #[derive(Debug)]
 pub struct MergeWindowRs {
@@ -159,11 +159,11 @@ pub(super) struct ScopeChain {
 }
 pub(super) fn scope_chain(
     index: &HostRel,
-    scx: &HostMemCtx,
+    scx: &mut PgMemCtx<'_>,
     sel: &[SiftSegEntry],
     leaf: c_int,
 ) -> Result<ScopeChain, SiftError> {
-    let (index, scx) = (index.as_ptr(), scx.as_ptr());
+    let index = index.as_ptr();
     let mut chain = ScopeChain::default();
     let (mut lo, mut hi) = (vec![0i64; sel.len().max(1)], vec![0i64; sel.len().max(1)]);
     for (i, e) in sel.iter().enumerate() {
@@ -173,12 +173,12 @@ pub(super) fn scope_chain(
         chain.bytes += e.bytes;
         chain.rows += e.ndocs;
         unsafe {
-            let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
+            let seg = cseg_open_impl(&*index, e, scx.mcxt())?;
             let range = sift_rs_maint_seg_key_range(seg, leaf);
             let closed = cseg_close_impl(seg);
             (lo[i], hi[i]) = range?;
             closed?;
-            host_mcxt_reset(scx)?;
+            scx.reset()?;
         }
     }
     let n = sel.len() as c_int;
@@ -245,10 +245,10 @@ pub(super) fn clean_apart(
 /// `segs` are segments of the open index `index`, and nothing else uses the context `scx`.
 pub(super) unsafe fn adoptable_partitions(
     index: &HostRel,
-    scx: &HostMemCtx,
+    scx: &mut PgMemCtx<'_>,
     segs: &[SiftSegEntry],
 ) -> Result<Vec<(usize, SiftBound)>, SiftError> {
-    let (index, scx) = (index.as_ptr(), scx.as_ptr());
+    let index = index.as_ptr();
     let (mut ranges, mut bytes, mut found) = (Vec::<SiftRange>::new(), Vec::new(), Vec::new());
     for (i, e) in segs.iter().enumerate() {
         if e.kind != SIFT_SEG_IMMUTABLE
@@ -259,13 +259,13 @@ pub(super) unsafe fn adoptable_partitions(
             continue;
         }
         let range = unsafe {
-            let seg = cseg_open_impl(&*index, e, sift_pg_base::pg::context(scx))?;
+            let seg = cseg_open_impl(&*index, e, scx.mcxt())?;
             let step = segment_bound(seg, false)
                 .and_then(|lo| lo.map_or(Ok(None), |lo| Ok(segment_bound(seg, true)?.map(|hi| SiftRange { lo, hi }))));
             let closed = cseg_close_impl(seg);
             let range = step?;
             closed?;
-            host_mcxt_reset(scx)?;
+            scx.reset()?;
             range
         };
         if let Some(range) = range {

@@ -1,9 +1,9 @@
 pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub use crate::pg::mcxt::host_mcxt_delete as mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
 pub(crate) use crate::store::abi::sift_dir_version;
 use core::ffi::{CStr, c_int, c_void};
+use core::mem::ManuallyDrop;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -48,9 +48,16 @@ pub(crate) fn small_mcxt(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftE
 pub(crate) fn mcxt_create_default(parent: Option<&HostMemCtx>) -> Result<*mut HostMemCtx, SiftError> {
     Ok(crate::table::f2::pg::alloc_context(parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr).cast(), true)?.cast())
 }
-#[inline]
-pub(crate) fn mcxt_reset(cx: Option<&HostMemCtx>) -> Result<(), SiftError> {
-    unsafe { host_mcxt_reset(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
+/// A child context that goes with its parent. Its owner only resets it: the parent deletes its children before it drops
+/// the state that holds them, so the owner must not delete it a second time.
+pub(crate) type ChildCtx<'p> = ManuallyDrop<PgMemCtx<'p>>;
+
+/// # Safety
+/// `cx` is a child of a context that outlives `'p`, and nothing but this owner resets it.
+pub(crate) unsafe fn child_ctx<'p>(cx: *mut HostMemCtx) -> Result<ChildCtx<'p>, SiftError> {
+    // SAFETY: the caller upholds it.
+    let owner = unsafe { PgMemCtx::from_owned(cx) };
+    owner.map(ManuallyDrop::new).ok_or_else(|| SiftError::invariant("no memory context"))
 }
 pub(crate) fn box_in_mcxt<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
     let cx_ptr = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);

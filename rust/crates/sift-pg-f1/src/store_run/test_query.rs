@@ -6,7 +6,6 @@ use crate::core::ctest::SiftColPredC;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::SiftCHistDimC;
 use crate::pagg::unit::sift_rs_col_unit_hist;
-use crate::pg::mcxt::host_mcxt_reset;
 use crate::scan::SiftColGroupPredC;
 use crate::scan::filter::{
     sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_filter_types, sift_rs_col_ovf_bits,
@@ -27,6 +26,7 @@ use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_UUID};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
@@ -332,7 +332,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
     sc: &SiftColSchema,
     dim: c_int,
     meas: c_int,
-    unitcx: McxtRef<'_>,
+    unitcx: &mut PgMemCtx<'_>,
     cb: &QueryTestCbs,
 ) -> Result<(i64, i64, i32, i64, i64), SiftError> {
     unsafe {
@@ -343,19 +343,11 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit, cb)? {
             units += 1;
-            host_mcxt_reset(unitcx.as_ptr())?;
+            unitcx.reset()?;
             let mut d: SiftCHistDimC = FromZeros::new_zeroed();
             let mut dict: SiftColDictC = FromZeros::new_zeroed();
             let mut ok = false;
-            (sift_rs_col_unit_hist(
-                &unit,
-                dim,
-                sift_pg_base::pg::context(unitcx.as_ptr()),
-                None,
-                &mut d,
-                Some(&mut dict),
-                &mut ok,
-            ))?;
+            (sift_rs_col_unit_hist(&unit, dim, unitcx.mcxt(), None, &mut d, Some(&mut dict), &mut ok))?;
             if !ok {
                 continue;
             }

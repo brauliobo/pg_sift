@@ -2,7 +2,7 @@ use crate::common::{host_out, invariant_err, limit_err};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
 use crate::ks::run::{
     CDictInfo, KeyDirectory, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view,
-    sift_ks_cdict_info, sift_ks_mcxt_delete, sift_ks_visit,
+    sift_ks_cdict_info, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -16,6 +16,7 @@ use sift_keystore::{
     VRUN_MERGE_WIDTH, VRunHead,
 };
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,6 +56,7 @@ fn write_one_run(
             sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, output, err)
         })?
         .cast();
+        let _run_cx = PgMemCtx::from_owned(cx.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             for c in 0..n {
                 let bytes = match src {
@@ -84,7 +86,6 @@ fn write_one_run(
                 meta_flag: SIFT_KEYSTORE_META_FLAG,
             })
         })();
-        sift_ks_mcxt_delete(cx.cast());
         res
     }
 }
@@ -232,6 +233,7 @@ fn append_missing(
         })?
         .cast();
         let lo = ks.total as u32;
+        let _batch_cx = PgMemCtx::from_owned(batch_cx.cast());
         let res = (|| -> Result<u32, sift_host::SiftError> {
             let max_entry = sift_ks_limit_dict_entry(SIFT_COL_DICT_MAX_ENTRY as i64);
             for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
@@ -268,7 +270,6 @@ fn append_missing(
             write_run(ks, Some(&*fresh.cast()), 0, lo, n, pol, &[])?;
             Ok(n)
         })();
-        sift_ks_mcxt_delete(batch_cx.cast());
         res
     }
 }

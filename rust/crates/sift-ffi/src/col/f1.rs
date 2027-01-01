@@ -315,12 +315,16 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_unit_cube_damage: |seg, u, rows, spec, cx, r| unsafe {
+        let mut memory = core::mem::ManuallyDrop::new(
+            sift_pg_base::pg::PgMemCtx::from_owned(cx.as_ptr())
+                .ok_or_else(|| sift_host::SiftError::invariant("no memory context"))?,
+        );
         crate::f1::seg::test_unit_cube_damage::sift_rs_test_unit_cube_damage(
             &*seg,
             u,
             rows,
             spec.as_ref(),
-            sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr()),
+            &mut memory,
             &mut *r,
         )
     },
@@ -339,12 +343,16 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
                                  rows_out,
                                  total_out,
                                  cbs| unsafe {
+        let mut unitcx = core::mem::ManuallyDrop::new(
+            sift_pg_base::pg::PgMemCtx::from_owned(unitcx.as_ptr())
+                .ok_or_else(|| sift_host::SiftError::invariant("no memory context"))?,
+        );
         let (units, answered, ng, rows, total) = crate::f1::store_run::test_query::sift_rs_test_col_pagg_fold(
             &mut *src.cast(),
             &*sc,
             dim,
             meas,
-            sift_pg_base::pg::McxtRef::from_raw(unitcx.as_ptr()),
+            &mut unitcx,
             &*cbs,
         )?;
         units_out.write(units);

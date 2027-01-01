@@ -137,16 +137,12 @@ pub(super) unsafe fn open_old_index(
                         c"sift_col from-index check segment",
                     )?
                 };
-                use sift_pg_base::pg::{McxtOps, McxtRef};
+                // SAFETY: the context is new and only this owner has it; `cx` is deleted after it.
+                let mut seg_cx = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(seg_cx) }
+                    .ok_or_else(|| SiftError::invariant("missing segment context"))?;
                 let next_xid = xid_op(3)?;
                 let checked = unsafe {
-                    check_old_segments(
-                        &*o.view,
-                        &cr,
-                        McxtRef::from_raw(seg_cx),
-                        opt_slice(segs, nsegs.max(0) as usize),
-                        next_xid,
-                    )?
+                    check_old_segments(&*o.view, &cr, &mut seg_cx, opt_slice(segs, nsegs.max(0) as usize), next_xid)?
                 };
                 o.in_segs = checked.inputs;
                 o.buffers = checked.buffers;

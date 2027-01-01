@@ -21,6 +21,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
 type Ptr = *mut c_void;
@@ -107,8 +108,10 @@ pub(crate) fn rewrite_stats(
 pub(crate) fn assert_memory(tracker: PgRef<'_, SiftMemTrackerC>) -> Result<(), SiftError> {
     unsafe { crate::leaf::segment_callbacks::pg_mem_assert_within(&mut *tracker.as_ptr()) }
 }
-pub(crate) fn segment_context() -> Result<Ptr, SiftError> {
-    Ok(pg::run(|eb| unsafe { pg::raw::maint_segment_cx(eb) })?.cast())
+pub(crate) fn segment_context() -> Result<PgMemCtx<'static>, SiftError> {
+    let cx = pg::run(|eb| unsafe { pg::raw::maint_segment_cx(eb) })?;
+    // SAFETY: the context is new, only this owner has it, and its parent is current for the whole use.
+    unsafe { PgMemCtx::from_owned(cx.cast()) }.ok_or_else(|| SiftError::invariant("missing segment context"))
 }
 #[derive(Default)]
 pub(crate) struct DirectoryPartsResult {

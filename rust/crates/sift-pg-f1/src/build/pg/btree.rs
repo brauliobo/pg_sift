@@ -576,7 +576,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         let flush = if same {
                             bn >= 1024
                                 && bn % 1024 == 0
-                                && ((crate::pg::mcxt::mcxt_allocated(b.heldcxt, true) as i64) as usize) > b.run_cap
+                                && ((crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64) as usize) > b.run_cap
                         } else {
                             bn >= 2048
                         };
@@ -637,7 +637,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 colb_flush_batch(b)?;
                 if !b.held.is_empty() {
                     colb_write_run(b, false)?;
-                    b.batch = sift_cbatch_create(b.heldcxt, b.r.schema);
+                    b.batch = sift_cbatch_create(b.held_ptr(), b.r.schema);
                 }
                 (*b.batch).keyed = true;
                 (*b.batch).unsorted = true;

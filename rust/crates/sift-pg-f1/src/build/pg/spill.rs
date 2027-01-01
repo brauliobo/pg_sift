@@ -210,7 +210,14 @@ pub(crate) unsafe fn colb_spill_price(
 fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let env = b.writer_env();
-    unsafe { sift_rs_colb_open_take_held(&env, b.open.cast(), &arr, sift_pg_base::pg::context(b.heldcxt)) }?;
+    unsafe {
+        sift_rs_colb_open_take_held(
+            &env,
+            b.open.cast(),
+            &arr,
+            b.heldcxt.as_mut().ok_or_else(|| SiftError::invariant("missing held context"))?,
+        )
+    }?;
     b.held_rows = 0;
     Ok(())
 }
@@ -257,7 +264,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
             &*b.index,
             fname.to_str().unwrap_or(""),
             sift_pg_base::pg::context(b.cxt),
-            sift_pg_base::pg::context(b.heldcxt),
+            b.heldcxt.as_mut().ok_or_else(|| SiftError::invariant("missing held context"))?,
             b.r.schema,
             leaf,
             b.scope_leaf,
@@ -304,7 +311,7 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     b.held.push(b.batch);
     b.held_rows = u64::from(unsafe { (*b.batch).nrows });
     colb_write_run(b, false)?;
-    b.batch = unsafe { sift_cbatch_create(b.heldcxt, b.r.schema) };
+    b.batch = unsafe { sift_cbatch_create(b.held_ptr(), b.r.schema) };
     unsafe {
         (*b.batch).keyed = true;
         (*b.batch).unsorted = true;
@@ -338,11 +345,13 @@ pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: &SiftColBatchC) -
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let s = b.spill.take().ok_or_else(|| SiftError::invariant("colb_spill_finish without spill"))?;
     b.spill_final = true;
-    let _ = unsafe { crate::pg::mcxt::host_mcxt_reset(b.heldcxt) };
+    if let Some(cx) = b.heldcxt.as_mut() {
+        cx.reset()?;
+    }
     b.held.clear();
     b.held_rows = 0;
     b.trimmed = 0;
-    b.batch = unsafe { sift_cbatch_create(b.heldcxt, b.r.schema) };
+    b.batch = unsafe { sift_cbatch_create(b.held_ptr(), b.r.schema) };
     unsafe {
         (*b.batch).keyed = true;
         (*b.batch).unsorted = true;

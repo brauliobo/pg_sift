@@ -16,6 +16,7 @@ use crate::build::run::sift_rs_col_ambuildphasename;
 pub(crate) use crate::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
+use crate::dml::c_prims::ChildCtx;
 use crate::leaf::pg;
 pub(crate) use crate::maint::merge::exec::{SIFT_SB_PAGES, SIFT_SEG_ROOTS};
 use crate::pagg::types::SiftCPaggSpecC;
@@ -152,9 +153,9 @@ pub(crate) struct ColBuild {
     pub index: *mut HostRel,
     pub r: ColRelInfo,
     pub cxt: *mut HostMemCtx,
-    pub pagecxt: *mut HostMemCtx,
+    pub pagecxt: ChildCtx<'static>,
     pub tmpcxt: *mut HostMemCtx,
-    pub heldcxt: *mut HostMemCtx,
+    pub heldcxt: Option<ChildCtx<'static>>,
     pub wt: *mut c_void,
     pub(crate) w: Option<SegWriter<'static>>,
     pub fill: *mut c_void,
@@ -207,6 +208,10 @@ impl ColBuild {
     /// `segs` has `nsegs` entries, as `colb_segs_room` keeps it.
     pub(crate) unsafe fn segments(&self) -> &[SiftSegEntry] {
         unsafe { sift_pg_base::guard::opt_slice(self.segs, self.nsegs.max(0) as usize) }
+    }
+    /// The context of the held rows, null when the build keeps none.
+    pub(crate) fn held_ptr(&self) -> *mut HostMemCtx {
+        self.heldcxt.as_ref().map_or(ptr::null_mut(), |cx| cx.mcxt().as_ptr())
     }
     pub(crate) fn writer_env(&mut self) -> BuildWriterEnvC {
         BuildWriterEnvC {
