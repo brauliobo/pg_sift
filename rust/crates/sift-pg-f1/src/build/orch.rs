@@ -355,66 +355,57 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
         Ok(bytes)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colb_old_check_segs(
-    view: *mut c_void,
-    sc: *const SiftColSchema,
-    seg_cx: *mut HostMemCtx,
+pub(super) struct OldSegments {
+    pub inputs: Vec<SiftSegEntry>,
+    pub buffers: Vec<SiftSegEntry>,
+    pub rows: u64,
+    pub refusal: Option<&'static CStr>,
+}
+pub(super) unsafe fn check_old_segments(
+    view: &HostRel,
+    cr: &super::pg::ops::ColRelInfo,
+    context: sift_pg_base::pg::McxtRef<'_>,
     segs: &[SiftSegEntry],
-    track: bool,
-    key_cut: bool,
-    cut: *const c_int,
-    ncut: c_int,
     next_xid: u32,
-    same_leaves_cb: unsafe fn(seg_sc: *const SiftColSchema, idx_sc: *const SiftColSchema, view: *mut c_void) -> bool,
-    xstamp_ok_cb: unsafe fn(ents: *const SiftSegEntry, n: c_int) -> bool,
-    in_out: *mut SiftSegEntry,
-    nin_out: &mut c_int,
-    bufs_out: *mut SiftSegEntry,
-    nbufs_out: &mut c_int,
-    rows_out: &mut u64,
-    why_out: &mut *const c_char,
-) -> Result<(), SiftError> {
+) -> Result<OldSegments, SiftError> {
     unsafe {
-        let (mut nin, mut nbufs, mut rows) = (0usize, 0usize, 0u64);
-        let in_sl = opt_slice_mut(in_out, segs.len());
-        let bufs_sl = opt_slice_mut(bufs_out, segs.len());
+        let view = view.as_ptr();
+        let sc = cr.schema;
+        let seg_cx = context.as_ptr();
+        let (mut inputs, mut buffers, mut rows) = (Vec::new(), Vec::new(), 0u64);
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                in_sl[nin] = *e;
-                nin += 1;
+                inputs.push(*e);
                 rows += e.ndocs;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut r, mut p) = (0u64, 0u64);
                 sift_rs_cwbuf_summary(view.cast(), ptr::from_ref(e).cast(), &mut r, &mut p)?;
                 if r > 0 {
-                    bufs_sl[nbufs] = *e;
-                    nbufs += 1;
+                    buffers.push(*e);
                     rows += r;
                 }
             }
         }
-        *nin_out = nin as i32;
-        *nbufs_out = nbufs as i32;
-        *rows_out = rows;
-        let mut why: *const c_char = ptr::null();
-        if nin + nbufs == 0 {
-            why = c"the index holds no rows".as_ptr();
-        }
-        for e in &in_sl[..nin] {
-            if !why.is_null() {
+        let mut why = (inputs.is_empty() && buffers.is_empty()).then_some(c"the index holds no rows");
+        for e in &inputs {
+            if why.is_some() {
                 break;
             }
             if (e.flags & SIFT_SEG_SCOPE) != 0 {
-                why = c"the index has scope segments".as_ptr();
+                why = Some(c"the index has scope segments");
                 break;
             }
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
             let r = (|| -> Result<(), SiftError> {
-                if !same_leaves_cb((*seg).schema, sc, view) {
-                    why = c"the index has other column leaves".as_ptr();
+                if !crate::pg::pg_try_call(|| {
+                    let desc = sift_pg_base::sys::pg_relation_desc(view.cast());
+                    sift_pg_table::col_am::rel::sift_cschema_same_leaves((*seg).schema.cast(), sc.cast(), desc.cast())
+                })
+                .unwrap_or(false)
+                {
+                    why = Some(c"the index has other column leaves");
                 } else if !kinds_exact(Segment::from_raw(seg))? {
-                    why = c"a segment does not keep the kinds of its values".as_ptr();
+                    why = Some(c"a segment does not keep the kinds of its values");
                 }
                 Ok(())
             })();
@@ -423,36 +414,39 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             cl?;
             host_mcxt_reset(seg_cx)?;
         }
-        if why.is_null() && track {
-            for e in &bufs_sl[..nbufs] {
+        if why.is_none() && cr.track {
+            for e in &buffers {
                 let mut ins = 0u64;
                 sift_rs_cwbuf_inserted_since(view.cast(), ptr::from_ref(e).cast(), sc, next_xid, &mut ins)?;
                 if ins > 0 {
-                    why = c"a write buffer record does not say who inserted it".as_ptr();
+                    why = Some(c"a write buffer record does not say who inserted it");
                     break;
                 }
             }
         }
-        if why.is_null() && track && nin > 0 && !xstamp_ok_cb(in_out, nin as i32) {
-            why = c"a segment does not say who inserted its rows".as_ptr();
+        if why.is_none()
+            && cr.track
+            && !inputs.is_empty()
+            && crate::store::eng::sift_xstamp_inputs(opt_slice(inputs.as_ptr().cast(), inputs.len())).next < 3
+        {
+            why = Some(c"a segment does not say who inserted its rows");
         }
-        for e in &in_sl[..nin] {
-            if !why.is_null() {
+        for e in &inputs {
+            if why.is_some() {
                 break;
             }
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
             let (mut st, mut loose) = (false, false);
-            let r = sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose);
+            let r = sift_rs_colk_streams(&mut st, &seg, 1, cr.cut, cr.ncut, seg_cx, &mut loose);
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
             host_mcxt_reset(seg_cx)?;
-            if loose || (key_cut && !st) {
-                why = c"the segments are cut by another key".as_ptr();
+            if loose || (cr.key_cut && !st) {
+                why = Some(c"the segments are cut by another key");
             }
         }
-        *why_out = why;
-        Ok(())
+        Ok(OldSegments { inputs, buffers, rows, refusal: why })
     }
 }
 #[allow(clippy::too_many_arguments)]

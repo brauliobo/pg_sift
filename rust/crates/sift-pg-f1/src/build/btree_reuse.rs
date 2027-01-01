@@ -4,7 +4,7 @@ use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
-use crate::build::orch::sift_rs_colb_old_check_segs;
+use crate::build::orch::check_old_segments;
 use crate::build::pg::btree::{
     BtPlan, BtPricing, colb_btree_best, colb_btree_build_par, colb_btree_candidates, colb_seq_us,
 };
@@ -24,7 +24,6 @@ use crate::root::pg_callbacks::{
     cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, pstrdup, rel_meta_info, xid_op,
 };
 use crate::seg_write::types::sift_colw_entry_leaves;
-use crate::table::col::api::SiftColSchema;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -135,43 +134,21 @@ unsafe fn colb_old_open(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> 
             let chk_res = (|| -> Result<(), SiftError> {
                 let seg_cx =
                     unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx, c"sift_col from-index check segment")? };
-                let cap = nsegs.max(1) as usize;
-                let mut in_buf: Vec<SiftSegEntry> = vec![SiftSegEntry::default(); cap];
-                let mut bf_buf: Vec<SiftSegEntry> = vec![SiftSegEntry::default(); cap];
-                let mut nin = 0;
-                let mut nbuf = 0;
-                let mut why = ptr::null();
+                use sift_pg_base::pg::{McxtOps, McxtRef};
                 let next_xid = xid_op(3)?;
-                let env = build_env_info();
-                let same_leaves_cb: unsafe fn(*const SiftColSchema, *const SiftColSchema, *mut c_void) -> bool =
-                    rs_old_same_leaves;
-                let _ = env;
-                unsafe {
-                    sift_rs_colb_old_check_segs(
-                        view.cast(),
-                        cr.schema,
-                        seg_cx,
+                let checked = unsafe {
+                    check_old_segments(
+                        &*o.view,
+                        &cr,
+                        McxtRef::from_raw(seg_cx),
                         opt_slice(segs, nsegs.max(0) as usize),
-                        cr.track,
-                        cr.key_cut,
-                        cr.cut,
-                        cr.ncut,
                         next_xid,
-                        same_leaves_cb,
-                        rs_old_xstamp_ok,
-                        in_buf.as_mut_ptr(),
-                        &mut nin,
-                        bf_buf.as_mut_ptr(),
-                        &mut nbuf,
-                        &mut o.rows,
-                        &mut why,
-                    )
-                }?;
-                in_buf.truncate(nin.max(0) as usize);
-                bf_buf.truncate(nbuf.max(0) as usize);
-                o.in_segs = in_buf;
-                o.buffers = bf_buf;
-                o.why = why;
+                    )?
+                };
+                o.in_segs = checked.inputs;
+                o.buffers = checked.buffers;
+                o.rows = checked.rows;
+                o.why = checked.refusal.map_or(ptr::null(), CStr::as_ptr);
                 Ok(())
             })();
             unsafe {
@@ -185,20 +162,6 @@ unsafe fn colb_old_open(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> 
     }
     o.blocks = pg_rel_nblocks(unsafe { &*view.cast() })?;
     Ok(Some(o))
-}
-unsafe fn rs_old_same_leaves(a: *const SiftColSchema, b: *const SiftColSchema, vp: *mut c_void) -> bool {
-    unsafe {
-        crate::pg::pg_try_call(|| {
-            let desc = sift_pg_base::sys::pg_relation_desc(vp.cast());
-            sift_pg_table::col_am::rel::sift_cschema_same_leaves(a.cast(), b.cast(), desc.cast())
-        })
-        .unwrap_or(false)
-    }
-}
-unsafe fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {
-    let xs =
-        crate::store::eng::sift_xstamp_inputs(unsafe { crate::guard::opt_slice(in_segs.cast(), n.max(0) as usize) });
-    xs.next >= 3
 }
 unsafe fn rs_ob_fill_begin(
     idx: *mut c_void,
