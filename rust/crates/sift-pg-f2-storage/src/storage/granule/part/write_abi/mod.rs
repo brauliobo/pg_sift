@@ -13,35 +13,33 @@ pub use sift_abi::format::{
 pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 pub mod externs;
 pub use self::externs::{
-    dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid, pdesc_ext_flags_mut,
-    pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut, pdesc_key_lo_ptr, pdesc_part_gen,
-    pdesc_time_max, pdesc_time_max_mut, pdesc_time_min, pdesc_time_min_mut, sift_aux_begin, sift_aux_charge,
-    sift_aux_col_stats, sift_aux_marks, sift_cc_policy_tier, sift_colin_slice, sift_key_marks_aux_bytes,
-    sift_maint_stage, sift_preagg_decl_dim, sift_preagg_decl_distinct, sift_r3_gpw_agg_totals_add_try,
-    sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try, sift_r3_gpw_allow_compact_vers_try,
-    sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try, sift_r3_gpw_buf_pad8_try, sift_r3_gpw_buf_reserve_try,
-    sift_r3_gpw_buf_reset, sift_r3_gpw_buf_zero_try, sift_r3_gpw_col_stats_begin_try, sift_r3_gpw_col_stats_finish_try,
-    sift_r3_gpw_col_stats_granule_try, sift_r3_gpw_daymask_add_sec_try, sift_r3_gpw_daymask_add_try,
-    sift_r3_gpw_daymask_begin_try, sift_r3_gpw_derived_add_try, sift_r3_gpw_derived_begin_try,
-    sift_r3_gpw_derived_finish_try, sift_r3_gpw_encode_schema_init_try, sift_r3_gpw_f2_granule_rows,
-    sift_r3_gpw_fsst_nsym, sift_r3_gpw_granule_tid_end, sift_r3_gpw_indexed_table, sift_r3_gpw_join_fill_fn,
-    sift_r3_gpw_key_marks_add_try, sift_r3_gpw_key_marks_begin_try, sift_r3_gpw_key_marks_finish_try,
-    sift_r3_gpw_kll_build_sec_try, sift_r3_gpw_meta_minor_try, sift_r3_gpw_mstats_begin_try,
-    sift_r3_gpw_mstats_finish_try, sift_r3_gpw_mstats_granule_try, sift_r3_gpw_part_zones_time_bounds,
-    sift_r3_gpw_phase_visit, sift_r3_gpw_point_dir_build_try, sift_r3_gpw_preagg_add_try,
-    sift_r3_gpw_preagg_begin_for_rows_try, sift_r3_gpw_preagg_finish_try, sift_r3_gpw_promo_infer_try,
-    sift_r3_gpw_promo_zone_try, sift_r3_gpw_put_str_dict_chunk_try, sift_r3_gpw_range_zone_types_try,
-    sift_r3_gpw_row_pack_build_try, sift_r3_gpw_skip_join_try, sift_r3_gpw_tid_hash_add_try,
-    sift_r3_gpw_tid_hash_begin_try, sift_r3_gpw_tid_hash_build_try, sift_r3_gpw_tid_hash_end_try,
-    sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
-    sift_r3_gpw_xid_to_fxid,
+    sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_cc_policy_tier, sift_colin_slice,
+    sift_key_marks_aux_bytes, sift_maint_stage, sift_preagg_decl_dim, sift_preagg_decl_distinct,
+    sift_r3_gpw_agg_totals_add_try, sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try,
+    sift_r3_gpw_allow_compact_vers_try, sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try,
+    sift_r3_gpw_buf_pad8_try, sift_r3_gpw_buf_reserve_try, sift_r3_gpw_buf_reset, sift_r3_gpw_buf_zero_try,
+    sift_r3_gpw_col_stats_begin_try, sift_r3_gpw_col_stats_finish_try, sift_r3_gpw_col_stats_granule_try,
+    sift_r3_gpw_daymask_add_sec_try, sift_r3_gpw_daymask_add_try, sift_r3_gpw_daymask_begin_try,
+    sift_r3_gpw_derived_add_try, sift_r3_gpw_derived_begin_try, sift_r3_gpw_derived_finish_try,
+    sift_r3_gpw_encode_schema_init_try, sift_r3_gpw_f2_granule_rows, sift_r3_gpw_fsst_nsym,
+    sift_r3_gpw_granule_tid_end, sift_r3_gpw_indexed_table, sift_r3_gpw_join_fill_fn, sift_r3_gpw_key_marks_add_try,
+    sift_r3_gpw_key_marks_begin_try, sift_r3_gpw_key_marks_finish_try, sift_r3_gpw_kll_build_sec_try,
+    sift_r3_gpw_meta_minor_try, sift_r3_gpw_mstats_begin_try, sift_r3_gpw_mstats_finish_try,
+    sift_r3_gpw_mstats_granule_try, sift_r3_gpw_part_zones_time_bounds, sift_r3_gpw_phase_visit,
+    sift_r3_gpw_point_dir_build_try, sift_r3_gpw_preagg_add_try, sift_r3_gpw_preagg_begin_for_rows_try,
+    sift_r3_gpw_preagg_finish_try, sift_r3_gpw_promo_infer_try, sift_r3_gpw_promo_zone_try,
+    sift_r3_gpw_put_str_dict_chunk_try, sift_r3_gpw_range_zone_types_try, sift_r3_gpw_row_pack_build_try,
+    sift_r3_gpw_skip_join_try, sift_r3_gpw_tid_hash_add_try, sift_r3_gpw_tid_hash_begin_try,
+    sift_r3_gpw_tid_hash_build_try, sift_r3_gpw_tid_hash_end_try, sift_r3_gpw_tstride_check,
+    sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try, sift_r3_gpw_xid_to_fxid,
 };
 pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
-use crate::f2::storage::abi::base::{CColIn, CPartDesc};
+use crate::f2::storage::abi::base::CColIn;
 pub use crate::f2::storage::abi::consts::{
     GRANULE_FRAME_ROWS, SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_TSTRIDE_ROWS,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB};
+pub(super) use crate::f2::storage::abi::structs::CSiftPartDesc;
 use core::ffi::{c_int, c_void};
 pub const MAX_INDEX_TERM_BYTES: u32 = 255;
 pub use crate::abi::consts::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
@@ -153,31 +151,8 @@ const _: () = assert!(core::mem::size_of::<CGranuleSummaryState>() == 88);
 const _: () = assert!(core::mem::size_of::<CPartCodecs>() == 48);
 const _: () = assert!(core::mem::size_of::<CGranuleSource>() == 24);
 #[inline]
-pub fn col_key_leaf(c: *const CColIn) -> bool {
-    unsafe { *c.cast::<u8>().add(57) != 0 }
-}
-#[inline]
-pub fn col_set_key_leaf(c: *mut CColIn, v: bool) {
-    unsafe { *c.cast::<u8>().add(57) = u8::from(v) }
-}
-#[repr(C)]
-struct CColInPromoView {
-    _head: [u8; 112],
-    promo: *const CColPromo,
-}
-const _: () = assert!(core::mem::offset_of!(CColInPromoView, promo) == 112);
-
-#[inline]
-pub fn col_xplen(c: *const CColIn) -> *const u32 {
-    unsafe { (*c)._res1.cast() }
-}
-#[inline]
-pub fn col_promo(c: *const CColIn) -> *const CColPromo {
-    unsafe { (*c.cast::<CColInPromoView>()).promo }
-}
-#[inline]
 pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
-    unsafe { (*c.cast::<CColInPromoView>()).promo = p }
+    unsafe { (*c.cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo = p }
 }
 pub(crate) use crate::storage::l0::rowbuf::CRows;
 #[inline]

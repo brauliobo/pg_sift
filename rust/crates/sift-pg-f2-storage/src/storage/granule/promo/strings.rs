@@ -11,7 +11,8 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let (cr, pm_ptr) = (&*col, crate::f2::storage::granule::part::write_abi::col_promo(col).cast::<CPromoSpec>());
+        let (cr, pm_ptr) =
+            (&*col, (*col.cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo.cast::<CPromoSpec>());
         let pm = *pm_ptr;
         let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
         let mut px = CPromoPrefix { plen: 0, min_digits: 0, prefix: [0; 32] };

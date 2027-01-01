@@ -6,6 +6,7 @@ pub use self::finish::{
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
+use crate::f2::storage::abi::granule_gp::CR3DictEnc;
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 use crate::f2::storage::granule::part::write::{
@@ -20,16 +21,14 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMcxtGuard;
 pub use sift_pg_col::host::types::CPartRowsWriter;
-fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
+unsafe fn source_granules_match(ordered: bool, srcs: &[CGranuleSource], starts: &[c_int]) -> bool {
     unsafe {
         sift_r3_gpw_phase_visit(1);
-        if !rows.source_order {
+        if !ordered {
             return false;
         }
-        let mut lengths = opt_slice(start, ng as usize + 1).windows(2);
-        let nsrc = rows.nsource_gens as usize;
-        let srcs = rows.sources.cast::<CGranuleSource>();
-        for s in opt_slice(srcs, nsrc) {
+        let mut lengths = starts.windows(2);
+        for s in srcs {
             for &rows in opt_slice(s.rows, s.count as usize) {
                 if lengths.next().map(|pair| pair[1] - pair[0]) != Some(i32::from(rows)) {
                     return false;
@@ -82,7 +81,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         for (s, d) in cols.iter().zip(template) {
             d.kind = s.kind;
             d.hint = s.hint;
-            col_set_key_leaf(d, col_key_leaf(s));
+            d._pad1 = s._pad1;
             d.scale = s.scale;
             d.group1 = s.group1;
             d.astext = s.astext;
@@ -197,9 +196,8 @@ pub(crate) fn part_rows_writer_open_impl(
         Ok(w)
     }
 }
-pub(crate) fn part_rows_writer_append_impl(w_ptr: *mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
+pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     unsafe {
-        let w = &mut *w_ptr;
         let n = rows.nrows;
         if n < 1 {
             return Ok(());
@@ -230,7 +228,7 @@ pub(crate) fn part_rows_writer_append_impl(w_ptr: *mut CPartRowsWriter, rows: &C
                 if col.dcode.is_null() && col.pdict.is_null() && !w.dicts.is_null() {
                     let dc = dicts[c];
                     if !dc.is_null() {
-                        let rc_ptr = *dict_enc_row_codes_slot(dc);
+                        let rc_ptr = (*dc.cast::<CR3DictEnc>()).row_codes;
                         if !rc_ptr.is_null() {
                             col.dcode = rc_ptr;
                         }

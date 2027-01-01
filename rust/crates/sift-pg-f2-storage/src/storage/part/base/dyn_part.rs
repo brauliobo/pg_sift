@@ -5,7 +5,6 @@ use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES};
-use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 use core::ffi::{c_char, c_int};
@@ -78,7 +77,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         {
             return Ok(false);
         }
-        let gdir = gdir_sec.data.cast::<CGranuleDesc>();
+        let gdir = sift_pg_base::guard::opt_slice(gdir_sec.data.cast::<CGranuleDesc>(), pin.ngranules as usize);
         let old = sift_r3_mcxt_current();
         let scratch = bs_allocset_create(old, c"sift dyn part build".as_ptr())?;
         let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {
@@ -104,24 +103,23 @@ pub(crate) fn dyn_part_build_sec_impl(
             let ng = pin.ngranules as usize;
             let mut gran_ends = vec![0u32; ng];
             let mut acc = 0u32;
-            for (g, ge) in gran_ends.iter_mut().enumerate().take(ng) {
-                acc += gd_nrows(gdir.add(g)) as u32;
+            for (gd, ge) in gdir.iter().zip(&mut gran_ends) {
+                acc += gd.nrows as u32;
                 *ge = acc;
             }
-            let g0_rows = gd_nrows(gdir).max(1) as u32;
+            let g0_rows = gdir[0].nrows.max(1) as u32;
             let mut b = ptr::null_mut();
             sift_r3_dyn_builder_create_try(probe.jsonb_att as i16, g0_rows, gran_ends.as_ptr(), pin.ngranules, &mut b)?;
             let mut gbuf: Vec<u8> = Vec::new();
             let (mut non_empty, mut incomplete) = (0u64, false);
             let loop_res = (|| -> Result<(), SiftError> {
-                for g in 0..ng {
+                for gd in gdir {
                     if incomplete {
                         break;
                     }
                     sift_pg_base::host_result!(sift_host_check_interrupts())?;
-                    let gd = gdir.add(g);
-                    let doff = gd.cast::<u64>().read_unaligned();
-                    let dlen = gd_data_len(gd);
+                    let doff = gd.data_off;
+                    let dlen = gd.data_len;
                     let rec_ptr: *const c_char = if let Some(fill) = gran_sec.fill {
                         if gbuf.len() < dlen as usize {
                             gbuf.resize(dlen as usize, 0);
@@ -148,7 +146,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                         dicts.is_some(),
                         rec_ptr,
                         dlen,
-                        gd.cast(),
+                        ptr::from_ref(gd).cast(),
                         b,
                         row_cx,
                         scratch,

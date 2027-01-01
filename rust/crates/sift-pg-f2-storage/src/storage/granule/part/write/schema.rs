@@ -118,12 +118,11 @@ pub(super) fn part_promos(rows: &CRows, dicts: *mut *mut CR3DictEnc) -> Result<(
         let nrows = rows.nrows;
         for c in 0..nc as usize {
             let dict = if !dicts.is_empty() { dicts[c] } else { ptr::null_mut() };
-            if !dict.is_null() {
-                let skip_dist = dict_enc_n(dict.cast()) <= SIFT_PAG_DIST_BM_BITS as u32
-                    && sift_preagg_decl_distinct(decl.cast(), c as i32);
+            if let Some(encoder) = dict.as_ref() {
+                let skip_dist =
+                    encoder.n <= SIFT_PAG_DIST_BM_BITS as u32 && sift_preagg_decl_distinct(decl.cast(), c as i32);
                 let skip_dim = sift_preagg_decl_dim(decl.cast(), c as i32);
-                let skip_index =
-                    crate::f2::storage::part::skip_build::needs_dict_bitset(rows.skip_decl, c, dict_enc_n(dict.cast()));
+                let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(rows.skip_decl, c, encoder.n);
                 if skip_dist || skip_dim || skip_index {
                     continue;
                 }
@@ -230,7 +229,7 @@ pub(super) fn write_rows_impl(
         })();
         drop(_mcxt);
         res?;
-        part_rows_writer_append_impl(w, input)?;
+        part_rows_writer_append_impl(writer, input)?;
         part_rows_writer_finish_impl(w)
     }
 }
@@ -275,7 +274,7 @@ pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32
                 cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
             } else if t <= SIFT_COLTAG_ROOTKEY {
                 cf |= 1u16 << t;
-                let xplen = col_xplen(col);
+                let xplen = col_in_xplen(col);
                 if t == SIFT_COLTAG_STRING && !xplen.is_null() {
                     let xl = *xplen.add(r);
                     if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {

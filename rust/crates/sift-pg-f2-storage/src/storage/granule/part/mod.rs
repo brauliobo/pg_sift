@@ -7,7 +7,6 @@ pub mod write;
 pub mod write_abi;
 pub mod write_stream;
 pub use crate::f2::consts::{SEC_ZONES, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
-use crate::f2::storage::abi::base::CGranuleDesc;
 pub use crate::f2::storage::abi::consts::{
     SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
     SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
@@ -95,18 +94,6 @@ pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
 #[inline]
 pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     unsafe { &*p }.hdr().ngranules
-}
-#[inline]
-pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
-    unsafe { &*gd }.data_off
-}
-#[inline]
-pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
-    unsafe { &*gd }.data_len
-}
-#[inline]
-pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
-    unsafe { &*gd }.nrows
 }
 #[inline]
 pub fn sec_len(s: *const c_void) -> u64 {

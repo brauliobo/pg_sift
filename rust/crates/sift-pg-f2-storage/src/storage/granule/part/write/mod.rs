@@ -10,7 +10,7 @@ pub(crate) use self::schema::{
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::CGranulePartDict;
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
-use crate::f2::storage::abi::granule_gp::CR3DictEnc;
+use crate::f2::storage::abi::granule_gp::{CR3DictEnc, col_in_key_leaf, col_in_xplen};
 use crate::f2::storage::common::{invalid_err, limit_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::write_stream::{
@@ -125,7 +125,7 @@ fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
     unsafe {
         let n = v as usize + 1;
         let sl = opt_slice(col.slen, n).last().copied().unwrap_or_default() as u64;
-        let xl = opt_slice(col_xplen(col), n).last().copied().unwrap_or_default() as u64;
+        let xl = opt_slice(col_in_xplen(col), n).last().copied().unwrap_or_default() as u64;
         sl + xl
     }
 }
@@ -207,7 +207,7 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
             if !col.slen.is_null() {
                 flat_lens.push(opt_slice(col.slen, nrows));
             }
-            let xplen = col_xplen(col);
+            let xplen = col_in_xplen(col);
             if !xplen.is_null() {
                 flat_lens.push(opt_slice(xplen, nrows));
             }
@@ -289,14 +289,14 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
         Ok(dicts)
     }
 }
-pub(crate) fn part_put_str_dict_impl(
+pub(crate) unsafe fn part_put_str_dict_impl(
     sec: *mut CPartBuf,
     c: c_int,
     d: *const c_void,
     pol: *const CCcPolicy,
 ) -> Result<CDictsEntry, SiftError> {
     unsafe {
-        let dn = dict_enc_n(d);
+        let dn = (*d.cast::<CR3DictEnc>()).n;
         let nchunks = dn.div_ceil(SIFT_DICTS_CHUNK);
         let sec = &mut *sec;
         let off = sec.len;
@@ -404,7 +404,7 @@ pub(crate) fn granule_summarize_impl(
             let (enc, cref_len) =
                 (cref_ptr.add(8).cast::<u16>().read_unaligned(), cref_ptr.add(4).cast::<u32>().read_unaligned());
             zone_of_values(z, col, nv);
-            let promo = col_promo(col);
+            let promo = (*ptr::from_ref(col).cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo;
             if let Some(promotion) = promo.as_ref() {
                 let pkind = promotion.kind;
                 if pkind != SIFT_PROMO_PREFIX_INT && (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO {
@@ -417,7 +417,7 @@ pub(crate) fn granule_summarize_impl(
             if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 {
                 z.flags |= SIFT_ZONE_KEY_ALL_PRESENT;
             }
-            if col_key_leaf(col) && (enc & SIFT_ENC_KEY_ANY) != 0 {
+            if col_in_key_leaf(col) && (enc & SIFT_ENC_KEY_ANY) != 0 {
                 if !opt_slice(col.tag, nv as usize).contains(&SIFT_COLTAG_UNSURE) {
                     z.flags |= SIFT_ZONE_KEY_EXACT;
                 }

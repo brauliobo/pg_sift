@@ -23,7 +23,7 @@ pub(crate) unsafe fn wide_write_impl(
             .ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULE_DIR"))?;
         let (gran_idx, gran_sec) =
             find_sec_in(&secs[..n_cur], SEC_GRANULES).ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULES"))?;
-        let gdir = gdir_sec.data.cast::<CGranuleDesc>();
+        let gdir = sift_pg_base::guard::opt_slice(gdir_sec.data.cast::<CGranuleDesc>(), pin.ngranules as usize);
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
         let budget = crate::c::sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM as u8, 1, 8);
@@ -76,9 +76,9 @@ pub(crate) unsafe fn wide_write_impl(
             let gran_sec_off = dir[gran_idx].off;
             for g in 0..ng {
                 sift_pg_base::host_result!(sift_host_check_interrupts())?;
-                let gd = gdir.add(g as usize);
-                let doff = gd.cast::<u64>().read_unaligned();
-                let dlen = gd_data_len(gd);
+                let gd = &gdir[g as usize];
+                let doff = gd.data_off;
+                let dlen = gd.data_len;
                 let rec: &[u8] = if let Some(fill) = gran_sec.fill {
                     if gbuf.len() < dlen as usize {
                         gbuf.resize(dlen as usize, 0);
@@ -151,7 +151,7 @@ pub(crate) unsafe fn wide_write_impl(
                     mark_first_g = g + 1;
                     mark_bytes = 0;
                 }
-                row_cursor += gd_nrows(gd) as u64;
+                row_cursor += gd.nrows as u64;
             }
             if gran_sec.fill.is_some() {
                 let fin = gran_crc.finalize();

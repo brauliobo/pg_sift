@@ -57,7 +57,7 @@ fn decode_tids(
     // SAFETY: the view holds the header and the `_tid` chunk; `tids` takes a row address for each row.
     unsafe { sift_rs_granule_tids_head(&view, c_int::from(gd.nrows), tids.as_mut_ptr()) }
 }
-fn read_tids(
+pub(super) fn read_tids(
     rel: &HostRel,
     part: PartViewRef<'_>,
     dir: &[CGranuleDesc],

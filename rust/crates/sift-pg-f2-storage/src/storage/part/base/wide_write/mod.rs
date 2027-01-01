@@ -5,7 +5,6 @@ use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES};
-use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::part::base::format::part_admit_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{

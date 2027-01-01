@@ -16,8 +16,8 @@ pub(crate) unsafe fn add_nonnull_sec(secs: *mut CSecInput, nsec: &mut c_int, tag
         unsafe { sift_part_add_section(secs, nsec, tag, 0, data.cast(), len, false) };
     }
 }
-pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Result<CPartDesc, SiftError> {
-    let w = unsafe { &mut *w_ptr };
+pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) -> Result<CPartDesc, SiftError> {
+    let w = unsafe { &mut *writer };
     let old = unsafe { sift_pg_base::pg::mcxt_current() };
     let mut desc: CPartDesc = FromZeros::new_zeroed();
     let res = {
@@ -142,21 +142,17 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
                     false,
                 );
             }
+            let gens: Vec<u64>;
             if let Some(input) = batch.filter(|r| r.nsource_gens > 0) {
-                let nsrc = input.nsource_gens as usize;
-                let gens = scope_alloc(nsrc * 8, false)?.cast::<u64>();
-                let tag = if source_granules_match(input, w.gstart, w.ng) {
+                let sources = unsafe { opt_slice(input.sources.cast::<CGranuleSource>(), input.nsource_gens as usize) };
+                let starts = unsafe { opt_slice(w.gstart, w.ng as usize + 1) };
+                let tag = if unsafe { source_granules_match(input.source_order, sources, starts) } {
                     SEC_GRANULE_SOURCE_GENS
                 } else {
                     SEC_COMPACT_SOURCE_GENS
                 };
-                let srcs = input.sources.cast::<CGranuleSource>();
-                for i in 0..nsrc {
-                    unsafe { *gens.add(i) = (*srcs.add(i)).part_gen };
-                }
-                unsafe {
-                    sift_part_add_section(secs.as_mut_ptr(), &mut nsec, tag, 0, gens.cast(), (nsrc as u64) * 8, false);
-                }
+                gens = sources.iter().map(|src| src.part_gen).collect();
+                unsafe { add_sec(&mut secs, &mut nsec, tag, gens.as_ptr().cast(), (gens.len() as u64) * 8) };
             }
             if let Some(input) = batch {
                 for (tag, data, len) in [
@@ -473,30 +469,24 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
                 unsafe { crate::f2::storage::part::base::format_exports::sift_r3_part_write(w.rel, &pin, &mut desc) }?;
             }
             unsafe {
-                *pdesc_ext_flags_mut(&mut desc) = (if !marks.is_null() { SIFT_PART_EXT_KEY_MARKS } else { 0 })
+                let desc = &mut *ptr::from_mut(&mut desc).cast::<CSiftPartDesc>();
+                desc.ext_flags = (if !marks.is_null() { SIFT_PART_EXT_KEY_MARKS } else { 0 })
                     | (if stats_in { SIFT_PART_EXT_COL_STATS } else { 0 })
                     | (if has_tid_hash { SIFT_PART_EXT_TID_HASH } else { 0 })
                     | (if has_row_pack { SIFT_PART_EXT_ROW_PACK } else { 0 })
                     | (if !w.pa.is_null() { SIFT_PART_EXT_PREAGG } else { 0 });
-                sift_pg_base::guard::copy_opt(w.kmin.as_ptr(), pdesc_key_lo_mut(&mut desc), SIFT_BOUND_BYTES);
-                sift_pg_base::guard::copy_opt(w.kmax.as_ptr(), pdesc_key_hi_mut(&mut desc), SIFT_BOUND_BYTES);
-                sift_pg_base::guard::copy_opt(tmin.as_ptr(), pdesc_time_min_mut(&mut desc), SIFT_MANIFEST_TIME_COLS);
-                sift_pg_base::guard::copy_opt(tmax.as_ptr(), pdesc_time_max_mut(&mut desc), SIFT_MANIFEST_TIME_COLS);
+                desc.key_lo = w.kmin;
+                desc.key_hi = w.kmax;
+                desc.time_min = tmin;
+                desc.time_max = tmax;
             }
             if !w.dicts.is_null() {
                 for (c, &d) in
                     unsafe { sift_pg_base::guard::opt_slice(w.dicts, w.nc.max(0) as usize) }.iter().enumerate()
                 {
-                    if !d.is_null() {
-                        let slot = dict_enc_row_codes_slot(d);
-                        let rc_ptr = unsafe { *slot };
-                        let keep = batch.is_some_and(|r| !unsafe { (*r.cols.add(c)).pdict }.is_null());
-                        if !rc_ptr.is_null() && !keep {
-                            unsafe {
-                                scope_free(rc_ptr);
-                                *slot = ptr::null_mut();
-                            }
-                        }
+                    let keep = batch.is_some_and(|r| !unsafe { (*r.cols.add(c)).pdict }.is_null());
+                    if !keep && let Some(dict) = unsafe { d.cast::<CR3DictEnc>().as_mut() } {
+                        unsafe { scope_free(core::mem::replace(&mut dict.row_codes, ptr::null_mut())) };
                     }
                 }
             }
@@ -506,11 +496,10 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
             Ok(())
         })()
     };
+    res?;
     let cx = w.cx;
-    if res.is_ok() {
-        unsafe { crate::f2::storage::common::pg_mcxt_delete(cx.cast()) };
-    }
-    res.map(|()| desc)
+    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
+    Ok(desc)
 }
 pub fn sift_r3_part_rows_writer_open(
     rel: *mut sift_abi::HostRel,
@@ -528,13 +517,13 @@ pub unsafe fn sift_r3_part_rows_writer_append(
     w: *mut CPartRowsWriter,
     rows: *const CRows,
 ) -> Result<(), sift_host::SiftError> {
-    part_rows_writer_append_impl(w, unsafe { &*rows })
+    unsafe { part_rows_writer_append_impl(&mut *w, &*rows) }
 }
-pub fn sift_r3_part_rows_writer_finish(
+pub unsafe fn sift_r3_part_rows_writer_finish(
     w: *mut CPartRowsWriter,
     out: &mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
-    let d = part_rows_writer_finish_impl(w)?;
+    let d = unsafe { part_rows_writer_finish_impl(w) }?;
     *out = d;
     Ok(())
 }
