@@ -23,12 +23,6 @@ use crate::host::sift_member_hash_bytes;
 pub unsafe fn sift_cdict_str(dict: *const sift_abi::handles::SiftCDict, code: u32, len_out: *mut u32) -> *const c_char {
     unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
 }
-fn sift_cache_room(bytes: usize) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
-    st == SiftStatus::Ok && ok
-}
 pub(crate) use crate::col::ks::{KeyDirectory, sift_ks_cdict_info, sift_ks_visit};
 use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
@@ -112,7 +106,7 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
             }
             return Err(ks_corrupt(ks.rel(), "a run does not parse"));
         }
-        ks.put_cached(key, dict.cast(), sift_pg_base::pg::context(info.mcxt), admitted);
+        ks.put_cached(key, dict.cast(), sift_pg_base::pg::context(info.mcxt), admitted)?;
         Ok(dict.cast())
     }
 }
@@ -287,7 +281,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                     sift_member_hash_bytes(s, slen)
                 };
                 if !kept_in_pin {
-                    let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
+                    let keep = pinned.is_some() && (!slots.is_null() || crate::common::cache_room(bytes)?);
                     if !slots.is_null() {
                         opt_slice_mut(slots, cap_slots).fill(0);
                     } else {

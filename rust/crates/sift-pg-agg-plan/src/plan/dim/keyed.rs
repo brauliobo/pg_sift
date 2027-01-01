@@ -360,7 +360,7 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
                 e = ptr::null_mut();
             }
         }
-        if !e.is_null() && !sift_cache_room(0) {
+        if !e.is_null() && !sift_cache_room(0)? {
             return Ok(false);
         }
         if e.is_null() {
@@ -485,7 +485,7 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim, kbytes: &[u8], rbytes: Option<&[u8
             if before != after {
                 if !k.pin.is_null() {
                     sift_cache_resync_context(e.cx);
-                    e.dead = !sift_cache_commit();
+                    e.dead = !sift_cache_commit()?;
                 } else {
                     e.dead = after > limit;
                 }

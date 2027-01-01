@@ -368,7 +368,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
             return Ok(false);
         }
         let bytes = sift_cache_cx_bytes(e.cx);
-        if !sift_cache_room(bytes) {
+        if !sift_cache_room(bytes)? {
             return Ok(false);
         }
         let (dead, drops) = dimcache_retire_key_inner(&t.key);
@@ -384,10 +384,11 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         }
         e.used = sift_cache_tick();
         let cache_cx = CACHE_CX.with(Cell::get);
-        sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>());
-        if !sift_cache_commit() {
-            sift_cache_adopt_in(e.cx, t.mcx);
-            return Ok(false);
+        sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>())?;
+        let committed = sift_cache_commit();
+        if !matches!(committed, Ok(true)) {
+            sift_cache_adopt_in(e.cx, t.mcx)?;
+            return committed;
         }
         let hashes: Vec<CDimHashPair> = if !e.stamps.is_empty() {
             e.stamps.iter().map(|s| CDimHashPair { rel_hash: s.rel_hash, index_hash: s.index_hash }).collect()

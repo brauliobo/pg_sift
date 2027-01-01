@@ -2,15 +2,14 @@ use super::CRelFileLocator;
 use super::hot_cache::{
     CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey, DvSlot, ExactSlot, HOT_SUB_SLOTS, HotHead, LiveCubeSlot,
     SlabSlot, build_hot_vis, ensure_hot_registered, hot_claim_adopted, hot_finish_commit, hot_hit, mvcc_matches,
-    need_covers, settled_visible, sift_cache_adopt, sift_cache_delete_context, sift_cache_room,
-    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
-    sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
+    need_covers, settled_visible, sift_cache_adopt, sift_cache_delete_context, sift_f2b_hook_dv_delta_copy_in,
+    sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in, slot_live,
+    sub_drop, with_hot,
 };
 use crate::host::sift_pin_cache_drop_if;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_pg_base::zero::FromZeros;
@@ -207,7 +206,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
             let (loc, rh, hrh) = T::key_meta(&key);
             ensure_hot_registered();
             if !cx.is_null() {
-                sift_cache_adopt(cx);
+                sift_cache_adopt(cx)?;
             }
             let claimed = T::with_probe(&key, mv, |probe| {
                 with_hot(|st| {
@@ -227,7 +226,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
                 })
             });
             match claimed {
-                Some((pool, h, used)) => hot_finish_commit(pool, h, cx, used),
+                Some((pool, h, used)) => hot_finish_commit(pool, h, cx, used)?,
                 None => {
                     if !cx.is_null() {
                         sift_cache_delete_context(cx);
@@ -436,30 +435,21 @@ pub(crate) fn sift_scope_exact_cache_get(locator: &CRelFileLocator, part_gen: u6
 }
 pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u64, mask: u64) {
     unsafe {
-        if !sift_cache_room(size_of::<ExactSlot>()) {
-            return;
-        }
         let loc = *locator;
         ensure_hot_registered();
-        let claimed = with_hot(|st| {
+        with_hot(|st| {
             let mut k: ExactSlot = FromZeros::new_zeroed();
             k.h.locator = loc;
             k.part_gen = part_gen;
             let pool = &raw mut *st.exact_cache;
             let e = hot_claim_adopted(pool, exact_same, (&raw const k).cast(), ptr::null_mut()).cast::<ExactSlot>();
-            if e.is_null() {
-                return None;
+            if let Some(e) = e.as_mut() {
+                e.part_gen = part_gen;
+                e.exact_mask = mask;
+                e.h.locator = loc;
+                e.h.relhash = 0;
+                e.h.has_relhash = false;
             }
-            let e = &mut *e;
-            e.part_gen = part_gen;
-            e.exact_mask = mask;
-            e.h.locator = loc;
-            e.h.relhash = 0;
-            e.h.has_relhash = false;
-            Some((pool, &raw mut e.h, e.h.slot.used))
         });
-        if let Some((pool, h, used)) = claimed {
-            hot_finish_commit(pool, h, ptr::null_mut(), used);
-        }
     }
 }

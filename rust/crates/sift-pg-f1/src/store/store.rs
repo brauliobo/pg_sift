@@ -12,9 +12,9 @@ use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, u16_at, u32_at};
 use sift_abi::handles::SiftMetaPageData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR_BM25_F21,
     SIFT_MAGIC, SiftPageType, SiftSegKind,
@@ -50,12 +50,6 @@ sift_pg_base::pg_backend_local! {
     static DIR_MEMO: RefCell<DirMemoCache> = RefCell::new(DirMemoCache::default());
 }
 use crate::host::sift_cache_tick;
-fn sift_cache_room(bytes: usize) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
-    st == SiftStatus::Ok && ok
-}
 pub(crate) use crate::store::host::rel_name_string as rel_name;
 pub(crate) fn store_corrupt(index: &HostRel, detail: String) -> SiftError {
     crate::store::host::try_raise_store_corrupt(index, &detail)
@@ -144,7 +138,7 @@ pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<Directory, Sif
     }
     let snap = Directory::read(index)?;
     let header = snap.header();
-    if header.nchain == 0 && !header.partial && sift_cache_room(header.total_bytes()) {
+    if header.nchain == 0 && !header.partial && crate::common::cache_room(header.total_bytes())? {
         let tick = sift_cache_tick();
         let need_reg = DIR_MEMO.with(|cell| {
             let mut c = cell.borrow_mut();

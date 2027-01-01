@@ -76,7 +76,7 @@ impl<'a> KeyProbe<'a> {
             }
         }
         if let (Some(source), Some(codes)) = (&self.source, kept) {
-            source.keep(key, codes);
+            source.keep(key, codes)?;
         }
         Ok(())
     }

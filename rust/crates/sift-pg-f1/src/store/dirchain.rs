@@ -134,7 +134,7 @@ pub(crate) fn load_directory_chain(index: &HostRel, root: u32, version: u64) -> 
         return Ok(chain);
     }
     let chain = Rc::new(read_directory_chain(index, root, version, None)?);
-    memo_keep(index, root, version, Rc::clone(&chain));
+    memo_keep(index, root, version, Rc::clone(&chain))?;
     Ok(chain)
 }
 pub(crate) fn fill_c_chain_outputs(

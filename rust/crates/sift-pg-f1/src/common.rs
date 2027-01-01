@@ -25,6 +25,25 @@ pub(crate) fn append_bitmap(dst: &mut [u64], at: u32, src: &[u64], bits: u32) {
 }
 
 #[cfg(feature = "host-pg")]
+pub(crate) fn cache_room(need: usize) -> Result<bool, SiftError> {
+    let mut ok = false;
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(need, &mut ok)) }?;
+    Ok(ok)
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn cache_commit() -> Result<bool, SiftError> {
+    let mut ok = false;
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?;
+    Ok(ok)
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) }
+}
+
+#[cfg(feature = "host-pg")]
 #[inline]
 pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(msg)

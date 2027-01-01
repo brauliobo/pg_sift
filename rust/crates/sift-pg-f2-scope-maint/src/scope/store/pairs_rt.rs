@@ -224,13 +224,13 @@ unsafe fn object_pairs_in_rdr(
                 st.counts.hits += 1;
                 let s = &mut st.slots[idx];
                 let _ = sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, rdr);
-                let _ = sift_cache_commit();
-                Some((s.pm, s.unknown, s.nunknown))
+                sift_cache_commit()?;
+                Ok::<_, sift_host::SiftError>(Some((s.pm, s.unknown, s.nunknown)))
             } else {
                 st.counts.misses += 1;
-                None
+                Ok(None)
             }
-        });
+        })?;
         let mut pr = false;
         let pm: *mut SiftScopePairMapC = if let Some((cpm, cunk, cnunk)) = hit {
             p.pm_object.set(cpm.cast());
@@ -449,12 +449,12 @@ unsafe fn object_pairs_in_rdr(
                             return Err(e);
                         }
                         Ok((ks, ku)) => {
-                            with_pairs_cache(|st| {
+                            with_pairs_cache(|st| -> Result<(), sift_host::SiftError> {
                                 let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<PairsCacheEntry>();
                                 if sl.is_null() {
                                     sift_cache_delete_context(cx);
                                 } else {
-                                    sift_cache_adopt(cx);
+                                    sift_cache_adopt(cx)?;
                                     let sl = &mut *sl;
                                     sift_pin_cache_fill(&raw mut *st.pool, &raw mut sl.slot, cx);
                                     sl.index = oid;
@@ -465,11 +465,12 @@ unsafe fn object_pairs_in_rdr(
                                     sl.nkeys = nk;
                                     sl.unknown = ku;
                                     sl.nunknown = nunk;
-                                    if !sift_cache_commit() {
+                                    if !sift_cache_commit()? {
                                         sift_pin_cache_drop(&raw mut *st.pool, &raw mut sl.slot);
                                     }
                                 }
-                            });
+                                Ok(())
+                            })?;
                         }
                     }
                 }

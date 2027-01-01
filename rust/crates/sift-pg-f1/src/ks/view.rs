@@ -1,4 +1,6 @@
+use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
 pub(crate) use crate::host::sift_cache_adopt;
+use crate::host::sift_cache_delete_context;
 use crate::host::sift_cache_tick;
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
@@ -7,18 +9,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_keystore::view::RunKey;
 use std::collections::{HashMap, VecDeque};
-fn sift_cache_commit() -> bool {
-    let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
-    st == sift_abi::SiftStatus::Ok && ok
-}
-unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
-}
-use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
-use crate::host::sift_cache_delete_context;
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;
 pub(crate) const KS_VISIT_MERGE_CURRENT: i32 = 2;
@@ -129,7 +119,13 @@ impl RsKeyStore {
         }
         ptr::null_mut()
     }
-    pub(crate) unsafe fn put_cached(&mut self, key: RunKey, dict: *mut c_void, dict_mcxt: &HostMemCtx, admitted: bool) {
+    pub(crate) unsafe fn put_cached(
+        &mut self,
+        key: RunKey,
+        dict: *mut c_void,
+        dict_mcxt: &HostMemCtx,
+        admitted: bool,
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
             sift_ks_visit(KS_VISIT_KVIEW_PUT);
             if admitted {
@@ -155,8 +151,8 @@ impl RsKeyStore {
                 }
                 self.pin = Some(key);
                 sift_cache_adopt(dict_mcxt.as_ptr());
-                if sift_cache_commit() {
-                    return;
+                if crate::common::cache_commit()? {
+                    return Ok(());
                 }
                 self.pin = None;
                 RUN_CACHE.with(|cell| {
@@ -166,11 +162,12 @@ impl RsKeyStore {
                         cache.idle.remove(pos);
                     }
                 });
-                sift_cache_adopt_in(dict_mcxt.as_ptr(), self.view_cx);
+                crate::common::cache_adopt_in(dict_mcxt.as_ptr(), self.view_cx)?;
             }
             self.local_dict = dict;
             self.local_mcxt = dict_mcxt.as_ptr();
             self.local_gen = key.generation;
+            Ok(())
         }
     }
     pub fn pinned_words(&self) -> Option<(*mut u32, i32)> {

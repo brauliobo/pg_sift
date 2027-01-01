@@ -196,7 +196,7 @@ pub(super) unsafe fn route_meta_acquire(
     sref: &CSiftManifestScopeRef,
     local: *mut RouteMetaSlot,
     pin_out: &mut *mut SiftCachePin,
-) -> *mut RouteMetaSlot {
+) -> Result<*mut RouteMetaSlot, sift_host::SiftError> {
     let mut loc = CRelFileLocator::default();
     unsafe {
         sift_pg_rel_locator_copy(rel, &mut loc);
@@ -223,7 +223,7 @@ pub(super) unsafe fn route_meta_acquire(
         ptr::null_mut()
     });
     if !cached.is_null() {
-        return cached;
+        return Ok(cached);
     }
     let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe { crate::pg_result(rel, || sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx)) };
@@ -274,15 +274,15 @@ pub(super) unsafe fn route_meta_acquire(
     }
     let used = unsafe { sift_cache_cx_bytes(cx) };
     if unsafe { sift_cache_limit_bytes() == 0 || !sift_pg_cache_room(used) } {
-        return local;
+        return Ok(local);
     }
     let relhash = unsafe { sift_pg_w5a_f2_rel_hash(rel) };
     with_route_cache(|st| unsafe {
         let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<RouteMetaSlot>();
         if sl.is_null() {
-            return local;
+            return Ok(local);
         }
-        sift_cache_adopt(cx);
+        sift_cache_adopt(cx)?;
         sift_pin_cache_fill(&raw mut *st.pool, &raw mut (*sl).slot, cx);
         (*sl).locator = loc;
         (*sl).relhash = relhash;
@@ -294,10 +294,10 @@ pub(super) unsafe fn route_meta_acquire(
         route_bind(&mut *sl, ptr::null_mut());
         *pin_out = sift_pin_cache_pin(&raw mut *st.pool, &raw mut (*sl).slot, cur_cx);
         route_bind(&mut *sl, rel);
-        if !sift_cache_commit() {
+        if !sift_cache_commit()? {
             sift_pin_cache_drop(&raw mut *st.pool, &raw mut (*sl).slot);
         }
-        sl
+        Ok(sl)
     })
 }
 pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut SiftCachePin) {
@@ -437,7 +437,9 @@ pub(super) unsafe fn with_scope_meta(
         crate::pg_result(rel.cast(), || sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw));
         let sref = sift_scope_storage_ref(storage_ptr, plan_raw.cast(), ord);
         if !sref.is_null() {
-            slot = route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin);
+            slot = crate::pg_result_val(rel.cast(), || {
+                route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin)
+            });
         }
         if !slot.is_null() && sift_f2s_schema_matches(store, &(*slot).meta) {
             cb(storage_ptr, store, plan_raw.cast(), slot, &(*slot).meta);

@@ -7,12 +7,6 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_f1_store::dirchain::{Chain, ChainRef, DirInner};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-fn sift_cache_room(bytes: usize) -> bool {
-    let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
-    st == sift_abi::SiftStatus::Ok && ok
-}
 struct DirMemoEntry {
     root: u32,
     version: u64,
@@ -68,12 +62,17 @@ pub fn sift_dirchain_memo_drop(index: &sift_abi::HostRel) {
     });
 }
 
-pub(crate) fn memo_keep(index: &sift_abi::HostRel, root: u32, version: u64, chain: Rc<Chain>) {
+pub(crate) fn memo_keep(
+    index: &sift_abi::HostRel,
+    root: u32,
+    version: u64,
+    chain: Rc<Chain>,
+) -> Result<(), sift_host::SiftError> {
     let loc = rel_locator_ref(index);
     sift_dirchain_memo_drop(index);
     let bytes = memo_bytes(chain.segs.len(), chain.leaves.len(), chain.inner.len(), chain.blocks.len());
-    if !sift_cache_room(bytes) {
-        return;
+    if !crate::common::cache_room(bytes)? {
+        return Ok(());
     }
     let tick = sift_cache_tick();
     let need_reg = CHAIN_MEMO.with(|cell| {
@@ -87,6 +86,7 @@ pub(crate) fn memo_keep(index: &sift_abi::HostRel, root: u32, version: u64, chai
     if need_reg {
         sift_f1c_dirchain_cache_register();
     }
+    Ok(())
 }
 pub(crate) fn memo_lookup(index: &sift_abi::HostRel, root: u32, version: u64) -> Option<Rc<Chain>> {
     let loc = rel_locator_ref(index);

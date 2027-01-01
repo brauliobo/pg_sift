@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         let mut cube_copy = core::ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         gone_ensure_registered()?;
-        if !sift_cache_room(need_bytes) {
+        if !sift_cache_room(need_bytes)? {
             return Ok(());
         }
         let existing = with_gone(|st| {
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 }
             };
             let vis = sift_snap_vis_copy(pk.snap, xids);
-            sift_cache_adopt(cx);
+            sift_cache_adopt(cx)?;
             let claimed = with_gone(|st| {
                 let pool = &raw mut *st.pool;
                 let c = sift_pin_cache_claim(pool).cast::<GoneCacheSlot>();
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         if !cube.is_null() {
             cube_copy = sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx)?;
             if !cube_cx.is_null() {
-                sift_cache_adopt_in(cube_cx, slot_cx);
+                sift_cache_adopt_in(cube_cx, slot_cx)?;
             }
         }
         let gk = GoneKey::from_span(key, span);
@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 with_gone(|_| {
                     crate::scope::store::caches::drop_if_unchanged(pool, &raw mut (*slot_ptr).slot, slot_cx, used);
                 })
-            });
+            })?;
         }
         Ok(())
     }
@@ -520,14 +520,14 @@ impl<'a> ProbedPairs<'a> {
             Some(entry.members.clone())
         })
     }
-    pub(crate) fn keep(&self, key: i64, mut members: Vec<i64>) {
+    pub(crate) fn keep(&self, key: i64, mut members: Vec<i64>) -> Result<(), sift_host::SiftError> {
         members.shrink_to_fit();
         // SAFETY: the snapshot is live, and `xids` has the room that it asks for.
         let (vis, xids) = unsafe {
             let xidbytes = sift_snap_vis_bytes(self.snap);
             let bytes = size_of::<OverlayProbeEntry>() + size_of_val(&members[..]) + xidbytes;
-            if bytes > sift_cache_limit_bytes() / 8 || !sift_cache_room(bytes) {
-                return;
+            if bytes > sift_cache_limit_bytes() / 8 || !sift_cache_room(bytes)? {
+                return Ok(());
             }
             let mut xids = vec![0u32; xidbytes / 4];
             (sift_snap_vis_copy(self.snap, crate::nullable_mut(&mut xids)), xids)
@@ -558,5 +558,6 @@ impl<'a> ProbedPairs<'a> {
             };
             st.map.insert(self.key(key), entry);
         });
+        Ok(())
     }
 }

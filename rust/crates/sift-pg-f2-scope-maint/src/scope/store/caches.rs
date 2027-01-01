@@ -10,7 +10,8 @@ use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
 const MEMO_SLOTS: usize = 128;
@@ -85,29 +86,25 @@ pub(crate) unsafe fn sift_cache_register(kind: *const CacheKind) {
     unsafe { crate::host::sift_cache_register(kind.cast()) };
 }
 #[inline]
-pub unsafe fn sift_cache_room(bytes: usize) -> bool {
+pub unsafe fn sift_cache_room(bytes: usize) -> Result<bool, SiftError> {
     let mut ok = false;
-    let mut eb = SiftErrBuf::uninit_header();
-    let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, eb.as_mut_ptr()) };
-    st == SiftStatus::Ok && ok
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(bytes, &mut ok)) }?;
+    Ok(ok)
 }
 #[inline]
-pub unsafe fn sift_cache_commit() -> bool {
+pub unsafe fn sift_cache_commit() -> Result<bool, SiftError> {
     let mut ok = false;
-    let mut eb = SiftErrBuf::uninit_header();
-    let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, eb.as_mut_ptr()) };
-    st == SiftStatus::Ok && ok
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?;
+    Ok(ok)
 }
 pub use crate::host::sift_cache_tick;
 #[inline]
-pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) {
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut(), eb.as_mut_ptr()) };
+pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { sift_cache_adopt_in(cx, ptr::null_mut()) }
 }
 #[inline]
-pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, parent, eb.as_mut_ptr()) };
+pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) }
 }
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 pub use crate::host::{
@@ -208,10 +205,11 @@ pub(crate) fn register_once(
     // SAFETY: the closure owns nothing.
     unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
-pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) {
-    if !unsafe { sift_cache_commit() } {
+pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) -> Result<(), SiftError> {
+    if !unsafe { sift_cache_commit() }? {
         on_reject();
     }
+    Ok(())
 }
 pub(crate) unsafe fn drop_if_unchanged(
     pool: *mut crate::shared::SiftPinCache,
@@ -362,7 +360,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 if total <= MEMO_PAIRS_MAX && total > 0 {
                     let bytes = total * size_of::<MemoPair>();
                     memo_ensure_registered()?;
-                    if sift_cache_room(bytes) {
+                    if sift_cache_room(bytes)? {
                         let mut cx: *mut HostMemCtx = ptr::null_mut();
                         if sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope tid memo".as_ptr(), &mut cx)
                             .is_ok()
@@ -387,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     };
                                     kept_s[out_i] = mp;
                                 }
-                                sift_cache_adopt(cx);
+                                sift_cache_adopt(cx)?;
                                 let claimed = with_memo(|st| {
                                     let mut probe: MemoSlot = FromZeros::new_zeroed();
                                     probe.locator = locator;
@@ -414,7 +412,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                             with_memo(|_| {
                                                 drop_if_unchanged(pool, &raw mut (*slot).slot, cx, used);
                                             });
-                                        });
+                                        })?;
                                     }
                                 }
                             } else {

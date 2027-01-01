@@ -583,16 +583,22 @@ pub(crate) fn hot_claim_adopted(
         s.cast::<HotHead>()
     }
 }
-pub(crate) fn hot_finish_commit(pool: *mut SiftPinCache, h: *mut HotHead, cx: *mut HostMemCtx, used: u64) {
+pub(crate) fn hot_finish_commit(
+    pool: *mut SiftPinCache,
+    h: *mut HotHead,
+    cx: *mut HostMemCtx,
+    used: u64,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = &mut *h;
-        if !sift_cache_commit() {
+        if !sift_cache_commit()? {
             with_hot(|_st| {
                 if h.slot.in_use && h.slot.used == used && h.slot.cx == cx {
                     sift_pin_cache_drop(pool, &raw mut h.slot);
                 }
             });
         }
+        Ok(())
     }
 }
 pub(crate) fn hot_hit(
@@ -693,7 +699,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             *ok_out = true;
             return Ok(());
         }
-        if !sift_cache_room((len as usize).max(1)) {
+        if !sift_cache_room((len as usize).max(1))? {
             *ok_out = false;
             return Ok(());
         }
@@ -711,7 +717,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         if len > 0 {
             sift_pg_base::guard::copy_opt(bytes, copy, len as usize);
         }
-        sift_cache_adopt(cx);
+        sift_cache_adopt(cx)?;
         let (nidx, used) = with_hot(|st| {
             let existing = sub_find(st, &key);
             if existing != HOT_SUB_NONE {
@@ -746,7 +752,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             sub_lru_push_head(st, nidx);
             (nidx, used)
         });
-        let committed = sift_cache_commit();
+        let committed = sift_cache_commit()?;
         if !committed {
             with_hot(|st| {
                 let s = st.sub_slots[nidx as usize];
