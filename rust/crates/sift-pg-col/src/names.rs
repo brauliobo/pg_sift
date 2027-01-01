@@ -33,7 +33,7 @@ use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
-use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
+use sift_shred::suggest::{SUGGEST_MAX_SPEC_BYTES, SuggestTree};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CListLookupItem {
@@ -253,54 +253,36 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     }
 }
 
+unsafe extern "C" fn suggest_docs(tree: *const SuggestTree) -> u32 {
+    unsafe { &*tree }.docs()
+}
+
 pub unsafe fn suggest_spec_try(
     rel: &HostRel,
     attno: i16,
-    col: *const c_char,
+    col: &CStr,
     count: c_int,
-    counts: (*mut c_int, *mut c_int),
-    sample: *const c_void,
-) -> Result<*mut c_char, SiftError> {
-    let (ncols, ngroups) = counts;
-    // SAFETY: `rel` is an open relation; caller guarantees `col`, `ncols`, `ngroups`, and nullable `sample` are valid.
+    counts: (i32, i32),
+    sample: Option<&SiftColSample>,
+) -> Result<(String, i32, i32), SiftError> {
+    let mut tree = SuggestTree::new(counts.0, counts.1);
+    // The sampler calls both callbacks synchronously with this tree.
     unsafe {
-        let mut tree = sift_rs_suggest_new(*ncols, *ngroups);
-        let res = (|| -> Result<*mut c_char, SiftError> {
-            host_result!(access::sift_cm_names_sample(
-                rel.as_ptr().cast(),
-                sample.cast_mut().cast(),
-                (&raw mut tree).cast(),
-                (sift_rs_suggest_walk_doc as *mut u8).cast(),
-                (sift_rs_suggest_docs as *mut u8).cast(),
-                i64::from(attno),
-                i64::from(count),
-            ))?;
-            let result = sift_rs_suggest_emit(&mut tree, col, ncols, ngroups);
-            if !result.is_null() {
-                let mut spec = ptr::null_mut();
-                host_result!(sift_rs_shred_spec_parse(result, false, &mut spec))?;
-            }
-            Ok(result)
-        })();
-        res
-    }
-}
-
-pub unsafe fn sift_col_suggest_spec(
-    rel: &HostRel,
-    attno: i16,
-    col: *const c_char,
-    count: c_int,
-    ncols: *mut c_int,
-    ngroups: *mut c_int,
-    sample: *const SiftColSample,
-) -> *mut c_char {
-    // SAFETY: `rel` is open; caller guarantees pointers are valid with no `Drop` frames on the stack.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| {
-            *out = suggest_spec_try(rel, attno, col, count, (ncols, ngroups), sample.cast())?;
-            Ok(())
-        })
+        host_result!(access::sift_cm_names_sample(
+            rel.as_ptr().cast(),
+            sample.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast()),
+            (&raw mut tree).cast(),
+            (sift_rs_suggest_walk_doc as *mut u8).cast(),
+            (suggest_docs as *mut u8).cast(),
+            i64::from(attno),
+            i64::from(count),
+        ))?;
+        let result = tree.emit_spec(col.to_str().unwrap_or(""), SUGGEST_MAX_SPEC_BYTES);
+        if !result.is_empty() {
+            let mut spec = ptr::null_mut();
+            host_result!(sift_rs_shred_spec_parse(cstring_lossy(&result).as_ptr(), false, &mut spec))?;
+        }
+        Ok((result, tree.ncols(), tree.ngroups()))
     }
 }
 
@@ -419,12 +401,11 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                         "Ask for the paths of the column it is computed from.",
                     );
                 }
-                let (mut ncols, mut ngroups) = (0, 0);
-                let res = suggest_spec_try(&rel, attno, col, sample, (&mut ncols, &mut ngroups), ptr::null())?;
-                if res.is_null() {
+                let (res, _, _) = suggest_spec_try(&rel, attno, CStr::from_ptr(col), sample, (0, 0), None)?;
+                if res.is_empty() {
                     *isnull = true;
                 } else {
-                    *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(res))?;
+                    *out = crate::pg_prim::text_datum_bytes(res.as_bytes())?;
                 }
                 Ok(())
             }

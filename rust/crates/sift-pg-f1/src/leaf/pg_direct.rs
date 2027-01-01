@@ -10,10 +10,10 @@ use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
 use sift_abi::handles::{
     BoundKey, OrderCtx, SiftAggBatch, SiftAggGranCounts, SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch,
-    SiftColFill, SiftColPred, SiftColRel, SiftColSample, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue,
-    SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale,
-    SiftSegEntry, SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone,
-    SiftSrcZoneTests, SiftTidBridge,
+    SiftColFill, SiftColPred, SiftColRel, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet,
+    SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry,
+    SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests,
+    SiftTidBridge,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
@@ -106,7 +106,6 @@ pub(crate) mod raw_direct {
         pub(crate) lane_lock_tail(ptr: *mut HostRel, seg_gen: u64, tails: *const u32) -> ((u64, i64), (0, 0)) => { let mut lane = 0 as c_int; let buf = crate::lane::write::sift_lane_lock_tail(ptr, seg_gen, tails, sift_pg_base::abi::consts::SIFT_LANES as c_int, &mut lane); (i64::from(buf) as u64, i64::from(lane)) };
         pub(crate) register_snapshot(snapshot: *mut HostSnap) -> (*mut HostSnap, ptr::null_mut()) => sift_pg_agg_exec::abi::pg_sys::RegisterSnapshot(snapshot);
         pub(crate) scope_take(ptr: *mut HostRel, num: i64, snap: *mut HostSnap, stamp0: *mut CSiftConnStamp) -> (u64, 0) => i64::from(sift_pg_col::scope::tramps::sift_scope_take(ptr, num as c_int, snap, stamp0.cast())) as u64;
-        pub(crate) col_suggest_spec(heap: *mut HostRel, hatt: i64, ptr: *mut c_char, num: i64, ncols: *mut i32, ngroups: *mut i32, sample: *const SiftColSample) -> (*mut c_char, ptr::null_mut()) => sift_pg_col::names::sift_col_suggest_spec( &*heap , hatt as i16, ptr, num as c_int, ncols, ngroups, sample.cast());
     }
 }
 

@@ -214,21 +214,17 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
             if typid != JSONBOID || hatt == 0 {
                 continue;
             }
-            let c = pg::run(|eb| {
-                pg::raw::col_suggest_spec(
-                    heap.as_ptr(),
-                    i64::from(hatt),
-                    q.4.cast(),
-                    SIFT_COL_AUTO_PATHS_SAMPLE,
-                    (&raw mut ncols).cast(),
-                    (&raw mut ngroups).cast(),
-                    sample.cast(),
-                    eb,
-                )
-            })?;
-            let one_p = c as *const c_char;
-            if !one_p.is_null() {
-                let one = CStr::from_ptr(one_p).to_bytes();
+            let (text, nc, ng) = sift_pg_col::names::suggest_spec_try(
+                heap,
+                hatt,
+                CStr::from_ptr(q.4.cast()),
+                SIFT_COL_AUTO_PATHS_SAMPLE as i32,
+                (ncols, ngroups),
+                sample.cast::<sift_abi::handles::SiftColSample>().as_ref(),
+            )?;
+            (ncols, ngroups) = (nc, ng);
+            if !text.is_empty() {
+                let one = text.as_bytes();
                 let sep_len = if spec.is_empty() { 0 } else { 2 };
                 if spec.len() + sep_len + one.len() <= cap {
                     if sep_len > 0 {

@@ -341,13 +341,13 @@ fn follow_catalogs_column(heapoid: u32, ch: &NameChange) -> Result<(), SiftError
     Ok(())
 }
 
-unsafe fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<NameChange>, SiftError> {
+unsafe fn change_of(stmt: &sift_pg_sys::pg::Node, relid: u32) -> Result<Option<NameChange>, SiftError> {
     // SAFETY: caller guarantees `stmt` is a valid DDL command `Node *`.
     unsafe {
         let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =
             (0i64, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u64);
         host_result!(access::sift_cm_names_change_info(
-            stmt,
+            ptr::from_ref(stmt).cast_mut().cast(),
             u64::from(relid),
             &mut st_i0,
             &mut st_p1,
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mu
                 return Ok(());
             }
             for relid in spi_oids(SQL_DDL_COMMANDS, c"sift: pg_event_trigger_ddl_commands failed")? {
-                let Some(ch) = change_of(stmt, relid)? else { return Ok(()) };
+                let Some(ch) = change_of(&*stmt.cast(), relid)? else { return Ok(()) };
                 if ch.kind == SiftNameKind::Column {
                     let (mut inh_i1, mut inh_p0) = (0i64, ptr::null_mut());
                     host_result!(access::sift_cm_names_inheritors(u64::from(relid), &mut inh_p0, &mut inh_i1))?;
