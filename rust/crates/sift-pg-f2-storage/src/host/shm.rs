@@ -6,21 +6,15 @@ fn host() -> &'static ShmHost {
 sift_pg_base::host_table! {
 ShmHost;
 rs_unsafe fn sift_comb_pool_init(pool: *mut CCombPool);
-rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool;
-rs_unsafe fn sift_shm_dhash_delete_if(
-    loc: *mut CDHashLocal,
-    match_fn: unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void) -> bool,
-    arg: *mut c_void,
-) -> u64;
+rs_unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool;
+rs_unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64;
 rs_unsafe fn sift_shm_dhash_pin_or_insert(
-    loc: *mut CDHashLocal,
-    key: *const c_void,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
-    init_fn: core::option::Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
-    init_arg: *mut c_void,
-    pin: *mut CDHashPin,
-) -> bool;
-rs_unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin);
+    init: &mut dyn FnMut(&[core::cell::Cell<u8>]),
+) -> Option<CDHashPin>;
+rs_unsafe fn sift_shm_dhash_unpin(loc: &CDHashLocal, pin: &CDHashPin);
 rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, SiftError>;
 rs_safe fn sift_lease_page_drain(loc: &sift_shm::RelFileLocator, pages: &mut [u32; 32]) -> Result<usize, SiftError>;
 rs_safe fn sift_lease_page_fill(pages: &[u32]) -> usize;

@@ -352,29 +352,40 @@ pub unsafe fn vmr_mutate(
     arg: *mut c_void,
 ) -> bool {
     RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        unsafe { sift_shm_dhash_mutate(&mut s.loc, loc.cast(), h, create, Some(cb), arg) }
+        let s = cell.borrow_mut();
+        unsafe {
+            let mutate = &mut |value: &[Cell<u8>], created| cb(value.as_ptr().cast_mut().cast(), created, arg);
+            sift_shm_dhash_mutate(&s.loc, locator_key(loc), h, create, mutate)
+        }
     })
 }
 pub unsafe fn vmr_lookup_copy(loc: *const RelFileLocator, h: u64, snap: *mut CSiftVblkRelPool) -> bool {
     RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        unsafe { sift_shm_dhash_lookup_copy(&mut s.loc, loc.cast(), h, snap.cast()) }
+        let s = cell.borrow_mut();
+        unsafe {
+            let out = sift_pg_base::guard::opt_slice_mut(snap.cast::<u8>(), size_of::<CSiftVblkRelPool>());
+            sift_shm_dhash_lookup_copy(&s.loc, locator_key(loc), h, out)
+        }
     })
 }
 pub unsafe fn vmr_delete(loc: *const RelFileLocator, h: u64) {
     RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let _ = unsafe { sift_shm_dhash_delete(&mut s.loc, loc.cast(), h) };
+        let s = cell.borrow_mut();
+        let _ = unsafe { sift_shm_dhash_delete(&s.loc, locator_key(loc), h) };
     });
 }
-unsafe extern "C" fn vmr_match_db_cb(key: *const c_void, _val: *const c_void, arg: *mut c_void) -> bool {
-    unsafe { (*key.cast::<RelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
+/// # Safety
+/// `loc` points to a locator.
+unsafe fn locator_key<'a>(loc: *const RelFileLocator) -> &'a [u8] {
+    // SAFETY: as the caller promises; the locator has no padding.
+    unsafe { sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()) }
 }
-pub unsafe fn vmr_delete_db(mut db: u32) {
+pub unsafe fn vmr_delete_db(db: u32) {
     RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let _ = unsafe { sift_shm_dhash_delete_if(&mut s.loc, vmr_match_db_cb, (&raw mut db).cast()) };
+        let s = cell.borrow_mut();
+        // SAFETY: every key of this table is a locator.
+        let of_db = &mut |key: &[u8]| unsafe { key.as_ptr().cast::<RelFileLocator>().read_unaligned() }.db_oid == db;
+        let _ = unsafe { sift_shm_dhash_delete_if(&s.loc, of_db) };
     });
 }
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
@@ -473,7 +484,10 @@ fn orphan_attach() -> bool {
         }
     })
 }
-unsafe extern "C" fn orphan_nop_cb(_v: *mut c_void, _a: *mut c_void) {}
+fn orphan_key(k: &OrphanKey) -> &[u8] {
+    // SAFETY: the key is two integers without padding.
+    unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(k).cast(), size_of::<OrphanKey>()) }
+}
 unsafe extern "C" fn orphan_make_cb(val: *mut c_void, created: bool, raw_shm: *mut c_void) {
     unsafe {
         if !created {
@@ -500,18 +514,14 @@ pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
     }
     let k = OrphanKey { db, rel: relid };
     ORPHAN_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
+        let s = cell.borrow_mut();
         let raw = s.raw;
         unsafe {
-            sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(orphan_nop_cb), ptr::null_mut())
-                || sift_shm_dhash_insert_capped(
-                    &mut s.loc,
-                    (&raw const k).cast(),
-                    h,
-                    ORPHAN_SHARD_CAP,
-                    Some(orphan_make_cb),
-                    raw.cast(),
-                )
+            let make = &mut |value: &[Cell<u8>], created| {
+                orphan_make_cb(value.as_ptr().cast_mut().cast(), created, raw.cast())
+            };
+            sift_shm_dhash_visit(&s.loc, orphan_key(&k), h, &mut |_| ())
+                || sift_shm_dhash_insert_capped(&s.loc, orphan_key(&k), h, ORPHAN_SHARD_CAP, make)
         }
     })
 }
@@ -529,7 +539,10 @@ pub unsafe fn vmo_visit(
     }
     let k = OrphanKey { db, rel: relid };
     ORPHAN_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
+        let s = cell.borrow_mut();
+        unsafe {
+            let visit = &mut |value: &[Cell<u8>]| cb(value.as_ptr().cast_mut().cast(), arg);
+            sift_shm_dhash_visit(&s.loc, orphan_key(&k), h, visit)
+        }
     })
 }

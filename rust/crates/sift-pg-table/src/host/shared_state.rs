@@ -1,6 +1,5 @@
 use crate::types::{
-    CDHashLocal, CSubXactCb, CXactCb, CXidCache, CXidHorizonCache, InvalidateDbFn, InvalidateRelFn, MatchFn, MutateFn,
-    PgOnExitCb, VisitFn,
+    CDHashLocal, CSubXactCb, CXactCb, CXidCache, CXidHorizonCache, InvalidateDbFn, InvalidateRelFn, PgOnExitCb,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
@@ -10,40 +9,28 @@ sys_b SysBHost;
 rs_safe fn sift_rs_shm_tid_lease_floor(loc: &sift_shm::RelFileLocator, next_vblock: u64) -> Result<Option<u64>, SiftError>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
-rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool;
-rs_unsafe fn sift_shm_dhash_delete_if(
-    loc: *mut CDHashLocal,
-    match_fn: MatchFn,
-    arg: *mut c_void,
-) -> u64;
+rs_unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool;
+rs_unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64;
 rs_unsafe fn sift_shm_dhash_insert_capped(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
     shard_cap: u32,
-    mutate_fn: MutateFn,
-    arg: *mut c_void,
+    mutate: &mut dyn FnMut(&[core::cell::Cell<u8>], bool),
 ) -> bool;
-rs_unsafe fn sift_shm_dhash_lookup_copy(
-    loc: *mut CDHashLocal,
-    key: *const u8,
-    hash: u64,
-    out_val: *mut c_void,
-) -> bool;
+rs_unsafe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool;
 rs_unsafe fn sift_shm_dhash_mutate(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
     insert_if_missing: bool,
-    mutate_fn: MutateFn,
-    arg: *mut c_void,
+    mutate: &mut dyn FnMut(&[core::cell::Cell<u8>], bool),
 ) -> bool;
 rs_unsafe fn sift_shm_dhash_visit(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
-    visit_fn: VisitFn,
-    arg: *mut c_void,
+    visit: &mut dyn FnMut(&[core::cell::Cell<u8>]),
 ) -> bool;
 rs_unsafe fn sift_shm_host_lwlock_try(lock: *mut c_void) -> bool;
 rs_unsafe fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx);

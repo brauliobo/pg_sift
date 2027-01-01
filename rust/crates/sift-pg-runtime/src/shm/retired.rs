@@ -153,7 +153,7 @@ impl Retired {
         let mut fits = false;
         table.update(key(&loc), retired_hash64(&loc), Some(0), |value, created| {
             // SAFETY: the values of the table are `Overflow`, all zero when they are new.
-            let value = unsafe { &mut *value.cast::<Overflow>() };
+            let value = unsafe { &mut *value.as_ptr().cast_mut().cast::<Overflow>() };
             self.pools.overflow_count.fetch_add(u32::from(created), Ordering::Relaxed);
             fits = append(&mut value.n, &mut value.pages, pages);
         })?;
@@ -174,7 +174,7 @@ impl Retired {
         let mut kept = 0;
         let found = table.take(key(loc), retired_hash64(loc), |value| {
             // SAFETY: the values of the table are `Overflow`.
-            let value = unsafe { &*value.cast::<Overflow>() };
+            let value = unsafe { &*value.as_ptr().cast::<Overflow>() };
             (*out, kept) = (value.pages, value.n.max(0) as usize);
         })?;
         self.pools.overflow_count.fetch_sub(u32::from(found), Ordering::Relaxed);
@@ -216,7 +216,7 @@ impl Retired {
         }
         if let Some(table) = self.overflow()? {
             // SAFETY: the keys of the table are locators.
-            let removed = table.remove_if(|key, _| unsafe { (*key.cast::<RelFileLocator>()).db_oid == db })?;
+            let removed = table.remove_if(|key, _| unsafe { (*key.as_ptr().cast::<RelFileLocator>()).db_oid == db })?;
             self.pools.overflow_count.fetch_sub(removed, Ordering::Relaxed);
         }
         Ok(())

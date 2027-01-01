@@ -423,27 +423,22 @@ pub fn keyed_shm_lookup(pkey: &CShmKeyedProbeKey, phash: u64) -> Option<CShmKeye
     let mut pval = CShmKeyedProbeVal::default();
     // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     let found = unsafe {
-        sift_shm_dhash_visit(
-            sift_keyed_probes(),
-            (pkey as *const CShmKeyedProbeKey).cast(),
-            phash,
-            Some(keyed_probe_read_cb),
-            (&raw mut pval).cast(),
-        )
+        let out = (&raw mut pval).cast();
+        let read = &mut |value: &[core::cell::Cell<u8>]| keyed_probe_read_cb(value.as_ptr().cast_mut().cast(), out);
+        let key = sift_pg_base::guard::opt_slice(core::ptr::from_ref(pkey).cast(), size_of_val(pkey));
+        sift_shm_dhash_visit(&*sift_keyed_probes().cast(), key, phash, read)
     };
     found.then_some(pval)
 }
 pub fn keyed_shm_insert(pkey: &CShmKeyedProbeKey, phash: u64, pval: &CShmKeyedProbeVal) {
     // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     unsafe {
-        let _ = sift_shm_dhash_insert_capped(
-            sift_keyed_probes().cast(),
-            (pkey as *const CShmKeyedProbeKey).cast(),
-            phash,
-            KEYED_PROBE_SHARD_CAP,
-            Some(keyed_probe_store_cb),
-            (pval as *const CShmKeyedProbeVal).cast_mut().cast(),
-        );
+        let (probes, val) = (&*sift_keyed_probes().cast(), core::ptr::from_ref(pval).cast_mut().cast());
+        let store = &mut |value: &[core::cell::Cell<u8>], created| {
+            keyed_probe_store_cb(value.as_ptr().cast_mut().cast(), created, val)
+        };
+        let key = sift_pg_base::guard::opt_slice(core::ptr::from_ref(pkey).cast(), size_of_val(pkey));
+        let _ = sift_shm_dhash_insert_capped(probes, key, phash, KEYED_PROBE_SHARD_CAP, store);
     }
 }
 pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {

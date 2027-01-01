@@ -70,8 +70,11 @@ unsafe extern "C" fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
         sift_comb_queue_init(q, *arg.cast::<core::ffi::c_int>());
     }
 }
-unsafe extern "C" fn mc_match_db(key: *const c_void, _val: *const c_void, arg: *mut c_void) -> bool {
-    unsafe { (*key.cast::<CRelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
+/// # Safety
+/// `loc` points to a locator.
+unsafe fn locator_key<'a>(loc: *const CRelFileLocator) -> &'a [u8] {
+    // SAFETY: as the caller promises; the locator has no padding.
+    unsafe { sift_pg_base::guard::opt_slice(loc.cast(), size_of::<CRelFileLocator>()) }
 }
 unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
@@ -129,14 +132,15 @@ fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
 }
 unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
     with_mc_queues(|q| unsafe {
-        let _ =
-            crate::host::sift_shm_dhash_delete(q.cast(), loc.cast(), mc_rel_hash64(&*loc.cast::<CRelFileLocator>()));
+        let loc = loc.cast::<CRelFileLocator>();
+        let _ = crate::host::sift_shm_dhash_delete(&*q.cast(), locator_key(loc), mc_rel_hash64(&*loc));
     });
 }
 unsafe extern "C" fn mc_inval_db(db: u32) {
-    let mut db_val = db;
     with_mc_queues(|q| unsafe {
-        let _ = crate::host::sift_shm_dhash_delete_if(q.cast(), mc_match_db, (&raw mut db_val).cast());
+        // SAFETY: every key of this table is a locator.
+        let of_db = &mut |key: &[u8]| key.as_ptr().cast::<CRelFileLocator>().read_unaligned().db_oid == db;
+        let _ = crate::host::sift_shm_dhash_delete_if(&*q.cast(), of_db);
     });
 }
 pub fn sift_mf_combine_init() {
@@ -221,8 +225,7 @@ pub(crate) unsafe fn combine_submit_try(
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         let loc = (*rel).locator();
-        let mut qpin = [0u64; 2];
-        let mut pinned = false;
+        let mut qpin = None;
         MC_QDIR_LOC.with(|cell| {
             let mut q = cell.borrow_mut();
             let mut tranche = *base.cast::<core::ffi::c_int>();
@@ -231,18 +234,15 @@ pub(crate) unsafe fn combine_submit_try(
                 base.add(MC_QDIR_OFF).cast(),
                 true,
                 c"sift cache mc queues".as_ptr(),
-            ) && crate::host::sift_shm_dhash_pin_or_insert(
-                q.as_mut_ptr().cast(),
-                (&raw const loc).cast(),
-                mc_rel_hash64(&loc),
-                Some(mc_queue_init_cb),
-                (&raw mut tranche).cast(),
-                qpin.as_mut_ptr().cast(),
             ) {
-                pinned = true;
+                let init = &mut |value: &[core::cell::Cell<u8>]| {
+                    mc_queue_init_cb(value.as_ptr().cast_mut().cast(), (&raw mut tranche).cast())
+                };
+                let (dir, hash) = (&*q.as_ptr().cast(), mc_rel_hash64(&loc));
+                qpin = crate::host::sift_shm_dhash_pin_or_insert(dir, locator_key(&loc), hash, init);
             }
         });
-        if pinned {
+        if let Some(pin) = qpin {
             let arena = CombArenaC {
                 pool: base.add(MC_DYN_POOL_OFF).cast(),
                 slots: base.add(MC_DYN_SLOTS_OFF),
@@ -259,7 +259,7 @@ pub(crate) unsafe fn combine_submit_try(
             let mut req: McSlotC = FromZeros::new_zeroed();
             req.locator = loc;
             req.delta = *d;
-            let q_val = qpin[1] as *mut u8;
+            let q_val = pin.val.cast::<u8>();
             let q_ptr = align_cl(q_val).cast();
             let mut a = Cf2Combine {
                 b0: true,
@@ -272,8 +272,8 @@ pub(crate) unsafe fn combine_submit_try(
             };
             let st = a.call(err);
             MC_QDIR_LOC.with(|cell| {
-                let mut q = cell.borrow_mut();
-                crate::host::sift_shm_dhash_unpin(q.as_mut_ptr().cast(), qpin.as_mut_ptr().cast());
+                let q = cell.borrow();
+                crate::host::sift_shm_dhash_unpin(&*q.as_ptr().cast(), &pin);
             });
             if st == SiftStatus::Ok {
                 *out_ver = req.hdr_out;

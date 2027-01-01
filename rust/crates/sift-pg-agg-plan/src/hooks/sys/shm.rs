@@ -1,6 +1,6 @@
 crate::agg_plan_hooks! {
     sys_shm: SysShmHooks;
     [] safe fn sift_maint_effective_max(configured: i32, max_worker_processes: i32, bgworkers_other: i32) -> i32;
-    [unsafe ] unsafe fn sift_shm_dhash_insert_capped(loc: *mut sift_abi::PgNode, key: *const sift_abi::PgNode, hash: u64, shard_cap: u32, mutate_fn: sift_pg_agg_abi::sys_shm_shm_dhash::MutateFn, arg: *mut sift_abi::PgNode) -> bool;
-    [unsafe ] unsafe fn sift_shm_dhash_visit(loc: *mut core::ffi::c_void, key: *const core::ffi::c_void, hash: u64, visit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void)>, arg: *mut core::ffi::c_void) -> bool;
+    [unsafe ] unsafe fn sift_shm_dhash_insert_capped(loc: &sift_pg_table::types::CDHashLocal, key: &[u8], hash: u64, shard_cap: u32, mutate: &mut dyn FnMut(&[core::cell::Cell<u8>], bool)) -> bool;
+    [unsafe ] unsafe fn sift_shm_dhash_visit(loc: &sift_pg_table::types::CDHashLocal, key: &[u8], hash: u64, visit: &mut dyn FnMut(&[core::cell::Cell<u8>])) -> bool;
 }

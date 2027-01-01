@@ -9,7 +9,7 @@ use crate::crt::host::shm::{sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete}
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::segments::AreaState;
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::marker::PhantomData;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -25,9 +25,6 @@ use sift_shm::slot_math::{DHashLayout, dhash_bucket_idx, dhash_next_nbuckets, dh
 
 pub use sift_pg_f2_storage::host::CDHashPin;
 pub use sift_pg_table::types::CDHashLocal;
-pub(crate) use sift_pg_table::types::{MatchFn, MutateFn, VisitFn};
-
-type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 
 /// A pointer to a node of the same shard, or none. Only this module writes one, under the lock of the shard.
 #[repr(transparent)]
@@ -101,6 +98,7 @@ struct DHashEntry<'a> {
 struct Nodes<'a> {
     area: *mut PgDsaArea,
     layout: DHashLayout,
+    val_size: usize,
     segment: u64,
     base: *mut u8,
     shard: PhantomData<&'a DHashShard>,
@@ -152,8 +150,10 @@ impl<'a> Nodes<'a> {
         unsafe { opt_slice(entry.start.wrapping_add(self.layout.key_off()), self.layout.key_size) }
     }
 
-    fn value(&self, entry: &DHashEntry<'a>) -> *mut u8 {
-        entry.start.wrapping_add(self.layout.val_off())
+    /// Other processes and callbacks that hold the shard shared may write these bytes.
+    fn value(&self, entry: &DHashEntry<'a>) -> &'a [Cell<u8>] {
+        // SAFETY: the value follows the key, and lives as long as its node.
+        unsafe { opt_slice(entry.start.wrapping_add(self.layout.val_off()).cast(), self.val_size) }
     }
 
     #[inline(always)]
@@ -211,7 +211,7 @@ impl<'a> Nodes<'a> {
         &mut self,
         shard: &mut DHashShard,
         (key, hash, refs): (&[u8], u64, u32),
-        fill: impl FnOnce(*mut u8),
+        fill: impl FnOnce(&[Cell<u8>]),
     ) -> Option<DHashEntry<'a>> {
         let at = self.alloc(self.layout.node_bytes())?;
         // SAFETY: the new allocation has room for the node and the key, and nobody else knows it.
@@ -272,10 +272,10 @@ pub(crate) struct DHashTable {
 
 impl DHashTable {
     /// # Safety
-    /// `local` must be null, or all zero, or filled by [`attach`](Self::attach).
-    unsafe fn of(local: *const CDHashLocal) -> Option<Self> {
+    /// `local` must be all zero, or filled by [`attach`](Self::attach).
+    unsafe fn of(local: &CDHashLocal) -> Option<Self> {
         // SAFETY: as the caller promises. The table of an attached area stays mapped.
-        let (local, ctrl) = unsafe { (local.as_ref()?, (*local).ctrl.cast::<DHashCtrl>().as_ref()?) };
+        let ctrl = unsafe { local.ctrl.cast::<DHashCtrl>().as_ref()? };
         (!local.area.is_null()).then_some(Self { ctrl, area: local.area.cast() })
     }
 
@@ -310,21 +310,14 @@ impl DHashTable {
                     (*local).ctrl = ctrl.cast();
                 }
             }
-            Ok(Self::of(local))
+            Ok(Self::of(&*local))
         }
     }
 
     fn nodes<'a>(self) -> Nodes<'a> {
         let (key, value) = (self.ctrl.key_size as usize, self.ctrl.val_size as usize);
         let layout = DHashLayout::new(size_of::<DHashNode>(), key, value, MAXIMUM_ALIGNOF as usize);
-        Nodes { area: self.area, layout, segment: u64::MAX, base: ptr::null_mut(), shard: PhantomData }
-    }
-
-    /// # Safety
-    /// `key` must point to a key of this table.
-    unsafe fn key<'k>(self, key: *const u8) -> &'k [u8] {
-        // SAFETY: as the caller promises.
-        unsafe { opt_slice(key, self.ctrl.key_size as usize) }
+        Nodes { area: self.area, layout, val_size: value, segment: u64::MAX, base: ptr::null_mut(), shard: PhantomData }
     }
 
     fn shard(self, hash: u64) -> &'static ShmLock<DHashShard> {
@@ -349,7 +342,7 @@ impl DHashTable {
         self,
         key: &[u8],
         hash: u64,
-        read: impl FnOnce(*mut u8) -> T,
+        read: impl FnOnce(&[Cell<u8>]) -> T,
     ) -> Result<Option<T>, SiftError> {
         let held = self.shard(hash).read();
         let shard = &*held;
@@ -367,7 +360,7 @@ impl DHashTable {
         key: &[u8],
         hash: u64,
         room: Option<u32>,
-        write: impl FnOnce(*mut u8, bool),
+        write: impl FnOnce(&[Cell<u8>], bool),
     ) -> Result<bool, SiftError> {
         self.change(self.shard(hash), |nodes, shard| {
             if let Some((_, entry)) = nodes.find(shard, key, hash) {
@@ -386,7 +379,7 @@ impl DHashTable {
     }
 
     /// Removes `key`, after `last` has read its value. False when there is no entry.
-    pub(crate) fn take(self, key: &[u8], hash: u64, last: impl FnOnce(*mut u8)) -> Result<bool, SiftError> {
+    pub(crate) fn take(self, key: &[u8], hash: u64, last: impl FnOnce(&[Cell<u8>])) -> Result<bool, SiftError> {
         self.change(self.shard(hash), |nodes, shard| {
             let Some((link, entry)) = nodes.find(shard, key, hash) else { return false };
             last(nodes.value(&entry));
@@ -396,7 +389,7 @@ impl DHashTable {
     }
 
     /// Removes the entries whose key and value match, and returns how many.
-    pub(crate) fn remove_if(self, mut matches: impl FnMut(*const u8, *mut u8) -> bool) -> Result<u32, SiftError> {
+    pub(crate) fn remove_if(self, mut matches: impl FnMut(&[u8], &[Cell<u8>]) -> bool) -> Result<u32, SiftError> {
         let (mut removed, matches) = (0, &mut matches);
         for shard in &self.ctrl.shards {
             removed += self.change(shard, |nodes, shard| {
@@ -404,7 +397,7 @@ impl DHashTable {
                 let buckets = if before > 0 { nodes.buckets(shard) } else { &[] };
                 for mut link in buckets {
                     while let Some(entry) = nodes.entry(link) {
-                        if matches(nodes.key(&entry).as_ptr(), nodes.value(&entry)) {
+                        if matches(nodes.key(&entry), nodes.value(&entry)) {
                             nodes.unlink(shard, link, &entry);
                         } else {
                             link = &entry.node.next;
@@ -418,10 +411,10 @@ impl DHashTable {
     }
 
     /// Keeps the memory of the entry of `key` until [`unpin`](Self::unpin). `fill` makes the value of a new one.
-    fn pin(self, key: &[u8], hash: u64, fill: impl FnOnce(*mut u8)) -> Result<Option<CDHashPin>, SiftError> {
+    fn pin(self, key: &[u8], hash: u64, fill: impl FnOnce(&[Cell<u8>])) -> Result<Option<CDHashPin>, SiftError> {
         let pin = |nodes: &Nodes<'_>, entry: &DHashEntry<'_>| CDHashPin {
             node_dp: entry.node.at,
-            val: entry.start.wrapping_add(nodes.layout.val_off()).cast(),
+            val: nodes.value(entry).as_ptr().cast_mut().cast(),
         };
         let use_again = |nodes: &mut Nodes<'_>, shard: &DHashShard| {
             let (_, entry) = nodes.find(shard, key, hash)?;
@@ -457,7 +450,7 @@ unsafe extern "C" fn detach_cb(_code: c_int, local: usize) {
     let local = ptr::with_exposed_provenance_mut::<CDHashLocal>(local);
     // SAFETY: `attach` registered this state, which lives as long as the process, and nothing uses it any more.
     unsafe {
-        let Some(table) = DHashTable::of(local) else { return };
+        let Some(table) = DHashTable::of(&*local) else { return };
         let mut state = table.ctrl.area.lock();
         state.users = state.users.saturating_sub(1);
         sift_shm_host_dsa_detach(table.area);
@@ -510,132 +503,115 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
 }
 
 /// # Safety
-/// `loc` must be the state of a table that was attached or not yet, `key` a key of it, and `out_val` must have
-/// room for a value.
-pub unsafe fn sift_shm_dhash_lookup_copy(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+/// `loc` must be all zero or filled by [`DHashTable::attach`], and `key` as long as the keys of its table.
+pub unsafe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool {
+    // SAFETY: as the caller promises.
+    unsafe {
+        let Some(table) = DHashTable::of(loc) else { return false };
+        let copy = |value: &[Cell<u8>]| out.iter_mut().zip(value).for_each(|(to, from)| *to = from.get());
+        raised(false, || Ok(table.visit(key, hash, copy)?.map(|()| true)))
+    }
+}
+
+/// # Safety
+/// As [`sift_shm_dhash_lookup_copy`].
+pub unsafe fn sift_shm_dhash_visit(
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
-    out_val: *mut c_void,
+    visit: &mut dyn FnMut(&[Cell<u8>]),
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return false };
-        let copy = |value: *mut u8| value.copy_to_nonoverlapping(out_val.cast(), table.ctrl.val_size as usize);
-        raised(false, || Ok(table.visit(table.key(key), hash, copy)?.map(|()| true)))
+        raised(false, || Ok(table.visit(key, hash, visit)?.map(|()| true)))
     }
 }
 
 /// # Safety
-/// As [`sift_shm_dhash_lookup_copy`]; `visit_fn` must accept a value and `arg`.
-pub unsafe fn sift_shm_dhash_visit(
-    loc: *mut CDHashLocal,
-    key: *const u8,
-    hash: u64,
-    visit_fn: VisitFn,
-    arg: *mut c_void,
-) -> bool {
-    // SAFETY: as the caller promises.
-    unsafe {
-        let (Some(table), Some(visit)) = (DHashTable::of(loc), visit_fn) else { return false };
-        raised(false, || Ok(table.visit(table.key(key), hash, |value| visit(value.cast(), arg))?.map(|()| true)))
-    }
-}
-
-/// # Safety
-/// As [`sift_shm_dhash_lookup_copy`]; `mutate_fn` must accept a value and `arg`, and a new value is all zero.
+/// As [`sift_shm_dhash_lookup_copy`]; a new value is all zero.
 unsafe fn update(
-    loc: *mut CDHashLocal,
-    (key, hash, room): (*const u8, u64, Option<u32>),
-    mutate_fn: MutateFn,
-    arg: *mut c_void,
+    loc: &CDHashLocal,
+    (key, hash, room): (&[u8], u64, Option<u32>),
+    mutate: &mut dyn FnMut(&[Cell<u8>], bool),
 ) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
-        let (Some(table), Some(mutate)) = (DHashTable::of(loc), mutate_fn) else { return false };
-        let write = |value: *mut u8, created| mutate(value.cast(), created, arg);
-        raised(false, || table.update(table.key(key), hash, room, write).map(Some))
+        let Some(table) = DHashTable::of(loc) else { return false };
+        raised(false, || table.update(key, hash, room, mutate).map(Some))
     }
 }
 
 /// # Safety
 /// As [`update`].
 pub unsafe fn sift_shm_dhash_mutate(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
     insert_if_missing: bool,
-    mutate_fn: MutateFn,
-    arg: *mut c_void,
+    mutate: &mut dyn FnMut(&[Cell<u8>], bool),
 ) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { update(loc, (key, hash, insert_if_missing.then_some(0)), mutate_fn, arg) }
+    unsafe { update(loc, (key, hash, insert_if_missing.then_some(0)), mutate) }
 }
 
 /// # Safety
 /// As [`update`].
 pub unsafe fn sift_shm_dhash_insert_capped(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
     shard_cap: u32,
-    mutate_fn: MutateFn,
-    arg: *mut c_void,
+    mutate: &mut dyn FnMut(&[Cell<u8>], bool),
 ) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { update(loc, (key, hash, Some(shard_cap)), mutate_fn, arg) }
+    unsafe { update(loc, (key, hash, Some(shard_cap)), mutate) }
 }
 
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`].
-pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool {
+pub unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return false };
-        raised(false, || table.take(table.key(key), hash, |_| ()).map(Some))
+        raised(false, || table.take(key, hash, |_| ()).map(Some))
     }
 }
 
+/// Removes the entries whose key matches, and returns how many.
+///
 /// # Safety
-/// As [`sift_shm_dhash_lookup_copy`]; `match_fn` must accept a key, a value and `arg`.
-pub unsafe fn sift_shm_dhash_delete_if(loc: *mut CDHashLocal, match_fn: MatchFn, arg: *mut c_void) -> u64 {
+/// As [`sift_shm_dhash_lookup_copy`].
+pub unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64 {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return 0 };
-        let matches = |key: *const u8, value: *mut u8| match_fn(key.cast(), value.cast_const().cast(), arg);
-        u64::from(raised(0, || table.remove_if(matches).map(Some)))
+        u64::from(raised(0, || table.remove_if(|key, _| matches(key)).map(Some)))
     }
 }
 
 /// # Safety
-/// As [`sift_shm_dhash_lookup_copy`]; `init_fn` must accept an all-zero value and `init_arg`.
+/// As [`sift_shm_dhash_lookup_copy`]; a new value is all zero.
 pub unsafe fn sift_shm_dhash_pin_or_insert(
-    loc: *mut CDHashLocal,
-    key: *const u8,
+    loc: &CDHashLocal,
+    key: &[u8],
     hash: u64,
-    init_fn: InitValFn,
-    init_arg: *mut c_void,
-    pin: *mut CDHashPin,
-) -> bool {
+    init: &mut dyn FnMut(&[Cell<u8>]),
+) -> Option<CDHashPin> {
     // SAFETY: as the caller promises.
     unsafe {
-        let (Some(table), Some(init)) = (DHashTable::of(loc), init_fn) else { return false };
-        let fill = |value: *mut u8| init(value.cast(), init_arg);
-        let found = raised(None, || table.pin(table.key(key), hash, fill).map(Some));
-        found.is_some_and(|found| {
-            pin.write(found);
-            true
-        })
+        let table = DHashTable::of(loc)?;
+        raised(None, || table.pin(key, hash, init).map(Some))
     }
 }
 
 /// # Safety
-/// `loc` must be the state of the table, and `pin` filled by [`sift_shm_dhash_pin_or_insert`].
-pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
+/// `loc` must be the state of the table, and `pin` from [`sift_shm_dhash_pin_or_insert`].
+pub unsafe fn sift_shm_dhash_unpin(loc: &CDHashLocal, pin: &CDHashPin) {
     // SAFETY: as the caller promises.
     unsafe {
         if let Some(table) = DHashTable::of(loc) {
-            raised((), || table.unpin((*pin).node_dp).map(Some));
+            raised((), || table.unpin(pin.node_dp).map(Some));
         }
     }
 }
