@@ -1,28 +1,21 @@
 use crate::abi::consts::{SIG_BLOCK, SIG_SETMASK};
-use crate::abi::pg_types;
 use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
-use crate::crt::host::leaf::queries::{relid_relam, type_align};
+use crate::crt::host::leaf::queries::type_align;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage, pthread_atfork,
-    pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version, sigdelset, sigfillset,
+    on_proc_exit, pgWalUsage, pthread_atfork,
+    pthread_sigmask, relation_close, sift_dsm_try, sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
-use crate::csys::{par_pool, sql_api, store_qual};
+use crate::csys::{par_pool, sql_api};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::HostRel;
-use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
-use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_state;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_col::host::types;
-use sift_pg_core::sys::runtime::quarantine::QuarState;
-use sift_pg_sys::pg::{
-    InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
-};
+use sift_pg_sys::pg::{InterruptHoldoffCount, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending};
 sift_pg_base::pg_backend_local! {
     static PAR_LEASE: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
@@ -83,127 +76,6 @@ pub(crate) fn sql_api_close(r: &mut sql_api::CApiRel, lock: c_int) {
         // SAFETY: the record owns one open of the relation.
         unsafe { relation_close(r.rel, lock) };
         r.rel = ptr::null_mut();
-    }
-}
-pub(crate) fn store_cat_am(i0: i64) -> u64 {
-    unsafe {
-        let cat = sift_catalog();
-        if cat.is_null() {
-            0
-        } else if i0 != 0 {
-            u64::from((*cat).tbl_am)
-        } else {
-            u64::from((*cat).col_am)
-        }
-    }
-}
-pub(crate) fn store_relid_relam(i0: i64) -> u64 {
-    u64::from(relid_relam(i0 as u32))
-}
-pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16).cast::<sift_abi::ffi::CSiftColDef>();
-        let out = &mut *p1.cast::<store_qual::CTableColInfo>();
-        sift_pg_base::zero::zero_slice(out, 1);
-        if !col.is_null() {
-            let d = &*col;
-            out.holds = true;
-            out.flags = d.flags;
-            out.lanes = d.lanes;
-            out.store = d.store;
-            out.col_type = d.col_type;
-            out.scale = c_int::from(d.scale);
-            out.opfamily = pg::sift_crt_pg_opfamily(p0.cast(), i0 as i16) as u32;
-            out.is_varlena_timetz_other = matches!(d.col_type, 0 | 19 | 22);
-        }
-        0
-    }
-}
-pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut raw = [0u64; 4];
-        pg::sift_crt_pg_const_fields(p0, raw.as_mut_ptr().cast());
-        #[repr(C)]
-        struct CConstOut {
-            datum: usize,
-            typid: u32,
-            is_const: bool,
-            is_null: bool,
-        }
-        let out = &mut *p1.cast::<CConstOut>();
-        out.is_const = raw[0] != 0;
-        out.is_null = raw[1] != 0;
-        out.typid = raw[2] as u32;
-        out.datum = raw[3] as usize;
-        0
-    }
-}
-pub(crate) fn qual_f4_nan(i0: i64) -> u64 {
-    u64::from(f32::from_bits(i0 as u32).is_nan())
-}
-pub(crate) fn qual_f8_nan(i0: i64) -> u64 {
-    u64::from(f64::from_bits(i0 as u64).is_nan())
-}
-pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut raw = [0u64; 4];
-        pg::sift_crt_pg_var_fields(p0, raw.as_mut_ptr().cast());
-        let out = &mut *p1.cast::<pg_types::CStripVarOut>();
-        out.is_var = raw[0] != 0;
-        out.levelsup = raw[1] as u32;
-        out.attno = raw[2] as u16 as i16;
-        0
-    }
-}
-pub(crate) fn qual_op_strat(i0: i64) -> u64 {
-    unsafe {
-        let opno = ((i0 >> 32) & 0xFFFF_FFFF) as u32;
-        let opf = (i0 & 0xFFFF_FFFF) as u32;
-        i64::from(get_op_opfamily_strategy(opno, opf)) as u64
-    }
-}
-pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut raw = [0u64; 4];
-        pg::sift_crt_pg_array_fields(p0, raw.as_mut_ptr().cast());
-        #[repr(C)]
-        struct CSaopOut {
-            l: *mut u8,
-            r: *mut u8,
-            opno: u32,
-            use_or: bool,
-        }
-        let out = &mut *p1.cast::<CSaopOut>();
-        out.l = ptr::with_exposed_provenance_mut(raw[0] as usize);
-        out.r = ptr::with_exposed_provenance_mut(raw[1] as usize);
-        out.opno = (raw[2] & 0xFFFF_FFFF) as u32;
-        out.use_or = (raw[2] >> 32) != 0;
-        0
-    }
-}
-pub(crate) unsafe fn store_memo_env(p0: *mut u8) -> u64 {
-    unsafe {
-        #[repr(C)]
-        struct CMemoEnv {
-            inval: u64,
-            qgen: u64,
-            cid: u32,
-            fmt: i32,
-            in_tx: bool,
-            quar: bool,
-        }
-        let out = &mut *p0.cast::<CMemoEnv>();
-        let quarantine = pg_global::result_out(QuarState::default(), |state| {
-            *state = quarantine_state()?;
-            Ok(())
-        });
-        out.inval = SharedInvalidMessageCounter;
-        out.qgen = quarantine.generation;
-        out.in_tx = IsTransactionState();
-        out.cid = if out.in_tx { GetCurrentCommandId(false) } else { 0 };
-        out.fmt = sift_format_version;
-        out.quar = quarantine.local;
-        0
     }
 }
 pub(crate) fn par_lease_get() -> *mut u8 {

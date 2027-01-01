@@ -8,7 +8,7 @@ use crate::csys::sql_api::{CApiRel, opt_cstr};
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, PgNode};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::sql_call::SetRows;
@@ -309,23 +309,4 @@ pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) unsafe fn qual_copy_opexpr(
-    a_p0: *mut PgNode,
-) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, u64, i64), SiftError> {
-    unsafe { pg::sift_crt_pg_copy_opexpr(a_p0) }
-}
 
-pub(crate) unsafe fn qual_deconstruct_arr(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-) -> Result<(*mut u8, *mut u8, i64), SiftError> {
-    unsafe {
-        let mut p0: *mut u64 = ptr::null_mut();
-        let mut p1: *mut bool = ptr::null_mut();
-        let mut n: i64 = 0;
-        pg::sift_crt_pg_deconstruct_array(a_p0.cast(), a_u0, a_u1, a_i0, &mut p0, &mut p1, &mut n)?;
-        Ok((p0.cast(), p1.cast(), n))
-    }
-}

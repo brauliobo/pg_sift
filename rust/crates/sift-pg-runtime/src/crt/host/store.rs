@@ -1,4 +1,6 @@
-use super::leaf::q_sql;
+use crate::crt::host::pg_syms::{
+    GetCurrentCommandId, IsTransactionState, get_element_type, get_op_opfamily_strategy, sift_catalog, sift_format_version,
+};
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
@@ -10,15 +12,14 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::handles::SiftStoreSchema;
 use sift_host::SiftError;
+use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_state;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg::ArrayType;
-#[inline]
+use sift_pg_core::sys::runtime::quarantine::QuarState;
+use sift_pg_sys::pg::{ArrayType, SharedInvalidMessageCounter};
 pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
-    q_sql::store_cat_am(i64::from(is_table)) as u32
-}
-#[inline]
-pub(crate) fn sift_store_host_relid_relam(relid: u32) -> u32 {
-    q_sql::store_relid_relam(i64::from(relid)) as u32
+    // SAFETY: the catalog of our access methods is null or set up.
+    let cat = unsafe { sift_catalog().as_ref() };
+    cat.map_or(0, |c| if is_table { c.tbl_am } else { c.col_am })
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
     let lbl = unsafe { cstr_or_empty(crate::crt::host::leaf::q_rt::rel_name(relid)) };
@@ -37,64 +38,49 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
 ) -> Result<bool, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| f(relid, is_table)) }
 }
-#[inline]
 pub(crate) unsafe fn sift_qual_host_col_info(
     schema: *const sift_abi::handles::SiftColSchema,
     attno: i16,
-    out: *mut CTableColInfo,
-) {
-    unsafe { q_sql::qual_col_info(schema.cast(), out.cast(), i64::from(attno)) };
+) -> CTableColInfo {
+    // SAFETY: the schema is one of a store, and a column it gives is read at once.
+    unsafe {
+        let col = pg::sift_crt_pg_schema_column(schema.cast(), attno).cast::<sift_abi::ffi::CSiftColDef>();
+        col.as_ref().map_or_else(CTableColInfo::default, |d| CTableColInfo {
+            holds: true,
+            flags: d.flags,
+            lanes: d.lanes,
+            store: d.store,
+            col_type: d.col_type,
+            scale: c_int::from(d.scale),
+            opfamily: pg::sift_crt_pg_opfamily(schema.cast(), attno) as u32,
+            is_varlena_timetz_other: matches!(d.col_type, 0 | 19 | 22),
+        })
+    }
 }
 pub(crate) unsafe fn sift_qual_host_node_expr_type(node: *const PgNode) -> Result<u32, SiftError> {
     unsafe { pg::sift_crt_pg_expr_type(node.cast_mut()) }
 }
-#[repr(C)]
-struct CConstInfoOut {
-    datum: usize,
-    typid: u32,
-    is_const: bool,
-    is_null: bool,
+/// A constant of an expression, when the node is one.
+pub(crate) struct ConstInfo {
+    pub(crate) datum: usize,
+    pub(crate) typid: u32,
+    pub(crate) is_const: bool,
+    pub(crate) is_null: bool,
 }
-pub(crate) unsafe fn sift_qual_host_const_info(
-    node: *const PgNode,
-    is_const_out: &mut bool,
-    is_null_out: &mut bool,
-    typid_out: &mut u32,
-    datum_out: &mut usize,
-) {
-    let mut out = CConstInfoOut { datum: 0, typid: 0, is_const: false, is_null: false };
-    unsafe {
-        q_sql::qual_const_info(node, (&raw mut out).cast());
-        *is_const_out = out.is_const;
-        *is_null_out = out.is_null;
-        *typid_out = out.typid;
-        *datum_out = out.datum;
-    }
-}
-#[inline]
-pub(crate) fn sift_qual_host_f4_is_nan(datum: usize) -> bool {
-    q_sql::qual_f4_nan(datum as i64) != 0
-}
-#[inline]
-pub(crate) fn sift_qual_host_f8_is_nan(datum: usize) -> bool {
-    q_sql::qual_f8_nan(datum as i64) != 0
+pub(crate) unsafe fn sift_qual_host_const_info(node: *const PgNode) -> ConstInfo {
+    let mut raw = [0u64; 4];
+    // SAFETY: the node is an expression, and the record is writable.
+    unsafe { pg::sift_crt_pg_const_fields(node, raw.as_mut_ptr().cast()) };
+    ConstInfo { is_const: raw[0] != 0, is_null: raw[1] != 0, typid: raw[2] as u32, datum: raw[3] as usize }
 }
 pub(crate) unsafe fn sift_qual_host_numeric_exact(scale: c_int, datum: usize, eq: bool) -> Result<bool, SiftError> {
     unsafe { pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale)).map(|v| v != 0) }
 }
-pub(crate) unsafe fn sift_qual_host_strip_var(
-    node: *mut PgNode,
-    is_var_out: &mut bool,
-    levelsup_out: &mut u32,
-    attno_out: &mut i16,
-) {
-    let mut out = CStripVarOut { levelsup: 0, attno: 0, is_var: false };
-    unsafe {
-        q_sql::qual_strip_var(node, (&raw mut out).cast());
-        *is_var_out = out.is_var;
-        *levelsup_out = out.levelsup;
-        *attno_out = out.attno;
-    }
+pub(crate) unsafe fn sift_qual_host_strip_var(node: *mut PgNode) -> CStripVarOut {
+    let mut raw = [0u64; 4];
+    // SAFETY: the node is an expression, and the record is writable.
+    unsafe { pg::sift_crt_pg_var_fields(node, raw.as_mut_ptr().cast()) };
+    CStripVarOut { is_var: raw[0] != 0, levelsup: raw[1] as u32, attno: raw[2] as u16 as i16 }
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_clause_kind(clause: *const PgNode) -> u32 {
@@ -106,7 +92,7 @@ pub(crate) unsafe fn sift_qual_host_bool_qual(clause: *mut PgNode) -> Result<*mu
 pub(crate) unsafe fn sift_qual_host_copy_opexpr(
     op: *mut PgNode,
 ) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, u32, c_int), SiftError> {
-    let (p0, p1, p2, u0, i0) = unsafe { crate::crt::host::leaf::op_sql::qual_copy_opexpr(op)? };
+    let (p0, p1, p2, u0, i0) = unsafe { pg::sift_crt_pg_copy_opexpr(op)? };
     Ok((p0, p1, p2, u0 as u32, i0 as c_int))
 }
 pub(crate) unsafe fn sift_qual_host_commute_opexpr(
@@ -120,55 +106,70 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr(
 pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
     unsafe { pg::sift_crt_pg_opno(q) as u32 }
 }
-#[inline]
 pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
-    let packed = (i64::from(opno) << 32) | i64::from(opfamily);
-    q_sql::qual_op_strat(packed) as c_int
+    // SAFETY: a lookup in the system cache by two object ids.
+    unsafe { get_op_opfamily_strategy(opno, opfamily) }
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut PgNode, l: *mut PgNode) {
     unsafe { pg::sift_crt_pg_strip_lhs(q, l) };
 }
-#[repr(C)]
-struct CSaopInspectOut {
-    l: *mut PgNode,
-    r: *mut PgNode,
-    opno: u32,
-    use_or: bool,
+/// The parts of `x op ANY (array)`.
+pub(crate) struct SaopParts {
+    pub(crate) l: *mut PgNode,
+    pub(crate) r: *mut PgNode,
+    pub(crate) opno: u32,
+    pub(crate) use_or: bool,
 }
-pub(crate) unsafe fn sift_qual_host_saop_inspect(
-    sa: *mut PgNode,
-    use_or_out: &mut bool,
-    opno_out: &mut u32,
-    l_out: &mut *mut PgNode,
-    r_out: &mut *mut PgNode,
-) {
-    let mut out = CSaopInspectOut { l: ptr::null_mut(), r: ptr::null_mut(), opno: 0, use_or: false };
-    unsafe {
-        q_sql::qual_saop_inspect(sa, (&raw mut out).cast());
-        *use_or_out = out.use_or;
-        *opno_out = out.opno;
-        *l_out = out.l;
-        *r_out = out.r;
+pub(crate) unsafe fn sift_qual_host_saop_inspect(sa: *mut PgNode) -> SaopParts {
+    let mut raw = [0u64; 4];
+    // SAFETY: the node is a scalar array operation, and the record is writable.
+    unsafe { pg::sift_crt_pg_array_fields(sa, raw.as_mut_ptr().cast()) };
+    SaopParts {
+        l: ptr::with_exposed_provenance_mut(raw[0] as usize),
+        r: ptr::with_exposed_provenance_mut(raw[1] as usize),
+        opno: raw[2] as u32,
+        use_or: (raw[2] >> 32) != 0,
     }
 }
-#[inline]
 pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
-    unsafe { (u64::from(crate::crt::host::pg_syms::get_element_type(arr_type))) as u32 }
+    // SAFETY: a lookup in the system cache by an object id.
+    unsafe { get_element_type(arr_type) }
 }
-pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
-    arr_datum: usize,
+unsafe fn deconstruct_array(
+    arr: *mut u8,
+    datum: u64,
     elemtype: u32,
-) -> Result<(*mut usize, *mut bool, c_int), SiftError> {
-    let (p0, p1, i0) = unsafe {
-        crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-            core::ptr::null_mut(),
-            arr_datum as u64,
+    detoasted: bool,
+) -> Result<(*mut u64, *mut bool, c_int), SiftError> {
+    let (mut values, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i64);
+    // SAFETY: the array or the datum is one of `elemtype`, and the outputs are writable.
+    unsafe {
+        pg::sift_crt_pg_deconstruct_array(
+            arr.cast(),
+            datum,
             u64::from(elemtype),
-            0,
-        )?
-    };
-    Ok((p0.cast(), p1.cast(), i0 as c_int))
+            i64::from(detoasted),
+            &mut values,
+            &mut nulls,
+            &mut n,
+        )?;
+    }
+    Ok((values, nulls, n as c_int))
+}
+/// The elements of the array `datum` that are not null.
+pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
+    datum: usize,
+    elemtype: u32,
+) -> Result<Vec<usize>, SiftError> {
+    // SAFETY: PostgreSQL gives `n` values and null flags.
+    unsafe {
+        let (values, nulls, n) = deconstruct_array(ptr::null_mut(), datum as u64, elemtype, false)?;
+        let n = n.max(0) as usize;
+        let values = sift_pg_base::guard::opt_slice(values, n);
+        let nulls = sift_pg_base::guard::opt_slice(nulls, n);
+        Ok(values.iter().zip(nulls).filter(|&(_, &null)| !null).map(|(&v, _)| v as usize).collect())
+    }
 }
 pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
     sa: *mut PgNode,
@@ -176,15 +177,12 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
 ) -> Result<*mut PgNode, SiftError> {
     unsafe { pg::sift_crt_pg_qual_left(sa, l) }
 }
-pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
-    nt: *mut PgNode,
-    argisrow_out: &mut bool,
-    arg_out: &mut *mut PgNode,
-) {
-    let mut arg: *mut u8 = core::ptr::null_mut();
+/// Whether `IS [NOT] NULL` tests a whole row, and what it tests.
+pub(crate) unsafe fn sift_qual_host_nulltest_inspect(nt: *mut PgNode) -> (bool, *mut PgNode) {
+    let mut arg: *mut u8 = ptr::null_mut();
+    // SAFETY: the node is a null test, and the output is writable.
     let isrow = unsafe { pg::sift_crt_pg_null_test(nt, (&raw mut arg).cast()) != 0 };
-    *argisrow_out = isrow;
-    *arg_out = arg.cast();
+    (isrow, arg.cast())
 }
 pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(nt: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     unsafe { pg::sift_crt_pg_qual_right(nt) }
@@ -214,7 +212,6 @@ sift_pg_base::pg_backend_local! {
         })
     };
 }
-#[repr(C)]
 struct CStoreMemoEnv {
     inval: u64,
     qgen: u64,
@@ -223,11 +220,23 @@ struct CStoreMemoEnv {
     in_tx: bool,
     quar: bool,
 }
-#[inline]
 fn read_store_memo_env() -> CStoreMemoEnv {
-    let mut env = CStoreMemoEnv { inval: 0, qgen: 0, cid: 0, fmt: 0, in_tx: false, quar: false };
-    unsafe { q_sql::store_memo_env((&raw mut env).cast()) };
-    env
+    // SAFETY: only this backend writes its counters and reads its quarantine state.
+    unsafe {
+        let quarantine = pg_global::result_out(QuarState::default(), |state| {
+            *state = quarantine_state()?;
+            Ok(())
+        });
+        let in_tx = IsTransactionState();
+        CStoreMemoEnv {
+            inval: SharedInvalidMessageCounter,
+            qgen: quarantine.generation,
+            cid: if in_tx { GetCurrentCommandId(false) } else { 0 },
+            fmt: sift_format_version,
+            in_tx,
+            quar: quarantine.local,
+        }
+    }
 }
 pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
     unsafe { pg_global::result(|| register(ops)) };
@@ -312,11 +321,10 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
 ) {
     unsafe {
         pg_global::result(|| {
-            let (p0, p1, i0) =
-                crate::crt::host::leaf::op_sql::qual_deconstruct_arr(arr.cast(), 0, u64::from(elemtype), 1)?;
-            *el = p0.cast();
-            *nl = p1.cast();
-            *n = i0 as c_int;
+            let (values, nulls, count) = deconstruct_array(arr.cast(), 0, elemtype, true)?;
+            *el = values.cast();
+            *nl = nulls;
+            *n = count;
             Ok(())
         });
     }

@@ -4,9 +4,9 @@ pub(crate) use crate::crt::host::store::{
     sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info, sift_qual_host_commute_opexpr,
     sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip, sift_qual_host_copy_opexpr,
     sift_qual_host_copy_saop_strip_lhs, sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type,
-    sift_qual_host_f4_is_nan, sift_qual_host_f8_is_nan, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
+     sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
     sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
-    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
+    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var, SaopParts,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -49,8 +49,7 @@ pub unsafe fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> b
     if schema.is_null() {
         return false;
     }
-    let mut info = CTableColInfo::default();
-    unsafe { sift_qual_host_col_info(schema.cast(), attno, &mut info) };
+    let info = unsafe { sift_qual_host_col_info(schema.cast(), attno) };
     info.holds
         && (info.flags & SIFT_COLD_LOSSY) == 0
         && info.lanes <= 1
@@ -59,8 +58,8 @@ pub unsafe fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> b
 }
 fn table_value_exact(coltype: u32, scale: c_int, typid: u32, datum: usize, eq: bool) -> Result<bool, SiftError> {
     match typid {
-        FLOAT4OID => Ok(!sift_qual_host_f4_is_nan(datum)),
-        FLOAT8OID => Ok(!sift_qual_host_f8_is_nan(datum)),
+        FLOAT4OID => Ok(!f32::from_bits(datum as u32).is_nan()),
+        FLOAT8OID => Ok(!f64::from_bits(datum as u64).is_nan()),
         NUMERICOID => unsafe { sift_qual_host_numeric_exact(scale, datum, eq) },
         TIMESTAMPOID | TIMESTAMPTZOID => Ok(table_time_exact(coltype, typid)),
         _ => Ok(true),
@@ -74,13 +73,12 @@ pub unsafe fn sift_rs_store_table_operand_exact(
 ) -> Result<bool, SiftError> {
     unsafe {
         let typid = sift_qual_host_node_expr_type(operand)?;
-        let (mut is_const, mut is_null, mut ctype, mut datum) = (false, false, 0u32, 0usize);
-        sift_qual_host_const_info(operand, &mut is_const, &mut is_null, &mut ctype, &mut datum);
-        if is_const {
-            if is_null {
+        let value = sift_qual_host_const_info(operand);
+        if value.is_const {
+            if value.is_null {
                 return Ok(true);
             }
-            return table_value_exact(coltype, scale, typid, datum, eq);
+            return table_value_exact(coltype, scale, typid, value.datum, eq);
         }
         Ok(match typid {
             FLOAT4OID | FLOAT8OID | NUMERICOID => false,
@@ -93,12 +91,11 @@ pub unsafe fn sift_rs_store_table_operand_exact(
 /// As [`sift_rs_store_table_qual`]; the node must be valid.
 unsafe fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift_abi::PgNode) -> i16 {
     unsafe {
-        let (mut is_var, mut levelsup, mut attno) = (false, 0u32, 0i16);
-        sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno);
-        if !is_var || levelsup != 0 || !sift_store_table_col_exact(schema.cast(), attno) {
+        let var = sift_qual_host_strip_var(node);
+        if !var.is_var || var.levelsup != 0 || !sift_store_table_col_exact(schema.cast(), var.attno) {
             return 0;
         }
-        attno
+        var.attno
     }
 }
 /// # Safety
@@ -116,17 +113,16 @@ unsafe fn table_compare(
         if att == 0 {
             return Ok(ptr::null_mut());
         }
-        let (mut is_const, mut is_null, mut rtype, mut _rdatum) = (false, false, 0u32, 0usize);
-        sift_qual_host_const_info(r, &mut is_const, &mut is_null, &mut rtype, &mut _rdatum);
-        if !is_const || is_null || !table_key_type(rtype) {
+        let right = sift_qual_host_const_info(r);
+        let rtype = right.typid;
+        if !right.is_const || right.is_null || !table_key_type(rtype) {
             return Ok(ptr::null_mut());
         }
         let ltype = sift_qual_host_node_expr_type(l)?;
         if !(rtype == ltype || (table_const_type(rtype) && table_const_type(ltype))) {
             return Ok(ptr::null_mut());
         }
-        let mut info = CTableColInfo::default();
-        sift_qual_host_col_info(schema, att, &mut info);
+        let info = sift_qual_host_col_info(schema, att);
         let opno = sift_qual_host_opexpr_opno(q);
         let strat = sift_qual_host_op_strategy(opno, info.opfamily);
         if !(BT_LESS_STRATEGY..=BT_GREATER_STRATEGY).contains(&strat) {
@@ -146,33 +142,27 @@ unsafe fn table_in_list(
     sa: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let (mut use_or, mut opno, mut l, mut r) = (false, 0u32, ptr::null_mut(), ptr::null_mut());
-        sift_qual_host_saop_inspect(sa, &mut use_or, &mut opno, &mut l, &mut r);
+        let SaopParts { l, r, opno, use_or } = sift_qual_host_saop_inspect(sa);
         let att = table_column(schema, l);
         if !use_or || att == 0 {
             return Ok(ptr::null_mut());
         }
-        let (mut is_const, mut is_null, mut rtype, mut rdatum) = (false, false, 0u32, 0usize);
-        sift_qual_host_const_info(r, &mut is_const, &mut is_null, &mut rtype, &mut rdatum);
-        if !is_const || is_null {
+        let right = sift_qual_host_const_info(r);
+        let rtype = right.typid;
+        if !right.is_const || right.is_null {
             return Ok(ptr::null_mut());
         }
         let ltype = sift_qual_host_node_expr_type(l)?;
         if !table_key_type(ltype) || sift_qual_host_elem_type(rtype) != ltype {
             return Ok(ptr::null_mut());
         }
-        let mut info = CTableColInfo::default();
-        sift_qual_host_col_info(schema, att, &mut info);
+        let info = sift_qual_host_col_info(schema, att);
         if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as i32 {
             return Ok(ptr::null_mut());
         }
-        let (el, nl, n) = sift_qual_host_deconstruct_datum_array(rdatum, ltype)?;
-        for (i, &is_elem_null) in sift_pg_base::guard::opt_slice(nl, n.max(0) as usize).iter().enumerate() {
-            if !is_elem_null {
-                let elem_datum = *el.add(i);
-                if !table_value_exact(ltype, info.scale, ltype, elem_datum, true)? {
-                    return Ok(ptr::null_mut());
-                }
+        for element in sift_qual_host_deconstruct_datum_array(right.datum, ltype)? {
+            if !table_value_exact(ltype, info.scale, ltype, element, true)? {
+                return Ok(ptr::null_mut());
             }
         }
         sift_qual_host_copy_saop_strip_lhs(sa, l)
@@ -185,8 +175,7 @@ unsafe fn table_null_test(
     nt: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let (mut argisrow, mut arg) = (false, ptr::null_mut());
-        sift_qual_host_nulltest_inspect(nt, &mut argisrow, &mut arg);
+        let (argisrow, arg) = sift_qual_host_nulltest_inspect(nt);
         if argisrow || table_column(schema, arg) == 0 {
             return Ok(ptr::null_mut());
         }

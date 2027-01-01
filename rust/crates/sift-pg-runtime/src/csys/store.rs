@@ -1,6 +1,6 @@
+use crate::crt::host::leaf::queries::relid_relam;
 use crate::crt::host::store::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_raise_no_owner,
-    sift_store_host_relid_relam,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -186,7 +186,7 @@ pub extern "C" fn sift_store_ops_at(at: c_int) -> *const CStoreOps {
 }
 /// The store of a relation, or `None` when it is stored by none.
 pub(crate) fn store_of(relid: u32, is_table: bool) -> Result<Option<&'static CStoreOps>, SiftError> {
-    if relid == 0 || !sift_store_ops_may_own(sift_store_host_relid_relam(relid), is_table) {
+    if relid == 0 || !sift_store_ops_may_own(relid_relam(relid), is_table) {
         return Ok(None);
     }
     for store in (0..).map_while(store_at) {
