@@ -14,11 +14,11 @@ use crate::crt::pg_rs_call;
 use crate::crt::test::mem_leak;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_sys::pg::{ProcDiePending, QueryCancelPending};
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_sys::pg::{ProcDiePending, QueryCancelPending};
 super::host_fns! {
     pub fn sift_r3_host_maint_is_autovacuum() -> bool => is_autovacuum_with_own_memory();
     pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => unsafe { super::pg_syms::maintenance_work_mem };

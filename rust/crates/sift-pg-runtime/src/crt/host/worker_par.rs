@@ -1,33 +1,301 @@
-use super::leaf::{op_par, queries};
+use super::leaf::queries;
+use super::pg;
+use super::sql_inspect;
 use crate::abi::consts::SIFT_NJOBS;
+use crate::crt::CRelFileLocator;
+use crate::crt::dispatch::{sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain};
+use crate::crt::host::cb_sql::CWorkerExtra;
 use crate::crt::host::cb_sql::{index_retire_begin, par_members_exit_cb, syscache_cb, worker_exit_cb};
+use crate::crt::host::pg_syms::sift_maint_aux_workers;
+use crate::crt::host::pg_syms::{
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParWorker, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK,
+};
 use crate::crt::host::pg_syms::{
     CSiftParLeader, ConditionVariableBroadcast, ConditionVariableInit, ConditionVariablePrepareToSleep,
     SIFT_MAINT_MAX_WORKERS, SiftDsmInitFn, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
 };
 use crate::crt::host::{memory_transactions, shm_budget};
-use core::cell::Cell;
-use core::ffi::CStr;
-use core::sync::atomic::Ordering;
-use sift_abi::handles::SiftParBarrier;
-use sift_pg_base::pg::xact;
-use sift_pg_sys::pg::{ConditionVariable, ConditionVariableCancelSleep, ErrorContextCallback, ParallelContext};
-use super::pg;
-use super::sql_inspect;
-use crate::crt::CRelFileLocator;
-use crate::crt::dispatch::{sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain};
 use crate::crt::ops_inspect::{sift_rs_r3_ops_subxact_files, sift_rs_r3_ops_xact_files_end};
 use crate::crt::parbuild::{
     CParMember, sift_rs_r3_par_barrier_arrive, sift_rs_r3_par_barrier_await, sift_rs_r3_par_barrier_lead,
     sift_rs_r3_par_launch,
 };
 use crate::crt::worker::sift_rs_r3_worker_register;
+use crate::crt::{progress, progress_ops};
+use core::cell::Cell;
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
+use core::sync::atomic::Ordering;
 use core::sync::atomic::{AtomicU32, AtomicU64};
+use sift_abi::handles::SiftParBarrier;
 use sift_abi::{HostParallelLeader, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::xact;
+use sift_pg_sys::pg::{ConditionVariable, ConditionVariableCancelSleep, ErrorContextCallback, ParallelContext};
+const SIFT_PAR_KEY_SHARED: u64 = 1;
+const SIFT_PAR_KEY_PARTS: u64 = 2;
+const SIFT_PAR_KEY_SNAPSHOT: u64 = 3;
+const SIFT_PAR_KEY_WALUSAGE: u64 = 4;
+const SIFT_PAR_KEY_BUFFERUSAGE: u64 = 5;
+const SIFT_PAR_KEY_PROGRESS: u64 = 6;
+#[repr(C)]
+struct CR3ParLeader {
+    pub_ldr: CSiftParLeader,
+    pushed_active: bool,
+}
+/// A leader that C or a caller of ours made with `sift_par_enter`.
+unsafe fn leader<'a>(ldr: *mut HostParallelLeader) -> &'a mut CSiftParLeader {
+    // SAFETY: the caller passes a live leader, and uses it from one thread.
+    unsafe { &mut *ldr.cast() }
+}
+fn register_worker(
+    job_name: *const c_char,
+    subject: *const c_char,
+    main_arg: usize,
+    extra: &CWorkerExtra,
+) -> Result<bool, SiftError> {
+    // SAFETY: the texts are C strings of the caller, and the record is read during the call.
+    let registered = unsafe {
+        pg::sift_crt_pg_register_worker(
+            job_name.cast_mut().cast(),
+            subject.cast_mut().cast(),
+            ptr::from_ref(extra).cast_mut().cast(),
+            main_arg as u64,
+            mem::size_of::<CWorkerExtra>() as u64,
+        )?
+    };
+    Ok(registered != 0)
+}
+fn subject_database() -> Result<*mut c_char, SiftError> {
+    // SAFETY: the name is a palloc'd copy, and so is the one that stands for a missing database.
+    unsafe {
+        let db = super::pg_syms::get_database_name(super::pg_syms::MyDatabaseId);
+        if db.is_null() { pg::sift_crt_pg_strdup(c"db".as_ptr()) } else { Ok(db) }
+    }
+}
+fn par_enter(concurrent: bool) -> Result<*mut HostParallelLeader, SiftError> {
+    // SAFETY: the record is new and zeroed, in the memory of the transaction.
+    unsafe {
+        let rl = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CR3ParLeader>() as u64)?
+            .cast::<CR3ParLeader>();
+        rl.pushed_active = pg::sift_crt_pg_push_snapshot()?;
+        rl.pub_ldr.snapshot = pg::sift_crt_pg_worker_snapshot(u64::from(concurrent))?.cast();
+        let _ = pg::sift_crt_pg_enter_parallel()?;
+        Ok((&raw mut rl.pub_ldr).cast())
+    }
+}
+/// What `sift_par_setup` puts into the shared memory of a parallel run.
+struct ParSetup<'a> {
+    worker: &'a CStr,
+    snapshot: *mut sift_abi::HostSnap,
+    shared_size: usize,
+    parts_size: usize,
+    nworkers: c_int,
+}
+/// Makes the parallel context and its chunks; `false` when there is no memory for them.
+unsafe fn par_setup(handle: *mut HostParallelLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
+    // SAFETY: the leader is live, and each chunk is written within the size it was asked with.
+    unsafe {
+        let ldr = leader(handle);
+        let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
+        let name = setup.worker.as_ptr().cast_mut().cast();
+        let workers = i64::from(setup.nworkers);
+        ldr.pcxt = pg::sift_crt_pg_parallel_create(name, workers, &mut wal_bytes, &mut buffer_bytes)?.cast();
+        let (wal_bytes, buffer_bytes) = (wal_bytes as usize, buffer_bytes as usize);
+        let snap_sz = match setup.snapshot.is_null() {
+            true => 0,
+            false => pg::sift_crt_pg_snapshot_space(setup.snapshot.cast())? as usize,
+        };
+        let prog = progress_ops::sift_progress_plan(setup.nworkers);
+        let handle_sz = if prog.slot >= 0 { mem::size_of::<progress::CProgressHandle>() } else { 0 };
+        let mut sizes = Vec::with_capacity(6);
+        if handle_sz > 0 {
+            sizes.push(handle_sz);
+        }
+        sizes.extend([setup.shared_size, setup.parts_size]);
+        if snap_sz > 0 {
+            sizes.push(snap_sz);
+        }
+        sizes.extend([wal_bytes, buffer_bytes]);
+        let n = sizes.len();
+        if pg::sift_crt_pg_parallel_init(ldr.pcxt.cast(), sizes.as_mut_ptr().cast(), n as u64, n as i64)? == 0 {
+            crate::crt::progress_ops::sift_progress_launched(0);
+            par_end(ldr);
+            return Ok(false);
+        }
+        let chunk = |key: u64, bytes: usize| pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64);
+        if prog.slot >= 0 {
+            *chunk(SIFT_PAR_KEY_PROGRESS, handle_sz)?.cast::<progress::CProgressHandle>() = prog;
+        }
+        ldr.shared = chunk(SIFT_PAR_KEY_SHARED, setup.shared_size)?.cast();
+        ldr.parts = chunk(SIFT_PAR_KEY_PARTS, setup.parts_size)?.cast();
+        if snap_sz > 0 {
+            let space = chunk(SIFT_PAR_KEY_SNAPSHOT, snap_sz)?;
+            let _ = pg::sift_crt_pg_serialize_snapshot(setup.snapshot.cast(), space.cast())?;
+        }
+        ldr.walusage = chunk(SIFT_PAR_KEY_WALUSAGE, wal_bytes)?.cast();
+        ldr.bufferusage = chunk(SIFT_PAR_KEY_BUFFERUSAGE, buffer_bytes)?.cast();
+        Ok(true)
+    }
+}
+unsafe fn launch_workers(ldr: &mut CSiftParLeader) -> Result<c_int, SiftError> {
+    // SAFETY: the shared chunk of a set up leader begins with its common head.
+    unsafe {
+        let common = &mut *ldr.shared.cast::<CParCommonHead>();
+        ldr.paced = super::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
+        let n = pg::sift_crt_pg_parallel_launch(ldr.pcxt.cast())? as c_int;
+        progress_ops::sift_progress_launched(n);
+        #[cfg(feature = "testing")]
+        {
+            super::pg_syms::sift_test_par_workers = n;
+        }
+        ldr.aux_workers = n;
+        sift_maint_aux_workers(n);
+        Ok(n)
+    }
+}
+/// How many workers the parallel context of a leader launched.
+unsafe fn launched(ldr: &CSiftParLeader) -> usize {
+    // SAFETY: the context of a leader is null or live.
+    unsafe { ldr.pcxt.cast::<ParallelContext>().as_ref() }.map_or(0, |p| p.nworkers_launched.max(0) as usize)
+}
+unsafe fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
+    if ldr.pcxt.is_null() {
+        return Ok(());
+    }
+    // SAFETY: the leader is live, and its usage chunks hold one entry for each launched worker.
+    unsafe {
+        pg::sift_crt_pg_wait_workers(ldr.pcxt.cast())?;
+        sift_maint_aux_workers(-ldr.aux_workers);
+        ldr.aux_workers = 0;
+        progress_ops::sift_progress_pause();
+        let worker_wal = (0..launched(ldr)).try_fold(0u64, |sum, i| {
+            let wal = pg::sift_crt_pg_instr_accum(ldr.bufferusage.cast(), ldr.walusage.cast(), i as i64)?;
+            Ok::<_, SiftError>(sum.wrapping_add(wal))
+        });
+        if let Ok(wal) = worker_wal
+            && ldr.paced
+            && wal > 0
+        {
+            super::pg_syms::sift_f2_pace_advance_wal(wal);
+        }
+        progress_ops::sift_progress_resume();
+        worker_wal.map(|_| ())
+    }
+}
+unsafe fn par_end(ldr: &mut CSiftParLeader) {
+    // SAFETY: a leader is the first member of the record that `par_enter` allocated.
+    unsafe {
+        let rl = &mut *ptr::from_mut(ldr).cast::<CR3ParLeader>();
+        let snapshot = rl.pub_ldr.snapshot;
+        let pushed = mem::take(&mut rl.pushed_active);
+        let _ = ConditionVariableCancelSleep();
+        if rl.pub_ldr.aux_workers > 0 {
+            sift_maint_aux_workers(-rl.pub_ldr.aux_workers);
+            rl.pub_ldr.aux_workers = 0;
+        }
+        if !rl.pub_ldr.pcxt.is_null() {
+            let _ = pg::sift_crt_pg_parallel_destroy(rl.pub_ldr.pcxt.cast());
+            rl.pub_ldr.pcxt = ptr::null_mut();
+        }
+        let _ = pg::sift_crt_pg_exit_parallel();
+        if !snapshot.is_null() {
+            let _ = pg::sift_crt_pg_drop_snapshot(snapshot.cast());
+        }
+        if pushed {
+            let _ = pg::sift_crt_pg_pop_snapshot();
+        }
+    }
+}
+unsafe fn worker_begin(w: &mut CSiftParWorker, toc: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: PostgreSQL gives the table of contents that `par_setup` filled in the leader.
+    unsafe {
+        pg::sift_crt_pg_worker_activity(toc.cast())?;
+        sift_pg_base::zero::zero_slice(w, 1);
+        w.toc = toc.cast();
+        let chunk = |key: u64, missing_ok: bool| pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(missing_ok));
+        let snapshot = chunk(SIFT_PAR_KEY_SNAPSHOT, true)?;
+        w.shared = chunk(SIFT_PAR_KEY_SHARED, false)?.cast();
+        w.parts = chunk(SIFT_PAR_KEY_PARTS, false)?.cast();
+        let common = &*w.shared.cast::<CParCommonHead>();
+        open_worker_relations(w, common)?;
+        w.restored = !snapshot.is_null();
+        w.snapshot = match snapshot.is_null() {
+            true => pg::sift_crt_pg_worker_snapshot(0)?.cast(),
+            false => pg::sift_crt_pg_register_snapshot(snapshot.cast())?.cast(),
+        };
+        pg::sift_crt_pg_instr_start()?;
+        super::pg_syms::sift_f2_pace_attach_parallel(common.pace.as_ptr().cast());
+        if let Ok(progress_chunk) = chunk(SIFT_PAR_KEY_PROGRESS, true)
+            && !progress_chunk.is_null()
+        {
+            let handle = *progress_chunk.cast::<progress::CProgressHandle>();
+            progress_ops::sift_progress_attach(handle, super::pg_syms::ParallelWorkerNumber + 1);
+        }
+        Ok(())
+    }
+}
+/// Opens the table and the index that the leader named, in the locks it holds them in.
+unsafe fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead) -> Result<(), SiftError> {
+    let default = |given: c_int, concurrent: c_int, exclusive: c_int| match given {
+        0 if common.isconcurrent => concurrent,
+        0 => exclusive,
+        given => given,
+    };
+    w.heaplock = default(common.heaplock, SHARE_UPDATE_EXCLUSIVE_LOCK, SHARE_LOCK);
+    w.indexlock = default(common.indexlock, ROW_EXCLUSIVE_LOCK, ACCESS_EXCLUSIVE_LOCK);
+    (w.heap, w.index, w.info) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    // SAFETY: the relations that are opened here are closed by `worker_end`.
+    unsafe {
+        if common.heaprelid == 0 {
+            w.index = crate::crt::host::open_relation(common.indexrelid, ACCESS_SHARE_LOCK)?.cast();
+            w.indexlock = ACCESS_SHARE_LOCK;
+        } else if common.indexrelid == 0 {
+            w.heaplock = if common.heaplock != 0 { common.heaplock } else { ROW_EXCLUSIVE_LOCK };
+            w.heap = crate::crt::host::open_table(common.heaprelid, w.heaplock)?.cast();
+        } else {
+            w.heap = crate::crt::host::open_table(common.heaprelid, w.heaplock)?.cast();
+            if common.heaprelid == common.indexrelid {
+                w.index = w.heap;
+                w.indexlock = 0;
+            } else {
+                w.index = crate::crt::host::leaf::op::open_index_lock(common.indexrelid, w.indexlock)?.cast();
+                w.info = pg::sift_crt_pg_build_info(w.index.cast(), u64::from(common.isconcurrent))?.cast();
+            }
+        }
+    }
+    Ok(())
+}
+unsafe fn worker_end(w: &mut CSiftParWorker) {
+    // SAFETY: the worker record holds what `worker_begin` opened and registered.
+    unsafe {
+        super::pg_syms::sift_f2_pace_detach_parallel();
+        progress_ops::sift_progress_detach();
+        if !w.toc.is_null() {
+            let chunk = |key| pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(ptr::null_mut());
+            let (buffers, wal) = (chunk(SIFT_PAR_KEY_BUFFERUSAGE), chunk(SIFT_PAR_KEY_WALUSAGE));
+            if !buffers.is_null() && !wal.is_null() {
+                let _ = pg::sift_crt_pg_instr_end(buffers.cast(), wal.cast());
+            }
+        }
+        if w.restored && !w.snapshot.is_null() {
+            let _ = pg::sift_crt_pg_unregister_snapshot(w.snapshot.cast());
+            w.snapshot = ptr::null_mut();
+        }
+        if !w.index.is_null() && w.index != w.heap {
+            super::pg_syms::relation_close(w.index, w.indexlock);
+            w.index = ptr::null_mut();
+        }
+        if !w.heap.is_null() {
+            super::pg_syms::table_close(w.heap, w.heaplock);
+            w.heap = ptr::null_mut();
+        }
+    }
+}
 super::host_fns! {
     pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => worker_lease_ms();
     pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
@@ -121,7 +389,7 @@ pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
 pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = crate::crt::host::leaf::op_par::wrk_subject_db()?;
+            *out = subject_database()?;
             Ok(())
         })
     }
@@ -204,7 +472,7 @@ unsafe fn terminate_workers(ldr: *mut HostParallelLeader, wait: bool) {
 pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = op_par::par_enter(u64::from(concurrent))?;
+            *out = par_enter(concurrent)?;
             Ok(())
         })
     }
@@ -217,16 +485,11 @@ pub unsafe extern "C" fn sift_par_setup(
     parts_size: usize,
     snapshot: *mut sift_abi::HostSnap,
 ) -> bool {
+    // SAFETY: C passes a live leader, the name of its worker function and a snapshot or none.
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = op_par::par_setup(
-                ldr,
-                crate::ffi_ptr(worker),
-                snapshot.cast(),
-                shared_size as u64,
-                parts_size as u64,
-                i64::from(nworkers),
-            )?;
+            let setup = ParSetup { worker: CStr::from_ptr(worker), snapshot, shared_size, parts_size, nworkers };
+            *out = par_setup(ldr, &setup)?;
             Ok(())
         })
     }
@@ -234,7 +497,7 @@ pub unsafe extern "C" fn sift_par_setup(
 pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -> c_int {
     unsafe {
         pg_global::result_out(0, |out| {
-            *out = crate::crt::host::leaf::op_par::par_launch_wrk(ldr)?;
+            *out = launch_workers(leader(ldr))?;
             Ok(())
         })
     }
@@ -257,7 +520,7 @@ pub unsafe extern "C" fn sift_par_launch(
     }
 }
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
-    unsafe { pg_global::result(|| crate::crt::host::leaf::op_par::par_wait(ldr)) };
+    unsafe { pg_global::result(|| par_wait(leader(ldr))) };
 }
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     unsafe { terminate_workers(ldr, false) };
@@ -270,17 +533,18 @@ pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
     }
 }
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
-    unsafe { crate::crt::host::leaf::op_par::par_end(ldr) };
+    unsafe { par_end(leader(ldr)) };
 }
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut sift_abi::handles::SiftParWorker, toc: *mut c_void) {
-    let w: *mut u8 = w.cast();
+    // SAFETY: C passes the record of this worker and the table of contents PostgreSQL gave it.
     unsafe {
         crate::crt::host::misc::sift_parallel_check_build();
-        pg_global::result(|| crate::crt::host::leaf::op_par::par_wrk_begin(w, toc.cast()));
+        pg_global::result(|| worker_begin(&mut *w.cast(), toc));
     }
 }
 pub unsafe extern "C" fn sift_par_worker_end(w: *mut sift_abi::handles::SiftParWorker) {
-    unsafe { crate::crt::host::leaf::op_par::par_wrk_end(w.cast()) };
+    // SAFETY: the record that `sift_par_worker_begin` filled.
+    unsafe { worker_end(&mut *w.cast()) };
 }
 pub unsafe extern "C" fn sift_par_barrier_init(b: *mut SiftParBarrier) {
     // SAFETY: C gives the shared memory of a new barrier.
@@ -423,9 +687,16 @@ pub unsafe fn sift_maint_context(cb: *mut u8, indexoid: u32) {
     }
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => op_par::wrk_reg_bgw(crate::ffi_ptr(job_name), crate::ffi_ptr(subject), main_arg as u64, claim, i64::from(kind), i64::from(slot)).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: super::pg_syms::MyDatabaseId, kind, slot, claim });
     pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_wait_workers_finish(pcxt: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_wait_workers(pcxt.cast());
-    pub(crate) fn sift_r3_host_par_launch_core(ldr: *mut HostParallelLeader, what: *const c_char, index: *mut u8, _nworkers: i32) -> Result<bool, SiftError> => op_par::par_launch_core(ldr, what, index);
+    pub(crate) fn sift_r3_host_par_launch_core(ldr: *mut HostParallelLeader, what: *const c_char, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
+        let ldr = leader(ldr);
+        if launch_workers(ldr)? == 0 {
+            return Ok(false);
+        }
+        pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what, index.as_ptr().cast())?;
+        Ok(true)
+    };
 }

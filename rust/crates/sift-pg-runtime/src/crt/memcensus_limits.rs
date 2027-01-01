@@ -212,14 +212,7 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
     unsafe {
         let (mut hwm, mut top, mut kept, mut cache) = (0i64, 0usize, 0usize, 0usize);
         let (mut pid, mut db_ptr) = (0i32, core::ptr::null());
-        sift_r3_host_census_sample(
-            &mut hwm,
-            &mut top,
-            &mut kept,
-            &mut cache,
-            &mut pid,
-            fill_db.then_some(&mut db_ptr),
-        );
+        sift_r3_host_census_sample(&mut hwm, &mut top, &mut kept, &mut cache, &mut pid, fill_db.then_some(&mut db_ptr));
         let db = if !db_ptr.is_null() { Some(cstr_or_empty(db_ptr).to_owned()) } else { None };
         let mark = CensusMark { anon_kb: read_anon_kb(), hwm_kb: hwm, top, kept, cache, at: sift_r3_host_now_us() };
         (mark, pid, db)

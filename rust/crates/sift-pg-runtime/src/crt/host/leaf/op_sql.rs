@@ -309,4 +309,3 @@ pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8) -> Result<(), SiftError> {
         Ok(())
     }
 }
-

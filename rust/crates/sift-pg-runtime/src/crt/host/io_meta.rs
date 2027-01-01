@@ -42,14 +42,7 @@ fn read_checked_page(
     let mut used = 0u32;
     // SAFETY: the relation is open, and the buffer holds the payload of a page.
     unsafe {
-        pg::sift_crt_pg_read_page(
-            index.as_ptr(),
-            page.as_mut_ptr(),
-            seg.header_blk,
-            seg.gen_id,
-            page_type,
-            &mut used,
-        )?;
+        pg::sift_crt_pg_read_page(index.as_ptr(), page.as_mut_ptr(), seg.header_blk, seg.gen_id, page_type, &mut used)?;
     }
     Ok(used as usize)
 }
@@ -67,10 +60,7 @@ pub(crate) fn sift_r3_host_verify_read_seg_extents(
     let used = read_checked_page(index, s, 3, &mut page)?;
     let n = word_at(&page, 128);
     if n > 1000 || used < 132 + (n as usize) * 8 {
-        return Err(corrupt_page(format!(
-            "Segment header block {} lists {n} extents in {used} bytes.",
-            s.header_blk
-        )));
+        return Err(corrupt_page(format!("Segment header block {} lists {n} extents in {used} bytes.", s.header_blk)));
     }
     let bytes = (n.max(1) as usize) * 8;
     // SAFETY: the source holds `bytes` bytes of the page.

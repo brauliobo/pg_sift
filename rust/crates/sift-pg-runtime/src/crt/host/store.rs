@@ -1,8 +1,9 @@
-use crate::crt::host::pg_syms::{
-    GetCurrentCommandId, IsTransactionState, get_element_type, get_op_opfamily_strategy, sift_catalog, sift_format_version,
-};
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
+use crate::crt::host::pg_syms::{
+    GetCurrentCommandId, IsTransactionState, get_element_type, get_op_opfamily_strategy, sift_catalog,
+    sift_format_version,
+};
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
 use crate::csys::store::{COrderOps, CStoreOps, OwnsRelFn, register, require_store_of, store_of};
 use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_qual};

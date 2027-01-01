@@ -1,5 +1,3 @@
-use super::{io_meta, io_stream};
-use crate::crt::meta_peek::SIFT_FORMAT2_MAJOR;
 use super::pg;
 use super::pg_syms::{
     ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
@@ -7,7 +5,9 @@ use super::pg_syms::{
     XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension, sift_r3_before_hooks, sift_r3_sift_hooks,
     standard_ExecutorFinish, standard_ExecutorStart,
 };
+use super::{io_meta, io_stream};
 use crate::crt::host::{misc, shm_budget};
+use crate::crt::meta_peek::SIFT_FORMAT2_MAJOR;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
@@ -23,11 +23,11 @@ sift_pg_base::pg_backend_local! {
     pub(crate) static PREV_OA_HOOK: Cell<Option<ObjectAccessHook>> = const { Cell::new(None) };
 }
 #[repr(C)]
-struct CWorkerExtra {
-    db: u32,
-    kind: c_int,
-    slot: c_int,
-    claim: u64,
+pub(crate) struct CWorkerExtra {
+    pub(crate) db: u32,
+    pub(crate) kind: c_int,
+    pub(crate) slot: c_int,
+    pub(crate) claim: u64,
 }
 pub(crate) unsafe extern "C" fn sift_crt_start_worker(p0: *const c_void) -> crate::crt::worker::CWorkerMainFn {
     let ex = unsafe { &*p0.cast::<CWorkerExtra>() };

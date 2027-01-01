@@ -4,8 +4,7 @@ use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc
 use crate::crt::host::leaf::queries::type_align;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    on_proc_exit, pgWalUsage, pthread_atfork,
-    pthread_sigmask, relation_close, sift_dsm_try, sigdelset, sigfillset,
+    on_proc_exit, pgWalUsage, pthread_atfork, pthread_sigmask, relation_close, sift_dsm_try, sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
 use crate::csys::{par_pool, sql_api};

@@ -1,12 +1,12 @@
 use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY};
 pub(crate) use crate::crt::host::store::{
-    sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info, sift_qual_host_commute_opexpr,
-    sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip, sift_qual_host_copy_opexpr,
-    sift_qual_host_copy_saop_strip_lhs, sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type,
-     sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
+    SaopParts, sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
+    sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
+    sift_qual_host_copy_opexpr, sift_qual_host_copy_saop_strip_lhs, sift_qual_host_deconstruct_datum_array,
+    sift_qual_host_elem_type, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
     sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
-    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var, SaopParts,
+    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;

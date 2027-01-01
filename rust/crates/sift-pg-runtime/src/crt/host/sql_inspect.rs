@@ -1,6 +1,5 @@
-use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
-use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 use super::leaf::actions;
+use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
 use crate::bm25::SiftAnalyzerConfig;
 use crate::crt::cstr_or_empty;
 use crate::crt::host::pg;
@@ -17,6 +16,7 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::sift_rs_argext_aggref_dir;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
     // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
     Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)

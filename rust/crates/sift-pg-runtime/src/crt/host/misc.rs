@@ -2,8 +2,8 @@ use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 use crate::crt::explain_json::{
     ExplainLine, sift_explain_end, sift_explain_int, sift_explain_pct, sift_rs_r3_explain_format_refusal,
 };
-use crate::crt::host::cache_prog::CSiftPhase;
 use crate::crt::host::cache_prog;
+use crate::crt::host::cache_prog::CSiftPhase;
 use crate::crt::host::leaf::op;
 use crate::crt::host::prog_sql::{explain_resource_inner, resource_identity_inner};
 use crate::crt::host::sift_par_host_pfree;
