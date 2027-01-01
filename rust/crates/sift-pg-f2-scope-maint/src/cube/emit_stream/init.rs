@@ -2,7 +2,6 @@ use super::*;
 use crate::cube::ring_io::pack_block_vec;
 use crate::cube::ring_io::put_ring_as;
 use sift_pg_base::colz;
-use sift_pg_base::zero::FromZeros;
 unsafe fn emit_stream_alloc_init(
     parent: &HostMemCtx,
     wide: bool,
@@ -25,11 +24,7 @@ unsafe fn emit_stream_alloc_init(
         } else {
             SIFT_EMIT_STREAM_POOL_CAP
         };
-        let mut state = <SiftEmitStreamState as FromZeros>::new_zeroed();
-        state.keydir = Vec::new();
-        state.topk_dir = Vec::new();
-        state.l1_dayindex = Vec::new();
-        state.l1_dayindex_src_sec = None;
+        let mut state = SiftEmitStreamState::default();
         state.mcxt = mcxt;
         state.shard_mode = shard_mode;
         state.desc_limit = cap;
@@ -46,24 +41,24 @@ unsafe fn emit_stream_alloc_init(
         };
         let s = &mut *raw;
         let status = [
-            (true, &raw mut s.root_pool, &raw mut s.has_root_pool),
-            (true, &raw mut s.l1_desc_pool, &raw mut s.has_l1_desc_pool),
-            (has_time, &raw mut s.year_desc_pool, &raw mut s.has_year_desc_pool),
-            (has_time, &raw mut s.day_desc_pool, &raw mut s.has_day_desc_pool),
-            (has_excl, &raw mut s.excl_key_pool, &raw mut s.has_excl_key_pool),
-            (has_excl, &raw mut s.excl_year_pool, &raw mut s.has_excl_year_pool),
-            (has_excl, &raw mut s.excl_month_pool, &raw mut s.has_excl_month_pool),
-            (has_excl, &raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool),
-            (true, &raw mut s.topk_pool, &raw mut s.has_topk_pool),
-            (true, &raw mut s.mm_pool, &raw mut s.has_mm_pool),
-            (true, &raw mut s.l2_pool, &raw mut s.has_l2_pool),
-            (has_time, &raw mut s.year_pool, &raw mut s.has_year_pool),
-            (has_time, &raw mut s.day_pool, &raw mut s.has_day_pool),
-            (has_excl, &raw mut s.excl_pool, &raw mut s.has_excl_pool),
+            (true, &mut s.root_pool, &mut s.has_root_pool),
+            (true, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool),
+            (has_time, &mut s.year_desc_pool, &mut s.has_year_desc_pool),
+            (has_time, &mut s.day_desc_pool, &mut s.has_day_desc_pool),
+            (has_excl, &mut s.excl_key_pool, &mut s.has_excl_key_pool),
+            (has_excl, &mut s.excl_year_pool, &mut s.has_excl_year_pool),
+            (has_excl, &mut s.excl_month_pool, &mut s.has_excl_month_pool),
+            (has_excl, &mut s.excl_db_pool, &mut s.has_excl_db_pool),
+            (true, &mut s.topk_pool, &mut s.has_topk_pool),
+            (true, &mut s.mm_pool, &mut s.has_mm_pool),
+            (true, &mut s.l2_pool, &mut s.has_l2_pool),
+            (has_time, &mut s.year_pool, &mut s.has_year_pool),
+            (has_time, &mut s.day_pool, &mut s.has_day_pool),
+            (has_excl, &mut s.excl_pool, &mut s.has_excl_pool),
         ]
         .into_iter()
         .filter(|(used, ..)| *used)
-        .try_for_each(|(_, pool, flag)| init_pool(&mut *pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
+        .try_for_each(|(_, pool, flag)| init_pool(pool, flag, sift_pg_base::pg::context(mcxt), cap));
         if let Err(e) = status {
             stream_close(raw.as_mut());
             return Err(e);

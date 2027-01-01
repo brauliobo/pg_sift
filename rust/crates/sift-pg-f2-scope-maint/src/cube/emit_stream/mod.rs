@@ -68,7 +68,7 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SiftEmitStreamState {
     mcxt: *mut HostMemCtx,
     peak_root: *mut HostMemCtx,
@@ -346,5 +346,3 @@ unsafe fn stream_close(st: Option<&mut SiftEmitStreamState>) {
         sift_f2a_mcxt_delete(mcxt);
     }
 }
-
-sift_pg_base::from_zeros!(SiftEmitStreamState);
