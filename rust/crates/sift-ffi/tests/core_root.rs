@@ -14,9 +14,9 @@ use sift_pg_runtime::root::format_ux::{
 };
 use sift_pg_runtime::root::range::{
     SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftRange, sift_bound_clear,
-    sift_bound_cmp, sift_bound_comp, sift_bound_depth, sift_bound_pack, sift_bound_prefix_next, sift_bound_push_i64,
-    sift_bound_push_key_i64, sift_bound_push_key_null, sift_bound_push_tid, sift_bound_set_tid, sift_bound_tid,
-    sift_bound_unpack, sift_prefix_range, sift_range_apart, sift_range_contains, sift_range_overlap,
+    sift_bound_cmp, sift_bound_depth, sift_bound_pack, sift_bound_prefix_next, sift_bound_push_key_i64,
+    sift_bound_push_key_null, sift_bound_push_tid, sift_bound_unpack, sift_prefix_range, sift_range_apart,
+    sift_range_contains, sift_range_overlap,
 };
 use sift_pg_runtime::root::span::sift_rs_span_fail_msg;
 use sift_pg_runtime::root::tidbridge::{
@@ -228,10 +228,10 @@ fn range_bounds_and_weighted_interval_scheduling() {
     // SAFETY: valid pointers.
     unsafe {
         sift_bound_clear(&mut a);
-        assert!(sift_bound_push_i64(&mut a, -5));
+        assert!(a.push_key_i64(-5, 0));
         assert!(sift_bound_push_key_null(&mut a, SIFT_KEY_NULLS_FIRST));
         assert!(sift_bound_push_tid(&mut a, 42));
-        assert!(sift_bound_set_tid(&mut a, 77));
+        assert!(a.set_tid(77));
 
         let mut packed = [0u8; SIFT_BOUND_BYTES];
         sift_bound_pack(&a, packed.as_mut_ptr());
@@ -239,13 +239,9 @@ fn range_bounds_and_weighted_interval_scheduling() {
         assert_eq!(sift_bound_cmp(&a, &b), 0);
         assert_eq!(sift_bound_depth(&a, &b), 2);
 
-        let mut v = 0i64;
-        assert_eq!(sift_bound_comp(&b, 0, &mut v), SiftComp::Value);
-        assert_eq!(v, -5);
-        assert_eq!(sift_bound_comp(&b, 1, &mut v), SiftComp::Null);
-        let mut tid = 0u64;
-        assert!(sift_bound_tid(&b, &mut tid));
-        assert_eq!(tid, 77);
+        assert_eq!(b.comp(0), (SiftComp::Value, -5));
+        assert_eq!(b.comp(1).0, SiftComp::Null);
+        assert_eq!(b.tid(), Some(77));
 
         let mut pref = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
         assert!(sift_bound_push_key_null(&mut pref, SIFT_KEY_NULLS_FIRST));
@@ -263,8 +259,7 @@ fn range_bounds_and_weighted_interval_scheduling() {
 
     let make_b = |v: i64| {
         let mut x = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
-        // SAFETY: local `SiftBound`.
-        unsafe { sift_bound_push_i64(&mut x, v) };
+        x.push_key_i64(v, 0);
         x
     };
     let ranges = [

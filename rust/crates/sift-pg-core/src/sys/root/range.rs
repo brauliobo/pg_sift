@@ -16,14 +16,8 @@ pub unsafe extern "C" fn sift_bound_push_key_i64(b: *mut SiftBound, v: i64, flag
 pub unsafe extern "C" fn sift_bound_push_key_null(b: *mut SiftBound, flags: c_uint) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_key_null(flags))
 }
-pub unsafe fn sift_bound_push_i64(b: *mut SiftBound, v: i64) -> bool {
-    unsafe { b.as_mut() }.is_some_and(|b| b.push_key_i64(v, 0))
-}
 pub unsafe extern "C" fn sift_bound_push_tid(b: *mut SiftBound, tid: u64) -> bool {
     unsafe { b.as_mut() }.is_some_and(|b| b.push_tid(tid))
-}
-pub unsafe fn sift_bound_set_tid(b: *mut SiftBound, tid: u64) -> bool {
-    unsafe { b.as_mut() }.is_some_and(|b| b.set_tid(tid))
 }
 pub unsafe extern "C" fn sift_bound_pack(b: *const SiftBound, out: *mut u8) {
     unsafe {
@@ -39,31 +33,6 @@ pub unsafe extern "C" fn sift_bound_unpack(input: *const u8, b: *mut SiftBound) 
             return false;
         };
         out.unpack(raw)
-    }
-}
-pub unsafe fn sift_bound_comp(b: *const SiftBound, i: u32, v: *mut i64) -> SiftComp {
-    unsafe {
-        let Some(b) = b.as_ref() else {
-            return SiftComp::None;
-        };
-        let (kind, val) = b.comp(i);
-        if kind == SiftComp::Value {
-            if let Some(vp) = v.as_mut() {
-                *vp = val;
-            }
-        }
-        kind
-    }
-}
-pub unsafe fn sift_bound_tid(b: *const SiftBound, tid: *mut u64) -> bool {
-    unsafe {
-        let Some(t) = (b.as_ref()).and_then(SiftBound::tid) else {
-            return false;
-        };
-        if let Some(tp) = tid.as_mut() {
-            *tp = t;
-        }
-        true
     }
 }
 pub unsafe extern "C" fn sift_bound_cmp(a: *const SiftBound, b: *const SiftBound) -> c_int {
@@ -95,9 +64,6 @@ pub unsafe extern "C" fn sift_range_overlap(a: *const SiftRange, b: *const SiftR
 }
 pub unsafe extern "C" fn sift_range_contains(r: *const SiftRange, key: *const SiftBound) -> bool {
     unsafe { (&*r).contains(&*key) }
-}
-pub unsafe fn sift_key_range_equal(a: *const SiftKeyRange, b: *const SiftKeyRange) -> bool {
-    unsafe { (&*a).equal(&*b) }
 }
 pub unsafe extern "C" fn sift_prefix_range(prefix: *const SiftBound, ncomp: u32, out: *mut SiftRange) {
     unsafe {

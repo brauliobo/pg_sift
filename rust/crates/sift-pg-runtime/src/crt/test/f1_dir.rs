@@ -35,8 +35,8 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::root::range::{
-        SiftBound, SiftComp, SiftKeyRange, sift_bound_clear, sift_bound_comp, sift_bound_pack, sift_bound_push_i64,
-        sift_bound_push_tid, sift_bound_tid, sift_bound_unpack, sift_prefix_range,
+        SiftBound, SiftComp, SiftKeyRange, sift_bound_clear, sift_bound_pack, sift_bound_push_tid, sift_bound_unpack,
+        sift_prefix_range,
     };
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::ptr::{self, NonNull};
@@ -99,7 +99,7 @@ pub(super) fn ordinal_bound(o: i64, b: &mut SiftBound) {
     unsafe {
         sift_bound_clear(b);
         for &dv in &d[..ncomp] {
-            sift_bound_push_i64(b, i64::from(dv - 8));
+            b.push_key_i64(i64::from(dv - 8), 0);
         }
         if d[ORD_DIGITS - 1] != 0 {
             sift_bound_push_tid(b, d[ORD_DIGITS - 1] as u64);
@@ -107,16 +107,15 @@ pub(super) fn ordinal_bound(o: i64, b: &mut SiftBound) {
     }
 }
 pub(super) fn bound_ordinal(b: &SiftBound) -> i64 {
-    unsafe {
-        let (mut o, mut tid) = (0i64, 0u64);
-        for i in 0..ORD_DIGITS - 1 {
-            let mut v = 0i64;
-            let part = if sift_bound_comp(b, i as u32, &mut v) == SiftComp::Value { v + 8 } else { 0 };
-            o = (o << ORD_BITS) | part;
-        }
-        let t = if sift_bound_tid(b, &mut tid) { tid as i64 } else { 0 };
-        (o << ORD_BITS) | t
+    let mut o = 0i64;
+    for i in 0..ORD_DIGITS - 1 {
+        let part = match b.comp(i as u32) {
+            (SiftComp::Value, v) => v + 8,
+            _ => 0,
+        };
+        o = (o << ORD_BITS) | part;
     }
+    (o << ORD_BITS) | b.tid().unwrap_or_default() as i64
 }
 pub(super) unsafe fn repartition(
     meta: *mut u8,
@@ -483,7 +482,7 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         {
             sift_bound_clear(&mut prefix);
             for &d in digits {
-                sift_bound_push_i64(&mut prefix, i64::from(d - 8));
+                prefix.push_key_i64(i64::from(d - 8), 0);
             }
             if tid >= 0 {
                 sift_bound_push_tid(&mut prefix, tid as u64);

@@ -422,7 +422,7 @@ pub unsafe fn sift_f2d_key_bound_image(
         use crate::f2::consts::SIFT_KEYCOL_DESC;
         use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
         use sift_pg_base::abi::consts_shared::SIFT_KK_INT8;
-        use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
+        use sift_pg_core::sys::root::range::{SiftBound, sift_bound_unpack};
         let mut bound: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut len = 0usize;
         if sift_bound_unpack(image, &mut bound) {
@@ -431,7 +431,8 @@ pub unsafe fn sift_f2d_key_bound_image(
                 let mut v = SiftKeyValC { p: ptr::null(), len: 0, i: 0, f: 0.0, isnull: false };
                 let flags = *bound_flags.add(k);
                 let c = sift_f2_wire::key_marks::enc::SiftKeyCol { kind: SIFT_KK_INT8, flags };
-                let comp = sift_bound_comp(&bound, k as u32, &mut v.i);
+                let (comp, value) = bound.comp(k as u32);
+                v.i = value;
                 v.isnull = comp == sift_col_am::range::SiftComp::Null;
                 if (flags & SIFT_KEYCOL_DESC) != 0 {
                     v.i = !v.i;

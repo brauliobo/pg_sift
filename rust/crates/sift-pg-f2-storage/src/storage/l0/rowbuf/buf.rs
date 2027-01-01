@@ -17,7 +17,7 @@ use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
-    sift_bound_push_tid, sift_bound_set_tid, sift_bound_unpack,
+    sift_bound_push_tid, sift_bound_unpack,
 };
 use sift_pg_table::rows::host_cell;
 
@@ -296,7 +296,7 @@ impl CRowBuf {
             opt_slice_mut(self.0.tid, n)[r] = tid;
             let key = opt_slice_mut(self.0.keys, n)[r].as_mut_ptr();
             let mut bound: SiftBound = FromZeros::new_zeroed();
-            if sift_bound_unpack(key, &mut bound) && sift_bound_set_tid(&mut bound, tid) {
+            if sift_bound_unpack(key, &mut bound) && bound.set_tid(tid) {
                 sift_bound_pack(&bound, key);
             }
         }

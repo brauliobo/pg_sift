@@ -25,7 +25,7 @@ use sift_f1_store::mirror::Mirror;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::SiftTombC;
-use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
+use sift_pg_core::sys::root::range::{SiftBound, sift_bound_unpack};
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     text_datum_bytes(s.as_bytes())
 }
@@ -294,8 +294,7 @@ pub fn sift_rs_test_part_bounds(
             }
             let mut text = String::new();
             for c in 0..(SIFT_BOUND_COMPS as u32) {
-                let mut key = 0i64;
-                let kind = sift_bound_comp(&lo, c, &mut key);
+                let (kind, key) = lo.comp(c);
                 if kind == SiftComp::None {
                     break;
                 }

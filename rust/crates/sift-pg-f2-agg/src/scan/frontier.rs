@@ -13,7 +13,7 @@ use sift_f2_agg::scan::{FrontierBound, FrontierPart, sort_frontier_parts};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
+use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_unpack};
 use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
 use sift_pg_f2_storage::storage::abi::consts::{SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
@@ -115,16 +115,13 @@ fn clear_active(words: &mut [u64]) -> u64 {
 #[inline]
 fn bound_lead_int(packed: &[u8], flags: u32) -> Option<i64> {
     let mut b: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut stored = 0i64;
     // SAFETY: `packed` holds a serialized `SiftBound` key.
-    unsafe {
-        if !(sift_bound_unpack(packed.as_ptr(), &mut b)) {
-            return None;
-        }
-        if sift_bound_comp(&b, 0, &mut stored) != SiftComp::Value {
-            return None;
-        }
+    if !unsafe { sift_bound_unpack(packed.as_ptr(), &mut b) } {
+        return None;
     }
+    let (SiftComp::Value, stored) = b.comp(0) else {
+        return None;
+    };
     Some(if (flags & SIFT_KEY_DESC) != 0 { !stored } else { stored })
 }
 #[inline]

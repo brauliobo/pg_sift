@@ -59,11 +59,9 @@ pub unsafe fn sift_col_covers(src: &SiftColSourceC, keys: Option<&SiftKeyRangeC>
         if !partial {
             return true;
         }
+        use sift_pg_core::sys::root::range::SiftKeyRange;
         keys.is_some_and(|key| {
-            sift_pg_core::sys::root::range::sift_key_range_equal(
-                (&raw const src.keys).cast(),
-                ptr::from_ref(key).cast(),
-            )
+            (&*(&raw const src.keys).cast::<SiftKeyRange>()).equal(&*ptr::from_ref(key).cast::<SiftKeyRange>())
         })
     }
 }

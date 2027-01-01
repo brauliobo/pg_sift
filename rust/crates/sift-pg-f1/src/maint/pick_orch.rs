@@ -25,7 +25,7 @@ use sift_abi::bits::mask_words;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp};
+use sift_pg_core::sys::root::range::{SiftBound, SiftComp};
 const SIFT_COL_DEAD_ROW: u64 = 700;
 const SIFT_COL_DEAD_SCAN_ROW: u64 = 58;
 const SIFT_COL_DEAD_SCANS: u64 = 100;
@@ -113,9 +113,10 @@ pub struct RollStepC {
 }
 sift_pg_base::from_zeros!(RollStepC);
 fn edge_leaf(b: &SiftBound) -> i64 {
-    let mut v = i64::MAX;
-    let _ = unsafe { sift_bound_comp(b, 0, &mut v) };
-    v
+    match b.comp(0) {
+        (SiftComp::Value, v) => v,
+        _ => i64::MAX,
+    }
 }
 pub(crate) fn sift_rs_maint_seg_key_range(seg: Segment<'_>, leaf: c_int) -> Result<(i64, i64), SiftError> {
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
