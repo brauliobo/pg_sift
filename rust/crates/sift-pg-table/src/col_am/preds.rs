@@ -31,8 +31,7 @@ const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
 use sift_pg_col::am::predicate_values::{
     sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try, sift_r3_pred_key_leaf_try,
-    sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try, sift_r3_pred_shape_test_try,
-    sift_r3_pred_text_datum_bytes_try,
+    sift_r3_pred_key_value_try, sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
 };
 pub extern "C" fn xtime_pair(coltype: u32, argtype: u32) -> bool {
     is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype))
@@ -99,21 +98,6 @@ pub unsafe fn sift_rs_col_key_value(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)) }
-}
-pub unsafe fn sift_rs_col_or_consts(
-    q: *const sift_abi::PgNode,
-    opno: *mut u32,
-    vals: *mut *mut usize,
-    nvals: *mut c_int,
-    out_var: *mut *const sift_pg_base::sys::pg::Var,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out_var = sift_r3_pred_or_consts_try(q, opno, vals, nvals)?;
-            Ok(())
-        })
-    }
 }
 pub unsafe fn sift_rs_col_handed_sel(
     root: *mut sift_abi::HostPlannerInfo,

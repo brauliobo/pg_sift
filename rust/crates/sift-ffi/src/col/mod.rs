@@ -196,8 +196,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_col_key_value: crate::table::col_am::preds::sift_rs_col_key_value,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_or_consts: crate::table::col_am::preds::sift_rs_col_or_consts,
-        #[cfg(feature = "host-pg")]
         sift_rs_col_xtime_bound: crate::table::col_am::preds::sift_rs_col_xtime_bound,
         #[cfg(feature = "host-pg")]
         sift_rs_col_build_rel: crate::table::col_am::rel::sift_rs_col_build_rel,

@@ -212,15 +212,6 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_or_consts(
-        q: *const sift_abi::PgNode,
-        opno: *mut u32,
-        vals: *mut *mut usize,
-        nvals: *mut i32,
-        out_var: *mut *const sift_pg_base::sys::pg::Var,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_rs_col_xtime_bound(
         coltype: u32,
         argtype: u32,

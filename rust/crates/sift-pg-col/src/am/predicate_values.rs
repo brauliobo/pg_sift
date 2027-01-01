@@ -113,38 +113,38 @@ pub unsafe fn sift_r3_pred_text_datum_bytes_try(d: usize) -> Result<(*const c_ch
     unsafe { host_result!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1))? };
     Ok((c_p0.cast(), c_i1 as c_int))
 }
-pub unsafe fn sift_r3_pred_or_consts_try(
-    q: *const sift_abi::PgNode,
-    opno: *mut u32,
-    vals: *mut *mut usize,
-    nvals: *mut c_int,
-) -> Result<*const sift_pg_base::sys::pg::Var, SiftError> {
+#[derive(Debug)]
+pub(super) struct OrConstants<'a> {
+    pub var: &'a sift_pg_base::sys::pg::Var,
+    pub opno: u32,
+    pub values: Option<sift_pg_base::pg::PgSlice<'a, usize>>,
+}
+
+/// The expression and the current allocation context must remain live for the result.
+pub(super) unsafe fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConstants<'_>>, SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
     unsafe {
-        let (mut is_op, mut var_p, mut op_u, mut val_u) = (false, ptr::null_mut(), 0u64, 0u64);
-        host_result!(access::sift_cm_or_constant(q as *mut _, &mut var_p, &mut is_op, &mut op_u, &mut val_u,))?;
-        if var_p.is_null() {
-            return Ok(ptr::null());
-        }
-        *opno = op_u as u32;
-        if is_op {
-            let p = crate::pg_prim::palloc_cur_res::<usize>(1, false)?;
-            *p = val_u as usize;
-            *vals = p;
-            *nvals = 1;
-            return Ok(var_p.cast());
-        }
-        let (mut elemtype, mut el, mut nl, mut n) = (0u32, ptr::null_mut(), ptr::null_mut(), 0);
-        host_result!(sift_r3_pred_deconstruct_array_try(val_u as usize, &mut elemtype, &mut el, &mut nl, &mut n,))?;
-        let mut out_n = 0usize;
-        for i in 0..n as usize {
-            if !*nl.add(i) {
-                el.add(out_n).write(*el.add(i));
-                out_n += 1;
+        let (mut is_op, mut var, mut op, mut value) = (false, ptr::null_mut(), 0u64, 0u64);
+        host_result!(access::sift_cm_or_constant(q.as_ptr().cast(), &mut var, &mut is_op, &mut op, &mut value))?;
+        let Some(var) = var.cast::<sift_pg_base::sys::pg::Var>().as_ref() else { return Ok(None) };
+        let values = if is_op {
+            Some(McxtRef::from_raw(ptr::null_mut()).copy_slice(&[value as usize])?)
+        } else {
+            let (mut ty, mut el, mut nl, mut n) = (0, ptr::null_mut(), ptr::null_mut(), 0);
+            host_result!(sift_r3_pred_deconstruct_array_try(value as usize, &mut ty, &mut el, &mut nl, &mut n))?;
+            let nulls = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(nl, n as usize));
+            let elems = sift_pg_base::guard::opt_slice_mut(el.cast::<core::mem::MaybeUninit<usize>>(), n as usize);
+            let mut used = 0;
+            for (i, &null) in nulls.as_deref().unwrap_or_default().iter().enumerate() {
+                if !null {
+                    elems[used] = elems[i];
+                    used += 1;
+                }
             }
-        }
-        *vals = el;
-        *nvals = out_n as c_int;
-        Ok(var_p.cast())
+            // Only non-null datums are initialized in the compacted prefix.
+            PgSlice::from_raw(ptr::slice_from_raw_parts_mut(el, used))
+        };
+        Ok(Some(OrConstants { var, opno: op as u32, values }))
     }
 }
 pub unsafe fn sift_r3_pred_key_leaf_try(

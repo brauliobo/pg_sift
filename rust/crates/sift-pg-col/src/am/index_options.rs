@@ -3,9 +3,9 @@ pub use crate::am::predicate_values::{
     sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try, sift_r3_pred_db_encoding_allows_like,
     sift_r3_pred_deconstruct_array_try, sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try,
     sift_r3_pred_handed_sel_try, sift_r3_pred_hash_bytes, sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try,
-    sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try, sift_r3_pred_or_consts_try,
-    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try,
-    sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
+    sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try, sift_r3_pred_shape_test_try,
+    sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try, sift_r3_pred_tz_to_date_try,
+    sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
 };
 use crate::am::relation_access::{
     attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,

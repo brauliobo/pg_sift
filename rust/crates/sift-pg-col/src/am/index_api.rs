@@ -5,10 +5,10 @@ use crate::am::relation_access::{
 };
 use crate::host::table::{
     sift_rs_col_build_rel, sift_rs_col_eq_pred, sift_rs_col_handed_sel, sift_rs_col_key_preds, sift_rs_col_key_value,
-    sift_rs_col_oid_format, sift_rs_col_or_consts, sift_rs_col_plan_cache_memo, sift_rs_col_plan_end,
-    sift_rs_col_plan_rel, sift_rs_col_rekey, sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_jrnl_changed,
-    sift_rs_jrnl_covers_rows, sift_rs_jrnl_inserted_rows, sift_rs_jrnl_on, sift_rs_jrnl_take, sift_rs_jrnl_unchanged,
-    sift_rs_jrnl_vouches, sift_rs_scope_journal_read_stamp,
+    sift_rs_col_oid_format, sift_rs_col_plan_cache_memo, sift_rs_col_plan_end, sift_rs_col_plan_rel, sift_rs_col_rekey,
+    sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_jrnl_changed, sift_rs_jrnl_covers_rows,
+    sift_rs_jrnl_inserted_rows, sift_rs_jrnl_on, sift_rs_jrnl_take, sift_rs_jrnl_unchanged, sift_rs_jrnl_vouches,
+    sift_rs_scope_journal_read_stamp,
 };
 use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
 use crate::leaves::{access, granules};
@@ -252,7 +252,19 @@ pub unsafe extern "C" fn sift_col_or_consts(
     vals: *mut *mut usize,
     nvals: *mut c_int,
 ) -> *const sift_pg_base::sys::pg::Var {
-    unsafe { pg_global::call_out(ptr::null(), |out, eb| sift_rs_col_or_consts(q, opno, vals, nvals, out, eb)) }
+    unsafe {
+        pg_global::call_out(ptr::null(), |out, eb| {
+            crate::guard::run_ffi(eb, || {
+                if let Some(found) = super::predicate_values::or_constants(&*q)? {
+                    *out = found.var;
+                    *opno = found.opno;
+                    *nvals = found.values.as_deref().unwrap_or_default().len() as c_int;
+                    *vals = found.values.map_or(ptr::null_mut(), |v| v.into_raw().cast());
+                }
+                Ok(())
+            })
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_handed_sel(
     root: *mut sift_abi::HostPlannerInfo,
