@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
     unsafe {
         run_ffi(eb, || {
             let idx = NonNull::new(index).ok_or_else(|| SiftError::invalid("null index"))?;
-            let info = sift_cpg_mrg_rel_info(index, parent)?;
+            let info = sift_cpg_mrg_rel_info(&*index, parent)?;
             let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
             let (mut cx_raw, mut slice_raw) = (ptr::null_mut(), ptr::null_mut());
             host_result!(sift_cpg_mcxt_create(parent, c"sift_col scope run".as_ptr(), false, &mut cx_raw))?;
@@ -279,7 +279,7 @@ impl ScopeOutRs<'_> {
                     sift_cpg_wt_expect(wt, last.bytes);
                 }
                 let nw = begin_colw_with_fill(
-                    self.index.as_ptr(),
+                    self.index,
                     wt,
                     self.schema,
                     self.info.policy,
@@ -320,7 +320,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
         let res = {
             let _old_mcxt = PgMcxtGuard::switch(cx_raw);
             (|| -> Result<bool, SiftError> {
-                let info = sift_cpg_mrg_rel_info(index_p, cx_raw)?;
+                let info = sift_cpg_mrg_rel_info(index, cx_raw)?;
                 let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope refill schema"))?;
                 let ucx_raw = create_context(cx_raw, c"sift_col scope refill unit", false)?;
                 let (_snap, segs, nsegs, _ver, _meta) = host_out(
@@ -341,7 +341,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     return Ok(false);
                 }
                 let start = sift_cpg_now_ts();
-                let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(index_p, cx_raw, rows)?;
+                let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(index, cx_raw, rows)?;
                 let slice_raw = create_context(cx_raw, c"sift_col scope run slice", false)?;
                 let slice_guard = PgMemCtx::from_owned(slice_raw);
                 let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
@@ -472,7 +472,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     for (s, &cnt) in count.iter().enumerate().take(ns) {
                         let ab: u64 = out_all.iter().filter(|e| e.pad == s as u32).map(|e| e.bytes).sum();
                         crate::maint::merge::hooks::report_scope(
-                            index_p,
+                            index,
                             info.r.cast_mut(),
                             s as c_int,
                             rows,
@@ -483,7 +483,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     }
                 }
                 crate::maint::merge::hooks::update_scope(
-                    index_p,
+                    index,
                     sf,
                     fill,
                     scopes.as_mut_ptr(),

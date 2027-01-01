@@ -175,11 +175,12 @@ pub(super) struct ScopeChain {
 /// # Safety
 /// `sel` are segments of the open index `index`, and nothing else uses the context `scx`.
 pub(super) unsafe fn scope_chain(
-    index: *mut HostRel,
+    index: &HostRel,
     scx: *mut HostMemCtx,
     sel: &[SiftSegEntry],
     leaf: c_int,
 ) -> Result<ScopeChain, SiftError> {
+    let index = index.as_ptr();
     let mut chain = ScopeChain::default();
     let (mut lo, mut hi) = (vec![0i64; sel.len().max(1)], vec![0i64; sel.len().max(1)]);
     for (i, e) in sel.iter().enumerate() {
@@ -206,13 +207,15 @@ pub(super) unsafe fn scope_chain(
 /// # Safety
 /// `segs` are segments of the open index `index`, and `meta` is its metadata.
 pub(super) unsafe fn wbuf_read_due(
-    index: *mut HostRel,
+    index: &HostRel,
     meta: *const c_void,
     segs: &[SiftSegEntry],
     least: f64,
 ) -> Result<bool, SiftError> {
+    let index_ref = index;
+    let index = index.as_ptr();
     for e in segs.iter().filter(|e| e.kind == SIFT_SEG_WBUF_OPEN) {
-        let paid = unsafe { sift_cpg_mrg_wbuf_decoded_cb(index, meta, e.seg_gen) } as f64 * 5900.0;
+        let paid = unsafe { sift_cpg_mrg_wbuf_decoded_cb(index_ref, meta, e.seg_gen) } as f64 * 5900.0;
         if paid < MAINT_HALF * 18600.0 * least {
             continue;
         }
@@ -229,11 +232,12 @@ pub(super) unsafe fn wbuf_read_due(
 /// # Safety
 /// `sel` are segments of the open index `index`, and `scx` is the current context.
 pub(super) unsafe fn clean_apart(
-    index: *mut HostRel,
+    index: &HostRel,
     scx: *mut HostMemCtx,
     sel: &[SiftSegEntry],
     vac_cap: u64,
 ) -> Result<bool, SiftError> {
+    let index = index.as_ptr();
     let clean = sel.iter().all(|e| e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS) == 0);
     if !clean || sel.iter().map(|e| e.bytes).sum::<u64>() <= vac_cap {
         return Ok(false);
@@ -262,10 +266,11 @@ pub(super) unsafe fn clean_apart(
 /// # Safety
 /// `segs` are segments of the open index `index`, and nothing else uses the context `scx`.
 pub(super) unsafe fn adoptable_partitions(
-    index: *mut HostRel,
+    index: &HostRel,
     scx: *mut HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<Vec<(usize, SiftBound)>, SiftError> {
+    let index = index.as_ptr();
     let (mut ranges, mut bytes, mut found) = (Vec::<SiftRange>::new(), Vec::new(), Vec::new());
     for (i, e) in segs.iter().enumerate() {
         if e.kind != SIFT_SEG_IMMUTABLE

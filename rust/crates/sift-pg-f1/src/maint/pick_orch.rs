@@ -362,12 +362,13 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_mostly_dead(
-    index: *mut HostRel,
+    index: &HostRel,
     e: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     dead_rewrite_pct: c_int,
     out_dead: &mut bool,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let ent = &*e;
         if (ent.flags & SIFT_SEG_DIRTY) == 0 {

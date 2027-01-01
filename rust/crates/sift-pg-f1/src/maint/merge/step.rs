@@ -150,7 +150,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                         }
                         if !did_par {
                             let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
-                            let _ = merge_segments_simple(index_p, sel.as_ptr(), n, if cut { pkb * 1024 } else { 0 })?;
+                            let _ = merge_segments_simple(index, sel.as_ptr(), n, if cut { pkb * 1024 } else { 0 })?;
                         }
                     }
                     if keyed {

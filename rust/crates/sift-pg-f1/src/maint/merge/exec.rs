@@ -198,7 +198,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
         let old = sift_cpg_mcxt_current();
         let work = (|| -> Result<c_int, SiftError> {
             let _mcxt = PgMcxtGuard::switch(cx_raw);
-            let info = sift_cpg_mrg_rel_info(index_p, cx_raw)?;
+            let info = sift_cpg_mrg_rel_info(index, cx_raw)?;
             let (schema, policy, pagg_init) = if info.is_index && opts.schema_in.is_none() {
                 let schema = info.schema.ok_or_else(|| SiftError::invalid("missing index merge schema"))?;
                 (schema, info.policy, info.pagg.as_ref())
@@ -509,7 +509,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::rollup_gate(eb))?;
             let pn = if opts.part_bytes > 0 && kc && !scope && info.is_index && n == nimm { nneu } else { 0 };
             let known = if o.lo_known { o.lo.as_ptr() } else { ptr::null() };
-            merge_switch_impl(index_p, in_sl.as_ptr(), n, o.neu.as_ptr(), nneu, start, 0, pn, ptr::null(), known)?;
+            merge_switch_impl(index, in_sl.as_ptr(), n, o.neu.as_ptr(), nneu, start, 0, pn, ptr::null(), known)?;
             crate::maint::merge::hooks::check_memory(mt_w, ptr::null_mut())?;
             Ok(nneu)
         })();
@@ -596,14 +596,14 @@ pub(crate) fn roll_write_segments(
     Ok(nout)
 }
 pub(crate) fn merge_segments_simple(
-    index: *mut HostRel,
+    index: &HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     part_bytes: u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
         merge_segments_ref(
-            &*index,
+            index,
             opt_slice(in_segs, n.max(0) as usize),
             MergeExecOpts {
                 schema_in: None,

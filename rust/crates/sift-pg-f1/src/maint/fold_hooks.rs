@@ -98,7 +98,8 @@ impl Fold {
     ///
     /// # Safety
     /// `index` is an open Format 1 index.
-    pub(super) unsafe fn begin(index: *mut HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
+    pub(super) unsafe fn begin(index: &HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
+        let index = index.as_ptr();
         unsafe {
             if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb))? {
                 return Ok(None);
@@ -310,7 +311,8 @@ impl FoldHost for Fold {
 }
 /// # Safety
 /// `index` is an open Format 1 index.
-pub(super) unsafe fn fold_due_probe(index: *mut HostRel) -> Result<FoldDue, SiftError> {
+pub(super) unsafe fn fold_due_probe(index: &HostRel) -> Result<FoldDue, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let log = pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb))?;
         if log.is_null() {
@@ -340,7 +342,7 @@ pub(super) unsafe fn due_marks(log: *mut sift_abi::HostF1Log) -> Result<(LogMark
 pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
-            *out = dv_settle_begin_rs(index)?;
+            *out = dv_settle_begin_rs(&*index)?;
             Ok(())
         })
     }

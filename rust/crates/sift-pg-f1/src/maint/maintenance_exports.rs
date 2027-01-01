@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize 
     unsafe { maint_sql_call(9, fcinfo) }
 }
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexStats) {
-    unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(index, st.cast())) };
+    unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(&*index, &mut *st.cast())) };
 }
 pub unsafe extern "C" fn sift_col_scan_note(index: *mut HostRel, src: *const crate::abi::src::SiftColSourceC) {
     unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src.cast_mut())) };

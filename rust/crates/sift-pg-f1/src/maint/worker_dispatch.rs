@@ -145,7 +145,7 @@ impl InspectedIndex {
         Ok(Self { index, repair: true })
     }
     pub(super) fn directory(&self, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
-        unsafe { read_directory(self.index, col_dir) }
+        unsafe { read_directory(&*self.index, col_dir) }
     }
     /// Why the index needs a rewrite, none when it does not.
     pub(super) fn rewrite_reason(&self) -> Result<Option<&CStr>, SiftError> {
@@ -206,7 +206,7 @@ impl InspectedIndex {
             let count = &raw mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs;
             let cx = sift_cpg_mcxt_current();
             sift_rs_maint_index_info_scan(
-                index,
+                &*index,
                 cx,
                 segments,
                 plain_segments,
@@ -232,7 +232,7 @@ impl InspectedIndex {
         Ok((space, target.0, target.1))
     }
     pub(super) fn repair(&self, dir: &WorkerDirectory, dry: bool, rows: SqlRows) -> Result<(), SiftError> {
-        unsafe { sift_rs_maint_repair_scan(self.index, sift_cpg_mcxt_current(), dir.segments(), dry, rows.0) }
+        unsafe { sift_rs_maint_repair_scan(&*self.index, sift_cpg_mcxt_current(), dir.segments(), dry, rows.0) }
     }
     pub(super) fn list_extents(&self, rows: SqlRows) -> Result<(), SiftError> {
         unsafe {
@@ -245,7 +245,7 @@ impl InspectedIndex {
     }
     pub(super) fn list_segments(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
         let (segments, tombs) = (dir.segments(), dir.tomb_segment);
-        unsafe { sift_rs_maint_segments_sql(rows.0, self.index, sift_cpg_mcxt_current(), segments, tombs) }
+        unsafe { sift_rs_maint_segments_sql(rows.0, &*self.index, sift_cpg_mcxt_current(), segments, tombs) }
     }
     pub(super) fn list_leaves(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
         let columns = dir.ncols.max(1);
@@ -254,7 +254,7 @@ impl InspectedIndex {
         let (mut paths, mut types) = (vec![ptr::null(); columns], vec![ptr::null(); columns]);
         unsafe {
             sift_rs_maint_leaves_scan(
-                self.index,
+                &*self.index,
                 sift_cpg_mcxt_current(),
                 dir.schema,
                 dir.segments(),
@@ -277,12 +277,13 @@ impl InspectedIndex {
     }
 }
 pub(super) unsafe fn prepare_promotion(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     pending: &[usize],
     sealed: Option<usize>,
     pp: *mut PromotePrepC,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
@@ -342,11 +343,11 @@ pub(super) unsafe fn prepare_promotion(
         if ps.nb > 0 {
             ps.wt = host_out(ptr::null_mut(), |out, eb| sift_cpg_wt_begin(index, 1, out, eb))?;
             let rows = sift_cwbuf_stream_rows(&*ps.st);
-            let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(index, cx, rows)?;
+            let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(&*index, cx, rows)?;
             ps.fill = fill;
             ps.sf = sf;
         }
-        let ufloor = maint_floor_rows_rs(index).unwrap_or(0);
+        let ufloor = maint_floor_rows_rs(&*index).unwrap_or(0);
         let ac = pg::run(|eb| pg::raw::colk_aim_rows(index.cast(), eb)).unwrap_or(0);
         let qc = crate::leaf::helpers::maintenance_index_info(index);
         let ps_ptr = Box::into_raw(ps);
@@ -452,7 +453,8 @@ pub(super) unsafe fn commit_promotion(state: *mut PromoteState, rows: u64, succe
     }
     Ok(())
 }
-pub(super) unsafe fn build_merge(index: *mut HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
+pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     if gapn > 0 {
         let mut ext = SiftExtent { start: gap, nblocks: gapn };
         unsafe {
@@ -474,11 +476,12 @@ pub(super) unsafe fn build_merge(index: *mut HostRel, gap: u32, gapn: u32, worke
     Ok(())
 }
 pub(super) unsafe fn rebaseline_track(
-    index: *mut HostRel,
-    heap: *mut HostRel,
+    index: &HostRel,
+    heap: &HostRel,
     start: i64,
     eb: &mut SiftErrBuf,
 ) -> bool {
+    let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let mut done = false;
         let _ = crate::guard::run_ffi(eb, || sift_rs_col_track_rebaseline(index, heap, &mut done));
@@ -489,7 +492,9 @@ pub(super) unsafe fn rebaseline_track(
         done
     }
 }
-pub(super) unsafe fn track_step(index: *mut HostRel) -> Result<c_int, SiftError> {
+pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
+    let index_ref = index;
+    let index = index.as_ptr();
     unsafe {
         let start = sift_cpg_now_ts();
         let mut step = 0; // SIFT_MSTEP_DONE
@@ -534,7 +539,7 @@ pub(super) unsafe fn track_step(index: *mut HostRel) -> Result<c_int, SiftError>
                     }
                 } else {
                     let mut eb = SiftErrBuf::default();
-                    if rebaseline_track(index, heap, start, &mut eb) {
+                    if rebaseline_track(index_ref, &*heap, start, &mut eb) {
                         let _ = pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb));
                     }
                     let mut cl = false;
@@ -614,7 +619,8 @@ impl WorkerDirectory {
         unsafe { name_of(self.blocked_name) }.unwrap_or_default()
     }
 }
-pub(super) unsafe fn directory_segments(index: *mut HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
+pub(super) unsafe fn directory_segments(index: &HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
+    let index = index.as_ptr();
     if !column {
         return unsafe { cpg_dir_read(index) };
     }
@@ -626,9 +632,10 @@ pub(super) unsafe fn directory_segments(index: *mut HostRel, column: bool) -> Re
     }
     Ok(dir)
 }
-pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
+pub(super) unsafe fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
     unsafe {
         let CpgDirRead { snap, segs, nsegs, .. } = directory_segments(index, col_dir)?;
+        let index = index.as_ptr();
         let q = crate::leaf::helpers::maintenance_index_info(index);
         let mut sc_ptr = ptr::null_mut();
         let mut ncols = 0u64;
@@ -668,7 +675,8 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
         Ok(res? != 0)
     }
 }
-pub(crate) unsafe fn scope_stamp_conc(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::SiftError> {
+    let index = index.as_ptr();
     unsafe {
         pg::run(|eb| pg::raw::fill_wait(eb))?;
         if !crate::common::host_out(false, |o, eb| sift_rs_maint_scope_refill(index, true, o, eb))? {

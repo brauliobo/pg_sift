@@ -242,7 +242,8 @@ pub(crate) unsafe fn maint_use_partitions_rs(snap: *mut sift_pg_base::abi::engin
         );
     }
 }
-pub(crate) unsafe fn maint_floor_rows_rs(index: *mut HostRel) -> Result<u32, SiftError> {
+pub(crate) unsafe fn maint_floor_rows_rs(index: &HostRel) -> Result<u32, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
         let qc = crate::leaf::helpers::maintenance_index_info(index);
@@ -258,7 +259,8 @@ pub(crate) unsafe fn maint_floor_rows_rs(index: *mut HostRel) -> Result<u32, Sif
         Ok((if aim > 0 { aim.min(fl) } else { fl }).max(64))
     }
 }
-pub(crate) unsafe fn dv_settle_begin_rs(index: *mut HostRel) -> Result<*mut DvSettleC, SiftError> {
+pub(crate) unsafe fn dv_settle_begin_rs(index: &HostRel) -> Result<*mut DvSettleC, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cxt = host_out(ptr::null_mut(), |out, eb| {
@@ -272,7 +274,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(index: *mut HostRel) -> Result<*mut DvSe
             let _old_mcxt = PgMcxtGuard::switch(cxt);
             cpg_dir_read(index)?
         };
-        let rs = sift_rs_dv_settle_new(index, cxt, segcx, segs, nsegs);
+        let rs = sift_rs_dv_settle_new(&*index, cxt, segcx, segs, nsegs);
         let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, true)?;
         *st_p = DvSettleC { index, cxt, segcx, rs, rec };
         Ok(st_p)
@@ -390,11 +392,12 @@ pub(crate) unsafe fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32)
     }
 }
 pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
-    idx: *mut HostRel,
+    idx: &HostRel,
     e: *const SiftSegEntry,
     net: *mut StringInfoDataC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let idx = idx.as_ptr();
     unsafe {
         let mut step = NetStepC { entry: e, net, written: 0 };
         let start = sift_cpg_now_ts();
@@ -421,13 +424,13 @@ pub(crate) fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
-    idx: *mut HostRel,
+    idx: &HostRel,
     in_segs: *const SiftSegEntry,
     nin: c_int,
     rw: *mut SiftCPaggSpecC,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(&*idx, in_segs, nin, rw)) }
+    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
 pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     rec: *const u8,
@@ -522,7 +525,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                                 }
                             }
                         } else {
-                            done = super::worker_dispatch::rebaseline_track(index.cast(), heap, start, &mut eb);
+                            done = super::worker_dispatch::rebaseline_track(&*index.cast(), &*heap, start, &mut eb);
                         }
                         if done {
                             let _ = pg::raw::worker_ok(index, 3, start, &mut eb).0;

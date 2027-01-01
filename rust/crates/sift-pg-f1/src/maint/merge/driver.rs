@@ -100,7 +100,7 @@ pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
 }
 fn buf_share_due(index: &HostRel, segs: *const SiftSegEntry, nsegs: c_int, rows: u64) -> Result<bool, SiftError> {
     let mut buf = 0u64;
-    unsafe { sift_rs_maint_buf_rows(index.as_ptr(), opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
+    unsafe { sift_rs_maint_buf_rows(index, opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
@@ -121,7 +121,7 @@ fn clean_apart(
         let c = merge::segment_context()?;
         let scx = c.cast::<HostMemCtx>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let apart = orch::clean_apart(index.as_ptr(), scx, opt_slice(sel, n.max(0) as usize), vac_cap);
+        let apart = orch::clean_apart(index, scx, opt_slice(sel, n.max(0) as usize), vac_cap);
         drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
         apart
@@ -253,7 +253,7 @@ pub(crate) fn pick_merge_impl(
                     if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) { skb as u64 } else { kb }
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
-                    index.as_ptr(),
+                    index,
                     opt_slice(sel, n.max(0) as usize),
                     n,
                     kb * 1024,
@@ -432,7 +432,7 @@ fn scope_pick_impl(
 fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
     let scx = merge::segment_context()?.cast::<HostMemCtx>();
     unsafe {
-        let chain = orch::scope_chain(index.as_ptr(), scx, sel, leaf);
+        let chain = orch::scope_chain(index, scx, sel, leaf);
         let _ = host_mcxt_delete(scx);
         chain
     }
@@ -485,7 +485,7 @@ pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool
                 }
             }
             let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
-            let nout = merge_segments_simple(index.as_ptr(), sel.as_ptr(), n, if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
+            let nout = merge_segments_simple(index, sel.as_ptr(), n, if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
             prog |= nout < n;
             break;
         }
@@ -500,7 +500,7 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut
         let idx = &*index;
         let env = read_env(idx)?;
         let (snap, segs, nsegs, meta) = dir_read(idx, false)?;
-        let due = wbuf_read_due(index, meta, opt_slice(segs, nsegs.max(0) as usize), f64::from(env.unit_limit) / 4.0);
+        let due = wbuf_read_due(idx, meta, opt_slice(segs, nsegs.max(0) as usize), f64::from(env.unit_limit) / 4.0);
         dir_free(snap.cast());
         *out_due = due?;
         Ok(())
@@ -532,7 +532,7 @@ pub unsafe fn sift_rs_maint_mostly_dead_idx(
     unsafe {
         let env = read_env(&*index)?;
         let mcxt = sift_cpg_mcxt_current();
-        sift_rs_maint_mostly_dead(index, e, mcxt, env.dead_pct, out_dead)
+        sift_rs_maint_mostly_dead(&*index, e, mcxt, env.dead_pct, out_dead)
     }
 }
 pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *const c_char) -> Result<(), SiftError> {

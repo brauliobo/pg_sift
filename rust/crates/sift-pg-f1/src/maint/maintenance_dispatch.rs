@@ -52,10 +52,11 @@ pub(crate) struct AdoptPrepOut {
     pub(crate) ver: u64,
 }
 pub(crate) unsafe fn adopt_prep(
-    index: *mut HostRel,
+    index: &HostRel,
     tried_idx: u32,
     tried_ver: u64,
 ) -> Result<AdoptPrepOut, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = crate::leaf::helpers::create_context(cur, c"sift_col adopt partitions", true)?;
@@ -96,10 +97,11 @@ pub(crate) unsafe fn adopt_prep(
     }
 }
 pub(crate) unsafe fn adopt_commit(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut c_void,
     parts: &[(usize, SiftBound)],
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
@@ -128,9 +130,10 @@ pub(super) fn aborted(xid: u32) -> bool {
     xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
 impl DvWalkState {
-    unsafe fn open(index: *mut HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {
+    unsafe fn open(index: &HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {
+        let index = index.as_ptr();
         unsafe {
-            let st = dv_settle_begin_rs(index)?;
+            let st = dv_settle_begin_rs(&*index)?;
             match TombWalk::new(log.cast()) {
                 Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
                 Err(e) => {
@@ -145,12 +148,12 @@ impl DvWalkState {
     /// # Safety
     /// `index` is an open Format 1 index that this session maintains, and `log` its log.
     pub(super) unsafe fn fold(
-        index: *mut HostRel,
+        index: &HostRel,
         log: *mut HostF1Log,
         horizon: u32,
         newest: u32,
     ) -> Result<u64, SiftError> {
-        pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.cast(), u64::from(newest), eb) })?;
+        pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest), eb) })?;
         let mut walk = unsafe { Self::open(index, log, horizon) }?;
         let mut cleared = 0;
         let walked = walk.clear_settled(&mut cleared);
@@ -159,7 +162,7 @@ impl DvWalkState {
             Ok(())
         } else {
             pg::run(|eb| unsafe {
-                pg::raw::directory_change(index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
+                pg::raw::directory_change(index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
             })
             .map(drop)
         };
@@ -171,12 +174,12 @@ impl DvWalkState {
     ///
     /// # Safety
     /// `index` is an open Format 1 index.
-    pub(super) unsafe fn rekey(index: *mut HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
+    pub(super) unsafe fn rekey(index: &HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
         let mut old = old.to_vec();
         old.sort_unstable();
         let log = unsafe {
-            host_result!(sift_cpg_lock_page(index, SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
-            let log: *mut HostF1Log = pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb))?;
+            host_result!(sift_cpg_lock_page(index.as_ptr(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
+            let log: *mut HostF1Log = pg::run(|eb| pg::raw::col_log_header(false, index.as_ptr().cast(), eb))?;
             let mut ch = crate::track::SiftTombChanC::default();
             if log.is_null() || pg::dvecs(log, (&raw mut ch).cast()).0 == 0 {
                 return Ok(());
@@ -247,8 +250,9 @@ impl DvWalkState {
     }
 }
 pub(crate) unsafe fn net_refresh_begin(
-    index: *mut HostRel,
+    index: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         if pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0 || !pg::rows_test_no_track().4 {
             return Ok(None);
@@ -259,9 +263,10 @@ pub(crate) unsafe fn net_refresh_begin(
     }
 }
 pub(crate) unsafe fn reap_overflow_begin(
-    index: *mut HostRel,
-    heap: *mut HostRel,
+    index: &HostRel,
+    heap: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
+    let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         if pg::run(|eb| pg::raw::col_leaf_stats(index.cast(), eb))? == 0 {
             return Ok(None);
@@ -301,11 +306,12 @@ pub(crate) unsafe fn reap_overflow_end(state: *mut c_void) {
     }
 }
 pub(crate) unsafe fn roots_check_commit(
-    index: *mut HostRel,
-    heap: *mut HostRel,
+    index: &HostRel,
+    heap: &HostRel,
     gens: &mut [u64],
     nd: u64,
 ) -> Result<(), SiftError> {
+    let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let st_ts = sift_cpg_now_ts();
         let found = pg::maint_atttypid(index.cast()) != 0

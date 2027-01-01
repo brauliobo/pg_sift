@@ -34,10 +34,11 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::SiftBound;
 pub(crate) unsafe fn maint_scope_fill_begin_rs(
-    index: *mut HostRel,
+    index: &HostRel,
     cx: *mut HostMemCtx,
     rows: u64,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let conn = conn_fill_begin_rs(index, cx, rows)?;
         let sf = sift_rs_scope_fill_begin(index, cx, rows)?;
@@ -68,10 +69,11 @@ pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC)
     Ok(())
 }
 pub(crate) unsafe fn view_open_rs(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     cx: *mut HostMemCtx,
 ) -> Result<*mut RewriteViewC, SiftError> {
+    let index = index.as_ptr();
     let alloc_z = |bytes: usize| -> Result<*mut c_void, SiftError> {
         host_out(ptr::null_mut(), |p, eb| unsafe { sift_cpg_palloc(cx, bytes, true, p, eb) })
     };
@@ -121,7 +123,7 @@ pub(crate) unsafe fn view_open_rs(
     }
     let res = unsafe {
         sift_rs_maint_view_open_segs(
-            index,
+            &*index,
             cx,
             opt_slice(segs, nsegs.max(0) as usize),
             v,
@@ -180,7 +182,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
             && c != 0
     }
 }
-pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(idx: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64 {
+pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(idx: &HostRel, meta: *const c_void, seg_gen: u64) -> u64 {
+    let idx = idx.as_ptr();
     let c;
     let mut eb = SiftErrBuf::default();
     if unsafe {
@@ -208,9 +211,10 @@ pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const Sif
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)
 }
 pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
-    idx: *mut HostRel,
+    idx: &HostRel,
     cx: *mut HostMemCtx,
 ) -> Result<MergeRelInfoC<'a>, SiftError> {
+    let idx = idx.as_ptr();
     unsafe {
         let mut o = MergeRelInfoC::default();
         let q = crate::leaf::helpers::maintenance_index_info(idx);
@@ -245,7 +249,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn report_scope(
-    index: *mut HostRel,
+    index: &HostRel,
     rel: *mut c_void,
     scope: c_int,
     rows: u64,
@@ -254,12 +258,12 @@ pub(crate) unsafe fn report_scope(
     ab: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| pg::raw::scope_report(index.cast(), rel.cast(), i64::from(scope), rows, cnt, eb_sum, ab, eb))
+        pg::run(|eb| pg::raw::scope_report(index.as_ptr().cast(), rel.cast(), i64::from(scope), rows, cnt, eb_sum, ab, eb))
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn update_scope(
-    index: *mut HostRel,
+    index: &HostRel,
     sf: *mut c_void,
     fill: *mut c_void,
     scopes: *mut SiftSegEntry,
@@ -269,6 +273,7 @@ pub(crate) unsafe fn update_scope(
     ents: *const u64,
     nents: c_int,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let mut stamps = SiftScopeStampsC::default();
         sift_scope_fill_stamps(ScopeFillState::borrow(&*sf.cast()), &mut stamps);
@@ -282,13 +287,14 @@ pub(crate) unsafe fn update_scope(
     }
 }
 pub(crate) unsafe fn begin_connection(
-    index: *mut HostRel,
+    index: &HostRel,
     cx: *mut HostMemCtx,
     carry: *mut c_void,
     rows: u64,
     nconn: c_int,
     scoped: bool,
 ) -> Result<*mut c_void, SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let mut fill: *mut c_void = conn_fill_begin_rs(index, cx, rows)?.cast();
         if scoped {

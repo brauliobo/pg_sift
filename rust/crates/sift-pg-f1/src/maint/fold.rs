@@ -6,7 +6,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel};
 use sift_f1_col::fold_marks::{FoldKeys, count_foldable, fold_pays, newest_record_xid};
 use sift_host::SiftError;
-unsafe fn fold_marks(index: *mut HostRel) -> Result<u64, SiftError> {
+unsafe fn fold_marks(index: &HostRel) -> Result<u64, SiftError> {
     let Some((mut fold, horizon, most)) = (unsafe { Fold::begin(index)? }) else {
         return Ok(0);
     };
@@ -19,7 +19,7 @@ unsafe fn fold_marks(index: *mut HostRel) -> Result<u64, SiftError> {
     }
     fold.end(cleared)
 }
-unsafe fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
+unsafe fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
     let (log, foldable, foldable_dv, rows, paid) = match unsafe { fold_due_probe(index)? } {
         FoldDue::No => return Ok(false),
         FoldDue::Yes => return Ok(true),
@@ -36,7 +36,7 @@ unsafe fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
     unsafe { crate::leaf::pg::fold_due(log, foldable, foldable_dv, due) };
     Ok(due)
 }
-unsafe fn dv_fold(index: *mut HostRel, log: *mut HostF1Log, horizon: u32) -> Result<u64, SiftError> {
+unsafe fn dv_fold(index: &HostRel, log: *mut HostF1Log, horizon: u32) -> Result<u64, SiftError> {
     let Some(mut marks) = (unsafe { dv_marks(log)? }) else {
         return Ok(0);
     };
@@ -44,11 +44,11 @@ unsafe fn dv_fold(index: *mut HostRel, log: *mut HostF1Log, horizon: u32) -> Res
     if newest != 0 { unsafe { DvWalkState::fold(index, log, horizon, newest) } } else { Ok(0) }
 }
 pub unsafe fn sift_rs_col_fold_marks(index: *mut HostRel, out_rem: *mut u64) -> Result<(), SiftError> {
-    unsafe { *out_rem = fold_marks(index)? };
+    unsafe { *out_rem = fold_marks(&*index)? };
     Ok(())
 }
 pub unsafe fn sift_rs_col_fold_due(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
-    unsafe { *out_due = fold_due(index)? };
+    unsafe { *out_due = fold_due(&*index)? };
     Ok(())
 }
 pub unsafe fn sift_rs_col_dv_fold(
@@ -57,6 +57,6 @@ pub unsafe fn sift_rs_col_dv_fold(
     horizon: u32,
     out_cleared: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { *out_cleared = dv_fold(index, log, horizon)? };
+    unsafe { *out_cleared = dv_fold(&*index, log, horizon)? };
     Ok(())
 }

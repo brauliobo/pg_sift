@@ -43,11 +43,12 @@ pub struct SiftIndexStatsC {
     pub dead_rows: i64,
 }
 pub(crate) unsafe fn sift_rs_maint_stats_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     out: &mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
@@ -69,7 +70,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     scx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     ord: *const c_int,
@@ -77,6 +78,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     dead_fn: *const c_void,
     dead_arg: *mut c_void,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let ord_sl = opt_slice(ord, n.max(0) as usize);
         let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
@@ -96,12 +98,13 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     dry: bool,
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -138,7 +141,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     plain_segs: *mut SiftSegEntry,
@@ -150,6 +153,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     pu_out: &mut i64,
     nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
         let (mut nwbuf, mut nplain): (c_int, c_int) = (0, 0);
@@ -191,7 +195,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
     segs: &[SiftSegEntry],
@@ -208,6 +212,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     dn: *mut i64,
     db: *mut i64,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let ncols = (&*sc).ncols();
         let (dn_sl, db_sl) = (opt_slice_mut(dn, ncols), opt_slice_mut(db, ncols));
@@ -242,10 +247,11 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_buf_rows(
-    index: *mut HostRel,
+    index: &HostRel,
     segs: &[SiftSegEntry],
     buf_out: &mut u64,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let mut buf = 0u64;
         for e in segs {
@@ -261,11 +267,12 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
 }
 pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         for e in segs {
             let (mut v, mut nl) = ([0usize; 12], [false; 12]);

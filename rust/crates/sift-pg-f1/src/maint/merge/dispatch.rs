@@ -56,7 +56,7 @@ pub(crate) struct DirectoryResult {
     pub count: i64,
 }
 pub(crate) fn directory(index: &HostRel, column: bool) -> Result<DirectoryResult, SiftError> {
-    let dir = unsafe { directory_segments(index.as_ptr(), column)? };
+    let dir = unsafe { directory_segments(index, column)? };
     Ok(DirectoryResult { snapshot: dir.snap.cast(), segments: dir.segs.cast(), count: i64::from(dir.nsegs) })
 }
 #[derive(Default)]
@@ -66,7 +66,7 @@ pub(crate) struct OpenViewResult {
 }
 pub(crate) fn open_view(index: &HostRel, snapshot: Ptr, context: Ptr) -> Result<OpenViewResult, SiftError> {
     unsafe {
-        let v = view_open_rs(index.as_ptr(), snapshot.cast(), context.cast())?;
+        let v = view_open_rs(index, snapshot.cast(), context.cast())?;
         Ok(OpenViewResult { view: v.cast(), units: pg::cseg_dir_units(snapshot.cast()) })
     }
 }

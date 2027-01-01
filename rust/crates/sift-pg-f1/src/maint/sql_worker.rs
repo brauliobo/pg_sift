@@ -43,7 +43,7 @@ fn text(value: &[u8]) -> Result<usize, SiftError> {
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 use worker::{IndexCall, InspectedIndex};
-fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::WorkerDirectory, SiftError> {
+fn dir_read(index: &HostRel, col_dir: bool) -> Result<worker::WorkerDirectory, SiftError> {
     unsafe { worker::read_directory(index, col_dir) }
 }
 /// Why the server does not maintain an index now, as an array of texts.
@@ -182,14 +182,14 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
         _ => Ok(0),
     }
 }
-pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut SiftIndexStatsC) -> Result<(), SiftError> {
+pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
-    unsafe { sift_rs_maint_stats_scan(index, mcxt, dc.segments(), &mut *st.cast::<SiftIndexStatsC>()) }
+    unsafe { sift_rs_maint_stats_scan(index, mcxt, dc.segments(), st) }
 }
 pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let dc = dir_read(index, false)?;
+        let dc = dir_read(&*index, false)?;
         if dc.recovery {
             sift_cpg_dir_free(dc.snapshot);
             return Ok(());
@@ -206,7 +206,7 @@ pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Resu
         if gens.is_empty() {
             return Ok(());
         }
-        crate::maint::maintenance_dispatch::roots_check_commit(index, heap, &mut gens, nd)
+        crate::maint::maintenance_dispatch::roots_check_commit(&*index, &*heap, &mut gens, nd)
     }
 }
 #[repr(C)]
@@ -234,7 +234,7 @@ pub(crate) struct PromotePrepC {
     pub ctx_state: *mut c_void,
 }
 sift_pg_base::from_zeros!(PromotePrepC);
-pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
+pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
     unsafe {
         let dc = dir_read(index, true)?;
         let snap = dc.snapshot;
@@ -282,10 +282,11 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
     }
 }
 fn promote_write_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     p: &PromotePrepC,
     imm: &[SiftSegEntry],
 ) -> Result<(u64, c_int, u64), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -294,7 +295,7 @@ fn promote_write_impl(
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
+        let w = begin_colw_with_fill(&*index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
@@ -302,7 +303,7 @@ fn promote_write_impl(
         }
         sift_colw_set_index_rows(w, idx_rows);
         if p.is_index {
-            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(index, imm.as_ptr(), imm.len() as c_int, p.pagg))?;
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(&*index, imm.as_ptr(), imm.len() as c_int, p.pagg))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(
@@ -340,12 +341,12 @@ fn promote_write_impl(
     }
 }
 pub(crate) fn build_merge_impl(index: *mut HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
-    let res = unsafe { worker::build_merge(index, gap, gapn, workers) };
+    let res = unsafe { worker::build_merge(&*index, gap, gapn, workers) };
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res
 }
-pub(crate) fn track_step_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
+pub(crate) fn track_step_impl(index: &HostRel) -> Result<c_int, SiftError> {
     unsafe { worker::track_step(index) }
 }
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {

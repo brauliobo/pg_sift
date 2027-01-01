@@ -68,12 +68,13 @@ impl DvSettleRs {
     }
 }
 pub unsafe fn sift_rs_dv_settle_new(
-    index: *mut HostRel,
+    index: &HostRel,
     cxt: *mut HostMemCtx,
     segcx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
 ) -> *mut c_void {
+    let index = index.as_ptr();
     let mut imm: Vec<SiftSegEntry> = (0..(nsegs.max(0) as usize))
         .map(|i| unsafe { *segs.add(i) })
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
@@ -204,10 +205,11 @@ pub unsafe fn sift_rs_net_split_extents(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
-    index: *mut HostRel,
+    index: &HostRel,
     scx: *mut HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let largest = segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).max().unwrap_or(0);
         for e in segs {
@@ -229,7 +231,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
                 inner?;
                 cl?;
                 if !net.is_null() {
-                    host_result!(sift_cpg_mnt_net_write_cb(index, e, net))?;
+                    host_result!(sift_cpg_mnt_net_write_cb(&*index, e, net))?;
                 }
                 Ok(())
             })();

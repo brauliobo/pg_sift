@@ -144,13 +144,14 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
     }
 }
 pub(crate) unsafe fn sift_rs_maint_force_min_ok(
-    index: *mut HostRel,
+    index: &HostRel,
     sel: &[SiftSegEntry],
     n: c_int,
     cut: u64,
     kc: bool,
     mostly_dead_cb: unsafe fn(*mut c_void, *const SiftSegEntry) -> bool,
 ) -> bool {
+    let index = index.as_ptr();
     unsafe {
         if cut == 0 || n <= 0 {
             return false;
@@ -250,7 +251,7 @@ pub(crate) fn maint_roll_merge(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_view_open_segs(
-    index: *mut HostRel,
+    index: &HostRel,
     cx: *mut HostMemCtx,
     segs: &[SiftSegEntry],
     v: *mut RewriteViewC,
@@ -263,6 +264,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     parts: *const SiftDirPartC,
     nrec: c_int,
 ) -> Result<(), SiftError> {
+    let index = index.as_ptr();
     unsafe {
         let vr = &mut *v;
         let imm_cap = vr.n as usize + segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).count();
@@ -390,7 +392,7 @@ pub(crate) fn begin_colw_gen(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn begin_colw_with_fill(
-    index: *mut HostRel,
+    index: &HostRel,
     wt: *mut c_void,
     schema: *const SiftColSchema,
     policy: *const c_void,
@@ -399,7 +401,7 @@ pub(crate) fn begin_colw_with_fill(
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
-    let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index, output, err) })?;
+    let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index.as_ptr(), output, err) })?;
     begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
 }
 pub(crate) struct ScopeRunWriteSpec<'a> {
@@ -439,7 +441,7 @@ pub(crate) fn maint_scope_run_write(
                     pagg.lean = true;
                     sift_cpagg_spec_keep(&mut pagg, Some(F1SchemaView::from_ref(spec.schema)), spec.scope_cols[s]);
                     let w = begin_colw_with_fill(
-                        spec.index.as_ptr(),
+                        spec.index,
                         spec.wt,
                         spec.schema,
                         spec.policy,

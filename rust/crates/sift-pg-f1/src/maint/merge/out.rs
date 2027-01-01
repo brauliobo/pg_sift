@@ -124,7 +124,7 @@ impl MergeOutRs<'_> {
             }
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::wt_pace_worker(wt.cast(), eb))?;
             let w = begin_colw_with_fill(
-                self.index.as_ptr(),
+                self.index,
                 wt,
                 self.schema,
                 self.policy,
@@ -137,7 +137,7 @@ impl MergeOutRs<'_> {
             let rem =
                 self.live_rows.saturating_sub(self.rows_done) / ((self.parts - self.neu.len() as i32).max(1) as u64);
             let fill = crate::maint::merge::hooks::begin_connection(
-                self.index.as_ptr(),
+                self.index,
                 pcx,
                 self.carry.as_mut_ptr().cast(),
                 rem,
