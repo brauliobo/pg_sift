@@ -21,6 +21,7 @@ pub enum PathHookOp {
     DistKeyBuild = 11,
     SubqConstFor = 12,
     SubqAddOrdered = 13,
+    SubqCopyOrdered = 14,
 }
 
 /// Returns true when any subpath under `p` contains a `GatherPath` or `GatherMergePath`.
@@ -456,8 +457,15 @@ pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
             to_add.push((p, n));
         }
     }
+    let mut added = Vec::with_capacity(to_add.len());
     for (p, n) in to_add {
-        let _ = h.ext(PHK_EXT_OP, rel, p, q_pathkeys, PathHookOp::SubqAddOrdered as i32, &[], &[n as i32])?;
+        let np = h.ext(PHK_EXT_OP, rel, p, q_pathkeys, PathHookOp::SubqCopyOrdered as i32, &[], &[n as i32])?[0];
+        if np != 0 {
+            added.push(np);
+        }
+    }
+    for np in added {
+        let _ = h.ext0(PHK_EXT_OP, rel, np, 0, PathHookOp::SubqAddOrdered as i32)?;
     }
     let _ = root;
     Ok(())

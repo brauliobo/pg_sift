@@ -419,10 +419,11 @@ pub(super) fn add_scan_paths<'a>(
 ) -> Result<(), SiftError> {
     let ScanPaths { root, rel, cand, mode, k, filter, parallel, only_best, .. } = *paths;
     let cp = scan_path(paths, est, push, 0)?;
-    if cheaper(cp, *best)? {
-        *best = Some(cp);
-    }
-    if !only_best {
+    if only_best {
+        if cheaper(cp, *best)? {
+            *best = Some(cp);
+        }
+    } else {
         planner::add_plan(rel, cp, false)?;
     }
     let qpk = crate::planner_maintenance::plan::ast::root_info(root.as_ptr().cast()).pathkeys;
@@ -440,10 +441,11 @@ pub(super) fn add_scan_paths<'a>(
     let nworkers = if parallel && fits && filter_psafe { scan_workers(rel, cand, &est.sc, mode, k)? } else { 0 };
     if nworkers > 0 {
         let pcp = scan_path(paths, est, push, nworkers)?;
-        if cheaper(pcp, *best_partial)? {
-            *best_partial = Some(pcp);
-        }
-        if !only_best {
+        if only_best {
+            if cheaper(pcp, *best_partial)? {
+                *best_partial = Some(pcp);
+            }
+        } else {
             planner::add_plan(rel, pcp, true)?;
         }
     }

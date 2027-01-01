@@ -203,6 +203,7 @@ pub fn topk_paths_impl(
     let target_exprs = read::target_exprs(crate::pg::node_ptr(target)).cast::<c_void>();
     let sort_clause = child(parse, FD_Q_SCLAUSE);
     let sort_pks = read::planner_sort_keys(root).cast::<c_void>();
+    let mut to_add = Vec::new();
     for cp in paths {
         let path = cp.as_ptr().cast::<PgNode>();
         let candidate = unsafe { PgRef::from_raw(path.cast()) };
@@ -253,8 +254,11 @@ pub fn topk_paths_impl(
         }
         sp.free()?;
         if !top.is_null() {
-            let _ = crate::plan::host::pg::add_path(output_rel.as_ptr().cast(), top.cast())?;
+            to_add.push(top);
         }
+    }
+    for top in to_add {
+        let _ = crate::plan::host::pg::add_path(output_rel.as_ptr().cast(), top.cast())?;
     }
     Ok(())
 }
@@ -449,9 +453,12 @@ fn pg_hooks_ext(
         }
         12 => out[0] = u64::from(constant_for(unsafe { borrow_node(ap) }, unsafe { borrow_node(bp) }, c as u32)?),
         13 => {
+            let _ = crate::plan::host::pg::add_path(ap, bp)?;
+        }
+        14 => {
             let np = crate::plan::host::pg::make_or_copy(24, bp)?;
             set::path_keys(np, list_copy_head(cp, in_i32[0])?, 0);
-            let _ = crate::plan::host::pg::add_path(ap, np)?;
+            out[0] = u64_p(np);
         }
         _ => {}
     }
