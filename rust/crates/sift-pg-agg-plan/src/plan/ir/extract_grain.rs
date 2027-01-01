@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
         // The host passes the live plan, source relation and optional grouping data.
         let (plan, extra, groups) = unsafe {
             let Some(plan) = p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut() else { return Ok(()) };
-            let groups = planner::pg_try(|| crate::plan::pb::exports::sift_agg_group_exprs_of(plan.root.cast()))?;
+            let groups = crate::plan::pb::core::group_exprs_of_rs(PgRef::from_raw(plan.root.cast()))?;
             if !plan.index.is_null() {
                 planner::pg_try(|| {
                     crate::plan::cte::exports::sift_agg_plan_index(ptr::from_mut(plan).cast(), rel.cast())
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
             })? {
                 return Ok(());
             }
-            (plan, PgRef::from_raw(extra.cast()), PgListRef::from_raw(groups.cast()))
+            (plan, PgRef::from_raw(extra.cast()), groups)
         };
         ok = crate::plan::rewrites::plan::compile_on_impl(plan, extra, groups)?;
         if ok {

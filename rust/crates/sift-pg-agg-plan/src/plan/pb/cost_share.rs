@@ -233,7 +233,7 @@ pub fn stat_int_span_rs(
         Ok(None)
     }
 }
-pub(super) fn base_lead_att(relid: u32, table: bool, index: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
+pub fn base_lead_att(relid: u32, table: bool, index: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
     if table {
         Ok(backend::sift_range::index_paths::table_lead(u64::from(relid))? as i16)
     } else {

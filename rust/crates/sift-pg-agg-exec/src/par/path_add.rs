@@ -618,7 +618,11 @@ pub unsafe fn sift_agg_par_add_path(
             if st == SAGG_P_SERIAL {
                 return Ok(why);
             }
-            let sel = if hv.is_null() { 1.0 } else { c_try(|| sift_agg_quals_sel(root, hv.cast(), 0))? };
+            let sel = if hv.is_null() {
+                1.0
+            } else {
+                sift_agg_quals_sel(PgRef::from_raw(root), PgListRef::from_raw(hv.cast()), 0)?
+            };
             let mut tg = clamp_row_est(sift_rs_par_gather_rows(groups, pk.topk, nw) * sel);
             sp.par_strategy = st as i32;
             sp.par_workers = nw;

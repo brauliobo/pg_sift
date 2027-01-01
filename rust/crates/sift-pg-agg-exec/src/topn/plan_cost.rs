@@ -49,9 +49,7 @@ fn leading_key_clustered(p: &TopNPlan<'_>) -> Result<f64, SiftError> {
         {
             return Ok(1.0);
         }
-        c_try(|| {
-            sift_agg_var_clustered(p.root.as_ptr().cast(), p.lead.map_or(ptr::null_mut(), |v| v.as_ptr().cast()), 0)
-        })
+        sift_agg_var_clustered(PgRef::from_raw(p.root.as_ptr().cast()), p.lead.map(PgRef::node), 0)
     }
 }
 fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<PgListRef<'_, Node>, SiftError> {
@@ -134,8 +132,8 @@ fn index_total(p: &TopNPlan<'_>, k: f64, page: f64) -> Result<f64, SiftError> {
             }
         }
         let prune = if has_param {
-            let lead = c_try(|| sift_agg_base_lead_att(p.spec.indexoid, p.spec.is_table, p.src.ix))?;
-            c_try(|| sift_agg_clause_prune(p.root.as_ptr().cast(), bri.cast(), lead))?
+            let lead = sift_agg_base_lead_att(p.spec.indexoid, p.spec.is_table, PgRef::from_raw(p.src.ix))?;
+            sift_agg_clause_prune(PgRef::from_raw(p.root.as_ptr().cast()), PgListRef::from_raw(bri.cast()), lead)?
         } else {
             1.0
         };

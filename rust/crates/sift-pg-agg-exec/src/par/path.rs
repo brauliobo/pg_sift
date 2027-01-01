@@ -114,7 +114,11 @@ pub unsafe fn read_rows(
             let lead = c_try(|| sift_agg_table_lead(sp.relid))?;
             pr = c_try(|| sift_agg_table_prune(root, relid, bri.cast(), lead))?;
         } else if sc_ref.is_none() {
-            pr = c_try(|| sift_agg_clause_prune(root, bri.cast(), 0))?;
+            pr = sift_agg_clause_prune(
+                sift_pg_base::pg::borrow::PgRef::from_raw(root),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(bri.cast()),
+                0,
+            )?;
         }
         Ok(sift_agg_exec::par::exec::par_read_rows(
             sp.is_table,

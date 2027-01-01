@@ -251,25 +251,27 @@ fn win_clause_prefix_of(pref: PgListRef<'_, sys::Node>, full: PgListRef<'_, sys:
     }
     Ok(true)
 }
-pub(super) fn win_compat_order_rs(
+pub fn win_compat_order_rs(
     wcs: PgListRef<'_, sys::Node>,
     target_exprs: PgListRef<'_, sys::Node>,
-) -> Result<Option<*const PgNode>, SiftError> {
-    let mut best = wcs.get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+) -> Result<Option<usize>, SiftError> {
+    let Some(first) = wcs.get(0) else { return Ok(None) };
+    let mut best = 0;
     let get_wc = |w: *mut PgNode| {
         let wi = query::node_fields::window(planner_node(&w));
         (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
-    let mut best_ord_len = list_len(crate::pg::planner_node(&get_wc(best).1));
-    for wc in wcs.iter().flatten().skip(1) {
+    let mut best_ord_len = list_len(crate::pg::planner_node(&get_wc(first.as_ptr().cast()).1));
+    for (index, wc) in wcs.iter().enumerate().skip(1) {
+        let Some(wc) = wc else { continue };
         let wc = wc.as_ptr().cast();
         let olen = list_len(crate::pg::planner_node(&get_wc(wc).1));
         if olen > best_ord_len {
-            best = wc;
+            best = index;
             best_ord_len = olen;
         }
     }
-    let (_, best_ord, best_part, _) = get_wc(best);
+    let (_, best_ord, best_part, _) = get_wc(wcs.get(best).as_ptr().cast());
     let best_ord_l = unsafe { PgListRef::from_raw(best_ord.cast()) };
     for wc in wcs.iter().flatten() {
         let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());

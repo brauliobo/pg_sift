@@ -25,7 +25,6 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
-use crate::plan::pb::exports::join::{sift_agg_marker_take, sift_agg_tests_contains_quals};
 use crate::plan::pb::exports::sift_agg_tid_qual;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
@@ -257,7 +256,12 @@ fn ql_ext_tail(
                 }? || (!indpred.is_null() && crate::plan::host::pg::ast_implied(list_make1(cl)?, indpred, 0)? != 0)
                 {
                     out[0] = 1;
-                } else if unsafe { sift_agg_marker_take(a_p.cast(), PgRef::from_raw(b_p.cast())) }? {
+                } else if unsafe {
+                    crate::plan::pb::rollup_markers::marker_take_rs(
+                        PgRef::from_raw(a_p.cast()),
+                        PgRef::from_raw(b_p.cast()),
+                    )
+                }? {
                     out[0] = 2;
                 } else if !pc
                     && (unsafe { sift_agg_tid_qual(PgRef::from_raw(a_p.cast()), PgRef::from_raw(b_p.cast())) }?
@@ -444,12 +448,16 @@ fn ql_ext_tail(
             7 => ap.batch_quals = lappend(ap.batch_quals.cast(), b)?.cast(),
             8 => ap.heap_rows = true,
             9 => {
-                let mut rest = 0u64;
-                out[0] = (unsafe {
-                    sift_agg_tests_contains_quals(a_p.cast(), b_p.cast(), PgRef::from_raw((&raw mut rest).cast()))
-                }?
-                .cast::<PgNode>()) as usize as u64;
-                out[1] = rest;
+                let mut rest = None;
+                let quals = unsafe {
+                    crate::plan::pb::join_star::tests_contains_quals_rs(
+                        PgRef::from_raw(a_p.cast()),
+                        PgRef::from_raw(b_p.cast()),
+                        &mut rest,
+                    )
+                }?;
+                out[0] = quals.map_or(0, |r| r.as_ptr() as u64);
+                out[1] = rest.map_or(0, |r| r.as_ptr() as u64);
             }
             10 => {
                 let rel = plan_rel_impl(ap)?;

@@ -60,11 +60,10 @@ pub use crate::plan::node::datum::{
 pub use crate::plan::node::misc::sift_agg_exec_begin;
 pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::exports::card::{
-    sift_agg_base_lead_att, sift_agg_cte_root, sift_agg_dim_cost, sift_agg_join_dim_always_read,
-    sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_key_skew, sift_agg_lead_heap_att,
-    sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_series_quals, sift_agg_series_rte,
+    sift_agg_dim_cost, sift_agg_join_key_share, sift_agg_key_skew, sift_agg_lead_heap_att, sift_agg_reads_other_score,
+    sift_agg_series_quals, sift_agg_series_rte,
 };
-pub use crate::plan::pb::exports::{sift_agg_arm_refused_rows, sift_agg_group_exprs_of, sift_agg_lookup_keys_guess};
+pub use crate::plan::pb::exports::{sift_agg_arm_refused_rows, sift_agg_lookup_keys_guess};
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};

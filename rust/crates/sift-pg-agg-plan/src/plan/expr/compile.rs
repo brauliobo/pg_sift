@@ -191,7 +191,13 @@ pub fn pgexpr_open(
     pgexpr_open_pg(cx, ps, e, xr)?;
     expr_plan_coalesce(e.expose_provenance() as u64, xr)?;
     if nin == 1 && matches!(xr.inputs[0].typid, TIMESTAMPOID | TIMESTAMPTZOID) {
-        let _ = executor::open_step(cx_p, e.cast(), (&raw mut xr.step).cast())?;
+        unsafe {
+            crate::plan::pb::qual_fuse::open_step(
+                PgRef::from_raw(cx_p.cast()),
+                PgRef::from_raw(e.cast()),
+                PgRef::from_raw((&raw mut xr.step).cast()),
+            )
+        }?;
     } else if nin == 1
         && !xr.coal.active
         && !(native_ast::volatile(e.cast_const())? != 0)

@@ -54,11 +54,6 @@ pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *
 pub unsafe fn sift_agg_plan_shape(r: PlanRootOpt<'_>, i: PlanRelOpt<'_>, o: PlanRelOpt<'_>) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_shape_rs(r, i, o))
 }
-pub unsafe fn sift_agg_group_exprs_of(r: *mut HostPlannerInfo) -> *mut sift_abi::PgList {
-    // SAFETY: the caller passes its planner state.
-    let r = unsafe { PgRef::from_raw(r) };
-    planner_entry(|| Ok(crate::plan::pb::core::group_exprs_of_rs(r)?.as_ptr())).cast()
-}
 pub unsafe extern "C" fn sift_scope_parse(t: *mut PgNode, e: *mut PgNode) -> *mut PgNode {
     planner_entry(|| {
         if t.is_null() {

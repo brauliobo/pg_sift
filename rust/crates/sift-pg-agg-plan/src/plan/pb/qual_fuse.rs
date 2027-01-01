@@ -273,17 +273,12 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64) -> Result<(u32, Option<u64>)
     };
     Ok((crate::plan::consts::SAGG_JX_VALUE_ID, Some(out)))
 }
-pub(super) fn export_step_open<'a>(
-    cx: Option<PgRef<'a, HostMemCtx>>,
+pub(crate) fn open_step<'a>(
+    cx: Option<PgRef<'_, HostMemCtx>>,
     e: SysOpt<'a>,
-    o: NodeOpt<'a>,
-    col_out: &mut Option<PgRef<'a, sys::Var>>,
-    ri: u32,
-) -> Result<bool, SiftError> {
-    let (us, col, local) = calendar_step_rs(e, ri)?;
-    if us > 0 {
-        *col_out = col;
-    }
+    o: NodeOpt<'_>,
+) -> Result<Option<PgRef<'a, sys::Var>>, SiftError> {
+    let (us, col, local) = calendar_step_rs(e, 1)?;
     backend::jstar_fuse::fuse::calendar_step(cx, o, us, local)?;
-    Ok(us > 0)
+    Ok(col.filter(|_| us > 0))
 }

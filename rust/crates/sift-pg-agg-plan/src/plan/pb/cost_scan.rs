@@ -214,11 +214,7 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
     let derive_row = per_row + 2.0 * f64::from((pg_exprs - 1).max(0)) * cpu_op / sift_vec::VEC_LEN as f64;
     Ok(SpecColumns { filter, filter_leaves, read, measure_leaves, keys, derive_row })
 }
-pub(crate) fn quals_sel_rs(
-    root: PlanRootOpt<'_>,
-    quals: PgListRef<'_, Node>,
-    var_relid: i32,
-) -> Result<f64, SiftError> {
+pub fn quals_sel_rs(root: PlanRootOpt<'_>, quals: PgListRef<'_, Node>, var_relid: i32) -> Result<f64, SiftError> {
     let unest = quals.iter().filter(|q| {
         q.and_then(PgRef::cast::<sys::RestrictInfo>).is_none_or(|restriction| restriction.norm_selec() < 0.0)
     });
@@ -266,7 +262,7 @@ pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Resu
     }
     Ok(per_tuple + ops * cpu_op)
 }
-pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> Result<f64, SiftError> {
+pub(crate) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
     let agginfos = query::node_fields::aggregate_infos(root);
     let mut seen: Vec<i32> = Vec::new();
@@ -394,7 +390,7 @@ pub(crate) fn open_cost_rs(
     let gc = query::guc_costs();
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
-pub(super) fn two_shared_savings_rs(arm_paths: PgListRef<'_, Node>) -> f64 {
+pub fn two_shared_savings_rs(arm_paths: PgListRef<'_, Node>) -> f64 {
     if arm_paths.len() <= 1 {
         return 0.0;
     }
@@ -418,7 +414,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: PgListRef<'_, Node>) -> f64 {
     }
     two_shared_savings(&owns)
 }
-pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+pub fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
     for item in arm_paths.iter().flatten() {

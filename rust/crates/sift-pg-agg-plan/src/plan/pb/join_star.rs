@@ -278,7 +278,7 @@ pub(crate) fn join_dim_quals_raise_rs(
     }
     Ok(false)
 }
-pub(super) fn join_path_always_read_first_rs(
+pub(crate) fn join_path_always_read_first_rs(
     root: RootOpt<'_>,
     p: Option<PgRef<'_, sys::Path>>,
     dim_rels: PgSet<'_>,
@@ -298,7 +298,7 @@ pub(super) fn join_path_always_read_first_rs(
         }
     }
 }
-pub(super) fn join_dim_always_read_rs(
+pub(crate) fn join_dim_always_read_rs(
     root: RootOpt<'_>,
     out_rel: NodeOpt<'_>,
     dim_rels: PgSet<'_>,
@@ -330,7 +330,7 @@ fn truth_under<'a>(n: NodeOpt<'a>, v: &mut [u8; 3]) -> Result<NodeOpt<'a>, SiftE
     truth_apply_op(!present, type_id, v);
     Ok(c)
 }
-pub(super) fn tests_contains_quals_rs<'a>(
+pub(crate) fn tests_contains_quals_rs<'a>(
     p: NodeOpt<'a>,
     clause: NodeOpt<'a>,
     rest_out: &mut NodeOpt<'a>,
@@ -340,7 +340,7 @@ pub(super) fn tests_contains_quals_rs<'a>(
     let passes = truth_passes_mask(tv);
     backend::jstar_fuse::join_inputs::join_passes(p, c, rest_out, passes)
 }
-pub(super) fn star_lazy_rewrite_ios_mut<'a>(
+pub(crate) fn star_lazy_rewrite_ios_mut<'a>(
     node: Option<PgRef<'a, sys::Node>>,
     ctx: NodeOpt<'a>,
 ) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
@@ -360,7 +360,7 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
     }
     pg_expr_mut(Some(node), &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
-pub(super) fn star_lazy_match_const_col_rs(
+pub(crate) fn star_lazy_match_const_col_rs(
     ix: NodeOpt<'_>,
     col: i32,
     ix_expr: Expr<'_>,
@@ -439,7 +439,7 @@ unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typi
     }
     pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
-pub(super) fn export_star_lazy_match_keys(
+pub(crate) fn export_star_lazy_match_keys(
     ix: NodeOpt<'_>,
     ka: NodeOpt<'_>,
     kt: NodeOpt<'_>,

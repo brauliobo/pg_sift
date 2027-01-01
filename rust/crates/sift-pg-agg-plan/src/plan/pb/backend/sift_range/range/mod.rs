@@ -521,8 +521,12 @@ pub(crate) fn range_index(
                             qs = field_pointer(orel, FD_RELOPTINFO_BASERESTRICTINFO);
                         }
                     } else if ork == 6 {
-                        let bd = unsafe { sift_agg_cte_root(PgRef::from_raw(rt.cast()), PgRef::from_raw(ore.cast())) }
-                            .map(|p| p.cast::<PgNode>())?;
+                        let bd = crate::plan::pb::cost::cte_root_rs(
+                            unsafe { PgRef::from_raw(rt.cast()) },
+                            planner_node(&ore.cast()),
+                        )
+                        .as_ptr()
+                        .cast::<PgNode>();
                         if !bd.is_null() {
                             let bq = read::planner_parse(planner_node(&bd)).cast::<c_void>();
                             let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);

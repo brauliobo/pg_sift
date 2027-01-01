@@ -14,14 +14,13 @@ use crate::plan::order::bsort::{
     bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl, sift_bsort_end,
 };
 use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl, bsort_skip_impl};
-use crate::plan::pb::exports::join::sift_agg_step_open;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     BufFileCreateTemp, FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, fmgr_info_cxt,
 };
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 pub fn slot_value(slot: *mut PgNode, att: i64) -> Result<(u64, u64), SiftError> {
     let cell = pg::slot_attr(slot, att)?;
@@ -79,19 +78,6 @@ pub fn put_result(
     result_put_res(typid as u32, value as usize, |width| unsafe {
         crate::guard::opt_slice_mut(vector.byte_add(usize::from(row as u16) * width).cast(), width)
     })
-}
-pub fn open_step(state: *mut PgNode, step: *mut PgNode, spec: *mut PgNode) -> Result<(), SiftError> {
-    let mut why: *const PgNode = ptr::null();
-    unsafe {
-        sift_agg_step_open(
-            state.cast(),
-            PgRef::from_raw(step.cast()),
-            1,
-            spec.cast(),
-            PgRef::from_raw((&raw mut why).cast()),
-        )
-    }?;
-    Ok(())
 }
 pub fn sort_next_raw(sort: *mut PgNode) -> Result<(u64, *mut PgNode), SiftError> {
     match unsafe { bsort_next_raw_impl(sort.cast())? } {

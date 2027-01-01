@@ -11,7 +11,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_arm_used: crate::agg::plan::pb::exports::sift_agg_arm_used,
     #[cfg(feature = "host-pg")]
-    sift_agg_group_exprs_of: crate::agg::plan::pb::exports::sift_agg_group_exprs_of,
+    sift_agg_group_exprs_of: crate::agg::plan::pb::core::group_exprs_of_rs,
     #[cfg(feature = "host-pg")]
     sift_agg_group_spill_cost: crate::agg::plan::pb::exports::sift_agg_group_spill_cost,
     #[cfg(feature = "host-pg")]
@@ -25,25 +25,23 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_text_qual_of: crate::agg::plan::pb::exports::sift_text_qual_of,
     #[cfg(feature = "host-pg")]
-    sift_agg_base_lead_att: crate::agg::plan::pb::exports::card::sift_agg_base_lead_att,
+    sift_agg_base_lead_att: crate::agg::plan::pb::cost_share::base_lead_att,
     #[cfg(feature = "host-pg")]
-    sift_agg_clause_prune: crate::agg::plan::pb::exports::card::sift_agg_clause_prune,
+    sift_agg_clause_prune: crate::agg::plan::pb::price::clause_prune_rs,
     #[cfg(feature = "host-pg")]
-    sift_agg_quals_sel: crate::agg::plan::pb::exports::card::sift_agg_quals_sel,
+    sift_agg_quals_sel: crate::agg::plan::pb::cost_scan::quals_sel_rs,
     #[cfg(feature = "host-pg")]
     sift_agg_star_scan_keys: crate::agg::plan::pb::exports::card::sift_agg_star_scan_keys,
     #[cfg(feature = "host-pg")]
     sift_agg_table_prune: crate::agg::plan::pb::exports::card::sift_agg_table_prune,
     #[cfg(feature = "host-pg")]
-    sift_agg_two_dim_cost: crate::agg::plan::pb::exports::card::sift_agg_two_dim_cost,
+    sift_agg_two_dim_cost: crate::agg::plan::pb::cost_scan::two_dim_cost_rs,
     #[cfg(feature = "host-pg")]
-    sift_agg_two_shared_savings: crate::agg::plan::pb::exports::card::sift_agg_two_shared_savings,
+    sift_agg_two_shared_savings: crate::agg::plan::pb::cost_scan::two_shared_savings_rs,
     #[cfg(feature = "host-pg")]
-    sift_agg_var_clustered: crate::agg::plan::pb::exports::card::sift_agg_var_clustered,
+    sift_agg_var_clustered: crate::agg::plan::pb::price::export_var_clustered,
     #[cfg(feature = "host-pg")]
-    sift_agg_win_compatible_order: |a0, a1, a2| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_win_compatible_order(a0, a1, PgRef::from_raw(a2.cast()))
-    },
+    sift_agg_win_compatible_order: crate::agg::plan::pb::range_win::win_compat_order_rs,
     #[cfg(feature = "host-pg")]
     sift_agg_win_frame: |a0, a1, a2, a3| unsafe {
         crate::agg::plan::pb::exports::join::sift_agg_win_frame(

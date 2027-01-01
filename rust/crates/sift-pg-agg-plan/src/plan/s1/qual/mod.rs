@@ -26,7 +26,6 @@ pub struct ApLit {
 use crate::hooks::{sift_store_ops_any, sift_vexpr_ctx_new};
 use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
-use crate::plan::pb::exports::join::sift_agg_step_open;
 pub fn index_key_columns(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -222,18 +221,18 @@ pub fn qual_context_zero(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> R
 
     out[0] = {
         let st = pg::context_zero(a0, 128)?;
-        let mut v: *const PgNode = ptr::null();
-        unsafe {
-            sift_agg_step_open(
-                a0.cast(),
-                PgRef::from_raw(a1.cast()),
-                1,
-                st.cast(),
-                PgRef::from_raw((&raw mut v).cast()),
+        let v = unsafe {
+            crate::plan::pb::qual_fuse::open_step(
+                PgRef::from_raw(a0.cast()),
+                crate::pg::planner_node(&a1),
+                PgRef::from_raw(st.cast()),
             )
         }?;
-        out[1] =
-            unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_var(a2.cast(), v.cast_mut().cast())) }? as u64;
+        out[1] = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_agg_input_add_var(a2.cast(), v.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))
+            })
+        }? as u64;
         (st) as usize as u64
     };
     Ok((out[0], out[1]))

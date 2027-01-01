@@ -266,7 +266,7 @@ fn bounded_real_expr(
     }
     Ok(None)
 }
-pub(super) fn strip_bounded_arith_mut<'a>(
+pub(crate) fn strip_bounded_arith_mut<'a>(
     n: Option<PgRef<'a, sys::Node>>,
     q: NodeOpt<'a>,
 ) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {

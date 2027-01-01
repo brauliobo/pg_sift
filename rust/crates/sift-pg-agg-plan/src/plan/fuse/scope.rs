@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 cohort.narms += 1;
                 let same_now = cohort.same_keys;
                 if !unnest && (!same_now || different) {
-                    let ga_ok = planner::pg_try(|| crate::plan::pb::exports::join::sift_agg_fuse_gates_fit(c.cast()))?;
+                    let ga_ok = crate::plan::pb::fuse::fuse_gates_fit_rs(PgRef::from_raw(c.cast()))?;
                     if !ga_ok {
                         (&mut *c).narms -= 1;
                         continue;

@@ -38,7 +38,7 @@ use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::join::search::exports::join_has_custom_path;
-use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
+use crate::plan::pb::cost_scan::distinct_sort_cost_rs;
 
 pub fn make_path_impl<'a>(
     output_rel: Option<PgRef<'a, sys::RelOptInfo>>,
@@ -134,7 +134,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
             let a2 = nodes::path_children(unsafe { PgRef::from_raw(b_p.cast()) });
             let groups = f64::from_bits(a2[1]).max(1.0);
             let sub_rows = f64::from_bits(read::path_rows(crate::pg::planner_node(&crate::pg::node_ptr(a2[0]))));
-            let cost = sift_agg_distinct_sort_cost(a_p.cast(), sub_rows / groups)?;
+            let cost = distinct_sort_cost_rs(unsafe { PgRef::from_raw(a_p.cast()) }, sub_rows / groups)?;
             let p1 = nodes::path_cost(unsafe { PgRef::from_raw(b_p.cast()) });
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;

@@ -26,10 +26,6 @@ use crate::plan::order::osa::{
     agg_mode_finish, agg_mode_new, agg_osa_put, agg_osa_take, mode_free_res, mode_take_count_res, osa_hold_impl,
     osa_release_impl,
 };
-use crate::plan::pb::exports::join::{
-    sift_star_lazy_match_const_col, sift_star_lazy_match_index_keys_at, sift_star_lazy_resolve_ios_var,
-    sift_star_lazy_rewrite_ios_expr, sift_star_lazy_set_index,
-};
 use crate::plan::star::exec::sift_star_dim_add;
 use core::ffi::{CStr, c_void};
 use sift_host::SiftError;

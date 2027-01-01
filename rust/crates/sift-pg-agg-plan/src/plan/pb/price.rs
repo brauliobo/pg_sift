@@ -435,7 +435,7 @@ pub(crate) fn parts_open_cost_rs(
     let gc = query::guc_costs();
     Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }
-pub(super) fn export_var_clustered(r: PlanRootOpt<'_>, v: Expr<'_>, ld: i16) -> Result<f64, SiftError> {
+pub fn export_var_clustered(r: PlanRootOpt<'_>, v: Expr<'_>, ld: i16) -> Result<f64, SiftError> {
     Ok(var_clustered(var_correlation(r, v, ld, true)?, false))
 }
 pub fn clause_prune_rs(root: PlanRootOpt<'_>, clauses: PgListRef<'_, Node>, lead_att: i16) -> Result<f64, SiftError> {

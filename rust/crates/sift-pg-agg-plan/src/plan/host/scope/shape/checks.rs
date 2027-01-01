@@ -94,10 +94,7 @@ pub(crate) fn user_compared(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::type_user_compared_impl(node as u32)?))
 }
 pub(crate) fn sort_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::sort_raises(
-        crate::pg::planner_list(&node.cast()),
-        crate::pg::planner_list(&other.cast()),
-    )?))
+    Ok(u64::from(safety::sort_raises(crate::pg::planner_list(&node.cast()), crate::pg::planner_list(&other.cast()))?))
 }
 pub(crate) fn planned_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::planned_expression_raises(
@@ -187,7 +184,7 @@ pub(crate) fn having_safe(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(unsafe { sift_gset_having_safe(node) }.map(u64::from)?)
 }
 pub(crate) fn strip_arithmetic<'pg>(query: NodeOpt<'pg>, expr: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    unsafe { Ok(PgRef::from_raw(sift_gset_strip_bounded_arith(query, expr)?)) }
+    crate::plan::pb::gsets::strip_bounded_arith_mut(crate::pg::tagged(expr), query).map(crate::pg::opt_abi)
 }
 pub(crate) fn sublinks(node: NodeOpt<'_>, other: u64) -> Result<Vec<NodeOpt<'_>>, SiftError> {
     let links = ast_helpers::collect_sublinks_impl(node, other as i32)?;
@@ -203,7 +200,7 @@ pub(crate) fn elem_reads<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result
     unsafe { Ok(PgRef::from_raw(elem_reads_as_vars_impl(node.cast(), other.cast())?.cast())) }
 }
 pub(crate) fn tests_split<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    unsafe { Ok(PgRef::from_raw(sift_agg_tests_split(node.cast(), other.cast())?.cast())) }
+    crate::plan::pb::join_safety::tests_split_impl(node, crate::pg::tagged(other)).map(crate::pg::opt_abi)
 }
 pub(crate) fn case_when(node: u64, other: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     let result = ast_helpers::case_when_impl(node, other.node())?;
@@ -216,5 +213,6 @@ pub(crate) fn quiet_param(node: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     Ok(unsafe { PgRef::from_raw(sift_agg_quiet_param(node.node().cast_const().cast())?.cast()) })
 }
 pub(crate) fn resolve_values<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(sift_cte_resolve_values_rtes(node, other)?) })
+    crate::plan::pb::cte::resolve_values_rtes_rs(crate::plan::pb::typed(node), crate::plan::pb::node_list(other))
+        .map(crate::pg::opt_abi)
 }

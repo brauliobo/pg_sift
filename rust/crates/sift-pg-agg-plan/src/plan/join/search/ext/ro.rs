@@ -622,14 +622,14 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(in_u64[1])),
                 )? {
                     let one = p_u64::<u8>(bms_singleton(in_u64[3] as u32)?);
-                    let ok = crate::plan::pb::exports::card::sift_agg_join_dim_always_read(
+                    let ok = crate::plan::pb::join_star::join_dim_always_read_rs(
                         PgRef::from_raw(a.cast()),
                         PgRef::from_raw(p_u64::<PgNode>(b).cast()),
-                        one.cast(),
-                    )? && crate::plan::pb::exports::card::sift_agg_join_path_always_read_first(
+                        sift_pg_base::pg::borrow::PgSet::from_raw(one.cast()),
+                    )? && crate::plan::pb::join_star::join_path_always_read_first_rs(
                         PgRef::from_raw(a.cast()),
                         PgRef::from_raw(p_u64::<PgNode>(in_u64[2]).cast()),
-                        one.cast(),
+                        sift_pg_base::pg::borrow::PgSet::from_raw(one.cast()),
                         false,
                     )?;
                     out[0] = u64::from(!ok);

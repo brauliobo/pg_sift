@@ -22,7 +22,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::guarded;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg_layout;
@@ -439,8 +439,9 @@ pub(super) unsafe fn dimension_cost(arms: *mut PgList, input: *mut c_void) -> Re
         let dimension_cost: f64;
         let input_rows: u64;
         let r = crate::abi::pg_leaves::node_fields::relation(live(input)?);
-        savings = c_try(|| sift_agg_two_shared_savings(arms.cast()))?;
-        dimension_cost = c_try(|| sift_agg_two_dim_cost(arms.cast()))?;
+        let arms = PgListRef::from_raw(arms.cast());
+        savings = sift_agg_two_shared_savings(arms);
+        dimension_cost = sift_agg_two_dim_cost(arms)?;
         input_rows = r[5];
         Ok((savings, dimension_cost, input_rows))
     }
@@ -459,8 +460,11 @@ pub(super) unsafe fn fold_cost(
     groups: f64,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let hsel =
-            if having.is_null() { 1.0 } else { c_try(|| crate::host::sift_agg_quals_sel(t.root, having.cast(), 0))? };
+        let hsel = if having.is_null() {
+            1.0
+        } else {
+            crate::host::sift_agg_quals_sel(PgRef::from_raw(t.root), PgListRef::from_raw(having.cast()), 0)?
+        };
         let denom = if having.is_null() { 1.0 } else { hsel.max(1.0 / cells.max(1.0)) };
         let adj = (groups / denom).min(cells.max(1.0));
         let mut j = sift_pg_sys::pg::QualCost { startup: 0.0, per_tuple: 0.0 };
@@ -547,7 +551,7 @@ pub(super) unsafe fn group_expressions(
         let aggregate_exprs: *mut c_void;
         use crate::abi::pg_leaves::{node_fields, u64_p};
         let exprs = u64_p::<c_void>(node_fields::rel_target(live(output_rel)?)[1]);
-        group_exprs = c_try(|| sift_agg_group_exprs_of(root))?.cast();
+        group_exprs = sift_agg_group_exprs_of(PgRef::from_raw(root))?.as_ptr().cast();
         aggregate_exprs = c_try(|| crate::abi::pg_sys::list_concat_copy(exprs.cast(), having.cast()))?.cast();
         Ok((group_exprs, aggregate_exprs))
     }

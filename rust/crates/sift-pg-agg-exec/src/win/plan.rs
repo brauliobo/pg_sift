@@ -542,15 +542,10 @@ fn window_path<'a>(
         return Ok(());
     }
     let out_exprs: *const u8 = u64_p(node_fields::rel_target(unsafe { live(output_rel.as_ptr())? })[1]);
-    let mut best_wc: *const u8 = ptr::null();
     unsafe {
-        if !c_try(|| {
-            sift_agg_win_compatible_order(
-                wcs.as_ptr().cast(),
-                out_exprs.cast::<PgList>().cast_mut(),
-                (&raw mut best_wc).cast(),
-            )
-        })? {
+        let best =
+            sift_agg_win_compatible_order(PgListRef::from_raw(wcs.as_ptr()), PgListRef::from_raw(out_exprs.cast()))?;
+        let Some(best_ref) = best.and_then(|i| wcs.get(i)) else {
             if cut_asked(output_rel)? {
                 c_try(|| {
                     sift_agg_arm_refused_by(
@@ -560,9 +555,6 @@ fn window_path<'a>(
                     );
                 })?;
             }
-            return Ok(());
-        }
-        let Some(best_ref) = PgRef::from_raw(best_wc.cast()) else {
             return Ok(());
         };
         try_rel_sources(root, input_rel, |s, mode| window_try(root, input_rel, output_rel, s, wcs, best_ref, mode))?;

@@ -287,7 +287,7 @@ fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut Nod
     }
     Ok(())
 }
-pub(super) fn resolve_values_rtes_rs<'a>(
+pub(crate) fn resolve_values_rtes_rs<'a>(
     q: Option<PgRef<'a, sys::Query>>,
     outer_queries: PgListRef<'a, sys::Node>,
 ) -> Result<Option<PgRef<'a, sys::Query>>, SiftError> {

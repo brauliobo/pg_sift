@@ -26,7 +26,6 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
-use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::plan::upsert_fcol_rs;
@@ -352,16 +351,16 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNo
             }
             5 => {
                 let rel = plan_rel_impl(ap)?;
-                let mut rest = ptr::null_mut::<PgNode>();
-                // SAFETY: `p` and `a` are live planner pointers.
+                let mut rest = None;
                 let quals = unsafe {
-                    sift_agg_tests_contains_quals(
-                        p.cast(),
-                        crate::pg::node_ptr(a).cast(),
-                        PgRef::from_raw((&raw mut rest).cast()),
+                    crate::plan::pb::join_star::tests_contains_quals_rs(
+                        PgRef::from_raw(p.cast()),
+                        PgRef::from_raw(crate::pg::node_ptr(a)),
+                        &mut rest,
                     )
-                }
-                .map(|p| p.cast::<PgNode>())?;
+                }?
+                .map_or(ptr::null_mut(), PgRef::as_ptr);
+                let rest = rest.map_or(ptr::null_mut(), PgRef::as_ptr);
                 let tests = if !quals.is_null() && !rest.is_null() {
                     crate::plan::qual::contains::contains_quals((&raw const rel).cast(), rest.cast())?
                 } else {

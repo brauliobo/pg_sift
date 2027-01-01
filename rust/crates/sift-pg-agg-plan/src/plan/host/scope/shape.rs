@@ -14,10 +14,7 @@ use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::datum::type_generic;
-use crate::plan::pb::exports::card::{
-    sift_cte_resolve_values_rtes, sift_gset_having_safe, sift_gset_strip_bounded_arith,
-};
-use crate::plan::pb::exports::join::sift_agg_tests_split;
+use crate::plan::pb::exports::card::sift_gset_having_safe;
 use crate::plan::pb::exports::sift_agg_arm_refused_rows;
 use crate::plan::qual::filter;
 use crate::plan::qual::jsonb::{self, eval};

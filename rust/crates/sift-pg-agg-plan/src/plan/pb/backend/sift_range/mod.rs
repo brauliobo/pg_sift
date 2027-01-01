@@ -27,7 +27,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
-use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att};
+use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_lead_heap_att};
 use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::scope::pg::store;

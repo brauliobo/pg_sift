@@ -351,11 +351,9 @@ pub fn base_lead_att(
     value5: *mut PgNode,
     value6: *mut PgNode,
 ) -> Result<(u64, u64), SiftError> {
-    let lead = {
-        unsafe {
-            pg_try_call(|| (ext::sift_agg_base_lead_att((value3) as u32, (value4) != 0, value5.cast())) as i64 as u64)
-        }?
-    };
+    let lead = crate::plan::pb::cost_share::base_lead_att(value3 as u32, value4 != 0, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(value5.cast())
+    })? as i64 as u64;
     join_key_share(a, b, lead, [value0, value1, value6])
 }
 pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
