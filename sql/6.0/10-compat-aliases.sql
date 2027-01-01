@@ -5,7 +5,7 @@
 
 -- @deprecated sift.check
 CREATE OR REPLACE FUNCTION sift.verify(index regclass, heapallindexed bool DEFAULT false) RETURNS void
-	AS 'MODULE_PATHNAME', 'sift_verify' LANGUAGE C STRICT VOLATILE;
+	AS 'MODULE_PATHNAME', 'sift_check_raise' LANGUAGE C STRICT VOLATILE;
 
 -- @deprecated sift.check
 CREATE OR REPLACE FUNCTION sift.col_verify(index regclass, heapallindexed bool DEFAULT false) RETURNS void

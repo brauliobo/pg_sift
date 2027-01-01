@@ -14,6 +14,8 @@ use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};
 use crate::host::maxalign64 as maxalign;
 use crate::host::sift_scope_spans_valid;
+use crate::preagg::pdl::derived_run::sift_host_derived_rel_oid;
+use crate::preagg::pdl::preagg::sift_host_preagg_is_parallel_worker;
 use crate::preagg::pdl::{PDL_ELEVEL_WARNING, PDL_ERR_OBJ_NOT_IN_STATE, ereport_pg, rel_name};
 use crate::scope::store::chunk::cow::{CScopeCowSpan, sift_rs_f2b_cow_open};
 use crate::scope::store::chunk::tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid};
@@ -31,6 +33,7 @@ use sift_f2_scope_store::chunk_wire::missing_mask_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::ffi::CString;
+pub(crate) const OPEN_CHECK_EM: u32 = 4;
 /* ---- pack & chunk_tree_open ---- */
 unsafe extern "C" fn ctree_close_cb(_arg: *mut c_void) {}
 unsafe extern "C" fn ctree_trim_cb(arg: *mut c_void) {
@@ -246,7 +249,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         }
         let spans = opt_slice(r.em_spans, r.nem_spans as usize);
         let obj = Section::shared(ptr::from_mut(r), r.rawlen);
-        if sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), obj, flags)? {
+        if sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), obj, flags & !OPEN_CHECK_EM)? {
             let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
             let sec = m.entity_month.get();
             if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0
@@ -254,13 +257,23 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             {
                 m.entity_month.set(Section::EMPTY);
                 m.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
-                ereport_pg(
-                    PDL_ELEVEL_WARNING,
-                    PDL_ERR_OBJ_NOT_IN_STATE,
-                    &format!("ignoring damaged entity-month summary in sift index \"{}\"", rel_name(rel)),
-                    None,
-                    Some("Run REINDEX INDEX on the sift_scope index to rebuild the summary."),
-                )?;
+                if flags & OPEN_CHECK_EM != 0 {
+                    return sift_pg_corrupt(
+                        rel,
+                        c"Entity-month section damaged by an older version. REINDEX the index.".as_ptr(),
+                    );
+                }
+                if !sift_host_preagg_is_parallel_worker()
+                    && super::open::first_em_warning(sift_host_derived_rel_oid(rel))
+                {
+                    ereport_pg(
+                        PDL_ELEVEL_WARNING,
+                        PDL_ERR_OBJ_NOT_IN_STATE,
+                        &format!("ignoring damaged entity-month summary in sift index \"{}\"", rel_name(rel)),
+                        None,
+                        Some("Run REINDEX INDEX on the sift_scope index to rebuild the summary."),
+                    )?;
+                }
             }
             m.chunk_reader = r_raw.cast();
             m.chunk_close = (ctree_close_cb as *const u8).cast();

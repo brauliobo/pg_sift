@@ -9,7 +9,7 @@ use crate::shared::SiftPartDesc;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use sift_host::SiftError;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 #[derive(Copy, Clone)]
 pub(crate) struct UnnamedPart {
     pub desc: SiftPartDesc,
@@ -29,7 +29,17 @@ struct ReadHold {
 }
 sift_pg_base::pg_backend_local! {
     static HELD: RefCell<BTreeMap<usize, ReadHold>> = const { RefCell::new(BTreeMap::new()) };
+    static WARNED_EM: RefCell<BTreeSet<u32>> = const { RefCell::new(BTreeSet::new()) };
     static CALLBACKS: Cell<bool> = const { Cell::new(false) };
+}
+fn ensure_callbacks() {
+    if !CALLBACKS.with(|registered| registered.replace(true)) {
+        sift_pg_bridge_register_cbs();
+    }
+}
+pub(crate) fn first_em_warning(oid: u32) -> bool {
+    ensure_callbacks();
+    WARNED_EM.with(|warned| warned.borrow_mut().insert(oid))
 }
 fn with_held<R>(f: impl FnOnce(&mut BTreeMap<usize, ReadHold>) -> R) -> R {
     HELD.with(|held| f(&mut held.borrow_mut()))
@@ -58,9 +68,7 @@ impl BridgeRead {
         if self.update(|held| held.pin.is_some())? {
             return Ok(());
         }
-        if !CALLBACKS.with(|registered| registered.replace(true)) {
-            sift_pg_bridge_register_cbs();
-        }
+        ensure_callbacks();
         let (mut lock_rel, mut subxid) = (0, 0);
         // SAFETY: `of` takes live parts, whose relation is open.
         unsafe { sift_pg_bridge_pin_rel((*self.0).rel, &mut lock_rel, &mut subxid) }?;
@@ -91,6 +99,7 @@ impl BridgeRead {
 }
 pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
     crate::ffi_catch_or!((), {
+        WARNED_EM.with(|warned| warned.borrow_mut().clear());
         with_held(|held| held.values_mut().for_each(|read| read.pin = None));
     });
 }

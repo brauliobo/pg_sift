@@ -24,6 +24,7 @@ use crate::f2::scope::store::bridge_rt::{
     sift_f2s_lineage_consumer_set_version,
 };
 use crate::f2::scope::store::cow::api::sift_f2_scope_open_part;
+use crate::f2::scope::store::ctree_open_rt::OPEN_CHECK_EM;
 use crate::f2::scope::store::cur_rt::{sift_derived_lock_inputs, sift_f2s_scope_tables_unlock};
 use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
@@ -265,7 +266,7 @@ pub unsafe fn sift_host_derived_check_scope_part(
 ) {
     unsafe {
         let scope = host_alloc_bytes(SCOPE_META_BYTES, true).cast::<u8>();
-        if !sift_f2_scope_open_part(index, part, scope.cast(), 0) {
+        if !sift_f2_scope_open_part(index, part, scope.cast(), OPEN_CHECK_EM) {
             sift_host_free(scope);
             sift_host_derived_corrupt(index, c"The scope summary of the derived index is damaged.".as_ptr());
         }

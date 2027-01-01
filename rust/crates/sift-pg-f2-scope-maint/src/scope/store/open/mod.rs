@@ -6,9 +6,9 @@ mod layout;
 mod named;
 mod source;
 mod view;
-pub(crate) use self::bridge_read::BridgeRead;
 #[cfg(feature = "testing")]
 pub(crate) use self::bridge_read::UnnamedPart;
+pub(crate) use self::bridge_read::{BridgeRead, first_em_warning};
 pub use self::bridge_read::{sift_rs_f2b_bridge_subxact_end, sift_rs_f2b_bridge_unlink, sift_rs_f2b_bridge_xact_end};
 pub use self::handle::*;
 pub use self::layout::*;

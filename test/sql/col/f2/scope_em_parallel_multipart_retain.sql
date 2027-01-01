@@ -261,6 +261,7 @@ CREATE INDEX facts_scope ON facts USING sift_scope (member_id, event_date) WITH 
     measures = 'dim1, dim2, metrics.*: [6.0, 8.0]'
 );
 
+SELECT sift.verify('facts_scope') \g /dev/null
 SELECT pg_temp.check_summary('dense_month', $q$
 SELECT r.key, count(*) AS n_rows, count(DISTINCT f.member_id) AS n_members
 FROM facts f CROSS JOIN LATERAL jsonb_each(f.metrics) r
