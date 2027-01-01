@@ -586,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     (&raw mut lead_ps).cast(),
                     smap,
                     slab_shared,
-                );
+                )?;
                 sift_f2pg_two_rstat_inc(15, 1);
                 let mut run_ok = true;
                 while let Some(bp) = begin_and_pull_next(lead, snap, (&raw const lead_ps).cast())? {

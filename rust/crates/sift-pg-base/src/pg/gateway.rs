@@ -40,29 +40,7 @@ pub fn palloc0_checked(bytes: usize) -> Result<*mut u8, SiftError> {
     pg_alloc_cur(bytes, true)
 }
 
-/// Allocates `bytes` (at least 1) bytes aligned to `align` in `cx` (or
-/// `CurrentMemoryContext` when null) without `ereport(ERROR)`.
-///
-/// `align` must be `0` (default PG alignment) or a power of two.
-#[inline]
-pub fn palloc_aligned_in_checked(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
-    if align != 0 && !align.is_power_of_two() {
-        return Err(SiftError::invalid("palloc_aligned_checked: alignment must be a power of two"));
-    }
-    let mut eb = SiftErrBuf::default();
-    let sz = bytes.max(1);
-    // SAFETY: `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` and populates `eb` on null return.
-    let ptr = unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, align, zero, &mut eb) };
-    if ptr.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(ptr)
-}
+pub use super::mem::palloc_aligned_in_checked;
 
 /// Allocates `bytes` (at least 1) bytes aligned to `align` in `CurrentMemoryContext`
 /// without `ereport(ERROR)`.

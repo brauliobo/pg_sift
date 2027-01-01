@@ -515,3 +515,20 @@ fn a_pointer_and_a_count_become_one_slice() {
     }
     assert_eq!(values, [1, 2, 9]);
 }
+
+#[test]
+fn failed_scan_allocation_stops_before_initialization() {
+    with_context(|context| {
+        let cx = context.mcxt();
+        FAIL_ALLOC.set(true);
+        let mut initialized = false;
+        let result = (|| {
+            let _cursor = sift_pg_base::pg::gateway::palloc_aligned_in_checked(cx.as_ptr(), 128, 8, true)?;
+            initialized = true;
+            Ok(())
+        })();
+        assert_eq!(result, Err(sift_host::SiftError::oom("failed", "")));
+        assert!(!initialized);
+        assert_eq!(chunks_in(cx), 0);
+    });
+}

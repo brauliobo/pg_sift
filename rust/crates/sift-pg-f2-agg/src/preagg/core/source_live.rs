@@ -420,7 +420,7 @@ pub(crate) unsafe fn live_parts_inner(
         })?;
         sift_pg_pp_note_stat(105);
         let pn = parts.n.max(0) as usize;
-        let units = pg_alloc_cur(pn.max(1) * size_of::<CLivePart>(), false).cast::<CLivePart>();
+        let units = pg_alloc_cur(pn.max(1) * size_of::<CLivePart>(), false)?.cast::<CLivePart>();
         let pl = &**plan;
         let plan_view = crate::views::PlanView::from_ref(pl);
         let mut n = 0usize;

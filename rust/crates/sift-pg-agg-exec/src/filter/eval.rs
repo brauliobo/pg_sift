@@ -1,4 +1,4 @@
-use crate::abi::vec::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in};
+use crate::abi::vec::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
@@ -12,6 +12,7 @@ use sift_agg_exec::filter::{
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -173,51 +174,52 @@ fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMemCtx) {
     unsafe {
-        let s = &mut *set;
-        let n = s.n as usize;
-        if n == 0 || s.values.is_null() {
-            return;
-        }
-        let vals = crate::guard::opt_slice_mut(s.values, n);
-        let kind = s.kind;
-        if n <= 16 {
-            if n > 1 {
-                vals.sort_by(|a, b| match value_cmp(kind, a, b) {
-                    c if c < 0 => Ordering::Less,
-                    c if c > 0 => Ordering::Greater,
-                    _ => Ordering::Equal,
-                });
+        let result = (|| -> Result<(), sift_host::SiftError> {
+            let s = &mut *set;
+            let n = s.n as usize;
+            if n == 0 || s.values.is_null() {
+                return Ok(());
             }
-            return;
-        }
-        let mut cap = 32u32;
-        while (cap as usize) < n * 2 {
-            cap <<= 1;
-        }
-        s.mask = cap - 1;
-        let lookup_p = host_alloc_in(cx, (cap as usize) * size_of::<u32>(), 8, true).cast::<u32>();
-        s.lookup = lookup_p;
-        if lookup_p.is_null() {
-            return;
-        }
-        let lookup = crate::guard::opt_slice_mut(lookup_p, cap as usize);
-        for (i, val) in vals.iter().enumerate() {
-            let mut slot = value_hash(kind, val) & s.mask;
-            while let Some(&entry) = lookup.get(slot as usize) {
-                if entry == 0 {
-                    break;
+            let vals = crate::guard::opt_slice_mut(s.values, n);
+            let kind = s.kind;
+            if n <= 16 {
+                if n > 1 {
+                    vals.sort_by(|a, b| match value_cmp(kind, a, b) {
+                        c if c < 0 => Ordering::Less,
+                        c if c > 0 => Ordering::Greater,
+                        _ => Ordering::Equal,
+                    });
                 }
-                if let Some(existing) = vals.get((entry - 1) as usize)
-                    && value_cmp(kind, val, existing) == 0
-                {
-                    break;
+                return Ok(());
+            }
+            let mut cap = 32u32;
+            while (cap as usize) < n * 2 {
+                cap <<= 1;
+            }
+            s.mask = cap - 1;
+            let lookup_p = alloc_typed_in::<u32>(cx, cap as usize, true)?;
+            s.lookup = lookup_p;
+            let lookup = crate::guard::opt_slice_mut(lookup_p, cap as usize);
+            for (i, val) in vals.iter().enumerate() {
+                let mut slot = value_hash(kind, val) & s.mask;
+                while let Some(&entry) = lookup.get(slot as usize) {
+                    if entry == 0 {
+                        break;
+                    }
+                    if let Some(existing) = vals.get((entry - 1) as usize)
+                        && value_cmp(kind, val, existing) == 0
+                    {
+                        break;
+                    }
+                    slot = (slot + 1) & s.mask;
                 }
-                slot = (slot + 1) & s.mask;
+                if let Some(dst) = lookup.get_mut(slot as usize) {
+                    *dst = (i as u32) + 1;
+                }
             }
-            if let Some(dst) = lookup.get_mut(slot as usize) {
-                *dst = (i as u32) + 1;
-            }
-        }
+            Ok(())
+        })();
+        sift_pg_base::pg::error::callback_result(result)
     }
 }
 fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {

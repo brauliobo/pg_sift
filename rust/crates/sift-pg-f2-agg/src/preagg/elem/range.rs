@@ -301,42 +301,40 @@ pub unsafe fn sift_agg_preagg_range_match_month(
     match_rows: *mut *mut u32,
     match_cap: *mut u32,
     nmatch: &mut u32,
-) -> bool {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> {
+    Ok(unsafe {
         *nmatch = 0;
         sift_pg_base::guard::write_opt(use_month_cells, false);
         if o.is_null() || dim.is_null() || range_leaf < 0 {
-            return false;
+            return Ok(false);
         }
         let or = &*o;
         let phys = or.offer_leaf(range_leaf);
         let schema = &*or.schema;
         let def = &opt_slice(schema.cols_ptr(), (range_leaf as usize) + 1)[range_leaf as usize];
         if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT {
-            return false;
+            return Ok(false);
         }
         if def_has_kinds(def) {
-            return false;
+            return Ok(false);
         }
         let nrng = crate::abi_readers::rdim_nrng(dim);
         if nrng == 0 {
-            return true;
+            return Ok(true);
         }
         let mut part_z = SiftZone::default();
         let mut z = ptr::null();
         let mut empty = false;
         if !sift_agg_preagg_load_range_zone(o, pcx, phys, pb, &mut part_z, &mut z, &mut empty) {
-            return false;
+            return Ok(false);
         }
         if empty {
-            return true;
+            return Ok(true);
         }
         if z.is_null() {
-            return false;
+            return Ok(false);
         }
-        if !crate::common::ensure_u32_buf(pcx, match_rows, match_cap, nrng) {
-            return false;
-        }
+        crate::common::ensure_u32_buf(pcx, match_rows, match_cap, nrng)?;
         let zr = &*z;
         let zmin = zr.min_bits as i64;
         let zmax = zr.max_bits as i64;
@@ -347,13 +345,13 @@ pub unsafe fn sift_agg_preagg_range_match_month(
         if !straddle {
             if nm > 1 && distinct_pay {
                 if !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, mrows, nm) {
-                    return false;
+                    return Ok(false);
                 }
             }
-            return true;
+            return Ok(true);
         }
         if cd.is_null() || month_dim < 0 {
-            return false;
+            return Ok(false);
         }
         let md = month_dim as usize;
         let cdr = &*cd;
@@ -364,12 +362,12 @@ pub unsafe fn sift_agg_preagg_range_match_month(
             || zmin < SIFT_PAG_MONTH_DAY_MIN
             || zmax > SIFT_PAG_MONTH_DAY_MAX
         {
-            return false;
+            return Ok(false);
         }
         if is_date_day_dim(kind) {
             if distinct_pay {
                 if !range_day_pairs_distinct_ok(dim, zmin, zmax, rpay, nkeys) {
-                    return false;
+                    return Ok(false);
                 }
             }
         } else {
@@ -384,19 +382,19 @@ pub unsafe fn sift_agg_preagg_range_match_month(
                     continue;
                 }
                 if lo > min_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo) {
-                    return false;
+                    return Ok(false);
                 }
                 if hi < max_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi) {
-                    return false;
+                    return Ok(false);
                 }
             }
             if distinct_pay {
                 if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
-                    return false;
+                    return Ok(false);
                 }
                 for m in z_mlo..=z_mhi {
                     if !sift_agg_preagg_month_cell_matches(dim, m, true, rpay, nkeys, mrows, nmatch) {
-                        return false;
+                        return Ok(false);
                     }
                 }
             }
@@ -404,7 +402,7 @@ pub unsafe fn sift_agg_preagg_range_match_month(
         *nmatch = 0;
         sift_pg_base::guard::write_opt(use_month_cells, true);
         true
-    }
+    })
 }
 pub unsafe fn sift_agg_preagg_mapped_masks_pass(
     cdim: *const c_int,

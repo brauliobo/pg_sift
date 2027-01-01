@@ -286,7 +286,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 views.as_ptr(),
                 decided.as_ptr(),
                 c_int::from(act_rows[i]),
-            ) as u8;
+            )? as u8;
         }
         let mut res_active = [0u64; SIFT_CFILT_WORDS + 2];
         let (res_n, has_maybe) = apply_residual_verdicts(

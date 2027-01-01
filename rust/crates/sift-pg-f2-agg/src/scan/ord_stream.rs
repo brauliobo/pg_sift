@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, err_status, host_alloc_in, host_realloc_ptr, result_to_status};
+use crate::common::{call_eb, err_status, result_to_status};
 use crate::leaf::pg::{
     sift_f2as_pg_err_raise, sift_f2as_pg_ord_check_interrupts, sift_f2as_pg_ord_native_order_matches,
     sift_f2as_pg_ord_sort_begin, sift_f2as_pg_phase, sift_f2as_pg_scan_errctx, sift_f2as_pg_tuplesort_op,
@@ -20,6 +20,8 @@ use sift_abi::heap::{heapify, sift_down};
 use sift_abi::{HostF2Scan, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::ord_fan_in_window;
 use sift_host::SiftError;
+use sift_pg_base::pg::gateway::repalloc_checked;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct COrdMark {
@@ -283,9 +285,9 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErr
             let ncur = ordered.ncur;
             let need = (ncur.max(1) as usize) * size_of::<COrdPos>();
             let pos_ptr = if ordered.mark.pos.is_null() {
-                host_alloc_in(state.cx, need, 8, false).cast::<COrdPos>()
+                palloc_aligned_in_checked(state.cx, need, 8, false)?.cast::<COrdPos>()
             } else {
-                host_realloc_ptr(ordered.mark.pos.cast(), need).cast::<COrdPos>()
+                repalloc_checked(ordered.mark.pos.cast(), need)?.cast::<COrdPos>()
             };
             ordered.mark = COrdMark {
                 valid: true,

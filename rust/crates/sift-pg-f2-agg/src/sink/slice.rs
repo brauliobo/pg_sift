@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 pub use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
@@ -19,6 +19,7 @@ use sift_pg_agg_exec::{
 };
 pub(crate) use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 pub use sift_pg_f2_storage::consts::SIFT_F2_PULL_MAX_CHILD;
 pub use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
@@ -251,10 +252,7 @@ pub(crate) unsafe fn granule_tags(p: *mut CSiftF2Pull, i: c_int) -> Result<*cons
         if slot.is_null() {
             let gcx = pf::<*mut HostMemCtx>(p, OFF_GCX);
             let n = pf::<u32>(p, OFF_N).max(1) as usize;
-            let buf = host_alloc_in(gcx, n, 1, false);
-            if buf.is_null() {
-                return Ok(ptr::null());
-            }
+            let buf = palloc_aligned_in_checked(gcx, n, 1, false)?;
             let leaf = opt_slice(pspec(p).col, idx + 1)[idx].leaf;
             let gv = p.byte_add(OFF_GV).cast();
             call_eb(|eb| sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, eb))?;

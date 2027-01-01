@@ -1,4 +1,5 @@
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::alloc_typed;
+
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bind_map_aggs, sift_f2e_pg_map_match_cell, sift_f2e_pg_pb_map_fold_view, sift_f2e_pg_pb_set_map_dim,
     sift_f2e_pg_preagg_merge_cells,
@@ -8,7 +9,6 @@ use crate::preagg::elem::CSiftPreaggGranPrefix;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::format::SIFT_PCUBE_LIST;
@@ -87,18 +87,15 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         let (gr, or) = (&*gran, &*o);
         let na = naggs as usize;
         let cap = (gr.ncells as usize) + 1;
-        let cells = host_alloc_in(ptr::null_mut(), cap * size_of::<c_int>(), 4, false).cast::<c_int>();
-        let acc = host_alloc_in(ptr::null_mut(), cap * na * size_of::<Acc>(), 8, true).cast::<Acc>();
-        if cells.is_null() || acc.is_null() {
-            return Ok(false);
-        }
+        let cells = alloc_typed::<c_int>(cap, false)?;
+        let acc = alloc_typed::<Acc>(cap * na, true)?;
         let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
         let mut ncells = 0usize;
         for i in 0..gr.ncells as usize {
             let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
             let grph = &*grp;
-            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, &*o, grp) {
+            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, &*o, grp)? {
                 continue;
             }
             let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;

@@ -36,8 +36,13 @@ pub fn sift_f2_leaf_type(d: &SiftColDef) -> u8 {
 fn leaf_kind(d: &SiftColDef) -> LeafKind {
     LeafKind { json_tag: sift_f2_leaf_type(d), numeric: d.col_type == SIFT_COLT_NUMERIC }
 }
-unsafe fn str_verdict_in(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
-    unsafe {
+unsafe fn str_verdict_in(
+    ps: *mut CSiftPredSet,
+    p: *const SiftColPred,
+    s: *const c_char,
+    len: u32,
+) -> Result<u32, SiftError> {
+    Ok(unsafe {
         let pr = &*p;
         match pr.op {
             SIFT_COL_CMP_IPREFIX | SIFT_COL_CMP_IEQ => {
@@ -48,7 +53,7 @@ unsafe fn str_verdict_in(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const
                 if !ps.is_null() {
                     let psr = &mut *ps;
                     if psr.iin.is_null() {
-                        psr.iin = iin_set_new_in(psr.cx, p);
+                        psr.iin = iin_set_new_in(psr.cx, p)?;
                     }
                     sift_f2_iin_test(psr.iin, s, len)
                 } else {
@@ -63,20 +68,23 @@ unsafe fn str_verdict_in(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const
                 sift_f2_arr_match(aq, s.cast::<u8>(), len, pr.op == SIFT_COL_CMP_ARR_CONTAINS)
             }
             _ => {
-                if sift_f2_str_pred_in(ps, p, s, len) {
+                if sift_f2_str_pred_in(ps, p, s, len)? {
                     SIFT_LIKE_YES
                 } else {
                     SIFT_LIKE_NO
                 }
             }
         }
-    }
+    })
 }
 pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
-    if p.is_null() {
-        return SIFT_LIKE_NO;
+    unsafe {
+        if p.is_null() {
+            return SIFT_LIKE_NO;
+        }
+        let result = str_verdict_in(ptr::null_mut(), p, s, len);
+        sift_pg_base::pg::error::callback_result(result)
     }
-    unsafe { str_verdict_in(ptr::null_mut(), p, s, len) }
 }
 #[inline]
 unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
@@ -224,8 +232,8 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
         if nalt > 0 || (*t).verdict == SIFT_COLW_NONE as u32 { V_NO } else { V_MAYBE }
     }
 }
-unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> u32 {
-    unsafe {
+unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> Result<u32, SiftError> {
+    Ok(unsafe {
         let wide = !cv.tag.is_null() && *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB;
         let (s, len) = if !cv.dcode.is_null() {
             let code = (*cv.dcode.add(r)) as usize;
@@ -242,10 +250,10 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         };
         let op = (*p).op;
         if op == SIFT_COL_CMP_IN || op == SIFT_COL_CMP_NOTIN {
-            return if sift_f2_str_pred_in(ps, p, s, len) { V_YES } else { V_NO };
+            return Ok(if sift_f2_str_pred_in(ps, p, s, len)? { V_YES } else { V_NO });
         }
-        str_verdict_in(ps, p, s, len)
-    }
+        str_verdict_in(ps, p, s, len)?
+    })
 }
 pub unsafe fn sift_f2_pred_row(
     d: *const SiftColDef,
@@ -253,42 +261,42 @@ pub unsafe fn sift_f2_pred_row(
     ps: *mut CSiftPredSet,
     cv: *const CColView,
     r: c_int,
-) -> u32 {
-    unsafe {
+) -> Result<u32, SiftError> {
+    Ok(unsafe {
         if d.is_null() || p.is_null() || cv.is_null() || r < 0 {
-            return V_MAYBE;
+            return Ok(V_MAYBE);
         }
         let idx = r as usize;
         let (dr, pr, cvr) = (&*d, &*p, &*cv);
         if pr.op == SIFT_COL_CMP_KEY_EXISTS {
-            return if *cvr.keyp.add(idx) { V_YES } else { V_NO };
+            return Ok(if *cvr.keyp.add(idx) { V_YES } else { V_NO });
         }
         let isnull = *cvr.isnull.add(idx);
         let tag = if cvr.tag.is_null() { 0 } else { *cvr.tag.add(idx) };
         let cell = Cell { isnull, tag };
         if pr.op == SIFT_COL_CMP_JSON_TYPE {
-            return cell.json_type_in(leaf_kind(dr), (*pr.vals).v.i).code();
+            return Ok(cell.json_type_in(leaf_kind(dr), (*pr.vals).v.i).code());
         }
         let nulls = NullTest { op: pr.op, unheld_passes: pr.exc_pass };
         if let Some(verdict) = nulls.verdict(leaf_kind(dr), cell) {
-            return verdict.code();
+            return Ok(verdict.code());
         }
         if pr.op == SIFT_COL_CMP_SHAPE {
-            return shape_row(pr, cv, idx);
+            return Ok(shape_row(pr, cv, idx));
         }
         if sift_f2_undecided(d, p) {
-            return V_MAYBE;
+            return Ok(V_MAYBE);
         }
         if cvr.kind == SIFT_CELL_STR {
-            return str_row(p, ps, cvr, idx);
+            return Ok(str_row(p, ps, cvr, idx)?);
         }
         if pr.op == SIFT_COL_CMP_IN || pr.op == SIFT_COL_CMP_NOTIN {
             let hit = if cvr.kind == SIFT_CELL_INT {
                 sift_f2_in_i64(ps, p, *cvr.i.add(idx))
             } else {
-                sift_f2_in_f8(ps, p, *cvr.f.add(idx))
+                sift_f2_in_f8(ps, p, *cvr.f.add(idx))?
             };
-            return if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO };
+            return Ok(if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO });
         }
         let ord = if cvr.kind == SIFT_CELL_INT {
             (*cvr.i.add(idx)).cmp(&(*pr.vals).v.i)
@@ -296,7 +304,7 @@ pub unsafe fn sift_f2_pred_row(
             pg_f8_cmp(*cvr.f.add(idx), (*pr.vals).v.f).cmp(&0)
         };
         compare_verdict(pr.op, ord)
-    }
+    })
 }
 pub unsafe fn sift_f2_pred_int_refuse(
     d: *const SiftColDef,
@@ -328,13 +336,26 @@ pub unsafe fn sift_f2_pred_refuse(
     cv: *const CColView,
     n: c_int,
     sel: *mut u64,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if sel.is_null() || sift_f2_pred_int_refuse(d, p, cv, n, sel) {
-            return;
+            return Ok(());
         }
         let rows = opt_slice_mut(sel, (n.max(0) as usize).div_ceil(64));
-        retain_rows(rows, |r| sift_f2_pred_row(d, p, ps, cv, r as c_int) != V_NO);
+        let mut result = Ok(());
+        retain_rows(rows, |r| {
+            if result.is_err() {
+                return true;
+            }
+            match sift_f2_pred_row(d, p, ps, cv, r as c_int) {
+                Ok(v) => v != V_NO,
+                Err(e) => {
+                    result = Err(e);
+                    true
+                }
+            }
+        });
+        result
     }
 }
 pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: *mut SiftColPred, n: c_int) -> c_int {

@@ -201,14 +201,7 @@ pub unsafe fn mcxt_create_small(parent: *mut HostMemCtx, name: &'static CStr) ->
     Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(parent) }, name)?.into_raw())
 }
 pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let sz = bytes.max(1);
-    // SAFETY: `sift_host_alloc` returns a valid pointer of `sz` bytes or null with `eb` populated.
-    let ptr = unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, 0, zero, &mut eb) };
-    if ptr.is_null() {
-        return Err(crate::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
-    }
-    Ok(ptr.cast::<u8>())
+    super::mem::palloc_aligned_in_checked(cx, bytes, 0, zero)
 }
 #[inline]
 pub fn pg_alloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {

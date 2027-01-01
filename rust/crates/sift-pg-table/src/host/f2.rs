@@ -22,7 +22,7 @@ rs_unsafe fn sift_f2_pred_refuse(
     cv: *const CColView,
     n: c_int,
     sel: *mut u64,
-);
+) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) -> *mut CSiftPredSet;
 rs_unsafe fn sift_f2_store_par_stream(
     s: *mut c_void,

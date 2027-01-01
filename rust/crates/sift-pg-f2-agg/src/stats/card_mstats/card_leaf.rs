@@ -4,7 +4,7 @@ use super::card::{
     choose_parts,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{ScanRelation, sift_f2e_pg_part_read_sec, sift_pg_scan_rel_meta};
 use crate::stats::card_shm::card_shm_update_col_impl;
@@ -19,6 +19,7 @@ use sift_f2_agg::card_fold::scale_card_leaf_counts;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
@@ -309,8 +310,12 @@ fn fill_leaf(cs: &mut F2ColCardStats, lf: &LeafFold, zf: &ZoneFold, all_parts: b
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
-pub(super) unsafe fn copy_chosen_parts(fv: &mut CF2CardView, chosen: &[CardPart], ncols: usize) -> u64 {
-    unsafe {
+pub(super) unsafe fn copy_chosen_parts(
+    fv: &mut CF2CardView,
+    chosen: &[CardPart],
+    ncols: usize,
+) -> Result<u64, sift_host::SiftError> {
+    Ok(unsafe {
         let (cx, mut granules) = (fv.cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
             let fp = &mut fv.chosen[k];
@@ -318,18 +323,18 @@ pub(super) unsafe fn copy_chosen_parts(fv: &mut CF2CardView, chosen: &[CardPart]
             fp.part_id = ch.part_id;
             fp.rows = ch.rows;
             fp.ng = ch.ng;
-            fp.gnrows = host_alloc_in(cx, (fp.ng.max(1) as usize) * size_of::<u32>(), 4, false).cast::<u32>();
+            fp.gnrows = alloc_typed_in::<u32>(cx, fp.ng.max(1) as usize, false)?;
             for g in 0..(fp.ng as usize) {
                 *fp.gnrows.add(g) = (*ch.dir.add(g)).nrows as u32;
             }
             if !ch.phys.is_null() {
-                fp.phys = host_alloc_in(cx, ncols.max(1) * size_of::<i16>(), 2, false).cast::<i16>();
+                fp.phys = alloc_typed_in::<i16>(cx, ncols.max(1), false)?;
                 sift_pg_base::guard::copy_opt(ch.phys, fp.phys, ncols);
             }
             granules += u64::from(ch.ng);
         }
         granules
-    }
+    })
 }
 pub(super) unsafe fn count_and_choose_parts(
     rel: *mut HostRel,
@@ -370,7 +375,7 @@ unsafe fn hydrate_chosen(
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let (total_parts, nchosen, _) =
             count_and_choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, false)?;
-        let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
+        let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize)?;
         if fv.has_shm_key
             && (plan.manifest_version() != fv.shm_key.manifest_version || granules != u64::from(fv.granules))
         {
@@ -437,14 +442,11 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             && stride > 0
                             && u64::from(n_samp - 1) * u64::from(stride) < lf.z.len() as u64
                         {
-                            let cz = host_alloc_in(fv.cx, (n_samp as usize) * size_of::<CSiftCardZone>(), 8, false)
-                                .cast::<CSiftCardZone>();
-                            if !cz.is_null() {
-                                for (i, &z) in lf.z.iter().step_by(stride as usize).take(n_samp as usize).enumerate() {
-                                    *cz.add(i) = z;
-                                }
-                                *fv.col_zones.add(col as usize) = cz;
+                            let cz = alloc_typed_in::<CSiftCardZone>(fv.cx, n_samp as usize, false)?;
+                            for (i, &z) in lf.z.iter().step_by(stride as usize).take(n_samp as usize).enumerate() {
+                                *cz.add(i) = z;
                             }
+                            *fv.col_zones.add(col as usize) = cz;
                         }
                     }
                     *fv.col_loaded.add(col as usize) = 1;

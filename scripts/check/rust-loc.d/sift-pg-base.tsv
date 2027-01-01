@@ -1,4 +1,4 @@
-13063
+13069
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -19,3 +19,4 @@
 +33	entry: accept typed relation kinds as #[pg_entry] parameters
 +16	a stop during a read by index no longer aborts the server, with its stop fault
 +15	a panic that aborts the process is written to stderr
++6	Bug fix: propagate aggregate allocation failures before scans lose rows or use null buffers

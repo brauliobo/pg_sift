@@ -1,6 +1,6 @@
 pub(crate) use super::member_map::{fill_member_impl, member_raise_expr_impl, member_raise_impl};
 use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
-use crate::common::{call_eb, host_alloc_in, host_realloc_ptr, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
     mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val, mem_jb_payload_member, mem_jb_test_key,
@@ -23,6 +23,8 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::gateway::repalloc_checked;
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_col::shred::exports::kept_jsonb_int;
 use sift_pg_f2_storage::storage::leaf;
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
@@ -98,10 +100,7 @@ pub(super) fn tests_key(c: &CAggCol) -> bool {
 pub(crate) unsafe fn member_new_impl(s: &CAggScan, c: *const CSiftAggCol) -> Result<*mut CAggMember, SiftError> {
     unsafe {
         let meta = sift_pg_scan_rel_meta(s.host.cast(), s.is_table)?;
-        let m = host_alloc_in(ptr::null_mut(), size_of::<CAggMember>(), 8, true).cast::<CAggMember>();
-        if m.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let m = alloc_typed::<CAggMember>(1, true)?;
         let mr = &mut *m;
         let sch = &*meta.schema;
         let defs = sch.cols_ptr();
@@ -178,14 +177,11 @@ pub(crate) unsafe fn doc_cache_get_impl(
             let ncap = if *cache_cap == 0 { 16 } else { *cache_cap * 2 };
             let bytes = (ncap as usize) * size_of::<CAggDocCacheEntry>();
             let new_ptr = if (*cache).is_null() {
-                host_alloc_in(batch_cx, bytes, 8, false)
+                palloc_aligned_in_checked(batch_cx, bytes, 8, false)?
             } else {
-                host_realloc_ptr((*cache).cast(), bytes)
+                repalloc_checked((*cache).cast(), bytes)?
             }
             .cast::<CAggDocCacheEntry>();
-            if new_ptr.is_null() {
-                return Ok(ptr::null_mut());
-            }
             *cache = new_ptr;
             *cache_cap = ncap;
         }

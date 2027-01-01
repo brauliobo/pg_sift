@@ -1,4 +1,4 @@
-use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status};
+use crate::common::{call_eb, err_status, finish_out, result_to_status};
 use crate::leaf::pg::{
     RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind, sift_f2as_pg_xid_cache_init,
     sift_r3_pg_cache_delete_context,
@@ -22,25 +22,39 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_STRVIEW};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
 static INDEX_HOST: CSiftF2PullHost =
     CSiftF2PullHost { advance: None, fill_slice: None, payload: None, end: None, visible: false };
-unsafe fn dup_host_array<T>(cx: *mut HostMemCtx, src: *const T, count: c_int, align: usize) -> *mut T {
+unsafe fn dup_host_array<T>(
+    cx: *mut HostMemCtx,
+    src: *const T,
+    count: c_int,
+    align: usize,
+) -> Result<*mut T, sift_host::SiftError> {
     if count <= 0 {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     let n = count as usize;
-    unsafe {
-        let dst = host_alloc_in(cx, n * size_of::<T>(), align, false).cast::<T>();
+    Ok(unsafe {
+        let dst = palloc_aligned_in_checked(cx, n * size_of::<T>(), align, false)?.cast::<T>();
         sift_pg_base::guard::copy_opt(src, dst, n);
         dst
-    }
+    })
 }
-unsafe fn alloc_pull_field<T>(p: *mut c_void, off: usize, cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) {
+unsafe fn alloc_pull_field<T>(
+    p: *mut c_void,
+    off: usize,
+    cx: *mut HostMemCtx,
+    n: usize,
+    align: usize,
+    zero: bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *pull_field_mut::<*mut T>(p, off) = host_alloc_in(cx, n * size_of::<T>(), align, zero).cast::<T>();
+        *pull_field_mut::<*mut T>(p, off) = palloc_aligned_in_checked(cx, n * size_of::<T>(), align, zero)?.cast::<T>();
     }
+    Ok(())
 }
 unsafe fn pull_new(
     rel: *mut HostRel,
@@ -52,10 +66,7 @@ unsafe fn pull_new(
         if cx.is_null() {
             return Ok(ptr::null_mut());
         }
-        let p = host_alloc_in(cx, SIFT_F2_PULL_SIZE, 8, true).cast::<u8>();
-        if p.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let p = palloc_aligned_in_checked(cx, SIFT_F2_PULL_SIZE, 8, true)?.cast::<u8>();
         let sp_in = *spec_in;
         let nc = sp_in.ncols.max(1) as usize;
         let nm = sp_in.nmasks.max(1) as usize;
@@ -70,25 +81,27 @@ unsafe fn pull_new(
         sift_f2as_pg_xid_cache_init(p.byte_add(OFF_XC).cast(), snap);
         let sp = &mut *pull_spec_mut_ptr(p.cast());
         *sp = sp_in;
-        sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);
-        sp.mask = dup_host_array(cx, sp_in.mask, sp_in.nmasks, 4);
-        sp.group = dup_host_array(cx, sp_in.group, sp_in.ngroups, 8);
-        alloc_pull_field::<CPullGroup>(p.cast(), OFF_GRP, cx, ng, 8, true);
-        *pull_field_mut::<*mut u8>(p.cast(), OFF_CUR) = host_alloc_in(cx, nc * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
-        alloc_pull_field::<bool>(p.cast(), OFF_CUR_ON, cx, nc, 1, true);
+        sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8)?;
+        sp.mask = dup_host_array(cx, sp_in.mask, sp_in.nmasks, 4)?;
+        sp.group = dup_host_array(cx, sp_in.group, sp_in.ngroups, 8)?;
+        alloc_pull_field::<CPullGroup>(p.cast(), OFF_GRP, cx, ng, 8, true)?;
+        *pull_field_mut::<*mut u8>(p.cast(), OFF_CUR) =
+            palloc_aligned_in_checked(cx, nc * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true)?;
+        alloc_pull_field::<bool>(p.cast(), OFF_CUR_ON, cx, nc, 1, true)?;
         *pull_field_mut::<*mut u8>(p.cast(), OFF_CHILD_CUR) =
-            host_alloc_in(cx, ng * SIFT_F2_PULL_MAX_CHILD * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
-        alloc_pull_field::<CSiftVec>(p.cast(), OFF_VEC, cx, nc, 8, true);
-        alloc_pull_field::<*mut u64>(p.cast(), OFF_VALID, cx, nc, 8, true);
-        alloc_pull_field::<*mut u64>(p.cast(), OFF_NAN, cx, nc, 8, true);
-        alloc_pull_field::<*mut i64>(p.cast(), OFF_BOOLS, cx, nc, 8, true);
-        alloc_pull_field::<CSiftVexprMaskIn>(p.cast(), OFF_MASKS, cx, nm, 8, true);
-        alloc_pull_field::<*mut u64>(p.cast(), OFF_MBITS, cx, nm, 8, true);
-        *pull_field_mut::<*mut u8>(p.cast(), OFF_MCUR) = host_alloc_in(cx, nm * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
-        alloc_pull_field::<bool>(p.cast(), OFF_MCUR_ON, cx, nm, 1, true);
-        alloc_pull_field::<CSiftF2ElemStream>(p.cast(), OFF_ES, cx, ng, 8, true);
-        alloc_pull_field::<*mut u8>(p.cast(), OFF_XTAG, cx, nc, 8, true);
-        alloc_pull_field::<c_int>(p.cast(), OFF_CHUNKS, cx, nchunks, 4, false);
+            palloc_aligned_in_checked(cx, ng * SIFT_F2_PULL_MAX_CHILD * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true)?;
+        alloc_pull_field::<CSiftVec>(p.cast(), OFF_VEC, cx, nc, 8, true)?;
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_VALID, cx, nc, 8, true)?;
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_NAN, cx, nc, 8, true)?;
+        alloc_pull_field::<*mut i64>(p.cast(), OFF_BOOLS, cx, nc, 8, true)?;
+        alloc_pull_field::<CSiftVexprMaskIn>(p.cast(), OFF_MASKS, cx, nm, 8, true)?;
+        alloc_pull_field::<*mut u64>(p.cast(), OFF_MBITS, cx, nm, 8, true)?;
+        *pull_field_mut::<*mut u8>(p.cast(), OFF_MCUR) =
+            palloc_aligned_in_checked(cx, nm * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true)?;
+        alloc_pull_field::<bool>(p.cast(), OFF_MCUR_ON, cx, nm, 1, true)?;
+        alloc_pull_field::<CSiftF2ElemStream>(p.cast(), OFF_ES, cx, ng, 8, true)?;
+        alloc_pull_field::<*mut u8>(p.cast(), OFF_XTAG, cx, nc, 8, true)?;
+        alloc_pull_field::<c_int>(p.cast(), OFF_CHUNKS, cx, nchunks, 4, false)?;
         *pull_field_mut::<*mut HostMemCtx>(p.cast(), OFF_CX) = cx;
         for (off, name) in
             [(OFF_ECX, c"sift f2 pull partition"), (OFF_PCX, c"sift f2 pull part"), (OFF_GCX, c"sift f2 pull granule")]
@@ -99,7 +112,7 @@ unsafe fn pull_new(
         Ok(p.cast())
     }
 }
-unsafe fn pull_vectors(p: *mut c_void) {
+unsafe fn pull_vectors(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
         let spec = pull_spec(p);
@@ -112,8 +125,8 @@ unsafe fn pull_vectors(p: *mut c_void) {
         let (kinds, mbits_arr) = (pull_field::<*const u32>(p, OFF_KINDS), pull_field::<*mut *mut u64>(p, OFF_MBITS));
         for (i, &cs) in sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize).iter().enumerate() {
             let es = crate::sink::slice::vec_cell_size(cs.vec_type);
-            let data = host_alloc_in(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
-            let val = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            let data = palloc_aligned_in_checked(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false)?;
+            let val = alloc_typed_in::<u64>(cx, VEC_WORDS, true)?;
             *valid_arr.add(i) = val;
             *vec_arr.add(i) = CSiftVec::from_parts(CSiftVecParts {
                 data: data.cast(),
@@ -132,17 +145,19 @@ unsafe fn pull_vectors(p: *mut c_void) {
             })
             .unwrap_or_else(|_| CSiftVec::empty_typed(cs.vec_type));
             if cs.nan {
-                *nan_arr.add(i) = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+                *nan_arr.add(i) = alloc_typed_in::<u64>(cx, VEC_WORDS, true)?;
             }
             if cs.vec_type == SVEC_STRVIEW && !cs.jtype && *kinds.add(cs.leaf as usize) == SIFT_CELL_INT {
                 *bools_arr.add(i) =
-                    host_alloc_in(cx, VEC_LEN * size_of::<i64>() + VEC_PAD, VEC_ALIGN, false).cast::<i64>();
+                    palloc_aligned_in_checked(cx, VEC_LEN * size_of::<i64>() + VEC_PAD, VEC_ALIGN, false)?
+                        .cast::<i64>();
             }
         }
         for m in 0..spec.nmasks.max(0) as usize {
-            *mbits_arr.add(m) = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            *mbits_arr.add(m) = alloc_typed_in::<u64>(cx, VEC_WORDS, true)?;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_r3_rs_pull_begin(
     rel: *mut HostRel,
@@ -166,7 +181,7 @@ pub unsafe fn sift_r3_rs_pull_begin(
             };
             drop(_old_mcxt);
             init_res?;
-            pull_vectors(p);
+            pull_vectors(p)?;
             Ok(p)
         })();
         match res {
@@ -194,7 +209,7 @@ pub unsafe fn sift_r3_rs_pull_begin_units(
             let init_res = pull_index_begin(p, &INDEX_HOST, true, staged);
             drop(_old_mcxt);
             init_res?;
-            pull_vectors(p);
+            pull_vectors(p)?;
             Ok(p)
         })();
         match res {
@@ -272,14 +287,14 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void) -> Result<(), sift_
         Ok(())
     }
 }
-pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
-    unsafe {
+pub(crate) unsafe fn zero_layout(p: *mut c_void) -> Result<CSiftArrayLayout, sift_host::SiftError> {
+    Ok(unsafe {
         let (gcx, n) = (pull_field::<*mut HostMemCtx>(p, OFF_GCX), pull_field::<u32>(p, OFF_N));
-        let zeros = host_alloc_in(gcx, ((n as usize) + 2) * size_of::<u32>(), 4, true).cast::<u32>();
+        let zeros = alloc_typed_in::<u32>(gcx, (n as usize) + 2, true)?;
         CSiftArrayLayout { n_parents: n, n_elems: 0, block_elem_off: zeros, lengths: zeros, offsets: zeros }
-    }
+    })
 }
-pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) {
+pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gu = g as usize;
         let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
@@ -287,12 +302,13 @@ pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) {
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         let n = (pull_field::<u32>(p, OFF_N)) as usize;
         gr.has_layout = false;
-        gr.lay = zero_layout(p);
+        gr.lay = zero_layout(p)?;
         gr.n_elems = 0;
-        gr.doc_valid = (host_alloc_in(gcx, (n.div_ceil(64) + 1) * size_of::<u64>(), 8, true)).cast::<u64>();
-        sift_f2_pull_empty_children(p, g);
+        gr.doc_valid = alloc_typed_in::<u64>(gcx, n.div_ceil(64) + 1, true)?;
+        sift_f2_pull_empty_children(p, g)?;
         poison_granule(p);
     }
+    Ok(())
 }
 pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {

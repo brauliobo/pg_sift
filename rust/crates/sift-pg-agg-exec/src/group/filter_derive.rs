@@ -240,7 +240,7 @@ pub(crate) unsafe fn bind_filters(
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
-    use crate::abi::pg_leaves::{c_try, pwt_pg_entry};
+    use crate::abi::pg_leaves::pwt_pg_entry;
     use crate::filter::pivot::sift_fmasks_create;
     unsafe {
         pwt_pg_entry(|| {
@@ -250,7 +250,7 @@ pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
             if g.nfilters == 0 {
                 return Ok(());
             }
-            g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?;
+            g.fmasks = sift_fmasks_create(g.cx, g.nfilters)?;
             g.clause = bind_filters(g.cx, g.spec, "the FILTER clause of the aggregate scan is not compiled")?.cast();
             group_derive_init(g_raw);
             Ok(())

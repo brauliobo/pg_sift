@@ -31,3 +31,20 @@ pub fn check_interrupts() -> Result<(), SiftError> {
         pg_try(|eb| sift_host_check_interrupts(eb))
     }
 }
+
+/// Finish a callback without an error parameter. Embedded calls keep the error for the enclosing guard.
+///
+/// # Safety
+/// PostgreSQL may raise here. No Rust value needing drop may be live across the callback.
+#[inline]
+pub unsafe fn callback_result<T: Copy + Default>(result: Result<T, SiftError>) -> T {
+    result.unwrap_or_else(|error| {
+        #[cfg(feature = "host-pg")]
+        unsafe {
+            super::frame::global::result(|| Err(error))
+        }
+        #[cfg(not(feature = "host-pg"))]
+        crate::kept::keep(error);
+        T::default()
+    })
+}

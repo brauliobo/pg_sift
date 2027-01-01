@@ -10,10 +10,11 @@ use sift_host::SiftError;
 
 use crate::zero::FromZeros;
 
-use sift_abi::HostMemCtx;
+use super::error::err_from_buf;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
-use super::gateway::{palloc_aligned_in_checked, repalloc_checked};
+use super::gateway::repalloc_checked;
 
 /// A null allocation context selects the host's current context.
 #[inline]
@@ -79,9 +80,32 @@ pub fn palloc_as<S, T>(memory: *mut S) -> *mut T {
     memory.cast()
 }
 
+/// Allocates `bytes` (at least 1) bytes aligned to `align` in `cx` (or
+/// `CurrentMemoryContext` when null) without `ereport(ERROR)`.
+///
+/// `align` must be `0` (default PG alignment) or a power of two.
+#[inline]
+pub fn palloc_aligned_in_checked(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut u8, SiftError> {
+    if align != 0 && !align.is_power_of_two() {
+        return Err(SiftError::invalid("palloc_aligned_checked: alignment must be a power of two"));
+    }
+    let mut eb = SiftErrBuf::default();
+    let sz = bytes.max(1);
+    // SAFETY: `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` and populates `eb` on null return.
+    let ptr = unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, align, zero, &mut eb) };
+    if ptr.is_null() {
+        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+    }
+    Ok(ptr)
+}
+
 /// Allocates space for `count` elements of `T` in `cx` (or `CurrentMemoryContext`
 /// when null) with `align_of::<T>()` alignment and overflow protection.
-#[cfg(feature = "host-pg")]
 #[inline]
 pub fn alloc_typed_in<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     alloc_typed_with::<T>(count, |bytes, align| palloc_aligned_in_checked(cx, bytes, align, zero))
@@ -89,7 +113,6 @@ pub fn alloc_typed_in<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Resul
 
 /// Allocates space for `count` elements of `T` in `CurrentMemoryContext` with
 /// `align_of::<T>()` alignment and overflow protection.
-#[cfg(feature = "host-pg")]
 #[inline]
 pub fn alloc_typed<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
     alloc_typed_in::<T>(core::ptr::null_mut(), count, zero)

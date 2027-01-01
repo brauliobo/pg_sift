@@ -245,7 +245,9 @@ pub(super) unsafe fn pred_row(
 ) -> Result<c_int, SiftError> {
     // SAFETY: caller supplies live column definition, predicate, set, and view pointers.
     unsafe {
-        pg_try(move || crate::host::sift_f2_pred_row(def.cast(), pred.cast(), set.cast(), view.cast(), row) as c_int)
+        Ok(sift_pg_base::pg::pg_try_call(move || {
+            crate::host::sift_f2_pred_row(def.cast(), pred.cast(), set.cast(), view.cast(), row)
+        })?? as c_int)
     }
 }
 pub(super) unsafe fn refuse_int(

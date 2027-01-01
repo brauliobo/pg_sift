@@ -3,7 +3,7 @@ use super::member::{
     sift_f2_agg_dict_resolve_cached, tests_key,
 };
 use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
     mem_jb_array_layout_from_lengths, mem_jb_make_array_length_expr, sf_json_array_length_raise,
@@ -11,7 +11,6 @@ use crate::scan::fill::pg_scan::{
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
@@ -19,6 +18,7 @@ use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -55,11 +55,8 @@ unsafe fn map_layout_for(
             slot.len_ptr = g.i;
             &raw mut slot.lay
         } else {
-            host_alloc_in(s.map_lay_cx, size_of::<CSiftArrayLayout>(), 8, false).cast::<CSiftArrayLayout>()
+            alloc_typed_in::<CSiftArrayLayout>(s.map_lay_cx, 1, false)?
         };
-        if lay_ptr.is_null() {
-            return Ok(ptr::null());
-        }
         mem_jb_array_layout_from_lengths(
             g.i.cast::<c_char>(),
             gran_n as u32,
@@ -141,7 +138,7 @@ unsafe fn put_cell_or_raise(
 ) -> Result<(), SiftError> {
     unsafe {
         if !put_cell(s, cr, i, m)? {
-            mark_raise_bit(s, raises, i);
+            mark_raise_bit(s, raises, i)?;
         }
         Ok(())
     }

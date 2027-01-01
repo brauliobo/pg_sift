@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::leaf::pg::{
     CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty, cd_patch_next, key_row_present,
     pdel_may_hit, sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink,
@@ -31,6 +31,7 @@ use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all, sift_col_delta_patches_of,
@@ -281,13 +282,11 @@ pub(crate) unsafe fn pull_begin_entry(
             (plan.partitions.cast::<CSiftPartitionEntry>(), plan.tails.cast::<CSiftPartTailView>());
         let index = pf::<*mut HostRel>(p, OFF_INDEX);
         let pvec = plan.parts_vec(&*index, ent)?;
-        let list_ptr =
-            crate::common::host_alloc_in(ecx, size_of::<CSiftPlanPartList>(), 8, true).cast::<CSiftPlanPartList>();
+        let list_ptr = alloc_typed_in::<CSiftPlanPartList>(ecx, 1, true)?;
         let parts_buf = if pvec.is_empty() {
             ptr::null_mut()
         } else {
-            let buf = crate::common::host_alloc_in(ecx, pvec.len() * size_of::<CSiftPartDesc>(), 8, false)
-                .cast::<CSiftPartDesc>();
+            let buf = alloc_typed_in::<CSiftPartDesc>(ecx, pvec.len(), false)?;
             sift_pg_base::guard::copy_opt(pvec.as_ptr(), buf, pvec.len());
             buf
         };
@@ -568,7 +567,7 @@ unsafe fn put_patch(
             if xtag_slot.is_null() {
                 let gcx = pf::<*mut HostMemCtx>(p, OFF_GCX);
                 let n = pf::<u32>(p, OFF_N).max(1) as usize;
-                let buf = host_alloc_in(gcx, n, 1, false);
+                let buf = palloc_aligned_in_checked(gcx, n, 1, false)?;
                 *xtag_slot = buf;
                 let gv = p.byte_add(OFF_GV).cast();
                 call_eb(|eb| {

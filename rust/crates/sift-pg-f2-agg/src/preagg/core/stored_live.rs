@@ -510,21 +510,21 @@ pub(super) unsafe fn fold_derived(
             })?;
             if !implied.is_null() {
                 let np = bound.npreds as usize;
-                let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false).cast::<SiftColPred>();
+                let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false)?.cast::<SiftColPred>();
                 let kept_ps = if !bound.psets.is_null() {
-                    pg_alloc_cur(np * size_of::<CSiftPredSet>(), false).cast::<CSiftPredSet>()
+                    pg_alloc_cur(np * size_of::<CSiftPredSet>(), false)?.cast::<CSiftPredSet>()
                 } else {
                     ptr::null_mut()
                 };
                 let kept_dec =
-                    if !bound.decided.is_null() { pg_alloc_cur(np, false).cast::<bool>() } else { ptr::null_mut() };
+                    if !bound.decided.is_null() { pg_alloc_cur(np, false)?.cast::<bool>() } else { ptr::null_mut() };
                 let kept_z = if !bound.zones.is_null() {
-                    pg_alloc_cur(np * size_of::<*const SiftZone>(), false).cast::<*const SiftZone>()
+                    pg_alloc_cur(np * size_of::<*const SiftZone>(), false)?.cast::<*const SiftZone>()
                 } else {
                     ptr::null_mut()
                 };
                 let kept_exc =
-                    if !bound.exceptions.is_null() { pg_alloc_cur(np, false).cast::<bool>() } else { ptr::null_mut() };
+                    if !bound.exceptions.is_null() { pg_alloc_cur(np, false)?.cast::<bool>() } else { ptr::null_mut() };
                 let mut nkept = 0usize;
                 for k in 0..np {
                     if !sift_f2e_pg_bms_is_member(k as i32, implied) {

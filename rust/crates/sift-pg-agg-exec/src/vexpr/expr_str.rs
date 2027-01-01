@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, host_alloc_in, make_strview};
+use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, make_strview};
 use crate::consts::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -12,6 +12,7 @@ use sift_agg_vexpr::ext::{
 };
 use sift_agg_vexpr::{url_host, utf8_char_len};
 pub use sift_pg_base::abi::agg_types::CSiftAggDerive;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 /// C-ABI mirror of `SiftVxOut` in `src/agg/expr/pg.h`.
 #[repr(C)]
@@ -62,19 +63,24 @@ pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView
     }
     make_strview(unsafe { crate::guard::opt_slice(p, len as usize) })
 }
-pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, elem_bytes: usize) {
+pub unsafe fn sift_vx_out_init_sized(
+    o: *mut CSiftVxOut,
+    cx: *mut HostMemCtx,
+    elem_bytes: usize,
+) -> Result<(), sift_host::SiftError> {
     if o.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         sift_pg_base::guard::opt_slice_mut(o.cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
-        (*o).data = host_alloc_in(cx, total, VEC_ALIGN, false).cast();
-    }
+        (*o).data = palloc_aligned_in_checked(cx, total, VEC_ALIGN, false)?.cast();
+    };
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCtx) {
-    unsafe { sift_vx_out_init_sized(o, cx, 32) };
+    unsafe { sift_pg_base::pg::error::callback_result(sift_vx_out_init_sized(o, cx, 32)) }
 }
 #[inline]
 fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {

@@ -1,4 +1,5 @@
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use crate::consts::{PQ_AND, PQ_PRED, PREAGG_QUAL_MAX_LEAVES};
 pub(crate) use crate::leaf::ops::{sift_f2e_pg_partbind_quals_exc, sift_f2e_pg_time_bound_of};
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -92,11 +93,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             if *nl + 2 > PREAGG_QUAL_MAX_LEAVES {
                 return Ok(false);
             }
-            let kids =
-                host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true).cast::<CSiftPreaggQual>();
-            if kids.is_null() {
-                return Ok(false);
-            }
+            let kids = alloc_typed::<CSiftPreaggQual>(2, true)?;
             (*q).kind = PQ_AND;
             (*q).nkids = 2;
             (*q).kids = kids;

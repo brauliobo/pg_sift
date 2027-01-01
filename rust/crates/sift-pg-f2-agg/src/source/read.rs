@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in, sift_f2e_pg_pdel_idx_has};
+use crate::common::{call_eb, sift_f2e_pg_pdel_idx_has};
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::leaf::pg::{
     CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty, cd_patch_next,
@@ -24,6 +24,7 @@ use sift_f2_agg::scan::live_rows_mask;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, sift_col_delta_patches_all};
@@ -115,7 +116,7 @@ unsafe fn gran_tids(ctx: &CF2AggCtx, st: &mut CF2AggGranState) -> Result<(), Sif
         let tc = SIFT_COL_TID_IDX;
         call_eb(|eb| sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, &tc, 1, eb))?;
         let bytes = st.gran.n.max(1) as usize * size_of::<u64>();
-        let tids = host_alloc_in(ptr::null_mut(), bytes, 8, false).cast::<u64>();
+        let tids = palloc_aligned_in_checked(ptr::null_mut(), bytes, 8, false)?.cast::<u64>();
         st.gran.tid = tids;
         call_eb(|eb| {
             sift_f2as_pg_gran_read(st.v.as_ptr().cast(), 0, 0, tids.cast(), ptr::null_mut(), 0, eb);
@@ -131,9 +132,10 @@ unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<C
         let mut cv: CColView = FromZeros::new_zeroed();
         let n = call_eb(|eb| sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, eb))?;
         let nu = n.max(0) as usize;
-        let alloc_n = |sz: usize, align: usize| host_alloc_in(ptr::null_mut(), nu.max(1) * sz, align, false);
-        let nl = alloc_n(1, 1).cast::<bool>();
-        let tg = alloc_n(1, 1).cast::<u8>();
+        let alloc_n =
+            |sz: usize, align: usize| palloc_aligned_in_checked(ptr::null_mut(), nu.max(1) * sz, align, false);
+        let nl = alloc_n(1, 1)?.cast::<bool>();
+        let tg = alloc_n(1, 1)?.cast::<u8>();
         cv.kind = if d.store == SIFT_COLS_INT {
             SIFT_CELL_INT
         } else if d.store == SIFT_COLS_STR || d.store == SIFT_COLS_VAR {
@@ -142,17 +144,17 @@ unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<C
             SIFT_CELL_F8
         };
         if cv.kind == SIFT_CELL_INT {
-            let iv = alloc_n(size_of::<i64>(), 8).cast::<i64>();
+            let iv = alloc_n(size_of::<i64>(), 8)?.cast::<i64>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 3, iv.cast(), nl.cast(), 0, eb))?;
             cv.i = iv;
         } else if cv.kind == SIFT_CELL_F8 {
-            let fv = alloc_n(size_of::<f64>(), 8).cast::<f64>();
+            let fv = alloc_n(size_of::<f64>(), 8)?.cast::<f64>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 4, fv.cast(), nl.cast(), 0, eb))?;
             cv.f = fv;
         } else {
-            let sc = alloc_n(size_of::<CSiftStrCell>(), 8).cast::<CSiftStrCell>();
-            let sp = alloc_n(size_of::<*const c_char>(), 8).cast::<*const c_char>();
-            let sl = alloc_n(size_of::<u32>(), 4).cast::<u32>();
+            let sc = alloc_n(size_of::<CSiftStrCell>(), 8)?.cast::<CSiftStrCell>();
+            let sp = alloc_n(size_of::<*const c_char>(), 8)?.cast::<*const c_char>();
+            let sl = alloc_n(size_of::<u32>(), 4)?.cast::<u32>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 5, sc.cast(), ptr::null_mut(), 0, eb))?;
             let (sp_sl, sl_sl, nl_sl) = (opt_slice_mut(sp, nu), opt_slice_mut(sl, nu), opt_slice_mut(nl, nu));
             for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
@@ -227,9 +229,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
         })?;
         let nrows = c_int::from(st.lg.gd.nrows);
         st.gran.n = nrows;
-        st.gran.views =
-            host_alloc_in(ptr::null_mut(), (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
-                .cast::<CColView>();
+        st.gran.views = alloc_typed::<CColView>(schema.ncols_raw().max(1) as usize, true)?;
         st.gran.tid = ptr::null_mut();
         if pend_hit || !gm.is_null() {
             gran_tids(ctx, st)?;
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
             ctx.dirty_rows += nrows.max(0) as u64;
         }
         let words = (nrows.max(0) as usize).div_ceil(64).max(1);
-        st.gran.live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
+        st.gran.live = alloc_typed::<u64>(words, false)?;
         read_live_rows_impl(
             st.gran.live,
             nrows,
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
             let tc = SIFT_COL_TID_IDX;
             call_eb(|eb| sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, &tc, 1, eb))?;
             let n = st.gran.n.max(1) as usize;
-            let tids = host_alloc_in(ptr::null_mut(), n * size_of::<u64>(), 8, true).cast::<u64>();
+            let tids = alloc_typed::<u64>(n, true)?;
             st.gran.tid = tids;
             let last = (nrows - 1) as usize;
             let head = c_int::from(opt_slice(rows, last + 1)[last]) + 1;
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
 ) -> Result<*mut CF2AggCtx, SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let c = host_alloc_in(cx, size_of::<CF2AggCtx>(), 8, true);
+        let c = alloc_typed_in::<CF2AggCtx>(cx, 1, true)?;
         let agg_ctx = &mut *c.cast::<CF2AggCtx>();
         let (mut idx, mut heap) = (ptr::null_mut(), ptr::null_mut());
         call_eb(|eb| sift_f2as_pg_rel_open_pair(indexoid, &mut idx, &mut heap, &mut *eb))?;
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             return Ok(ptr::null_mut());
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let p = host_alloc_in(cx, size_of::<CF2AggPart>(), 8, true);
+        let p = alloc_typed_in::<CF2AggPart>(cx, 1, true)?;
         let agg_part = &mut *p.cast::<CF2AggPart>();
         let pin = call_eb(|eb| sift_f2as_pg_pin_open(index, d, (&*e).part_id as u32, false, false, eb))?;
         if pin.is_null() {

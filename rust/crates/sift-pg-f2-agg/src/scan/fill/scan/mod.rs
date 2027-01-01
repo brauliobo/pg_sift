@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 pub(crate) mod filter;
 pub mod morsel;
 pub(crate) mod pipe_setup;
@@ -8,7 +9,7 @@ use super::prepare::{fold_prepare_impl, refuse_nans_impl};
 use super::{
     CAggScan, CAggSliceFill, F2ScanBatch, col_dict_ok, ensure_col_buf, fill_scan_tidvec, sift_f2_agg_dict_leaves,
 };
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::scan::fetch_part::{
     sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves, sift_f2_scan_set_gran_sink,
@@ -493,11 +494,7 @@ pub(crate) unsafe fn pin_begin_impl(
     unsafe {
         let sr = &*s;
         let nc = sr.ncols.max(0) as usize;
-        let cols =
-            host_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<CSiftAggPinCol>(), 4, false).cast::<CSiftAggPinCol>();
-        if cols.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let cols = alloc_typed::<CSiftAggPinCol>(nc.max(1), false)?;
         for (ci, col) in sr.columns().iter().zip(opt_slice_mut(cols, nc)) {
             col.leaf = ci.leaf;
             col.plain_int = (ci.cls == SAGG_C_I32 || ci.cls == SAGG_C_I64)
@@ -559,7 +556,7 @@ pub(crate) unsafe fn configure_scan_impl(
             sift_f2_scan_set_part_dict_sink(scan.cast(), (sift_f2_agg_part_dict_offer as *const u8).cast());
             sift_f2_scan_set_zone_sink(scan.cast(), (zone_offer_cb as *const u8).cast());
         }
-        let dl = if dict_leaves.is_null() { sift_f2_agg_dict_leaves(s) } else { dict_leaves };
+        let dl = if dict_leaves.is_null() { sift_f2_agg_dict_leaves(s)? } else { dict_leaves };
         sift_f2_scan_set_dict_leaves(scan.cast(), dl);
         sift_f2_scan_set_deferred(scan.cast(), sr.stat.is_null());
         sift_f2_scan_count_granules(scan.cast(), (&raw mut sr.grans).cast());

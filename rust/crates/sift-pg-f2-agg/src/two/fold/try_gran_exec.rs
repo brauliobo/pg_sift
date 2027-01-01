@@ -47,8 +47,8 @@ unsafe fn prep_partial_months(
     rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     month_dim: c_int,
     date_leaf: c_int,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         if !sift_agg_preagg_elem_cal_ok(
             o,
             ctx.pcx,
@@ -58,7 +58,7 @@ unsafe fn prep_partial_months(
             &mut ctx.has_const_month,
             &mut ctx.const_month,
         ) {
-            return false;
+            return Ok(false);
         }
         let u = &*ctx.u;
         if !sift_agg_preagg_partial_months(
@@ -80,12 +80,12 @@ unsafe fn prep_partial_months(
             &mut ctx.match_rows,
             &mut ctx.match_cap,
             &mut ctx.mplan,
-        ) {
+        )? {
             ctx.gran_no_months = true;
-            return false;
+            return Ok(false);
         }
         true
-    }
+    })
 }
 unsafe fn two_preagg_try_cube(
     ctx: &mut CTwoPreaggCtx,
@@ -170,12 +170,12 @@ unsafe fn two_preagg_try_cube(
                 &mut ctx.match_rows,
                 &mut ctx.match_cap,
                 &mut nmatch,
-            ) {
+            )? {
                 if !allow_partial || ctx.range_dim < 0 || ctx.pb.eb.range_month_dim < 0 {
                     return Ok(false);
                 }
                 let md = ctx.pb.eb.range_month_dim;
-                if !prep_partial_months(ctx, o, cd, rdim.cast(), md, ctx.range_leaf) {
+                if !prep_partial_months(ctx, o, cd, rdim.cast(), md, ctx.range_leaf)? {
                     return Ok(false);
                 }
                 ctx.use_vq_cells = false;
@@ -183,7 +183,7 @@ unsafe fn two_preagg_try_cube(
                 nmatch = 0;
             }
         } else {
-            if !prep_partial_months(ctx, o, cd, rdim.cast(), pm_dim, pm_leaf) {
+            if !prep_partial_months(ctx, o, cd, rdim.cast(), pm_dim, pm_leaf)? {
                 return Ok(false);
             }
             ctx.use_vq_cells = false;
@@ -344,7 +344,7 @@ unsafe fn two_preagg_try_cube(
                     ctx.pb.is_list,
                     ctx.use_vq_cells,
                     has_month && !ctx.has_const_month,
-                )
+                )?
             {
                 return Ok(false);
             }

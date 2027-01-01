@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in, host_free_ptr};
+use crate::common::{call_eb, host_free_ptr};
 use crate::scan::fetch_part::{sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves};
 use crate::scan::fill::pg_scan::{mcxt_cur, sift_pg_scan_rel_meta};
 use crate::scan::fill::scan::run::scan_run;
@@ -22,12 +22,12 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::leaf;
 pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     spec: *const CSiftAggSpec,
@@ -76,10 +76,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
     unsafe {
         crate::guard::run_ffi(err, || {
             (*spec).check_counts()?;
-            let s = host_alloc_in(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true).cast::<CAggScan>();
-            if s.is_null() {
-                return Err(SiftError::oom("out of memory", ""));
-            }
+            let s = palloc_aligned_in_checked(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true)?
+                .cast::<CAggScan>();
             let sr = &mut *s;
             sr.spec = spec;
             sr.stats = stats;
@@ -94,7 +92,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             sr.host = index.cast();
             let meta = sift_pg_scan_rel_meta(index, false)?;
             scan_setup_impl(s, (&*meta.schema).cols_ptr(), meta.first, star)?;
-            sr.leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!(sr.nleaves));
+            sr.leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!(sr.nleaves))?;
             pg_try(|eb| {
                 leaf::custom_scan::agg_vet_begin(ptr::addr_of_mut!(sr.vet).cast(), heap, snap, stats.cast(), eb)
             })?;
@@ -109,7 +107,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             pg_try(|eb| ib.call(eb))?;
             sr.scan = ib.arg0.cast();
             pg_try(|eb| leaf::preaggregate::index_rescan(sr.scan.cast(), keys, nkeys, eb))?;
-            sift_f2_scan_set_dict_leaves(sr.scan.cast(), sift_f2_agg_dict_leaves(s));
+            sift_f2_scan_set_dict_leaves(sr.scan.cast(), sift_f2_agg_dict_leaves(s)?);
             sift_f2_scan_set_deferred(sr.scan.cast(), true);
             sift_f2_scan_count_granules(sr.scan.cast(), ptr::addr_of_mut!(sr.grans).cast());
             call_eb(|eb| sift_r3_rs_agg_scan_set_rows_bound(s.cast(), sr.scan.cast(), &mut *eb))?;

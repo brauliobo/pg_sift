@@ -1,4 +1,5 @@
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
+
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
@@ -230,11 +231,11 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     tmp_hi: &mut SiftColValue,
     sub_o: &mut CSiftF2GranOffer,
     orig_preds_out: &mut *mut SiftColPred,
-) -> bool {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> {
+    Ok(unsafe {
         *orig_preds_out = ptr::null_mut();
         if preds.is_null() || npred <= 0 || o.is_null() {
-            return false;
+            return Ok(false);
         }
         (*tmp_lo).v.i = hull_lo;
         (*tmp_hi).v.i = hull_hi;
@@ -263,17 +264,12 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
             };
             if !rewrote {
                 let pbytes = (npred as usize) * size_of::<SiftColPred>();
-                orig_preds = host_alloc_in(cx, pbytes, 8, false).cast::<SiftColPred>();
-                if orig_preds.is_null() {
-                    return false;
-                }
+                orig_preds = palloc_aligned_in_checked(cx, pbytes, 8, false)?.cast::<SiftColPred>();
                 sift_pg_base::guard::copy_opt(preds, orig_preds, npred as usize);
                 if or.npreds == npred && !or.decided.is_null() {
-                    sub_decided = host_alloc_in(cx, npred as usize, 1, false).cast::<bool>();
-                    if !sub_decided.is_null() {
-                        sift_pg_base::guard::copy_opt(or.decided, sub_decided, npred as usize);
-                        sub_o.decided = sub_decided;
-                    }
+                    sub_decided = palloc_aligned_in_checked(cx, npred as usize, 1, false)?.cast::<bool>();
+                    sift_pg_base::guard::copy_opt(or.decided, sub_decided, npred as usize);
+                    sub_o.decided = sub_decided;
                 }
                 sub_o.rows_pass = false;
                 rewrote = true;
@@ -286,5 +282,5 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
         }
         *orig_preds_out = orig_preds;
         rewrote
-    }
+    })
 }

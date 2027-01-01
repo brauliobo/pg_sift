@@ -1,6 +1,6 @@
 use super::bridge::{agg_in_vec_parts, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth};
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
@@ -21,6 +21,7 @@ use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -101,10 +102,7 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
 }
 unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
     unsafe {
-        let c_ptr = host_alloc_in(s.run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
-        if c_ptr.is_null() {
-            return Ok(());
-        }
+        let c_ptr = alloc_typed_in::<Cursor>(s.run_cx, 1, true)?;
         let c = &mut *c_ptr;
         c.part = part.cast();
         c.row = -1;
@@ -130,7 +128,7 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
             s.run = run.cast();
             s.next_part = 0;
             let nlen = pg_list_len(s.run.cast());
-            s.heap_of = host_alloc_in(s.run_cx, nlen.max(1) * size_of::<*mut Cursor>(), 8, false).cast::<*mut Cursor>();
+            s.heap_of = alloc_typed_in::<*mut Cursor>(s.run_cx, nlen.max(1), false)?;
             if s.run.is_null() {
                 return Ok(false);
             }
@@ -241,11 +239,9 @@ unsafe fn put_col(
             SVEC_STRVIEW => {
                 let mut sv = if valid { text_view_at(cv, r, s.in_r.is_table) } else { CSiftStrView::empty() };
                 if sv.len > 12 {
-                    let own = host_alloc_in(o.cx, sv.len as usize, 1, false).cast::<c_char>();
-                    if !own.is_null() {
-                        sift_pg_base::guard::copy_opt(sv.u.ptr, own, sv.len as usize);
-                        sv.u.ptr = own;
-                    }
+                    let own = palloc_aligned_in_checked(o.cx, sv.len as usize, 1, false)?.cast::<c_char>();
+                    sift_pg_base::guard::copy_opt(sv.u.ptr, own, sv.len as usize);
+                    sv.u.ptr = own;
                 }
                 let dst: *mut CSiftStrView = o.data[i].cast();
                 if let Some(slot) = opt_slice_mut(dst, n + 1).last_mut() {
@@ -364,18 +360,18 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
                 let bn = bv.n();
                 let words = bn.div_ceil(64).max(1);
                 let gcx = s.gran.cx;
-                s.par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
+                s.par_tag = alloc_typed_in::<u64>(gcx, bn.max(1), false)?;
                 let bm_bytes = words * size_of::<u64>();
                 for i in 0..(s.in_r.ncols.max(0) as usize) {
                     let w = src_col_width(s.in_r.col[i].r#type);
-                    s.gran.data[i] = host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
-                    s.gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                    s.gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    s.gran.data[i] = palloc_aligned_in_checked(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true)?.cast();
+                    s.gran.valid[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+                    s.gran.nan[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
                     s.gran.has_nan[i] = false;
                 }
                 for m in 0..(s.in_r.nmasks.max(0) as usize) {
-                    s.gran.mbits[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                    s.gran.mvalid[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    s.gran.mbits[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+                    s.gran.mvalid[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
                 }
                 let mut n = 0usize;
                 let gran_ptr = &raw mut s.gran;

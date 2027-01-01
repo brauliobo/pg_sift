@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftStrView, SVEC_DATUM, SVEC_STRVIEW, host_alloc_in};
+use crate::abi::vec::{CSiftStrView, SVEC_DATUM, SVEC_STRVIEW};
 use crate::c::sift_host_free;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::sip_pg::*;
@@ -18,6 +18,7 @@ use sift_ht::sip::{
     sip_probe_ints_mask,
 };
 use sift_pg_base::abi::consts::UUID_LEN;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_sketches::sbbf::SBBF_BLOCK_BYTES;
 use sift_vec::VEC_LEN;
 /// C-ABI mirror of `SiftSipFilter` in `src/agg/planning.h`.
@@ -83,17 +84,21 @@ pub unsafe extern "C" fn sift_sip_create(
     est_ndv: u64,
     max_bytes: u64,
 ) -> *mut CSiftSipFilter {
-    let n_blocks = sip_blocks_for(est_ndv, max_bytes);
-    let total = SIP_HDR_BYTES.saturating_add((n_blocks as usize) * SBBF_BLOCK_BYTES);
-    let sip = unsafe { host_alloc_in(cxt, total, SBBF_BLOCK_BYTES, true) }.cast::<CSiftSipFilter>();
-    if let Some(f) = unsafe { sip.as_mut() } {
-        f.key_type = key_type;
-        f.n_blocks = n_blocks;
-        f.min_key.store(i64::MAX, Ordering::Relaxed);
-        f.max_key.store(i64::MIN, Ordering::Relaxed);
-        f.exact_open.store(true, Ordering::Relaxed);
+    unsafe {
+        let result = (|| -> Result<*mut CSiftSipFilter, sift_host::SiftError> {
+            let n_blocks = sip_blocks_for(est_ndv, max_bytes);
+            let total = SIP_HDR_BYTES.saturating_add((n_blocks as usize) * SBBF_BLOCK_BYTES);
+            let sip = palloc_aligned_in_checked(cxt, total, SBBF_BLOCK_BYTES, true)?.cast::<CSiftSipFilter>();
+            let f = { &mut *sip };
+            f.key_type = key_type;
+            f.n_blocks = n_blocks;
+            f.min_key.store(i64::MAX, Ordering::Relaxed);
+            f.max_key.store(i64::MIN, Ordering::Relaxed);
+            f.exact_open.store(true, Ordering::Relaxed);
+            Ok(sip)
+        })();
+        sift_pg_base::pg::error::callback_result(result)
     }
-    sip
 }
 pub unsafe extern "C" fn sift_sip_free(sip: *mut CSiftSipFilter) {
     if !sip.is_null() {

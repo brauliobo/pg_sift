@@ -1,13 +1,12 @@
-use crate::c::sift_host_alloc;
 pub use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 pub use sift_abi::agg::{
     SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
     SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 pub use sift_abi::ffi::{CSiftI128, CSiftInterval16};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_agg_group::PACK_MAX_KEYS;
 use sift_vec::{SEL_SLACK, STRVIEW_INLINE_MAX, VEC_LEN};
 /// C-ABI mirror of `SiftPackSpec` (`src/agg/gen/gen.h`).
@@ -100,11 +99,6 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
     sv
 }
 pub use sift_pg_col::host::types::agg::CSiftBatchSel;
-#[inline]
-pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, align, zero, &mut eb) }
-}
 const _: () = {
     assert!(core::mem::size_of::<CSiftI128>() == 16);
     assert!(core::mem::size_of::<CSiftInterval16>() == 16);
@@ -114,9 +108,9 @@ const _: () = {
     assert!(core::mem::offset_of!(CSiftBatchSel, n_raw) == 256 + (VEC_LEN + SEL_SLACK) * 2);
 };
 pub use crate::consts::SIFT_HT_MIN_SLOTS;
-#[cfg(feature = "host-pg")]
-use sift_abi::SiftStatus;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+#[cfg(feature = "host-pg")]
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_HT_NO_EXT: u32 = u32::MAX;
 pub use crate::consts::{SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`).

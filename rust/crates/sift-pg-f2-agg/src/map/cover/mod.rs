@@ -1,11 +1,12 @@
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cover_parts, sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg,
 };
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod combine;
 pub mod lifecycle;
 use crate::common::DateBounds;
-use crate::common::{err_failed, finish_out, host_alloc_in};
+use crate::common::{err_failed, finish_out};
 use crate::guard::run_ffi;
 use crate::map::abi::{CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapStoredPartCache};
 use crate::map::bind::{map_bind_payload_rs, map_materialize_lazy_stored_rs};
@@ -163,157 +164,159 @@ pub(crate) unsafe fn try_combine_month_day_rs(
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if m.is_null() || o.is_null() {
-        return false;
-    }
     unsafe {
-        let mr = &mut *m;
-        let or = &*o;
-        let spr = &*split;
-        let mut month_st = ptr::null_mut();
-        let mut day_st = ptr::null_mut();
-        let mut month_idx: c_int = -1;
-        let mut day_idx: c_int = -1;
-        let mut month_rec = ptr::null();
-        let mut day_rec = ptr::null();
-        if !open_month_day_recs_rs(
-            m,
-            o,
-            date_leaf,
-            &mut month_st,
-            &mut month_idx,
-            &mut month_rec,
-            &mut day_st,
-            &mut day_idx,
-            &mut day_rec,
-            miss_reason,
-            miss_fixable,
-            err,
-        ) || err_failed(err)
-        {
-            return false;
-        }
-        let same_preds =
-            or.npreds == (*mr.u).ps.npred && lo_idx >= 0 && lo_idx < or.npreds && hi_idx >= 0 && hi_idx < or.npreds;
-        let mut has_date_zone = false;
-        let mut gmin = 0i64;
-        let mut gmax = 0i64;
-        if same_preds && !or.zones.is_null() {
-            let zp = *or.zones.add(lo_idx as usize);
-            let exc = !or.exceptions.is_null() && *or.exceptions.add(lo_idx as usize);
-            if !zp.is_null() && ((*zp).flags & SIFT_ZONE_NONE) == 0 && !exc {
-                has_date_zone = true;
-                gmin = (*zp).min_bits as i64;
-                gmax = (*zp).max_bits as i64;
+        let result = (|| -> Result<bool, sift_host::SiftError> {
+            if m.is_null() || o.is_null() {
+                return Ok(false);
             }
-        }
-        let nb = spr.nboundary.clamp(0, 2) as usize;
-        let mut blo = [0i32; 2];
-        let mut bhi = [0i32; 2];
-        for i in 0..nb {
-            blo[i] = spr.boundary[i].lo;
-            bhi[i] = spr.boundary[i].hi;
-        }
-        let (slo, shi, want_m, nspans) = select_combine_date_spans(
-            has_date_zone,
-            gmin,
-            gmax,
-            spr.interior_lo,
-            spr.interior_hi,
-            &blo[..nb],
-            &bhi[..nb],
-        );
-        if nspans < 2 || !want_m[0] {
-            return false;
-        }
-        let orig_vq = mr.use_vq_cells;
-        let orig_mc = mr.use_month_cells;
-        let orig_hcm = mr.has_const_month;
-        let orig_cm = mr.const_month;
-        let mut saved: [CMapCombineSpan; 3] = FromZeros::new_zeroed();
-        let mut raw_span = [false; 3];
-        let mut nprepared = 0usize;
-        let mut last_cube: c_int = -1;
-        let mut sub_o = *or;
-        let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
-        let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
-        let preds = (*mr.u).ps.pred.cast_mut();
-        let mut bounds = DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
-        sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
-        sub_o.rows_pass = false;
-        if same_preds && !or.decided.is_null() {
-            let sub_decided = host_alloc_in(mr.gcx.cast::<HostMemCtx>(), or.npreds as usize, 1, false).cast::<bool>();
-            if sub_decided.is_null() {
-                return false;
+
+            let mr = &mut *m;
+            let or = &*o;
+            let spr = &*split;
+            let mut month_st = ptr::null_mut();
+            let mut day_st = ptr::null_mut();
+            let mut month_idx: c_int = -1;
+            let mut day_idx: c_int = -1;
+            let mut month_rec = ptr::null();
+            let mut day_rec = ptr::null();
+            if !open_month_day_recs_rs(
+                m,
+                o,
+                date_leaf,
+                &mut month_st,
+                &mut month_idx,
+                &mut month_rec,
+                &mut day_st,
+                &mut day_idx,
+                &mut day_rec,
+                miss_reason,
+                miss_fixable,
+                err,
+            ) || err_failed(err)
+            {
+                return Ok(false);
             }
-            sift_pg_base::guard::copy_opt(or.decided, sub_decided, or.npreds as usize);
-            *sub_decided.add(lo_idx as usize) = false;
-            *sub_decided.add(hi_idx as usize) = false;
-            sub_o.decided = sub_decided;
-        }
-        let mut ok = true;
-        for s in 0..nspans {
-            let (st, st_idx, rec) =
-                if want_m[s] { (month_st, month_idx, month_rec) } else { (day_st, day_idx, day_rec) };
-            bounds.set(slo[s], shi[s]);
-            mr.preds_checked = false;
-            let b_ok = bind_payload_cb_rs(m, &sub_o, st, st_idx, rec, ptr::null_mut(), err);
-            let p_ok = if b_ok && !err_failed(err) {
-                let mut pb_ok = false;
-                let _ = map_try_bound_rs(m, &sub_o, &mut saved[s], miss_reason, miss_fixable, &mut pb_ok, err);
-                pb_ok
-            } else {
-                false
-            };
-            if err_failed(err) {
-                ok = false;
-                break;
+            let same_preds =
+                or.npreds == (*mr.u).ps.npred && lo_idx >= 0 && lo_idx < or.npreds && hi_idx >= 0 && hi_idx < or.npreds;
+            let mut has_date_zone = false;
+            let mut gmin = 0i64;
+            let mut gmax = 0i64;
+            if same_preds && !or.zones.is_null() {
+                let zp = *or.zones.add(lo_idx as usize);
+                let exc = !or.exceptions.is_null() && *or.exceptions.add(lo_idx as usize);
+                if !zp.is_null() && ((*zp).flags & SIFT_ZONE_NONE) == 0 && !exc {
+                    has_date_zone = true;
+                    gmin = (*zp).min_bits as i64;
+                    gmax = (*zp).max_bits as i64;
+                }
             }
-            if !b_ok || !p_ok {
-                if want_m[s] {
+            let nb = spr.nboundary.clamp(0, 2) as usize;
+            let mut blo = [0i32; 2];
+            let mut bhi = [0i32; 2];
+            for i in 0..nb {
+                blo[i] = spr.boundary[i].lo;
+                bhi[i] = spr.boundary[i].hi;
+            }
+            let (slo, shi, want_m, nspans) = select_combine_date_spans(
+                has_date_zone,
+                gmin,
+                gmax,
+                spr.interior_lo,
+                spr.interior_hi,
+                &blo[..nb],
+                &bhi[..nb],
+            );
+            if nspans < 2 || !want_m[0] {
+                return Ok(false);
+            }
+            let orig_vq = mr.use_vq_cells;
+            let orig_mc = mr.use_month_cells;
+            let orig_hcm = mr.has_const_month;
+            let orig_cm = mr.const_month;
+            let mut saved: [CMapCombineSpan; 3] = FromZeros::new_zeroed();
+            let mut raw_span = [false; 3];
+            let mut nprepared = 0usize;
+            let mut last_cube: c_int = -1;
+            let mut sub_o = *or;
+            let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
+            let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
+            let preds = (*mr.u).ps.pred.cast_mut();
+            let mut bounds = DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
+            sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
+            sub_o.rows_pass = false;
+            if same_preds && !or.decided.is_null() {
+                let sub_decided = palloc_aligned_in_checked(mr.gcx.cast::<HostMemCtx>(), or.npreds as usize, 1, false)?
+                    .cast::<bool>();
+                sift_pg_base::guard::copy_opt(or.decided, sub_decided, or.npreds as usize);
+                *sub_decided.add(lo_idx as usize) = false;
+                *sub_decided.add(hi_idx as usize) = false;
+                sub_o.decided = sub_decided;
+            }
+            let mut ok = true;
+            for s in 0..nspans {
+                let (st, st_idx, rec) =
+                    if want_m[s] { (month_st, month_idx, month_rec) } else { (day_st, day_idx, day_rec) };
+                bounds.set(slo[s], shi[s]);
+                mr.preds_checked = false;
+                let b_ok = bind_payload_cb_rs(m, &sub_o, st, st_idx, rec, ptr::null_mut(), err);
+                let p_ok = if b_ok && !err_failed(err) {
+                    let mut pb_ok = false;
+                    let _ = map_try_bound_rs(m, &sub_o, &mut saved[s], miss_reason, miss_fixable, &mut pb_ok, err);
+                    pb_ok
+                } else {
+                    false
+                };
+                if err_failed(err) {
                     ok = false;
                     break;
                 }
-                raw_span[s] = true;
-                continue;
+                if !b_ok || !p_ok {
+                    if want_m[s] {
+                        ok = false;
+                        break;
+                    }
+                    raw_span[s] = true;
+                    continue;
+                }
+                nprepared += 1;
+                last_cube = s as i32;
             }
-            nprepared += 1;
-            last_cube = s as i32;
-        }
-        drop(bounds);
-        mr.preds_checked = false;
-        if err_failed(err) || !ok || last_cube < 0 {
-            let mut left = nprepared;
+            drop(bounds);
+            mr.preds_checked = false;
+            if err_failed(err) || !ok || last_cube < 0 {
+                let mut left = nprepared;
+                for s in 0..nspans {
+                    if !raw_span[s] && left > 0 {
+                        left -= 1;
+                        sift_agg_map_release_bound(m, &mut saved[s]);
+                    }
+                }
+                mr.use_vq_cells = orig_vq;
+                mr.use_month_cells = orig_mc;
+                mr.has_const_month = orig_hcm;
+                mr.const_month = orig_cm;
+                return Ok(false);
+            }
             for s in 0..nspans {
-                if !raw_span[s] && left > 0 {
-                    left -= 1;
-                    sift_agg_map_release_bound(m, &mut saved[s]);
+                if raw_span[s] {
+                    fold_raw_span_rs(m, o, lo_idx, hi_idx, slo[s], shi[s], err);
+                } else {
+                    let _ = map_apply_bound_rs(m, o, &mut saved[s], err);
+                    if !err_failed(err) && !saved[s].pb.stored.is_null() {
+                        sift_preagg_stored_scan(saved[s].pb.stored.cast());
+                    }
+                }
+                if err_failed(err) {
+                    for rem in saved.iter_mut().take(nspans).skip(s + 1) {
+                        sift_agg_map_release_bound(m, rem);
+                    }
+                    return Ok(false);
                 }
             }
-            mr.use_vq_cells = orig_vq;
-            mr.use_month_cells = orig_mc;
-            mr.has_const_month = orig_hcm;
-            mr.const_month = orig_cm;
-            return false;
-        }
-        for s in 0..nspans {
-            if raw_span[s] {
-                fold_raw_span_rs(m, o, lo_idx, hi_idx, slo[s], shi[s], err);
-            } else {
-                let _ = map_apply_bound_rs(m, o, &mut saved[s], err);
-                if !err_failed(err) && !saved[s].pb.stored.is_null() {
-                    sift_preagg_stored_scan(saved[s].pb.stored.cast());
-                }
-            }
-            if err_failed(err) {
-                for rem in saved.iter_mut().take(nspans).skip(s + 1) {
-                    sift_agg_map_release_bound(m, rem);
-                }
-                return false;
-            }
-        }
-        sift_pg_map_note_elem_hit(saved[0].pb.stored, o, saved[0].pb.cube, (*mr.u).stats.cast());
-        true
+            sift_pg_map_note_elem_hit(saved[0].pb.stored, o, saved[0].pb.cube, (*mr.u).stats.cast());
+            Ok(true)
+        })();
+        crate::common::or_err(err, result, false)
     }
 }
 unsafe fn bind_granule_rs(

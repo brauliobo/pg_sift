@@ -1,9 +1,9 @@
-use crate::abi::vec::host_alloc_in;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use crate::f2::proj::*;
 use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_vec::par_compute::decode_lead_int_range;
@@ -283,65 +283,64 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
     kp_out: *mut *mut CSiftKeyPred,
 ) -> c_int {
     unsafe {
-        if pps.is_null() || spec.is_null() || ks_out.is_null() || kp_out.is_null() {
-            return 0;
-        }
-        let (pps_ref, spec_ref) = (&*pps, &*spec);
-        let mut ks =
-            CSiftKeySpec { ncols: 0, key_bytes: SIFT_KEY_BYTES_MAX, cols: [CSiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
-        let nkeys = spec_ref.nkeys.clamp(0, SIFT_KEY_COLS_MAX as i32) as usize;
-        for k in 0..nkeys {
-            ks.cols[k] = CSiftKeyCol {
-                kind: seek_key_kind(pps_ref.kinds[k], pps_ref.hints[k]),
-                flags: pps_ref.spec.sort_flags[k],
-            };
-            ks.ncols += 1;
-        }
-        *ks_out = ks;
-        if n <= 0 || p.is_null() || ks.ncols == 0 {
-            *kp_out = ptr::null_mut();
-            return 0;
-        }
-        let count = n.max(1) as usize;
-        let kp = host_alloc_in(ptr::null_mut(), count * size_of::<CSiftKeyPred>(), 8, true).cast::<CSiftKeyPred>();
-        if kp.is_null() {
-            *kp_out = ptr::null_mut();
-            return 0;
-        }
-        let preds = crate::guard::opt_slice(p, n.max(0) as usize);
-        let mut nkp = 0usize;
-        for pred in preds {
-            let Some(col) = seek_key_col(spec_ref, &ks, pred) else {
-                continue;
-            };
-            let Some(op) = seek_key_op(pred.op, pred.nvals) else {
-                continue;
-            };
-            let nv = pred.nvals.max(1) as usize;
-            let vals = host_alloc_in(ptr::null_mut(), nv * size_of::<CSiftKeyVal>(), 8, true).cast::<CSiftKeyVal>();
-            if vals.is_null() {
-                break;
+        let result = (|| -> Result<c_int, sift_host::SiftError> {
+            if pps.is_null() || spec.is_null() || ks_out.is_null() || kp_out.is_null() {
+                return Ok(0);
             }
-            if pred.nvals > 0 && !pred.vals.is_null() {
-                let (src_vals, dst_vals) = (
-                    crate::guard::opt_slice(pred.vals, pred.nvals.max(0) as usize),
-                    crate::guard::opt_slice_mut(vals, pred.nvals.max(0) as usize),
-                );
-                for (dst, src) in dst_vals.iter_mut().zip(src_vals.iter()) {
-                    *dst = if pred.kind == SIFT_CELL_STR {
-                        CSiftKeyVal { isnull: false, i: 0, f: 0.0, p: src.s.cast::<u8>(), len: src.len }
-                    } else if pred.kind == SIFT_CELL_F8 {
-                        CSiftKeyVal { isnull: false, i: 0, f: src.f, p: ptr::null(), len: 0 }
-                    } else {
-                        CSiftKeyVal { isnull: false, i: src.i, f: 0.0, p: ptr::null(), len: 0 }
-                    };
+            let (pps_ref, spec_ref) = (&*pps, &*spec);
+            let mut ks = CSiftKeySpec {
+                ncols: 0,
+                key_bytes: SIFT_KEY_BYTES_MAX,
+                cols: [CSiftKeyCol::default(); SIFT_KEY_COLS_MAX],
+            };
+            let nkeys = spec_ref.nkeys.clamp(0, SIFT_KEY_COLS_MAX as i32) as usize;
+            for k in 0..nkeys {
+                ks.cols[k] = CSiftKeyCol {
+                    kind: seek_key_kind(pps_ref.kinds[k], pps_ref.hints[k]),
+                    flags: pps_ref.spec.sort_flags[k],
+                };
+                ks.ncols += 1;
+            }
+            *ks_out = ks;
+            if n <= 0 || p.is_null() || ks.ncols == 0 {
+                *kp_out = ptr::null_mut();
+                return Ok(0);
+            }
+            let count = n.max(1) as usize;
+            let kp = alloc_typed::<CSiftKeyPred>(count, true)?;
+            let preds = crate::guard::opt_slice(p, n.max(0) as usize);
+            let mut nkp = 0usize;
+            for pred in preds {
+                let Some(col) = seek_key_col(spec_ref, &ks, pred) else {
+                    continue;
+                };
+                let Some(op) = seek_key_op(pred.op, pred.nvals) else {
+                    continue;
+                };
+                let nv = pred.nvals.max(1) as usize;
+                let vals = alloc_typed::<CSiftKeyVal>(nv, true)?;
+                if pred.nvals > 0 && !pred.vals.is_null() {
+                    let (src_vals, dst_vals) = (
+                        crate::guard::opt_slice(pred.vals, pred.nvals.max(0) as usize),
+                        crate::guard::opt_slice_mut(vals, pred.nvals.max(0) as usize),
+                    );
+                    for (dst, src) in dst_vals.iter_mut().zip(src_vals.iter()) {
+                        *dst = if pred.kind == SIFT_CELL_STR {
+                            CSiftKeyVal { isnull: false, i: 0, f: 0.0, p: src.s.cast::<u8>(), len: src.len }
+                        } else if pred.kind == SIFT_CELL_F8 {
+                            CSiftKeyVal { isnull: false, i: 0, f: src.f, p: ptr::null(), len: 0 }
+                        } else {
+                            CSiftKeyVal { isnull: false, i: src.i, f: 0.0, p: ptr::null(), len: 0 }
+                        };
+                    }
                 }
+                *kp.add(nkp) = CSiftKeyPred { col, op, nan: false, nvals: pred.nvals, vals };
+                nkp += 1;
             }
-            *kp.add(nkp) = CSiftKeyPred { col, op, nan: false, nvals: pred.nvals, vals };
-            nkp += 1;
-        }
-        *kp_out = kp;
-        nkp as i32
+            *kp_out = kp;
+            Ok(nkp as i32)
+        })();
+        sift_pg_base::pg::error::callback_result(result)
     }
 }
 pub unsafe fn sift_f2_agg_lead_range(

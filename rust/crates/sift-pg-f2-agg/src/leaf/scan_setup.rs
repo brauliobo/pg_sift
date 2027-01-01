@@ -195,9 +195,9 @@ pub unsafe fn sift_f2as_pg_agg_scan_end(s: *mut c_void, star: *mut c_void, err: 
     }
 }
 pub unsafe fn sift_f2as_pg_agg_dict_leaves(s: *const c_void, err: *mut SiftErrBuf) -> *const bool {
-    let (st, out) =
-        unsafe { crate::leaf::pg_req::try_pg_err(err, || crate::scan::fill::sift_f2_agg_dict_leaves(s.cast())) };
-    if let (SiftStatus::Ok, Some(val)) = (st, out) { val.cast() } else { ptr::null() }
+    unsafe {
+        crate::common::or_err(err, crate::scan::fill::sift_f2_agg_dict_leaves(s.cast()), ptr::null_mut()).cast_const()
+    }
 }
 pub unsafe fn sift_f2as_pg_agg_ext_preds(
     spec: *const sift_abi::handles::SiftAggSpec,

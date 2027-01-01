@@ -4,7 +4,7 @@ use super::topn::{
     STOK_KEY_FRONTIER, STOK_PARTITION, TOP_OPS, TOPN_L0_SLAB, TopSrc, expand_partition, f64_order_i64, part_close,
     part_of, pending, push_granule,
 };
-use crate::common::{err_status, host_alloc_in, result_to_status};
+use crate::common::{err_status, result_to_status};
 use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
@@ -24,6 +24,7 @@ use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::leaf;
@@ -252,7 +253,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     let _ = drop_worse_than_theta(s, t, &g, g.live);
                     let nu = g.n.max(0) as usize;
                     if live_rows_collect(opt_slice(g.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX) > 0 {
-                        pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
+                        pass = alloc_typed_in::<u64>(s.gcx, nu.div_ceil(64).max(1), false)?.cast();
                         if eval_rows_impl(&mut *s.ev, &g, g.live, pass)? == 0 {
                             pass = ptr::null_mut();
                         }
@@ -284,7 +285,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                                 rcnt,
                             )?;
                         }
-                        pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
+                        pass = alloc_typed_in::<u64>(s.gcx, nu.div_ceil(64).max(1), false)?.cast();
                         let mut npass = eval_rows_impl(&mut *s.ev, &st.gran, st.gran.live, pass)?;
                         if npass > 0 && !had_tid {
                             let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);

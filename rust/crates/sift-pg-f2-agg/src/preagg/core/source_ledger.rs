@@ -300,7 +300,7 @@ pub(crate) unsafe fn stored_residual_inner(
         if ri.indpred.is_null() || sr.vqual.is_null() {
             return Ok(spec);
         }
-        let residual = &mut *pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
+        let residual = &mut *pg_alloc_cur(size_of::<CSiftAggSpec>(), false)?.cast::<CSiftAggSpec>();
         *residual = *sr;
         residual.vqual = ptr::null_mut();
         residual.vqual_prune_n = 0;
@@ -571,7 +571,7 @@ pub(crate) unsafe fn part_baseline_inner(
         {
             return Ok(ptr::null());
         }
-        let rows = pg_alloc_cur((ng as usize) * size_of::<u16>(), false).cast::<u16>();
+        let rows = pg_alloc_cur((ng as usize) * size_of::<u16>(), false)?.cast::<u16>();
         for g in 0..ng {
             *rows.add(g as usize) = gds_nrows(dir.cast(), g) as u16;
         }

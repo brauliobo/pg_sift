@@ -395,7 +395,7 @@ pub(crate) unsafe fn pr_rows_try(
                             c_int::from(gb.nrows),
                             sel,
                         )
-                    };
+                    }?;
                     done = true;
                 }
             }
@@ -435,7 +435,7 @@ pub(crate) unsafe fn pr_rows_try(
                             c_int::from(gb.nrows),
                             sel,
                         )
-                    };
+                    }?;
                 }
             }
         } else {
@@ -457,7 +457,7 @@ pub(crate) unsafe fn pr_rows_try(
                 dict: ptr::null(),
             };
             let p_v = ptr::from_ref(&v);
-            unsafe { sift_f2_pred_refuse(df.cast(), pr_ptr.cast(), pset_k, p_v, c_int::from(gb.nrows), sel) };
+            unsafe { sift_f2_pred_refuse(df.cast(), pr_ptr.cast(), pset_k, p_v, c_int::from(gb.nrows), sel) }?;
         }
     }
     Ok(sel_popcount(selection, gb.nrows))

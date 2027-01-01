@@ -1,4 +1,5 @@
-95265
+95300
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
++35	Bug fix: propagate aggregate allocation failures before scans lose rows or use null buffers

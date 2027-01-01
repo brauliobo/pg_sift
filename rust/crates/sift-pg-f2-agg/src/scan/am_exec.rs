@@ -1,5 +1,5 @@
 use super::layout::ScanState;
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
     sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink, sift_f2as_pg_err_raise,
@@ -26,6 +26,7 @@ use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -220,7 +221,7 @@ unsafe fn scan_collected(scan: *mut HostF2Scan, tbm: *mut c_void) -> Result<*mut
             }
             if !state.collected {
                 if !tbm.is_null() {
-                    let ts = host_alloc_in(state.cx, F2_TBM_SINK_SIZE, 8, true);
+                    let ts = palloc_aligned_in_checked(state.cx, F2_TBM_SINK_SIZE, 8, true)?;
                     ts.cast::<*mut c_void>().write(tbm);
                     state.tbm = ts.cast();
                 }

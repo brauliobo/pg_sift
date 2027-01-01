@@ -1,7 +1,7 @@
 pub mod plan;
 pub(crate) mod plan_compile;
 pub(crate) mod spec;
-use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in};
+use crate::common::{PG_MAX_ALLOC_SIZE, call_eb};
 use crate::proj::heap::HeapRows;
 use crate::proj::merge::{HEAD_BYTES, Merge, Order, Source};
 use crate::proj::sort_exec::ext::*;
@@ -13,7 +13,6 @@ use crate::proj::top_rows::TopRows;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{DrainPartCandidate, rest_leaves_union, sort_drain_candidates};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{
@@ -23,15 +22,12 @@ use sift_pg_agg_exec::f2_proj::{
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
     let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
     (d.flags & flag) != 0 && d.time_min[slot as usize] <= d.time_max[slot as usize]
-}
-#[inline]
-pub(crate) unsafe fn alloc_host_array<T>(cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) -> *mut T {
-    unsafe { host_alloc_in(cx, n * size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
 unsafe fn next_proj_gen(l: &mut *const CSiftProjLink, links_end: *const CSiftProjLink, src_gen: u64) -> Option<u64> {
@@ -133,10 +129,7 @@ unsafe fn drain_parts_topk(
             return Ok(false);
         }
         let body = (|| -> Result<bool, SiftError> {
-            let row_buf: *mut CSiftCell = alloc_host_array(ptr::null_mut(), s.hv.store_ncols.max(1) as usize, 8, false);
-            if row_buf.is_null() {
-                return Ok(false);
-            }
+            let row_buf: *mut CSiftCell = alloc_typed(s.hv.store_ncols.max(1) as usize, false)?;
             let parts_ref = &*s.sv.parts;
             let links_end = parts_ref.links.add(parts_ref.nlinks.max(0) as usize);
             for &i in &order {
@@ -234,10 +227,7 @@ unsafe fn open_part_streams(
             s.stats.nparts += 1;
             for &pr in streams {
                 sift_r3_pg_phase_open_stream();
-                let row: *mut CSiftCell = alloc_host_array(ptr::null_mut(), s.hv.store_ncols.max(1) as usize, 8, false);
-                if row.is_null() {
-                    return Ok(false);
-                }
+                let row: *mut CSiftCell = alloc_typed(s.hv.store_ncols.max(1) as usize, false)?;
                 let stream = s.open_stream(read, dead, guard, pr, row, srv.why == SPW_COL_DELTA, first_kind)?;
                 s.streams.push(stream);
                 s.add_source(Source::Part(s.streams.len() - 1), heap)?;
@@ -338,10 +328,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
                 return Ok(false);
             }
             budget = budget.saturating_sub(bytes as usize);
-            vals = host_alloc_in(ptr::null_mut(), bytes as usize, 8, false).cast::<CSiftProjConst>();
-            if vals.is_null() {
-                return Ok(false);
-            }
+            vals = palloc_aligned_in_checked(ptr::null_mut(), bytes as usize, 8, false)?.cast::<CSiftProjConst>();
             nvals = sift_agg_in_seek_values(in_pred, vals);
             copies = (s.hv.npreds.max(0) as u64).saturating_mul(nvals.max(0) as u64);
         }
@@ -368,10 +355,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
         if in_idx < 0 {
             preds_vec.push(s.hv.preds);
         } else {
-            let pv: *mut CSiftProjPred = alloc_host_array(ptr::null_mut(), copies as usize, 8, false);
-            if pv.is_null() {
-                return Ok(false);
-            }
+            let pv: *mut CSiftProjPred = alloc_typed(copies as usize, false)?;
             for v in 0..nvals as usize {
                 let one = pv.add(v * s.hv.npreds as usize);
                 sift_agg_in_seek_preds(s.hv.preds, s.hv.npreds, in_idx, vals.add(v), one);
@@ -399,10 +383,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
             order = sift_agg_in_seek_order(q);
         }
         let order = &*McxtRef::from_raw(s.memory).alloc(order)?;
-        s.want = host_alloc_in(ptr::null_mut(), nlay.max(1) as usize, 1, true).cast::<bool>();
-        if s.want.is_null() {
-            return Ok(false);
-        }
+        s.want = palloc_aligned_in_checked(ptr::null_mut(), nlay.max(1) as usize, 1, true)?.cast::<bool>();
         sift_r3_pg_sort_pps_fill_want(s.pps, &leaves[..nleaves.max(0) as usize], s.want);
         let order = Order::new(order, s.cv.cols);
         s.rest = Some(TopRows::new(order, q.limit)?);

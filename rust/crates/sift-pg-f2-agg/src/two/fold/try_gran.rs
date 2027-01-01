@@ -599,7 +599,10 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         unsafe {
             if (&*self.f).sets.is_null() {
                 let cx = sift_f2pg_two_chunk_cx(self.ctx.acc.cast());
-                sift_agg_preagg_dist_dvals_grow(cx, &mut self.ctx.dvals, &mut self.ctx.dvals_cap, cap);
+                result_to_status(
+                    self.err,
+                    sift_agg_preagg_dist_dvals_grow(cx, &mut self.ctx.dvals, &mut self.ctx.dvals_cap, cap),
+                );
             }
         }
         cap

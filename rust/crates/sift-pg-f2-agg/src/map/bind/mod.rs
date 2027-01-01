@@ -1,8 +1,9 @@
 pub(crate) use crate::leaf::ops::{sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask};
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod payload;
 pub(crate) mod stored;
-use crate::common::{err_failed, host_alloc_in};
+use crate::common::err_failed;
 use crate::consts::{
     DIST_SRC_DIM, DIST_SRC_NONE, MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY, SIFT_PDIM_DATE_MONTH,
     SIFT_PDIM_MONTH,
@@ -333,132 +334,137 @@ pub(crate) unsafe fn bind_bins_rs(
     pb: &mut CMapBind,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if m.is_null() || o.is_null() || cd.is_null() {
-        return false;
-    }
     unsafe {
-        let (mr, cdr) = (&*m, &*cd);
-        let pbr = &mut *pb;
-        let spec = &*mr.spec;
-        pbr.bcol = -1;
-        pbr.bin_direct = false;
-        pbr.where_bin_mask = 0x3F;
-        pbr.bin_mask = ptr::null_mut();
-        if pbr.enum_direct {
-            return true;
-        }
-        let nel = (*mr.u).nel.max(0) as usize;
-        for c in 0..nel {
-            if ((mr.dims >> c) & 1) == 0 || pbr.cdim[c] >= 0 {
-                continue;
+        let result = (|| -> Result<bool, SiftError> {
+            if m.is_null() || o.is_null() || cd.is_null() {
+                return Ok(false);
             }
-            let want = if cdr.bin_meas != 0 && cdr.meas_kind[(cdr.bin_meas - 1) as usize] >= SIFT_PMEAS_F4 {
-                SVEC_F64
-            } else {
-                SVEC_I64
-            };
-            if pbr.bcol >= 0
-                || cdr.bin_meas == 0
-                || c_int::from(cdr.meas_leaf[(cdr.bin_meas - 1) as usize])
-                    != (*o).offer_leaf((*spec.ext).elem.col_leaf[c])
-                || mr.ev[c].ty() != want
-            {
-                return false;
+
+            let (mr, cdr) = (&*m, &*cd);
+            let pbr = &mut *pb;
+            let spec = &*mr.spec;
+            pbr.bcol = -1;
+            pbr.bin_direct = false;
+            pbr.where_bin_mask = 0x3F;
+            pbr.bin_mask = ptr::null_mut();
+            if pbr.enum_direct {
+                return Ok(true);
             }
-            pbr.bcol = c as i32;
-        }
-        if pbr.bcol < 0 {
-            return true;
-        }
-        let (mut where_mask, mut has_where) = (0x3Fu8, false);
-        let naggs = spec.calls.len();
-        if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
-            if !crate::common::or_err(
-                err,
-                sift_pg_map_where_bin_mask(mr.eev, pbr.bcol, bin_pred_mask_cb, cd, &mut where_mask),
-                false,
-            ) || err_failed(err)
-            {
-                return false;
-            }
-            for j in 0..naggs {
-                let k = spec.calls[j].kind;
-                let mj = *pbr.meas.add(j);
-                if k != SAGG_COUNT_STAR
-                    && k != SAGG_COUNT_ROWS
-                    && k != SAGG_GROUPING
-                    && !(k == SAGG_COUNT && mj < MAP_ROWS_ONLY)
-                    && mj != MAP_BIN_COUNT
-                {
-                    return false;
+            let nel = (*mr.u).nel.max(0) as usize;
+            for c in 0..nel {
+                if ((mr.dims >> c) & 1) == 0 || pbr.cdim[c] >= 0 {
+                    continue;
                 }
+                let want = if cdr.bin_meas != 0 && cdr.meas_kind[(cdr.bin_meas - 1) as usize] >= SIFT_PMEAS_F4 {
+                    SVEC_F64
+                } else {
+                    SVEC_I64
+                };
+                if pbr.bcol >= 0
+                    || cdr.bin_meas == 0
+                    || c_int::from(cdr.meas_leaf[(cdr.bin_meas - 1) as usize])
+                        != (*o).offer_leaf((*spec.ext).elem.col_leaf[c])
+                    || mr.ev[c].ty() != want
+                {
+                    return Ok(false);
+                }
+                pbr.bcol = c as i32;
             }
-            has_where = true;
-        }
-        let mut read = 0u64;
-        let mut clause_mask = [0u8; 64];
-        let mut pure_bin = spec.nfilters > 0 && spec.nfilters <= 64;
-        let mut cl: CSiftClause = FromZeros::new_zeroed();
-        for (f, slot) in clause_mask.iter_mut().enumerate().take(spec.nfilters.max(0) as usize) {
-            crate::common::or_err(err, sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl), ());
-            return_on_error!(err, false);
-            let mut cmask = 0x3Fu8;
-            let np = cl.npred.max(0) as usize;
-            for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
-                let mut gmask = 0u8;
-                for pred in group {
-                    let col = &spec.fcol[pred.vec as usize];
-                    if col.src != SAGG_SRC_ELEM || col.derive > 0 || col.slot != pbr.bcol {
-                        pure_bin = false;
-                    } else {
-                        let mut pmask = 0u8;
-                        let pred_ptr = ptr::from_ref(pred).cast::<u8>();
-                        if !bin_pred_mask_cb(pred_ptr, cd.cast(), &mut pmask) {
-                            return false;
-                        }
-                        gmask |= pmask;
-                        read |= 1u64 << f;
+            if pbr.bcol < 0 {
+                return Ok(true);
+            }
+            let (mut where_mask, mut has_where) = (0x3Fu8, false);
+            let naggs = spec.calls.len();
+            if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
+                if !crate::common::or_err(
+                    err,
+                    sift_pg_map_where_bin_mask(mr.eev, pbr.bcol, bin_pred_mask_cb, cd, &mut where_mask),
+                    false,
+                ) || err_failed(err)
+                {
+                    return Ok(false);
+                }
+                for j in 0..naggs {
+                    let k = spec.calls[j].kind;
+                    let mj = *pbr.meas.add(j);
+                    if k != SAGG_COUNT_STAR
+                        && k != SAGG_COUNT_ROWS
+                        && k != SAGG_GROUPING
+                        && !(k == SAGG_COUNT && mj < MAP_ROWS_ONLY)
+                        && mj != MAP_BIN_COUNT
+                    {
+                        return Ok(false);
                     }
                 }
-                cmask &= gmask;
+                has_where = true;
             }
-            if f < 64 {
-                *slot = cmask;
+            let mut read = 0u64;
+            let mut clause_mask = [0u8; 64];
+            let mut pure_bin = spec.nfilters > 0 && spec.nfilters <= 64;
+            let mut cl: CSiftClause = FromZeros::new_zeroed();
+            for (f, slot) in clause_mask.iter_mut().enumerate().take(spec.nfilters.max(0) as usize) {
+                crate::common::or_err(err, sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl), ());
+                return_on_error!(err, Ok(false));
+                let mut cmask = 0x3Fu8;
+                let np = cl.npred.max(0) as usize;
+                for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
+                    let mut gmask = 0u8;
+                    for pred in group {
+                        let col = &spec.fcol[pred.vec as usize];
+                        if col.src != SAGG_SRC_ELEM || col.derive > 0 || col.slot != pbr.bcol {
+                            pure_bin = false;
+                        } else {
+                            let mut pmask = 0u8;
+                            let pred_ptr = ptr::from_ref(pred).cast::<u8>();
+                            if !bin_pred_mask_cb(pred_ptr, cd.cast(), &mut pmask) {
+                                return Ok(false);
+                            }
+                            gmask |= pmask;
+                            read |= 1u64 << f;
+                        }
+                    }
+                    cmask &= gmask;
+                }
+                if f < 64 {
+                    *slot = cmask;
+                }
             }
-        }
-        let kinds: Vec<u32> = (0..naggs).map(|j| spec.calls[j].kind).collect();
-        let fcls: Vec<i32> = (0..naggs).map(|j| spec.calls[j].fclause).collect();
-        if !validate_bin_aggs(
-            &kinds,
-            &fcls,
-            c_int::from(cdr.bin_meas) - 1,
-            MAP_BIN_COUNT,
-            read,
-            opt_slice_mut(pbr.meas, naggs),
-        ) {
-            return false;
-        }
-        if has_where && spec.nfilters > 0 && !pure_bin {
-            return false;
-        }
-        if pure_bin || has_where {
-            pbr.bin_direct = true;
-            pbr.where_bin_mask = where_mask;
-            let bm = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs.max(1), 1, false).cast::<u8>();
-            pbr.bin_mask = bm;
-            compute_bin_direct_masks(
+            let kinds: Vec<u32> = (0..naggs).map(|j| spec.calls[j].kind).collect();
+            let fcls: Vec<i32> = (0..naggs).map(|j| spec.calls[j].fclause).collect();
+            if !validate_bin_aggs(
+                &kinds,
                 &fcls,
-                &clause_mask,
-                where_mask,
-                opt_slice_mut(pbr.meas, naggs),
+                c_int::from(cdr.bin_meas) - 1,
                 MAP_BIN_COUNT,
-                pbr.nn_meas >= 0,
-                opt_slice_mut(bm, naggs),
-            );
-            return true;
-        }
-        let mid = cdr.bin_cut[0] + (cdr.bin_cut[1] - cdr.bin_cut[0]) * 0.5;
-        cdr.meas_kind[(cdr.bin_meas - 1) as usize] < SIFT_PMEAS_F4 || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1])
+                read,
+                opt_slice_mut(pbr.meas, naggs),
+            ) {
+                return Ok(false);
+            }
+            if has_where && spec.nfilters > 0 && !pure_bin {
+                return Ok(false);
+            }
+            if pure_bin || has_where {
+                pbr.bin_direct = true;
+                pbr.where_bin_mask = where_mask;
+                let bm = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), naggs.max(1), 1, false)?.cast::<u8>();
+                pbr.bin_mask = bm;
+                compute_bin_direct_masks(
+                    &fcls,
+                    &clause_mask,
+                    where_mask,
+                    opt_slice_mut(pbr.meas, naggs),
+                    MAP_BIN_COUNT,
+                    pbr.nn_meas >= 0,
+                    opt_slice_mut(bm, naggs),
+                );
+                return Ok(true);
+            }
+            let mid = cdr.bin_cut[0] + (cdr.bin_cut[1] - cdr.bin_cut[0]) * 0.5;
+            Ok(cdr.meas_kind[(cdr.bin_meas - 1) as usize] < SIFT_PMEAS_F4
+                || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1]))
+        })();
+        crate::common::or_err(err, result, false)
     }
 }
 pub(crate) unsafe fn spec_ring_get_rs(

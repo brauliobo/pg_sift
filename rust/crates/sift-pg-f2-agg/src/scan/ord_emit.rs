@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
     sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple,
@@ -11,11 +11,11 @@ use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
 use crate::scan::ord_exec::ord_end_slabs_impl;
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostF2Scan;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
 pub(crate) unsafe fn ord_emit_row_impl(
     scan: *mut HostF2Scan,
@@ -98,9 +98,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.rowcx);
             let schema = &*ordered.schema;
-            let views =
-                host_alloc_in(ordered.rowcx, (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
-                    .cast::<CColView>();
+            let views = alloc_typed_in::<CColView>(ordered.rowcx, schema.ncols_raw().max(1) as usize, true)?;
             let r16 = o.row_idx as u16;
             let nrows = c_int::from((*mat_lg).gd.nrows);
             for &lf in sift_pg_base::guard::opt_slice(byref, nbyref) {

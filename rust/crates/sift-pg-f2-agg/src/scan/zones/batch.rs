@@ -1,5 +1,6 @@
 use super::*;
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
+
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -27,11 +28,7 @@ pub unsafe fn sift_f2_prune_preload_zones(
             return Ok(zone_by_leaf);
         }
         if zone_by_leaf.is_null() {
-            zone_by_leaf = host_alloc_in(ptr::null_mut(), (ncols as usize) * size_of::<*mut SiftZone>(), 8, true)
-                .cast::<*mut SiftZone>();
-            if zone_by_leaf.is_null() {
-                return Ok(ptr::null_mut());
-            }
+            zone_by_leaf = alloc_typed::<*mut SiftZone>(ncols as usize, true)?;
         }
         let mut leaves = vec![false; ncols as usize];
         sift_f2_prune_leaves(zones, nzones, leaves.as_mut_ptr());
@@ -41,10 +38,7 @@ pub unsafe fn sift_f2_prune_preload_zones(
             if !want || !zbl[leaf].is_null() {
                 continue;
             }
-            let buf = host_alloc_in(ptr::null_mut(), leaf_bytes, 8, false).cast::<SiftZone>();
-            if buf.is_null() {
-                continue;
-            }
+            let buf = palloc_aligned_in_checked(ptr::null_mut(), leaf_bytes, 8, false)?.cast::<SiftZone>();
             let off = (leaf as u64) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
             if crate::common::call_eb(|eb| {
                 sift_f2e_pg_part_read_sec(rel, part, zs.cast(), off, leaf_bytes as u64, buf.cast(), eb)
@@ -206,10 +200,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
         if nzones <= 0 || zones.is_null() {
             return Ok(ptr::null_mut());
         }
-        let excluded = host_alloc_in(ptr::null_mut(), ng as usize, 1, true).cast::<bool>();
-        if excluded.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let excluded = palloc_aligned_in_checked(ptr::null_mut(), ng as usize, 1, true)?.cast::<bool>();
         let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part.cast());
         let cols = (&*schema).cols_ptr();
         let zbl = opt_slice(zone_by_leaf, part_ncols as usize);

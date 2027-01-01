@@ -269,7 +269,8 @@ pub(crate) fn scan_slab_impl(
             &mut live_rows,
         );
         for &r in &live_rows[..nlive] {
-            let verdict = sift_f2_row_verdict(from_ref(schema).cast(), s.as_ptr(), views.as_ptr(), decided, r) as c_int;
+            let verdict =
+                sift_f2_row_verdict(from_ref(schema).cast(), s.as_ptr(), views.as_ptr(), decided, r)? as c_int;
             if has_sink {
                 super::op_dispatch_ops::scan_sink_verdict(
                     s,

@@ -1,4 +1,3 @@
-use crate::common::host_alloc_in;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR, SVD_PG_EXPR, col_for,
     col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col,
@@ -19,6 +18,7 @@ use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
 pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
@@ -26,11 +26,7 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
         let sr = &mut *s;
         let spec = &*sr.spec;
         let nd = spec.nderive.max(0) as usize;
-        sr.derived =
-            host_alloc_in(ptr::null_mut(), nd.max(1) * size_of::<CAggDerived>(), 8, true).cast::<CAggDerived>();
-        if sr.derived.is_null() {
-            return Ok(());
-        }
+        sr.derived = alloc_typed::<CAggDerived>(nd.max(1), true)?;
         for k in 0..nd {
             let dv = &mut *sr.derived.add(k);
             sr.nderived += 1;
@@ -65,7 +61,7 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
                 dv.cond[i] = ptr::addr_of!((*col).vec);
             }
             let esz = if dr.kind == SVD_NUM_EXPR { SIZEOF_SIFT_I256 } else { size_of::<CSiftStrView>() };
-            sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), ptr::null_mut(), esz);
+            sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), ptr::null_mut(), esz)?;
         }
         for i in 0..spec.keys.len() {
             let drv = spec.keys[i].derive;
@@ -107,8 +103,13 @@ pub(crate) unsafe fn setup_pipe(
         if !sr.rows.is_null() {
             types[(nfact - 1) as usize] = SVEC_I64;
             sr.tidvec = CSiftVec::from_parts(CSiftVecParts {
-                data: host_alloc_in(ptr::null_mut(), VEC_LEN * size_of::<u64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)
-                    .cast(),
+                data: palloc_aligned_in_checked(
+                    ptr::null_mut(),
+                    VEC_LEN * size_of::<u64>() + SIFT_VEC_PAD,
+                    SIFT_VEC_ALIGN,
+                    false,
+                )?
+                .cast(),
                 ..sr.tidvec.parts()
             })?;
         }
@@ -154,8 +155,7 @@ pub(crate) unsafe fn setup_pipe(
             *pr.arg_slot.add(v) =
                 if vc.is_null() { -1 } else { slot_of(s, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
         }
-        sr.fact = host_alloc_in(ptr::null_mut(), (nfact.max(1) as usize) * size_of::<*const CSiftVec>(), 8, false)
-            .cast::<*const CSiftVec>();
+        sr.fact = alloc_typed::<*const CSiftVec>(nfact.max(1) as usize, false)?;
         for i in 0..(sr.ncols.max(0) as usize) {
             let ci = &*sr.cols.add(i);
             *sr.fact.add(i) = if ci.lane { ptr::addr_of!(NO_VEC.0) } else { ptr::addr_of!(ci.vec) };

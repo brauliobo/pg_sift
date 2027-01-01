@@ -1,4 +1,4 @@
-use crate::common::{host_alloc_in, host_free_ptr};
+use crate::common::host_free_ptr;
 pub(crate) use crate::leaf::ops::sift_f2e_pg_totals_merge_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
@@ -13,6 +13,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_col::host::types::CVariantExcSummary;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -140,82 +141,62 @@ pub unsafe fn sift_agg_totals_begin(
             };
             infos.push((info, kind, scale));
         }
-        let t: *mut SiftAggTotals = crate::common::host_alloc_typed(ptr::null_mut(), 1, 8, true);
-        if t.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        use crate::common::host_alloc_typed;
-        let (agg_kinds, leaf, at, want_kind, want_scale, accs) = (
-            host_alloc_typed::<u32>(ptr::null_mut(), na, 4, false),
-            host_alloc_typed::<c_int>(ptr::null_mut(), na, 4, false),
-            host_alloc_typed::<c_int>(ptr::null_mut(), na, 4, false),
-            host_alloc_typed::<u8>(ptr::null_mut(), na, 1, false),
-            host_alloc_typed::<i32>(ptr::null_mut(), na, 4, false),
-            host_alloc_typed::<Acc>(ptr::null_mut(), na, 8, false),
-        );
-        let tr = &mut *t;
-        tr.spec = spec.cast();
-        tr.group = g;
-        tr.first = first;
-        tr.vet = vet;
-        tr.vis = vis;
-        tr.stats = stats.cast();
-        tr.naggs = naggs;
-        tr.constant_groups = constant_groups;
-        tr.agg_kinds = agg_kinds;
-        tr.leaf = leaf;
-        tr.at = at;
-        tr.want_kind = want_kind;
-        tr.want_scale = want_scale;
-        tr.accs = accs;
-        if agg_kinds.is_null()
-            || leaf.is_null()
-            || at.is_null()
-            || want_kind.is_null()
-            || want_scale.is_null()
-            || accs.is_null()
-        {
-            sift_agg_totals_end(t)?;
-            return Ok(ptr::null_mut());
-        }
-        for (j, (info, kind, scale)) in infos.iter().enumerate() {
-            *agg_kinds.add(j) = info.kind;
-            if info.kind == SAGG_COUNT_STAR {
-                *at.add(j) = -1;
-                continue;
-            }
-            let lf = *first.add(info.attno as usize);
-            if lf < 0 {
-                sift_agg_totals_end(t)?;
-                return Ok(ptr::null_mut());
-            }
-            let k = sift_pg_base::guard::opt_slice(leaf, tr.nleaf.max(0) as usize)
-                .iter()
-                .position(|&x| x == lf)
-                .unwrap_or(tr.nleaf as usize);
-            if k == tr.nleaf as usize {
-                *leaf.add(k) = lf;
-                *want_kind.add(k) = *kind;
-                *want_scale.add(k) = *scale;
-                tr.nleaf += 1;
-            } else {
-                let same = *want_kind.add(k) == *kind && *want_scale.add(k) == *scale;
-                if !same {
-                    sift_agg_totals_end(t)?;
-                    return Ok(ptr::null_mut());
+        let t = alloc_typed::<SiftAggTotals>(1, true)?;
+        let result = (|| {
+            let tr = &mut *t;
+            tr.spec = spec.cast();
+            tr.group = g;
+            tr.first = first;
+            tr.vet = vet;
+            tr.vis = vis;
+            tr.stats = stats.cast();
+            tr.naggs = naggs;
+            tr.constant_groups = constant_groups;
+            tr.agg_kinds = alloc_typed(na, false)?;
+            tr.leaf = alloc_typed(na, false)?;
+            tr.at = alloc_typed(na, false)?;
+            tr.want_kind = alloc_typed(na, false)?;
+            tr.want_scale = alloc_typed(na, false)?;
+            tr.accs = alloc_typed(na, false)?;
+            for (j, (info, kind, scale)) in infos.iter().enumerate() {
+                *tr.agg_kinds.add(j) = info.kind;
+                if info.kind == SAGG_COUNT_STAR {
+                    *tr.at.add(j) = -1;
+                    continue;
                 }
+                let lf = *first.add(info.attno as usize);
+                if lf < 0 {
+                    return Ok(false);
+                }
+                let k = sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize)
+                    .iter()
+                    .position(|&x| x == lf)
+                    .unwrap_or(tr.nleaf as usize);
+                if k == tr.nleaf as usize {
+                    *tr.leaf.add(k) = lf;
+                    *tr.want_kind.add(k) = *kind;
+                    *tr.want_scale.add(k) = *scale;
+                    tr.nleaf += 1;
+                } else {
+                    let same = *tr.want_kind.add(k) == *kind && *tr.want_scale.add(k) == *scale;
+                    if !same {
+                        return Ok(false);
+                    }
+                }
+                *tr.at.add(j) = k as c_int;
             }
-            *at.add(j) = k as c_int;
+            let nbind = tr.nleaf.max(1) as usize;
+            tr.bind = alloc_typed::<TotalsLeafBind>(nbind, true)?;
+            tr.pcx = crate::common::call_eb(|eb| {
+                sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg totals part".as_ptr(), eb)
+            })?;
+            Ok(!tr.pcx.is_null())
+        })();
+        if matches!(result, Ok(true)) {
+            return Ok(t);
         }
-        let nbind = tr.nleaf.max(1) as usize;
-        tr.bind = host_alloc_in(ptr::null_mut(), nbind * size_of::<TotalsLeafBind>(), 8, true).cast::<TotalsLeafBind>();
-        tr.pcx =
-            crate::common::call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg totals part".as_ptr(), eb))?;
-        if tr.bind.is_null() || tr.pcx.is_null() {
-            sift_agg_totals_end(t)?;
-            return Ok(ptr::null_mut());
-        }
-        Ok(t)
+        sift_agg_totals_end(t)?;
+        result.map(|_| ptr::null_mut())
     }
 }
 pub(crate) unsafe fn sift_agg_totals_set_group(t: *mut SiftAggTotals, g: *mut c_void) {

@@ -1,17 +1,16 @@
-use crate::common::host_alloc_in;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
 use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_TEXT};
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 pub(crate) use sift_pg_base::abi::consts::SIFT_AGG_SCORE_ATTNO;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIFT_AGG_MAX_MAP_LAYOUTS: usize = 8;
@@ -305,33 +304,37 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
 #[inline]
 pub(crate) unsafe fn ensure_col_buf(s: *mut CAggScan, c: *mut CAggCol, err: &mut SiftErrBuf) -> *mut c_void {
     unsafe {
-        if (*c).buf.is_null() {
-            let elem_sz = if (*c).cls == SAGG_C_TEXT || (*c).cls == SAGG_C_DATUM || (*c).json {
-                size_of::<CSiftStrView>()
-            } else {
-                size_of::<i64>()
-            };
-            let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
-            let p = host_alloc_in((*s).cx, bytes, SIFT_VEC_ALIGN, false);
-            if p.is_null() {
-                err.set(SiftStatus::ErrOom, "", "", "");
-                return ptr::null_mut();
+        let result = (|| -> Result<_, sift_host::SiftError> {
+            if (*c).buf.is_null() {
+                let elem_sz = if (*c).cls == SAGG_C_TEXT || (*c).cls == SAGG_C_DATUM || (*c).json {
+                    size_of::<CSiftStrView>()
+                } else {
+                    size_of::<i64>()
+                };
+                let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
+                let p = palloc_aligned_in_checked((*s).cx, bytes, SIFT_VEC_ALIGN, false)?;
+                (*c).buf = p.cast();
             }
-            (*c).buf = p.cast();
-        }
-        (*c).buf.cast()
+            Ok((*c).buf.cast())
+        })();
+        crate::common::or_err(err, result, core::ptr::null_mut())
     }
 }
 #[inline]
-pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: usize) {
+pub(crate) unsafe fn mark_raise_bit(
+    s: *mut CAggScan,
+    raises: &mut *mut u64,
+    i: usize,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if raises.is_null() {
-            *raises = host_alloc_in((*s).batch_cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            *raises = alloc_typed_in::<u64>((*s).batch_cx, VEC_WORDS, true)?;
         }
         if !raises.is_null() {
             *(*raises).add(i >> 6) |= 1u64 << (i & 63);
         }
     }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: usize, n: usize) {

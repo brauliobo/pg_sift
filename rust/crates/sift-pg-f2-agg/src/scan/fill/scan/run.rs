@@ -66,7 +66,7 @@ unsafe fn scan_pass(
         let mut nzones: c_int = 0;
         let zones = zone_tests_impl(sr.spec, index.cast(), sr.star, &mut nzones, sr.stats)?;
         let mut nleaves: c_int = 0;
-        let leaves = sift_f2_agg_scan_leaves(s.cast(), &mut nleaves);
+        let leaves = sift_f2_agg_scan_leaves(s.cast(), &mut nleaves)?;
         let window = if sr.par.is_null()
             && sr.pin.is_null()
             && !sr.group.is_null()
@@ -254,7 +254,7 @@ pub(crate) unsafe fn scan_run(
         sift_agg_vet_fence(ptr::addr_of_mut!(sr.vet), Some(sift_agg_vis_trusted), ptr::addr_of_mut!(sr.vis).cast());
         set_router_visibility(s, sr.router.cast());
         if (sr.shortcuts & SC_STAT) != 0 {
-            sr.stat = colstat_begin_impl(sr.spec.cast(), sr.group, index, meta.first, cur_cx.cast()).cast();
+            sr.stat = colstat_begin_impl(sr.spec.cast(), sr.group, index, meta.first, cur_cx.cast())?.cast();
         }
         if (sr.shortcuts & SC_PREAGG) != 0 {
             let mut preagg: *mut c_void = crate::common::host_arg(sr.spec);

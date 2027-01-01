@@ -1,5 +1,6 @@
 use super::*;
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use crate::preagg::elem::{CSiftPreaggPredBind, sift_agg_preagg_pred_on_dim, sift_agg_preagg_pred_partial_month_dim};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_PAG_MONTH_DAY_MAX,
@@ -8,7 +9,6 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
@@ -19,21 +19,20 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
     rdim: *const c_void,
     range_leaf: c_int,
     npred: c_int,
-) -> bool {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> {
+    Ok(unsafe {
         if eb.is_null() || o.is_null() {
-            return false;
+            return Ok(false);
         }
         *eb = sift_pg_base::zero::FromZeros::new_zeroed();
         (*eb).vq_month_dim = -1;
         (*eb).range_month_dim = -1;
         (*eb).month_key_dim = -1;
         let ebr = &mut *eb;
-        ebr.pred_dim =
-            host_alloc_in(ptr::null_mut(), (npred.max(1) as usize) * size_of::<c_int>(), 4, false).cast::<c_int>();
+        ebr.pred_dim = alloc_typed::<c_int>(npred.max(1) as usize, false)?;
         ebr.vq = sift_agg_preagg_vqual_compile(spec.cast(), o);
         if ebr.vq.is_null() {
-            return false;
+            return Ok(false);
         }
         let vqr = &*ebr.vq;
         if vqr.nexcl > 0 {
@@ -44,7 +43,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
             ebr.vq_implied = if rphys >= 0 { sift_agg_preagg_vqual_implied(ebr.vq, rdim.cast(), rphys) } else { false };
         }
         true
-    }
+    })
 }
 pub fn sift_agg_preagg_cell_month(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: c_int) -> i32 {
     let d = dim as usize;

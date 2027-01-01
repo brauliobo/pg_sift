@@ -184,7 +184,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         let mut quals: *mut CSiftPreaggQual = ptr::null_mut();
         let (mut nqual_leaves, mut quals_unusable) = (0, false);
         if nquals > 0 {
-            quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
+            quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true)?.cast();
             for (i, vq) in
                 sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()).take(nquals as usize).enumerate()
             {
@@ -206,7 +206,7 @@ pub(crate) unsafe fn preagg_begin_inner(
                 }
             }
         }
-        let pa = pg_alloc_cur(size_of::<CSiftAggPreagg>(), true).cast::<CSiftAggPreagg>();
+        let pa = pg_alloc_cur(size_of::<CSiftAggPreagg>(), true)?.cast::<CSiftAggPreagg>();
         let par = &mut *pa;
         par.quals = quals;
         par.nquals = if !quals.is_null() { nquals } else { 0 };
@@ -223,7 +223,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.vet = vet.cast();
         par.vis = vis;
         par.stats = stats;
-        par.agg_leaf = pg_alloc_cur(sr.calls.len().max(1) * size_of::<c_int>(), false).cast();
+        par.agg_leaf = pg_alloc_cur(sr.calls.len().max(1) * size_of::<c_int>(), false)?.cast();
         for i in 0..sr.keys.len() {
             let k = &sr.keys[i];
             let ty = k.typid;
@@ -260,7 +260,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         let cur_cx = sift_host_current_mcxt();
         par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part".as_ptr())?;
         par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule".as_ptr())?;
-        let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true).cast::<abi::CKeyBatch>();
+        let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true)?.cast::<abi::CKeyBatch>();
         par.kb = ptr::from_mut(kb).cast();
         for i in 0..sr.keys.len() {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
@@ -273,7 +273,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         }
         if dist {
             par.ddata = alloc_aligned_rs(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?;
-            par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false).cast();
+            par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false)?.cast();
         }
         par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast())?.cast();
         Ok(pa)

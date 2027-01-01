@@ -3,7 +3,7 @@ pub use super::card_abi::{CF2CardView, CSiftPlanPartList, CSiftPlanSnapshot};
 use super::card_leaf::{copy_chosen_parts, count_and_choose_parts, sample_unheld, sift_f2_card_ensure_col};
 use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl};
 use crate::abi_readers::{part_hdr_dims, sec_len};
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 pub(super) use crate::consts::SIFT_AGG_CARD_PARTS;
 use crate::scan::fill::pg_scan::{CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_pg_scan_rel_meta, sift_pg_sf_stat_op};
 use crate::stats::card_shm::{
@@ -23,6 +23,7 @@ use sift_f2_agg::card_fold::{StratifiedPartPick, card_view_alloc_size, choose_st
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::consts::{SIFT_CARD_SAMPLE_GRANULES, SIFT_COL_SYNOPSIS_MAX_COLS};
 use sift_pg_f2_storage::storage::abi::consts::{SEC_COL_STATS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
@@ -140,13 +141,13 @@ unsafe fn card_view_alloc(
     nsample: u32,
     card_cx: *mut HostMemCtx,
     relid: u32,
-) -> Option<(*mut CF2CardView, *mut F2ColCardStats, *mut CSiftCardPartition, *mut CSiftSampleGranule)> {
-    unsafe {
+) -> Result<
+    (*mut CF2CardView, *mut F2ColCardStats, *mut CSiftCardPartition, *mut CSiftSampleGranule),
+    sift_host::SiftError,
+> {
+    Ok(unsafe {
         let sz = sift_f2_card_view_size(ncols, nparts, nsample);
-        let base = host_alloc_in(card_cx, sz, 8, true).cast::<u8>();
-        if base.is_null() {
-            return None;
-        }
+        let base = palloc_aligned_in_checked(card_cx, sz, 8, true)?.cast::<u8>();
         let fv_ptr = base.cast::<CF2CardView>();
         let fv = &mut *fv_ptr;
         let mut off = maxalign(size_of::<CF2CardView>());
@@ -166,8 +167,8 @@ unsafe fn card_view_alloc(
         fv.view.ensure_col = Some(sift_f2_card_ensure_col);
         fv.cx = card_cx;
         fv.relid = relid;
-        Some((fv_ptr, cols, parts, sample))
-    }
+        (fv_ptr, cols, parts, sample)
+    })
 }
 pub(super) unsafe fn card_open_part(
     rel: *mut HostRel,
@@ -379,18 +380,15 @@ unsafe fn build_view(
             let ncols = meta.ncols.max(0) as usize;
             let mut unheld = vec![0.0f64; ncols.max(1)];
             sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld)?;
-            let Some((fv_ptr, v_cols, v_parts, v_samp)) =
-                card_view_alloc(ncols as u32, plan.npartitions as u32, nsample, card_cx, meta.relid)
-            else {
-                return Ok(ptr::null_mut());
-            };
+            let (fv_ptr, v_cols, v_parts, v_samp) =
+                card_view_alloc(ncols as u32, plan.npartitions as u32, nsample, card_cx, meta.relid)?;
             let fv = &mut *fv_ptr;
             fv.nchosen = nchosen as u32;
             fv.granules = granules as u32;
             fv.stride = stride;
             fv.live = live;
             fv.represented_rows = represented_rows;
-            let _ = copy_chosen_parts(fv, &chosen[..nchosen], ncols);
+            copy_chosen_parts(fv, &chosen[..nchosen], ncols)?;
             fv.view.total_live_rows = live;
             fv.view.total_granules = full_granules;
             fv.view.total_bytes = column_bytes(plan, &chosen[..nchosen]);

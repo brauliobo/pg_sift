@@ -271,7 +271,7 @@ pub(super) unsafe fn bind_cubes(
             })?;
         }
         let mut eb = FromZeros::new_zeroed();
-        if !sift_agg_preagg_elem_bind_init(&mut eb, spec.cast(), o, rdim, ctx.range_leaf, u.ps.npred) {
+        if !sift_agg_preagg_elem_bind_init(&mut eb, spec.cast(), o, rdim, ctx.range_leaf, u.ps.npred)? {
             return Ok(false);
         }
         let npred = u.ps.npred;
@@ -294,7 +294,7 @@ pub(super) unsafe fn bind_cubes(
             cand.record = record;
             cand.eb = eb;
             cand.pbind.implied = implied;
-            sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false);
+            sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false)?;
             cand.pbind.exc = ctx.pb.pbind.exc;
             cand.pbind.nexc = ctx.pb.pbind.nexc;
             cand.eb.pred_dim = call_eb(|eb| {

@@ -475,7 +475,7 @@ unsafe fn two_preagg_cell_passes(
             ctx.pb.key_dim,
             ctx.pb.is_list,
             ctx.use_vq_cells,
-        ) {
+        )? {
             return Ok(false);
         }
         if !ctx.ext.is_null()

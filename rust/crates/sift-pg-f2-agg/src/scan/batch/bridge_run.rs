@@ -4,7 +4,7 @@ use super::bridge::{
     par_part_entry,
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
-use crate::common::{call_eb, err_status, host_alloc_in, host_free_ptr, result_to_status};
+use crate::common::{call_eb, err_status, host_free_ptr, result_to_status};
 use crate::scan::fill::pg_scan::{CF2ScanRelMeta, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta};
 use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
 use crate::source::table_arms::{
@@ -13,7 +13,6 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
 };
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
@@ -27,6 +26,7 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::prune::{SiftRsF2GranuleSpansArgs, sift_rs_f2_granule_spans};
@@ -191,18 +191,13 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                 let _old_mcxt = PgMcxtGuard::switch(s.part_cx);
                 let pvec = plan.parts_vec(&*(&*s.c).index, pi)?;
                 let cap = pvec.len() + 1;
-                s.runs = host_alloc_in(s.part_cx, cap * size_of::<F2Run>(), 8, true).cast();
-                s.heap = host_alloc_in(s.part_cx, cap * size_of::<c_int>(), 4, false).cast();
+                s.runs = alloc_typed_in::<F2Run>(s.part_cx, cap, true)?.cast();
+                s.heap = alloc_typed_in::<c_int>(s.part_cx, cap, false)?.cast();
                 let descs_ptr: *mut sift_pg_base::abi::sift_types::CSiftPartDesc = if pvec.is_empty() {
                     ptr::null_mut()
                 } else {
-                    let p = host_alloc_in(
-                        s.part_cx,
-                        pvec.len() * size_of::<sift_pg_base::abi::sift_types::CSiftPartDesc>(),
-                        8,
-                        false,
-                    )
-                    .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>();
+                    let p =
+                        alloc_typed_in::<sift_pg_base::abi::sift_types::CSiftPartDesc>(s.part_cx, pvec.len(), false)?;
                     sift_pg_base::guard::copy_opt(pvec.as_ptr(), p, pvec.len());
                     p
                 };
@@ -249,18 +244,17 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
+unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) -> Result<(), SiftError> {
     unsafe {
         for v in views {
             if v.len > 12 {
-                let dst = host_alloc_in(cx, v.len as usize, 1, false).cast::<c_char>();
-                if !dst.is_null() {
-                    copy_opt(v.u.ptr, dst, v.len as usize);
-                    v.u.ptr = dst;
-                }
+                let dst = palloc_aligned_in_checked(cx, v.len as usize, 1, false)?.cast::<c_char>();
+                copy_opt(v.u.ptr, dst, v.len as usize);
+                v.u.ptr = dst;
             }
         }
     }
+    Ok(())
 }
 pub(super) unsafe fn fill_rows(
     s: &mut CF2Src,
@@ -327,7 +321,7 @@ pub(super) unsafe fn fill_rows(
                         s.data[i].cast::<CSiftStrView>().add(k0 as usize),
                         n as usize,
                     ),
-                );
+                )?;
             }
         }
         for m in 0..(s.in_r.nmasks.max(0) as usize) {

@@ -6,7 +6,7 @@ use super::{
     live_open_view, live_row_changed, patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next,
     sift_col_delta_patches_all,
 };
-use crate::common::{call_eb, closed, host_alloc_in};
+use crate::common::{call_eb, closed};
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::core::abi::{
@@ -39,6 +39,7 @@ use sift_f2_preagg::{DimKind, trunc_stride};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::consts::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF};
@@ -345,10 +346,8 @@ pub(crate) unsafe fn elem_live_subtract_rs(
             let mut cell_cap = gr.ncells + u32::from(nappend);
             let csize = cdr.cell_size();
             let cells =
-                host_alloc_in(ptr::null_mut::<HostMemCtx>(), (cell_cap as usize) * csize, 8, false).cast::<u8>();
-            if cells.is_null() {
-                return Ok(false);
-            }
+                palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), (cell_cap as usize) * csize, 8, false)?
+                    .cast::<u8>();
             sift_pg_base::guard::copy_opt(gr.cells, cells, (gr.ncells as usize) * csize);
             gr.cells = cells;
             gr.cx = sift_host_current_mcxt();
@@ -522,7 +521,7 @@ unsafe fn live_dict_code(
         if hit >= 0 {
             *code = i64::from(hit);
             Ok(true)
-        } else if let Some(new_code) = extend_key_dict(kd, val, alloc_cx) {
+        } else if let Some(new_code) = extend_key_dict(kd, val, alloc_cx)? {
             *code = new_code;
             Ok(true)
         } else {

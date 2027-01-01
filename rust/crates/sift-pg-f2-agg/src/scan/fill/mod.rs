@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_col::shred::exports::kept_jsonb_int;
 mod abi;
 pub mod member;
@@ -6,7 +7,7 @@ mod member_map;
 pub(crate) mod pg_scan;
 mod prepare;
 pub(crate) mod scan;
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::consts::SAGG_JX_RAISES;
 use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
@@ -20,7 +21,6 @@ use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
 use crate::source::pred::CColView;
 pub use abi::*;
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use member::{fill_member_impl, member_raise_impl};
 pub use prepare::*;
@@ -101,22 +101,19 @@ pub unsafe extern "C" fn sift_f2_agg_text_view(cv: *const CColView, row: c_int, 
     }
     unsafe { text_view_at(&*cv, row as usize, table) }
 }
-pub unsafe fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> *mut bool {
+pub unsafe fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> Result<*mut bool, SiftError> {
     if s.is_null() {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
-    unsafe {
+    Ok(unsafe {
         let sr = &*s;
         let nc = sr.ncols.max(0) as usize;
-        let out = host_alloc_in(ptr::null_mut(), nc.max(1), 1, false).cast::<bool>();
-        if out.is_null() {
-            return ptr::null_mut();
-        }
+        let out = palloc_aligned_in_checked(ptr::null_mut(), nc.max(1), 1, false)?.cast::<bool>();
         for (dst, c) in opt_slice_mut(out, nc).iter_mut().zip(opt_slice(sr.cols, nc)) {
             *dst = col_dict_ok(c) || c.member_key;
         }
         out
-    }
+    })
 }
 #[inline]
 fn is_exception(cv: &CColView, r: usize) -> bool {
@@ -185,7 +182,7 @@ unsafe fn fill_exceptions_impl(
                 &mut sv,
             )?;
             if res == SAGG_JX_RAISES as i32 {
-                mark_raise_bit(s, &mut raises, i);
+                mark_raise_bit(s, &mut raises, i)?;
             }
             if res != SAGG_JX_VALUE {
                 continue;
@@ -644,8 +641,7 @@ pub(crate) unsafe fn fill_one_col_impl(
                 && let Some(rslot) = raises.as_mut()
             {
                 if rslot.is_null() {
-                    *rslot = host_alloc_in(sr.batch_cx, (sr.ncols.max(1) as usize) * size_of::<*mut u64>(), 8, true)
-                        .cast::<*mut u64>();
+                    *rslot = alloc_typed_in::<*mut u64>(sr.batch_cx, sr.ncols.max(1) as usize, true)?;
                 }
                 if let Some(dst) = opt_slice_mut(*rslot, sr.ncols.max(0) as usize).get_mut(i as usize) {
                     *dst = rows;

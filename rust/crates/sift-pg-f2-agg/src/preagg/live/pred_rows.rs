@@ -7,7 +7,7 @@ use super::{
     live_row_changed, store_attr_leaves,
 };
 use crate::abi_readers::part_hdr_dims;
-use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, host_realloc_ptr};
+use crate::common::{PG_MAX_ALLOC_SIZE, call_eb};
 use crate::preagg::core::abi::{CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored};
 use crate::preagg::core::host::{
     pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pp_agg_correction_view, pp_preagg_v2_subtract, pp_pred_ctx_begin,
@@ -26,6 +26,8 @@ use sift_f2_agg::preagg::live_engine::{
 use sift_f2_agg::preagg::plan_live::collect_live_delta_masks;
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::pg::gateway::repalloc_checked;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_predicate_end;
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
@@ -359,10 +361,8 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             let need = gr.ncells + (ni as u32);
             if *work_cap == 0 {
                 let ncap = need.max(gr.ncells + 64);
-                let copy = host_alloc_in(ptr::null_mut::<HostMemCtx>(), (ncap as usize) * csize, 8, false).cast::<u8>();
-                if copy.is_null() {
-                    return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
-                }
+                let copy = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), (ncap as usize) * csize, 8, false)?
+                    .cast::<u8>();
                 sift_pg_base::guard::copy_opt(gr.cells, copy, (gr.ncells as usize) * csize);
                 let mut dist = CLivePartBuf::default();
                 if gr.dist.len > 0 {
@@ -380,10 +380,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 *work_cap = ncap;
             } else if need > *work_cap {
                 let ncap = need.max((*work_cap) * 2);
-                let grown = host_realloc_ptr(gr.cells.cast(), (ncap as usize) * csize).cast::<u8>();
-                if grown.is_null() {
-                    return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
-                }
+                let grown = repalloc_checked(gr.cells.cast(), (ncap as usize) * csize)?.cast::<u8>();
                 gr.cells = grown;
                 *work_cap = ncap;
             }
@@ -394,10 +391,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             }
         } else {
             let mut work = *gr;
-            work.cells = host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes, 8, false).cast::<u8>();
-            if work.cells.is_null() {
-                return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
-            }
+            work.cells = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), bytes, 8, false)?.cast::<u8>();
             sift_pg_base::guard::copy_opt(gr.cells, work.cells, (gr.ncells as usize) * csize);
             work.dist = CLivePartBuf::default();
             if gr.dist.len > 0 {
@@ -449,7 +443,7 @@ pub(super) unsafe fn live_filter_pred_dead(
         pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred)?;
         let res = (|| -> Result<Option<u16>, SiftError> {
             let (ncols, _) = part_hdr_dims((*o).part.cast());
-            let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
+            let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
             let Some((atts, leaves, kinds)) =
                 collect_pred_attrs(pred.attrs, base).filter(|(_, l, _)| l.iter().all(|&lf| (lf as u32) < ncols))
             else {

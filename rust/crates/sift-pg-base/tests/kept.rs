@@ -67,3 +67,16 @@ fn a_panic_moves_from_a_worker_to_the_thread_that_waits_for_it() {
     kept::discard();
     assert!(guard::call_host(|_| SiftStatus::Ok).is_ok());
 }
+
+#[cfg(not(feature = "host-pg"))]
+#[test]
+fn embedded_callback_keeps_the_allocation_error_for_its_caller() {
+    let error = SiftError::oom("mask allocation failed", "");
+    let result = guard::call_host(|_| {
+        let value: *mut u8 = unsafe { sift_pg_base::pg::error::callback_result(Err(error.clone())) };
+        assert!(value.is_null());
+        SiftStatus::Ok
+    });
+    assert_eq!(result, Err(error.clone()));
+    assert_eq!(kept::take(), Some(error));
+}

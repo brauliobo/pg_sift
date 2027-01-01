@@ -1,6 +1,7 @@
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 pub(crate) mod init;
 pub(crate) mod jexpr;
-use crate::common::{finish_out, host_alloc_in};
+use crate::common::finish_out;
 use crate::consts::SIFT_DATEBIN_MONTH;
 use crate::guard::run_ffi;
 use crate::map::abi::{CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP};
@@ -128,7 +129,7 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     hi_out: &mut i64,
 ) -> bool {
     let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
+    let _: Result<(), SiftError> = (|| {
         if p.is_null() || z.is_null() {
             return Ok(());
         }
@@ -214,15 +215,17 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
         }
     }
 }
-pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut CMapDimBind) {
+pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut CMapDimBind) -> Result<(), SiftError> {
     if m.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         let n = (*m).dim_ctx.nreq.max(1) as usize;
-        db.req_zones = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n * 8, 8, true).cast::<*const SiftZone>();
-        db.req_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
+        db.req_zones =
+            palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), n * 8, 8, true)?.cast::<*const SiftZone>();
+        db.req_zones_done = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), n, 1, true)?.cast::<bool>();
     }
+    Ok(())
 }
 pub(crate) fn map_add_req_leaf_rs(dc: &mut CMapDimCtx, raw_leaf: c_int, is_str: bool, month_inv: bool) -> c_int {
     let dcr = &mut *dc;
@@ -248,7 +251,7 @@ pub(crate) fn map_add_req_leaf_rs(dc: &mut CMapDimCtx, raw_leaf: c_int, is_str: 
 }
 pub(crate) unsafe fn map_select_in_pred_rs(m: *mut CMapPreagg, schema_cols: *const SiftColDef, ncols: c_int) -> c_int {
     let mut picked: c_int = -1;
-    let _: Result<(), sift_host::SiftError> = (|| {
+    let _: Result<(), SiftError> = (|| {
         if m.is_null() || schema_cols.is_null() || ncols <= 0 {
             return Ok(());
         }

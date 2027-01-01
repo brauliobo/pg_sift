@@ -1,8 +1,5 @@
-use crate::common::{
-    PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt, slice_from_raw_opt,
-};
+use crate::common::{PG_MAX_ALLOC_SIZE, host_free_ptr, slice_from_raw_mut_opt, slice_from_raw_opt};
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_agg::pred_ext::{
@@ -13,6 +10,7 @@ use sift_f2_agg::pred_ext::{
 pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
 use sift_shred::has_high_byte;
@@ -113,11 +111,14 @@ unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
         }
     }
 }
-pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) -> *mut SiftIinSet {
-    unsafe {
-        let set_ptr = host_alloc_in(cx, size_of::<SiftIinSet>(), 8, true).cast::<SiftIinSet>();
-        if set_ptr.is_null() || p.is_null() {
-            return set_ptr;
+pub(crate) unsafe fn iin_set_new_in(
+    cx: *mut HostMemCtx,
+    p: *const SiftColPred,
+) -> Result<*mut SiftIinSet, sift_host::SiftError> {
+    Ok(unsafe {
+        let set_ptr = alloc_typed_in::<SiftIinSet>(cx, 1, true)?;
+        if p.is_null() {
+            return Ok(set_ptr);
         }
         let (set, pred) = (&mut *set_ptr, &*p);
         let nvals = pred.nvals.max(0) as usize;
@@ -129,24 +130,18 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
                 let bs = slice_from_raw_opt(v.v.s.cast::<u8>(), v.len as usize);
                 if has_high_byte(bs) {
                     set.has_high = true;
-                    return set_ptr;
+                    return Ok(set_ptr);
                 }
             }
         }
         {
-            set.ptr = host_alloc_in(cx, n * size_of::<*const u8>(), 8, false).cast::<*const u8>();
-            set.len = host_alloc_in(cx, n * size_of::<u32>(), 4, false).cast::<u32>();
-        }
-        if set.ptr.is_null() || set.len.is_null() {
-            return set_ptr;
+            set.ptr = alloc_typed_in::<*const u8>(cx, n, false)?;
+            set.len = alloc_typed_in::<u32>(cx, n, false)?;
         }
         let nslots = iin_table_nslots(pred.nvals);
         if nslots != 0 {
             set.nslots = nslots;
-            set.slots = host_alloc_in(cx, (nslots as usize) * size_of::<u32>(), 4, true).cast::<u32>();
-            if set.slots.is_null() {
-                set.nslots = 0;
-            }
+            set.slots = alloc_typed_in::<u32>(cx, nslots as usize, true)?;
         }
         for v in vals {
             if v.isnull {
@@ -159,10 +154,10 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
             }
         }
         set_ptr
-    }
+    })
 }
 pub unsafe extern "C" fn sift_f2_iin_set_new(p: *const SiftColPred) -> *mut SiftIinSet {
-    unsafe { iin_set_new_in(ptr::null_mut(), p) }
+    unsafe { sift_pg_base::pg::error::callback_result(iin_set_new_in(ptr::null_mut(), p)) }
 }
 pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     if set.is_null() {
@@ -272,41 +267,22 @@ fn query_insert(q: &mut CSiftArrQuery, i: usize) {
         arr_query_insert(slots, h, i);
     }
 }
-unsafe fn alloc_or_realloc(old: *mut u8, bytes: usize, align: usize) -> *mut u8 {
-    unsafe {
-        if old.is_null() { host_alloc_in(ptr::null_mut(), bytes, align, false) } else { host_realloc_ptr(old, bytes) }
-    }
-}
-fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
-    unsafe {
+fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> Result<bool, sift_host::SiftError> {
+    Ok(unsafe {
         arr_phase_visit(21);
         let Some(plan) = arr_query_grow_plan(q.kind, q.n, q.nslots, *remaining, PG_MAX_ALLOC_SIZE) else {
-            return false;
+            return Ok(false);
         };
         *remaining = plan.new_remaining;
         let cap = plan.cap as usize;
         if q.kind == SIFT_ARR_TEXT {
-            let (new_ptr, new_len) = (
-                alloc_or_realloc(q.ptr.cast(), cap * size_of::<*const u8>(), 8).cast::<*const u8>(),
-                alloc_or_realloc(q.len.cast(), cap * size_of::<u32>(), 4).cast::<u32>(),
-            );
-            if new_ptr.is_null() || new_len.is_null() {
-                return false;
-            }
-            q.ptr = new_ptr;
-            q.len = new_len;
+            q.ptr = sift_pg_base::pg::mem::grow_typed(q.ptr, cap)?;
+            q.len = sift_pg_base::pg::mem::grow_typed(q.len, cap)?;
         } else {
-            let new_ival = alloc_or_realloc(q.ival.cast(), cap * size_of::<i64>(), 8).cast::<i64>();
-            if new_ival.is_null() {
-                return false;
-            }
-            q.ival = new_ival;
+            q.ival = sift_pg_base::pg::mem::grow_typed(q.ival, cap)?;
         }
         if plan.slots != 0 {
-            let table = host_alloc_in(ptr::null_mut(), (plan.slots as usize) * size_of::<i32>(), 4, true).cast::<i32>();
-            if table.is_null() {
-                return false;
-            }
+            let table = alloc_typed::<i32>(plan.slots as usize, true)?;
             host_free_ptr(q.slot);
             q.slot = table;
             q.nslots = plan.slots;
@@ -315,34 +291,37 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
             }
         }
         true
-    }
+    })
 }
 pub unsafe fn sift_arr_query_add(q: *mut CSiftArrQuery, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool {
     unsafe {
-        if q.is_null() || remaining.is_null() {
-            return false;
-        }
-        let (qr, rem) = (&mut *q, &mut *remaining);
-        if query_find(qr, p, len, v) >= 0 {
-            return true;
-        }
-        if qr.n == 0 || qr.n == SIFT_ARRQ_LINEAR.max(qr.nslots / 2) {
-            if !query_grow(qr, rem) {
-                return false;
+        let result = (|| -> Result<bool, sift_host::SiftError> {
+            if q.is_null() || remaining.is_null() {
+                return Ok(false);
             }
-        }
-        let idx = qr.n as usize;
-        if qr.kind == SIFT_ARR_TEXT {
-            *qr.ptr.add(idx) = p;
-            *qr.len.add(idx) = len;
-        } else {
-            *qr.ival.add(idx) = v;
-        }
-        if qr.nslots != 0 {
-            query_insert(qr, idx);
-        }
-        qr.n += 1;
-        true
+            let (qr, rem) = (&mut *q, &mut *remaining);
+            if query_find(qr, p, len, v) >= 0 {
+                return Ok(true);
+            }
+            if qr.n == 0 || qr.n == SIFT_ARRQ_LINEAR.max(qr.nslots / 2) {
+                if !query_grow(qr, rem)? {
+                    return Ok(false);
+                }
+            }
+            let idx = qr.n as usize;
+            if qr.kind == SIFT_ARR_TEXT {
+                *qr.ptr.add(idx) = p;
+                *qr.len.add(idx) = len;
+            } else {
+                *qr.ival.add(idx) = v;
+            }
+            if qr.nslots != 0 {
+                query_insert(qr, idx);
+            }
+            qr.n += 1;
+            Ok(true)
+        })();
+        sift_pg_base::pg::error::callback_result(result)
     }
 }
 pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: u32, contains: bool) -> u32 {

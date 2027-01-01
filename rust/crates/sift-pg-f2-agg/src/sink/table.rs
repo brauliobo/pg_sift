@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close,
     sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
@@ -14,7 +14,7 @@ use crate::sink::slice::{
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_f2_agg::scan::{
@@ -25,6 +25,7 @@ use sift_pg_agg_exec::f2_bridge_stream::{CSiftF2Pull, sift_f2_pull_nan_reset, si
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 #[repr(C)]
 struct CPullTable {
@@ -172,9 +173,9 @@ unsafe fn table_granule(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let bnu = bn as usize;
         let words = bnu.div_ceil(64) + 1;
-        let p_live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
-        let p_poison = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
-        if !p_live.is_null() && !live.is_null() && bn > 0 {
+        let p_live = alloc_typed::<u64>(words, true)?;
+        let p_poison = alloc_typed::<u64>(words, true)?;
+        if !live.is_null() && bn > 0 {
             sift_pg_base::guard::copy_opt(live, p_live, bnu.div_ceil(64));
         }
         *pf_mut::<u32>(p, OFF_N) = bn;
@@ -191,9 +192,8 @@ unsafe fn table_granule(
             if sg.image != 0 {
                 let leaf = sg.leaf as usize;
                 let cv = &opt_slice(views, leaf + 1)[leaf];
-                let img = host_alloc_in(ptr::null_mut(), bnu.max(1) * size_of::<CSiftStrCell>(), 8, false)
-                    .cast::<CSiftStrCell>();
-                let tag = host_alloc_in(ptr::null_mut(), bnu.max(1), 1, false);
+                let img = alloc_typed::<CSiftStrCell>(bnu.max(1), false)?;
+                let tag = palloc_aligned_in_checked(ptr::null_mut(), bnu.max(1), 1, false)?;
                 if !img.is_null() && !tag.is_null() {
                     let img_mu: *mut MaybeUninit<CSiftStrCell> = img.cast();
                     let tag_mu: *mut MaybeUninit<u8> = tag.cast();
@@ -208,19 +208,19 @@ unsafe fn table_granule(
                         });
                         tag_sl[r].write(cv_tag.get(r).copied().unwrap_or(0));
                     }
-                    sift_f2_pull_image_elems(p.cast(), g, img, tag);
+                    sift_f2_pull_image_elems(p.cast(), g, img, tag)?;
                 }
                 continue;
             }
             if sg.leaf < 0 {
-                pull_no_layout_impl(p.cast(), g);
+                pull_no_layout_impl(p.cast(), g)?;
                 continue;
             }
             let leaf = sg.leaf as usize;
             let lcv = &opt_slice(views, leaf + 1)[leaf];
             let (ne, lay_offsets) = {
                 let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
-                gr.doc_valid = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+                gr.doc_valid = alloc_typed::<u64>(words, true)?;
                 gr.has_layout = true;
                 let poison_sl = opt_slice_mut(p_poison, words);
                 let dv_sl = opt_slice_mut(gr.doc_valid, words);
@@ -260,9 +260,9 @@ unsafe fn table_granule(
                     pc.vec_type
                 };
                 let ewords = ne.div_ceil(64) + 1;
-                let cvalid = host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true).cast::<u64>();
+                let cvalid = alloc_typed::<u64>(ewords, true)?;
                 let es = crate::sink::slice::vec_cell_size(vt);
-                let cdata = host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true);
+                let cdata = palloc_aligned_in_checked(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true)?;
                 {
                     let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
                     gr.child_type[cu] = vt;
@@ -390,14 +390,14 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_ho
         if store.is_null() {
             return Ok(());
         }
-        let t = host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true).cast::<CPullTable>();
-        let lbuf = host_alloc_in(ptr::null_mut(), nleaves.max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
+        let t = alloc_typed::<CPullTable>(1, true)?;
+        let lbuf = alloc_typed::<c_int>(nleaves.max(1), false)?;
         if nleaves > 0 {
             sift_pg_base::guard::copy_opt(leaves.as_ptr(), lbuf, nleaves);
         }
         let store_ref = &*store;
         let ncols = store_ref.ncols.max(1) as usize;
-        let nan = host_alloc_in(ptr::null_mut(), ncols, 1, true).cast::<bool>();
+        let nan = palloc_aligned_in_checked(ptr::null_mut(), ncols, 1, true)?.cast::<bool>();
         let nan_sl = opt_slice_mut(nan, ncols);
         for cs in cols {
             if cs.nan && cs.leaf >= 0 && (cs.leaf as usize) < ncols {

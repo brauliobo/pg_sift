@@ -2,7 +2,7 @@ use super::bridge::{
     CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
 };
 use super::source_run::{batch_fill, par_batch_fill};
-use crate::common::{call_eb, err_status, host_alloc_in, result_to_status};
+use crate::common::{call_eb, err_status, result_to_status};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan::{
     ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
@@ -27,6 +27,7 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::leaf;
@@ -233,7 +234,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let (qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
                 let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), e))?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                let s = &mut *host_alloc_in(cx, size_of::<JoinSrc>(), 8, true).cast::<JoinSrc>();
+                let s = &mut *alloc_typed_in::<JoinSrc>(cx, 1, true)?;
                 let inp = &*in_p;
                 s.cx = cx;
                 s.run_cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source run".as_ptr(), e))?;
@@ -256,14 +257,14 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let st = &*s.store;
                 let nc = inp.ncols.max(0) as usize;
                 let nm = inp.nmasks.max(0) as usize;
-                s.leaf = host_alloc_in(cx, nc.max(1) * size_of::<c_int>(), 4, false).cast();
-                s.mask_leaf = host_alloc_in(cx, nm.max(1) * size_of::<c_int>(), 4, false).cast();
+                s.leaf = alloc_typed_in::<c_int>(cx, nc.max(1), false)?.cast();
+                s.mask_leaf = alloc_typed_in::<c_int>(cx, nm.max(1), false)?.cast();
                 s.opts = sift_pg_base::zero::FromZeros::new_zeroed();
                 s.opts.rel = s.rel;
                 s.opts.store = s.store;
                 s.opts.snap = s.snap;
                 let nk = if sorted { st.nkey.max(0) as usize } else { 0 };
-                let leaves = host_alloc_in(cx, (nc + nm + nk).max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
+                let leaves = alloc_typed_in::<c_int>(cx, (nc + nm + nk).max(1), false)?;
                 let mut nl = 0usize;
                 let mut push_leaf = |dst: *mut c_int, idx: usize, attno: i16| {
                     let lf = leaf_of(st, attno);
@@ -288,7 +289,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     call_eb(|e| get_typlenbyval_pg(typid, &mut s.typlen[i], &mut s.typbyval[i], &mut *e))?;
                     s.bare[i] = st.headerless && f2_type_bare_bytes(typid);
                 }
-                let nan_leaves = host_alloc_in(cx, st.ncols.max(1) as usize, 1, true).cast::<bool>();
+                let nan_leaves = palloc_aligned_in_checked(cx, st.ncols.max(1) as usize, 1, true)?.cast::<bool>();
                 for i in 0..nc {
                     *nan_leaves.add(*s.leaf.add(i) as usize) = inp.col[i].typid == NUMERICOID;
                 }
@@ -302,7 +303,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     s.opts.nzones = 1;
                 }
                 if !inp.is_table {
-                    let v = host_alloc_in(cx, size_of::<HeapVet>(), 8, true).cast::<HeapVet>();
+                    let v = alloc_typed_in::<HeapVet>(cx, 1, true)?;
                     call_eb(|e| {
                         leaf::custom_scan::agg_vet_begin(
                             ptr::addr_of_mut!((*v).vet).cast(),
@@ -328,13 +329,14 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let bm_bytes = VEC_WORDS * size_of::<u64>();
                 for i in 0..nc {
                     let w = src_col_width(inp.col[i].r#type);
-                    s.out.data[i] = host_alloc_in(cx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true).cast();
-                    s.out.valid[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
-                    s.out.nan[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
+                    s.out.data[i] =
+                        palloc_aligned_in_checked(cx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true)?.cast();
+                    s.out.valid[i] = palloc_aligned_in_checked(cx, bm_bytes, SIFT_VEC_ALIGN, true)?.cast();
+                    s.out.nan[i] = palloc_aligned_in_checked(cx, bm_bytes, SIFT_VEC_ALIGN, true)?.cast();
                 }
                 for m in 0..nm {
-                    s.out.mbits[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
-                    s.out.mvalid[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
+                    s.out.mbits[m] = palloc_aligned_in_checked(cx, bm_bytes, 8, true)?.cast();
+                    s.out.mvalid[m] = palloc_aligned_in_checked(cx, bm_bytes, 8, true)?.cast();
                     s.masks[m] = CSiftVexprMaskIn { bits: s.out.mbits[m], valid: s.out.mvalid[m] };
                 }
                 let mut sc: *mut c_void = ptr::addr_of_mut!(s.opts).cast();

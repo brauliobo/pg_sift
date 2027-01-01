@@ -200,8 +200,8 @@ pub unsafe fn sift_agg_preagg_visible_parts(
             })?;
             let n = parts.n.max(0) as usize;
             let alloc_n = n.max(1);
-            let clean = pg_alloc_cur(alloc_n * size_of::<*const SiftPartDesc>(), false).cast::<*const SiftPartDesc>();
-            let cd_bloom = pg_alloc_cur(alloc_n * size_of::<u64>(), true).cast::<u64>();
+            let clean = pg_alloc_cur(alloc_n * size_of::<*const SiftPartDesc>(), false)?.cast::<*const SiftPartDesc>();
+            let cd_bloom = pg_alloc_cur(alloc_n * size_of::<u64>(), true)?.cast::<u64>();
             let mut cands = Vec::with_capacity(n);
             let plan_view = crate::views::PlanView::from_raw(*plan_p);
             let tails = plan_view.map_or(&[][..], |pv| pv.tails());
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                         || (0..(nvetos.max(0) as usize))
                             .any(|i| sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast()));
                     if allowed {
-                        let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true).cast::<CSiftPreaggStored>();
+                        let stored = pg_alloc_cur(size_of::<CSiftPreaggStored>(), true)?.cast::<CSiftPreaggStored>();
                         if stored_open_inner(stored, heap, base, oid, fact_quals.cast(), group_leaf)? {
                             out = pg_list_append_ptr(out.cast(), stored.cast()).cast();
                         } else {

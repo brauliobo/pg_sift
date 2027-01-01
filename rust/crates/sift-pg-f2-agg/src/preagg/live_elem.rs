@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_realloc_ptr};
+use crate::common::call_eb;
 use crate::consts::{SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS,
@@ -19,6 +19,7 @@ use sift_f2_agg::preagg::live_engine::SIFT_CDCOL_IS_NULL;
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
 use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
@@ -217,14 +218,19 @@ unsafe extern "C" fn collect_row_cb(
         }
     })
 }
-unsafe fn dict_code(kd: *const CSiftKeyDict, bytes: *const c_char, len: u32, dict_cx: *mut HostMemCtx) -> Option<i64> {
+unsafe fn dict_code(
+    kd: *const CSiftKeyDict,
+    bytes: *const c_char,
+    len: u32,
+    dict_cx: *mut HostMemCtx,
+) -> Result<Option<i64>, SiftError> {
     unsafe {
         if kd.is_null() {
-            return None;
+            return Ok(None);
         }
         let d = &(*kd).d;
         if d.off.is_null() || d.bytes.is_null() {
-            return None;
+            return Ok(None);
         }
         let needle = opt_slice(bytes.cast::<u8>(), len as usize);
         for c in 0..d.n as usize {
@@ -233,7 +239,7 @@ unsafe fn dict_code(kd: *const CSiftKeyDict, bytes: *const c_char, len: u32, dic
             if next - off == len {
                 let entry = opt_slice(d.bytes.add(off as usize).cast::<u8>(), len as usize);
                 if entry == needle {
-                    return Some(c as i64);
+                    return Ok(Some(c as i64));
                 }
             }
         }
@@ -267,22 +273,20 @@ unsafe fn find_or_add_group(
     search_start: usize,
     nullmask: u16,
     key: &[i64; SIFT_PREAGG_MAX_DIMS],
-) -> (*mut CSiftPreaggGroupHdr, u32, bool) {
-    unsafe {
+) -> Result<(*mut CSiftPreaggGroupHdr, u32, bool), SiftError> {
+    Ok(unsafe {
         let nd = usize::from(cd.ndims);
         for c in search_start..gran.ncells as usize {
             let grp = gran.cells.byte_add(c * csize).cast::<CSiftPreaggGroupHdr>();
             let gr = &*grp;
             if gr.dim_null_mask == nullmask && gr.keys[..nd] == key[..nd] {
-                return (grp, c as u32, false);
+                return Ok((grp, c as u32, false));
             }
         }
         if gran.ncells >= *cap {
             let new_cap = (gran.ncells + 1).max(if *cap != 0 { *cap * 2 } else { 16 });
-            let new_ptr = host_realloc_ptr(gran.cells.cast(), (new_cap as usize) * csize);
-            if new_ptr.is_null() {
-                return (ptr::null_mut(), 0, false);
-            }
+            let new_ptr = repalloc_checked(gran.cells.cast(), (new_cap as usize) * csize)?;
+
             gran.cells = new_ptr.cast();
             *cap = new_cap;
         }
@@ -297,7 +301,7 @@ unsafe fn find_or_add_group(
         CSiftPreaggGroupHdr::init_live_cell(&mut *grp.cast(), payload, nullmask, &key[..nd]);
 
         (grp, idx, true)
-    }
+    })
 }
 unsafe fn load_elem_leaf_from_view(
     v: *const u8,
@@ -547,7 +551,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                             if lf.kind != SIFT_CELL_STR {
                                 return Ok(false);
                             }
-                            let Some(code) = dict_code(kd, lf.s[idx], lf.slen[idx], dict_cx) else {
+                            let Some(code) = dict_code(kd, lf.s[idx], lf.slen[idx], dict_cx)? else {
                                 return Ok(false);
                             };
                             val = code;
@@ -563,7 +567,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     isnull = sc.isnull;
                     if !isnull {
                         let kd = if dicts.is_null() { ptr::null() } else { dicts.add(d) };
-                        let Some(code) = dict_code(kd, sc.p, sc.len, dict_cx) else {
+                        let Some(code) = dict_code(kd, sc.p, sc.len, dict_cx)? else {
                             return Ok(false);
                         };
                         val = code;
@@ -586,7 +590,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     *key_d = val;
                 }
             }
-            let (grp, cell_idx, created) = find_or_add_group(cd, csize, gran, cap, search_start, nullmask, &key);
+            let (grp, cell_idx, created) = find_or_add_group(cd, csize, gran, cap, search_start, nullmask, &key)?;
             if grp.is_null() {
                 return Ok(false);
             }

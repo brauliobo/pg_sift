@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{
     CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_vet_slice,
@@ -20,6 +20,7 @@ use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::consts::SC_DICT_COLS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_vec::VEC_LEN;
@@ -214,20 +215,18 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         }
     }
 }
-pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> *mut c_int {
-    unsafe {
+pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> Result<*mut c_int, SiftError> {
+    Ok(unsafe {
         let cols = (*s.cast::<CAggScan>()).columns();
-        let leaves = host_alloc_in(ptr::null_mut(), cols.len().max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
+        let leaves = alloc_typed::<c_int>(cols.len().max(1), false)?;
         let mut n = 0usize;
-        if !leaves.is_null() {
-            for col in cols.iter().filter(|col| col.leaf >= 0) {
-                leaves.add(n).write(col.leaf);
-                n += 1;
-            }
+        for col in cols.iter().filter(|col| col.leaf >= 0) {
+            leaves.add(n).write(col.leaf);
+            n += 1;
         }
         sift_pg_base::guard::write_opt(nleaves, n as i32);
         leaves
-    }
+    })
 }
 pub unsafe fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
     if s.is_null() {

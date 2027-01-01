@@ -1,5 +1,5 @@
 use super::layout::ScanState;
-use crate::common::{err_failed, host_alloc_in, sift_f2e_pg_pdel_idx_has};
+use crate::common::{err_failed, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
     CF2Batch, CSiftLazyGranule, SIFT_COL_TID_IDX, sift_f2agg_mcxt_create, sift_f2as_pg_call_f2_sink,
     sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise, sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load,
@@ -11,7 +11,6 @@ use crate::scan::verdict::sift_f2_row_verdict;
 use crate::source::pred::eval::sift_f2_undecided;
 use crate::source::pred::{CColView, V_MAYBE, V_NO, V_YES};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
@@ -23,6 +22,8 @@ use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_KEY_DESC, SIF
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::{RescanBound, rescan_rows_window};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::PgMemCtx;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
@@ -213,30 +214,22 @@ unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
     wide: bool,
     src: &[W],
     narrow: impl Fn(W) -> N,
-) -> Option<*mut c_void> {
-    unsafe {
+) -> Result<*mut c_void, sift_host::SiftError> {
+    Ok(unsafe {
         if wide {
-            let bytes = core::mem::size_of_val(src);
-            let p = host_alloc_in(cx, bytes, 8, false).cast::<W>();
-            if p.is_null() {
-                return None;
-            }
+            let p = alloc_typed_in::<W>(cx, src.len(), false)?;
             sift_pg_base::guard::write_slice(p, src.as_ref());
-            Some(p.cast())
+            p.cast()
         } else {
-            let bytes = src.len() * size_of::<N>();
-            let p = host_alloc_in(cx, bytes, 4, false).cast::<N>();
-            if p.is_null() {
-                return None;
-            }
+            let p = alloc_typed_in::<N>(cx, src.len(), false)?;
             for (dst, &val) in opt_slice_mut(p, src.len()).iter_mut().zip(src) {
                 *dst = narrow(val);
             }
-            Some(p.cast())
+            p.cast()
         }
-    }
+    })
 }
-unsafe fn col_keep(cx: *mut HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) -> bool {
+unsafe fn col_keep(cx: *mut HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = iv.len();
         let mut lo = i64::MAX;
@@ -252,23 +245,17 @@ unsafe fn col_keep(cx: *mut HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) 
         c.nnull = nnull;
         c.wide = lo < i64::from(i32::MIN) || hi > i64::from(i32::MAX);
         if nnull > 0 {
-            let p = host_alloc_in(cx, n, 1, false).cast::<bool>();
-            if p.is_null() {
-                return false;
-            }
+            let p = palloc_aligned_in_checked(cx, n, 1, false)?.cast::<bool>();
             sift_pg_base::guard::copy_opt(nl.as_ptr(), p, n);
             c.nulls = p;
         } else {
             c.nulls = ptr::null();
         }
-        let Some(vp) = keep_wide_or_narrow(cx, c.wide, iv, |v| v as i32) else {
-            return false;
-        };
-        c.v = vp;
-        true
+        c.v = keep_wide_or_narrow(cx, c.wide, iv, |v| v as i32)?;
+        Ok(())
     }
 }
-unsafe fn tids_keep(cx: *mut HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> bool {
+unsafe fn tids_keep(cx: *mut HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> Result<(), sift_host::SiftError> {
     let mut lo = u64::MAX;
     let mut hi = 0u64;
     for &t in tv {
@@ -277,11 +264,8 @@ unsafe fn tids_keep(cx: *mut HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> bool
     }
     gr.tid_base = lo;
     gr.tid_wide = hi.saturating_sub(lo) > u64::from(u32::MAX);
-    let Some(tp) = (unsafe { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32) }) else {
-        return false;
-    };
-    gr.tid = tp;
-    true
+    gr.tid = unsafe { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32)? };
+    Ok(())
 }
 pub(crate) unsafe fn rescan_begin_impl(
     s: *mut c_void,
@@ -290,98 +274,99 @@ pub(crate) unsafe fn rescan_begin_impl(
     err: *mut SiftErrBuf,
 ) -> *mut SiftRescanScan {
     unsafe {
-        let _ = RC_MIN_RESCANS;
-        if s.is_null() || f.is_null() || schema.is_null() {
-            return ptr::null_mut();
-        }
-        let bv = read_rescan_begin_view(s, f);
-        if !bv.eligible || bv.nkey == 0 {
-            return ptr::null_mut();
-        }
-        let state = &mut *s.cast::<ScanState>();
-        let sch = &*schema;
-        let ncols = sch.ncols_raw().max(1) as usize;
-        let cols = sch.cols_ptr();
-        let mut sc_ptr = bv.rescan;
-        if sc_ptr.is_null() {
-            let parent = sift_r3_pg_mcxt_parent(bv.scan_cx);
-            let cx = sift_f2agg_mcxt_create(parent, c"sift f2 rescan scan".as_ptr(), err);
-            if err_failed(err) || cx.is_null() {
-                return ptr::null_mut();
+        let result = (|| -> Result<*mut SiftRescanScan, sift_host::SiftError> {
+            let _ = RC_MIN_RESCANS;
+            if s.is_null() || f.is_null() || schema.is_null() {
+                return Ok(ptr::null_mut());
             }
-            sc_ptr = host_alloc_in(cx, size_of::<SiftRescanScan>(), 8, true).cast::<SiftRescanScan>();
+            let bv = read_rescan_begin_view(s, f);
+            if !bv.eligible || bv.nkey == 0 {
+                return Ok(ptr::null_mut());
+            }
+            let state = &mut *s.cast::<ScanState>();
+            let sch = &*schema;
+            let ncols = sch.ncols_raw().max(1) as usize;
+            let cols = sch.cols_ptr();
+            let mut sc_ptr = bv.rescan;
             if sc_ptr.is_null() {
-                return ptr::null_mut();
+                let parent = sift_r3_pg_mcxt_parent(bv.scan_cx);
+                let cx = sift_f2agg_mcxt_create(parent, c"sift f2 rescan scan".as_ptr(), err);
+                if err_failed(err) {
+                    return Ok(ptr::null_mut());
+                }
+                let Some(owner) = PgMemCtx::from_owned(cx) else { return Ok(ptr::null_mut()) };
+                sc_ptr = alloc_typed_in::<SiftRescanScan>(cx, 1, true)?;
+                let sc = &mut *sc_ptr;
+                sc.leaf = alloc_typed_in::<c_int>(cx, ncols, false)?;
+                sc.vals = alloc_typed_in::<*mut i64>(cx, ncols, true)?;
+                sc.views = alloc_typed_in::<CColView>(cx, ncols, true)?;
+                sc.cx = owner.into_raw();
+                state.rescan = sc_ptr;
             }
             let sc = &mut *sc_ptr;
-            sc.cx = cx;
-            sc.leaf = host_alloc_in(cx, ncols * size_of::<c_int>(), 4, false).cast::<c_int>();
-            sc.vals = host_alloc_in(cx, ncols * size_of::<*mut i64>(), 8, true).cast::<*mut i64>();
-            sc.views = host_alloc_in(cx, ncols * size_of::<CColView>(), 8, true).cast::<CColView>();
-            state.rescan = sc_ptr;
-        }
-        let sc = &mut *sc_ptr;
-        if !sc.leaves.is_null() {
-            sift_r3_pg_bms_free(sc.leaves);
-            sc.leaves = ptr::null_mut();
-        }
-        sc.nonnull = false;
-        sc.null_only = false;
-        sc.first = RescanBound::default();
-        sc.last = RescanBound::default();
-        sc.key0 = bv.key0;
-        sc.desc = (bv.sort_flag0 & SIFT_KEY_DESC) != 0;
-        sc.nulls_first = (bv.sort_flag0 & SIFT_KEY_NULLS_FIRST) != 0;
-        let add_leaf = |sc: &mut SiftRescanScan, leaf: c_int| -> bool {
-            if leaf < 0 || leaf >= sch.ncols_raw() {
-                return false;
+            if !sc.leaves.is_null() {
+                sift_r3_pg_bms_free(sc.leaves);
+                sc.leaves = ptr::null_mut();
             }
-            if !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) {
-                return false;
+            sc.nonnull = false;
+            sc.null_only = false;
+            sc.first = RescanBound::default();
+            sc.last = RescanBound::default();
+            sc.key0 = bv.key0;
+            sc.desc = (bv.sort_flag0 & SIFT_KEY_DESC) != 0;
+            sc.nulls_first = (bv.sort_flag0 & SIFT_KEY_NULLS_FIRST) != 0;
+            let add_leaf = |sc: &mut SiftRescanScan, leaf: c_int| -> bool {
+                if leaf < 0 || leaf >= sch.ncols_raw() {
+                    return false;
+                }
+                if !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) {
+                    return false;
+                }
+                sc.leaves = sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, &mut *err);
+                !err_failed(err)
+            };
+            let preds = opt_slice(bv.preds, bv.npreds.max(0) as usize);
+            for pr in preds {
+                if !add_leaf(sc, pr.col) {
+                    return Ok(ptr::null_mut());
+                }
             }
-            sc.leaves = sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, &mut *err);
-            !err_failed(err)
-        };
-        let preds = opt_slice(bv.preds, bv.npreds.max(0) as usize);
-        for pr in preds {
-            if !add_leaf(sc, pr.col) {
-                return ptr::null_mut();
+            for &leaf in opt_slice(bv.sink_leaves, bv.nsink_leaves.max(0) as usize) {
+                if !add_leaf(sc, leaf) {
+                    return Ok(ptr::null_mut());
+                }
             }
-        }
-        for &leaf in opt_slice(bv.sink_leaves, bv.nsink_leaves.max(0) as usize) {
-            if !add_leaf(sc, leaf) {
-                return ptr::null_mut();
+            if !add_leaf(sc, sc.key0) {
+                return Ok(ptr::null_mut());
             }
-        }
-        if !add_leaf(sc, sc.key0) {
-            return ptr::null_mut();
-        }
-        sc.nleaf = 0;
-        let sc_leaves = opt_slice_mut(sc.leaf, ncols);
-        for leaf in sift_pg_base::pg::ast::bms_iter(sc.leaves.cast()) {
-            if leaf == sc.key0 {
-                sc.key_pos = sc.nleaf;
+            sc.nleaf = 0;
+            let sc_leaves = opt_slice_mut(sc.leaf, ncols);
+            for leaf in sift_pg_base::pg::ast::bms_iter(sc.leaves.cast()) {
+                if leaf == sc.key0 {
+                    sc.key_pos = sc.nleaf;
+                }
+                if let Some(slot) = sc_leaves.get_mut(sc.nleaf as usize) {
+                    *slot = leaf;
+                }
+                sc.nleaf += 1;
             }
-            if let Some(slot) = sc_leaves.get_mut(sc.nleaf as usize) {
-                *slot = leaf;
+            for pr in preds {
+                bound_pred(sc, cols, pr);
             }
-            sc.nleaf += 1;
-        }
-        for pr in preds {
-            bound_pred(sc, cols, pr);
-        }
-        for rb in &state.rowcmp[..bv.nrowcmp.max(0) as usize] {
-            let rcv = RowCmpVal { op: rb.op as u8, isnull: rb.vals[0].isnull, v0: rb.vals[0].i };
-            if rcv.isnull {
-                continue;
+            for rb in &state.rowcmp[..bv.nrowcmp.max(0) as usize] {
+                let rcv = RowCmpVal { op: rb.op as u8, isnull: rb.vals[0].isnull, v0: rb.vals[0].i };
+                if rcv.isnull {
+                    continue;
+                }
+                if rcv.op == SIFT_KEY_PRED_GT || rcv.op == SIFT_KEY_PRED_GE {
+                    bound_lower(sc, rcv.v0, true);
+                } else {
+                    bound_upper(sc, rcv.v0, true);
+                }
             }
-            if rcv.op == SIFT_KEY_PRED_GT || rcv.op == SIFT_KEY_PRED_GE {
-                bound_lower(sc, rcv.v0, true);
-            } else {
-                bound_upper(sc, rcv.v0, true);
-            }
-        }
-        sc_ptr
+            Ok(sc_ptr)
+        })();
+        crate::common::or_err(err, result, core::ptr::null_mut())
     }
 }
 pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: &mut SiftErrBuf) {
@@ -525,105 +510,84 @@ unsafe fn fill_granule(
     err: &mut SiftErrBuf,
 ) -> *mut RcGranule {
     unsafe {
-        let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift cache f2 rescan granule".as_ptr(), err);
-        if err_failed(err) || cx.is_null() {
-            return ptr::null_mut();
-        }
-        let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 rescan decode".as_ptr(), err);
-        if err_failed(err) || tmp_cx.is_null() {
-            sift_f2as_pg_mcxt_delete(cx, err);
-            return ptr::null_mut();
-        }
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
-        let pin_ref = &*pin.cast::<CSiftF2PartPin>();
-        let mut lg = CSiftLazyGranule::default();
-        let mut gv = [0u8; 64];
-        sift_f2as_pg_lazy_gran_open(
-            rel,
-            pin_ref.part,
-            g,
-            pin_ref.gdir.add(g as usize),
-            &mut lg,
-            gv.as_mut_ptr().cast(),
-            err,
-        );
-        let nleaf = sc.nleaf.max(0) as usize;
-        let sc_leaves = opt_slice(sc.leaf, nleaf);
-        let mut chunks = Vec::with_capacity(nleaf + 1);
-        chunks.push(SIFT_COL_TID_IDX);
-        chunks.extend(sc_leaves.iter().map(|&lf| lf + 1));
-        if !err_failed(err) {
-            sift_f2as_pg_lazy_gran_load(rel, &mut lg, chunks.as_ptr(), chunks.len() as i32, err);
-        }
-        let n = c_int::from(lg.gd.nrows);
-        let nu = n.max(0) as usize;
-        let mut tids: *mut u64 = ptr::null_mut();
-        let mut vals: *mut i64 = ptr::null_mut();
-        let mut nulls: *mut bool = ptr::null_mut();
-        if !err_failed(err) {
-            tids = (host_alloc_in(tmp_cx, nu.max(1) * size_of::<u64>(), 8, false)).cast();
-            vals = (host_alloc_in(tmp_cx, nu.max(1) * nleaf.max(1) * size_of::<i64>(), 8, false)).cast();
-            nulls = (host_alloc_in(tmp_cx, nu.max(1) * nleaf.max(1), 1, false)).cast();
-            sift_f2as_pg_gran_read(gv.as_ptr().cast(), 0, 0, tids.cast(), ptr::null_mut(), 0, err);
-            for (i, &lf) in sc_leaves.iter().enumerate() {
-                if err_failed(err) {
-                    break;
+        let result = (|| -> Result<*mut RcGranule, sift_host::SiftError> {
+            let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift cache f2 rescan granule".as_ptr(), err);
+            if err_failed(err) {
+                return Ok(ptr::null_mut());
+            }
+            let Some(owner) = PgMemCtx::from_owned(cx) else { return Ok(ptr::null_mut()) };
+            let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 rescan decode".as_ptr(), err);
+            let Some(_tmp) = PgMemCtx::from_owned(tmp_cx) else { return Ok(ptr::null_mut()) };
+            if err_failed(err) {
+                return Ok(ptr::null_mut());
+            }
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
+            let pin_ref = &*pin.cast::<CSiftF2PartPin>();
+            let mut lg = CSiftLazyGranule::default();
+            let mut gv = [0u8; 64];
+            sift_f2as_pg_lazy_gran_open(
+                rel,
+                pin_ref.part,
+                g,
+                pin_ref.gdir.add(g as usize),
+                &mut lg,
+                gv.as_mut_ptr().cast(),
+                err,
+            );
+            let nleaf = sc.nleaf.max(0) as usize;
+            let sc_leaves = opt_slice(sc.leaf, nleaf);
+            let mut chunks = Vec::with_capacity(nleaf + 1);
+            chunks.push(SIFT_COL_TID_IDX);
+            chunks.extend(sc_leaves.iter().map(|&lf| lf + 1));
+            if !err_failed(err) {
+                sift_f2as_pg_lazy_gran_load(rel, &mut lg, chunks.as_ptr(), chunks.len() as i32, err);
+            }
+            let n = c_int::from(lg.gd.nrows);
+            let nu = n.max(0) as usize;
+            let mut tids: *mut u64 = ptr::null_mut();
+            let mut vals: *mut i64 = ptr::null_mut();
+            let mut nulls: *mut bool = ptr::null_mut();
+            if !err_failed(err) {
+                tids = alloc_typed_in::<u64>(tmp_cx, nu.max(1), false)?;
+                vals = alloc_typed_in::<i64>(tmp_cx, nu.max(1) * nleaf.max(1), false)?;
+                nulls = alloc_typed_in(tmp_cx, nu.max(1) * nleaf.max(1), false)?;
+                sift_f2as_pg_gran_read(gv.as_ptr().cast(), 0, 0, tids.cast(), ptr::null_mut(), 0, err);
+                for (i, &lf) in sc_leaves.iter().enumerate() {
+                    if err_failed(err) {
+                        break;
+                    }
+                    sift_f2as_pg_gran_read(
+                        gv.as_ptr().cast(),
+                        lf,
+                        3,
+                        vals.add(i * nu).cast(),
+                        nulls.add(i * nu).cast(),
+                        0,
+                        err,
+                    );
                 }
-                sift_f2as_pg_gran_read(
-                    gv.as_ptr().cast(),
-                    lf,
-                    3,
-                    vals.add(i * nu).cast(),
-                    nulls.add(i * nu).cast(),
-                    0,
-                    err,
-                );
             }
-        }
-        drop(_old_mcxt);
-        if err_failed(err) {
-            sift_f2as_pg_mcxt_delete(tmp_cx, err);
-            sift_f2as_pg_mcxt_delete(cx, err);
-            return ptr::null_mut();
-        }
-        let gr_ptr = (host_alloc_in(cx, size_of::<RcGranule>(), 8, true)).cast::<RcGranule>();
-        if gr_ptr.is_null() {
-            if !tmp_cx.is_null() {
-                sift_f2as_pg_mcxt_delete(tmp_cx, err);
+            drop(_old_mcxt);
+            if err_failed(err) {
+                return Ok(ptr::null_mut());
             }
-            sift_f2as_pg_mcxt_delete(cx, err);
-            return ptr::null_mut();
-        }
-        let gr = &mut *gr_ptr;
-        gr.cx = cx;
-        gr.g = g;
-        gr.n = n;
-        gr.leaves = sift_r3_pg_bms_copy(cx, sc.leaves, err);
-        if err_failed(err) {
-            if !tmp_cx.is_null() {
-                sift_f2as_pg_mcxt_delete(tmp_cx, err);
+            let gr_ptr = alloc_typed_in::<RcGranule>(cx, 1, true)?;
+            let gr = &mut *gr_ptr;
+            gr.g = g;
+            gr.n = n;
+            gr.leaves = sift_r3_pg_bms_copy(cx, sc.leaves, err);
+            if err_failed(err) {
+                return Ok(ptr::null_mut());
             }
-            sift_f2as_pg_mcxt_delete(cx, err);
-            return ptr::null_mut();
-        }
-        let tv = opt_slice(tids, nu);
-        let ok_tids = tids_keep(cx, gr, tv);
-        gr.col = (host_alloc_in(cx, nleaf.max(1) * size_of::<RcCol>(), 8, true)).cast::<RcCol>();
-        let mut ok = ok_tids && !gr.col.is_null();
-        for (i, rc) in opt_slice_mut(gr.col, nleaf).iter_mut().enumerate() {
-            if !ok {
-                break;
+            tids_keep(cx, gr, opt_slice(tids, nu))?;
+            gr.col = alloc_typed_in::<RcCol>(cx, nleaf.max(1), true)?;
+            for (i, rc) in opt_slice_mut(gr.col, nleaf).iter_mut().enumerate() {
+                col_keep(cx, rc, opt_slice(vals.add(i * nu), nu), opt_slice(nulls.add(i * nu), nu))?;
             }
-            ok = col_keep(cx, rc, opt_slice(vals.add(i * nu), nu), opt_slice(nulls.add(i * nu), nu));
-        }
-        if !tmp_cx.is_null() {
-            sift_f2as_pg_mcxt_delete(tmp_cx, err);
-        }
-        if !ok {
-            sift_f2as_pg_mcxt_delete(cx, err);
-            return ptr::null_mut();
-        }
-        gr_ptr
+            gr.cx = owner.into_raw();
+            Ok(gr_ptr)
+        })();
+        crate::common::or_err(err, result, core::ptr::null_mut())
     }
 }
 pub(crate) unsafe fn rescan_granule_impl(
@@ -639,187 +603,184 @@ pub(crate) unsafe fn rescan_granule_impl(
     snap: *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) {
-    let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
-        let state = &*s.cast::<ScanState>();
-        if sc_ptr.is_null() || pin.is_null() {
-            return;
-        }
-        let sc = &mut *sc_ptr;
-        let (uncached, mut rp_raw) = {
-            let fp = &*f2_part_pin;
-            (fp.uncached.get(), fp.rescan.cast::<SiftRescanPart>())
-        };
-        if rp_raw.is_null() {
-            let pin_cx = (&*f2_part_pin).cx;
-            let rcx = sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err);
-            if err_failed(err) || rcx.is_null() {
-                return;
-            }
-            rp_raw = host_alloc_in(pin_cx, size_of::<SiftRescanPart>(), 8, true).cast::<SiftRescanPart>();
-            if rp_raw.is_null() {
-                return;
-            }
-            let rpr = &mut *rp_raw;
-            rpr.cx = rcx;
-            if let Some(tv_ref) = tv.cast::<CSiftPartTailView>().as_ref() {
-                rpr.tail_blk = tv_ref.tail_blk;
-                rpr.tail_seq = tv_ref.tail_seq;
-            }
-            rpr.manifest_version = snap_manifest_ver;
-            (&mut *f2_part_pin).rescan = rp_raw.cast();
-        }
-        let rp = &mut *rp_raw;
-        let (slot_idx, found) = slot_for(rp, g, sc.leaves);
-        let mut kept = true;
-        let gr_copy: RcGranule;
-        if found {
-            rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
-            gr_copy = rp.slot[slot_idx];
-        } else {
-            let gr_ptr = fill_granule(rel, sc, pin, g, err);
-            if err_failed(err) || gr_ptr.is_null() {
-                return;
-            }
-            let gr_val = *gr_ptr;
-            let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx);
-            let fits = !uncached && (crate::host().sift_cache_room)(bytes);
-            if !fits {
-                kept = false;
-                gr_copy = gr_val;
-            } else {
-                if !rp.slot[slot_idx].cx.is_null() {
-                    let old_cx = rp.slot[slot_idx].cx;
-                    rp.slot[slot_idx].cx = ptr::null_mut();
-                    sift_r3_pg_cache_delete_context(old_cx, err);
+        let result = (|| -> Result<(), sift_host::SiftError> {
+            let f2_part_pin = pin.cast::<CSiftF2PartPin>();
+            {
+                let state = &*s.cast::<ScanState>();
+                if sc_ptr.is_null() || pin.is_null() {
+                    return Ok(());
+                }
+                let sc = &mut *sc_ptr;
+                let (uncached, mut rp_raw) = {
+                    let fp = &*f2_part_pin;
+                    (fp.uncached.get(), fp.rescan.cast::<SiftRescanPart>())
+                };
+                if rp_raw.is_null() {
+                    let pin_cx = (&*f2_part_pin).cx;
+                    let rcx = sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err);
                     if err_failed(err) {
-                        sift_f2as_pg_mcxt_delete(gr_val.cx, err);
-                        return;
+                        return Ok(());
+                    }
+                    let Some(owner) = PgMemCtx::from_owned(rcx) else { return Ok(()) };
+                    rp_raw = alloc_typed_in::<SiftRescanPart>(pin_cx, 1, true)?;
+                    let rpr = &mut *rp_raw;
+                    rpr.cx = owner.into_raw();
+                    if let Some(tv_ref) = tv.cast::<CSiftPartTailView>().as_ref() {
+                        rpr.tail_blk = tv_ref.tail_blk;
+                        rpr.tail_seq = tv_ref.tail_seq;
+                    }
+                    rpr.manifest_version = snap_manifest_ver;
+                    (&mut *f2_part_pin).rescan = rp_raw.cast();
+                }
+                let rp = &mut *rp_raw;
+                let (slot_idx, found) = slot_for(rp, g, sc.leaves);
+                let _uncached_granule;
+                let gr_copy: RcGranule;
+                if found {
+                    rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
+                    gr_copy = rp.slot[slot_idx];
+                } else {
+                    let gr_ptr = fill_granule(rel, sc, pin, g, err);
+                    if err_failed(err) || gr_ptr.is_null() {
+                        return Ok(());
+                    }
+                    let gr_val = *gr_ptr;
+                    let bytes = sift_r3_pg_mcxt_bytes(gr_val.cx);
+                    let fits = !uncached && (crate::host().sift_cache_room)(bytes);
+                    if !fits {
+                        _uncached_granule = PgMemCtx::from_owned(gr_val.cx);
+                        gr_copy = gr_val;
+                    } else {
+                        if !rp.slot[slot_idx].cx.is_null() {
+                            let old_cx = rp.slot[slot_idx].cx;
+                            rp.slot[slot_idx].cx = ptr::null_mut();
+                            sift_r3_pg_cache_delete_context(old_cx, err);
+                            if err_failed(err) {
+                                sift_f2as_pg_mcxt_delete(gr_val.cx, err);
+                                return Ok(());
+                            }
+                        }
+                        rp.slot[slot_idx] = gr_val;
+                        rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
+                        sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx, rp.cx);
+                        gr_copy = rp.slot[slot_idx];
                     }
                 }
-                rp.slot[slot_idx] = gr_val;
-                rp.slot[slot_idx].tick = (crate::host().sift_cache_tick)();
-                sift_r3_pg_cache_adopt_in(rp.slot[slot_idx].cx, rp.cx);
-                gr_copy = rp.slot[slot_idx];
-            }
-        }
-        let nleaf = sc.nleaf.max(0) as usize;
-        let gr_cols = opt_slice(gr_copy.col, nleaf);
-        let Some(key_col) = gr_cols.get(sc.key_pos as usize) else {
-            if !kept {
-                sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
-            }
-            return;
-        };
-        let (lo, hi) = rescan_rows_window(
-            gr_copy.n.max(0) as usize,
-            key_col.nnull.max(0) as usize,
-            sc.desc,
-            sc.nulls_first,
-            sc.null_only,
-            sc.nonnull,
-            sc.first,
-            sc.last,
-            |idx| col_at(key_col, idx),
-        );
-        if sc.tid.is_null() {
-            sc.tid = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<u64>(), 8, false).cast::<u64>();
-            sc.none = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS, 1, true).cast::<bool>();
-        }
-        let tid_s = opt_slice_mut(sc.tid, hi);
-        for (r, slot) in tid_s.iter_mut().enumerate().skip(lo) {
-            *slot = tid_at(&gr_copy, r);
-        }
-        let vals_s = opt_slice_mut(sc.vals, nleaf);
-        let leaves_s = opt_slice(sc.leaf, nleaf);
-        let views_s = opt_slice_mut(sc.views, (&*schema).ncols());
-        for ((c, val_slot), &leaf) in gr_cols.iter().zip(vals_s).zip(leaves_s) {
-            if val_slot.is_null() {
-                *val_slot = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false).cast::<i64>();
-            }
-            let dsts = opt_slice_mut(*val_slot, hi);
-            for (r, dst) in dsts.iter_mut().enumerate().skip(lo) {
-                *dst = col_at(c, r);
-            }
-            if let Some(view) = views_s.get_mut(leaf as usize) {
-                *view = CColView {
-                    kind: SIFT_CELL_INT,
-                    i: *val_slot,
-                    f: ptr::null(),
-                    s: ptr::null(),
-                    slen: ptr::null(),
-                    dcode: ptr::null(),
-                    dict: ptr::null(),
-                    isnull: if !c.nulls.is_null() { c.nulls } else { sc.none },
-                    tag: ptr::null(),
-                    xpay: ptr::null(),
-                    xplen: ptr::null(),
-                    keyp: ptr::null(),
+                let nleaf = sc.nleaf.max(0) as usize;
+                let gr_cols = opt_slice(gr_copy.col, nleaf);
+                let Some(key_col) = gr_cols.get(sc.key_pos as usize) else {
+                    return Ok(());
                 };
-            }
-        }
-        let mut dead = [0u64; SIFT_DV_MASK_WORDS];
-        let npreds = state.npred;
-        let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
-        let has_dead =
-            !err_failed(err) && !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
-        if err_failed(err) {
-            if !kept {
-                sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
-            }
-            return;
-        }
-        let words = hi.div_ceil(64) + 1;
-        let mut live = vec![0u64; words];
-        let mut maybe = vec![0u64; words];
-        let decided = vec![false; npreds.max(1) as usize];
-        let sink_maybe = state.sink_maybe;
-        for (r, &tid) in tid_s.iter().enumerate().skip(lo) {
-            if has_dead && ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
-                continue;
-            }
-            if !px.is_null() && sift_f2e_pg_pdel_idx_has(px, tid) {
-                continue;
-            }
-            let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as i32);
-            if v != V_NO {
-                if v == V_MAYBE && !sink_maybe {
-                    sift_f2as_pg_err_raise(
-                        0,
-                        ptr::null_mut(),
-                        0,
-                        c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
-                        c"Run the statement with sift.enable_agg = off: the heap decides such a qual.".as_ptr(),
-                        err,
+                let (lo, hi) = rescan_rows_window(
+                    gr_copy.n.max(0) as usize,
+                    key_col.nnull.max(0) as usize,
+                    sc.desc,
+                    sc.nulls_first,
+                    sc.null_only,
+                    sc.nonnull,
+                    sc.first,
+                    sc.last,
+                    |idx| col_at(key_col, idx),
+                );
+                if sc.tid.is_null() {
+                    (sc.tid, sc.none) = (
+                        alloc_typed_in(sc.cx, SIFT_GRANULE_ROWS, false)?,
+                        alloc_typed_in(sc.cx, SIFT_GRANULE_ROWS, true)?,
                     );
-                    break;
                 }
-                if v == V_YES {
-                    live[r >> 6] |= 1u64 << (r & 63);
-                } else if v == V_MAYBE {
-                    maybe[r >> 6] |= 1u64 << (r & 63);
+                let tid_s = opt_slice_mut(sc.tid, hi);
+                for (r, slot) in tid_s.iter_mut().enumerate().skip(lo) {
+                    *slot = tid_at(&gr_copy, r);
+                }
+                let vals_s = opt_slice_mut(sc.vals, nleaf);
+                let leaves_s = opt_slice(sc.leaf, nleaf);
+                let views_s = opt_slice_mut(sc.views, (&*schema).ncols());
+                for ((c, val_slot), &leaf) in gr_cols.iter().zip(vals_s).zip(leaves_s) {
+                    if val_slot.is_null() {
+                        *val_slot = alloc_typed_in::<i64>(sc.cx, SIFT_GRANULE_ROWS, false)?;
+                    }
+                    let dsts = opt_slice_mut(*val_slot, hi);
+                    for (r, dst) in dsts.iter_mut().enumerate().skip(lo) {
+                        *dst = col_at(c, r);
+                    }
+                    if let Some(view) = views_s.get_mut(leaf as usize) {
+                        *view = CColView {
+                            kind: SIFT_CELL_INT,
+                            i: *val_slot,
+                            f: ptr::null(),
+                            s: ptr::null(),
+                            slen: ptr::null(),
+                            dcode: ptr::null(),
+                            dict: ptr::null(),
+                            isnull: if !c.nulls.is_null() { c.nulls } else { sc.none },
+                            tag: ptr::null(),
+                            xpay: ptr::null(),
+                            xplen: ptr::null(),
+                            keyp: ptr::null(),
+                        };
+                    }
+                }
+                let mut dead = [0u64; SIFT_DV_MASK_WORDS];
+                let npreds = state.npred;
+                let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
+                let has_dead =
+                    !err_failed(err) && !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
+                if err_failed(err) {
+                    return Ok(());
+                }
+                let words = hi.div_ceil(64) + 1;
+                let mut live = vec![0u64; words];
+                let mut maybe = vec![0u64; words];
+                let decided = vec![false; npreds.max(1) as usize];
+                let sink_maybe = state.sink_maybe;
+                for (r, &tid) in tid_s.iter().enumerate().skip(lo) {
+                    if has_dead && ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
+                        continue;
+                    }
+                    if !px.is_null() && sift_f2e_pg_pdel_idx_has(px, tid) {
+                        continue;
+                    }
+                    let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as i32)?;
+                    if v != V_NO {
+                        if v == V_MAYBE && !sink_maybe {
+                            sift_f2as_pg_err_raise(
+                                0,
+                                ptr::null_mut(),
+                                0,
+                                c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
+                                c"Run the statement with sift.enable_agg = off: the heap decides such a qual.".as_ptr(),
+                                err,
+                            );
+                            break;
+                        }
+                        if v == V_YES {
+                            live[r >> 6] |= 1u64 << (r & 63);
+                        } else if v == V_MAYBE {
+                            maybe[r >> 6] |= 1u64 << (r & 63);
+                        }
+                    }
+                }
+                if !err_failed(err) {
+                    let batch = CF2Batch {
+                        views: sc.views,
+                        tid: sc.tid,
+                        live: live.as_ptr(),
+                        scores: ptr::null(),
+                        maybe: maybe.as_ptr(),
+                        part: state.part,
+                        n: hi as i32,
+                        batch_flags: 0,
+                        load_leaves: ptr::null(),
+                        load_elems: ptr::null(),
+                        leaf_zone: ptr::null(),
+                        load_ctx: ptr::null_mut(),
+                    };
+                    sift_f2as_pg_call_f2_sink(s, &batch, err);
                 }
             }
-        }
-        if !err_failed(err) {
-            let batch = CF2Batch {
-                views: sc.views,
-                tid: sc.tid,
-                live: live.as_ptr(),
-                scores: ptr::null(),
-                maybe: maybe.as_ptr(),
-                part: state.part,
-                n: hi as i32,
-                batch_flags: 0,
-                load_leaves: ptr::null(),
-                load_elems: ptr::null(),
-                leaf_zone: ptr::null(),
-                load_ctx: ptr::null_mut(),
-            };
-            sift_f2as_pg_call_f2_sink(s, &batch, err);
-        }
-        if !kept {
-            sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
-        }
+            Ok(())
+        })();
+        crate::common::or_err(err, result, ())
     }
 }

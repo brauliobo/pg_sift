@@ -1,4 +1,4 @@
-use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status};
+use crate::common::{call_eb, err_status, finish_out, result_to_status};
 use crate::consts::{AGG_SCAN_SIZE, SPO_IN};
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_arms_consume_run,
@@ -31,6 +31,7 @@ use sift_pg_base::abi::consts::{SPO_GT, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use sift_pg_base::abi::consts_shared::SPK_INT;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::{SPO_EQ, SPO_GE, SPO_LE, SPO_LT};
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -230,11 +231,11 @@ unsafe fn gate_pred_to_col(
     schema: *const CSiftColSchema,
     pred: &CSiftPred,
     out: &mut CColPred,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         let mut leaf = -1i32;
         if !sift_f2as_pg_filter_pred_zone_leaf(spec, first, schema, ptr::from_ref(pred).cast(), &mut leaf) {
-            return false;
+            return Ok(false);
         }
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.col = leaf;
@@ -247,39 +248,38 @@ unsafe fn gate_pred_to_col(
             SPO_GE => out.op = SIFT_COL_CMP_GE as c_int,
             SPO_IS_NULL => {
                 out.op = SIFT_COL_CMP_ISNULL as c_int;
-                return true;
+                return Ok(true);
             }
             SPO_NOT_NULL => {
                 out.op = SIFT_COL_CMP_NOTNULL as c_int;
-                return true;
+                return Ok(true);
             }
             SPO_IN => {
                 out.op = SIFT_COL_CMP_IN as c_int;
                 let sn = pred.set.n;
                 if pred.empty_array || pred.set.empty || sn == 0 {
-                    return true;
+                    return Ok(true);
                 }
                 if pred.set.has_nan {
-                    return false;
+                    return Ok(false);
                 }
-                let vals =
-                    host_alloc_in(ptr::null_mut(), (sn as usize) * size_of::<CColValue>(), 8, true).cast::<CColValue>();
+                let vals = alloc_typed::<CColValue>(sn as usize, true)?;
                 let src = opt_slice(pred.set.values, sn as usize);
                 for (dst, value) in opt_slice_mut(vals, src.len()).iter_mut().zip(src) {
                     dst.v_bits = if pred.kind == SPK_INT { value.i as u64 } else { value.f.to_bits() };
                 }
                 out.vals = vals;
                 out.nvals = sn as c_int;
-                return true;
+                return Ok(true);
             }
-            _ => return false,
+            _ => return Ok(false),
         }
-        let val = host_alloc_in(ptr::null_mut(), size_of::<CColValue>(), 8, true).cast::<CColValue>();
+        let val = alloc_typed::<CColValue>(1, true)?;
         (*val).v_bits = if pred.kind == SPK_INT { pred.i as u64 } else { pred.f.to_bits() };
         out.vals = val;
         out.nvals = 1;
         true
-    }
+    })
 }
 unsafe fn arms_zones(
     a: &ArmsCtx,
@@ -305,8 +305,7 @@ unsafe fn arms_zones(
                 )
             });
         }
-        let per_arm =
-            host_alloc_in(ptr::null_mut(), narms * size_of::<CSiftColPrune>(), 8, true).cast::<CSiftColPrune>();
+        let per_arm = alloc_typed::<CSiftColPrune>(narms, true)?;
         for (i, prune) in opt_slice_mut(per_arm, narms).iter_mut().enumerate() {
             let (si, arm_i) = (&*a.s.add(i), &*agg_scan_arm.add(i));
             let mut nz = 0i32;
@@ -322,7 +321,7 @@ unsafe fn arms_zones(
                     let grp = pred.group;
                     if grp == 0 {
                         let mut cp = CColPred::default();
-                        if gate_pred_to_col(si.spec.cast(), first, schema, pred, &mut cp) {
+                        if gate_pred_to_col(si.spec.cast(), first, schema, pred, &mut cp)? {
                             pbuf.push(cp);
                         }
                         continue;
@@ -336,7 +335,7 @@ unsafe fn arms_zones(
                     for qp in preds {
                         if qp.group == grp {
                             let mut cp = CColPred::default();
-                            if gate_pred_to_col(si.spec.cast(), first, schema, qp, &mut cp) {
+                            if gate_pred_to_col(si.spec.cast(), first, schema, qp, &mut cp)? {
                                 gbuf.push(cp);
                             } else {
                                 ok = false;
@@ -346,9 +345,8 @@ unsafe fn arms_zones(
                     }
                     if ok && !gbuf.is_empty() {
                         let m = gbuf.len();
-                        let gp = host_alloc_in(ptr::null_mut(), m * size_of::<CColPred>(), 8, false).cast::<CColPred>();
-                        let kids = host_alloc_in(ptr::null_mut(), m * size_of::<CSiftColPrune>(), 8, true)
-                            .cast::<CSiftColPrune>();
+                        let gp = alloc_typed::<CColPred>(m, false)?;
+                        let kids = alloc_typed::<CSiftColPrune>(m, true)?;
                         sift_pg_base::guard::copy_opt(gbuf.as_ptr(), gp, m);
                         for k in 0..m {
                             (*kids.add(k)).preds = gp.add(k);
@@ -365,15 +363,14 @@ unsafe fn arms_zones(
                 return Ok(ptr::null());
             }
             if np > 0 {
-                let ap = host_alloc_in(ptr::null_mut(), np * size_of::<CColPred>(), 8, false).cast::<CColPred>();
+                let ap = alloc_typed::<CColPred>(np, false)?;
                 sift_pg_base::guard::copy_opt(pbuf.as_ptr(), ap, np);
                 prune.preds = ap;
                 prune.npreds = np as c_int;
             }
             let ntot = (nz as usize) + nk;
             if ntot > 0 {
-                let ak =
-                    host_alloc_in(ptr::null_mut(), ntot * size_of::<CSiftColPrune>(), 8, false).cast::<CSiftColPrune>();
+                let ak = alloc_typed::<CSiftColPrune>(ntot, false)?;
                 if nz > 0 {
                     sift_pg_base::guard::copy_opt(az, ak, nz as usize);
                 }
@@ -384,7 +381,7 @@ unsafe fn arms_zones(
                 prune.nkids = ntot as c_int;
             }
         }
-        let uni = host_alloc_in(ptr::null_mut(), size_of::<CSiftColPrune>(), 8, true).cast::<CSiftColPrune>();
+        let uni = alloc_typed::<CSiftColPrune>(1, true)?;
         (*uni).any = true;
         (*uni).nkids = narms as c_int;
         (*uni).kids = per_arm;
@@ -413,7 +410,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
             let (schema, first) = ((*store).schema, (*store).att_first);
             let narms = ((*cohort.cast::<CSiftAggFuseCohort>()).narms).max(0) as usize;
-            let scans = host_alloc_in(ptr::null_mut(), narms.max(1) * AGG_SCAN_SIZE, 64, true).cast::<CAggScan>();
+            let scans =
+                palloc_aligned_in_checked(ptr::null_mut(), narms.max(1) * AGG_SCAN_SIZE, 64, true)?.cast::<CAggScan>();
             let mut a = ArmsCtx { s: scans, cohort, b: ptr::null(), off: 0, n: 0, n_live: 0, live: [0; VEC_WORDS] };
             let mut total_cols = 0usize;
             for i in 0..narms {

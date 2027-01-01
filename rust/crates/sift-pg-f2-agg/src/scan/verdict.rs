@@ -30,10 +30,10 @@ pub unsafe fn sift_f2_row_verdict(
     views: *const CColView,
     decided: *const bool,
     r: c_int,
-) -> u32 {
-    unsafe {
+) -> Result<u32, sift_host::SiftError> {
+    Ok(unsafe {
         if schema.is_null() || s.is_null() || views.is_null() || decided.is_null() {
-            return V_MAYBE;
+            return Ok(V_MAYBE);
         }
         let sv = load_verdict_view(s);
         let cols = (*schema).cols_ptr();
@@ -45,16 +45,16 @@ pub unsafe fn sift_f2_row_verdict(
             let pred = sv.preds.add(k);
             let pr = &*pred;
             let col = pr.col as usize;
-            let v = sift_f2_pred_row(cols.add(col), pred, sv.psets.add(k), views.add(col), r);
+            let v = sift_f2_pred_row(cols.add(col), pred, sv.psets.add(k), views.add(col), r)?;
             if v == V_NO {
-                return V_NO;
+                return Ok(V_NO);
             }
             if v == V_MAYBE && !(sv.ext_recheck && (pr.op == SIFT_COL_CMP_IIN || pr.exc_pass)) {
                 all = V_MAYBE;
             }
         }
         all
-    }
+    })
 }
 unsafe fn load_verdict_view(s: *const sift_abi::HostF2Scan) -> CF2ScanVerdictView {
     let mut sv = CF2ScanVerdictView {

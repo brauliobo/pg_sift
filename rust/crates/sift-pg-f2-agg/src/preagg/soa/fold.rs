@@ -159,7 +159,7 @@ unsafe fn soa_eval_dim_pred(
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
     out_bits: &mut [u64; VEC_WORDS],
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let kind = cd.dim_kind[d];
         let nwords = chunk.div_ceil(64);
@@ -175,7 +175,7 @@ unsafe fn soa_eval_dim_pred(
                     }
                 }
             }
-            return;
+            return Ok(());
         }
         let mut null_bits = [0u64; VEC_WORDS];
         if !soa.dim_null_mask.is_null() {
@@ -192,7 +192,7 @@ unsafe fn soa_eval_dim_pred(
             } else {
                 out_bits[..nwords].copy_from_slice(&null_bits[..nwords]);
             }
-            return;
+            return Ok(());
         }
         if pr.op == SIFT_COL_CMP_NOTNULL {
             if soa.dim_null_mask.is_null() {
@@ -204,7 +204,7 @@ unsafe fn soa_eval_dim_pred(
                     out_bits[w] = (!null_bits[w]) & soa_bit_tail(chunk, w);
                 }
             }
-            return;
+            return Ok(());
         }
         if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
             let vals = sift_pg_base::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
@@ -238,7 +238,7 @@ unsafe fn soa_eval_dim_pred(
                     let mut lut = [0u8; 256];
                     for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
                         let (off, end) = (dict_off[c], dict_off[c + 1]);
-                        *slot = u8::from(sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off));
+                        *slot = u8::from(sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off)?);
                     }
                     for (j, &code) in codes.iter().enumerate() {
                         if code < dict.n && lut[code as usize] != 0 {
@@ -255,7 +255,7 @@ unsafe fn soa_eval_dim_pred(
                         }
                         let cu = code as usize;
                         let (off, end) = (dict_off[cu], dict_off[cu + 1]);
-                        if sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off) {
+                        if sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off)? {
                             out_bits[j >> 6] |= 1u64 << (j & 63);
                         }
                     }
@@ -276,6 +276,7 @@ unsafe fn soa_eval_dim_pred(
             }
         }
     }
+    Ok(())
 }
 fn soa_eval_qual(
     fv: &CSoaFoldView,
@@ -285,14 +286,14 @@ fn soa_eval_qual(
     chunk: usize,
     q: &CSiftPreaggQual,
     out_bits: &mut [u64; VEC_WORDS],
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nwords = chunk.div_ceil(64);
         if q.kind == PQ_PRED {
             let lid = q.leaf_id as usize;
             let d = opt_slice(fv.qual_dim, lid + 1)[lid] as usize;
-            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d, &q.pred, ptr::null_mut(), out_bits);
-            return;
+            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d, &q.pred, ptr::null_mut(), out_bits)?;
+            return Ok(());
         }
         let kids = opt_slice(q.kids, q.nkids.max(0) as usize);
         if q.kind == PQ_AND {
@@ -301,27 +302,28 @@ fn soa_eval_qual(
             }
             let mut tmp = [0u64; VEC_WORDS];
             for kid in kids {
-                soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp);
+                soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp)?;
                 let mut any = 0u64;
                 for w in 0..nwords {
                     out_bits[w] &= tmp[w];
                     any |= out_bits[w];
                 }
                 if any == 0 {
-                    return;
+                    return Ok(());
                 }
             }
-            return;
+            return Ok(());
         }
         out_bits[..nwords].fill(0);
         let mut tmp = [0u64; VEC_WORDS];
         for kid in kids {
-            soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp);
+            soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp)?;
             for w in 0..nwords {
                 out_bits[w] |= tmp[w];
             }
         }
     }
+    Ok(())
 }
 fn soa_eval_chunk_mask(
     fv: &CSoaFoldView,
@@ -332,8 +334,8 @@ fn soa_eval_chunk_mask(
     chunk: usize,
     has_preds: bool,
     mask: &mut [u64; VEC_WORDS],
-) -> u16 {
-    unsafe {
+) -> Result<u16, sift_host::SiftError> {
+    Ok(unsafe {
         let nwords = chunk.div_ceil(64);
         mask[..nwords].fill(0);
         let rc = opt_slice(soa.row_count.add(base), chunk);
@@ -345,7 +347,7 @@ fn soa_eval_chunk_mask(
             }
         }
         if !has_preds || active == 0 {
-            return active as u16;
+            return Ok(active as u16);
         }
         let mut pred_bits = [0u64; VEC_WORDS];
         let npreds = o.npreds.max(0) as usize;
@@ -356,25 +358,25 @@ fn soa_eval_chunk_mask(
                 continue;
             }
             let psk = crate::preagg::source_preds::offer_pred_set(o, k);
-            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d as usize, o.preds.add(k), psk, &mut pred_bits);
+            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d as usize, o.preds.add(k), psk, &mut pred_bits)?;
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
                 any |= mask[w];
             }
             if any == 0 {
-                return 0;
+                return Ok(0);
             }
         }
         for q in opt_slice(fv.quals, fv.nquals.max(0) as usize) {
-            soa_eval_qual(fv, cd, soa, base, chunk, q, &mut pred_bits);
+            soa_eval_qual(fv, cd, soa, base, chunk, q, &mut pred_bits)?;
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
                 any |= mask[w];
             }
             if any == 0 {
-                return 0;
+                return Ok(0);
             }
         }
         let mut cnt = 0u32;
@@ -382,7 +384,7 @@ fn soa_eval_chunk_mask(
             cnt += w.count_ones();
         }
         cnt as u16
-    }
+    })
 }
 pub unsafe fn sift_agg_preagg_fold_soa(
     pa: *mut c_void,
@@ -443,7 +445,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             let chunk = (total - base).min(VEC_LEN);
             sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb))?;
             let mut mask = [0u64; VEC_WORDS];
-            let nout_u16 = soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
+            let nout_u16 = soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask)?;
             if nout_u16 == 0 {
                 continue;
             }

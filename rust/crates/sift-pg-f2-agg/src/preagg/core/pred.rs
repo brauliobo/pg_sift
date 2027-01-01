@@ -196,7 +196,7 @@ pub(crate) unsafe fn compile_qual_inner(
             }
             (*q).kind = if nv.subkind == 1 { PQ_OR } else { PQ_AND };
             (*q).nkids = n;
-            (*q).kids = pg_alloc_cur((n as usize) * size_of::<CSiftPreaggQual>(), true).cast();
+            (*q).kids = pg_alloc_cur((n as usize) * size_of::<CSiftPreaggQual>(), true)?.cast();
             for (i, arg) in args_iter.enumerate() {
                 if !compile_qual_inner(arg.cast(), (*q).kids.add(i), nleaves)? {
                     return Ok(false);
@@ -564,41 +564,41 @@ unsafe fn qual_passes(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     qr: &CSiftPreaggQual,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         if qr.kind == PQ_PRED {
-            return sift_agg_preagg_dim_passes(
+            return Ok(sift_agg_preagg_dim_passes(
                 cd,
                 pb.dict.as_ptr(),
                 grp,
                 *pb.qual_dim.add(qr.leaf_id as usize),
                 &qr.pred,
                 ptr::null_mut(),
-            );
+            )?);
         }
         if qr.kind == PQ_AND {
             for i in 0..(qr.nkids.max(0) as usize) {
-                if !qual_passes(pb, cd, grp, &*qr.kids.add(i)) {
-                    return false;
+                if !qual_passes(pb, cd, grp, &*qr.kids.add(i))? {
+                    return Ok(false);
                 }
             }
-            return true;
+            return Ok(true);
         }
         for i in 0..(qr.nkids.max(0) as usize) {
-            if qual_passes(pb, cd, grp, &*qr.kids.add(i)) {
-                return true;
+            if qual_passes(pb, cd, grp, &*qr.kids.add(i))? {
+                return Ok(true);
             }
         }
         false
-    }
+    })
 }
 pub(crate) unsafe fn sift_agg_preagg_cell_passes(
     pb: *const sift_abi::HostPreaggBlock,
     cd: *const CSiftPreaggCubeDesc,
     or: &CSiftF2GranOffer,
     grp: *const CSiftPreaggGroupHdr,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         let pbr = &*pb.cast::<CPartBind>();
         for k in 0..(or.npreds.max(0) as usize) {
             let dim = *pbr.pred_dim.add(k);
@@ -611,16 +611,16 @@ pub(crate) unsafe fn sift_agg_preagg_cell_passes(
                     dim,
                     or.preds.add(k),
                     crate::preagg::source_preds::offer_pred_set(or, k),
-                )
+                )?
             {
-                return false;
+                return Ok(false);
             }
         }
         for k in 0..(pbr.nquals.max(0) as usize) {
-            if !qual_passes(pbr, cd, grp, &*pbr.quals.add(k)) {
-                return false;
+            if !qual_passes(pbr, cd, grp, &*pbr.quals.add(k))? {
+                return Ok(false);
             }
         }
         true
-    }
+    })
 }

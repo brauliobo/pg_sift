@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_ARRLEN_LANES};
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
@@ -34,6 +34,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -478,10 +479,7 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
         }
         let sr = &mut *s;
         let nb = spec.nbins.max(0) as usize;
-        sr.bins = host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<CAggBin>(), 8, true).cast::<CAggBin>();
-        if sr.bins.is_null() {
-            return Ok(());
-        }
+        sr.bins = alloc_typed::<CAggBin>(nb.max(1), true)?;
         for (bn, sb) in opt_slice_mut(sr.bins, nb).iter_mut().zip(&spec.bin[..nb]) {
             sr.nbins += 1;
             bn.key = sb.key;
@@ -489,9 +487,14 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
             pg_try(|eb| leaf::preaggregate::agg_datebin(crate::common::host_arg(ptr::from_ref(sb)), &mut dst, eb))?;
             let ku = bn.key as usize;
             bn.src = keyvec.get(ku).copied().unwrap_or(ptr::null_mut());
-            bn.out = host_alloc_in(ptr::null_mut(), VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)
-                .cast::<i64>();
-            bn.nulls = host_alloc_in(ptr::null_mut(), VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            bn.out = palloc_aligned_in_checked(
+                ptr::null_mut(),
+                VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
+                SIFT_VEC_ALIGN,
+                false,
+            )?
+            .cast::<i64>();
+            bn.nulls = alloc_typed::<u64>(VEC_WORDS, true)?;
             if let Some(slot) = keyvec.get_mut(ku) {
                 *slot = &raw mut bn.vec;
             }
@@ -546,12 +549,9 @@ pub(crate) unsafe fn scan_setup_impl(
         sr.grans0 = sr.stats.as_ref().map_or(0, |st| st.grans);
         sr.first = first;
         sr.cols_cap = planned_col_slots(sr, first)?;
-        sr.cols = host_alloc_in(ptr::null_mut(), (sr.cols_cap.max(1) as usize) * size_of::<CAggCol>(), 8, true)
-            .cast::<CAggCol>();
-        sr.keyvec = host_alloc_in(ptr::null_mut(), spec.keys.len().max(1) * size_of::<*mut CSiftVec>(), 8, true)
-            .cast::<*mut CSiftVec>();
-        sr.argvec =
-            host_alloc_in(ptr::null_mut(), nvec.max(1) * size_of::<*mut CSiftVec>(), 8, true).cast::<*mut CSiftVec>();
+        sr.cols = alloc_typed::<CAggCol>(sr.cols_cap.max(1) as usize, true)?;
+        sr.keyvec = alloc_typed::<*mut CSiftVec>(spec.keys.len().max(1), true)?;
+        sr.argvec = alloc_typed::<*mut CSiftVec>(nvec.max(1), true)?;
         setup_spec(s, first, headerless)?;
         if !spec.scope_weights.is_null() {
             let sw = &*spec.scope_weights.cast::<sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights>();

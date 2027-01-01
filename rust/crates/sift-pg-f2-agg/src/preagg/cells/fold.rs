@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             sift_pg_base::pg::error::check_interrupts()?;
             let grp = pag_group(cd, v.gran_cells, c);
             let gr = &*grp;
-            if gr.row_count == 0 || !sift_agg_preagg_cell_passes(pb, v.cd, &*o, grp) {
+            if gr.row_count == 0 || !sift_agg_preagg_cell_passes(pb, v.cd, &*o, grp)? {
                 continue;
             }
             let mut mult = 1u32;

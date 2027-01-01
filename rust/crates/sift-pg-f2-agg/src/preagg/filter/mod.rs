@@ -5,6 +5,7 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val, sift_f2e_pg_residual_part_zone_check,
     sift_f2e_pg_residual_sample_frac, sift_f2e_pg_schema_defs,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 pub(crate) mod stream;
 pub(crate) mod zone;
 use crate::consts::{ASRC_COND_STREAM, SAGG_SRC_DIM};
@@ -12,7 +13,6 @@ use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
@@ -151,11 +151,7 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
         if nfilters == 0 {
             return Ok(ptr::null_mut());
         }
-        let f = crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
-            .cast::<SiftPreaggFcols>();
-        if f.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let f = alloc_typed::<SiftPreaggFcols>(1, true)?;
         let fr = &mut *f;
         fr.spec = spec.cast();
         fr.nfcols = nfcols;

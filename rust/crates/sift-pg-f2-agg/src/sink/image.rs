@@ -10,6 +10,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
 use sift_vec::VEC_PAD;
 const ARRAY_NULL: i32 = 1;
@@ -62,24 +63,29 @@ unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {
     unsafe { sift_f2e_pg_pull_image_view(p, g, &mut iv) };
     iv
 }
-pub unsafe fn sift_f2_pull_image_elems(p: *mut c_void, g: c_int, img: *const CSiftStrCell, tag: *const u8) {
+pub unsafe fn sift_f2_pull_image_elems(
+    p: *mut c_void,
+    g: c_int,
+    img: *const CSiftStrCell,
+    tag: *const u8,
+) -> Result<(), SiftError> {
     unsafe {
         if p.is_null() {
-            return;
+            return Ok(());
         }
         let iv = load_pull_image_view(p, g);
         let n = iv.n;
         let words = n.div_ceil(64);
         let text = iv.image_kind == SIFT_ARR_TEXT;
-        use crate::common::host_alloc_typed;
+
         let (lengths, offsets, blocks, doc_valid) = (
-            host_alloc_typed::<u32>(ptr::null_mut(), (n as usize) + 1, 4, true),
-            host_alloc_typed::<u32>(ptr::null_mut(), (n as usize) + 1, 4, false),
-            host_alloc_typed::<u32>(ptr::null_mut(), (words as usize) + 1, 4, false),
-            host_alloc_typed::<u64>(ptr::null_mut(), (words as usize) + 1, 8, true),
+            alloc_typed_in::<u32>(ptr::null_mut(), (n as usize) + 1, true)?,
+            alloc_typed_in::<u32>(ptr::null_mut(), (n as usize) + 1, false)?,
+            alloc_typed_in::<u32>(ptr::null_mut(), (words as usize) + 1, false)?,
+            alloc_typed_in::<u64>(ptr::null_mut(), (words as usize) + 1, true)?,
         );
         if lengths.is_null() || offsets.is_null() || blocks.is_null() || doc_valid.is_null() {
-            return;
+            return Ok(());
         }
         let (imgs, tags) =
             (sift_pg_base::guard::opt_slice(img, n as usize), sift_pg_base::guard::opt_slice(tag, n as usize));
@@ -113,7 +119,7 @@ pub unsafe fn sift_f2_pull_image_elems(p: *mut c_void, g: c_int, img: *const CSi
         let data = sift_host_alloc_huge(ptr::null_mut(), data_bytes, 64, true, &mut eb);
         let valid = sift_host_alloc_huge(ptr::null_mut(), valid_bytes, 8, true, &mut eb).cast::<u64>();
         if data.is_null() || valid.is_null() {
-            return;
+            return Ok(());
         }
         for (r, img_cell) in imgs.iter().enumerate().take(n as usize) {
             let is_doc = ((*doc_valid.add(r >> 6)) >> (r & 63)) & 1 != 0;
@@ -127,6 +133,7 @@ pub unsafe fn sift_f2_pull_image_elems(p: *mut c_void, g: c_int, img: *const CSi
         let child_type = if text { SVEC_STRVIEW } else { SVEC_I64 };
         sift_f2e_pg_pull_image_finish(p, g, n, total, doc_valid, blocks, lengths, offsets, data, valid, child_type);
     }
+    Ok(())
 }
 pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) -> Result<(), SiftError> {
     unsafe {
@@ -135,13 +142,10 @@ pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) -> Result<(), S
         }
         let iv = load_pull_image_view(p, g);
         let nalloc = (iv.n as usize).max(1);
-        let img: *mut CSiftStrCell = crate::common::host_alloc_typed(ptr::null_mut(), nalloc, 8, false);
-        let tag: *mut u8 = crate::common::host_alloc_typed(ptr::null_mut(), nalloc, 1, false);
-        if img.is_null() || tag.is_null() {
-            return Ok(());
-        }
+        let img: *mut CSiftStrCell = alloc_typed_in(ptr::null_mut(), nalloc, false)?;
+        let tag: *mut u8 = alloc_typed_in(ptr::null_mut(), nalloc, false)?;
         sift_f2e_pg_pull_read_and_patch_images(p, iv.leaf, img, tag)?;
-        sift_f2_pull_image_elems(p, g, img, tag);
+        sift_f2_pull_image_elems(p, g, img, tag)?;
         Ok(())
     }
 }

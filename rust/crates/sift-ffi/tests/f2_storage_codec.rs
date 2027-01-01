@@ -1,3 +1,5 @@
+#[path = "common/frame.rs"]
+mod frame;
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
@@ -69,17 +71,6 @@ use sift_pg_f2_storage::storage::tier::obj_parse::{sift_tier_obj_parse_header, s
 #[unsafe(no_mangle)]
 extern "C" fn sift_host_interrupt_pending() -> bool {
     false
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_ffi_frame_push(_frame: *mut c_void, _rel: *mut c_void) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_ffi_frame_pop(_frame: *mut c_void) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_pg_raise_status(_frame: *mut c_void, status: SiftStatus, _err: *const SiftErrBuf) -> ! {
-    panic!("the server would raise {status:?}")
 }
 
 #[unsafe(no_mangle)]

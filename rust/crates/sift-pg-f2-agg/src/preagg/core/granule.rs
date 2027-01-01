@@ -96,15 +96,15 @@ pub(crate) unsafe fn preagg_matches_inner(
             let dr = &*def;
             let offer = CSiftF2GranOffer { rel: base.cast(), schema: stv.schema, preds, npreds, ..Default::default() };
             let mut pb: CPartBind = sift_pg_base::zero::FromZeros::new_zeroed();
-            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true).cast();
-            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false);
+            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true)?.cast();
+            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false)?;
             pb.first = stv.att_first;
-            pb.pred_dim = pg_alloc_cur((npreds.max(1) as usize) * size_of::<c_int>(), false).cast();
-            pb.fcol_dim = pg_alloc_cur((sr.nfcols.max(1) as usize) * size_of::<c_int>(), false).cast();
+            pb.pred_dim = pg_alloc_cur((npreds.max(1) as usize) * size_of::<c_int>(), false)?.cast();
+            pb.fcol_dim = pg_alloc_cur((sr.nfcols.max(1) as usize) * size_of::<c_int>(), false)?.cast();
             pb.quals = par.quals;
             pb.nquals = par.nquals;
             pb.nqual_leaves = par.nqual_leaves;
-            pb.qual_dim = pg_alloc_cur((par.nqual_leaves.max(1) as usize) * size_of::<c_int>(), false).cast();
+            pb.qual_dim = pg_alloc_cur((par.nqual_leaves.max(1) as usize) * size_of::<c_int>(), false)?.cast();
             pb.cond_streams = if dr.ncond_streams > 0 { dr.cond_streams.as_ptr().cast() } else { ptr::null() };
             pb.ncond_streams = dr.ncond_streams;
             let mut best: c_int = -1;
@@ -225,20 +225,20 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             pb.bound = true;
             pb.derived = !record.is_null();
             let allow_residual = record.is_null() || par.stored.granularity == SIFT_PREAGG_GRANULE;
-            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true).cast();
-            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false);
-            pb.dist_dict = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CSiftKeyDict>(), true).cast();
-            pb.pred_dim = pg_alloc_cur((or.npreds.max(1) as usize) * size_of::<c_int>(), false).cast();
+            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true)?.cast();
+            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false)?;
+            pb.dist_dict = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CSiftKeyDict>(), true)?.cast();
+            pb.pred_dim = pg_alloc_cur((or.npreds.max(1) as usize) * size_of::<c_int>(), false)?.cast();
             pb.quals = if !record.is_null() { par.stored_quals } else { par.quals };
             pb.nquals = if !record.is_null() { par.stored_nquals } else { par.nquals };
             pb.nqual_leaves = if !record.is_null() { par.stored_nqual_leaves } else { par.nqual_leaves };
             pb.first = par.first;
             pb.qual_dim = if pb.nqual_leaves > 0 {
-                pg_alloc_cur((pb.nqual_leaves as usize) * size_of::<c_int>(), false).cast()
+                pg_alloc_cur((pb.nqual_leaves as usize) * size_of::<c_int>(), false)?.cast()
             } else {
                 ptr::null_mut()
             };
-            pb.fcol_dim = pg_alloc_cur((sr.nfcols.max(1) as usize) * size_of::<c_int>(), false).cast();
+            pb.fcol_dim = pg_alloc_cur((sr.nfcols.max(1) as usize) * size_of::<c_int>(), false)?.cast();
             pb.rel = if !record.is_null() { par.stored.index } else { or.rel };
             pb.part = if let Some(rr) = record.as_ref() {
                 open_derived_part(par.stored.index, &rr.part)?
@@ -409,7 +409,7 @@ unsafe fn correct_cells(
     unsafe {
         let cd = &(*pb.pp).cube[pb.cube as usize];
         let (ncols, _) = part_hdr_dims(offer.part().cast());
-        let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
+        let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
         let reads = &*ptr::addr_of!(pb.reads).cast::<SiftPreaggReadsC>();
         mark_subtract_cols(cd, &reads.into(), opt_slice_mut(want, ncols as usize));
         if pb.map_dim >= 0

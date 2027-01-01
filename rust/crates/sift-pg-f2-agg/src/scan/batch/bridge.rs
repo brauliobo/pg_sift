@@ -1,6 +1,6 @@
 use super::bridge_run::{batch_finish, batch_reset, bridge_close_cb, bridge_fetch_cb, bridge_next_cb, fill_rows};
 use super::{bound_preds_rust, source_ruled_out_rust};
-use crate::common::{call_eb, host_alloc_in, host_free_ptr, result_to_status};
+use crate::common::{call_eb, host_free_ptr, result_to_status};
 pub(crate) use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS};
 use crate::scan::fill::SIFT_VEC_ALIGN;
 use crate::scan::fill::pg_scan::{get_typlenbyval_pg, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create};
@@ -33,6 +33,7 @@ use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
@@ -300,13 +301,13 @@ const fn elem_size(t: u32) -> usize {
     }
 }
 #[inline]
-unsafe fn alloc_bm(cx: *mut HostMemCtx) -> *mut u64 {
-    unsafe { host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true).cast::<u64>() }
+unsafe fn alloc_bm(cx: *mut HostMemCtx) -> Result<*mut u64, SiftError> {
+    Ok(palloc_aligned_in_checked(cx, VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)?.cast::<u64>())
 }
 pub(super) unsafe fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let nb = s.quals.nbounds.max(0) as usize;
-        r.zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true).cast();
+        r.zones = alloc_typed_in::<*mut SiftZone>(owner, nb.max(1), true)?.cast();
         for (b, slot) in opt_slice_mut(r.zones, nb).iter_mut().enumerate() {
             let zout = sift_r3_rs_f2agg_zones(&*s.c, &*r.part, s.bound_leaf[b])?;
             *slot = zout.cast();
@@ -361,8 +362,7 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
                 let leaf = s.leaf[inset.slot as usize];
                 if f.key_cols[..f.nkey as usize].iter().any(|&kc| leaf == c_int::from(kc)) {
                     let nv = inset.n.max(0) as usize;
-                    let values: *mut SiftColValue =
-                        host_alloc_in(ptr::null_mut(), nv.max(1) * size_of::<SiftColValue>(), 8, true).cast();
+                    let values: *mut SiftColValue = alloc_typed::<SiftColValue>(nv.max(1), true)?.cast();
                     for (dst, &val) in opt_slice_mut(values, nv).iter_mut().zip(opt_slice(inset.vals, nv)) {
                         dst.v = SiftColValUnion { i: val };
                     }
@@ -513,10 +513,7 @@ pub(crate) unsafe fn eval_new_impl(
 ) -> Result<*mut CF2Src, SiftError> {
     unsafe {
         let _old_mcxt = PgMcxtGuard::switch(cx);
-        let s_ptr = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
-        if s_ptr.is_null() {
-            return Ok(ptr::null_mut());
-        }
+        let s_ptr = alloc_typed_in::<CF2Src>(cx, 1, true)?;
         let (s, in_r) = (&mut *s_ptr, &*in_p);
         s.cx = cx;
         s.batch_cx = call_eb(|eb| sift_f2agg_mcxt_create(cx, c"sift f2 agg batch".as_ptr(), eb))?;
@@ -545,13 +542,13 @@ pub(crate) unsafe fn eval_new_impl(
                 })?;
             }
             let sz = (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type);
-            s.data[i] = host_alloc_in(cx, sz, SIFT_VEC_ALIGN, true).cast();
-            s.valid[i] = alloc_bm(cx);
-            s.nan[i] = alloc_bm(cx);
+            s.data[i] = palloc_aligned_in_checked(cx, sz, SIFT_VEC_ALIGN, true)?.cast();
+            s.valid[i] = alloc_bm(cx)?;
+            s.nan[i] = alloc_bm(cx)?;
         }
         for m in 0..(in_r.nmasks.max(0) as usize) {
-            s.mbits[m] = alloc_bm(cx);
-            s.mvalid[m] = alloc_bm(cx);
+            s.mbits[m] = alloc_bm(cx)?;
+            s.mvalid[m] = alloc_bm(cx)?;
         }
         Ok(s_ptr)
     }

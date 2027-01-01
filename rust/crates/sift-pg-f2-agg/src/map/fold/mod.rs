@@ -148,7 +148,7 @@ unsafe fn map_cell_weight(
                 mr.pb.key_dim,
                 mr.pb.is_per_fact,
                 mr.use_vq_cells,
-            )
+            )?
         {
             Ok(weight)
         } else {

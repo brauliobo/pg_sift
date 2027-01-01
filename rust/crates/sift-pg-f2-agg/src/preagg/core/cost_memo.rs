@@ -201,7 +201,7 @@ pub(crate) unsafe fn scan_preds_inner(
         call_eb(|eb| sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), &mut *eb))?;
         let mut quals = CSiftStoreQuals { possible: true, ..Default::default() };
         let cap = (nkeys.max(0) as usize) * (1 + SIFT_COL_SHAPE_PREDS);
-        quals.preds = pg_alloc_cur(cap.max(1) * size_of::<SiftColPred>(), false).cast();
+        quals.preds = pg_alloc_cur(cap.max(1) * size_of::<SiftColPred>(), false)?.cast();
         let mut poss = false;
         call_eb(|eb| sift_rs_col_key_preds(keys.cast(), nkeys, cols.as_mut_ptr().cast(), quals.preds, &mut poss, eb))?;
         quals.possible = poss;
@@ -302,7 +302,7 @@ pub(super) unsafe fn bindable_quals(
                 })?;
                 if !implied.is_null() {
                     let np = npreds as usize;
-                    let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false).cast::<SiftColPred>();
+                    let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false)?.cast::<SiftColPred>();
                     let mut nkept = 0usize;
                     let cols = (*schema).cols_ptr();
                     for (k, &p) in sift_pg_base::guard::opt_slice(preds, np).iter().enumerate() {

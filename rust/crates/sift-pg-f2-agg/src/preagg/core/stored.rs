@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                     if nq > 0 {
                         let mut nleaves = 0;
                         let sq =
-                            pg_alloc_cur((nq as usize) * size_of::<CSiftPreaggQual>(), true).cast::<CSiftPreaggQual>();
+                            pg_alloc_cur((nq as usize) * size_of::<CSiftPreaggQual>(), true)?.cast::<CSiftPreaggQual>();
                         let mut ok = true;
                         for (i, vq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(res.vqual.cast())
                             .take(nq as usize)
@@ -635,7 +635,7 @@ pub(crate) unsafe fn preagg_cover_inner(
             let sl = opt_slice_mut(units, n as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |u| u.desc.as_ref().map_or(0, |d| d.part_gen));
         }
-        let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
+        let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast::<u64>();
         let global_done = router.is_null()
             && par.stored.granularity == SIFT_PREAGG_GLOBAL as u32
             && fold_global(pa, units, n, total, &filter, skipped, &mut *nskip)?;

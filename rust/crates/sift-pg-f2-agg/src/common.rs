@@ -4,19 +4,10 @@ use sift_abi::handles::SiftAggParScan;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::pred_ext::fnv1a_64;
-use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use sift_pg_base::c::sift_host_free;
 pub(crate) use sift_pg_base::guard::opt_slice as slice_from_raw_opt;
 pub(crate) use sift_pg_base::guard::opt_slice_mut as slice_from_raw_mut_opt;
-#[inline]
-pub(crate) unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
-}
-#[inline]
-pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut u8, new_bytes: usize) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
-}
+use sift_pg_base::pg::mem::{alloc_typed_in, grow_typed};
 #[inline]
 pub(crate) unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
@@ -39,10 +30,6 @@ pub(crate) fn pg_f8_cmp(a: f64, b: f64) -> i32 {
     } else {
         0
     }
-}
-#[inline]
-pub(crate) unsafe fn host_alloc_typed<T>(cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) -> *mut T {
-    unsafe { host_alloc_in(cx, n * core::mem::size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
 pub(crate) unsafe fn make_sift_vec(
@@ -74,27 +61,23 @@ pub(crate) unsafe fn make_sift_vec(
         .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(r#type))
     }
 }
-pub(crate) unsafe fn ensure_u32_buf(pcx: *mut HostMemCtx, buf: *mut *mut u32, cap: *mut u32, need: u32) -> bool {
+pub(crate) unsafe fn ensure_u32_buf(
+    pcx: *mut HostMemCtx,
+    buf: *mut *mut u32,
+    cap: *mut u32,
+    need: u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cur_cap = *cap;
-        if need <= cur_cap {
-            return true;
+        if need > *cap {
+            *buf = if (*buf).is_null() {
+                alloc_typed_in(pcx, need as usize, false)?
+            } else {
+                grow_typed(*buf, need as usize)?
+            };
+            *cap = need;
         }
-        let bytes = (need as usize) * core::mem::size_of::<u32>();
-        let old_ptr = *buf;
-        let new_ptr = if old_ptr.is_null() {
-            host_alloc_in(pcx, bytes, 4, false)
-        } else {
-            host_realloc_ptr(old_ptr.cast(), bytes)
-        }
-        .cast::<u32>();
-        if new_ptr.is_null() {
-            return false;
-        }
-        *buf = new_ptr;
-        *cap = need;
-        true
     }
+    Ok(())
 }
 #[inline]
 pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {

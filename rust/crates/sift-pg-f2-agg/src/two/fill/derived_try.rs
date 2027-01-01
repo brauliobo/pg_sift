@@ -168,7 +168,7 @@ unsafe fn bind_payload(
             ctx.pb.pbind.exc = ctx.exceptions;
             ctx.pb.pbind.nexc = ctx.nexceptions;
             let u_npred = (&*ctx.u).ps.npred;
-            sift_agg_preagg_pred_bind_alloc(&mut ctx.pb.pbind, u_npred, true);
+            sift_agg_preagg_pred_bind_alloc(&mut ctx.pb.pbind, u_npred, true)?;
             let mut schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record)?;
             if record.is_null() && !derived.is_null() && ctx.derived_cubes.is_null() {
                 pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb))?;

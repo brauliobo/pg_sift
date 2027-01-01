@@ -3,8 +3,9 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_gran_read_view, sift_pg_map_live_subtract, sift_pg_map_note_elem_hit, sift_pg_map_rows_known,
     sift_pg_map_span_ref, sift_pg_map_span_unref, sift_pg_map_vqual_absence,
 };
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 pub(crate) mod cd;
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::common::{err_failed, err_status, finish_out};
 use crate::consts::{SIFT_GVIS_PER_ROW, SIFT_PREAGG_DEAD_MAX};
 use crate::map::abi::{CMapCellPlan, CMapCombineSpan, CMapPreagg, CMapPreaggPart, CMapPreaggStored, budget_release};
 use crate::map::contract::{map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs};
@@ -96,127 +97,131 @@ unsafe fn pre_checks_rs(
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
-        let mr = &mut *m;
-        let pb = &mut mr.pb;
-        if !pb.derived.is_null() {
-            let gok = crate::common::or_err(
-                err,
-                sift_pg_map_derived_list_gran_ok(pb.derived, ptr::addr_of!(pb.pbind).cast(), o),
-                false,
-            );
-            return_on_error!(err, 0);
-            if !gok {
-                return 1;
-            }
-            let cur = crate::common::or_err(
-                err,
-                sift_pg_map_derived_list_granule_current(
-                    ptr::addr_of_mut!(mr.list_bind).cast(),
-                    pb.derived,
-                    o,
-                    pb.record.cast(),
-                ),
-                false,
-            );
-            return_on_error!(err, 0);
-            if !cur {
-                return 2;
-            }
-        }
-        if !mr.preds_checked {
-            let pass = crate::common::or_err(
-                err,
-                sift_agg_preagg_preds_pass_dims(
-                    o,
-                    mr.bcx,
-                    (*mr.u).ps.pred,
-                    (*mr.u).ps.npred,
-                    mr.psets.cast(),
-                    pb.eb.pred_dim,
-                    cd,
-                    ptr::addr_of_mut!(pb.pbind).cast(),
-                ),
-                false,
-            );
-            return_on_error!(err, 0);
-            if !pass {
-                return 3;
-            }
-        }
-        let rk = crate::common::or_err(
-            err,
-            sift_pg_map_rows_known(ptr::addr_of_mut!((*mr.u).vet_heap).cast(), (*mr.u).vis.as_mut_ptr().cast(), o),
-            false,
-        );
-        return_on_error!(err, 0);
-        if !rk {
-            return 4;
-        }
-        let offer_view = crate::views::OfferView::from_raw(o);
-        let check_dead = if pb.stored.is_null() {
-            true
-        } else {
-            let st = &*pb.stored.cast::<CMapPreaggStored>();
-            if st.granularity == SIFT_PREAGG_GRANULE
-                || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
-                    && offer_view.and_then(|v| v.desc()).is_some_and(|d| d.ngranules == 1))
-            {
-                false
-            } else {
-                let baked = crate::common::or_err(err, sift_pg_map_dead_baked(pb.stored, pb.record, o), false);
-                return_on_error!(err, 0);
-                !baked
-            }
-        };
-        if check_dead {
-            let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
-            if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr()) != 0 {
-                return 5;
-            }
-        }
-        let absence = crate::common::or_err(err, sift_pg_map_vqual_absence(pb.eb.vq.cast(), o), ZoneVerdict::ZMaybe);
-        return_on_error!(err, 0);
-        let mut pruned = absence == ZoneVerdict::ZNone;
-        let mut rc = 0;
-        if absence == ZoneVerdict::ZMaybe {
-            rc = 3;
-        } else if !pruned {
-            let rdim = if mr.range_dim >= 0 { (*(*mr.u).pipe).dim[mr.range_dim as usize] } else { ptr::null() };
-            let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
-            let post_ok = sift_agg_preagg_elem_post_vis_ok(
-                o,
-                mr.bcx,
-                cd,
-                rdim.cast(),
-                mr.range_leaf,
-                mr.month_leaf,
-                mr.has_count_rows,
-                rpay,
-                (*mr.spec).keys.count(),
-                ptr::addr_of_mut!(mr.pb.pbind).cast(),
-                ptr::addr_of_mut!(mr.pb.eb).cast(),
-                &mut mr.use_vq_cells,
-                &mut mr.use_month_cells,
-                &mut mr.has_const_month,
-                &mut mr.const_month,
-                &mut pruned,
-                &mut mr.match_rows,
-                &mut mr.match_cap,
-                nmatch_out,
-            );
-            if !post_ok {
-                rc = 3;
-            } else if !pruned {
-                let mut dim_ok = false;
-                let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
-                return_on_error!(err, 0);
-                if !dim_ok {
-                    rc = 3;
+        let result = (|| -> Result<c_int, sift_host::SiftError> {
+            let mr = &mut *m;
+            let pb = &mut mr.pb;
+            if !pb.derived.is_null() {
+                let gok = crate::common::or_err(
+                    err,
+                    sift_pg_map_derived_list_gran_ok(pb.derived, ptr::addr_of!(pb.pbind).cast(), o),
+                    false,
+                );
+                return_on_error!(err, Ok(0));
+                if !gok {
+                    return Ok(1);
+                }
+                let cur = crate::common::or_err(
+                    err,
+                    sift_pg_map_derived_list_granule_current(
+                        ptr::addr_of_mut!(mr.list_bind).cast(),
+                        pb.derived,
+                        o,
+                        pb.record.cast(),
+                    ),
+                    false,
+                );
+                return_on_error!(err, Ok(0));
+                if !cur {
+                    return Ok(2);
                 }
             }
-        }
-        *pruned_out = pruned;
-        rc
+            if !mr.preds_checked {
+                let pass = crate::common::or_err(
+                    err,
+                    sift_agg_preagg_preds_pass_dims(
+                        o,
+                        mr.bcx,
+                        (*mr.u).ps.pred,
+                        (*mr.u).ps.npred,
+                        mr.psets.cast(),
+                        pb.eb.pred_dim,
+                        cd,
+                        ptr::addr_of_mut!(pb.pbind).cast(),
+                    ),
+                    false,
+                );
+                return_on_error!(err, Ok(0));
+                if !pass {
+                    return Ok(3);
+                }
+            }
+            let rk = crate::common::or_err(
+                err,
+                sift_pg_map_rows_known(ptr::addr_of_mut!((*mr.u).vet_heap).cast(), (*mr.u).vis.as_mut_ptr().cast(), o),
+                false,
+            );
+            return_on_error!(err, Ok(0));
+            if !rk {
+                return Ok(4);
+            }
+            let offer_view = crate::views::OfferView::from_raw(o);
+            let check_dead = if pb.stored.is_null() {
+                true
+            } else {
+                let st = &*pb.stored.cast::<CMapPreaggStored>();
+                if st.granularity == SIFT_PREAGG_GRANULE
+                    || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
+                        && offer_view.and_then(|v| v.desc()).is_some_and(|d| d.ngranules == 1))
+                {
+                    false
+                } else {
+                    let baked = crate::common::or_err(err, sift_pg_map_dead_baked(pb.stored, pb.record, o), false);
+                    return_on_error!(err, Ok(0));
+                    !baked
+                }
+            };
+            if check_dead {
+                let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
+                if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr()) != 0 {
+                    return Ok(5);
+                }
+            }
+            let absence =
+                crate::common::or_err(err, sift_pg_map_vqual_absence(pb.eb.vq.cast(), o), ZoneVerdict::ZMaybe);
+            return_on_error!(err, Ok(0));
+            let mut pruned = absence == ZoneVerdict::ZNone;
+            let mut rc = 0;
+            if absence == ZoneVerdict::ZMaybe {
+                rc = 3;
+            } else if !pruned {
+                let rdim = if mr.range_dim >= 0 { (*(*mr.u).pipe).dim[mr.range_dim as usize] } else { ptr::null() };
+                let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
+                let post_ok = sift_agg_preagg_elem_post_vis_ok(
+                    o,
+                    mr.bcx,
+                    cd,
+                    rdim.cast(),
+                    mr.range_leaf,
+                    mr.month_leaf,
+                    mr.has_count_rows,
+                    rpay,
+                    (*mr.spec).keys.count(),
+                    ptr::addr_of_mut!(mr.pb.pbind).cast(),
+                    ptr::addr_of_mut!(mr.pb.eb).cast(),
+                    &mut mr.use_vq_cells,
+                    &mut mr.use_month_cells,
+                    &mut mr.has_const_month,
+                    &mut mr.const_month,
+                    &mut pruned,
+                    &mut mr.match_rows,
+                    &mut mr.match_cap,
+                    nmatch_out,
+                )?;
+                if !post_ok {
+                    rc = 3;
+                } else if !pruned {
+                    let mut dim_ok = false;
+                    let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
+                    return_on_error!(err, Ok(0));
+                    if !dim_ok {
+                        rc = 3;
+                    }
+                }
+            }
+            *pruned_out = pruned;
+            Ok(rc)
+        })();
+        crate::common::or_err(err, result, 0)
     }
 }
 pub(crate) unsafe fn map_gran_live_dirty_or_err(
@@ -297,40 +302,43 @@ unsafe fn verify_and_plan_rs(
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
-        let mr = &mut *m;
-        if !sift_agg_preagg_elem_verify_cells(
-            o,
-            (*mr.u).ps.pred,
-            (*mr.u).ps.npred,
-            cd,
-            mr.pb.dict.as_ptr(),
-            gran.cast(),
-            ptr::addr_of!(mr.pb.pbind).cast(),
-            ptr::addr_of!(mr.pb.eb).cast(),
-            mr.psets.cast(),
-            mr.pb.key_dim,
-            mr.pb.is_per_fact,
-            mr.use_vq_cells,
-            mr.month_key_idx >= 0 && !mr.has_const_month,
-        ) {
-            return 1;
-        }
-        let shift_ok = crate::common::or_err(err, map_dim_verify_shift_rs(m, o, cd, gran, nmatch), false);
-        return_on_error!(err, 0);
-        if !shift_ok {
-            return 1;
-        }
-        if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
-            let mut inj_ok = false;
-            let _ = map_dim_kmap_gran_injective_rs(m, o, cd, gran, nmatch, &mut inj_ok, err);
-            return_on_error!(err, 0);
-            if !inj_ok {
-                return 2;
+        let result = (|| -> Result<c_int, sift_host::SiftError> {
+            let mr = &mut *m;
+            if !sift_agg_preagg_elem_verify_cells(
+                o,
+                (*mr.u).ps.pred,
+                (*mr.u).ps.npred,
+                cd,
+                mr.pb.dict.as_ptr(),
+                gran.cast(),
+                ptr::addr_of!(mr.pb.pbind).cast(),
+                ptr::addr_of!(mr.pb.eb).cast(),
+                mr.psets.cast(),
+                mr.pb.key_dim,
+                mr.pb.is_per_fact,
+                mr.use_vq_cells,
+                mr.month_key_idx >= 0 && !mr.has_const_month,
+            )? {
+                return Ok(1);
             }
-        }
-        mr.has_period_row = false;
-        let planned = crate::common::or_err(err, map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out), false);
-        if planned || err_failed(err) { 0 } else { 3 }
+            let shift_ok = crate::common::or_err(err, map_dim_verify_shift_rs(m, o, cd, gran, nmatch), false);
+            return_on_error!(err, Ok(0));
+            if !shift_ok {
+                return Ok(1);
+            }
+            if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
+                let mut inj_ok = false;
+                let _ = map_dim_kmap_gran_injective_rs(m, o, cd, gran, nmatch, &mut inj_ok, err);
+                return_on_error!(err, Ok(0));
+                if !inj_ok {
+                    return Ok(2);
+                }
+            }
+            mr.has_period_row = false;
+            let planned = crate::common::or_err(err, map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out), false);
+            Ok(if planned || err_failed(err) { 0 } else { 3 })
+        })();
+        crate::common::or_err(err, result, 0)
     }
 }
 unsafe fn fold_with_ctx_rs(
@@ -582,15 +590,15 @@ pub(crate) unsafe fn map_try_bound_rs(
                                 } else if !sp.is_null() {
                                     let match_rows = if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
                                         let p =
-                                            host_alloc_in(mr.gcx.cast(), (nmatch as usize) * 4, 4, false).cast::<u32>();
-                                        if p.is_null() {
-                                            budget_release(
-                                                ((*mr.u).budget).cast(),
-                                                SPILL_MEMORY_CLASS as usize,
-                                                plan.reserved,
-                                            );
-                                            return Ok(());
-                                        }
+                                            palloc_aligned_in_checked(mr.gcx.cast(), (nmatch as usize) * 4, 4, false)
+                                                .inspect_err(|_| {
+                                                    budget_release(
+                                                        ((*mr.u).budget).cast(),
+                                                        SPILL_MEMORY_CLASS as usize,
+                                                        plan.reserved,
+                                                    )
+                                                })?
+                                                .cast::<u32>();
                                         sift_pg_base::guard::copy_opt(mr.match_rows, p, nmatch as usize);
                                         p
                                     } else {

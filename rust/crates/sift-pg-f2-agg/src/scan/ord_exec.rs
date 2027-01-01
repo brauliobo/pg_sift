@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, host_alloc_in, host_realloc_ptr};
+use crate::common::call_eb;
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
     CF2Batch, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_scan_span,
@@ -19,7 +19,9 @@ use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::{SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::part::prune::{
@@ -54,9 +56,9 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch) -> 
             let old_rows = cursor.rows;
             let bytes = (nlive as usize) * stride;
             cursor.rows = if old_rows.is_null() {
-                host_alloc_in(ordered.pcx, bytes, 8, false)
+                palloc_aligned_in_checked(ordered.pcx, bytes, 8, false)?
             } else {
-                host_realloc_ptr(old_rows.cast(), bytes)
+                repalloc_checked(old_rows.cast(), bytes)?
             }
             .cast();
             cursor.cap = nlive;
@@ -369,8 +371,8 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let (rel, snap, staged_px, rc, pcx) = (ordered.rel, ordered.snap, ordered.staged_px, ordered.rc, ordered.pcx);
         let win_rows = ordered.window_rows as u64;
         let cap = ((end - first + 1).max(1)) as usize;
-        ordered.cur = host_alloc_in(pcx, cap * size_of::<OrderedCursor>(), 8, true).cast();
-        ordered.heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false).cast();
+        ordered.cur = alloc_typed_in::<OrderedCursor>(pcx, cap, true)?.cast();
+        ordered.heap = alloc_typed_in::<c_int>(pcx, cap, false)?.cast();
         call_eb(|eb| crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, &mut *eb))?;
         let want_slab = first == 0
             && !(&*s.cast::<ScanState>()).survey
@@ -387,8 +389,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 (*ordered).ncur = ncur + 1;
             }
             let count = (end - first) as usize;
-            let descs_ptr =
-                host_alloc_in(pcx, count.max(1) * size_of::<CSiftPartDesc>(), 8, false).cast::<CSiftPartDesc>();
+            let descs_ptr = alloc_typed_in::<CSiftPartDesc>(pcx, count.max(1), false)?;
             let mut at = 0;
             let _ = plan.visit_parts(&*rel.cast::<sift_abi::HostRel>(), iu, |d| {
                 if at >= end {
@@ -447,7 +448,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                     let cursor = &mut *cursor;
                     let items = cursor.spans.items;
                     let span_ends = if nspans > SIFT_F2_MAX_RANGES as i32 {
-                        let se = host_alloc_in(pcx, (nspans as usize) * size_of::<u32>(), 4, false).cast::<u32>();
+                        let se = alloc_typed_in::<u32>(pcx, nspans as usize, false)?;
                         cursor.span_ends = se;
                         se
                     } else {
@@ -479,7 +480,7 @@ pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: b
         let state = &mut *s.cast::<ScanState>();
         let rel = index_scan.index_rel;
         let scx = state.cx;
-        let os = host_alloc_in(scx, size_of::<OrderedScan>(), 8, true);
+        let os = alloc_typed_in::<OrderedScan>(scx, 1, true)?;
         let ordered = &mut *os.cast::<OrderedScan>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         call_eb(|eb| sift_f2as_pg_scan_count(scan.cast(), eb))?;

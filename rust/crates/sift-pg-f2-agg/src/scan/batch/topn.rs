@@ -8,7 +8,7 @@ pub(super) use super::topn_abi::{
 };
 pub use super::topn_abi::{CSiftAggTopNSource, CSiftAggTopNSpec};
 use super::topn_scan::{top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb};
-use crate::common::{call_eb, host_alloc_in, result_to_status};
+use crate::common::{call_eb, result_to_status};
 use crate::scan::fill::pg_scan::{mcxt_allocated, pg_estate_info, sift_f2agg_mcxt_create, sift_pg_topn_phase_and_cap};
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
@@ -17,7 +17,6 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window, sift_r3_rs_f2agg_zones,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
 use sift_abi::format::{
@@ -38,6 +37,7 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift f2 agg topn".as_ptr(), e))?;
                 let s_ptr = {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                    let s_ptr = host_alloc_in(cx, size_of::<TopSrc>(), 8, true).cast::<TopSrc>();
+                    let s_ptr = alloc_typed_in::<TopSrc>(cx, 1, true)?;
                     let s = &mut *s_ptr;
                     s.cx = cx;
                     s.spec = *spec_r;

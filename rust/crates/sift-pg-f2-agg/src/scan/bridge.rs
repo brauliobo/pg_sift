@@ -1,4 +1,4 @@
-use crate::common::{host_alloc_in, host_free_ptr};
+use crate::common::host_free_ptr;
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view, sift_f2e_pg_f2scan_note_bridge_probe,
     sift_f2e_pg_f2scan_note_pruned_search, sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows,
@@ -16,6 +16,7 @@ use sift_pg_agg_exec::f2_bridge_stream::{
     sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
@@ -201,17 +202,14 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             return Ok(n);
         }
         let nalloc = n.max(1) as usize;
-        let tids = host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
-        if tids.is_null() {
-            return Ok(0);
-        }
+        let tids = alloc_typed::<u64>(nalloc, false)?;
         let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
         let dead = if dead_out.is_null() { dead_local.as_mut_ptr() } else { dead_out };
         let (loaded_n, bytes_comp, any_dead) =
             sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)?;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
-        let bscores = host_alloc_in(ptr::null_mut(), nalloc * size_of::<f32>(), 4, false).cast::<f32>();
+        let bscores = alloc_typed::<f32>(nalloc, false)?;
         sift_f2e_pg_f2scan_set_bscores(s, bscores);
         let cb = if pend_hit { Some(pend_dead_cb as _) } else { None };
         let kept = sift_f2_bridge_probe_rows(
@@ -238,21 +236,24 @@ pub unsafe fn sift_f2_scan_bridge_probe(
 }
 pub unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *const u64, n: c_int) -> *mut u64 {
     unsafe {
-        if s.is_null() {
-            return ptr::null_mut();
-        }
-        let Some(bv) = CF2ScanBridgeView::load(s) else {
-            return Default::default();
-        };
-        if bv.bridge.is_null() {
-            return ptr::null_mut();
-        }
-        let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
-        let mask = host_alloc_in(bv.cx, mwords * size_of::<u64>(), 8, false).cast::<u64>();
-        let bscores = host_alloc_in(bv.cx, (n.max(1) as usize) * size_of::<f32>(), 4, false).cast::<f32>();
-        sift_f2e_pg_f2scan_set_bscores(s, bscores);
-        let _ = sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores);
-        mask
+        let result = (|| -> Result<*mut u64, SiftError> {
+            if s.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let Some(bv) = CF2ScanBridgeView::load(s) else {
+                return Ok(Default::default());
+            };
+            if bv.bridge.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
+            let mask = alloc_typed_in::<u64>(bv.cx, mwords, false)?;
+            let bscores = alloc_typed_in::<f32>(bv.cx, n.max(1) as usize, false)?;
+            sift_f2e_pg_f2scan_set_bscores(s, bscores);
+            let _ = sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores);
+            Ok(mask)
+        })();
+        sift_pg_base::pg::error::callback_result(result)
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut sift_abi::HostF2Scan, kept: c_int) -> c_int {

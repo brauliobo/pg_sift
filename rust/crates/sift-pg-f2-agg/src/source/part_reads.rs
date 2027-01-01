@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 use crate::consts::SIFT_VET_NONE;
 use crate::leaf::pg::{
     CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux,
@@ -8,11 +8,11 @@ use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vis_part_settled;
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEntry};
 const SIFT_VET_COL_DELTA: c_int = 5;
@@ -63,9 +63,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             return Ok(None);
         }
         let rn = (&*rb).n.max(0) as usize;
-        let views =
-            host_alloc_in(ptr::null_mut(), (schema.ncols_raw().max(1) as usize) * size_of::<CColView>(), 8, true)
-                .cast::<CColView>();
+        let views = alloc_typed::<CColView>(schema.ncols_raw().max(1) as usize, true)?;
         for &lf in leaves {
             let lfu = lf as usize;
             let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(rb, lf, eb))?;
@@ -73,7 +71,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             let view = &mut *views.add(lfu);
             *view = v;
             if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
-                let kp = host_alloc_in(ptr::null_mut(), rn.max(1), 1, false).cast::<bool>();
+                let kp = palloc_aligned_in_checked(ptr::null_mut(), rn.max(1), 1, false)?.cast::<bool>();
                 let null_col = *r.isnull.add(lfu);
                 let tag_col = if !r.tag.is_null() { *r.tag.add(lfu) } else { ptr::null_mut() };
                 for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn).iter().enumerate() {
@@ -85,7 +83,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         }
         let r = &*rb;
         let words = rn.div_ceil(64) + 1;
-        let live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
+        let live = alloc_typed::<u64>(words, false)?;
         read_live_rows_impl(live, r.n, ptr::null(), px, r.tid, !px.is_null());
         Ok(Some(CF2AggGran { n: r.n, views, tid: r.tid, live }))
     }
@@ -104,7 +102,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
             return Ok(pz.cast_mut());
         }
         let ngran = part_state.ngranules;
-        let z = host_alloc_in(part_state.cx, (ngran as usize) * size_of::<CZone>(), 8, false).cast::<CZone>();
+        let z = alloc_typed_in::<CZone>(part_state.cx, ngran as usize, false)?;
         sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
         let bit = cd_att_bit((leaf + 1) as i16);
         for g in 0..ngran {

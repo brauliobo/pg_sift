@@ -1,4 +1,4 @@
-use crate::common::{err_failed, host_alloc_in};
+use crate::common::err_failed;
 use crate::consts::SIFT_DATEBIN_MONTH;
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty, sift_pg_map_index_has_pred,
@@ -22,6 +22,7 @@ use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::handles::SiftDerivedListPart;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::consts::{SLUG_COL_DELTA, SLUG_COST_EXCEEDS, SLUG_NO_MATCHING_CUBE};
@@ -150,47 +151,50 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mr = &mut *m;
-        let or = &*o;
-        if mr.range_dim < 0 || or.gd.is_null() {
-            return true;
-        }
-        let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-        if rdim.is_null() || sift_agg_preagg_range_month_aligned(rdim.cast()) {
-            return true;
-        }
-        let rmd = sift_agg_preagg_find_cal_dim(
-            o,
-            cd,
-            mr.range_leaf,
-            or.offer_leaf(mr.range_leaf),
-            SIFT_DATEBIN_MONTH,
-            0,
-            true,
-        );
-        if rmd >= 0 && map_date_day_dim((*cd).dim_kind[rmd as usize]) {
-            return true;
-        }
-        map_ensure_part_exc(&mut *m, o, err);
-        return_on_error!(err, false);
-        let mut nmatch = 0u32;
-        let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
-        sift_agg_preagg_range_match_month(
-            o,
-            mr.pcx.cast(),
-            rdim.cast(),
-            mr.range_leaf,
-            cd,
-            rmd,
-            ptr::addr_of_mut!(mr.part_preds).cast(),
-            mr.has_count_rows,
-            rpay,
-            (*mr.spec).keys.count(),
-            ptr::null_mut(),
-            &mut mr.match_rows,
-            &mut mr.match_cap,
-            &mut nmatch,
-        )
+        let result = (|| -> Result<bool, sift_host::SiftError> {
+            let mr = &mut *m;
+            let or = &*o;
+            if mr.range_dim < 0 || or.gd.is_null() {
+                return Ok(true);
+            }
+            let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
+            if rdim.is_null() || sift_agg_preagg_range_month_aligned(rdim.cast()) {
+                return Ok(true);
+            }
+            let rmd = sift_agg_preagg_find_cal_dim(
+                o,
+                cd,
+                mr.range_leaf,
+                or.offer_leaf(mr.range_leaf),
+                SIFT_DATEBIN_MONTH,
+                0,
+                true,
+            );
+            if rmd >= 0 && map_date_day_dim((*cd).dim_kind[rmd as usize]) {
+                return Ok(true);
+            }
+            map_ensure_part_exc(&mut *m, o, err);
+            return_on_error!(err, Ok(false));
+            let mut nmatch = 0u32;
+            let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
+            Ok(sift_agg_preagg_range_match_month(
+                o,
+                mr.pcx.cast(),
+                rdim.cast(),
+                mr.range_leaf,
+                cd,
+                rmd,
+                ptr::addr_of_mut!(mr.part_preds).cast(),
+                mr.has_count_rows,
+                rpay,
+                (*mr.spec).keys.count(),
+                ptr::null_mut(),
+                &mut mr.match_rows,
+                &mut mr.match_cap,
+                &mut nmatch,
+            )?)
+        })();
+        crate::common::or_err(err, result, false)
     }
 }
 pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
@@ -357,40 +361,43 @@ pub(crate) unsafe fn map_sort_stored_rs(m: *mut CMapPreagg, heap: *mut HostRel, 
 }
 pub(crate) unsafe fn map_bind_part_rs(mr: &mut CMapPreagg, o: *const CSiftF2GranOffer, err: *mut SiftErrBuf) {
     unsafe {
-        let nstored = sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
-        sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
-        sift_pg_map_mcxt_reset(mr.bcx, false);
-        if nstored > 0 {
-            let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();
-            mr.part_cache = host_alloc_in(mr.pcx.cast(), bytes, 8, true).cast::<CMapStoredPartCache>();
-            if mr.part_cache.is_null() {
-                let _ = err;
-                return;
+        let result = (|| -> Result<(), sift_host::SiftError> {
+            {
+                let nstored = sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
+                sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
+                sift_pg_map_mcxt_reset(mr.bcx, false);
+                if nstored > 0 {
+                    let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();
+                    mr.part_cache =
+                        palloc_aligned_in_checked(mr.pcx.cast(), bytes, 8, true)?.cast::<CMapStoredPartCache>();
+                    mr.part_cache_n = nstored;
+                } else {
+                    mr.part_cache = ptr::null_mut();
+                    mr.part_cache_n = 0;
+                }
+                mr.cur_cache = ptr::null_mut();
+                mr.match_rows = ptr::null_mut();
+                mr.match_cap = 0;
+                mr.part_bound = true;
+                mr.part_exc_loaded = false;
+                for i in 0..mr.zone_cache.len() {
+                    mr.zone_cache[i] = ptr::null();
+                    mr.zone_cache_leaf[i] = -1;
+                    mr.zone_cache_loaded[i] = false;
+                }
+                mr.bound = false;
+                mr.part_rejected_mask = 0;
+                mr.part_no_cube = false;
+                mr.emb_checked = false;
+                mr.emb_unusable = false;
+                mr.part_gen = crate::views::OfferView::from_raw(o).map_or(0, |v| v.read_gen());
+                mr.part_preds = FromZeros::new_zeroed();
+                mr.part_preds.nf_dim = -1;
+                mr.part_preds.nf_want = 2;
             }
-            mr.part_cache_n = nstored;
-        } else {
-            mr.part_cache = ptr::null_mut();
-            mr.part_cache_n = 0;
-        }
-        mr.cur_cache = ptr::null_mut();
-        mr.match_rows = ptr::null_mut();
-        mr.match_cap = 0;
-        mr.part_bound = true;
-        mr.part_exc_loaded = false;
-        for i in 0..mr.zone_cache.len() {
-            mr.zone_cache[i] = ptr::null();
-            mr.zone_cache_leaf[i] = -1;
-            mr.zone_cache_loaded[i] = false;
-        }
-        mr.bound = false;
-        mr.part_rejected_mask = 0;
-        mr.part_no_cube = false;
-        mr.emb_checked = false;
-        mr.emb_unusable = false;
-        mr.part_gen = crate::views::OfferView::from_raw(o).map_or(0, |v| v.read_gen());
-        mr.part_preds = FromZeros::new_zeroed();
-        mr.part_preds.nf_dim = -1;
-        mr.part_preds.nf_want = 2;
+            Ok(())
+        })();
+        crate::common::or_err(err, result, ())
     }
 }
 pub(crate) unsafe fn map_note_miss_rs(

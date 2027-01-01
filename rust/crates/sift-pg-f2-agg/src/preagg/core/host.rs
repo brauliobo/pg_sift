@@ -8,7 +8,7 @@ use super::abi::{
     CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView, CSiftPreaggCubeStats,
     CSiftPreaggPart,
 };
-use crate::common::{call_eb, host_alloc_in};
+use crate::common::call_eb;
 pub(crate) use crate::leaf::ops::{
     copy_predicate, copy_relname, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used, pp_agg_pgexpr_vars,
     pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close, pp_delta_open,
@@ -435,11 +435,8 @@ pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
 pub(crate) unsafe fn pg_list_append_ptr(l: *mut PgList, p: *mut c_void) -> *mut PgList {
     sift_pg_agg_plan::plan::node::pg_lappend(l.cast(), p.cast()).map_or(ptr::null_mut(), |list| list.cast())
 }
-#[inline]
-pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes.max(1), 8, zero).cast::<u8>() }
-}
 pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
+pub(crate) use sift_pg_base::pg::mcxt::pg_alloc_cur;
 #[inline]
 pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }

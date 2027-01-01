@@ -167,10 +167,7 @@ unsafe fn vqual_compile_res(
         if sr.vqual_prune_n != vq_len {
             return Ok(ptr::null_mut());
         }
-        let vq = pg_alloc_cur(size_of::<CSiftPreaggVqual>(), true).cast::<CSiftPreaggVqual>();
-        let Some(vq) = vq.as_mut() else {
-            return Ok(ptr::null_mut());
-        };
+        let vq = &mut *pg_alloc_cur(size_of::<CSiftPreaggVqual>(), true)?.cast::<CSiftPreaggVqual>();
         if sr.vqual.is_null() {
             vq.always_true = true;
             return Ok(vq);
@@ -305,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
         pg_global::result_out(false, |out| {
             let sr = &*spec;
             if sr.vqual.is_null() {
-                *out = sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim.cast(), range_leaf, npred);
+                *out = sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim.cast(), range_leaf, npred)?;
                 return Ok(());
             }
             let len = pg_list_len(sr.vqual.cast());
@@ -331,14 +328,14 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 }
             }
             if !skipped && absent.is_null() {
-                *out = sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim.cast(), range_leaf, npred);
+                *out = sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim.cast(), range_leaf, npred)?;
                 return Ok(());
             }
-            let rspec = pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
+            let rspec = pg_alloc_cur(size_of::<CSiftAggSpec>(), false)?.cast::<CSiftAggSpec>();
             *rspec = *sr;
             (*rspec).vqual = ranges;
             (*rspec).vqual_prune_n = pg_list_len(ranges.cast());
-            let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim.cast(), range_leaf, npred);
+            let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim.cast(), range_leaf, npred)?;
             host_free_ptr(rspec);
             if ok && !absent.is_null() && !(*eb).vq.is_null() {
                 (*(*eb).vq).absent_zones = absent.cast();

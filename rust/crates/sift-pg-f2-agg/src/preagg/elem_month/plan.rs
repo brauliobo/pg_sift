@@ -1,5 +1,6 @@
 use super::*;
-use crate::common::host_alloc_in;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
+
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -105,8 +106,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
     match_rows: *mut *mut u32,
     match_cap: *mut u32,
     out: *mut CSiftPreaggMonthPlan,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         *out = CSiftPreaggMonthPlan {
             partial: false,
             any_boundary: false,
@@ -117,7 +118,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
         };
         let dleaf = if date_leaf >= 0 { date_leaf } else { range_leaf };
         if o.is_null() || cd.is_null() || dleaf < 0 || month_dim < 0 {
-            return false;
+            return Ok(false);
         }
         let (or, cdr) = (&*o, &*cd);
         let phys = or.offer_leaf(dleaf);
@@ -125,10 +126,10 @@ pub unsafe fn sift_agg_preagg_partial_months(
             || !is_month_dim(cdr.dim_kind[month_dim as usize])
             || c_int::from(cdr.dim_leaf[month_dim as usize]) != phys
         {
-            return false;
+            return Ok(false);
         }
         if !rdim.is_null() && range_leaf >= 0 && range_leaf != dleaf {
-            return false;
+            return Ok(false);
         }
         let def = &*(*or.schema).cols_ptr().add(dleaf as usize);
         if def.lanes > 1
@@ -137,10 +138,10 @@ pub unsafe fn sift_agg_preagg_partial_months(
             || def.store != SIFT_COLS_INT
             || def.col_type != SIFT_COLT_DATE
         {
-            return false;
+            return Ok(false);
         }
         if def_has_kinds(def) {
-            return false;
+            return Ok(false);
         }
         let mut part_z = SiftZone::default();
         let (mut z, mut empty) = (ptr::null(), false);
@@ -148,28 +149,24 @@ pub unsafe fn sift_agg_preagg_partial_months(
             || empty
             || z.is_null()
         {
-            return false;
+            return Ok(false);
         }
         let zr = &*z;
         if !zone_has_int_range(zr) {
-            return false;
+            return Ok(false);
         }
         let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
         if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
-            return false;
+            return Ok(false);
         }
         let z_mlo = pag_date_month(zmin as i32);
         let z_mhi = pag_date_month(zmax as i32);
         if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
-            return false;
+            return Ok(false);
         }
         let rdim_nrng = if rdim.is_null() { 0 } else { crate::abi_readers::rdim_nrng(rdim) };
-        if !rdim.is_null()
-            && !match_rows.is_null()
-            && !match_cap.is_null()
-            && !crate::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng)
-        {
-            return false;
+        if !rdim.is_null() && !match_rows.is_null() && !match_cap.is_null() {
+            crate::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng)?;
         }
         let pred_class = sift_f2e_pg_pbind_pred_class(pb);
         let active_vq = sift_f2e_pg_eb_vqual_active(eb);
@@ -225,16 +222,13 @@ pub unsafe fn sift_agg_preagg_partial_months(
             }
             if months.is_null() {
                 let cap = ((z_mhi - z_mlo + 1) as usize) * size_of::<i32>();
-                months = host_alloc_in(pcx, cap, 4, false).cast::<i32>();
-                if months.is_null() {
-                    return false;
-                }
+                months = palloc_aligned_in_checked(pcx, cap, 4, false)?.cast::<i32>();
             }
             *months.add(nmonths as usize) = m;
             nmonths += 1;
         }
         if nmonths == 0 {
-            return false;
+            return Ok(false);
         }
         (*out).partial = true;
         (*out).month_dim = month_dim;
@@ -242,7 +236,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
         (*out).nmonths = nmonths;
         (*out).months = months;
         true
-    }
+    })
 }
 const TZ_TRUNC_CACHE_LEN: usize = 64;
 #[derive(Copy, Clone)]

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
@@ -311,28 +312,22 @@ pub(crate) unsafe fn extend_key_dict(
     kd: &mut CSiftKeyDict,
     val: &[u8],
     alloc_cx: *mut sift_abi::HostMemCtx,
-) -> Option<i64> {
+) -> Result<Option<i64>, SiftError> {
     if alloc_cx.is_null() || kd.d.off.is_null() || kd.d.bytes.is_null() {
-        return None;
+        return Ok(None);
     }
-    unsafe {
+    Ok(unsafe {
         let old_n = kd.d.n as usize;
         if old_n >= (u32::MAX as usize) - 1 {
-            return None;
+            return Ok(None);
         }
         let old_blen = *kd.d.off.add(old_n) as usize;
-        let new_blen = old_blen.checked_add(val.len())?;
+        let Some(new_blen) = old_blen.checked_add(val.len()) else { return Ok(None) };
         if new_blen > (u32::MAX as usize) {
-            return None;
+            return Ok(None);
         }
-        let new_off = crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false).cast::<u32>();
-        if new_off.is_null() {
-            return None;
-        }
-        let new_bytes = crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false).cast::<u8>();
-        if new_bytes.is_null() {
-            return None;
-        }
+        let new_off = alloc_typed_in::<u32>(alloc_cx, old_n + 2, false)?;
+        let new_bytes = palloc_aligned_in_checked(alloc_cx, new_blen.max(1), 1, false)?.cast::<u8>();
         sift_pg_base::guard::copy_opt(kd.d.off, new_off, old_n + 1);
         *new_off.add(old_n + 1) = new_blen as u32;
         if old_blen > 0 {
@@ -345,7 +340,7 @@ pub(crate) unsafe fn extend_key_dict(
         kd.d.bytes = new_bytes.cast();
         kd.d.n = (old_n + 1) as u32;
         Some(old_n as i64)
-    }
+    })
 }
 /// Append a single patched i64 distinct value to `gran.dist` and populate `rref`.
 pub(crate) unsafe fn append_patched_i64_dist(
@@ -485,7 +480,7 @@ pub(crate) unsafe fn live_open_view(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part.cast());
-        let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
+        let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
         mark_subtract_cols(cd, &(&*reads.cast::<SiftPreaggReadsC>()).into(), opt_slice_mut(want, ncols as usize));
         if !partial_inputs.is_null() {
             let mut c = -1;

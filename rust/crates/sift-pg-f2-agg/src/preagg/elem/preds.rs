@@ -1,5 +1,5 @@
 use super::*;
-use crate::common::{host_alloc_in, host_free_ptr};
+use crate::common::host_free_ptr;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS,
@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict};
 #[inline]
 pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> bool {
@@ -129,8 +130,8 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(d: *const SiftColDef, p: *const
     }
 }
 #[inline(always)]
-unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> bool {
-    unsafe {
+unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> Result<bool, SiftError> {
+    Ok(unsafe {
         let pr = &*p;
         match pr.op {
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT
@@ -147,11 +148,11 @@ unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> 
                 }
             }
             _ => {
-                let found = pred_in_i64_inner(ps, p, x);
+                let found = pred_in_i64_inner(ps, p, x)?;
                 found == (pr.op == SIFT_COL_CMP_IN)
             }
         }
-    }
+    })
 }
 #[inline(always)]
 pub(crate) unsafe fn dim_passes_inner(
@@ -161,26 +162,26 @@ pub(crate) unsafe fn dim_passes_inner(
     d: c_int,
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         if cd.is_null() || grp.is_null() || p.is_null() || d < 0 {
-            return false;
+            return Ok(false);
         }
         let dim = d as usize;
         let (cdr, gr, pr) = (&*cd, &*grp, &*p);
         let kind = cdr.dim_kind[dim];
         let is_null = if kind == SIFT_PDIM_NULLFLAG { gr.keys[dim] == 0 } else { ((gr.dim_null_mask >> dim) & 1) != 0 };
         if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
-            return is_null == (pr.op == SIFT_COL_CMP_ISNULL);
+            return Ok(is_null == (pr.op == SIFT_COL_CMP_ISNULL));
         }
         if kind == SIFT_PDIM_NULLFLAG {
-            return false;
+            return Ok(false);
         }
         if is_null {
-            return pr.op == SIFT_COL_CMP_NOTIN && pr.nvals == 0;
+            return Ok(pr.op == SIFT_COL_CMP_NOTIN && pr.nvals == 0);
         }
         if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-            return int_dim_pred(ps, p, gr.keys[dim]);
+            return Ok(int_dim_pred(ps, p, gr.keys[dim])?);
         }
         if trunc_is_date(kind) {
             let key = gr.keys[dim];
@@ -189,21 +190,21 @@ pub(crate) unsafe fn dim_passes_inner(
             } else {
                 pag_floor_div(key, SIFT_DATEBIN_DAY)
             };
-            return int_dim_pred(ps, p, day);
+            return Ok(int_dim_pred(ps, p, day)?);
         }
         if kind == SIFT_PDIM_MONTH {
             let m = sift_agg_preagg_cell_month(&*cd, &*grp, d);
-            return sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll;
+            return Ok(sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll);
         }
         if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
             let dict = &opt_slice(dicts, dim + 1)[dim].d;
             let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
-                return false;
+                return Ok(false);
             };
-            return str_pred_in_inner(ps, p, sptr, slen);
+            return Ok(str_pred_in_inner(ps, p, sptr, slen)?);
         }
         false
-    }
+    })
 }
 pub(crate) use self::dim_passes_inner as sift_agg_preagg_dim_passes;
 unsafe fn pred_dim_exc_ok(
@@ -410,10 +411,7 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
         let pbr = &mut *pb;
         let np = npred.max(0) as usize;
         if pbr.pred_class.is_null() {
-            pbr.pred_class = host_alloc_in(pcx, np.max(1), 1, true);
-            if pbr.pred_class.is_null() {
-                return Ok(SIFT_PPASS_NONE);
-            }
+            pbr.pred_class = palloc_aligned_in_checked(pcx, np.max(1), 1, true)?;
         }
         let (mut hdr, mut rec) = (ptr::null(), ptr::null_mut());
         let mut res = SIFT_PPASS_FULL;
@@ -646,21 +644,21 @@ pub(crate) unsafe fn cell_preds_pass_inner(
     grp: *const CSiftPreaggGroupHdr,
     pred_dim: *const c_int,
     psets: *mut CSiftPredSet,
-) -> bool {
-    unsafe {
+) -> Result<bool, SiftError> {
+    Ok(unsafe {
         if let Some(or) = o.as_ref() {
             if or.rows_pass {
-                return true;
+                return Ok(true);
             }
         }
         for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, npred.max(0) as usize).iter().enumerate() {
             if d >= 0 {
                 let ps = if psets.is_null() { ptr::null_mut() } else { psets.add(k) };
-                if !dim_passes_inner(cd, dicts, grp, d, preds.add(k), ps) {
-                    return false;
+                if !dim_passes_inner(cd, dicts, grp, d, preds.add(k), ps)? {
+                    return Ok(false);
                 }
             }
         }
         true
-    }
+    })
 }
