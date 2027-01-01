@@ -93,7 +93,7 @@ impl MergeOutRs<'_> {
     pub(crate) fn writer_ptr(&self) -> *mut ColSegWriter {
         self.w.map_or(ptr::null_mut(), NonNull::as_ptr)
     }
-    pub(crate) fn begin(&mut self) -> Result<(), SiftError> {
+    fn begin(&mut self) -> Result<(), SiftError> {
         unsafe {
             let mut pcx = ptr::null_mut();
             host_result!(sift_cpg_mcxt_create(

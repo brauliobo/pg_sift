@@ -375,9 +375,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     o.cut = cut;
                     o.ncut = ncut;
                     o.keyed = true;
-                    if part.is_none() {
-                        o.begin()?;
-                    }
                     let aim_u = sift_colk_unit_rows(info.aim_rows);
                     let urows = if by_tid && !kc { unit } else { aim_u };
                     let mkb = (sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1) / 1024) as u64;

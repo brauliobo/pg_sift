@@ -1,6 +1,6 @@
 -- A merge whose writer cuts at a lower memory than the writers of its inputs used writes more segments than it read, and the steps of sift.col_merge that follow do not merge
 -- those again as they are: the call ends, where each step wrote the index again (a tier of 16 segments into 16) until the disk was full. Rows in wide heap pages are sparse
--- in the superblocks, so the writer cuts at its memory, here 64 kB.
+-- in the superblocks, so the writer cuts at its memory, here 1 kB.
 -- Format 1: the segment merges are Format 1.
 SET sift.test_create_format1 = on;
 SET client_min_messages = warning;
@@ -16,7 +16,7 @@ DO $$ BEGIN FOR i IN 0..6 LOOP
 END LOOP; END $$;
 SELECT count(*) AS segments, sum(rows) AS rows FROM sift.col_segments('facts_col') WHERE kind = 'immutable';
 
-SET sift.test_col_segment_kb = 64;
+SET sift.test_col_segment_kb = 1;
 SET sift.test_col_unit_rows = 600;
 SET statement_timeout = '3s';
 SELECT sift.col_merge('facts_col', true) <= 2 AS merge_ends;
