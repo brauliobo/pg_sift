@@ -167,19 +167,35 @@ impl<'a> PgRef<'a, pg::Const> {
     }
 }
 
-/// Arrays of the planner, with the length that PostgreSQL keeps in another field.
-impl<'a> PgRef<'a, pg::PlannerInfo> {
-    /// The base relation of a range table index; `None` for index 0, past the end and for an entry without one.
-    #[inline]
-    pub fn rel(self, rti: u32) -> Option<PgRef<'a, pg::RelOptInfo>> {
-        // SAFETY: the array has simple_rel_array_size pointers to live relations.
-        unsafe {
-            PgArray::from_raw(self.simple_rel_array(), self.simple_rel_array_size())
-                .get(rti as usize)
-                .and_then(|rel| PgRef::from_raw(rel))
-        }
+macro_rules! planner_arrays {
+    ($($owner:ident { $($(#[$doc:meta])* $name:ident: $item:ident = $field:ident[$len:ident];)* })*) => {$(
+        impl<'a> PgRef<'a, pg::$owner> { $(
+            $(#[$doc])*
+            #[inline]
+            pub fn $name(self, index: u32) -> Option<PgRef<'a, pg::$item>> {
+                // SAFETY: the array is NULL or has that many pointers, each NULL or a live node.
+                unsafe {
+                    PgArray::from_raw(self.$field(), self.$len()).get(index as usize).and_then(|n| PgRef::from_raw(n))
+                }
+            }
+        )* }
+    )*};
+}
+// Arrays of the planner, with the length that PostgreSQL keeps in another field.
+planner_arrays! {
+    PlannerInfo {
+        /// The base relation of a range table index; `None` for index 0, past the end and for an entry without one.
+        rel: RelOptInfo = simple_rel_array[simple_rel_array_size];
+        /// How the child at a range table index maps to its parent; `None` for a relation that is no child.
+        append_info: AppendRelInfo = append_rel_array[simple_rel_array_size];
     }
+    RelOptInfo {
+        /// The partition at an index of a partitioned relation; `None` for one that the planner pruned.
+        partition: RelOptInfo = part_rels[nparts];
+    }
+}
 
+impl<'a> PgRef<'a, pg::PlannerInfo> {
     /// `planner_rt_fetch`; `None` for index 0 and past the end.
     #[inline]
     pub fn rte(self, rti: u32) -> Option<PgRef<'a, pg::RangeTblEntry>> {

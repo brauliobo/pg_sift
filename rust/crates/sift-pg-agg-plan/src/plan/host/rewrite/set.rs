@@ -433,9 +433,3 @@ pub(crate) fn custom_path<'a>(
     fd_set_ptr(p, FD_CUSTOMPATH_CUSTOM_PATHS, children.as_ptr());
     fd_set_ptr(p, FD_CUSTOMPATH_CUSTOM_PRIVATE, private.as_ptr());
 }
-pub(crate) fn partition_attribute(node: NodeOpt<'_>, value: NodeOpt<'_>) {
-    field(node.as_ptr(), FD_SIFTAGGRELSOURCE_PART_ATT, u64_p(value.as_ptr()))
-}
-pub(crate) fn source_index(node: NodeOpt<'_>, value: NodeOpt<'_>) {
-    field(node.as_ptr(), FD_SIFTAGGRELSOURCE_IX, u64_p(value.as_ptr()))
-}

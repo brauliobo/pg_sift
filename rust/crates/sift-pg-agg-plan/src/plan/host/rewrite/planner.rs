@@ -204,11 +204,6 @@ pub(crate) fn path_children(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
     }
 }
 
-pub(crate) fn partition_key(root: NodeOpt<'_>, index: u64) -> [u64; 4] {
-    let key = inspect::part_key(root, index as i64);
-    [key.exprs, key.family, key.collation, 0]
-}
-
 pub(crate) fn attribute(root: NodeOpt<'_>, index: u64) -> u64 {
     let attr = inspect::relation_attr(root.as_ptr(), index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
@@ -234,6 +229,4 @@ pub(crate) fn relation_paths(node: Option<PgRef<'_, RelOptInfo>>) -> [*mut PgNod
         n.cheapest_total_path().as_ptr().cast(),
     ]
 }
-pub(crate) use inspect::append_rel;
-pub(crate) use inspect::partition_rel;
 pub(crate) use inspect::upper_target;

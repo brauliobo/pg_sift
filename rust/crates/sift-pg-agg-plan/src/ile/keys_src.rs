@@ -288,7 +288,7 @@ pub unsafe fn sift_agg_rel_sources_alloc(
         Ok(sources)
     })
 }
-pub(super) fn rel_sources_vec(
+pub(crate) fn rel_sources_vec(
     root: *mut HostPlannerInfo,
     rel: *mut HostRelOptInfo,
 ) -> Result<Vec<CSiftAggRelSource>, SiftError> {

@@ -116,15 +116,6 @@ pub(crate) const ENT_COUNT_PRESENT_VARS: u32 = 10;
 pub(crate) const ENT_AFFINE_OF: u32 = 11;
 pub(crate) const ENT_DATE_TRUNC_BIN: u32 = 12;
 pub(crate) const ENT_DERIVE_OF: u32 = 13;
-pub(crate) const ENT_PART_ROOT_ATTNO: u32 = 16;
-pub(crate) const ENT_PART_LEAF_ATTNO: u32 = 17;
-pub(crate) const ENT_PART_INDEX_AS_PARENT: u32 = 18;
-pub(crate) const ENT_PART_TABLE_ATTNOS: u32 = 19;
-pub(crate) const ENT_PART_LIVE_LEAVES: u32 = 20;
-pub(crate) const ENT_PART_COMPILE_ALL: u32 = 21;
-pub(crate) const ENT_PART_REL_OK: u32 = 22;
-pub(crate) const ENT_PART_FACT_PATHS: u32 = 23;
-pub(crate) const ENT_PART_GROUPS_END: u32 = 24;
 pub(crate) const ENT_QUAL_INDEX: u32 = 38;
 pub(crate) const ENT_QUAL_CONJUNCTS: u32 = 39;
 pub(crate) const ENT_QUAL_GUARDED: u32 = 40;
@@ -292,15 +283,6 @@ pub fn dispatch_entry<H: PlanHost>(entry: u32, host: &H, args: &[u64], out: &mut
                 out[1] = u64::from(restype);
             }
         }
-        ENT_PART_ROOT_ATTNO => set0(part::run_top_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64),
-        ENT_PART_LEAF_ATTNO => set0(part::run_leaf_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64),
-        ENT_PART_INDEX_AS_PARENT => set0(part::run_index_as_parent(host, g(0), g(1), g(2) as u32, g(3))?),
-        ENT_PART_TABLE_ATTNOS => set0(part::run_table_attnos(host, g(0), g(1), g(2))?),
-        ENT_PART_LIVE_LEAVES => set0(part::run_live_leaves(host, g(0), g(1))?),
-        ENT_PART_COMPILE_ALL => set0(u64::from(part::run_compile_partitions(host, g(0), g(1), g(2), g(3))?)),
-        ENT_PART_REL_OK => set0(u64::from(part::run_partitioned_rel_ok(host, g(0), g(1))?)),
-        ENT_PART_FACT_PATHS => part::run_fact_paths(host, g(0), g(1), g(2))?,
-        ENT_PART_GROUPS_END => set0(u64::from(part::run_groups_end_with_partition(host, g(0), g(1), g(2))?)),
         ENT_QUAL_INDEX..=ENT_QUAL_COMPILE => set0(dispatch_qual(entry, host, args)?),
         _ => {}
     }

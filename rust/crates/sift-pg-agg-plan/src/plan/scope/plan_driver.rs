@@ -8,7 +8,7 @@ use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::pb::refuse;
 use crate::plan::pb::scope::scope_shape_why_rs;
-use crate::plan::rewrites::partition::{partitioned_rel_ok_impl, sift_agg_live_leaves};
+use crate::plan::rewrites::partition::{live_leaf_list, partitioned_rel_ok_impl};
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::counts::key_count_ok;
 use crate::plan::scope::keys_cube::list_cube::try_list_cube;
@@ -331,9 +331,7 @@ fn compile_partitions<'p>(
     plan: &ScopePlan<'p>,
     source: Source,
 ) -> Result<Vec<ScopePlan<'p>>, SiftError> {
-    // SAFETY: the function gives a list of the partitions of the table.
-    let leaves: PgListRef<'p, RelOptInfo> =
-        unsafe { PgListRef::from_raw(sift_agg_live_leaves(Some(tc.query.root()), Some(plan.fact)).cast()) };
+    let leaves: PgListRef<'p, RelOptInfo> = live_leaf_list(tc.query.root(), plan.fact)?;
     let count = leaves.len() as c_int;
     let mut parts = Vec::with_capacity(leaves.len());
     for leaf in leaves.iter().flatten() {

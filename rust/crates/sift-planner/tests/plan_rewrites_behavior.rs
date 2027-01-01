@@ -206,13 +206,15 @@ fn rewrite_affine_widen_and_pack_roundtrip() {
 
 #[test]
 fn part_sig_cache_and_miss_first_order() {
-    let mut cache = PartSigCache::new();
-    assert_eq!(cache.lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), None);
-    cache.insert(b"sigA".to_vec(), 10, 20, true);
-    cache.insert(b"sigA".to_vec(), 10, 99, false);
-    assert_eq!(cache.lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), Some(true));
-    assert_eq!(cache.lookup(b"sigA", 10, 99, |a, b| Ok::<_, ()>(a == b)).unwrap(), Some(false));
-    assert_eq!(cache.lookup(b"", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), None);
+    let mut cache = PartSigCache::default();
+    let same = |a: u64, b: u64| Ok::<_, ()>(a == b);
+    assert_eq!(cache.lookup(b"sigA", 20, same), Ok(None));
+    cache.insert(b"sigA".to_vec(), 20, true);
+    cache.insert(b"sigA".to_vec(), 99, false);
+    cache.insert(Vec::new(), 20, true);
+    assert_eq!(cache.lookup(b"sigA", 20, same), Ok(Some(true)));
+    assert_eq!(cache.lookup(b"sigA", 99, same), Ok(Some(false)));
+    assert_eq!(cache.lookup(b"", 20, same), Ok(None));
 
     let order: Vec<usize> = (0..5).map(|s| leaf_visit_index(3, s)).collect();
     assert_eq!(order, vec![3, 0, 1, 2, 4]);

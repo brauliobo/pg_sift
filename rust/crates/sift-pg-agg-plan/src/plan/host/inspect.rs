@@ -127,9 +127,6 @@ pub(crate) fn append_rel(p: NodeOpt<'_>, i: u64) -> *mut PgNode {
             .read()
     }
 }
-pub(crate) fn partition_rel(p: NodeOpt<'_>, i: u64) -> *mut PgNode {
-    unsafe { (pg::pg_relopt_parts(p.as_ptr().cast()).add(i as usize).read().cast::<c_void>()).cast() }
-}
 pub(crate) fn string_value(p: *const PgNode) -> *mut PgNode {
     unsafe { pg::pg_str_value(p.cast()).cast() }
 }
