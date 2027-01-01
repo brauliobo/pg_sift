@@ -1,19 +1,22 @@
 //! Safe-Rust derivation compilation (`date_trunc`, `SVD_URL_HOST`, `SVD_EXTRACT`,
 //! `SVD_CASE_STR`, `SVD_ARITH`, `SVD_STRLEN`, `SVD_NUM_EXPR`) and `SiftAggSpec`
-//! derivation packing/unpacking for `src/agg/plan/rewrite.c`.
+//! derivation packing and unpacking.
 
 use super::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, DATEOID, FN_DATE_TIMESTAMP, FN_DATE_TIMESTAMPTZ, FN_DATE_TRUNC_TS,
-    FN_DATE_TRUNC_TSTZ, FN_FLOAT8_INT2, FN_FLOAT8_INT4, FN_FLOAT8_INT8, FN_FLOAT8_MI, FN_FLOAT8_MUL, FN_FLOAT8_PL,
-    FN_TIMESTAMP_DATE, FN_TIMESTAMPTZ_DATE, NT_CONST, NT_FUNC, NT_OP, PlanHost, PlanHostOps, TIMESTAMPOID,
+    DATEOID, FN_DATE_TIMESTAMP, FN_DATE_TIMESTAMPTZ, FN_DATE_TRUNC_TS, FN_DATE_TRUNC_TSTZ, FN_FLOAT8_INT2,
+    FN_FLOAT8_INT4, FN_FLOAT8_INT8, FN_FLOAT8_MI, FN_FLOAT8_MUL, FN_FLOAT8_PL, FN_TIMESTAMP_DATE, FN_TIMESTAMPTZ_DATE,
+    NT_CONST, NT_FUNC, NT_OP, TIMESTAMPOID,
     rewrite::{
-        RW_DATE_TRUNC, RW_DERIVE_ENV, RW_DERIVE_WRITE, RW_RESOLVE_COL, RW_VN_DERIVE, SAGG_C_I32, SAGG_C_TEXT,
-        SIFT_AGG_ELSE_BYTES, SIFT_ARITH_ADD, SIFT_ARITH_COL, SIFT_ARITH_CONST, SIFT_ARITH_MUL, SIFT_ARITH_SUB,
-        SVD_ARITH, SVD_CASE_STR, SVD_EXTRACT, SVD_STRLEN, SVD_URL_HOST, func_named, op_func_name,
+        ExprHost, SAGG_C_I32, SAGG_C_TEXT, SIFT_AGG_ELSE_BYTES, SIFT_ARITH_ADD, SIFT_ARITH_COL, SIFT_ARITH_CONST,
+        SIFT_ARITH_MUL, SIFT_ARITH_SUB, SVD_ARITH, SVD_CASE_STR, SVD_EXTRACT, SVD_STRLEN, SVD_URL_HOST, func_named,
+        op_name, tag,
     },
 };
 use crate::runtime_layout::SIFT_DATEBIN_DAY;
 use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, INT8OID};
+use sift_plan_ir::query::records::Handle;
+
+const URL_HOST_PATTERN: &[u8] = b"^https?://(?:www\\.)?([^/]+)/.*$";
 
 /// Pure-Rust representation of `SiftAggCol` for derivation compilation & packing.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
@@ -260,372 +263,420 @@ pub fn decode_derive_spec(ints: &[i32], start: usize, nkeys: usize, naggs: usize
     }
 }
 
-/// Top-level safe-Rust entry point for `sift_agg_date_trunc_bin`.
-pub(crate) fn run_date_trunc_bin<H: PlanHost>(host: &H, rs: u64, e: u64) -> Result<Option<(i64, bool)>, H::Error> {
-    if e != 0 && host.node_tag(e)? == NT_FUNC {
-        let out_f = host.func_fields(e)?;
-        let out_fn = out_f[1] as u32;
-        if matches!(out_fn, FN_DATE_TIMESTAMPTZ | FN_DATE_TIMESTAMP) && host.len_of(out_f[0])? == 1 {
-            let tnode = host.nth_ptr(out_f[0], 0)?;
-            if host.node_tag(tnode)? == NT_FUNC {
-                let tf = host.func_fields(tnode)?;
-                if host.len_of(tf[0])? == 2 {
-                    let u_arg = host.nth_ptr(tf[0], 0)?;
-                    let c_arg = host.nth_ptr(tf[0], 1)?;
-                    if host.node_tag(u_arg)? == NT_CONST && host.node_tag(c_arg)? == NT_FUNC {
-                        let cf = host.func_fields(c_arg)?;
-                        let pair_ok = host.len_of(cf[0])? == 1
-                            && ((out_fn == FN_DATE_TIMESTAMPTZ
-                                && tf[1] as u32 == FN_DATE_TRUNC_TSTZ
-                                && cf[1] as u32 == FN_TIMESTAMPTZ_DATE)
-                                || (out_fn == FN_DATE_TIMESTAMP
-                                    && tf[1] as u32 == FN_DATE_TRUNC_TS
-                                    && cf[1] as u32 == FN_TIMESTAMP_DATE));
-                        if pair_ok {
-                            let ur = host.ext0(RW_DATE_TRUNC, u_arg, 0, 0)?;
-                            let us = ur[1] as i64;
-                            if ur[0] != 0 && !(us > 0 && us < SIFT_DATEBIN_DAY) {
-                                let col_arg = host.nth_ptr(cf[0], 0)?;
-                                let cr = host.ext0(RW_RESOLVE_COL, rs, col_arg, 1)?;
-                                if cr[0] != 0 && (cr[1] as u32) == DATEOID {
-                                    return Ok(Some((us, true)));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let sr = host.ext0(RW_DATE_TRUNC, e, 0, 1)?;
-    if sr[0] == 0 {
+/// The limits and encoding that decide which expressions derive.
+#[derive(Clone, Copy, Debug)]
+pub struct DeriveEnv {
+    pub arithmetic: bool,
+    pub utf8: bool,
+    /// UTF-8 or a single byte encoding.
+    pub countable_characters: bool,
+    pub max_case: usize,
+    pub max_tokens: usize,
+    pub max_stack: i32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CaseHead<N> {
+    pub has_arg: bool,
+    pub whens: N,
+    pub fallback: N,
+}
+
+/// What the derivations read from the expression and from the stored columns that `R` resolves.
+pub trait DeriveHost<R: Copy>: ExprHost {
+    type Column: Copy;
+
+    fn environment(&self, resolver: R) -> Result<DeriveEnv, Self::Error>;
+    /// The stored column that `e` reads.
+    fn column(&self, resolver: R, e: Self::Node) -> Result<Option<Self::Column>, Self::Error>;
+    fn describe(&self, column: &Self::Column) -> DeriveCol;
+    /// The bytes of a constant, which is a text.
+    fn text_bytes(&self, node: Self::Node) -> Result<Vec<u8>, Self::Error>;
+    fn type_class(&self, typid: u32) -> Result<u32, Self::Error>;
+    fn type_base(&self, typid: u32) -> Result<u32, Self::Error>;
+    fn case_fields(&self, node: Self::Node) -> Result<Option<CaseHead<Self::Node>>, Self::Error>;
+    /// The condition and the result of a `WHEN` arm.
+    fn when_fields(&self, node: Self::Node) -> Result<(Self::Node, Self::Node), Self::Error>;
+    /// The arguments of an `AND`.
+    fn and_args(&self, node: Self::Node) -> Result<Option<Self::Node>, Self::Error>;
+    /// The stride of a `date_trunc` unit.
+    fn date_trunc_unit(&self, unit: Self::Node) -> Result<Option<i64>, Self::Error>;
+    /// The source and the stride of a `date_trunc` call.
+    fn date_trunc_source(&self, e: Self::Node) -> Result<Option<(Self::Node, i64)>, Self::Error>;
+}
+
+/// A group key that truncates a stored column to a stride.
+#[derive(Clone, Copy, Debug)]
+pub struct DateBin<C> {
+    pub stride: i64,
+    pub date_source: bool,
+    pub column: C,
+    /// The type that the column gives in the key.
+    pub typid: u32,
+}
+
+/// The column under `date(date_trunc(unit, date_column::timestamp))`, for a unit below a day.
+fn truncated_date<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    e: H::Node,
+) -> Result<Option<DateBin<H::Column>>, H::Error> {
+    if e.is_null() || tag(host, e)? != NT_FUNC {
         return Ok(None);
     }
-    let stride = sr[1] as i64;
-    let cr = host.ext0(RW_RESOLVE_COL, rs, sr[0], 1)?;
-    if cr[0] == 0 {
+    let outer = host.function_fields(e)?;
+    let (trunc_fn, date_fn) = match outer.funcid {
+        FN_DATE_TIMESTAMPTZ => (FN_DATE_TRUNC_TSTZ, FN_TIMESTAMPTZ_DATE),
+        FN_DATE_TIMESTAMP => (FN_DATE_TRUNC_TS, FN_TIMESTAMP_DATE),
+        _ => return Ok(None),
+    };
+    let &[trunc] = host.items(outer.args)?.as_slice() else {
+        return Ok(None);
+    };
+    if tag(host, trunc)? != NT_FUNC {
         return Ok(None);
     }
-    let date_src = (cr[1] as u32) == DATEOID;
-    let etype = host.br0(BR_NODE_META, e, 0, 0)?[0] as u32;
-    let _ = host.ext0(RW_RESOLVE_COL, u64::from(etype), 0, 2)?;
-    Ok(Some((stride, date_src)))
+    let trunc = host.function_fields(trunc)?;
+    let &[unit, cast] = host.items(trunc.args)?.as_slice() else {
+        return Ok(None);
+    };
+    if tag(host, unit)? != NT_CONST || tag(host, cast)? != NT_FUNC {
+        return Ok(None);
+    }
+    let cast = host.function_fields(cast)?;
+    let &[arg] = host.items(cast.args)?.as_slice() else {
+        return Ok(None);
+    };
+    if trunc.funcid != trunc_fn || cast.funcid != date_fn {
+        return Ok(None);
+    }
+    let Some(stride) = host.date_trunc_unit(unit)?.filter(|&us| !(us > 0 && us < SIFT_DATEBIN_DAY)) else {
+        return Ok(None);
+    };
+    let column = host.column(resolver, arg)?.filter(|column| host.describe(column).typid == DATEOID);
+    Ok(column.map(|column| DateBin { stride, date_source: true, column, typid: DATEOID }))
+}
+
+/// The stored column and stride of a `date_trunc` group key.
+pub fn date_trunc_bin<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    e: H::Node,
+) -> Result<Option<DateBin<H::Column>>, H::Error> {
+    if let Some(bin) = truncated_date(host, resolver, e)? {
+        return Ok(Some(bin));
+    }
+    let Some((source, stride)) = host.date_trunc_source(e)? else {
+        return Ok(None);
+    };
+    let Some(column) = host.column(resolver, source)? else {
+        return Ok(None);
+    };
+    let date_source = host.describe(&column).typid == DATEOID;
+    Ok(Some(DateBin { stride, date_source, column, typid: host.expr_type(e)?.0 }))
 }
 
 struct ArithState {
     cols: Vec<DeriveCol>,
     tokens: Vec<u8>,
-    has_const: bool,
-    const_bits: i64,
+    const_bits: Option<i64>,
     depth: i32,
-    max_depth: i32,
     max_tokens: usize,
     max_stack: i32,
     max_cols: usize,
 }
 
 impl ArithState {
-    fn push_tok(&mut self, tok: u8) -> bool {
+    fn push_operator(&mut self, token: u8) -> bool {
         if self.tokens.len() >= self.max_tokens {
             return false;
         }
-        self.tokens.push(tok);
+        self.tokens.push(token);
         true
     }
-}
 
-fn resolve_derive_col<H: PlanHost>(host: &H, rs: u64, e: u64) -> Result<Option<DeriveCol>, H::Error> {
-    let r = host.ext0(RW_RESOLVE_COL, rs, e, 0)?;
-    if r[0] == 0 {
-        return Ok(None);
+    fn push_operand(&mut self, token: u8) -> bool {
+        self.depth += 1;
+        self.depth <= self.max_stack && self.push_operator(token)
     }
-    Ok(Some(DeriveCol {
-        attno: r[1] as i32,
-        typid: (r[1] >> 32) as u32,
-        src: r[2] as i32,
-        slot: (r[2] >> 32) as i32,
-        scale: r[3] as i16 as i32,
-        jleaf: ((r[3] >> 16) as i16) as i32,
-        jflags: (r[3] >> 32) as i32,
-    }))
 }
 
-fn arith_col<H: PlanHost>(host: &H, rs: u64, a: &mut ArithState, e: u64) -> Result<bool, H::Error> {
-    let Some(col) = resolve_derive_col(host, rs, e)? else {
+fn stored<R: Copy, H: DeriveHost<R>>(host: &H, resolver: R, e: H::Node) -> Result<Option<DeriveCol>, H::Error> {
+    Ok(host.column(resolver, e)?.map(|column| host.describe(&column)))
+}
+
+fn arith_col<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    a: &mut ArithState,
+    e: H::Node,
+) -> Result<bool, H::Error> {
+    let Some(col) = stored(host, resolver, e)?.filter(|c| matches!(c.typid, FLOAT8OID | INT2OID | INT4OID | INT8OID))
+    else {
         return Ok(false);
     };
-    if !matches!(col.typid, FLOAT8OID | INT2OID | INT4OID | INT8OID) {
-        return Ok(false);
-    }
-    let at = if let Some(pos) = a.cols.iter().position(|c| *c == col) {
-        pos
-    } else {
-        if a.cols.len() >= a.max_cols {
-            return Ok(false);
+    let at = match a.cols.iter().position(|c| *c == col) {
+        Some(at) => at,
+        None if a.cols.len() < a.max_cols => {
+            a.cols.push(col);
+            a.cols.len() - 1
         }
-        a.cols.push(col);
-        a.cols.len() - 1
+        None => return Ok(false),
     };
-    a.depth += 1;
-    if a.depth > a.max_stack || !a.push_tok(SIFT_ARITH_COL + at as u8) {
-        return Ok(false);
-    }
-    a.max_depth = a.max_depth.max(a.depth);
-    Ok(a.max_depth > 0)
+    Ok(a.push_operand(SIFT_ARITH_COL + at as u8))
 }
 
-fn arith_walk<H: PlanHost>(host: &H, rs: u64, a: &mut ArithState, e: u64) -> Result<bool, H::Error> {
-    let tag = host.node_tag(e)?;
-    if tag == NT_OP {
-        let op = host.op_fields(e)?;
-        if host.len_of(op[0])? == 2 {
-            let fnoid = host.br0(BR_CATALOG, op[1], 1, 0)?[0] as u32;
-            let tok = match fnoid {
+fn arith_walk<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    a: &mut ArithState,
+    e: H::Node,
+) -> Result<bool, H::Error> {
+    let node = tag(host, e)?;
+    if node == NT_OP {
+        let op = host.operator_fields(e)?;
+        if let &[left, right] = host.items(op.args)?.as_slice() {
+            let token = match host.operator_func(op.opno)? {
                 FN_FLOAT8_PL => SIFT_ARITH_ADD,
                 FN_FLOAT8_MI => SIFT_ARITH_SUB,
                 FN_FLOAT8_MUL => SIFT_ARITH_MUL,
                 _ => return Ok(false),
             };
-            if !arith_walk(host, rs, a, host.nth_ptr(op[0], 0)?)? || !arith_walk(host, rs, a, host.nth_ptr(op[0], 1)?)?
-            {
+            if !arith_walk(host, resolver, a, left)? || !arith_walk(host, resolver, a, right)? {
                 return Ok(false);
             }
             a.depth -= 1;
-            return Ok(a.push_tok(tok));
+            return Ok(a.push_operator(token));
         }
     }
-    if tag == NT_FUNC {
-        let f = host.func_fields(e)?;
-        if host.len_of(f[0])? == 1 && matches!(f[1] as u32, FN_FLOAT8_INT2 | FN_FLOAT8_INT4 | FN_FLOAT8_INT8) {
-            return arith_col(host, rs, a, host.nth_ptr(f[0], 0)?);
+    if node == NT_FUNC {
+        let func = host.function_fields(e)?;
+        if matches!(func.funcid, FN_FLOAT8_INT2 | FN_FLOAT8_INT4 | FN_FLOAT8_INT8)
+            && let &[arg] = host.items(func.args)?.as_slice()
+        {
+            return arith_col(host, resolver, a, arg);
         }
     }
-    if tag == NT_CONST {
-        let c = host.const_head(e)?;
-        if !c.is_null && c.typid == FLOAT8OID && !a.has_const {
-            a.has_const = true;
-            a.const_bits = c.datum as i64;
-            a.depth += 1;
-            if a.depth > a.max_stack || !a.push_tok(SIFT_ARITH_CONST) {
-                return Ok(false);
-            }
-            a.max_depth = a.max_depth.max(a.depth);
-            return Ok(a.max_depth > 0);
+    if node == NT_CONST {
+        let constant = host.const_fields(e)?;
+        if !constant.is_null && constant.typid == FLOAT8OID && a.const_bits.is_none() {
+            a.const_bits = Some(constant.datum as i64);
+            return Ok(a.push_operand(SIFT_ARITH_CONST));
         }
     }
-    if host.br0(BR_NODE_META, e, 0, 0)?[0] as u32 == FLOAT8OID {
-        return arith_col(host, rs, a, e);
+    if host.expr_type(e)?.0 == FLOAT8OID {
+        return arith_col(host, resolver, a, e);
     }
     Ok(false)
 }
 
-fn read_text_const<H: PlanHost>(host: &H, e: u64, buf: &mut [u8]) -> Result<Option<usize>, H::Error> {
-    if e == 0 || host.node_tag(e)? != NT_CONST {
+/// The bytes of a text constant that is not NULL.
+fn text_const<R: Copy, H: DeriveHost<R>>(host: &H, e: H::Node) -> Result<Option<Vec<u8>>, H::Error> {
+    if e.is_null() || tag(host, e)? != NT_CONST {
         return Ok(None);
     }
-    let c = host.const_head(e)?;
-    if c.is_null || host.br0(BR_CATALOG, u64::from(c.typid), 6, 0)?[2] != u64::from(SAGG_C_TEXT) {
+    let constant = host.const_fields(e)?;
+    if constant.is_null || host.type_class(constant.typid)? != SAGG_C_TEXT as u32 {
         return Ok(None);
     }
-    let r = host.br(BR_READ_NODE, e, 6, 0, &[], &[], buf)?;
-    if r[0] == 0 {
-        return Ok(None);
-    }
-    Ok(Some(r[1] as usize))
+    Ok(Some(host.text_bytes(e)?))
 }
 
-fn write_derive<H: PlanHost>(host: &H, d: &DeriveEntry) -> Result<(), H::Error> {
-    let mut u64s = Vec::with_capacity(8 + d.cond.len() * 4);
-    u64s.push(d.kind as u64);
-    u64s.push(d.src.attno as u32 as u64 | (u64::from(d.src.typid) << 32));
-    u64s.push(d.src.src as u32 as u64 | ((d.src.slot as u32 as u64) << 32));
-    u64s.push(
-        u64::from(d.src.scale as u16) | (u64::from(d.src.jleaf as u16) << 16) | ((d.src.jflags as u32 as u64) << 32),
-    );
-    u64s.push(d.ncond as u32 as u64 | ((d.else_len as u32 as u64) << 32));
-    u64s.push(d.utf8 as u64);
-    u64s.push(d.aux as u64);
-    for (i, cc) in d.cond.iter().enumerate() {
-        u64s.push(cc.attno as u32 as u64 | (u64::from(cc.typid) << 32));
-        u64s.push(cc.src as u32 as u64 | ((cc.slot as u32 as u64) << 32));
-        u64s.push(u64::from(cc.jleaf as u16) | ((cc.jflags as u32 as u64) << 32));
-        u64s.push(d.cval.get(i).copied().unwrap_or(0) as u64);
-    }
-    let mut eb = d.else_bytes;
-    let _ = host.ext(RW_DERIVE_WRITE, 0, 0, d.cond.len() as i32, &u64s, &[], &mut eb)?;
-    Ok(())
+fn text_column<R: Copy, H: DeriveHost<R>>(host: &H, resolver: R, e: H::Node) -> Result<Option<DeriveCol>, H::Error> {
+    let Some(col) = stored(host, resolver, e)? else {
+        return Ok(None);
+    };
+    Ok((host.type_class(col.typid)? == SAGG_C_TEXT as u32).then_some(col))
 }
 
-/// Top-level safe-Rust entry point for `sift_agg_derive_of`.
-pub fn run_derive_of<H: PlanHost>(host: &H, rs: u64, e: u64, key: bool) -> Result<Option<u32>, H::Error> {
-    let env = host.ext0(RW_DERIVE_ENV, rs, 0, 0)?;
-    let (arith_ok, is_utf8, utf8_or_1b) = ((env[0] & 1) != 0, (env[0] & 2) != 0, (env[0] & 4) != 0);
-    let (max_case, max_tokens, max_stack) = (env[1] as usize, env[2] as usize, env[3] as i32);
-    let tag = host.node_tag(e)?;
-    let mut d = DeriveEntry::default();
-
-    if key && tag == NT_FUNC {
-        let f = host.func_fields(e)?;
-        let fnoid = f[1] as u32;
-        let nargs = host.len_of(f[0])?;
-        let mut tbuf = [0u8; 64];
-        if nargs == 3
-            && func_named(host, fnoid, "regexp_replace")?
-            && let Some(l1) = read_text_const(host, host.nth_ptr(f[0], 1)?, &mut tbuf)?
-            && core::str::from_utf8(&tbuf[..l1.min(tbuf.len())]).ok() == Some("^https?://(?:www\\.)?([^/]+)/.*$")
-            && let Some(l2) = read_text_const(host, host.nth_ptr(f[0], 2)?, &mut tbuf)?
-            && core::str::from_utf8(&tbuf[..l2.min(tbuf.len())]).ok() == Some("\\1")
-            && let Some(src) = resolve_derive_col(host, rs, host.nth_ptr(f[0], 0)?)?
-            && host.br0(BR_CATALOG, u64::from(src.typid), 6, 0)?[2] == u64::from(SAGG_C_TEXT)
-        {
-            d.kind = SVD_URL_HOST;
-            d.src = src;
-            write_derive(host, &d)?;
-            return Ok(Some(host.br0(BR_NODE_META, e, 0, 0)?[0] as u32));
-        }
-        if nargs == 2
-            && func_named(host, fnoid, "extract")?
-            && let Some(src) = resolve_derive_col(host, rs, host.nth_ptr(f[0], 1)?)?
-            && src.typid == TIMESTAMPOID
-            && let Some(l) = read_text_const(host, host.nth_ptr(f[0], 0)?, &mut tbuf)?
-        {
-            let aux = match core::str::from_utf8(&tbuf[..l.min(tbuf.len())]).unwrap_or("") {
-                "minute" => 60_000_000i64,
-                "hour" => 3_600_000_000i64,
-                _ => 0,
-            };
-            if aux != 0 {
-                d.kind = SVD_EXTRACT;
-                d.src = src;
-                d.aux = aux;
-                write_derive(host, &d)?;
-                return Ok(Some(host.br0(BR_NODE_META, e, 0, 0)?[0] as u32));
-            }
-        }
-        return Ok(None);
-    }
-
-    if key {
-        let ci = host.br0(BR_READ_NODE, e, 1, 0)?;
-        if ci[0] != 0 && ci[1] == 0 && host.len_of(ci[2])? == 1 && ci[3] != 0 && host.node_tag(ci[3])? == NT_CONST {
-            let wf = host.br0(BR_READ_NODE, host.nth_ptr(ci[2], 0)?, 2, 0)?;
-            let mut ebuf = [0u8; 32];
-            if let Some(elen) = read_text_const(host, ci[3], &mut ebuf)?
-                && elen <= SIFT_AGG_ELSE_BYTES
-                && let Some(src) = resolve_derive_col(host, rs, wf[1])?
-                && host.br0(BR_CATALOG, u64::from(src.typid), 6, 0)?[2] == u64::from(SAGG_C_TEXT)
+/// `regexp_replace` to the host of a URL, and `extract` of the minute or hour, as group keys.
+fn key_function<R: Copy, H: DeriveHost<R>>(host: &H, resolver: R, e: H::Node) -> Result<Option<DeriveEntry>, H::Error> {
+    let func = host.function_fields(e)?;
+    match *host.items(func.args)?.as_slice() {
+        [url, pattern, replacement] if func_named(host, func.funcid, "regexp_replace")? => {
+            if text_const(host, pattern)?.as_deref() == Some(URL_HOST_PATTERN)
+                && text_const(host, replacement)?.as_deref() == Some(b"\\1")
+                && let Some(src) = text_column(host, resolver, url)?
             {
-                d.kind = SVD_CASE_STR;
-                d.src = src;
-                d.else_len = elen as i32;
-                d.else_bytes[..elen].copy_from_slice(&ebuf[..elen]);
-                let bx = host.br0(BR_READ_NODE, wf[0], 7, 0)?;
-                let (is_and, cond_list) = (bx[0] == 0 && bx[1] != 0, bx[1]);
-                let nconds = if is_and { host.len_of(cond_list)? } else { 1 };
-                let mut ok = nconds > 0 && nconds <= max_case;
-                for i in 0..nconds {
-                    if !ok {
-                        break;
-                    }
-                    let q = if is_and { host.nth_ptr(cond_list, i)? } else { wf[0] };
-                    if host.node_tag(q)? != NT_OP {
-                        ok = false;
-                        break;
-                    }
-                    let op = host.op_fields(q)?;
-                    if host.len_of(op[0])? != 2 {
-                        ok = false;
-                        break;
-                    }
-                    let rhs = host.nth_ptr(op[0], 1)?;
-                    if host.node_tag(rhs)? != NT_CONST {
-                        ok = false;
-                        break;
-                    }
-                    let kh = host.const_head(rhs)?;
-                    let mut fbuf = [0u8; 64];
-                    let flen = op_func_name(host, op[1] as u32, &mut fbuf)?;
-                    let fname = core::str::from_utf8(&fbuf[1..1 + flen]).unwrap_or("");
-                    if kh.is_null || fname.len() < 4 || !fname.starts_with("int") || !fname.ends_with("eq") {
-                        ok = false;
-                        break;
-                    }
-                    let Some(cc) = resolve_derive_col(host, rs, host.nth_ptr(op[0], 0)?)? else {
-                        ok = false;
-                        break;
-                    };
-                    if host.br0(BR_CATALOG, u64::from(cc.typid), 6, 0)?[2] != u64::from(SAGG_C_I32) {
-                        ok = false;
-                        break;
-                    }
-                    let bt = host.br0(BR_CATALOG, u64::from(kh.typid), 3, 0)?[0] as u32;
-                    let cv = match bt {
-                        INT2OID => i64::from(kh.datum as i16),
-                        INT4OID => i64::from(kh.datum as i32),
-                        _ => kh.datum as i64,
-                    };
-                    d.cond.push(cc);
-                    d.cval.push(cv);
-                }
-                if ok && !d.cond.is_empty() {
-                    d.ncond = d.cond.len() as i32;
-                    write_derive(host, &d)?;
-                    return Ok(Some(host.br0(BR_NODE_META, e, 0, 0)?[0] as u32));
-                }
+                return Ok(Some(DeriveEntry { kind: SVD_URL_HOST, src, ..DeriveEntry::default() }));
             }
         }
-        return Ok(None);
-    }
-
-    let etype = host.br0(BR_NODE_META, e, 0, 0)?[0] as u32;
-    if arith_ok && tag == NT_OP && etype == FLOAT8OID {
-        let mut st = ArithState {
-            cols: Vec::new(),
-            tokens: Vec::new(),
-            has_const: false,
-            const_bits: 0,
-            depth: 0,
-            max_depth: 0,
-            max_tokens,
-            max_stack,
-            max_cols: max_case + 1,
-        };
-        if arith_walk(host, rs, &mut st, e)?
-            && !st.cols.is_empty()
-            && st.depth == 1
-            && st.tokens.len() <= 8 * (st.cols.len() - 1)
-        {
-            let ncond = st.cols.len() - 1;
-            let mut cval = vec![0i64; ncond];
-            for (idx, &tok) in st.tokens.iter().enumerate() {
-                cval[idx / 8] |= i64::from(tok) << (8 * (idx % 8));
+        [unit, time] if func_named(host, func.funcid, "extract")? => {
+            if let Some(src) = stored(host, resolver, time)?.filter(|src| src.typid == TIMESTAMPOID) {
+                let aux = match text_const(host, unit)?.as_deref() {
+                    Some(b"minute") => 60_000_000,
+                    Some(b"hour") => 3_600_000_000,
+                    _ => return Ok(None),
+                };
+                return Ok(Some(DeriveEntry { kind: SVD_EXTRACT, src, aux, ..DeriveEntry::default() }));
             }
-            d.kind = SVD_ARITH;
-            d.src = st.cols[0];
-            d.ncond = ncond as i32;
-            d.aux = st.const_bits;
-            d.cond = st.cols[1..].to_vec();
-            d.cval = cval;
-            write_derive(host, &d)?;
-            return Ok(Some(etype));
         }
-    }
-    if tag == NT_FUNC && utf8_or_1b {
-        let f = host.func_fields(e)?;
-        if host.len_of(f[0])? == 1
-            && func_named(host, f[1] as u32, "length")?
-            && let Some(src) = resolve_derive_col(host, rs, host.nth_ptr(f[0], 0)?)?
-            && host.br0(BR_CATALOG, u64::from(src.typid), 6, 0)?[2] == u64::from(SAGG_C_TEXT)
-        {
-            d.kind = SVD_STRLEN;
-            d.src = src;
-            d.utf8 = i32::from(is_utf8);
-            write_derive(host, &d)?;
-            return Ok(Some(etype));
-        }
-    }
-    if host.ext2(RW_VN_DERIVE, rs, e)? != 0 {
-        return Ok(Some(etype));
+        _ => {}
     }
     Ok(None)
+}
+
+/// The column and value of `column = constant` over `int2` and `int4`.
+fn equality_case<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    q: H::Node,
+) -> Result<Option<(DeriveCol, i64)>, H::Error> {
+    if tag(host, q)? != NT_OP {
+        return Ok(None);
+    }
+    let op = host.operator_fields(q)?;
+    let &[column, value] = host.items(op.args)?.as_slice() else {
+        return Ok(None);
+    };
+    if tag(host, value)? != NT_CONST {
+        return Ok(None);
+    }
+    let constant = host.const_fields(value)?;
+    let name = op_name(host, op.opno)?;
+    if constant.is_null || !name.starts_with("int") || !name.ends_with("eq") {
+        return Ok(None);
+    }
+    let Some(col) = stored(host, resolver, column)? else {
+        return Ok(None);
+    };
+    if host.type_class(col.typid)? != SAGG_C_I32 as u32 {
+        return Ok(None);
+    }
+    let value = match host.type_base(constant.typid)? {
+        INT2OID => i64::from(constant.datum as i16),
+        INT4OID => i64::from(constant.datum as i32),
+        _ => constant.datum as i64,
+    };
+    Ok(Some((col, value)))
+}
+
+/// `CASE WHEN a = 1 AND b = 2 THEN text_column ELSE 'constant' END` as a group key.
+fn key_case<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    e: H::Node,
+    max_case: usize,
+) -> Result<Option<DeriveEntry>, H::Error> {
+    let Some(case) = host.case_fields(e)?.filter(|case| !case.has_arg && !case.fallback.is_null()) else {
+        return Ok(None);
+    };
+    let &[when] = host.items(case.whens)?.as_slice() else {
+        return Ok(None);
+    };
+    if tag(host, case.fallback)? != NT_CONST {
+        return Ok(None);
+    }
+    let (condition, result) = host.when_fields(when)?;
+    let Some(fallback) = text_const(host, case.fallback)?.filter(|text| text.len() <= SIFT_AGG_ELSE_BYTES) else {
+        return Ok(None);
+    };
+    let Some(src) = text_column(host, resolver, result)? else {
+        return Ok(None);
+    };
+    let conditions = match host.and_args(condition)? {
+        Some(args) => host.items(args)?,
+        None => vec![condition],
+    };
+    if conditions.is_empty() || conditions.len() > max_case {
+        return Ok(None);
+    }
+    let mut d = DeriveEntry { kind: SVD_CASE_STR, src, else_len: fallback.len() as i32, ..DeriveEntry::default() };
+    d.else_bytes[..fallback.len()].copy_from_slice(&fallback);
+    for q in conditions {
+        let Some((col, value)) = equality_case(host, resolver, q)? else {
+            return Ok(None);
+        };
+        d.cond.push(col);
+        d.cval.push(value);
+    }
+    d.ncond = d.cond.len() as i32;
+    Ok(Some(d))
+}
+
+/// A `float8` expression over stored columns and at most one constant as a postfix program.
+fn arithmetic<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    e: H::Node,
+    env: DeriveEnv,
+) -> Result<Option<DeriveEntry>, H::Error> {
+    let mut state = ArithState {
+        cols: Vec::new(),
+        tokens: Vec::new(),
+        const_bits: None,
+        depth: 0,
+        max_tokens: env.max_tokens,
+        max_stack: env.max_stack,
+        max_cols: env.max_case + 1,
+    };
+    if !arith_walk(host, resolver, &mut state, e)?
+        || state.cols.is_empty()
+        || state.depth != 1
+        || state.tokens.len() > 8 * (state.cols.len() - 1)
+    {
+        return Ok(None);
+    }
+    let mut cval = vec![0i64; state.cols.len() - 1];
+    for (i, &token) in state.tokens.iter().enumerate() {
+        cval[i / 8] |= i64::from(token) << (8 * (i % 8));
+    }
+    Ok(Some(DeriveEntry {
+        kind: SVD_ARITH,
+        src: state.cols[0],
+        ncond: cval.len() as i32,
+        aux: state.const_bits.unwrap_or(0),
+        cond: state.cols[1..].to_vec(),
+        cval,
+        ..DeriveEntry::default()
+    }))
+}
+
+/// How an expression derives from stored columns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Derivation {
+    /// The derivation and the type it gives.
+    Entry(Box<DeriveEntry>, u32),
+    /// No derivation of its own, but value numbering may evaluate it.
+    Numbered(u32),
+    None,
+}
+
+/// The derivation of `e`; a group `key` derives differently from an aggregate argument.
+pub fn derive_of<R: Copy, H: DeriveHost<R>>(
+    host: &H,
+    resolver: R,
+    e: H::Node,
+    key: bool,
+) -> Result<Derivation, H::Error> {
+    let env = host.environment(resolver)?;
+    let node = tag(host, e)?;
+    let entry = |d: DeriveEntry, typid| Derivation::Entry(Box::new(d), typid);
+    if key {
+        let derived =
+            if node == NT_FUNC { key_function(host, resolver, e)? } else { key_case(host, resolver, e, env.max_case)? };
+        return Ok(match derived {
+            Some(d) => entry(d, host.expr_type(e)?.0),
+            None => Derivation::None,
+        });
+    }
+    let typid = host.expr_type(e)?.0;
+    if env.arithmetic
+        && node == NT_OP
+        && typid == FLOAT8OID
+        && let Some(d) = arithmetic(host, resolver, e, env)?
+    {
+        return Ok(entry(d, typid));
+    }
+    if node == NT_FUNC && env.countable_characters {
+        let func = host.function_fields(e)?;
+        if let &[arg] = host.items(func.args)?.as_slice()
+            && func_named(host, func.funcid, "length")?
+            && let Some(src) = text_column(host, resolver, arg)?
+        {
+            let utf8 = i32::from(env.utf8);
+            return Ok(entry(DeriveEntry { kind: SVD_STRLEN, src, utf8, ..DeriveEntry::default() }, typid));
+        }
+    }
+    Ok(Derivation::Numbered(typid))
 }

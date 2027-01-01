@@ -2,7 +2,7 @@
 
 use sift_plan_ir::query::records::Handle;
 
-use sift_plan_ir::query::reader::NodeReader;
+use sift_plan_ir::query::reader::{ExprReader, NodeReader};
 
 use crate::cte_plan::left_engine::LeftExt;
 use crate::cte_plan::left_spine::{lat_inner_subquery_ok, lat_outer_query_ok};

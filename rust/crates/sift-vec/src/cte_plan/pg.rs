@@ -1,4 +1,4 @@
-use sift_plan_ir::query::reader::NodeReader;
+use sift_plan_ir::query::reader::{ExprReader, NodeReader};
 use sift_plan_ir::query::records::{Handle, QueryHead, QueryTail, RteHead};
 
 pub(crate) const TAG_NULL: u64 = 0;

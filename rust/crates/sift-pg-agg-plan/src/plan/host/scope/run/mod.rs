@@ -91,14 +91,6 @@ pub struct LegsMemoSlot {
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftAggResolver {
-    column: *mut c_void,
-    ctx: *mut c_void,
-    arith_ok: bool,
-    elem_relid: u32,
-}
-#[repr(C)]
-#[derive(Debug)]
 pub struct SiftAggLeaves {
     schema: *const c_void,
     first: *const c_void,
@@ -121,6 +113,7 @@ use crate::hooks::{
     sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
     store_table_col_exact,
 };
+use crate::plan::abi::rewrite::CSiftAggResolver;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
@@ -425,7 +418,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 u2p(invoke::column_resolver()?).cast()
             };
             let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
-            let rs = SiftAggResolver {
+            let rs = CSiftAggResolver {
                 column: col_fn.cast(),
                 ctx: p.cast(),
                 arith_ok: a.mode == 0 && un,

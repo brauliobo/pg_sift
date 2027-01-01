@@ -12,7 +12,7 @@ use sift_planner::plan_rewrites::{
     rewrite::SIFT_AGG_ELSE_BYTES,
     rewrite_derive::{DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec, encode_derive_spec},
 };
-fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
+pub(crate) fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
     let jflags = i32::from(c.jtype) | (i32::from(c.jsonb_cast) << 1) | (i32::from(c.jint) << 2) | (c.jmember << 3);
     DeriveCol {
         attno: c.attno,
@@ -76,19 +76,8 @@ pub fn derive_unpack_rs(sp: &mut CSiftAggSpec, slice: &[i32]) -> Result<(), Sift
         let nd = dps.derives.len().min(sp.derive.len());
         sp.nderive = nd as i32;
         for (i, d) in dps.derives.iter().take(nd).enumerate() {
-            let dst = &mut sp.derive[i];
-            dst.kind = d.kind as u32;
-            dst.src = col_from_rs(d.src);
-            dst.ncond = d.ncond;
-            dst.else_len = d.else_len;
-            dst.utf8 = d.utf8 != 0;
-            dst.aux = d.aux;
-            for (c, cc) in d.cond.iter().take(dst.cond.len()).enumerate() {
-                dst.cond[c] = col_from_rs(*cc);
-                dst.cval[c] = d.cval[c];
-            }
-            dst.else_bytes = d.else_bytes;
-            sift_vn_derive_restore(&mut *dst);
+            derive_from_rs(&mut sp.derive[i], d);
+            sift_vn_derive_restore(&mut sp.derive[i]);
         }
         let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&sp.keys)?;
         for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
@@ -198,44 +187,19 @@ pub fn remap_parent_schema_rs(
         (pf, pnl, pof)
     }
 }
-pub fn write_derive_rs(dst: &mut CSiftAggDerive, u: &[u64], else_bytes: &[u8], n_cond: c_int) {
-    if u.len() < 7 {
-        return;
+/// Fills `dst` with a derivation that the planner crate built or unpacked.
+pub(crate) fn derive_from_rs(dst: &mut CSiftAggDerive, d: &DeriveEntry) {
+    dst.kind = d.kind as u32;
+    dst.src = col_from_rs(d.src);
+    dst.ncond = d.ncond;
+    dst.else_len = d.else_len;
+    dst.utf8 = d.utf8 != 0;
+    dst.aux = d.aux;
+    for (i, (cond, &value)) in d.cond.iter().zip(&d.cval).take(dst.cond.len()).enumerate() {
+        dst.cond[i] = col_from_rs(DeriveCol { scale: 0, ..*cond });
+        dst.cval[i] = value;
     }
-    let nc = usize::try_from(n_cond).unwrap_or(0).min(dst.cond.len());
-    dst.kind = u[0] as u32;
-    dst.src = col_from_rs(DeriveCol {
-        attno: u[1] as i32,
-        typid: (u[1] >> 32) as u32,
-        src: u[2] as i32,
-        slot: (u[2] >> 32) as i32,
-        scale: (u[3] as i16) as i32,
-        jleaf: ((u[3] >> 16) as i16) as i32,
-        jflags: (u[3] >> 32) as i32,
-    });
-    dst.ncond = u[4] as i32;
-    dst.else_len = (u[4] >> 32) as i32;
-    dst.utf8 = u[5] != 0;
-    dst.aux = u[6] as i64;
-    for i in 0..nc {
-        let k = 7 + i * 4;
-        if k + 3 >= u.len() {
-            break;
-        }
-        dst.cond[i] = col_from_rs(DeriveCol {
-            attno: u[k] as i32,
-            typid: (u[k] >> 32) as u32,
-            src: u[k + 1] as i32,
-            slot: (u[k + 1] >> 32) as i32,
-            scale: 0,
-            jleaf: (u[k + 2] as i16) as i32,
-            jflags: (u[k + 2] >> 32) as i32,
-        });
-        dst.cval[i] = u[k + 3] as i64;
-    }
-    if else_bytes.len() >= SIFT_AGG_ELSE_BYTES {
-        dst.else_bytes.copy_from_slice(&else_bytes[..SIFT_AGG_ELSE_BYTES]);
-    }
+    dst.else_bytes = d.else_bytes;
 }
 fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
     CSiftAggCol {

@@ -3,9 +3,36 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use sift_plan_ir::query::records::{CteHead, FromHead, JoinAlias, SetHead};
 
-impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
+impl<'pg> sift_plan_ir::query::reader::ExprReader for PgCteHost<'pg> {
     type Error = SiftError;
     type Node = NodeOpt<'pg>;
+    fn node_info(&self, node: NodeOpt<'pg>, strip: bool) -> Result<NodeInfo<NodeOpt<'pg>>, SiftError> {
+        rewrite_tag(node, strip)
+    }
+    fn len(&self, list: NodeOpt<'pg>) -> Result<i32, SiftError> {
+        Ok(node_list(list).len() as i32)
+    }
+    fn nth(&self, list: NodeOpt<'pg>, index: i32) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(node_list(list).get(index as usize))
+    }
+    fn target_fields(&self, target: NodeOpt<'pg>) -> Result<TleHead<NodeOpt<'pg>>, SiftError> {
+        Ok(target_head(target))
+    }
+    fn var_fields(&self, var: NodeOpt<'pg>) -> Result<VarHead<NodeOpt<'pg>>, SiftError> {
+        Ok(var_head(var))
+    }
+    fn const_fields(&self, node: NodeOpt<'pg>) -> Result<ConstHead, SiftError> {
+        Ok(rewrite_const(node))
+    }
+    fn operator_fields(&self, node: NodeOpt<'pg>) -> Result<OpHead<NodeOpt<'pg>>, SiftError> {
+        rewrite_operator(node)
+    }
+    fn function_fields(&self, node: NodeOpt<'pg>) -> Result<FuncHead<NodeOpt<'pg>>, SiftError> {
+        rewrite_function(node)
+    }
+}
+
+impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
     fn query_head(&self, q: NodeOpt<'pg>) -> Result<QueryHead<NodeOpt<'pg>>, SiftError> {
         Ok(query_head(q))
     }
@@ -27,15 +54,6 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
     fn fold_constants(&self, node: NodeOpt<'pg>, depth: i32) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         let (ok, result) = fold_expression(node, 2, depth)?;
         Ok(ok.then_some(result))
-    }
-    fn node_info(&self, node: NodeOpt<'pg>, strip: bool) -> Result<NodeInfo<NodeOpt<'pg>>, SiftError> {
-        rewrite_tag(node, strip)
-    }
-    fn len(&self, list: NodeOpt<'pg>) -> Result<i32, SiftError> {
-        Ok(node_list(list).len() as i32)
-    }
-    fn nth(&self, list: NodeOpt<'pg>, index: i32) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(node_list(list).get(index as usize))
     }
     fn append(&self, list: NodeOpt<'pg>, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         expressions::append(list, node)
@@ -62,21 +80,6 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         let union_all = fd_get(setop.node(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
             && fd_get(setop.node(), FD_SET_COMBINE_ALL) != 0;
         Ok(SetHead { union_all, larg: child(setop, FD_SET_COMBINE_LARG), rarg: child(setop, FD_SET_COMBINE_RARG) })
-    }
-    fn target_fields(&self, target: NodeOpt<'pg>) -> Result<TleHead<NodeOpt<'pg>>, SiftError> {
-        Ok(target_head(target))
-    }
-    fn var_fields(&self, var: NodeOpt<'pg>) -> Result<VarHead<NodeOpt<'pg>>, SiftError> {
-        Ok(var_head(var))
-    }
-    fn const_fields(&self, node: NodeOpt<'pg>) -> Result<ConstHead, SiftError> {
-        Ok(rewrite_const(node))
-    }
-    fn operator_fields(&self, node: NodeOpt<'pg>) -> Result<OpHead<NodeOpt<'pg>>, SiftError> {
-        rewrite_operator(node)
-    }
-    fn function_fields(&self, node: NodeOpt<'pg>) -> Result<FuncHead<NodeOpt<'pg>>, SiftError> {
-        rewrite_function(node)
     }
     fn join_alias(&self, join: NodeOpt<'pg>) -> Result<JoinAlias, SiftError> {
         let a = join.node();

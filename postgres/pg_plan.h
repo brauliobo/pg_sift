@@ -706,7 +706,6 @@ extern SiftStatus sift_ap_aggregate_path(void *root, void *rel, void *path, void
 extern SiftStatus sift_ap_grouping_path(void *root, void *rel, void *path, void *having, uint64 strategy, void *rollups, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_adjust_disabled(void *path, void *lhs, void *rhs, SiftErrBuf *err);
 extern SiftStatus sift_ap_sort_operator(void *key, uint64 ty, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_nulls_equal(void *index, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_outer_nulling(void *root, void *var, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_custom(void *path, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_hashjoin_path(void *root, void *rel, uint64 kind, void *outer, void *inner, void *extra, void *clauses, int64 parallel, uint64 aware, void *restricts, void *required, void **out, SiftErrBuf *err);

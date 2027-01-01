@@ -3,7 +3,7 @@
 
 use sift_plan_ir::query::records::Handle;
 
-use sift_plan_ir::query::reader::NodeReader;
+use sift_plan_ir::query::reader::{ExprReader, NodeReader};
 
 use crate::cte_plan::left_engine::run_rte_subquery;
 use crate::cte_plan::pg::{

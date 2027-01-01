@@ -249,7 +249,6 @@ AP_PG_CALL(sift_ap_grouping_path,
 													(List *) having, (AggStrategy) strategy, (List *) rollups, &cc))
 AP_PG_CALL(sift_ap_adjust_disabled, (void *path, void *lhs, void *rhs, SiftErrBuf *err), sift_path_adjust_disabled((Path *) path, (const Path *) lhs, (const Path *) rhs))
 AP_PG_CALL(sift_ap_sort_operator, (void *key, uint64 ty, uint64 *out, SiftErrBuf *err), *out=(uint64) sift_pathkey_sortop((const PathKey *) key, (Oid) ty))
-AP_PG_CALL(sift_ap_nulls_equal, (void *index, uint64 *out, SiftErrBuf *err), *out=(uint64) sift_index_nulls_not_distinct((const IndexOptInfo *) index))
 AP_PG_CALL(sift_ap_outer_nulling, (void *root, void *var, void **out, SiftErrBuf *err), *out=(void *) sift_phv_outer_nulling((PlannerInfo *) root, (const PlaceHolderVar *) var))
 AP_PG_CALL(sift_ap_copy_custom, (void *path, void **out, SiftErrBuf *err), *out=(void *) sift_agg_copy_custom_path((CustomPath *) path))
 AP_PG_CALL(sift_ap_hashjoin_path, (void *root, void *rel, uint64 kind, void *outer, void *inner, void *extra, void *clauses, int64 parallel, uint64 aware, void *restricts, void *required, void **out, SiftErrBuf *err),

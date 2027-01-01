@@ -551,7 +551,7 @@ pub fn has_float_sum_avg(s: &CSiftAggSpec) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub(crate) fn sift_vn_derive_of_rs(
-    rs: &crate::plan::host::scope::run::SiftAggResolver,
+    rs: &crate::plan::abi::rewrite::CSiftAggResolver,
     e: PgRef<'_, sys::Node>,
     d: &mut CSiftAggDerive,
 ) -> Result<bool, SiftError> {

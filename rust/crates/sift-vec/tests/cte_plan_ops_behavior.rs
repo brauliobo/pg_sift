@@ -48,7 +48,7 @@ impl MockPgHost {
     }
 }
 
-impl sift_plan_ir::query::reader::NodeReader for MockPgHost {
+impl sift_plan_ir::query::reader::ExprReader for MockPgHost {
     type Error = ();
     type Node = u64;
     fn node_info(&self, node: u64, _strip: bool) -> Result<NodeInfo<u64>, ()> {
@@ -60,6 +60,24 @@ impl sift_plan_ir::query::reader::NodeReader for MockPgHost {
     fn nth(&self, list: u64, index: i32) -> Result<u64, ()> {
         Ok(self.lists.borrow().get(&list).and_then(|v| v.get(index as usize)).copied().unwrap_or(0))
     }
+    fn target_fields(&self, _node: u64) -> Result<TleHead<u64>, ()> {
+        Ok(Default::default())
+    }
+    fn var_fields(&self, _node: u64) -> Result<VarHead<u64>, ()> {
+        Ok(Default::default())
+    }
+    fn const_fields(&self, _node: u64) -> Result<ConstHead, ()> {
+        Ok(Default::default())
+    }
+    fn operator_fields(&self, _node: u64) -> Result<OpHead<u64>, ()> {
+        Ok(Default::default())
+    }
+    fn function_fields(&self, _node: u64) -> Result<FuncHead<u64>, ()> {
+        Ok(Default::default())
+    }
+}
+
+impl sift_plan_ir::query::reader::NodeReader for MockPgHost {
     fn append(&self, list: u64, node: u64) -> Result<u64, ()> {
         let id = if list == 0 {
             let mut n = self.next_id.borrow_mut();
@@ -115,21 +133,6 @@ impl sift_plan_ir::query::reader::NodeReader for MockPgHost {
         Ok(Default::default())
     }
     fn set_fields(&self, _node: u64) -> Result<SetHead<u64>, ()> {
-        Ok(Default::default())
-    }
-    fn target_fields(&self, _node: u64) -> Result<TleHead<u64>, ()> {
-        Ok(Default::default())
-    }
-    fn var_fields(&self, _node: u64) -> Result<VarHead<u64>, ()> {
-        Ok(Default::default())
-    }
-    fn const_fields(&self, _node: u64) -> Result<ConstHead, ()> {
-        Ok(Default::default())
-    }
-    fn operator_fields(&self, _node: u64) -> Result<OpHead<u64>, ()> {
-        Ok(Default::default())
-    }
-    fn function_fields(&self, _node: u64) -> Result<FuncHead<u64>, ()> {
         Ok(Default::default())
     }
     fn join_alias(&self, _node: u64) -> Result<JoinAlias, ()> {

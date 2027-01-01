@@ -257,7 +257,6 @@ pub fn page_costs(value0: u64) -> Result<u64, SiftError> {
 pub(crate) use pg::copy_target;
 pub(crate) use pg::group_hashable;
 pub(crate) use pg::grouping_path;
-pub(crate) use pg::nulls_equal;
 pub fn aggregate_path(
     value0: NodeOpt<'_>,
     value1: NodeOpt<'_>,

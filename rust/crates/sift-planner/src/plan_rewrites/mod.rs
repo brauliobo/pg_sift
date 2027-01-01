@@ -109,13 +109,6 @@ pub(crate) const ENT_LATERAL_UNION: u32 = 2;
 pub(crate) const ENT_LATERAL_ARM_CASE: u32 = 3;
 pub(crate) const ENT_SHORT_MUTATOR: u32 = 4;
 pub(crate) const ENT_LEFT_PARTIALS: u32 = 5;
-pub(crate) const ENT_COLLAPSE_OFFSETS: u32 = 7;
-pub(crate) const ENT_COUNT_ROWS: u32 = 8;
-pub(crate) const ENT_DISTINCT_KEY_ROW: u32 = 9;
-pub(crate) const ENT_COUNT_PRESENT_VARS: u32 = 10;
-pub(crate) const ENT_AFFINE_OF: u32 = 11;
-pub(crate) const ENT_DATE_TRUNC_BIN: u32 = 12;
-pub(crate) const ENT_DERIVE_OF: u32 = 13;
 pub(crate) const ENT_QUAL_INDEX: u32 = 38;
 pub(crate) const ENT_QUAL_CONJUNCTS: u32 = 39;
 pub(crate) const ENT_QUAL_GUARDED: u32 = 40;
@@ -253,36 +246,6 @@ pub fn dispatch_entry<H: PlanHost>(entry: u32, host: &H, args: &[u64], out: &mut
         ENT_LATERAL_ARM_CASE => set0(u64::from(lateral_union::run_is_lateral_arm_case(host, g(0), g(1))?)),
         ENT_SHORT_MUTATOR => set0(lateral_union::run_short_mutator(host, g(0), g(1), g(2) as i32)?),
         ENT_LEFT_PARTIALS => set0(u64::from(left_partials::run_left_join_partials(host, g(0))?)),
-        ENT_COLLAPSE_OFFSETS => set0(rewrite::run_collapse_offset_sums(host, g(0))?),
-        ENT_COUNT_ROWS => set0(u64::from(rewrite::run_count_counts_rows(host, g(0), g(1))?)),
-        ENT_DISTINCT_KEY_ROW => set0(u64::from(rewrite::run_distinct_key_of_row(host, g(0), g(1))?)),
-        ENT_COUNT_PRESENT_VARS => set0(rewrite::run_count_present_vars(host, g(0), g(1))?),
-        ENT_AFFINE_OF => {
-            if let Some((var_ptr, delta, typid)) = rewrite::run_affine_of(host, g(0))?
-                && out.len() >= 3
-            {
-                out[0] = var_ptr;
-                out[1] = delta as u64;
-                out[2] = u64::from(typid);
-            }
-        }
-        ENT_DATE_TRUNC_BIN => {
-            if let Some((stride, date_src)) = rewrite_derive::run_date_trunc_bin(host, g(0), g(1))?
-                && out.len() >= 3
-            {
-                out[0] = 1;
-                out[1] = stride as u64;
-                out[2] = u64::from(date_src);
-            }
-        }
-        ENT_DERIVE_OF => {
-            if let Some(restype) = rewrite_derive::run_derive_of(host, g(0), g(1), g(2) != 0)?
-                && out.len() >= 2
-            {
-                out[0] = 1;
-                out[1] = u64::from(restype);
-            }
-        }
         ENT_QUAL_INDEX..=ENT_QUAL_COMPILE => set0(dispatch_qual(entry, host, args)?),
         _ => {}
     }

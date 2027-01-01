@@ -5,10 +5,13 @@
 use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID};
 use std::collections::HashMap;
 
+use sift_plan_ir::query::{
+    reader::ExprReader,
+    records::{ConstHead, FuncHead, NodeInfo, OpHead},
+};
 use sift_planner::plan_rewrites::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, ConstHead, DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY,
-    FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC, FN_INT8_INT2, FN_INT8_INT4,
-    FN_INT8_NUMERIC, JoinHead, NT_CONST, NT_OP, NT_VAR, PlanHost, QueryHead, QueryTail, RteHead, TIMESTAMPOID, TleHead,
+    DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY, FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC,
+    FN_INT4_INT2, FN_INT4_NUMERIC, FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, NT_CONST, NT_OP, NT_VAR, TleHead,
     VarHead,
     cols::{
         SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact, unnest_member_allowed,
@@ -18,11 +21,12 @@ use sift_planner::plan_rewrites::{
     part::{PartSigCache, leaf_visit_index},
     qual::SAGG_C_TEXT,
     rewrite::{
-        SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast, offset_sum_delta_valid,
-        run_affine_of,
+        ExprHost, FuncName, SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_of, affine_range, is_widen_cast,
+        offset_sum_delta_valid,
     },
     rewrite_derive::{
-        DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec, encode_derive_spec, run_derive_of,
+        CaseHead, Derivation, DeriveCol, DeriveEntry, DeriveEnv, DeriveHost, DerivePackSpec, SortItemSpec,
+        decode_derive_spec, derive_of, encode_derive_spec,
     },
     union_partial::{AggMeta, PartialKind, classify_partial_agg, is_const_key_scalar},
 };
@@ -248,198 +252,140 @@ fn cols_unnest_member_and_piped_rules() {
     assert!(!piped_dims_keep_fact(&[(1, false, false, false)]));
 }
 
-/// Minimal mock host verifying `run_affine_of` over an in-memory AST.
-struct MockHost {
+/// An in-memory expression tree: node and list handles are small integers.
+#[derive(Default)]
+struct MockExprs {
     tags: HashMap<u64, u64>,
     lists: HashMap<u64, Vec<u64>>,
-    op_args: HashMap<u64, (u64, u32)>,
+    ops: HashMap<u64, (u64, u32)>,
     fn_names: HashMap<u32, &'static str>,
     types: HashMap<u64, u32>,
-    consts: HashMap<u64, (bool, u32, u64)>,
+    consts: HashMap<u64, (u32, u64)>,
+    case: Option<CaseHead<u64>>,
 }
 
-impl PlanHost for MockHost {
+impl ExprReader for MockExprs {
     type Error = ();
+    type Node = u64;
 
-    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
-        Ok(self.tags.get(&ptr).copied().unwrap_or_default())
+    fn node_info(&self, node: u64, _strip: bool) -> Result<NodeInfo<u64>, ()> {
+        Ok(NodeInfo { tag: self.tags.get(&node).copied().unwrap_or_default(), node })
     }
-    fn not_arg(&self, _ptr: u64) -> Result<Option<u64>, Self::Error> {
-        Ok(Default::default())
+    fn len(&self, list: u64) -> Result<i32, ()> {
+        Ok(self.lists.get(&list).map_or(0, Vec::len) as i32)
     }
-    fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
-        Ok(self.lists.get(&list).map_or(0, Vec::len))
+    fn nth(&self, list: u64, index: i32) -> Result<u64, ()> {
+        Ok(self.lists[&list][index as usize])
     }
-    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(self.lists.get(&list).and_then(|l| l.get(idx)).copied().unwrap_or_default())
+    fn target_fields(&self, _target: u64) -> Result<TleHead, ()> {
+        unreachable!()
     }
-    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
-        Ok(self.nth_ptr(list, idx)? as u32)
-    }
-    fn push_ptr(&self, _list: u64, _elem: u64) -> Result<u64, Self::Error> {
-        Ok(Default::default())
-    }
-    fn drop_list(&self, _list: u64) -> Result<(), Self::Error> {
-        Ok(Default::default())
-    }
-    fn bms_member(&self, _bms: u64, _member: i32) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn bms_count(&self, _bms: u64) -> Result<usize, Self::Error> {
-        Ok(Default::default())
-    }
-    fn drop_bms(&self, _bms: u64) -> Result<(), Self::Error> {
-        Ok(Default::default())
-    }
-    fn query_head(&self, _q: u64) -> Result<QueryHead, Self::Error> {
-        Ok(Default::default())
-    }
-    fn query_tail(&self, _q: u64) -> Result<QueryTail, Self::Error> {
-        Ok(Default::default())
-    }
-    fn rte_head(&self, _rte: u64) -> Result<RteHead, Self::Error> {
-        Ok(Default::default())
-    }
-    fn ref_rtindex(&self, _node: u64) -> Result<u32, Self::Error> {
-        Ok(Default::default())
-    }
-    fn jointree_from_fields(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok(Default::default())
-    }
-    fn join_head(&self, _node: u64) -> Result<JoinHead, Self::Error> {
-        Ok(Default::default())
-    }
-    fn tle_head(&self, _node: u64) -> Result<TleHead, Self::Error> {
-        Ok(Default::default())
-    }
-    fn var_head(&self, _node: u64) -> Result<VarHead, Self::Error> {
+    fn var_fields(&self, _var: u64) -> Result<VarHead, ()> {
         Ok(VarHead { varno: 1, attno: 2, ..Default::default() })
     }
-    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let (is_null, typid, datum) = self.consts.get(&node).copied().unwrap_or((true, 0, 0));
-        Ok(ConstHead { is_null, typid, datum, is_true: false })
+    fn const_fields(&self, node: u64) -> Result<ConstHead, ()> {
+        let &(typid, datum) = self.consts.get(&node).ok_or(())?;
+        Ok(ConstHead { is_null: false, typid, datum, is_true: false })
     }
-    fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        let (args, opno) = self.op_args.get(&node).copied().unwrap_or_default();
-        Ok([args, opno.into(), 1, 0])
+    fn operator_fields(&self, node: u64) -> Result<OpHead<u64>, ()> {
+        let &(args, opno) = self.ops.get(&node).ok_or(())?;
+        Ok(OpHead { args, opno, ..Default::default() })
     }
-    fn nulltest_fields(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok(Default::default())
+    fn function_fields(&self, _node: u64) -> Result<FuncHead<u64>, ()> {
+        unreachable!()
     }
-    fn func_fields(&self, _node: u64) -> Result<[u64; 4], Self::Error> {
-        Ok(Default::default())
-    }
-    fn nodes_equal(&self, _a: u64, _b: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn is_volatile(&self, _node: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn may_raise(&self, _node: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn has_sublink(&self, _node: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn is_nonstrict(&self, _node: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn pull_varnos(&self, _node: u64) -> Result<u64, Self::Error> {
-        Ok(Default::default())
-    }
-    fn ands_implicit(&self, _node: u64) -> Result<u64, Self::Error> {
-        Ok(Default::default())
-    }
-    fn join_index(&self, _node: u64) -> Result<u32, Self::Error> {
-        Ok(Default::default())
-    }
-    fn cte_matches(&self, _cte: u64, _rte: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn cte_query(&self, _cte: u64) -> Result<u64, Self::Error> {
-        Ok(Default::default())
-    }
-    fn set_children(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok(Default::default())
-    }
-    fn contains_var(&self, _node: u64) -> Result<bool, Self::Error> {
-        Ok(Default::default())
-    }
-    fn next_member(&self, _bms: u64, _member: i32) -> Result<i32, Self::Error> {
-        Ok(Default::default())
-    }
-    fn target_entry(&self, _list: u64, _attno: i16) -> Result<u64, Self::Error> {
-        Ok(Default::default())
-    }
-    fn br(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        _c: i32,
-        _in_u64: &[u64],
-        _in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], Self::Error> {
-        match (op, b) {
-            (BR_NODE_META, 0) => Ok([u64::from(*self.types.get(&a).unwrap_or(&0)), 0, 0, 0]),
-            (BR_CATALOG, 1) => Ok([a, 1, 0, 0]),
-            (BR_CATALOG, 6) => Ok([0, 0, u64::from(a == u64::from(TEXTOID)) * u64::from(SAGG_C_TEXT), 0]),
-            (BR_READ_NODE, 1) => Ok([1, 0, 30, 31]),
-            (BR_READ_NODE, 6) => panic!("read a non-text constant as text"),
-            (BR_CATALOG, 0) => {
-                if let Some(nm) = self.fn_names.get(&(a as u32)) {
-                    io_u8[0] = nm.len() as u8;
-                    io_u8[1..1 + nm.len()].copy_from_slice(nm.as_bytes());
-                    Ok([1, 0, 0, 0])
-                } else {
-                    Ok([0; 4])
-                }
-            }
-            _ => Ok([0; 4]),
-        }
-    }
+}
 
-    fn ext(
-        &self,
-        _op: u32,
-        _a: u64,
-        _b: u64,
-        _c: i32,
-        _in_u64: &[u64],
-        _in_i32: &[i32],
-        _io_u8: &mut [u8],
-    ) -> Result<[u64; 4], Self::Error> {
-        Ok([0; 4])
+impl ExprHost for MockExprs {
+    fn expr_type(&self, node: u64) -> Result<(u32, u32), ()> {
+        Ok((self.types.get(&node).copied().unwrap_or_default(), 0))
+    }
+    fn func_name(&self, funcid: u32) -> Result<Option<FuncName>, ()> {
+        Ok(self.fn_names.get(&funcid).map(|&name| FuncName { name: name.to_owned(), builtin: true }))
+    }
+    fn operator_func(&self, opno: u32) -> Result<u32, ()> {
+        Ok(opno)
+    }
+    fn deterministic(&self, _collation: u32) -> Result<bool, ()> {
+        unreachable!()
+    }
+    fn relabel_arg(&self, _node: u64) -> Result<u64, ()> {
+        unreachable!()
+    }
+    fn io_coercion(&self, _node: u64) -> Result<Option<(u64, u32, u32)>, ()> {
+        unreachable!()
+    }
+}
+
+impl DeriveHost<()> for MockExprs {
+    type Column = DeriveCol;
+
+    fn environment(&self, (): ()) -> Result<DeriveEnv, ()> {
+        Ok(DeriveEnv {
+            arithmetic: false,
+            utf8: true,
+            countable_characters: true,
+            max_case: 4,
+            max_tokens: 8,
+            max_stack: 4,
+        })
+    }
+    fn column(&self, (): (), _e: u64) -> Result<Option<DeriveCol>, ()> {
+        Ok(None)
+    }
+    fn describe(&self, column: &DeriveCol) -> DeriveCol {
+        *column
+    }
+    fn text_bytes(&self, _node: u64) -> Result<Vec<u8>, ()> {
+        panic!("read a non-text constant as text")
+    }
+    fn type_class(&self, typid: u32) -> Result<u32, ()> {
+        Ok(if typid == TEXTOID { SAGG_C_TEXT as u32 } else { 0 })
+    }
+    fn type_base(&self, typid: u32) -> Result<u32, ()> {
+        Ok(typid)
+    }
+    fn case_fields(&self, _node: u64) -> Result<Option<CaseHead<u64>>, ()> {
+        Ok(self.case)
+    }
+    fn when_fields(&self, _node: u64) -> Result<(u64, u64), ()> {
+        Ok((0, 0))
+    }
+    fn and_args(&self, _node: u64) -> Result<Option<u64>, ()> {
+        unreachable!()
+    }
+    fn date_trunc_unit(&self, _unit: u64) -> Result<Option<i64>, ()> {
+        unreachable!()
+    }
+    fn date_trunc_source(&self, _e: u64) -> Result<Option<(u64, i64)>, ()> {
+        unreachable!()
     }
 }
 
 #[test]
 fn mock_host_affine_of_int4_sub_and_overflow_guard() {
-    let mut h = MockHost {
-        tags: HashMap::from([(10, NT_OP), (11, NT_VAR), (12, NT_CONST), (13, NT_CONST)]),
+    let h = MockExprs {
+        tags: HashMap::from([(10, NT_OP), (11, NT_VAR), (12, NT_CONST), (13, NT_CONST), (14, NT_OP)]),
         lists: HashMap::from([(20, vec![11, 12]), (21, vec![11, 13])]),
-        op_args: HashMap::from([(10, (20, 514)), (14, (21, 514))]),
+        ops: HashMap::from([(10, (20, 514)), (14, (21, 514))]),
         fn_names: HashMap::from([(514, "int4mi")]),
         types: HashMap::from([(11, INT4OID)]),
-        consts: HashMap::from([(12, (false, INT4OID, 7)), (13, (false, INT4OID, i32::MIN as u32 as u64))]),
+        consts: HashMap::from([(12, (INT4OID, 7)), (13, (INT4OID, i32::MIN as u32 as u64))]),
+        ..MockExprs::default()
     };
-    h.tags.insert(14, NT_OP);
-    assert_eq!(run_affine_of(&h, 10).unwrap(), Some((11, -7, INT4OID)));
+    assert_eq!(affine_of(&h, 10), Ok(Some((11, -7, INT4OID))));
     // Negating INT32_MIN must be rejected.
-    assert_eq!(run_affine_of(&h, 14).unwrap(), None);
-    let _ = TIMESTAMPOID;
+    assert_eq!(affine_of(&h, 14), Ok(None));
 }
 
 #[test]
 fn case_with_integer_else_is_not_read_as_text() {
-    let h = MockHost {
+    let h = MockExprs {
         tags: HashMap::from([(31, NT_CONST)]),
         lists: HashMap::from([(30, vec![32])]),
-        op_args: HashMap::new(),
-        fn_names: HashMap::new(),
-        types: HashMap::new(),
-        consts: HashMap::from([(31, (false, INT4OID, 0))]),
+        consts: HashMap::from([(31, (INT4OID, 0))]),
+        case: Some(CaseHead { has_arg: false, whens: 30, fallback: 31 }),
+        ..MockExprs::default()
     };
-    assert_eq!(run_derive_of(&h, 0, 33, true).unwrap(), None);
+    assert_eq!(derive_of(&h, (), 33, true), Ok(Derivation::None));
 }

@@ -1,30 +1,36 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::abi::rewrite::{F_SUM_INT2, TAG_OPER_EXPR, zero_col};
+use crate::pg::{NodeOpt, tagged};
+use crate::plan::abi::rewrite::{CSiftAggResolver, F_SUM_INT2, agg_class, zero_col};
+use crate::plan::bridge::ast_helpers::coll_det;
 use crate::plan::bridge::pg::{
-    bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids, expr_replace_kids, lappend_int,
-    list_first, list_len, list_make1, list_make1_oid, list_member_int, list_member_oid, make_arg_list, make_int8_const,
-    make_null_const, make_opclause, run_pg, tag_of,
+    copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend_int, list_make1, list_make1_oid,
+    make_arg_list, make_int8_const, make_null_const, make_opclause, run_pg,
 };
-use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::consts::F_COUNT_ANY;
+use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
+use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::expr::compile::{sift_vn_derive_of_rs, strip_zero_interval};
-use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::host::scope::run::SiftAggResolver;
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
-use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
-use core::ffi::{c_int, c_void};
+use crate::plan::rewrites::planner::{col_to_rs, derive_from_rs, derive_pack_rs, derive_unpack_rs};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
-use sift_planner::plan_rewrites::dispatch_entry;
+use sift_planner::plan_rewrites::rewrite::{
+    self, AggHead, ExprHost, FuncName, JoinSupport, KeyColumn, RelFacts, RewriteHost, UniqueIndex,
+};
+use sift_planner::plan_rewrites::rewrite_derive::{self, CaseHead, Derivation, DeriveCol, DeriveEnv, DeriveHost};
+
+type Planner<'a> = PgRef<'a, sys::PlannerInfo>;
+type Rel<'a> = PgRef<'a, sys::RelOptInfo>;
+
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     let op = crate::plan::host::pg::lookup_operator(
         u64::from(INT8OID),
@@ -36,267 +42,332 @@ fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     set::operator_function(e, catalog::operator_info(u64::from(op))?[0]);
     Ok(e)
 }
-enum RwState<'a> {
-    Column(&'a mut CSiftAggCol),
-    Derive(&'a SiftAggResolver, Option<PgRef<'a, sys::Node>>, &'a mut CSiftAggDerive),
+/// The node of type `T` behind a reader's handle.
+fn typed<'a, T>(node: NodeOpt<'a>) -> Option<PgRef<'a, T>>
+where
+    PgRef<'a, sys::Node>: TypedAs<'a, T>,
+{
+    tagged(node).and_then(TypedAs::typed)
 }
-fn rw_ext_dispatch(
-    rc: Option<&mut RwState<'_>>,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i32,
-    in_u64: &[u64],
-    in_i32: &[i32],
-    io_u8: &mut [u8],
-) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let a_p = crate::pg::node_ptr(a);
-    let b_p = crate::pg::node_ptr(b);
-    match op {
-        600 => {
-            if b == 1 {
-                out[0] = u64::from(catalog::pg_try_cat_operator_info(a)?.0 != 0);
-            } else {
-                let kids = expr_kids(a_p, true)?;
-                let mut nkids = Vec::with_capacity(kids.len());
-                for k in kids {
-                    nkids.push((collapse_offset_sums_impl(unsafe { PgRef::from_raw(k.cast()) })?) as usize as u64);
-                }
-                out[0] = expr_replace_kids(a_p, &nkids)?;
+
+trait TypedAs<'a, T> {
+    fn typed(self) -> Option<PgRef<'a, T>>;
+}
+macro_rules! typed_as {
+    ($($ty:ident)*) => {$(
+        impl<'a> TypedAs<'a, sys::$ty> for PgRef<'a, sys::Node> {
+            fn typed(self) -> Option<PgRef<'a, sys::$ty>> {
+                self.cast::<sys::$ty>()
             }
         }
-        601 => {
-            let sum = crate::pg::node_ptr(copy_object(a_p)?);
-            let cnt = crate::pg::node_ptr(copy_object(a_p)?);
-            set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
-            set::agg_types(sum, list_make1_oid(INT2OID)?, nodes::aggregate_options(sum)[1]);
-            set::agg_args(sum, make_arg_list(copy_object(b_p)?)?);
-            set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
-            set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
-            set::agg_transition(cnt, u64::from(INT8OID), 0);
-            set::agg_types(cnt, list_make1_oid(INT2OID)?, nodes::aggregate_options(cnt)[1]);
-            set::agg_args(cnt, make_arg_list(copy_object(b_p)?)?);
-            set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
-            let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
-            let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
-            let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
-            set::when_results(w, eq0, make_null_const(INT8OID, -1, 0)?);
-            set::when_location(w, (-1i64) as u64);
-            let mul = int8_op(b"*\0", make_int8_const(in_u64[0] as i64)?, cnt as usize as u64, INT8OID)?;
-            let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
-            set::case_type(cx, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
-            set::case_args(cx, list_make1(w)?);
-            set::case_results(cx, 0, add);
-            out[0] = cx as usize as u64;
-        }
-        602 => match c {
-            0 => {
-                let rel = crate::plan::host::inspect::simple_rel(a_p, b as i64);
-                let ok =
-                    !rel.is_null() && ((nodes::relation(unsafe { PgRef::from_raw(rel.cast()) })[0] >> 24) & 0xFF) == 0;
-                let baserels = read::planner_baserels(a_p);
-                out = [
-                    u64::from(ok),
-                    (rel) as usize as u64,
-                    u64::from(
-                        bms_membership(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(baserels.cast()) }) == 1,
-                    ),
-                    0,
-                ];
-            }
-            1 => {
-                let p0 = nodes::planner(unsafe { PgRef::from_raw(a_p.cast()) });
-                let eqc = read::planner_classes(a_p).cast::<c_void>();
-                let gsets = read::query_grouping_sets(crate::pg::node_ptr(p0[0])).cast::<c_void>();
-                out = [(eqc) as usize as u64, p0[2], (gsets) as usize as u64, 0];
-            }
-            2 => {
-                let rte = crate::plan::host::pg::planner_rte(a_p.cast(), b)?;
-                out[0] = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[1];
-            }
-            _ => {
-                let att = in_i32[0] as i16;
-                let old_no = read::var_no(a_p);
-                set::var_source(a, old_no, i64::from(att) as u64);
-                let t = catalog::attribute_layout(b, i64::from(att) as u64)?;
-                set::var_type(a_p, t.0, (t.1 & 0xFFFF_FFFF) | (t.2 << 32));
-            }
-        },
-        603 => {
-            if c == 0 {
-                let r0 = nodes::relation(unsafe { PgRef::from_raw(a_p.cast()) });
-                out = [r0[0] & 0xFFFF, r0[1], r0[2], r0[3]];
-            } else {
-                let r1 = nodes::relation_paths(unsafe { PgRef::from_raw(a_p.cast()) });
-                out = [r1[0] as usize as u64, r1[1] as usize as u64, 0, 0];
-            }
-        }
-        604 => {
-            if c == 0 {
-                let i0 = nodes::index(a_p.cast());
-                let nk = (i0[1] >> 16) & 0xFFFF;
-                let pred_ok = if i0[3] == 0 {
-                    true
-                } else {
-                    ((i0[1] >> 32) & 1) != 0
-                        && crate::plan::host::pg::ast_implied(
-                            crate::pg::node_ptr(i0[3]),
-                            crate::plan::host::pg::ast_actual_clauses(b_p, 0)?,
-                            0,
-                        )? != 0
-                };
-                let ok = ((i0[1] >> 33) & 1) != 0
-                    && ((i0[1] >> 34) & 1) != 0
-                    && ((i0[1] >> 35) & 1) == 0
-                    && nk >= 1
-                    && pred_ok;
-                let nnd = catalog::nulls_equal(a_p)?;
-                out = [u64::from(ok), nk, nnd, 0];
-            } else {
-                // SAFETY: the index selected by the rewrite remains live for this lookup.
-                if let Some(ix) = unsafe { PgRef::<sys::IndexOptInfo>::from_raw(a_p.cast()) } {
-                    let k = b as usize;
-                    out[0] = u64::from(ix.key_columns().get(k).unwrap_or_default() as u32);
-                    out[1] = u64::from(ix.key_opfamilies().get(k).unwrap_or_default());
-                    out[2] = u64::from(ix.key_collations().get(k).unwrap_or_default());
-                }
-            }
-        }
-        605 => {
-            if c == -1 {
-                let em = nodes::member(a_p);
-                out[0] = u64::from(em[2] == 0 && bms_equal(em[3], b)?);
-                out[1] = em[0];
-            } else {
-                let ec = nodes::equivalence_class(a);
-                let has_c = (ec[0] & 1) != 0;
-                let has_v = ((ec[0] >> 1) & 1) != 0;
-                let ok = has_c
-                    && !has_v
-                    && list_member_oid(unsafe { PgOidList::from_raw(crate::pg::u64_ptr(ec[1])) }, b as u32)
-                    && (c == 0 || ec[2] == c as u32 as u64);
-                out[0] = u64::from(ok);
-                out[1] = ec[3];
-            }
-        }
-        606 => match c {
-            0 => {
-                let tl = read::query_target_list(read::planner_parse(a_p)).cast::<c_void>();
-                let sg = nodes::sort_group(b);
-                out = [
-                    crate::plan::host::pg::sort_expression(crate::pg::node_ptr(b), tl.cast())? as usize as u64,
-                    sg[1],
-                    sg[0],
-                    0,
-                ];
-            }
-            1 => out[0] = u64::from(list_member_int(a, b as i32)?),
-            _ => {
-                let dist = crate::pg::node_ptr(nodes::aggregate_options(a_p)[1]);
-                if list_len(dist) == 1 {
-                    out[0] = 1;
-                    out[1] = nodes::sort_group(list_first(dist)? as usize as u64)[1];
-                }
-            }
-        },
-        607 => {
-            if c == 2 {
-                let r = nodes::restriction(a);
-                let pushed = ((r[1] >> 1) & 1) != 0;
-                let ok = !pushed
-                    && !bms_is_empty(r[2])
-                    && !bms_is_member(b as i32, unsafe {
-                        sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(r[2]))
-                    })?
-                    && tag_of(crate::pg::node_ptr(r[0])) == TAG_OPER_EXPR;
-                out = [u64::from(ok), r[0], 0, 0];
-            } else if b == 0 {
-                out[0] = nodes::restriction(a)[0];
-            } else {
-                out[0] = nodes::operator(a_p)[2] >> 32;
-            }
-        }
-        608 => {
-            if c == 2 {
-                if let Some(RwState::Column(col)) = rc {
-                    col.typid = a as u32;
-                }
-            } else {
-                let rs = nodes::resolver(a);
-                let mut col = zero_col();
-                if invoke::bool_ptr_ptr_bool_ptr(rs.0, rs.1, b_p, 0, (&raw mut col).cast())? != 0 {
-                    let jf = i32::from(col.jtype)
-                        | (i32::from(col.jsonb_cast) << 1)
-                        | (i32::from(col.jint) << 2)
-                        | (col.jmember << 3);
-                    if c == 1
-                        && let Some(RwState::Column(dst)) = rc
-                    {
-                        **dst = col;
-                    }
-                    out = [
-                        1,
-                        if c == 1 {
-                            u64::from(col.typid)
-                        } else {
-                            u64::from(col.attno as u32) | (u64::from(col.typid) << 32)
-                        },
-                        u64::from(col.src) | (u64::from(col.slot as u32) << 32),
-                        u64::from(col.scale as u16)
-                            | (u64::from(col.jleaf as u16) << 16)
-                            | (u64::from(jf as u32) << 32),
-                    ];
-                }
-            }
-        }
-        609 => {
-            let (found, stride) = if c == 0 {
-                (1, date_trunc_unit(unsafe { PgRef::from_raw(a_p.cast()) })?)
-            } else {
-                let source = date_trunc_source(unsafe { PgRef::from_raw(strip_zero_interval(a_p)?.cast()) })?;
-                (source.map_or(0, |(node, _)| crate::pg::p2u(node)), source.map(|(_, stride)| stride))
-            };
-            if let Some(stride) = stride {
-                (out[0], out[1]) = (found, stride as u64);
-            }
-        }
-        610 => {
-            let enc = snapshot::planner_constants().encoding;
-            let lim = snapshot::expression_limits();
-            let arith = nodes::resolver(a).2;
-            let utf8 = enc & (1 << 16) != 0;
-            out = [
-                u64::from(arith) | (u64::from(utf8) << 1) | (u64::from(utf8 || (enc >> 24) & 0xff == 1) << 2),
-                lim.case_conds,
-                lim.arith_tokens,
-                lim.arith_stack,
-            ];
-        }
-        611 | 612 => {
-            if let Some(RwState::Derive(rs, expr, dst)) = rc {
-                if op == 611 {
-                    write_derive_rs(dst, in_u64, io_u8, c);
-                } else if let Some(e) = *expr {
-                    out[0] = u64::from(sift_vn_derive_of_rs(rs, e, dst)?);
-                }
-            }
-        }
-        _ => {}
+    )*};
+}
+typed_as!(Aggref RelabelType CoerceViaIO CaseExpr CaseWhen BoolExpr Const OpExpr RestrictInfo SortGroupClause);
+
+/// A node that a catalog or list call returned.
+fn returned<'a>(node: *mut PgNode) -> NodeOpt<'a> {
+    // SAFETY: the planner owns the node for as long as the reader borrows the query.
+    unsafe { PgRef::from_raw(node) }
+}
+
+/// Whether the restrictions of `rel` imply the predicate of one of its indexes.
+fn implied(predicate: PgListRef<'_, sys::Node>, rel: Rel<'_>) -> Result<bool, SiftError> {
+    let clauses = crate::plan::host::pg::ast_actual_clauses(rel.baserestrictinfo().as_ptr().cast(), 0)?;
+    Ok(crate::plan::host::pg::ast_implied(predicate.as_ptr().cast(), clauses, 0)? != 0)
+}
+
+impl<'pg> ExprHost for PgCteHost<'pg> {
+    fn expr_type(&self, node: NodeOpt<'pg>) -> Result<(u32, u32), SiftError> {
+        let (typid, _, collation) = expr_type_mod_coll(node.node())?;
+        Ok((typid, collation))
     }
-    Ok(out)
+    fn func_name(&self, funcid: u32) -> Result<Option<FuncName>, SiftError> {
+        let (name, namespace, _) = catalog::function_info(u64::from(funcid))?;
+        let name = crate::pg::u64_ptr::<c_char>(name);
+        // SAFETY: the catalog lookup returns NULL or a terminated name.
+        let name = (!name.is_null()).then(|| unsafe { sift_pg_base::cstr::cstr_bytes(name) });
+        Ok(name.map(|name| FuncName {
+            name: String::from_utf8_lossy(name).into_owned(),
+            builtin: namespace as u32 == PG_CATALOG_NAMESPACE,
+        }))
+    }
+    fn operator_func(&self, opno: u32) -> Result<u32, SiftError> {
+        Ok(catalog::operator_info(u64::from(opno))?[0] as u32)
+    }
+    fn deterministic(&self, collation: u32) -> Result<bool, SiftError> {
+        coll_det(collation)
+    }
+    fn relabel_arg(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(crate::pg::opt_abi(typed::<sys::RelabelType>(node).and_then(|r| r.arg())))
+    }
+    fn io_coercion(&self, node: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, u32, u32)>, SiftError> {
+        Ok(typed::<sys::CoerceViaIO>(node).map(|c| (crate::pg::opt_abi(c.arg()), c.resulttype(), c.resultcollid())))
+    }
 }
-fn run_rw(entry: u32, rc: Option<&mut RwState<'_>>, args: &[u64]) -> Result<[u64; 3], SiftError> {
-    let cell = core::cell::RefCell::new(rc);
-    let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
-        let mut g = cell.borrow_mut();
-        rw_ext_dispatch(g.as_deref_mut(), op, a, b, c, u, i, b8)
-    });
-    let host = PlanRestHost::new(&_ext);
-    let mut out = [0; 3];
-    dispatch_entry(entry, &host, args, &mut out)?;
-    Ok(out)
+
+impl<'pg> RewriteHost for PgCteHost<'pg> {
+    type Planner = Planner<'pg>;
+    type Rel = Rel<'pg>;
+
+    fn aggregate(&self, node: NodeOpt<'pg>) -> Result<Option<AggHead<NodeOpt<'pg>>>, SiftError> {
+        Ok(typed::<sys::Aggref>(node).map(|agg| {
+            let distinct = agg.aggdistinct();
+            AggHead {
+                funcid: agg.aggfnoid(),
+                args: returned(agg.args().as_ptr().cast()),
+                filtered: agg.aggfilter().is_some(),
+                ordered: !agg.aggorder().is_empty(),
+                distinct: !distinct.is_empty(),
+                distinct_eqop: distinct
+                    .get(0)
+                    .filter(|_| distinct.len() == 1)
+                    .and_then(PgRef::cast::<sys::SortGroupClause>)
+                    .map(|clause| clause.eqop()),
+            }
+        }))
+    }
+    fn strip_relabel(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(returned(crate::plan::host::pg::ast_strip_relabel(node.node()).cast()))
+    }
+    fn copy(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(returned(crate::pg::node_ptr(copy_object(node.node())?)))
+    }
+    fn map_children(
+        &self,
+        node: NodeOpt<'pg>,
+        mut f: impl FnMut(NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError>,
+    ) -> Result<NodeOpt<'pg>, SiftError> {
+        let kids = expr_kids(node.node(), true)?;
+        let mut mapped = Vec::with_capacity(kids.len());
+        for kid in kids {
+            mapped.push(f(returned(kid.cast()))?.node() as u64);
+        }
+        Ok(returned(crate::pg::node_ptr(expr_replace_kids(node.node(), &mapped)?)))
+    }
+    fn offset_sum(&self, agg: NodeOpt<'pg>, x: NodeOpt<'pg>, delta: i64) -> Result<NodeOpt<'pg>, SiftError> {
+        let (agg, x) = (agg.node(), x.node());
+        let sum = crate::pg::node_ptr(copy_object(agg)?);
+        let cnt = crate::pg::node_ptr(copy_object(agg)?);
+        set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
+        set::agg_types(sum, list_make1_oid(INT2OID)?, nodes::aggregate_options(sum)[1]);
+        set::agg_args(sum, make_arg_list(copy_object(x)?)?);
+        set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
+        set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
+        set::agg_transition(cnt, u64::from(INT8OID), 0);
+        set::agg_types(cnt, list_make1_oid(INT2OID)?, nodes::aggregate_options(cnt)[1]);
+        set::agg_args(cnt, make_arg_list(copy_object(x)?)?);
+        set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
+        let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
+        let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
+        let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
+        set::when_results(w, eq0, make_null_const(INT8OID, -1, 0)?);
+        set::when_location(w, (-1i64) as u64);
+        let mul = int8_op(b"*\0", make_int8_const(delta)?, cnt as usize as u64, INT8OID)?;
+        let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
+        set::case_type(cx, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
+        set::case_args(cx, list_make1(w)?);
+        set::case_results(cx, 0, add);
+        Ok(returned(cx.cast()))
+    }
+
+    fn plain_relation(&self, planner: Planner<'pg>, relid: u32) -> Result<Option<(Rel<'pg>, bool)>, SiftError> {
+        let alone = planner.all_baserels().iter().count() == 1;
+        Ok(planner.rel(relid).filter(|rel| rel.rtekind() == sys::RTEKind::RTE_RELATION).map(|rel| (rel, alone)))
+    }
+    fn relation(&self, rel: Rel<'pg>) -> Result<RelFacts<NodeOpt<'pg>>, SiftError> {
+        Ok(RelFacts {
+            relid: rel.relid(),
+            relids: returned(rel.relids().as_ptr().cast()),
+            notnull: returned(rel.notnullattnums().as_ptr().cast()),
+        })
+    }
+    fn restrictions(&self, rel: Rel<'pg>) -> Result<Vec<(NodeOpt<'pg>, u32)>, SiftError> {
+        let clauses = rel.baserestrictinfo().iter().flatten().filter_map(PgRef::cast::<sys::RestrictInfo>);
+        Ok(clauses
+            .map(|info| {
+                let clause = info.clause();
+                let collation = clause.and_then(PgRef::cast::<sys::OpExpr>).map_or(0, |op| op.inputcollid());
+                (crate::pg::opt_abi(clause), collation)
+            })
+            .collect())
+    }
+    fn join_clauses(&self, rel: Rel<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
+        let clauses = rel.joininfo().iter().flatten().filter_map(PgRef::cast::<sys::RestrictInfo>);
+        Ok(clauses
+            .filter(|info| {
+                let outer = info.outer_relids();
+                !info.is_pushed_down()
+                    && outer.iter().next().is_some()
+                    && outer.iter().all(|member| member as u32 != rel.relid())
+            })
+            .filter_map(|info| info.clause().filter(|clause| clause.cast::<sys::OpExpr>().is_some()))
+            .map(|clause| crate::pg::opt_abi(Some(clause)))
+            .collect())
+    }
+    fn unique_indexes(&self, rel: Rel<'pg>) -> Result<Vec<UniqueIndex>, SiftError> {
+        let mut unique = Vec::new();
+        for index in rel.indexlist().iter().flatten().filter_map(PgRef::cast::<sys::IndexOptInfo>) {
+            if !index.unique() || !index.immediate() || index.hypothetical() || index.nkeycolumns() < 1 {
+                continue;
+            }
+            let predicate = index.indpred();
+            if !predicate.is_empty() && !(index.pred_ok() && implied(predicate, rel)?) {
+                continue;
+            }
+            let (opfamilies, collations) = (index.key_opfamilies(), index.key_collations());
+            let columns = index.key_columns().iter().take(index.nkeycolumns() as usize).enumerate();
+            let columns = columns
+                .map(|(k, attno)| KeyColumn {
+                    attno,
+                    opfamily: opfamilies.get(k).unwrap_or_default(),
+                    collation: collations.get(k).unwrap_or_default(),
+                })
+                .collect();
+            unique.push(UniqueIndex { columns, nulls_not_distinct: index.nullsnotdistinct() });
+        }
+        Ok(unique)
+    }
+    fn fixed_members(
+        &self,
+        planner: Planner<'pg>,
+        opfamily: u32,
+        collation: u32,
+        relids: NodeOpt<'pg>,
+    ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
+        // SAFETY: the handle of a relation's members is a bitmap set.
+        let relids = unsafe { PgSet::from_raw(relids.node().cast()) };
+        let mut members = Vec::new();
+        for class in planner.eq_classes().iter().flatten().filter_map(PgRef::cast::<sys::EquivalenceClass>) {
+            if !class.ec_has_const()
+                || class.ec_has_volatile()
+                || !class.ec_opfamilies().iter().any(|family| family == opfamily)
+                || (collation != 0 && class.ec_collation() != collation)
+            {
+                continue;
+            }
+            let all = class.ec_members().iter().flatten().filter_map(PgRef::cast::<sys::EquivalenceMember>);
+            members.extend(
+                all.filter(|member| !member.em_is_child() && member.em_relids().iter().eq(relids.iter()))
+                    .map(|member| crate::pg::opt_abi(member.em_expr())),
+            );
+        }
+        Ok(members)
+    }
+    fn grouped_exprs(&self, planner: Planner<'pg>) -> Result<Vec<(NodeOpt<'pg>, u32)>, SiftError> {
+        let targets = planner.processed_tlist().as_ptr().cast();
+        let sets = planner.parse().map(|query| query.grouping_sets()).unwrap_or_default();
+        let mut grouped = Vec::new();
+        let clauses = planner.processed_group_clause().iter().flatten();
+        for clause in clauses.filter_map(PgRef::cast::<sys::SortGroupClause>) {
+            let sortgroupref = clause.tle_sort_group_ref() as i32;
+            let mut kept = true;
+            for set in sets.iter() {
+                let set = set.map_or(0, |set| set.as_ptr() as u64);
+                kept &= crate::plan::scope::pg::list_member_int(set, sortgroupref)?;
+            }
+            if kept {
+                let expr = crate::plan::host::pg::sort_expression(clause.as_ptr().cast(), targets)?;
+                grouped.push((returned(expr.cast()), clause.eqop()));
+            }
+        }
+        Ok(grouped)
+    }
+    fn column_var(
+        &self,
+        planner: Planner<'pg>,
+        var: NodeOpt<'pg>,
+        relid: u32,
+        att: i16,
+    ) -> Result<NodeOpt<'pg>, SiftError> {
+        let table = planner.rte(relid).map_or(0, |rte| rte.relid());
+        let copy = crate::pg::node_ptr(copy_object(var.node())?);
+        let old_no = crate::plan::host::client::read::var_no(copy);
+        set::var_source(copy as u64, old_no, i64::from(att) as u64);
+        let (typid, typmod, collation) = catalog::attribute_layout(u64::from(table), i64::from(att) as u64)?;
+        set::var_type(copy, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
+        Ok(returned(copy))
+    }
+
+    fn strict(&self, opno: u32) -> Result<bool, SiftError> {
+        Ok(catalog::operator_info(u64::from(opno))?[1] != 0)
+    }
+    fn strategy(&self, opno: u32, opfamily: u32) -> Result<u64, SiftError> {
+        Ok(catalog::operator_strategy(u64::from(opno), u64::from(opfamily), 0)?.0)
+    }
+    fn join_support(&self, opno: u32, typid: u32) -> Result<JoinSupport, SiftError> {
+        let (.., mergeable, hashable) = catalog::operator_strategy(u64::from(opno), 0, u64::from(typid))?;
+        Ok(JoinSupport { mergeable: mergeable != 0, hashable: hashable != 0 })
+    }
 }
+
+impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
+    type Column = CSiftAggCol;
+
+    fn environment(&self, resolver: &'r CSiftAggResolver) -> Result<DeriveEnv, SiftError> {
+        let encoding = snapshot::planner_constants().encoding;
+        let limits = snapshot::expression_limits();
+        let utf8 = encoding & (1 << 16) != 0;
+        Ok(DeriveEnv {
+            arithmetic: resolver.arith_ok,
+            utf8,
+            countable_characters: utf8 || (encoding >> 24) & 0xff == 1,
+            max_case: limits.case_conds as usize,
+            max_tokens: limits.arith_tokens as usize,
+            max_stack: limits.arith_stack as i32,
+        })
+    }
+    fn column(&self, resolver: &'r CSiftAggResolver, e: NodeOpt<'pg>) -> Result<Option<CSiftAggCol>, SiftError> {
+        let mut col = zero_col();
+        let read = invoke::bool_ptr_ptr_bool_ptr(
+            resolver.column.cast_mut().cast(),
+            resolver.ctx.cast(),
+            e.node().cast(),
+            0,
+            (&raw mut col).cast(),
+        )?;
+        Ok((read != 0).then_some(col))
+    }
+    fn describe(&self, column: &CSiftAggCol) -> DeriveCol {
+        col_to_rs(column)
+    }
+    fn text_bytes(&self, node: NodeOpt<'pg>) -> Result<Vec<u8>, SiftError> {
+        let (data, len) = catalog::packed_bytes(nodes::constant(node.node())[3])?;
+        // SAFETY: the packed text has `len` readable bytes.
+        Ok(unsafe { crate::guard::opt_slice(crate::plan::bridge::rewrite::u2p::<u8>(data), len as usize) }.to_vec())
+    }
+    fn type_class(&self, typid: u32) -> Result<u32, SiftError> {
+        Ok(agg_class(typid))
+    }
+    fn type_base(&self, typid: u32) -> Result<u32, SiftError> {
+        Ok(catalog::type_base(u64::from(typid))?.0 as u32)
+    }
+    fn case_fields(&self, node: NodeOpt<'pg>) -> Result<Option<CaseHead<NodeOpt<'pg>>>, SiftError> {
+        Ok(typed::<sys::CaseExpr>(node).map(|case| CaseHead {
+            has_arg: case.arg().is_some(),
+            whens: returned(case.args().as_ptr().cast()),
+            fallback: crate::pg::opt_abi(case.defresult()),
+        }))
+    }
+    fn when_fields(&self, node: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
+        Ok(typed::<sys::CaseWhen>(node)
+            .map_or((None, None), |when| (crate::pg::opt_abi(when.expr()), crate::pg::opt_abi(when.result()))))
+    }
+    fn and_args(&self, node: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        Ok(typed::<sys::BoolExpr>(node)
+            .filter(|expr| expr.boolop() == sys::BoolExprType::AND_EXPR)
+            .map(|expr| returned(expr.args().as_ptr().cast())))
+    }
+    fn date_trunc_unit(&self, unit: NodeOpt<'pg>) -> Result<Option<i64>, SiftError> {
+        date_trunc_unit(tagged(unit))
+    }
+    fn date_trunc_source(&self, e: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, i64)>, SiftError> {
+        let stripped = strip_zero_interval(e.node())?;
+        // SAFETY: stripping returns a part of the expression.
+        let source = date_trunc_source(unsafe { PgRef::from_raw(stripped.cast()) })?;
+        Ok(source.map(|(node, stride)| (returned(node.cast_mut()), stride)))
+    }
+}
+
 fn has_offset_sum_cand(n_r: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let Some(n_r) = n_r else {
         return Ok(false);
@@ -326,65 +397,66 @@ pub fn collapse_offset_sums_impl(expr: Option<PgRef<'_, sys::Node>>) -> Result<*
     if !has_offset_sum_cand(expr)? {
         return Ok(expr.map_or(ptr::null_mut(), |v| v.as_ptr().cast()));
     }
-    Ok(crate::pg::node_ptr(run_nodes(7, expr, None)?[0]))
+    Ok(rewrite::collapse_offset_sums(&PgCteHost::default(), crate::pg::opt_abi(expr))?.node())
 }
-
-fn run_nodes(
-    entry: u32,
-    a: Option<PgRef<'_, sys::Node>>,
-    b: Option<PgRef<'_, sys::Node>>,
-) -> Result<[u64; 3], SiftError> {
-    let args = [a, b].map(|n| n.map_or(0, |v| v.as_ptr() as u64));
-    run_rw(entry, None, &args)
-}
-
 pub fn count_counts_rows_impl(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     agg: PgRef<'_, sys::Aggref>,
 ) -> Result<bool, SiftError> {
-    Ok(run_nodes(8, root.map(PgRef::node), Some(agg.node()))?[0] != 0)
+    rewrite::count_counts_rows(&PgCteHost::default(), root, crate::pg::opt_abi(Some(agg)))
 }
 pub fn distinct_key_of_row_impl(
     agg: PgRef<'_, sys::Aggref>,
     rel: PgRef<'_, sys::RelOptInfo>,
 ) -> Result<bool, SiftError> {
-    Ok(run_nodes(9, Some(agg.node()), Some(rel.node()))?[0] != 0)
+    rewrite::distinct_key_of_row(&PgCteHost::default(), crate::pg::opt_abi(Some(agg)), rel)
 }
 pub fn count_present_vars_impl<'a>(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     agg: PgRef<'a, sys::Aggref>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let vars = run_nodes(10, root.map(PgRef::node), Some(agg.node()))?[0];
+    let Some(root) = root else { return Ok(PgListRef::NIL) };
+    let vars = rewrite::count_present_vars(&PgCteHost::default(), root, crate::pg::opt_abi(Some(agg)))?;
     // SAFETY: the rewrite returns a variable list in the aggregate's planner context.
-    Ok(unsafe { PgListRef::from_raw(crate::pg::u64_ptr(vars)) })
+    Ok(unsafe { PgListRef::from_raw(vars.node().cast()) })
 }
-pub fn affine_of_impl(e: PgRef<'_, sys::Node>) -> Result<(Option<PgRef<'_, sys::Node>>, i64, u32), SiftError> {
-    let [var, delta, typid] = run_nodes(11, Some(e), None)?;
-    // SAFETY: the affine variable is part of the input expression.
-    Ok((unsafe { PgRef::from_raw(crate::pg::u64_ptr(var)) }, delta as i64, typid as u32))
+pub fn affine_of_impl<'a>(e: PgRef<'a, sys::Node>) -> Result<(Option<PgRef<'a, sys::Node>>, i64, u32), SiftError> {
+    let affine = rewrite::affine_of(&PgCteHost::default(), crate::pg::opt_abi(Some(e)))?;
+    Ok(affine.map_or((None, 0, 0), |(var, delta, typid)| (tagged(var), delta, typid)))
 }
 pub fn date_trunc_bin_impl(
-    rs: &crate::plan::abi::rewrite::CSiftAggResolver,
+    rs: &CSiftAggResolver,
     e: PgRef<'_, sys::Node>,
     src: &mut CSiftAggCol,
 ) -> Result<(bool, i64, bool), SiftError> {
-    let mut rc = RwState::Column(src);
-    let [ok, stride, date] = run_rw(12, Some(&mut rc), &[ptr::from_ref(rs) as u64, e.as_ptr() as u64])?;
-    Ok((ok != 0, stride as i64, date != 0))
+    let bin = rewrite_derive::date_trunc_bin(&PgCteHost::default(), rs, crate::pg::opt_abi(Some(e)))?;
+    Ok(bin.map_or((false, 0, false), |bin| {
+        *src = CSiftAggCol { typid: bin.typid, ..bin.column };
+        (true, bin.stride, bin.date_source)
+    }))
 }
 pub fn sift_agg_derive_of(
-    rs: &SiftAggResolver,
+    rs: &CSiftAggResolver,
     e: Option<PgRef<'_, sys::Node>>,
     key: bool,
-    d: Option<&mut CSiftAggDerive>,
-) -> Result<Option<u32>, sift_host::SiftError> {
-    let mut state = d.map(|dst| {
+    mut d: Option<&mut CSiftAggDerive>,
+) -> Result<Option<u32>, SiftError> {
+    if let Some(dst) = d.as_deref_mut() {
         *dst = FromZeros::new_zeroed();
-        RwState::Derive(rs, e, dst)
-    });
-    let [ok, typid, _] =
-        run_rw(13, state.as_mut(), &[ptr::from_ref(rs) as u64, super::node_ptr(e) as u64, u64::from(key)])?;
-    Ok((ok != 0).then_some(typid as u32))
+    }
+    Ok(match rewrite_derive::derive_of(&PgCteHost::default(), rs, crate::pg::opt_abi(e), key)? {
+        Derivation::Entry(entry, typid) => {
+            if let Some(dst) = d {
+                derive_from_rs(dst, &entry);
+            }
+            Some(typid)
+        }
+        Derivation::Numbered(typid) => match (d, e) {
+            (Some(dst), Some(e)) => sift_vn_derive_of_rs(rs, e, dst)?.then_some(typid),
+            _ => None,
+        },
+        Derivation::None => None,
+    })
 }
 pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {
     unsafe {

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use sift_plan_ir::query::records::Handle;
 
-use sift_plan_ir::query::reader::NodeReader;
+use sift_plan_ir::query::reader::{ExprReader, NodeReader};
 
 use crate::cte_plan::lateral::{
     is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows, is_raising_lookup_shape,

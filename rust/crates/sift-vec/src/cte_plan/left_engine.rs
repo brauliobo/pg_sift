@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use sift_plan_ir::query::reader::NodeReader;
+use sift_plan_ir::query::reader::{ExprReader, NodeReader};
 
 use crate::cte_plan::left_spine::{
     SPINE_ACT_CONTINUE, SPINE_ACT_SERIES, SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT, SPINE_PROOF_NONEMPTY,

@@ -337,7 +337,6 @@ pg_direct!(pub(crate) add_column(target: Ptr, expr: Ptr, refno: u64) -> () => se
 pg_direct!(pub(crate) cost_target(root: Ptr, target: Ptr) -> () => server::set_pathtarget_cost_width(root.cast(), target.cast()));
 pg_action!(adjust_disabled, sift_ap_adjust_disabled, (path: Borrowed, lhs: Borrowed, rhs: Borrowed));
 pg_call!(sort_operator, sift_ap_sort_operator, (key:Ptr, ty:u64), u64);
-pg_call!(nulls_equal, sift_ap_nulls_equal, (index:Ptr), u64);
 pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
 pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
 pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);

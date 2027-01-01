@@ -535,13 +535,6 @@ pub(crate) fn scope_route(a: *mut PgNode) -> [u64; 4] {
     [nx, ky, sm, 0]
 }
 
-pub(crate) fn resolver(a: u64) -> (*mut PgNode, *mut PgNode, bool) {
-    let p = u2p(a).cast_const();
-    let column = fd_ptr(p, FD_SIFTAGGRESOLVER_COLUMN);
-    let context = fd_ptr(p, FD_SIFTAGGRESOLVER_CTX);
-    (column, context, fd_get(p, FD_SIFTAGGRESOLVER_ARITH_OK) != 0)
-}
-
 pub(crate) fn relation_source(a: NodeOpt<'_>) -> [u64; 4] {
     let p = a.as_ptr().cast_const();
     fd_batch(
