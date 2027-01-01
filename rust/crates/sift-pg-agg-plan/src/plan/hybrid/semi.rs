@@ -20,6 +20,7 @@ use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{PgBox, exprs};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
@@ -103,24 +104,20 @@ pub(super) fn hybrid_key_set(
     Ok(core::ptr::NonNull::new(arg).filter(|_| ok))
 }
 fn commuted_op(expr: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
-    let op = expr.as_ptr().cast::<PgNode>();
-    let args = pg_fields::op_args(op.cast_const());
-    let a0 = pg_fields::strip((pg_fields::nth(args.cast_const(), 0)).cast()).cast::<PgNode>();
-    let cp = native_ast::copy(op.cast_const())?;
-    if !a0.is_null() && pg_fields::tag(a0.cast_const()) == TAG_VAR {
-        return Ok(cp);
-    }
-    let a1 = pg_fields::strip((pg_fields::nth(args.cast_const(), 1)).cast()).cast::<PgNode>();
-    let opno = (pg_fields::operator(op.cast_const()) & 0xffff_ffff) as u32;
-    if !a1.is_null() && pg_fields::tag(a1.cast_const()) == TAG_VAR {
-        let comm = native_ast::commutator(u32::from(opno))? as u32;
-        if comm != 0 {
-            let _ = jsonb::set_op(crate::pg::node_ptr(cp), u64::from(comm))?;
-            let swapped = ast::list2(native_ast::nth(args.cast_const(), 1), pg_fields::nth(args.cast_const(), 0))?;
-            let _ = jsonb::set_opexpr_args(cp, swapped)?;
+    let (_, call) = expr.operator().ok_or_else(|| SiftError::invariant("only an operator commutes"))?;
+    let (a0, a1) = (call.args().get(0), call.args().get(1));
+    let is_column = |arg: Option<PgRef<'_, sys::Node>>| {
+        arg.and_then(exprs::unrelabeled).is_some_and(|arg| arg.tag() == sys::NodeTag::T_Var)
+    };
+    let mut own = PgBox::copy_of(call)?;
+    if !is_column(a0) && is_column(a1) {
+        let comm = native_ast::commutator(call.opno())? as u32;
+        if let Some((a0, a1)) = a0.zip(a1).filter(|_| comm != 0) {
+            jsonb::set_op(ptr::from_mut(&mut *own).cast(), u64::from(comm))?;
+            own.args = exprs::list_of(&[a1, a0])?.as_ptr().cast();
         }
     }
-    Ok(cp)
+    Ok(u64_p(own.into_raw()))
 }
 pub(super) fn commuted_fold_collation(op: PgRef<'_, sys::Node>) -> Result<u32, SiftError> {
     let q = crate::pg::node_ptr(commuted_op(op)?);
