@@ -171,7 +171,7 @@ pub(crate) fn fetch_row(
         return Ok(false);
     }
     // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel.as_ptr()) };
+    let pages = unsafe { f1_pages(rel) };
     for retry in 0..2 {
         // SAFETY: no other code mutates `st`'s write buffer slice during this lookup.
         if let Some(seg) = unsafe { st.wbufs_mut() }.iter_mut().find(|seg| seg.holds(vb)) {
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut HostRel, st: *mut HostT
 }
 pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: *mut HostRel, seg: *mut CSiftTblSeg, idx: u32) -> u32 {
     // SAFETY: caller passes an open relation and a live `CSiftTblSeg`.
-    unsafe { tbl_pg_val(rel, || wbuf_page_rs(&f1_pages(rel), &mut *seg, idx)) }
+    unsafe { tbl_pg_val(rel, || wbuf_page_rs(&f1_pages(&*rel), &mut *seg, idx)) }
 }
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut HostRel) -> u64 {
     // SAFETY: caller passes an open relation.

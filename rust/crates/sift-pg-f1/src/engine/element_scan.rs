@@ -12,7 +12,7 @@ use crate::host::sift_agg_class;
 use crate::leaf::predicate_hooks::rd_layout_try;
 use crate::root::pg_callbacks::{cur_mcxt, pg_error};
 use crate::store_run::batch::{sift_rs_f1_granules, sift_rs_f1_next};
-use crate::store_run::elem::{elements_in_layout, sift_f1_source_elems, sift_f1_source_units};
+use crate::store_run::elem::{elements_in_layout, sift_f1_source_elems};
 use crate::store_run::open::{f1_source_open_impl, sift_rs_f1_close};
 use crate::store_run::reader_for;
 use core::ffi::c_void;
@@ -87,7 +87,8 @@ impl ElementScan {
         scan.tid_range = spec.tids.is_some();
         (scan.tid_lo, scan.tid_hi) = spec.tids.unwrap_or_default();
         // SAFETY: the caller keeps what `scan` points to alive.
-        let base = unsafe { f1_source_open_impl(McxtRef::from_raw(cur_mcxt()), snap, spec.input, spec.quals, &scan)? };
+        let base =
+            unsafe { f1_source_open_impl(McxtRef::from_raw(cur_mcxt()), snap, spec.input, spec.quals, Some(&scan))? };
         let ncols = spec.input.ncols.max(0) as usize;
         Ok(Self { base, batch: FromZeros::new_zeroed(), ncols, nelems: spec.elems.len() })
     }
@@ -109,14 +110,14 @@ impl ElementScan {
 
     pub fn units_read(&self) -> u64 {
         // SAFETY: `base` is the open source of this scan.
-        unsafe { sift_f1_source_units(self.base.cast()) }
+        unsafe { (*self.base.cast::<crate::abi::src::SiftF1SrcC>()).units_read }
     }
 
     pub fn close(self) -> Result<SiftAggGranCountsC, SiftError> {
         let mut counts = SiftAggGranCountsC::default();
         // SAFETY: `base` is the open source of this scan, which ends here.
         unsafe {
-            sift_rs_f1_granules(self.base, &mut counts)?;
+            sift_rs_f1_granules(&*self.base.cast(), &mut counts)?;
             sift_rs_f1_close(self.base.cast())?;
         }
         Ok(counts)

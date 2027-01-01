@@ -18,7 +18,7 @@ use crate::leaf::pg;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur, rel_meta_info};
 use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::sift_f1_att_leaf;
-use crate::store_run::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
+use crate::store_run::zone::f1_key_scan_impl;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -399,8 +399,14 @@ pub(crate) unsafe fn finish_order(
     let host = if is_table { heap } else { index };
     let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
     if !is_table {
-        unsafe { sift_rs_f1_key_scan(index, keys, nkeys, spec_p.cast(), &mut scan) }?;
-        unsafe { sift_rs_f1_star_prunes(index, star, &mut scan) }?;
+        scan = unsafe {
+            f1_key_scan_impl(
+                &*index,
+                opt_slice(keys.cast(), nkeys.max(0) as usize),
+                Some(spec),
+                star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
+            )?
+        };
     }
     let q_list = if is_table {
         unsafe { (&*quals).clauses }

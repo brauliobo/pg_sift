@@ -595,7 +595,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             let wbufs_copy = tr.wbufs_copy();
             let exact_frac = exact_share(wbufs_copy.iter().map(|s| s.vcap), dead, nunits, u64::from(SIFT_SB_PAGES));
             refresh(host, tr)?;
-            let pages_io = f1_pages(rel);
+            let pages_io = f1_pages(host);
             let mut pages = 0.0f64;
             for seg in tr.wbufs_mut() {
                 load_wbuf_rs(&pages_io, seg)?;

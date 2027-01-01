@@ -10,7 +10,7 @@ use crate::scan::source::ops::{SiftRsColBeginZonesArgs, sift_rs_col_begin_zones,
 use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
-use crate::store_run::prune::sift_rs_f1_source_range;
+use crate::store_run::prune::f1_source_range_impl;
 use crate::store_run::widescan::{colw_ovf_rows_impl, sift_rs_colw_sel_copy};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_f1_source_range(
     range: *const SiftF1RangeC,
     cube: *const sift_abi::handles::SiftF1UnitSink,
 ) {
-    unsafe { pg_global::result(|| sift_rs_f1_source_range(base.cast(), &*range, cube.cast())) };
+    unsafe { pg_global::result(|| f1_source_range_impl(&*base.cast(), &*range, cube.cast())) };
 }
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
@@ -123,7 +123,11 @@ pub unsafe extern "C" fn sift_f1_par_plan(
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,
 ) {
-    unsafe { pg_result(index, || sift_rs_f1_par_plan(heap, index, snap, McxtRef::from_raw(cx), &mut *out)) };
+    unsafe {
+        pg_result(index, || {
+            sift_rs_f1_par_plan(heap.as_ref(), index.as_ref(), snap, McxtRef::from_raw(cx), &mut *out.cast())
+        })
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fetch(
@@ -141,5 +145,5 @@ pub unsafe extern "C" fn sift_f1_open_reader(
     s: *mut sift_abi::handles::SiftF1Src,
     range: *const SiftF1RangeC,
 ) -> *mut c_void {
-    unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_f1_open_reader(s.cast(), range, o)) }
+    unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_f1_open_reader(&*s.cast(), range.as_ref(), o)) }
 }

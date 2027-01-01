@@ -55,7 +55,7 @@ pub(crate) fn promote_sealed(rel: &HostRel, st: &F1TblRel, oldest: u32, vacuum: 
             ..CSiftTblSeg::default()
         };
         // SAFETY: `rel` is open.
-        let mut buffer = SealedBuffer { rel, st, pages: unsafe { f1_pages(rel_ptr) }, entry, seg };
+        let mut buffer = SealedBuffer { rel, st, pages: unsafe { f1_pages(rel) }, entry, seg };
         load_wbuf_rs(&buffer.pages, &mut buffer.seg)?;
         if let Some(unfrozen) = buffer.settled(horizon)? {
             buffer.promote(horizon, unfrozen)?;

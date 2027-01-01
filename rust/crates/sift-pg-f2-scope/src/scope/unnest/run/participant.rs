@@ -248,8 +248,8 @@ impl UnnestParticipant {
         unsafe {
             if !self.u.format1.is_null() {
                 return sift_rs_f1_par_plan(
-                    self.heap,
-                    self.index,
+                    self.heap.as_ref(),
+                    self.index.as_ref(),
                     self.u.snap,
                     McxtRef::from_raw(self.cx),
                     &mut *to.out.cast(),

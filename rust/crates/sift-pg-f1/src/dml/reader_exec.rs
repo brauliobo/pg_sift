@@ -260,7 +260,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     st.tomb_sync_void(host, false);
                     let d = crate::table::f2::pg::dir_copy(st.dir_meta_ptr().cast())?.cast::<SiftDirSnapshotC>();
                     let mut wb = st.wbufs_copy();
-                    let pages = f1_pages(heap);
+                    let pages = f1_pages(host);
                     for s in &mut wb {
                         load_wbuf_rs(&pages, s)?;
                     }

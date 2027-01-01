@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             if (u32::from(e.flags) & SIFT_TBL_SEG_WBUF as u32) != 0 {
                                 let mut seg =
                                     CSiftTblSeg { gen_id: e.generation, hdr: e.header_blk, ..Default::default() };
-                                load_wbuf_rs(&f1_pages(rel), &mut seg)?;
+                                load_wbuf_rs(&f1_pages(&*rel), &mut seg)?;
                                 v[3] = (seg.npages as usize) * BLCKSZ;
                                 v[4] = e.sb_lo as usize;
                                 v[5] = e.sb_hi as usize;
@@ -562,7 +562,6 @@ pub(crate) fn path_stats_rs(
     wovf: &mut [bool],
     wjnull: &mut [bool],
 ) -> Result<(), SiftError> {
-    let rel_ptr = rel.as_ptr();
     let st_raw = st.as_host();
     let l = layout_of_rs(rel, st)?;
     let view = l.view();
@@ -629,7 +628,7 @@ pub(crate) fn path_stats_rs(
     let wbufs = st.wbufs_copy();
 
     // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel_ptr) };
+    let pages = unsafe { f1_pages(rel) };
     let mut rows = RowShredder::new(l)?;
     let mut copy = [0u8; BLCKSZ];
     let mut povf = vec![false; nc.max(1)];

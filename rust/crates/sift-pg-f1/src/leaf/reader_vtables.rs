@@ -3,6 +3,7 @@ use crate::abi::ws::{
     SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC, SiftStoreSchemaC, SiftStoreStatsC,
     SiftUnitZoneC,
 };
+use crate::abi::ws::{par_end_try, par_morsel_begin_try, par_morsel_try, par_unmatched_try};
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
@@ -25,10 +26,7 @@ use crate::scan::SiftColRangeC;
 use crate::store::eng_tbl::{sift_f1_idx_key_leaf, sift_f1_idx_preagg};
 use crate::store_run::batch::sift_rs_f1_granules;
 use crate::store_run::open::sift_rs_f1_close;
-use crate::store_run::par::{
-    sift_rs_f1_par_begin, sift_rs_f1_par_end, sift_rs_f1_par_morsel, sift_rs_f1_par_morsel_begin,
-    sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched, sift_rs_f1_par_zones,
-};
+use crate::store_run::par::{sift_rs_f1_par_begin, sift_rs_f1_par_plan_cb, sift_rs_f1_par_zones};
 use crate::store_run::zone::{
     sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run, sift_rs_f1_zone_scan_table,
 };
@@ -143,14 +141,6 @@ b3_idx_tramp! { val
     sift_b3_idx_seg_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(impl_p.cast(), unit, dim, h);
 }
 macro_rules! b3_misc_tramp {
-    (call $($name:ident($($arg:ident: $ty:ty),* $(,)?) => |$eb:ident| $body:expr;)*) => {
-        $(
-            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) {
-                // SAFETY: caller passes valid scan handle.
-                unsafe { pg_global::call(|$eb| $body) };
-            }
-        )*
-    };
     (rel $($name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] => $body:expr;)*) => {
         $(
             #[allow(clippy::too_many_arguments)]
@@ -171,11 +161,11 @@ macro_rules! b3_misc_tramp {
     };
 }
 
-b3_misc_tramp! { call
-    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => |eb| sift_rs_f1_par_morsel_begin(scan, view, nview, eb);
-    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => |eb| sift_rs_f1_par_morsel(scan, into.cast(), first, n, eb);
-    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_unmatched(scan, eb);
-    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_end(scan, eb);
+b3_idx_tramp! {
+    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => par_morsel_begin_try(scan.cast(), view, nview);
+    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => par_morsel_try(scan.cast(), into.cast(), first, n);
+    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => par_unmatched_try(scan.cast());
+    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => par_end_try(scan.cast());
 }
 
 b3_misc_tramp! { rel
@@ -237,7 +227,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_plan(
     out: *mut SiftParPlanC,
 ) {
     // SAFETY: caller passes valid scan and plan out pointer.
-    unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(scan.cast(), out)) };
+    unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(&*scan.cast(), &mut *out.cast())) };
 }
 pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     scan: *mut sift_abi::handles::SiftAggScan,
@@ -246,7 +236,12 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     out: *mut SiftUnitZoneC,
 ) -> bool {
     // SAFETY: caller passes valid scan, plan, and out pointers.
-    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_par_zones(scan.cast(), plan, attno, out, ok)) }
+    unsafe {
+        pg_global::result_out(false, |ok| {
+            *ok = sift_rs_f1_par_zones(&*scan.cast(), &*plan, attno, out)?;
+            Ok(())
+        })
+    }
 }
 pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     heap: *mut HostRel,
@@ -263,7 +258,7 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
 }
 pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut SiftAggSource, out: *mut SiftAggGranCountsC) {
     // SAFETY: caller passes valid source and counts pointers.
-    unsafe { pg_global::result(|| sift_rs_f1_granules(base.cast(), out)) };
+    unsafe { pg_global::result(|| sift_rs_f1_granules(&*base.cast(), &mut *out)) };
 }
 pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
     // SAFETY: caller passes valid source pointer.

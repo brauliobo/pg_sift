@@ -89,7 +89,7 @@ fn snap_segs_rs(
     map: &mut CSiftTblSeg,
 ) -> Result<u32, SiftError> {
     // SAFETY: `rel` is an open relation.
-    let pages = unsafe { f1_pages(ptr::from_ref(rel).cast_mut()) };
+    let pages = unsafe { f1_pages(rel) };
     let mut total = 0;
     for (w, seg) in wbufs.iter().zip(segs).rev() {
         *seg = CSiftTblScanSeg { generation: w.gen_id, hdr: w.hdr, vbase: w.vbase, vcap: w.vcap as u16, npages: 0 };

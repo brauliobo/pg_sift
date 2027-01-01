@@ -246,7 +246,7 @@ pub(crate) fn rec_flag(
 ) -> Result<(), SiftError> {
     let vb = u64::from(tid.block());
     // SAFETY: `rel` is open and no other code borrows `st`'s write buffers here.
-    let (pages, segs) = unsafe { (f1_pages(rel.as_ptr()), st.wbufs_mut()) };
+    let (pages, segs) = unsafe { (f1_pages(rel), st.wbufs_mut()) };
     let Some(seg) = segs.iter_mut().find(|seg| seg.holds(vb)) else {
         return Ok(());
     };
@@ -395,7 +395,7 @@ pub(crate) fn close_wbuf(rel: &HostRel, st: &F1TblRel, minpages: u32) -> Result<
     };
     let act_gen = act.generation;
     // SAFETY: `rel` is open and no other code borrows `st`'s write buffers here.
-    let (pages, segs) = unsafe { (f1_pages(rel.as_ptr()), st.wbufs_mut()) };
+    let (pages, segs) = unsafe { (f1_pages(rel), st.wbufs_mut()) };
     for seg in segs.iter_mut().filter(|seg| seg.gen_id == act_gen) {
         load_wbuf_rs(&pages, seg)?;
         if seg.npages < minpages {

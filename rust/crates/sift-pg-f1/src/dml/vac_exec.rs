@@ -169,7 +169,7 @@ fn relation_vacuum_rs(
         if st.initialized.get() {
             st.tomb_sync_all_res(rel, true)?;
             // SAFETY: `rel` is open.
-            let pages = unsafe { f1_pages(rel_ptr) };
+            let pages = unsafe { f1_pages(rel) };
             for mut seg in st.wbufs_copy() {
                 load_wbuf_rs(&pages, &mut seg)?;
                 for &blk in &seg.page[..seg.npages as usize] {
