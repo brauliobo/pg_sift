@@ -1,4 +1,4 @@
-187154
+187155
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -15,3 +15,4 @@
 +4	aggregate: parallel unnest: give no element of a granule that was skipped
 +11	bug fix: the slab flush takes the row layout from its caller again
 +112	bug fix: load plan part lists within the backend cache budget
++1	storage: manifest: restore C export of sift_rs_pack_assign_bins for scaling gate
