@@ -1,5 +1,5 @@
 use crate::abi::vec::CSiftVec;
-use crate::common::{status, vec_int_at};
+use crate::common::vec_int_at;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::leaf::spill_stream::{
     sift_r3_rw_acc_op, sift_r3_rw_gpu_mode, sift_r3_rw_held_next, sift_r3_rw_hold_groups, sift_r3_rw_row_prepare,
@@ -8,13 +8,13 @@ use crate::leaf::spill_stream::{
 use crate::pipe::stream_exec::CSiftAggFifo;
 use crate::spill::group_abi::{aggk_hash1, set_at, sift_agg_genkeys_is, sift_r3_sp_agg_class};
 use crate::spill::group_ops::{group_states_spill, native_group_spill_all};
-use crate::spill::key_sort::KeySort;
+use crate::spill::key_sort::SpillKeySort;
 use crate::spill::set::SpillPartitions;
 use crate::views::VecView;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SAGG_MAX, SAGG_MIN, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
-use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::HostSlot;
 use sift_agg_exec::spilled_rows::{Cell, ColumnKind, RowBatch, RowWriter, Spread, must_sort};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -65,7 +65,7 @@ pub struct SpilledRows {
     waiting: Vec<Level>,
     pub(super) batch: RowBatch,
     /// The rows of a file that spreading does not split. `sorting` holds while a caller has taken it out.
-    pub(super) sort: Option<KeySort>,
+    pub(super) sort: Option<SpillKeySort>,
     pub(super) sorting: bool,
     puts: u64,
     bytes: u64,

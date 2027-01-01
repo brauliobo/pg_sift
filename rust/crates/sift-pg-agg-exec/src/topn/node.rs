@@ -15,7 +15,7 @@ use crate::topn::batch::sift_agg_topn_table_open;
 use crate::topn::explain::explain_node;
 use crate::topn::plan::{count_value, leading_key_ordered, sift_agg_topn_spec_unpack, tournament_keys_ok};
 use crate::topn::sorted::SortedRows;
-use crate::topn::won::{Source, WonRows};
+use crate::topn::won::{TopNSource, WonRows};
 use core::ffi::{CStr, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList};
@@ -28,12 +28,12 @@ use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RelFields, 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, CustomScan, ExprState, List};
 
-const NAME: &CStr = c"Sift Top-N";
+const PATH_NAME: &CStr = c"Sift Top-N";
 
 #[unsafe(no_mangle)]
 pub static sift_agg_topn_plan_methods: NodeScanMethods = NodeScanMethods::new::<TopNState>();
 #[unsafe(no_mangle)]
-pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(NAME);
+pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(PATH_NAME);
 
 /// The lists that the planner leaves in `custom_private`: the packed query, the columns to return and the filter.
 struct PlanLists {
@@ -84,7 +84,7 @@ enum Rows {
 }
 
 #[derive(Debug)]
-pub(super) struct Run {
+pub(super) struct TopNRun {
     memory: McxtRef<'static>,
     skip: i64,
     rows: Rows,
@@ -92,7 +92,7 @@ pub(super) struct Run {
     pub(super) resources: *mut c_void,
 }
 
-impl Run {
+impl TopNRun {
     pub(super) const fn won(&self) -> Option<&WonRows> {
         match &self.rows {
             Rows::Won(won) => Some(won),
@@ -143,11 +143,11 @@ pub struct TopNState {
     attnos: Vec<i16>,
     quals: *mut PgList,
     offset: *mut ExprState,
-    run: Option<Run>,
+    run: Option<TopNRun>,
 }
 
 impl TopNState {
-    fn start(&mut self, node: &PgCustomScanState) -> Result<Run, SiftError> {
+    fn start(&mut self, node: &PgCustomScanState) -> Result<TopNRun, SiftError> {
         fast_phase(16);
         let (executor, exprs, slot) = (node.executor()?, node.expressions()?, node.slot()?);
         let snap = executor.snapshot().map_or(ptr::null_mut(), |s| s.as_ptr());
@@ -170,7 +170,7 @@ impl TopNState {
         // SAFETY: `source` is open and `snap` is the query's snapshot.
         guard(|| unsafe { sift_agg_source_enter(source, spec.is_table, snap) })?;
         let memory = executor.memory().child(c"sift agg topn")?;
-        // SAFETY: `Run::end` deletes `memory` before PostgreSQL frees the query memory.
+        // SAFETY: `TopNRun::end` deletes `memory` before PostgreSQL frees the query memory.
         let memory: McxtRef<'static> = unsafe { McxtRef::from_raw(memory.as_ptr()) };
         // SAFETY: `inp` and `executor` are live.
         unsafe { sift_agg_input_bind(&raw mut inp, executor.as_ptr()) };
@@ -208,7 +208,7 @@ impl TopNState {
                 spec.rows = rows;
                 // SAFETY: `open_fn` fills `CSiftAggTopNSource` with valid callbacks when it returns true.
                 unsafe {
-                    Source::open(spec.indexoid, |dst| {
+                    TopNSource::open(spec.indexoid, |dst| {
                         Ok(guard(|| {
                             open_fn(executor.as_ptr(), self.spec.as_ptr(), &raw const inp, qptr, self.quals, dst)
                         })?)
@@ -227,7 +227,7 @@ impl TopNState {
             let mut sorted =
                 unsafe { SortedRows::read(memory, spec, executor, &inp, qptr.cast(), &self.attnos, budget)? };
             sorted.skip(skip)?;
-            return Ok(Run {
+            return Ok(TopNRun {
                 memory,
                 skip,
                 rows: Rows::Sorted(sorted),
@@ -273,7 +273,7 @@ impl TopNState {
         }
         // SAFETY: `source` was opened above; close it with NoLock.
         guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
-        // SAFETY: `Run::end` drops `WonRows` before PostgreSQL frees the node's slot.
+        // SAFETY: `TopNRun::end` drops `WonRows` before PostgreSQL frees the node's slot.
         let static_slot: &'static HostSlot = unsafe { &*slot.as_ptr() };
         let mut won = WonRows::new(memory, spec, won_source, static_slot, budget / 4)?;
         let resources = if report {
@@ -288,12 +288,12 @@ impl TopNState {
         };
         skip -= won.source().skipped() as i64;
         won.rewind(skip as u64)?;
-        Ok(Run { memory, skip, rows: Rows::Won(won), gpu, resources })
+        Ok(TopNRun { memory, skip, rows: Rows::Won(won), gpu, resources })
     }
 }
 
 impl CustomNode for TopNState {
-    const NODE_NAME: &'static CStr = NAME;
+    const NODE_NAME: &'static CStr = PATH_NAME;
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
         #[cfg(feature = "testing")]

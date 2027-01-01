@@ -289,7 +289,7 @@ pub(super) fn join_sources(root: *mut sift_abi::HostPlannerInfo) -> Result<JoinS
     Ok(JoinSources { scored: js.scored, op_rels: js.op_rels, aggregate: js.aggregate })
 }
 #[derive(Default)]
-pub(super) struct GroupKeys {
+pub(super) struct RankGroupKeys {
     pub valid: bool,
     pub planner: *mut sift_abi::HostPlannerInfo,
     pub source: *mut c_void,
@@ -302,8 +302,8 @@ pub(super) fn group_keys(
     root: *mut sift_abi::HostPlannerInfo,
     input: *mut c_void,
     output: *mut c_void,
-) -> Result<GroupKeys, SiftError> {
-    let mut result: GroupKeys = Default::default();
+) -> Result<RankGroupKeys, SiftError> {
+    let mut result: RankGroupKeys = Default::default();
     let info = host::agg_query(root, input, output);
     if !info.eligible || pg_try(|| unsafe { bms_membership(info.relids) })? != pg_layout().bms_singleton {
         result.valid = false;

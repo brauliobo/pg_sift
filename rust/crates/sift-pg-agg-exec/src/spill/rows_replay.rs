@@ -3,7 +3,7 @@ use crate::group::abi::CSiftAggGroup;
 use crate::leaf::spill_stream::{sift_r3_rw_group_finish, sift_r3_rw_update_set};
 use crate::shared::exec_abi_vec::CSiftVecParts;
 use crate::spill::group::native_group_reset_state;
-use crate::spill::key_sort::KeySort;
+use crate::spill::key_sort::SpillKeySort;
 use crate::spill::rows::{RowFile, rows_of, rows_unlock};
 use core::ffi::c_void;
 use core::ptr;
@@ -70,9 +70,9 @@ unsafe fn use_file(g: *mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFi
         use_batch(g, batch)
     }
 }
-unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<KeySort, SiftError> {
+unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
     // SAFETY: the group ends the sort before its memory goes.
-    let mut sort = unsafe { KeySort::begin((*g).cx, ((*g).budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
+    let mut sort = unsafe { SpillKeySort::begin((*g).cx, ((*g).budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
     let rows = file.open()?;
     while let Some((hash, row)) = rows.next()? {
         sort.put(hash, row)?;
@@ -81,7 +81,7 @@ unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<KeySo
     Ok(sort)
 }
 /// Uses the rows with the next hash.
-unsafe fn use_next_key(g: *mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut KeySort) -> Result<(), SiftError> {
+unsafe fn use_next_key(g: *mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut SpillKeySort) -> Result<(), SiftError> {
     let mut key = None;
     while let Some((hash, row)) = sort.next()? {
         if *key.get_or_insert(hash) != hash {

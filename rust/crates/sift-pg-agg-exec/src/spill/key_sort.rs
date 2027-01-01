@@ -16,7 +16,7 @@ const HEAD: usize = HEAD_WORDS * size_of::<u64>();
 const VALUE_HEADER: usize = 4;
 /// Rows in the order of the hashes of their keys. Rows with the same hash stay in the order they came in.
 #[derive(Debug)]
-pub struct KeySort {
+pub struct SpillKeySort {
     state: *mut Tuplesortstate,
     record: Vec<u64>,
     rows: u64,
@@ -24,7 +24,7 @@ pub struct KeySort {
     last: Option<(u64, *const [u8])>,
     again: bool,
 }
-impl KeySort {
+impl SpillKeySort {
     /// # Safety
     /// The current memory context after `switch(cx)` must be live, and stay so for as long as the value is used. What
     /// a value that is not ended still holds goes away with `cx`.

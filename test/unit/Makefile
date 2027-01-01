@@ -117,7 +117,7 @@ $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(SIFT_RS_LIB) $(SIFT_RS_S
 
 # 2 GB and more each under TSan (up to 9 GB, core/f2/fsm), measured one at a time on the 16 GB runner of ci-san.yml: four of them at once were killed for
 # memory there. The others stay under 2 GB, so -j4 of them and one of these at a time both fit
-HEAVY    = agg/ht/core agg/par/sink_limit agg/spill \
+HEAVY    = agg/ht/core agg/par/sink_limit \
            agg/star/exec
 
 compile: $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))

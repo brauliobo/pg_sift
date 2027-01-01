@@ -23,12 +23,12 @@ use sift_planner::tourn_sched::SiftTournStats;
 
 /// An open source of rows in the order of the keys.
 #[derive(Debug)]
-pub(super) struct Source {
+pub(super) struct TopNSource {
     relid: u32,
     at: CSiftAggTopNSource,
 }
 
-impl Source {
+impl TopNSource {
     /// The source that `open` fills, or `None` when it can not give the rows of this query.
     ///
     /// # Safety
@@ -106,7 +106,7 @@ impl Source {
 struct Tournament(NonNull<CSiftTournament>);
 
 impl Tournament {
-    fn run(memory: McxtRef<'_>, spec: &CSiftAggTopNSpec, source: &Source, budget: u64) -> Result<Self, SiftError> {
+    fn run(memory: McxtRef<'_>, spec: &CSiftAggTopNSpec, source: &TopNSource, budget: u64) -> Result<Self, SiftError> {
         let shape = CSiftTournSpec {
             nkeys: spec.nkeys as u8,
             keys: spec.order,
@@ -155,7 +155,7 @@ impl Tournament {
 /// The winners, fetched in groups by address, so the table is read in one direction.
 #[derive(Debug)]
 pub(super) struct WonRows {
-    source: Source,
+    source: TopNSource,
     tournament: Tournament,
     memory: McxtRef<'static>,
     kept: OwnedTupleSlot<'static>,
@@ -168,7 +168,7 @@ impl WonRows {
     pub(super) fn new(
         memory: McxtRef<'static>,
         spec: &CSiftAggTopNSpec,
-        source: Source,
+        source: TopNSource,
         slot: &'static HostSlot,
         budget: u64,
     ) -> Result<Self, SiftError> {
@@ -183,7 +183,7 @@ impl WonRows {
         })
     }
 
-    pub(super) const fn source(&self) -> &Source {
+    pub(super) const fn source(&self) -> &TopNSource {
         &self.source
     }
 

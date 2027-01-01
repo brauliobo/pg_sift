@@ -30,7 +30,7 @@ fn made<T>(raw: *mut T, what: &str) -> Result<NonNull<T>, SiftError> {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Column {
+struct SortColumn {
     attno: i16,
     typid: u32,
     typmod: i32,
@@ -38,14 +38,14 @@ struct Column {
     collation: Option<u32>,
 }
 
-impl Column {
+impl SortColumn {
     const fn of_type(typid: u32) -> Self {
         Self { attno: 0, typid, typmod: -1, collation: None }
     }
 }
 
 /// A descriptor in the current memory.
-fn describe(columns: &[Column]) -> Result<NonNull<PgTupleDesc>, SiftError> {
+fn describe(columns: &[SortColumn]) -> Result<NonNull<PgTupleDesc>, SiftError> {
     // SAFETY: the descriptor is new and has a place for each column.
     let desc = guard(|| unsafe {
         let desc = pg::CreateTemplateTupleDesc(columns.len() as c_int);
@@ -134,7 +134,7 @@ enum Key {
 
 /// Reads the sort keys of a row: columns, and expressions over columns.
 #[derive(Debug)]
-struct KeyReader {
+struct SortKeyReader {
     columns: Vec<i16>,
     slot: OwnedTupleSlot<'static>,
     keys: Vec<Key>,
@@ -143,17 +143,17 @@ struct KeyReader {
 
 /// Gives the place of a column in the row that the key expressions read, and adds the column when it is new.
 unsafe extern "C" fn place_column(columns: *mut c_void, var: *const c_void) -> c_int {
-    // SAFETY: `KeyReader::new` passes its list, and `sift_plan_row` a column of the expression.
-    let (columns, var) = unsafe { (&mut *columns.cast::<Vec<Column>>(), &*var.cast::<pg::Var>()) };
+    // SAFETY: `SortKeyReader::new` passes its list, and `sift_plan_row` a column of the expression.
+    let (columns, var) = unsafe { (&mut *columns.cast::<Vec<SortColumn>>(), &*var.cast::<pg::Var>()) };
     let known = columns.iter().position(|column| column.attno == var.varattno);
     known.unwrap_or_else(|| {
         let (attno, typid, typmod) = (var.varattno, var.vartype, var.vartypmod);
-        columns.push(Column { attno, typid, typmod, collation: Some(var.varcollid) });
+        columns.push(SortColumn { attno, typid, typmod, collation: Some(var.varcollid) });
         columns.len() - 1
     }) as c_int
 }
 
-impl KeyReader {
+impl SortKeyReader {
     /// `attnos` has the column of each key, or 0 for an expression.
     fn new(
         memory: McxtRef<'static>,
@@ -161,10 +161,14 @@ impl KeyReader {
         executor: &PgExecutorState,
         attnos: &[i16],
     ) -> Result<Self, SiftError> {
-        let mut columns: Vec<Column> = Vec::new();
+        let mut columns: Vec<SortColumn> = Vec::new();
         let mut keys = Vec::with_capacity(attnos.len());
         for (at, &attno) in attnos.iter().enumerate().filter(|&(_, &attno)| attno != 0) {
-            columns.push(Column { attno, collation: Some(spec.collation[at]), ..Column::of_type(spec.key[at].typid) });
+            columns.push(SortColumn {
+                attno,
+                collation: Some(spec.collation[at]),
+                ..SortColumn::of_type(spec.key[at].typid)
+            });
         }
         let mut read = 0..columns.len();
         for at in 0..attnos.len() {
@@ -280,7 +284,7 @@ struct Fetched {
 pub(super) struct SortedRows {
     relation: Relation,
     sort: NonNull<CSiftBlockSort>,
-    keys: KeyReader,
+    keys: SortKeyReader,
     current: OwnedTupleSlot<'static>,
     last: OwnedTupleSlot<'static>,
     same: Vec<SameKey>,
@@ -317,7 +321,7 @@ impl SortedRows {
             };
             let count = spec.nkeys as usize;
             let attnos: Vec<i16> = (0..count).map(attno).collect();
-            let keys = KeyReader::new(memory, spec, executor, &attnos)?;
+            let keys = SortKeyReader::new(memory, spec, executor, &attnos)?;
             let same = spec.sortop.iter().zip(&spec.collation).take(count);
             let same =
                 same.map(|(&operator, &collation)| SameKey::new(operator, collation)).collect::<Result<_, _>>()?;
@@ -332,9 +336,10 @@ impl SortedRows {
                 )
             });
             let outputs = outputs.collect();
-            let mut carried: Vec<Column> = spec.key[..count].iter().map(|key| Column::of_type(key.typid)).collect();
+            let mut carried: Vec<SortColumn> =
+                spec.key[..count].iter().map(|key| SortColumn::of_type(key.typid)).collect();
             if !fetched.is_empty() {
-                carried.push(Column::of_type(INT8OID));
+                carried.push(SortColumn::of_type(INT8OID));
             }
             let carried = describe(&carried)?;
             let positions: Vec<i16> = (1..).take(count).collect();

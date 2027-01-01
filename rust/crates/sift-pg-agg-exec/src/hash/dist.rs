@@ -13,7 +13,7 @@ const DIST_CHUNK_BITS: u32 = 32;
 const DIST_CHUNK_MAX: u64 = 512u64 << 20;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct Entry {
+struct DistinctEntry {
     hash: u64,
     len: u32,
     pad: u32,
@@ -21,7 +21,7 @@ struct Entry {
 /// The distinct values of one group, in the memory of `cxt`.
 ///
 /// The `cap` cells hold the values themselves, 0 for a free one. In a `wide` set the values are byte strings: a cell is
-/// one more than the place of an `Entry` in the chunks, and the bytes follow the entry.
+/// one more than the place of an `DistinctEntry` in the chunks, and the bytes follow the entry.
 #[derive(Debug)]
 pub struct DistSet {
     cells: *mut u64,
@@ -123,7 +123,7 @@ impl DistSet {
         // under `&mut self`, and what is in them never changes.
         unsafe {
             let chunk = *self.chunk.add((at >> DIST_CHUNK_BITS) as usize);
-            let entry = chunk.add((at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize).cast::<Entry>();
+            let entry = chunk.add((at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize).cast::<DistinctEntry>();
             ((*entry).hash, opt_slice(entry.add(1).cast(), (*entry).len as usize))
         }
     }
@@ -215,14 +215,14 @@ impl DistSet {
     /// Stores a byte string and gives its cell.
     fn put(&mut self, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> {
         let len = u32::try_from(bytes.len()).map_err(|_| SiftError::invariant("a distinct value of over 4 GB"))?;
-        let size = align_up(size_of::<Entry>() + bytes.len(), 8);
+        let size = align_up(size_of::<DistinctEntry>() + bytes.len(), 8);
         self.arena_room(size as u64)?;
         let last = self.nchunk as usize - 1;
         let at = ((last as u64) << DIST_CHUNK_BITS) + self.arena_used;
         // SAFETY: `arena_room` left `size` bytes free behind `arena_used`, which is a multiple of eight.
         unsafe {
-            let entry = (*self.chunk.add(last)).add(self.arena_used as usize).cast::<Entry>();
-            entry.write(Entry { hash, len, pad: 0 });
+            let entry = (*self.chunk.add(last)).add(self.arena_used as usize).cast::<DistinctEntry>();
+            entry.write(DistinctEntry { hash, len, pad: 0 });
             sift_pg_base::guard::write_slice(entry.add(1).cast(), bytes);
         }
         self.arena_used += size as u64;

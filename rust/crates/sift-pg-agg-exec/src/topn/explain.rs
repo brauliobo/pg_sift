@@ -7,7 +7,7 @@ use crate::host::{
     sift_agg_explain_count, sift_agg_explain_index, sift_explain_begin, sift_explain_end, sift_explain_int,
     sift_explain_resource, sift_progress_explain,
 };
-use crate::topn::node::Run;
+use crate::topn::node::TopNRun;
 use crate::topn::plan::{topn_bound, topn_explain};
 use crate::topn::won::WonRows;
 use core::ffi::CStr;
@@ -19,7 +19,11 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::{PgError, guard};
 
-pub(super) fn explain_node(spec: &CSiftAggTopNSpec, run: Option<&Run>, out: &PgExplainState) -> Result<(), PgError> {
+pub(super) fn explain_node(
+    spec: &CSiftAggTopNSpec,
+    run: Option<&TopNRun>,
+    out: &PgExplainState,
+) -> Result<(), PgError> {
     let (es, analyze, verbose) = (out.as_ptr(), out.analyze(), out.verbose());
     // SAFETY: `es` is live and `spec` is owned by the node.
     guard(|| unsafe { sift_agg_explain_index(es, spec.indexoid, spec.is_table) })?;
@@ -40,7 +44,7 @@ pub(super) fn explain_node(spec: &CSiftAggTopNSpec, run: Option<&Run>, out: &PgE
         // SAFETY: `es` is live and `resources` is null or belongs to the run.
         guard(|| unsafe { sift_progress_explain(es, fast_phase(18) as i32, resources.cast()) })?;
     }
-    if let Some(won) = run.and_then(Run::won) {
+    if let Some(won) = run.and_then(TopNRun::won) {
         if won.source().global_order() {
             out.text(c"Read Order", c"Global index order")?;
         }
