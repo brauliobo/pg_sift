@@ -29,9 +29,7 @@ pub fn exists_join(
 ) -> Result<bool, SiftError> {
     unsafe { sift_agg_exists_join(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
 }
-pub fn exists_subplan(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::ile::exists_plan::exists_subplan_impl(crate::pg::u64_const::<sift_abi::PgNode>(a))?.cast_mut())
-}
+pub(crate) use crate::ile::exists_plan::exists_plan as exists_subplan;
 pub fn exists_exists_split(
     root: PgRef<'_, PlannerInfo>,
     sh: &mut CSiftAggJoinShape,

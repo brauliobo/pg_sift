@@ -92,11 +92,12 @@ fn shape_ok(
     if !join_clauses(root_r, base, sh)? {
         return Ok(None);
     }
+    let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     if !rows {
         crate::ile::exists_split::exists_collect_filter_dims_impl(
-            root.cast(),
-            output_rel.as_ptr().cast(),
-            extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast()),
+            planner,
+            output_rel.cast::<sys::RelOptInfo>().ok_or_else(|| SiftError::invariant("expected output relation"))?,
+            extra,
             sh,
         )?;
     }
@@ -113,7 +114,7 @@ fn shape_ok(
             return Ok(None);
         }
     }
-    if !crate::ile::exists_split::exists_main_unique_impl(root.cast(), sh)? || list_len(sh.resid)? > 64 {
+    if !crate::ile::exists_split::exists_main_unique_impl(planner, sh)? || list_len(sh.resid)? > 64 {
         return Ok(None);
     }
     join_elem_keys_late(root_r, sh)?;

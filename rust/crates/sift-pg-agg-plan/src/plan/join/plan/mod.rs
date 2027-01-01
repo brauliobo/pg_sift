@@ -523,7 +523,7 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
 pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     use crate::ile::exists_split::{
-        SAGG_TEST_ROW_FILTER, exists_main_unique_impl, exists_test_dim_of_impl, exists_test_subplan_impl, run_test_dim,
+        exists_main_unique_impl, exists_test_dim_of_impl, exists_test_subplan_impl, run_test_dim,
     };
     let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     let sh_ptr = ptr::from_mut(sh).cast::<sift_abi::PgNode>();
@@ -544,7 +544,7 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
         let restriction =
             unsafe { PgRef::from_raw(ri.cast()) }.ok_or_else(|| SiftError::invariant("missing join clause"))?;
         if join_host::ext::exists_join_clause(planner, sh, restriction)?
-            || (!sh.elem.is_null() && !exists_test_subplan_impl(root.cast(), sh, ri)?.is_null())
+            || (!sh.elem.is_null() && exists_test_subplan_impl(planner, sh, restriction)?.is_some())
         {
             exists.set(list_append(exists.get(), clause)?);
             return Ok(true);
@@ -566,13 +566,9 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
         )
         .of::<sys::RestrictInfo>()
         {
-            let ri = restriction.as_ptr().cast();
-            let cl = join_host::structs::restriction(ri, 0)?[0];
             if !(join_host::ext::exists_join(planner, sh, restriction)?
-                || (!sh.elem.is_null()
-                    && !sh.semi
-                    && run_test_dim(root.cast(), sh, ri, ptr::null(), SAGG_TEST_ROW_FILTER)?)
-                || (!join_host::ext::exists_subplan(cl)?.is_null()
+                || (!sh.elem.is_null() && !sh.semi && run_test_dim(planner, sh, restriction)?)
+                || (restriction.clause().and_then(join_host::ext::exists_subplan).is_some()
                     && join_host::ext::exists_exists_split(planner, sh, restriction)?))
             {
                 return Ok(false);
@@ -587,14 +583,11 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
             let mut trial = *sh;
             if sh.elem.is_null()
                 && join_host::ext::exists_join(planner, &mut trial, restriction)?
-                && exists_main_unique_impl(root.cast(), &trial)?
+                && exists_main_unique_impl(planner, &trial)?
             {
                 *sh = trial;
                 sh.sub_qual = ri.cast_const().cast();
-            } else if !sh.elem.is_null()
-                && !sh.semi
-                && run_test_dim(root.cast(), &mut trial, ri, ptr::null(), SAGG_TEST_ROW_FILTER)?
-            {
+            } else if !sh.elem.is_null() && !sh.semi && run_test_dim(planner, &mut trial, restriction)? {
                 *sh = trial;
             }
         }
@@ -627,7 +620,9 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
                 let r0 = join_host::structs::restriction(ri, 0)?;
                 if ((r0[1] >> 3) & 1) == 0
                     && exists_test_dim_of_impl(sh.test_dims.cast(), ri)?.is_null()
-                    && join_host::ext::exists_subplan(r0[0])?.is_null()
+                    && PgRef::from_raw(crate::pg::u64_const::<sys::Node>(r0[0]))
+                        .and_then(join_host::ext::exists_subplan)
+                        .is_none()
                     && crate::ile::safety::planned_expr_may_raise_after_impl(
                         root.cast(),
                         crate::pg::node_ptr(r0[0]),
