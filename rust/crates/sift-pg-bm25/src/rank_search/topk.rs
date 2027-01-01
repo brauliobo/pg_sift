@@ -488,7 +488,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                 let live = if theta > f32::NEG_INFINITY {
                     block_live_rs(p_c, &r.seg[s], b, theta)
                 } else {
-                    crate::rank_abi::BLOCK_BITS as u32
+                    crate::rank_abi::BLOCK_PAGE_MASK as u32
                 };
                 if live == 0 {
                     (*r.plan).stats.blocks_skipped += 1;

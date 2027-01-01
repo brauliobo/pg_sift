@@ -297,12 +297,12 @@ pub(crate) fn sum_margin(nleaves: c_int, x: f32) -> f32 {
     let factor = if diff > (1.0 / 65536.0) { diff } else { 1.0 / 65536.0 };
     x.abs() * (factor as f32)
 }
-pub(crate) const BLOCK_BITS: u64 = (1 << SIFT_BLK_PAGES) - 1;
+pub(crate) const BLOCK_PAGE_MASK: u64 = (1 << SIFT_BLK_PAGES) - 1;
 
 #[inline]
 pub(crate) fn block_pages(pages: &[u64], block: usize) -> u64 {
     let first = block * SIFT_BLK_PAGES;
-    (pages[first / 64] >> (first % 64)) & BLOCK_BITS
+    (pages[first / 64] >> (first % 64)) & BLOCK_PAGE_MASK
 }
 
 #[inline]
@@ -330,7 +330,7 @@ pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta
             if u.ub[b] > 0.0 && u.ub[b] <= theta && block_pages(pages, b) != 0 {
                 p.stats.blocks_skipped += 1;
             }
-            pages[first / 64] &= !(BLOCK_BITS << (first % 64));
+            pages[first / 64] &= !(BLOCK_PAGE_MASK << (first % 64));
         }
     }
     pages.iter().any(|&word| word != 0)
