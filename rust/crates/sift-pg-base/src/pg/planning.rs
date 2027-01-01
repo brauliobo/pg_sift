@@ -66,6 +66,16 @@ impl<'p> Planning<'p> {
         unsafe { PgRef::from_raw(raw) }
     }
 
+    /// A required argument of this hook.
+    ///
+    /// # Safety
+    /// As for `given`, the object and its contents live for this call.
+    #[inline]
+    pub unsafe fn required<T>(self, raw: *const T) -> Result<PgRef<'p, T>, SiftError> {
+        // SAFETY: the hook owns the argument for the lifetime of this planning call.
+        unsafe { super::planner::live(raw) }
+    }
+
     /// The node that `make` creates with functions of PostgreSQL, in the memory of this call. An error of PostgreSQL comes back as a value.
     ///
     /// # Safety

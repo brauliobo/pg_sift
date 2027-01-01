@@ -18,8 +18,8 @@ use crate::plan::hybrid::semi::{
 };
 use crate::plan::s1::host::{S1Io, pg_make_const};
 use core::ffi::c_int;
+use sift_abi::PgNode;
 use sift_abi::pg::{FLOAT8OID, NUMERICOID};
-use sift_abi::{PgList, PgNode};
 use sift_col_am::hybrid_quals::run_hybrid_qual_pushable;
 use sift_col_am::hybrid_semi::run_exists_as_arrays;
 use sift_cost::hybrid_cost::{
@@ -69,32 +69,15 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     }
     pg_node_list(&vals, false)
 }
-fn initplan_info(root: PgRef<'_, sys::PlannerInfo>, pid: u64) -> Result<(bool, i64, f64), SiftError> {
-    let lists = crate::plan::s1::hybrid::plannerinfo_init_plans_fields(raw(root))?;
-    let (init_plans, subplans) = (lists.0.cast::<PgList>(), lists.1.cast::<PgList>());
-    let ni = pg_fields::length(init_plans.cast_const()) as i64;
-    for i in 0..ni {
-        let sp = pg_fields::nth(init_plans.cast_const(), i);
-        let r = crate::plan::s1::hybrid::contains_int(sp, pid)?;
-        if r.0 != 0 {
-            let pl = pg_fields::nth(subplans.cast_const(), (r.1 as i64) - 1);
-            let mut io_f: [f64; 4] = [0.0; 4];
-            let io_out = crate::plan::s1::hybrid::const_value(pl, &mut io_f)?;
-            return Ok((io_out.0 != 0, io_out.1 as i64, io_f[0]));
-        }
-    }
-    Ok((false, 0, 0.0))
+fn initplan_info(root: PgRef<'_, sys::PlannerInfo>, param: Option<PgRef<'_, sys::Node>>) -> Option<(Option<i64>, f64)> {
+    let plan = crate::ile::init_plan_of(root, param?.cast()?)?;
+    let index = usize::try_from(plan.plan_id()).ok()?.checked_sub(1)?;
+    let node = root.glob()?.subplans().get(index)?;
+    let limit = node.cast::<sys::Limit>().and_then(|l| l.limit_count()).and_then(|n| n.cast::<sys::Const>());
+    Some((limit.map(|c| c.constvalue() as i64), node.cast::<sys::Plan>()?.plan_rows()))
 }
-fn min_path_cost(rel: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<f64, SiftError> {
-    let mut best = f64::MAX;
-    for path in rel.into_iter().flat_map(|rel| rel.pathlist().of::<sys::Path>()) {
-        let mut io_f: [f64; 4] = [0.0; 4];
-        crate::plan::s1::hybrid::path_total(raw(path), &mut io_f)?;
-        if io_f[0] < best {
-            best = io_f[0];
-        }
-    }
-    Ok(best)
+fn min_path_cost(rel: Option<PgRef<'_, sys::RelOptInfo>>) -> f64 {
+    rel.into_iter().flat_map(|r| r.pathlist().of::<sys::Path>()).map(|path| path.total_cost()).fold(f64::MAX, f64::min)
 }
 struct S1HybPlanHost<'a> {
     root: PgRef<'a, sys::PlannerInfo>,
@@ -116,17 +99,17 @@ fn node_ptr<T>(node: Option<PgRef<'_, T>>) -> *mut PgNode {
     node.map_or(ptr::null_mut(), raw)
 }
 impl S1HybPlanHost<'_> {
-    fn shape(&self, for_agg: bool) -> Result<(u64, u64, u64, u64), SiftError> {
-        crate::plan::s1::hybrid::plan_shape(
-            raw(self.root),
-            raw(self.rel),
-            node_ptr(self.out),
-            node_ptr(self.rte),
-            i64::from(for_agg),
-        )
+    fn having(&self) -> Option<PgRef<'_, sys::Node>> {
+        self.extra.and_then(crate::plan::host::rewrite::group_having)
     }
-    fn col_holds_var(&self, ix: u64, colrel: u64, v: PgRef<'_, sys::Var>) -> Result<bool, SiftError> {
-        let v = raw(v);
+    fn single_relation(&self) -> bool {
+        self.root.all_baserels().iter().take(2).count() == 1
+    }
+    fn is_partition(&self) -> Result<bool, SiftError> {
+        // SAFETY: the relation remains live for this hook.
+        unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::is_partition(self.rel.as_ptr().cast())) }
+    }
+    fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
         let vp = pg_fields::var_info(v.cast_const());
         let attno = ((vp >> 16) & 0xffff) as i16;
         let typid = pg_fields::var_type(v.cast_const()) as u32;
@@ -151,8 +134,9 @@ impl S1HybPlanHost<'_> {
     }
 }
 fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
-    let sh = crate::plan::s1::hybrid::plan_shape(raw(root), raw(rel), ptr::null_mut(), ptr::null_mut(), 0)?;
-    if (sh.2 >> 32) == 0 {
+    if !crate::plan::bridge::pg::planner::pg_try(|| {
+        crate::plan::join::search::exports::sift_query_touches_sift(root.as_ptr().cast())
+    })? {
         return Ok(false);
     }
     for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
@@ -170,66 +154,63 @@ fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
         (ptr::null_mut(), crate::pg::node_ptr(r.context), 0, crate::pg::node_ptr(r.target))
     };
     // SAFETY: S1 keeps the planner, relations, optional grouping data and scratch space live for this call.
-    let (Some(root), Some(rel), Some(scratch), out, extra) = (unsafe {
-        (
-            PgRef::from_raw(root.cast()),
-            PgRef::from_raw(rel.cast()),
-            PgRef::from_raw(scratch),
-            PgRef::from_raw(out.cast()),
-            PgRef::from_raw(crate::pg::node_ptr(extra)),
-        )
-    }) else {
-        return Ok(());
-    };
-    if !prepare_hybrid(root, rel)? {
-        return Ok(());
+    unsafe {
+        sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            let root = query.root();
+            let (Some(rel), Some(scratch)) = (query.given(rel.cast()), query.given(scratch)) else { return Ok(()) };
+            if !prepare_hybrid(root, rel)? {
+                return Ok(());
+            }
+            let rte = if for_agg { root.rte(rel.relid()) } else { query.given(rte.cast()) };
+            let out = query.given(out.cast());
+            let extra = query.given(crate::pg::node_ptr(extra));
+            let mut host = S1HybPlanHost {
+                root,
+                rel,
+                out,
+                rte,
+                extra,
+                scratch,
+                relid: u64::from(rel.relid()),
+                is_table: false,
+                numeric_keys: false,
+                tbl_relid: 0,
+                scan_tlist: PgListRef::NIL,
+            };
+            if for_agg { hyb_run_agg_paths(&mut host) } else { hyb_run_scan_pathlist(&mut host) }
+        })
     }
-    let rte = if for_agg {
-        root.rte(rel.relid())
-    } else {
-        // SAFETY: the scan hook passes the entry for this relation.
-        unsafe { PgRef::from_raw(rte.cast()) }
-    };
-    let mut host = S1HybPlanHost {
-        root,
-        rel,
-        out,
-        rte,
-        extra,
-        scratch,
-        relid: 0,
-        is_table: false,
-        numeric_keys: false,
-        tbl_relid: 0,
-        scan_tlist: PgListRef::NIL,
-    };
-    if for_agg { hyb_run_agg_paths(&mut host) } else { hyb_run_scan_pathlist(&mut host) }
 }
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
         210 => run_hybrid_plan(r, false)?,
         211 => run_hybrid_plan(r, true)?,
-        // SAFETY: PlanCustomPath supplies the planner, selected path and nullable target and clause lists.
-        212 | 213 => unsafe {
-            use sift_pg_base::pg::planner::live;
-            let root = Some(live(crate::pg::node_ptr(r.subject))?);
-            let plan = if entry == 212 {
-                build_scan_plan(
-                    root,
-                    live(crate::pg::node_ptr(r.input))?,
-                    PgRef::from_raw(crate::pg::node_ptr(r.context)),
-                    PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
-                    PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
-                )?
-            } else {
-                build_agg_plan(
-                    root,
-                    PgRef::from_raw(crate::pg::node_ptr(r.input)),
-                    PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
-                )?
-            };
-            r.out[0] = u64_p(plan);
-        },
+        212 => {
+            // SAFETY: PlanCustomPath keeps its planner, relation, path, targets and restrictions live for this call.
+            r.out[0] = u64_p(unsafe {
+                sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
+                    build_scan_plan(
+                        query.root(),
+                        query.required(crate::pg::u64_ptr(r.input))?,
+                        query.given(crate::pg::node_ptr(r.context)),
+                        PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
+                        PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
+                    )
+                })?
+            })
+        }
+        213 => {
+            // SAFETY: PlanCustomPath supplies both arguments for this planning call.
+            r.out[0] = u64_p(unsafe {
+                sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
+                    build_agg_plan(
+                        crate::pg::opt_abi(Some(query.root())),
+                        query.given(crate::pg::node_ptr(r.input)),
+                        PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
+                    )
+                })
+            }?)
+        }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
             let st = custom_scan::query_has_extern_param(crate::pg::node_ptr(parse))?;

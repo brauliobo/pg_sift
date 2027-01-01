@@ -229,7 +229,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     root: PlanRoot<'a>,
     rel: PlanRel<'a>,
     rti: u32,
-    rte: PlanNode<'a>,
+    rte: PgRef<'a, sift_pg_sys::pg::RangeTblEntry>,
 ) -> Result<(), SiftError> {
     let (root_p, rel_p): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRelOptInfo) =
         (root.as_ptr().cast(), rel.as_ptr().cast());

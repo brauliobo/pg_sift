@@ -52,13 +52,6 @@ impl CAggPlan {
 pub(crate) fn root_info(root: PlanRootOpt<'_>) -> Result<requests::PlannerInfo, SiftError> {
     super::host::planner_info(crate::pg::opt_abi(root))
 }
-pub fn simple_rel(root: PlanRootOpt<'_>, rti: i32) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::PlannerRelation::default();
-    r.arg0 = root.as_ptr().cast();
-    r.i32s[0] = 0;
-    r.i32s[1] = rti;
-    Ok(r.execute()?.arg0)
-}
 pub fn extra_having(extra: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let mut r = requests::PathTarget::default();
     r.arg0 = extra.as_ptr();

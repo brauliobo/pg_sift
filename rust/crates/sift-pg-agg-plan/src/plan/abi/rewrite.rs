@@ -318,6 +318,12 @@ pub(crate) struct PlanInputs<'a> {
     pub has_text: bool,
 }
 
+impl<'a> PlanInputs<'a> {
+    pub(crate) fn base_entry(&self) -> Option<PgRef<'a, sys::RangeTblEntry>> {
+        self.planner?.rte(self.base?.relid())
+    }
+}
+
 impl CAggPlan {
     pub(crate) fn inputs(&self) -> PlanInputs<'_> {
         // SAFETY: the planner owns these optional relations throughout the borrow of the plan.

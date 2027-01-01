@@ -29,8 +29,7 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, bms_is_member, copy_object, lappend, lappend_oid, list_nth, pg_equal, run_pg, tag_of,
-    tlist_add,
+    bms_add_member, bms_is_empty, bms_is_member, copy_object, lappend, list_nth, pg_equal, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
@@ -508,8 +507,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
             })?;
             set::scan_exprs(PgRef::from_raw(cs), PgRef::from_raw(ce.cast()));
             set::scan_children(PgRef::from_raw(cs), None, PgRef::from_raw(methods as *mut PgNode));
-            let ro = lappend_oid(nodes::planner_global(PgRef::from_raw(root.cast()))[3], indexoid)?;
-            set::relation_oids(PgRef::from_raw(root.cast()), ro);
+            set::add_relation(sift_pg_base::pg::planner::live(root)?, indexoid)?;
             Ok(cs.cast())
         })
     }

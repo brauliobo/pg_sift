@@ -18,7 +18,7 @@ use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_c
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::expr::compile::{case_count_pred, vn_rewrite_aggs_opts_impl, vn_rewrite_target_opts_impl};
 use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
-use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, read, struct_size};
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, invoke, pg};
@@ -437,16 +437,13 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
         17 => {
             let p = a.plan;
             if a.mode == 1 {
-                let rt = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
-                let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
+                // SAFETY: the request borrows the aggregate plan for deparsing.
+                let plan = unsafe { p.cast::<CAggPlan>().as_ref() };
+                let inputs = plan.map(CAggPlan::inputs);
+                let relid_i = inputs.as_ref().and_then(|i| i.base).map_or(0, |r| u64::from(r.relid()));
+                let rid = inputs.and_then(|i| i.base_entry()).map_or(0, |r| u64::from(r.relid()));
                 let wa = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_WHY_AT);
-                let relid_i = read::relopt_relid(rl);
-                let ra = pg::planner_rte(rt.cast(), relid_i)?;
-                let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-                // SAFETY: `p` is null or a live `CAggPlan` pointer from the host request.
-                let ex = crate::pg::node_ptr(
-                    placeholder_values_impl(unsafe { p.cast::<CAggPlan>().as_ref() }, u64_p(wa))?.1,
-                );
+                let ex = crate::pg::node_ptr(placeholder_values_impl(plan, u64_p(wa))?.1);
                 pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
                 let dp = pg::deparse(ex.cast(), rid, 0, 0)?;
                 a.plan = dp.cast();

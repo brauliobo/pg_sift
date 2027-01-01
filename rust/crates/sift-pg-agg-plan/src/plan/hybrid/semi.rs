@@ -471,29 +471,39 @@ pub fn is_hybrid_plan_tree(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
+pub(super) fn score_list<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    rel: PgRef<'p, sys::RelOptInfo>,
+) -> Result<PgListRef<'p, PgNode>, SiftError> {
+    // SAFETY: score expressions are allocated in the current planner context.
+    unsafe {
+        let list =
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::score_exprs(root.as_ptr().cast(), rel.as_ptr().cast()))?;
+        Ok(PgListRef::from_raw(list.cast()))
+    }
+}
 pub(super) fn build_scan_plan(
-    root: NodeOpt<'_>,
+    root: PgRef<'_, sys::PlannerInfo>,
     rel: PgRef<'_, sys::RelOptInfo>,
     best: NodeOpt<'_>,
-    tlist: PgListRef<'_, sys::Node>,
-    clauses: PgListRef<'_, sys::Node>,
+    tlist: PgListRef<'_, sys::TargetEntry>,
+    clauses: PgListRef<'_, sys::RestrictInfo>,
 ) -> Result<*mut PgNode, SiftError> {
-    let rel = rel.as_ptr().cast::<PgNode>();
     let cp = custom_scan::custompath_custom_private(best)?.cast::<PgList>();
     let ints = native_ast::nth(cp.cast_const(), 0);
     let exprs = pg_fields::nth(cp.cast_const(), 2);
     let all = pg_fields::nth(cp.cast_const(), 3);
     let mut kept = ptr::null_mut::<PgNode>();
-    for ri in clauses.of::<sys::RestrictInfo>() {
-        let cl = custom_scan::restrictinfo_clause(ri.as_ptr().cast())?;
+    for ri in clauses.iter().flatten() {
+        let cl = ri.clause().as_ptr().cast();
         if custom_scan::list_member(all, cl)? != 0 {
             kept = ast::append(kept.cast(), cl)?.cast();
         }
     }
-    let info = hybrid::plannerinfo_processed_tlist_fields(root.as_ptr(), rel, 0)?;
-    let relid = hybrid::plan_shape(root.as_ptr(), rel, ptr::null_mut(), ptr::null_mut(), 0)?.2 & 0xffff_ffff;
+    let targets = rel.reltarget().map(|t| t.exprs()).unwrap_or_default();
+    let relid = u64::from(rel.relid());
     let all_ex = ast::concat(ast::copy_list(all)?, exprs)?;
-    let comb = ast::concat(ast::copy_list(info.0.cast())?, all_ex)?;
+    let comb = ast::concat(ast::copy_list(targets.as_ptr().cast())?, all_ex)?;
     let vars = ast::var_clause(comb, PVC_RECURSE_PLACEHOLDERS)?.cast::<PgList>();
     let mut tlexprs = ptr::null_mut::<PgList>();
     for i in 0..(pg_fields::length(vars.cast_const()) as i64) {
@@ -502,7 +512,7 @@ pub(super) fn build_scan_plan(
             tlexprs = custom_scan::append_unique(tlexprs.cast(), v.cast())?.cast();
         }
     }
-    let ses = crate::pg::node_ptr(hybrid::plan_shape(root.as_ptr(), rel, ptr::null_mut(), ptr::null_mut(), 0)?.1);
+    let ses = score_list(root, rel)?.as_ptr().cast();
     tlexprs = ast::concat(tlexprs.cast(), ast::copy_list(ses)?)?.cast();
     let mut stlist = ptr::null_mut::<PgNode>();
     for i in 0..(pg_fields::length(tlexprs.cast_const()) as i64) {
@@ -511,7 +521,7 @@ pub(super) fn build_scan_plan(
     }
     let out_tl = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::hooks::score_outputs(root.as_ptr().cast(), rel.cast(), tlist.as_ptr().cast())
+            crate::hooks::score_outputs(root.as_ptr().cast(), rel.as_ptr().cast(), tlist.as_ptr().cast())
         })
     }?;
     let priv_l =
@@ -520,7 +530,7 @@ pub(super) fn build_scan_plan(
         &[ints, u64_p(out_tl), u64_p(kept), u64_p(stlist), u64_p(exprs), priv_l],
         false,
     )?);
-    Ok(custom_scan::make_or_copy(root, best, pack, relid)?)
+    Ok(custom_scan::make_or_copy(crate::pg::opt_abi(Some(root)), best, pack, relid)?)
 }
 pub(super) fn build_agg_plan(
     root: NodeOpt<'_>,

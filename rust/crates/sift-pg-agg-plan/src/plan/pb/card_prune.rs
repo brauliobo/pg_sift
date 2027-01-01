@@ -321,26 +321,21 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
     }
     Ok(())
 }
-pub(super) unsafe fn rel_paths_rs(
-    root: PlanRootOpt<'_>,
-    rel: PlanRelOpt<'_>,
-    _rti: u32,
-    rte: NodeOpt<'_>,
+pub(super) fn rel_paths_rs<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    rel: PgRef<'p, sys::RelOptInfo>,
+    rte: PgRef<'p, sys::RangeTblEntry>,
 ) -> Result<(), SiftError> {
-    let rti_info = query::rte_info(rte.as_ptr().cast());
-    if (rti_info.flags & 1) != 0 {
+    if rte.inh() {
         return Ok(());
     }
-    card_apply_rel(root, rel)?;
-    range_join_rows_rs(root, rel)?;
-    unsafe {
-        use sift_pg_base::pg::planner::live;
-        crate::ile::sip_plan::sip_rel_paths_impl(live(root.as_ptr())?, live(rel.as_ptr())?, live(rte.as_ptr())?)?;
-        if let (Some(root), Some(rel), Some(rte)) =
-            (root, PgRef::from_raw(rel.as_ptr().cast()), PgRef::from_raw(rte.as_ptr().cast()))
-        {
-            crate::hooks::sift_agg_col_scan_rel_paths(root, rel, rte)?;
-        }
+    let planner = super::host_ref(Some(root));
+    let relation = super::host_ref(Some(rel));
+    card_apply_rel(planner, relation)?;
+    range_join_rows_rs(planner, relation)?;
+    crate::ile::sip_plan::sip_rel_paths_impl(root, rel, rte)?;
+    if let Some(planner) = planner {
+        crate::hooks::sift_agg_col_scan_rel_paths(planner, rel, rte)?;
     }
     Ok(())
 }

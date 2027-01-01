@@ -69,7 +69,7 @@ unsafe fn run_upper_arms_rs(
             if st == group_agg {
                 let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
             }
-            sift_agg_upper_paths(r.as_ptr().cast(), st as u32, in_rel.as_ptr().cast(), out_rel.as_ptr().cast(), ex);
+            sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex);
             sift_agg_live_upper_paths(r.as_ptr().cast(), st, in_rel.as_ptr().cast(), out_rel.as_ptr().cast(), ex);
         }
         if st == group_agg {
@@ -221,23 +221,20 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     qlevel: c_int,
     is_base_rel: bool,
 ) {
-    #[repr(C)]
-    struct UpperCtx {
-        r: *mut c_void,
-        st: c_int,
-        in_rel: *mut c_void,
-        out_rel: *mut c_void,
-        ex: *mut c_void,
+    struct UpperCtx<'p> {
+        root: PlanRoot<'p>,
+        stage: c_int,
+        input: PlanRel<'p>,
+        output: PlanRel<'p>,
+        extra: *mut c_void,
     }
     unsafe extern "C" fn arms_cb(p: *mut c_void) {
-        let ctx = unsafe { &*p.cast::<UpperCtx>() };
+        // SAFETY: bm25_run_with_agg_force calls synchronously with the context below.
         unsafe {
-            let touches = sift_query_touches_sift(ctx.r.cast());
-            if let (Ok(r), Ok(in_rel), Ok(out_rel)) = (plan_live(ctx.r), plan_live(ctx.in_rel), plan_live(ctx.out_rel))
-            {
-                run_upper_arms_rs(r, ctx.st, in_rel, out_rel, ctx.ex, touches);
-            }
-        };
+            let ctx = &*p.cast::<UpperCtx<'_>>();
+            let touches = sift_query_touches_sift(ctx.root.as_ptr().cast());
+            run_upper_arms_rs(ctx.root, ctx.stage, ctx.input, ctx.output, ctx.extra, touches);
+        }
     }
     let group_agg = pg_layout().upperrel_group_agg;
     let touches = sift_query_touches_sift(r);
@@ -246,40 +243,46 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
         // SAFETY: PostgreSQL passes live planner objects for the duration of the hook.
-        let (r_ref, in_ref, out_ref) = unsafe { (plan_live(r)?, plan_live(in_rel)?, plan_live(out_rel)?) };
-        let done = pg_try(|| unsafe {
-            let prev_level = sift_agg_refuse_enter_level(qlevel);
-            let abranch = sift_agg_adaptive_branch(r.cast());
-            if abranch == SIFT_ADAPTIVE_SMALL as u32 {
-                sift_agg_refuse_leave_level(prev_level);
-                return true;
-            }
-            if abranch == SIFT_ADAPTIVE_LARGE as u32 {
-                let mut ctx = UpperCtx { r: r.cast(), st, in_rel: in_rel.cast(), out_rel: out_rel.cast(), ex };
-                bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast());
-                sift_agg_refuse_leave_level(prev_level);
-                return true;
-            }
-            if touches {
-                run_upper_arms_rs(r_ref, st, in_ref, out_ref, ex, true);
-            } else if st == group_agg {
-                if is_base_rel {
-                    sift_agg_refuse(
-                        crate::host::ffi_input(c"single".as_ptr()),
-                        AGG_REFUSE_NO_SOURCE,
-                        ptr::null_mut(),
-                        0.0,
-                        -1.0,
-                    );
+        unsafe {
+            sift_pg_base::pg::planning::planning(r.cast(), |query| {
+                let r_ref = query.root();
+                let in_ref = query.required(in_rel.cast())?;
+                let out_ref = query.required(out_rel.cast())?;
+                let done = pg_try(|| {
+                    let prev_level = sift_agg_refuse_enter_level(qlevel);
+                    let abranch = sift_agg_adaptive_branch(r.cast());
+                    if abranch == SIFT_ADAPTIVE_SMALL as u32 {
+                        sift_agg_refuse_leave_level(prev_level);
+                        return true;
+                    }
+                    if abranch == SIFT_ADAPTIVE_LARGE as u32 {
+                        let mut ctx = UpperCtx { root: r_ref, stage: st, input: in_ref, output: out_ref, extra: ex };
+                        bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast());
+                        sift_agg_refuse_leave_level(prev_level);
+                        return true;
+                    }
+                    if touches {
+                        run_upper_arms_rs(r_ref, st, in_ref, out_ref, ex, true);
+                    } else if st == group_agg {
+                        if is_base_rel {
+                            sift_agg_refuse(
+                                crate::host::ffi_input(c"single".as_ptr()),
+                                AGG_REFUSE_NO_SOURCE,
+                                ptr::null_mut(),
+                                0.0,
+                                -1.0,
+                            );
+                        }
+                        sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
+                    }
+                    sift_agg_refuse_leave_level(prev_level);
+                    false
+                })?;
+                if !done && (st == group_agg || st == UPPERREL_ORDERED_STAGE) {
+                    super::plan::upper_paths_post(r_ref, i64::from(st), in_ref, out_ref)?;
                 }
-                sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
-            }
-            sift_agg_refuse_leave_level(prev_level);
-            false
-        })?;
-        if !done && (st == group_agg || st == UPPERREL_ORDERED_STAGE) {
-            super::plan::upper_paths_post(r_ref, i64::from(st), in_ref, out_ref)?;
+                Ok(())
+            })
         }
-        Ok(())
     });
 }

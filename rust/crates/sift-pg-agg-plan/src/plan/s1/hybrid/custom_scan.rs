@@ -25,12 +25,13 @@ pub fn copy(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> 
     Ok(l)
 }
 pub fn planner_settings(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: *mut PgNode,
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output: Option<PgRef<'_, sift_pg_sys::pg::RelOptInfo>>,
+    rte: Option<PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>,
     a3: *mut PgNode,
-    a4: u64,
-    a5: u64,
+    exprs: *mut PgNode,
+    having: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     f: &mut [f64; 4],
 ) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -38,21 +39,13 @@ pub fn planner_settings(
     out[0] = {
         let g0 = snapshot::planner_settings();
         let g6 = snapshot::path_settings();
-        let ra = pg::planner_rte(a0.cast(), read::relopt_relid(a1))?;
-        let rte = ra;
-        let sq = fd_ptr(rte.cast_const().cast(), FD_RANGETBLENTRY_SECURITYQUALS);
-        let sb = fd_get(rte.cast_const().cast(), FD_RANGETBLENTRY_SECURITY_BARRIER);
-        let parse = fd_ptr(a0, FD_PLANNERINFO_PARSE);
-        let glob = fd_ptr(a0, FD_PLANNERINFO_GLOB);
-        let pmok = fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0;
-        let hrs = fd_get(parse, FD_QUERY_HASROWSECURITY) != 0;
-        let cpar = fd_get(a1, FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
+        let a0 = root.as_ptr().cast::<PgNode>();
+        let pmok = root.glob().is_some_and(|g| g.parallel_mode_ok());
+        let hrs = root.parse().is_some_and(|q| q.has_row_security());
+        let cpar = rel.consider_parallel();
         let spar = (g0.flags & (1 << 4)) != 0;
-        let ps_ok = |n: u64| -> Result<bool, SiftError> {
-            let p = pg::parallel_safe(a0, u2p(n))?;
-            Ok(p != 0)
-        };
-        let oex = fd_get(field_pointer(a2, FD_RELOPTINFO_RELTARGET), FD_PATHTARGET_EXPRS);
+        let ps_ok = |node| pg::parallel_safe(a0, node).map(|safe| safe != 0);
+        let oex = output.and_then(|r| r.reltarget()).map_or(ptr::null_mut(), |t| t.exprs().as_ptr().cast());
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
         let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.cast()) });
         let nk = fd_get(sp, FD_SIFTAGGSPEC_NKEYS);
@@ -72,12 +65,11 @@ pub fn planner_settings(
             && cpar
             && pmok
             && !hrs
-            && sq.is_null()
-            && sb == 0
+            && rte.is_some_and(|entry| entry.security_quals().is_empty() && !entry.security_barrier())
             && par_sp
-            && ps_ok(a4)?
+            && ps_ok(exprs)?
             && ps_ok(oex)?
-            && ps_ok(a5)?;
+            && ps_ok(having.map_or(ptr::null_mut(), |n| n.as_ptr().cast()))?;
         out[1..3].copy_from_slice(&[g0.min_rows as u64, cd | ((nk as u32 as u64) << 16) | ((ns as u32 as u64) << 32)]);
         f[0] = g0.setup_cost;
         f[1] = g0.tuple_cost;
@@ -369,9 +361,6 @@ pub fn relation_open(a0: u64) -> Result<*mut PgNode, SiftError> {
 }
 pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
-}
-pub fn restrictinfo_clause(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_RESTRICTINFO_CLAUSE))
 }
 pub(crate) use pg::append_unique;
 pub fn relation_close(a0: *mut PgNode) -> Result<(), SiftError> {

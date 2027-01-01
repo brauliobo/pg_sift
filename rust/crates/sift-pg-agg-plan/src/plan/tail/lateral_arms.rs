@@ -339,17 +339,18 @@ fn lu_ext_dispatch(
             if c == 1 {
                 out[0] = nodes::restriction(list_first(a)? as usize as u64)[0];
             } else {
-                let rel = crate::plan::host::inspect::simple_rel(a, b as i64);
-                if !rel.is_null() {
-                    let r0 = nodes::relation(unsafe { PgRef::from_raw(rel.cast()) });
-                    let ji = read::relopt_joininfo(rel).cast::<c_void>();
-                    if r0[3] == 0 && list_len(ji.cast()) <= 1 {
-                        let rte = crate::plan::host::pg::planner_rte(a.cast(), b)?;
-                        let entry = unsafe { PgRef::<sift_pg_sys::RangeTblEntry>::from_raw(rte.cast()) };
+                let root = crate::plan::pb::typed::<sift_pg_sys::pg::PlannerInfo>(a_opt);
+                if let Some(root) = root
+                    && let Ok(rti) = u32::try_from(b)
+                    && let Some(rel) = root.rel(rti)
+                {
+                    let ji = rel.joininfo();
+                    if rel.baserestrictinfo().is_empty() && ji.len() <= 1 {
+                        let entry = root.rte(rti);
                         let is_arms = entry.is_some_and(|r| {
                             r.alias().is_none() && r.eref().and_then(|a| a.aliasname()) == Some(c"arms")
                         });
-                        out = [1, rte as usize as u64, (ji) as usize as u64, u64::from(is_arms)];
+                        out = [1, u64_p(entry.as_ptr()), u64_p(ji.as_ptr()), u64::from(is_arms)];
                     }
                 }
             }

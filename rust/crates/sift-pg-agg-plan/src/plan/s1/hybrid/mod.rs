@@ -4,30 +4,26 @@ pub mod custom_scan;
 pub mod exec;
 use super::{op_d, op_e, u2p};
 use crate::hooks::{
-    is_partition, scan_limit, score_exprs, sift_agg_par_distinct_why, sift_agg_par_fit_workers,
-    sift_agg_par_participants, sift_col_rel, sift_is_score_expr, sift_iter_end, sift_iter_next, sift_par_estimate,
-    sift_plan_bind, sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings,
-    sift_query_estimate, sift_rank_end, sift_state_close, sift_state_query, sift_store_ops_may_own, sorted_by_score,
-    store_ops_for_oid, vis_begin, vis_end,
+    scan_limit, score_exprs, sift_agg_par_distinct_why, sift_agg_par_fit_workers, sift_agg_par_participants,
+    sift_col_rel, sift_is_score_expr, sift_iter_end, sift_iter_next, sift_par_estimate, sift_plan_bind,
+    sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate,
+    sift_rank_end, sift_state_close, sift_state_query, sift_store_ops_may_own, sorted_by_score, store_ops_for_oid,
+    vis_begin, vis_end,
 };
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::pg::NodeOpt;
-use crate::plan::bridge::pg::planner;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_ptr, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, pg, snapshot};
-use crate::plan::join::search::exports::sift_query_touches_sift;
 use crate::plan::par::coord::sift_agg_par_count_distinct;
 use crate::plan::pb::exports::card::sift_agg_index_prune;
-use crate::plan::pb::exports::{
-    sift_agg_plan_shape, sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel, sift_hybrid_par_shape_ok,
-};
+use crate::plan::pb::exports::{sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel};
 use crate::plan::rewrites::path_build::sift_agg_add_path;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -44,35 +40,6 @@ pub fn hyb_serves(ops: *mut PgNode) -> bool {
     }
     let hy = field_pointer(ops, FD_SIFTSTOREOPS_HYBRID);
     !hy.is_null() && fd_get(hy, FD_SIFTHYBRIDOPS_SCAN) != 0 && fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN) != 0
-}
-pub fn plan_shape(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: *mut PgNode,
-    a3: *mut PgNode,
-    sub: i64,
-) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let ok = (sub == 0
-        || planner::pg_try(|| unsafe {
-            sift_agg_plan_shape(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast()), PgRef::from_raw(a2.cast()))
-        })?)
-        && !a3.is_null()
-        && unsafe {
-            sift_hybrid_par_shape_ok(a0.cast(), PgRef::from_raw(a1.cast()), PgRef::from_raw(a3.cast()), sub != 0)
-        }?;
-    out[1] = (unsafe { pg_try_call(|| score_exprs(a0.cast(), a1.cast())) }?.cast::<PgNode>()) as usize as u64;
-    let relid = fd_get(a1, FD_RELOPTINFO_RELID);
-    let il = fd_get(a1, FD_RELOPTINFO_INDEXLIST);
-    let touches = u64::from(planner::pg_try(|| sift_query_touches_sift(a0.cast()))?);
-    out[2] = relid | (touches << 32);
-    out[3] = il;
-    let is_part = u64::from(unsafe { pg_try_call(|| is_partition(a1.cast())) }?);
-    let sing =
-        crate::plan::host::client::bitmap(field_pointer(a0, FD_PLANNERINFO_ALL_BASERELS).cast()).membership() == 1;
-    let g7 = snapshot::store_settings();
-    out[0] = u64::from(ok) | (is_part << 1) | (u64::from(sing) << 2) | (g7.format_version << 32);
-    Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn store_ops_may_own(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let pred = fd_get(a0, FD_INDEXOPTINFO_INDPRED);
@@ -98,26 +65,6 @@ pub fn store_ops_may_own(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftEr
         ik,
         opf,
     ))
-}
-pub fn plannerinfo_processed_tlist_fields(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: u64,
-) -> Result<(*mut PgList, *mut PgList, *mut PgList, *mut PgList), SiftError> {
-    let mut out = [ptr::null_mut::<PgNode>(); 4];
-
-    let value: Result<*mut PgNode, SiftError> = {
-        out[1] = fd_ptr(a0, FD_PLANNERINFO_PROCESSED_TLIST).cast();
-        out[2] = crate::pg::node_ptr(fd_get(u2p(a2), FD_GROUPPATHEXTRADATA_HAVINGQUAL)).cast();
-        out[3] = if !a1.is_null() { fd_ptr(a1, FD_RELOPTINFO_BASERESTRICTINFO).cast() } else { ptr::null_mut() };
-        Ok(if !a1.is_null() {
-            crate::pg::node_ptr(fd_get(field_pointer(a1, FD_RELOPTINFO_RELTARGET), FD_PATHTARGET_EXPRS))
-        } else {
-            ptr::null_mut()
-        })
-    };
-    out[0] = value?.cast();
-    Ok((out[0].cast::<PgList>(), out[1].cast::<PgList>(), out[2].cast::<PgList>(), out[3].cast::<PgList>()))
 }
 pub fn volatile(a0: *mut PgNode, a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -309,37 +256,6 @@ pub fn compile_grouped_aggregate(
     out[0] = crate::pg::node_ptr(r.action).cast();
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
-pub fn plannerinfo_init_plans_fields(a0: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut out = [ptr::null_mut::<PgNode>(); 4];
-    out[1] = fd_ptr(a0, FD_PLANNERINFO_INIT_PLANS).cast();
-    out[2] = fd_ptr(field_pointer(a0, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_SUBPLANS).cast();
-    out[3] = ptr::null_mut();
-    out[0] = ptr::null_mut();
-    Ok((out[1].cast(), out[2].cast()))
-}
-pub fn const_value(a0: *mut PgNode, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
-    f[0] = f64::from_bits(fd_get(a0, FD_PLAN_PLAN_ROWS));
-    let lim = if node_tags(a0, false).2 == 30 { fd_ptr(a0, FD_LIMIT_LIMITCOUNT) } else { ptr::null_mut() };
-    let is_c = !lim.is_null() && node_tags(lim, false).1 == 7;
-    Ok((u64::from(is_c), if is_c { read::const_value(lim) } else { 0 }))
-}
-pub fn planner_rte(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut out = [ptr::null_mut::<PgNode>(); 4];
-
-    let value: Result<*mut PgNode, SiftError> = {
-        out[1] = fd_ptr(a0.as_ptr(), FD_PLANNERINFO_INIT_PLANS).cast();
-        out[2] = fd_ptr(field_pointer(a0.as_ptr(), FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_SUBPLANS).cast();
-        out[3] = if a1.is_some() {
-            let ra = pg::planner_rte(a0.as_ptr().cast(), read::relopt_relid(a1.as_ptr()))?;
-            ra.cast()
-        } else {
-            ptr::null_mut()
-        };
-        Ok(if a1.is_some() { fd_ptr(a1.as_ptr(), FD_RELOPTINFO_PATHLIST) } else { ptr::null_mut() })
-    };
-    out[0] = value?.cast();
-    Ok((out[0].cast(), out[3].cast()))
-}
 pub fn index_column_facts(a0: *mut PgNode, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p = [a0, u2p(a1)], u[1] = [a2, a3], i = [3, 0]);
@@ -436,16 +352,6 @@ pub fn refuse() -> Result<(), SiftError> {
         0.0,
         -1.0,
     )?;
-    Ok(())
-}
-pub fn contains_int(a0: *mut PgNode, a1: u64) -> Result<(u64, u64), SiftError> {
-    Ok((
-        crate::plan::host::client::contains_int(field_pointer(a0, FD_SUBPLAN_SETPARAM).cast(), a1 as i32 as i64),
-        fd_get(a0, FD_SUBPLAN_PLAN_ID) as u32 as u64,
-    ))
-}
-pub fn path_total(a0: *mut PgNode, f: &mut [f64; 4]) -> Result<(), SiftError> {
-    f[0] = f64::from_bits(read::path_total(a0));
     Ok(())
 }
 pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {

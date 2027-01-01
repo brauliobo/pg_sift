@@ -277,7 +277,6 @@ AP_PG_CALL(sift_ap_sort_cost,
 AP_PG_CALL(sift_ap_disabled_sort_cost, (double *out, SiftErrBuf *err), *out=sift_sort_disabled_cost())
 AP_PG_CALL(sift_ap_unique_path, (void *root, void *rel, void *path, void *info, void **out, SiftErrBuf *err), *out=ap_unique_path(root,rel,path,info))
 AP_PG_CALL(sift_ap_boolean_node, (uint64 value, void **out, SiftErrBuf *err), *out=makeBoolean(value))
-AP_PG_CALL(sift_ap_upper_rel, (void *root, uint64 kind, void *relids, void **out, SiftErrBuf *err), *out=(void *) fetch_upper_rel((PlannerInfo *) root, (UpperRelationKind) kind, (Relids) relids))
 AP_PG_CALL(sift_ap_placeholder_eval, (void *root, void *var, void **out, SiftErrBuf *err), *out=(void *) find_placeholder_info((PlannerInfo *) root, (PlaceHolderVar *) var)->ph_eval_at)
 AP_PG_CALL(sift_ap_pathkeys_contained, (void *keys, void *other, uint64 *out, SiftErrBuf *err), *out=(uint64) pathkeys_contained_in((List *) keys, (List *) other))
 AP_PG_CALL(sift_ap_sort_pathkeys, (void *root, void *clauses, void *targets, void **out, SiftErrBuf *err), *out=(void *) make_pathkeys_for_sortclauses((PlannerInfo *) root, (List *) clauses, (List *) targets))

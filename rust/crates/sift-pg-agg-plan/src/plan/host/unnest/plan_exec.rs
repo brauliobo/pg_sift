@@ -1,5 +1,5 @@
 use super::u2p;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::{exec, inspect, operations, pg, snapshot};
 use crate::plan::unnest::host::requests;
@@ -39,26 +39,6 @@ impl requests::PlannerInfo {
         r.i32s[0] = sz as i32;
         r.u64s[0] = (glob) as usize as u64;
         r.u64s[1] = ip;
-        Ok(r)
-    }
-}
-impl requests::PlannerRelation {
-    pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        match r.i32s[0] {
-            0 => {
-                r.arg0 = inspect::simple_rel(r.arg0, i64::from(r.i32s[1]));
-            }
-            1 => {
-                let a = pg::planner_rte(r.arg0.cast(), u64::from(r.u32s[0]))?;
-                r.arg0 = a.cast();
-            }
-            3 => fd_set_ptr(r.arg0, FD_PLANNERINFO_INIT_PLANS, r.arg1),
-            _ => {
-                let a = pg::base_rel(r.arg0, i64::from(r.i32s[1]))?;
-                r.arg0 = a;
-            }
-        }
         Ok(r)
     }
 }

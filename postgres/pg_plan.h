@@ -728,7 +728,6 @@ extern SiftStatus sift_ap_sort_cost(void *root, double input, double rows, int64
 extern SiftStatus sift_ap_disabled_sort_cost(double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_unique_path(void *root, void *rel, void *path, void *info, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_boolean_node(uint64 value, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_upper_rel(void *root, uint64 kind, void *relids, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_placeholder_eval(void *root, void *var, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pathkeys_contained(void *keys, void *other, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_sort_pathkeys(void *root, void *clauses, void *targets, void **out, SiftErrBuf *err);

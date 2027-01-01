@@ -473,14 +473,10 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
             let v1 = nodes::var_source(crate::pg::node_ptr(b));
             let att = v0[1] as i64 as i32;
             if (v0[2] as u32) == 0 && att > 0 {
-                let rel = crate::plan::host::inspect::simple_rel(crate::pg::node_ptr(a), (v0[0]) as i64);
-                if !rel.is_null() {
-                    out[0] = u64::from(
-                        bms_is_empty(v1[1])
-                            && bms_is_member(att, unsafe {
-                                sift_pg_base::pg::borrow::PgSet::from_raw(read::relopt_notnullattnums(rel).cast())
-                            })?,
-                    );
+                // SAFETY: this predicate operation receives the live planner as its first input.
+                let root = unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(crate::pg::u64_ptr(a)) };
+                if let Some(rel) = root.and_then(|r| r.rel(v0[0] as u32)) {
+                    out[0] = u64::from(bms_is_empty(v1[1]) && rel.notnullattnums().contains(att as u32));
                 }
             }
         }

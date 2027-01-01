@@ -116,8 +116,7 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
     {
         return Ok(false);
     }
-    let rte = crate::plan::host::pg::planner_rte(ap.root.cast(), dr0 & 0xFFFF)?;
-    let rt0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0];
+    let rt0 = nodes::rte(ap.inputs().planner.and_then(|root| root.rte(vno)))[0];
     if (rt0 & 0xFF) != 1 || ((rt0 >> 8) & 0xFF) as u8 != RELKIND_RELATION || ((rt0 >> 16) & 1) != 0 {
         return Ok(false);
     }
@@ -357,9 +356,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                     }
                 }
             }
-            let tbl_oid = nodes::rte(unsafe {
-                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), u64::from(relid))?.cast())
-            })[1];
+            let tbl_oid = ap.inputs().planner.and_then(|r| r.rte(relid)).map_or(0, |e| u64::from(e.relid()));
             // SAFETY: `atts` is a live PG `Bitmapset` allocated by `bms_copy`/`bms_add_member`.
             for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
@@ -383,8 +380,10 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         2 => out[0] = u64::from(placeholder_is_expr(ap, bp)?),
         3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
-            let rte = crate::plan::host::pg::planner_rte(ap.cast(), b)?;
-            out[0] = if (nodes::rte(unsafe { PgRef::from_raw(rte.cast()) })[0] & 0xFF) == 4 { 4 } else { 0 };
+            // SAFETY: the placeholder operation supplies its live planner as the first argument.
+            let root = unsafe { PgRef::<sys::PlannerInfo>::from_raw(ap.cast()) };
+            let entry = crate::plan::host::join::complex::tail::planner_entry(root, b);
+            out[0] = if entry.is_some_and(|r| r.rtekind() == sys::RTEKind::RTE_FUNCTION) { 4 } else { 0 };
         }
         5 => {
             out[0] = (crate::plan::host::pg::placeholder_eval(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?) as usize

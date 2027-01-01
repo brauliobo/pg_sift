@@ -446,14 +446,13 @@ pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: *mut CS
     // SAFETY: caller provides live `root` and `ext`.
     unsafe {
         if !(*ext).test_inits.is_null() {
-            let cur_inits =
-                crate::pg::u64_ptr::<u8>(crate::plan::unnest::host::planner_info(crate::pg::opt_abi(root))?.u64s[1]);
-            let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
-            let mut sr = requests::PlannerRelation::default();
-            sr.arg0 = root.as_ptr().cast();
-            sr.i32s[0] = 3;
-            sr.arg1 = merged;
-            sr.execute()?;
+            let planner = sift_pg_base::pg::planner::live::<pg::PlannerInfo, _>(root.as_ptr())?;
+            let merged = list_concat(planner.init_plans().as_ptr().cast(), pg_copy((*ext).test_inits.cast())?)?;
+            crate::plan::host::client::fd_set_ptr(
+                planner.as_ptr().cast(),
+                crate::plan::host::fields::FD_PLANNERINFO_INIT_PLANS,
+                merged,
+            );
             (*ext).test_inits = ptr::null_mut();
         }
         Ok(())

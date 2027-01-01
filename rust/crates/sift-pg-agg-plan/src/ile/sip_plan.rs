@@ -370,10 +370,10 @@ fn sip_std_merge<'a>(
         && families.iter().all(|family| family < FIRST_NORMAL_OID);
     (shipped && args.len() == 2).then_some((args.get(0)?, args.get(1)?, call))
 }
-pub(crate) fn sip_rel_paths_impl(
-    planner: Root<'_>,
-    fact: Rel<'_>,
-    rte: PgRef<'_, sys::RangeTblEntry>,
+pub(crate) fn sip_rel_paths_impl<'p>(
+    planner: Root<'p>,
+    fact: Rel<'p>,
+    rte: PgRef<'p, sys::RangeTblEntry>,
 ) -> Result<(), SiftError> {
     if !sift_enable_agg.load(Ordering::Relaxed) || rte.rtekind() != sys::RTEKind::RTE_RELATION {
         return Ok(());
@@ -397,7 +397,14 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
     _rti: u32,
     rte: *mut PgNode,
 ) {
-    ile_pg_entry!((), { unsafe { sip_rel_paths_impl(planner::live(root)?, planner::live(rel)?, planner::live(rte)?) } })
+    ile_pg_entry!((), {
+        // SAFETY: PostgreSQL owns these inputs throughout the relation hook.
+        unsafe {
+            sift_pg_base::pg::planning::planning(root.cast(), |query| {
+                sip_rel_paths_impl(query.root(), query.required(rel.cast())?, query.required(rte.cast())?)
+            })
+        }
+    })
 }
 
 /// Whether the outer join that `item` belongs to keeps the rows of the relation `fact`.

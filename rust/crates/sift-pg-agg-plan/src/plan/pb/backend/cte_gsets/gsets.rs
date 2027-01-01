@@ -327,8 +327,8 @@ pub(crate) fn compile_head<'a>(
     let p = p_ref.as_ptr();
     let schema_p = schema.as_ptr();
     if !schema_p.is_null() {
-        let ra = pg::planner_rte(group.root.as_ptr().cast(), fd_get(group.input.as_ptr().cast(), FD_RELOPTINFO_RELID))?;
-        let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
+        let entry = group.root.zip(group.input).and_then(|(root, input)| root.rte(input.relid()));
+        let rid = entry.map_or(0, |rte| u64::from(rte.relid()));
         let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>();
         fd_set(p, FD_AGGPLAN_RELID, rid);
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);

@@ -32,7 +32,6 @@ pub trait ScopeHost {
     fn node_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn query_fields(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn range_table(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
-    fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
 
     fn ext(
@@ -160,10 +159,6 @@ pub trait ScopeHostExt: ScopeHost {
 
     fn srte(&self, rte: u64, which: i32) -> Result<[u64; 4], Self::Error> {
         self.range_table(rte, which)
-    }
-
-    fn srel(&self, rel: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.relation(rel, which)
     }
 
     fn sec(&self, ec: u64, which: i32) -> Result<[u64; 4], Self::Error> {

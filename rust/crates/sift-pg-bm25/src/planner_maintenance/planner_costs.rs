@@ -296,17 +296,17 @@ pub(super) fn join_agg_paths(
 ) -> Result<(), SiftError> {
     let (rt, jr, ore, ire, jt, ex, op_rels, b0, b1) = (
         root.as_ptr().cast(),
-        join.as_ptr().cast(),
+        join.as_ptr().cast::<sift_abi::HostRelOptInfo>(),
         outer.as_ptr().cast(),
         inner.as_ptr().cast(),
         kind as c_int,
-        extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast()),
+        extra.map_or(ptr::null_mut(), |e| e.as_ptr()),
         rels.as_ptr().cast(),
         scored,
         aggregate,
     );
     pg_try(|| unsafe {
-        sift_agg_materialize_inner(rt, jr, ore, ire, jt, ex);
+        sift_agg_materialize_inner(root, join, outer, inner, jt, extra);
         host::semi_paths(rt, jr.cast(), ore, ire, ex.cast(), i64::from(jt));
         let jinf = host::join_paths(jr.cast(), ore, ire);
         let (jr_relids, ore_lat, ire_lat, ore_cheap, ire_cheap) =
@@ -314,7 +314,7 @@ pub(super) fn join_agg_paths(
         let ire_kind = jinf.kind;
         if b1 && sift_agg_rels_have_index(rt, jr_relids) {
             if b0 {
-                sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
+                sift_agg_join_paths(root, join, outer, inner, jt, extra);
                 if ire_kind == i64::from(pg_layout().relopt_baserel) && !ire_lat.is_null() && ore_lat.is_null() {
                     sift_agg_asof_paths(root, join, outer, inner, jt, extra);
                 }
@@ -326,28 +326,28 @@ pub(super) fn join_agg_paths(
             && b0
             && (sift_agg_path_has_sift_op(rt, ore_cheap.cast()) || sift_agg_path_has_sift_op(rt, ire_cheap.cast()))
         {
-            sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
+            sift_agg_join_paths(root, join, outer, inner, jt, extra);
         }
     })
 }
 pub(super) fn rel_agg_paths(
     root: PlanRoot<'_>,
     relation: PlanRel<'_>,
-    entry: PlanNode<'_>,
+    entry: PgRef<'_, sift_pg_sys::pg::RangeTblEntry>,
     pos: u64,
 ) -> Result<host::RelQuery, SiftError> {
     let (rt, rel, rte, rti) = (root.as_ptr().cast(), relation.as_ptr().cast(), entry.as_ptr().cast(), pos as u32);
-    pg_try(|| unsafe {
+    pg_try(|| {
         let inf = host::rel_query(rt, rel, rte);
         let rtekind = inf.rtekind;
         let rel_relids = inf.relids;
         let lateral = inf.lateral != 0;
         if rtekind == i64::from(pg_layout().rte_relation) && sift_agg_rels_have_index(rt, rel_relids) {
-            sift_agg_rel_paths(rt.cast(), rel, rti, rte.cast());
+            sift_agg_rel_paths(root, relation, entry);
         } else if rtekind == i64::from(pg_layout().rte_subquery) {
-            sift_agg_subquery_ordered(rt, rel, rti);
+            sift_agg_subquery_ordered(root, relation, rti);
         } else if rtekind == i64::from(pg_layout().rte_function) && lateral {
-            sift_agg_unnest_apply_rel(rt, rel, rte.cast());
+            sift_agg_unnest_apply_rel(root, relation, entry);
         }
         inf
     })

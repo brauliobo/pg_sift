@@ -103,15 +103,23 @@ rs_unsafe fn sift_agg_semi_paths(
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_rel_paths(r: *mut sift_abi::HostPlannerInfo, l: *mut sift_abi::HostRelOptInfo, ri: u32, t: *mut sift_pg_base::sys::pg::RangeTblEntry);
+rs_safe fn sift_agg_rel_paths(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    rte: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RangeTblEntry>,
+);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_subquery_ordered(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rti: u32);
+rs_safe fn sift_agg_subquery_ordered(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    rti: u32,
+);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
     stage: u32,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    input_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    output_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
     extra: *mut c_void,
 );
 #[cfg(feature = "host-pg")]
@@ -609,26 +617,30 @@ c_unsafe fn sift_sw_write_spool(sw: *mut sift_pg_base::abi::engine::CStreamWrite
 c_unsafe fn sift_wt_write_seghdr(wt: *mut sift_abi::HostWriteTarget, h: *const sift_abi::handles::SiftSegHeaderData, ext: *const core::ffi::c_void, n: u32, extra: *const core::ffi::c_void, extralen: u32) -> u32;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_join_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut sift_abi::HostRelOptInfo,
-    innerrel: *mut sift_abi::HostRelOptInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_materialize_inner(
-    root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut sift_abi::HostRelOptInfo,
-    innerrel: *mut sift_abi::HostRelOptInfo,
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    outerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    innerrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_base::sys::pg::JoinPathExtraData,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
 c_safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_unnest_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte_ptr: *mut sift_pg_base::sys::pg::RangeTblEntry);
+rs_safe fn sift_agg_unnest_apply_rel(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,
+    joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
+    rte: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RangeTblEntry>,
+);
 }

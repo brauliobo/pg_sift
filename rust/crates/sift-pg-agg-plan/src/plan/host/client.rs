@@ -185,7 +185,6 @@ pub(crate) mod read {
         rte_alias => pg_rte_alias;
         rte_eref => pg_rte_eref;
         relopt_relids => pg_relopt_relids;
-        relopt_notnullattnums => pg_relopt_notnullattnums;
         relopt_lateral_relids => pg_relopt_lateral_relids;
         relopt_top_parent_relids => pg_relopt_top_parent_relids;
         relopt_cheapest_total_path => pg_relopt_cheapest_total_path;

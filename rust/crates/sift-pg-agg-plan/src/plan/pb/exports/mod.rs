@@ -146,14 +146,7 @@ pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut PgNode, a: *mut PgNode) {
     planner_entry(|| crate::plan::pb::misc::cut_desc_rs(b.cast(), unsafe { PgRef::from_raw(a.cast_const().cast()) }))
 }
-pub fn sift_hybrid_par_shape_ok(
-    r: *mut PgNode,
-    l: PlanRelOpt<'_>,
-    t: NodeOpt<'_>,
-    fa: bool,
-) -> Result<bool, SiftError> {
-    misc::hybrid_par_shape_ok_rs(r.cast(), l, t, fa)
-}
+pub(crate) use super::misc::hybrid_par_shape_ok_rs as sift_hybrid_par_shape_ok;
 pub unsafe extern "C" fn sift_text_qual_of(
     cl: *mut PgNode,
     ri: u32,
@@ -276,17 +269,12 @@ pub unsafe extern "C" fn sift_agg_card_groups(
         }
     })
 }
-pub unsafe fn sift_agg_rel_paths(
-    r: *mut HostPlannerInfo,
-    l: *mut HostRelOptInfo,
-    ri: u32,
-    t: *mut sift_pg_sys::pg::RangeTblEntry,
+pub fn sift_agg_rel_paths(
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    rte: PgRef<'_, sift_pg_sys::pg::RangeTblEntry>,
 ) {
-    let r: *mut PgNode = r.cast();
-    let t: *mut PgNode = t.cast();
-    planner_entry(|| unsafe {
-        card_prune::rel_paths_rs(PgRef::from_raw(r.cast()), PgRef::from_raw(l), ri, PgRef::from_raw(t.cast()))
-    })
+    planner_entry(|| card_prune::rel_paths_rs(root, rel, rte))
 }
 pub unsafe extern "C" fn sift_agg_group_spill_cost(
     s: *mut sift_abi::handles::SiftAggSpec,

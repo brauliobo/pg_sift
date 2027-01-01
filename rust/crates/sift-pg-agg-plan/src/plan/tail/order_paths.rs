@@ -6,7 +6,7 @@ use crate::pg::NodeOpt;
 use crate::pg::PlanRootOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
-    RELOPT_BASEREL, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH,
+    REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH,
     REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR,
     TAG_SUBQ_PATH,
 };
@@ -20,6 +20,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{fields, rewrite as nodes, snapshot};
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
@@ -28,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 
 fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftError> {
     let Some(s) = OwnedAggSpec::unpack(list_first(crate::pg::node_ptr(priv_list))?)? else {
@@ -67,16 +69,15 @@ struct OrderBuild<'pg> {
     exprs: NodeOpt<'pg>,
     any_expr: bool,
 }
-fn trivial_target(rel: NodeOpt<'_>, rti: u32) -> Result<bool, SiftError> {
-    let relation = unsafe { PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(rel.node().cast()) };
+fn trivial_target(relation: Option<PgRef<'_, sys::RelOptInfo>>, rti: u32) -> bool {
     let exprs = relation.and_then(|r| r.reltarget()).map(|t| t.exprs()).unwrap_or_default();
     let target =
         relation.and_then(|r| r.subroot()).and_then(|root| root.parse()).map(|q| q.target_list()).unwrap_or_default();
-    Ok(exprs.len() == target.len()
+    exprs.len() == target.len()
         && exprs.iter().enumerate().all(|(i, node)| {
             node.and_then(|n| n.cast::<sift_pg_sys::pg::Var>())
                 .is_some_and(|v| v.varno() as u32 == rti && v.varattno() as usize == i + 1)
-        }))
+        })
 }
 fn parent_group_pathkeys<'pg>(root: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let planner = unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.node().cast()) };
@@ -318,7 +319,7 @@ fn order_ext<'pg>(
                 a.node(),
                 rel.cast(),
                 c.node(),
-                u64::from(trivial_target(unsafe { borrow_node(rel) }, rti)?),
+                u64::from(trivial_target(unsafe { PgRef::from_raw(rel.cast()) }, rti)),
                 ptr::null_mut(),
                 req,
             )?) as usize as u64;
@@ -485,47 +486,46 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     rte: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: PostgreSQL owns the root, relation and range entry until this hook returns.
     unsafe {
         guard::run_ffi(err, || {
-            let (ru, relu, rteu) = (root.cast::<c_void>(), rel, rte);
-            let qpks = crate::plan::host::client::fd_get(
-                root.cast(),
-                crate::plan::host::fields::FD_PLANNERINFO_QUERY_PATHKEYS,
-            );
-            if snapshot::planner_settings().flags & 1 == 0
-                || (nodes::rte(PgRef::from_raw(rteu.cast()))[0] & 0xFF) != 2
-                || read::relopt_subroot(relu).is_null()
-                || qpks == 0
-                || ((nodes::relation(PgRef::from_raw(relu.cast()))[0] >> 16) & 0xFF) as u32 != RELOPT_BASEREL
-            {
-                return Ok(());
-            }
-            let subroot = read::relopt_subroot(relu);
-            let final_rel = crate::plan::host::pg::upper_rel(
-                PgRef::from_raw(subroot.cast()),
-                snapshot::planner_constants().final_stage,
-                None,
-            )?;
-            let ctp = read::relopt_cheapest_total_path(final_rel);
-            if ctp.is_null() {
-                return Ok(());
-            }
-            let [root_id, rel_id, subroot_id, ctp_id] =
-                [ru, relu.cast(), subroot.cast(), ctp.cast()].map(|p: *mut c_void| crate::pg::p2u(p));
-            let out = run_order_entry(27, &[root_id, rel_id, qpks, subroot_id, ctp_id])?;
-            if out[0] != 0 {
-                let lat = read::relopt_lateral_relids(relu).cast();
-                let sp = crate::plan::host::pg::subquery_path(
-                    ru.cast(),
-                    relu.cast(),
-                    crate::pg::node_ptr(out[0]),
-                    u64::from(trivial_target(borrow_node(relu), rti)?),
-                    crate::pg::node_ptr(qpks),
-                    lat,
+            sift_pg_base::pg::planning::planning(root.cast(), |query| {
+                let root = query.root();
+                let rel = query.required(rel.cast::<sys::RelOptInfo>())?;
+                let rte = query.required(rte.cast::<sys::RangeTblEntry>())?;
+                let keys = root.query_pathkeys();
+                if snapshot::planner_settings().flags & 1 == 0
+                    || rte.rtekind() != sys::RTEKind::RTE_SUBQUERY
+                    || keys.is_empty()
+                    || rel.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
+                {
+                    return Ok(());
+                }
+                let Some(subroot) = rel.subroot() else { return Ok(()) };
+                let Some(path) = sift_pg_base::pg::planner::final_path(subroot, false)? else { return Ok(()) };
+                let out = run_order_entry(
+                    27,
+                    &[
+                        u64_p(root.as_ptr()),
+                        u64_p(rel.as_ptr()),
+                        u64_p(keys.as_ptr()),
+                        u64_p(subroot.as_ptr()),
+                        u64_p(path.as_ptr()),
+                    ],
                 )?;
-                let _ = crate::plan::host::pg::add_path(relu.cast(), sp)?;
-            }
-            Ok(())
+                if out[0] != 0 {
+                    let sp = crate::plan::host::pg::subquery_path(
+                        root.as_ptr().cast(),
+                        rel.as_ptr().cast(),
+                        crate::pg::node_ptr(out[0]),
+                        u64::from(trivial_target(Some(rel), rti)),
+                        keys.as_ptr().cast(),
+                        rel.lateral_relids().as_ptr().cast(),
+                    )?;
+                    crate::plan::host::pg::add_path(rel.as_ptr().cast(), sp)?;
+                }
+                Ok(())
+            })
         })
     }
 }

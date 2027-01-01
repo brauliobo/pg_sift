@@ -202,12 +202,12 @@ pub(crate) fn range_clause_selec(
     if cl_no != relid || cl_lvl != 0 || rn_lvl != 0 || rn_no == relid || (cl_att as i64) <= 0 || (rn_att as i64) <= 0 {
         return Ok(());
     }
-    let rta = pg::planner_rte(rt.as_ptr().cast(), rn_no)?;
+    let rta = crate::plan::pb::typed::<sift_pg_sys::pg::PlannerInfo>(rt).and_then(|root| root.rte(rn_no as u32));
     let mut rgs: *mut PgNode = ptr::null_mut();
     if unsafe {
         sift_agg_range_join_list_vals(
             crate::pg::opt_abi(rt),
-            PgRef::from_raw(rta.cast()),
+            crate::pg::opt_abi(rta),
             (rn_att) as i32,
             (0) != 0,
             PgRef::from_raw((&raw mut rgs).cast()),

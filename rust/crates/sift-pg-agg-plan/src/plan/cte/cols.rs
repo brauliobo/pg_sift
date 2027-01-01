@@ -679,7 +679,10 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
     let wa = child(plan, FD_AP_WHY_AT);
     let mut dt = 0;
     if fd_get(p, FD_AP_WHY) == u64::from(AGG_REFUSE_WHERE) && wa.is_some() {
-        let relid = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_RELID) as u32;
+        // SAFETY: the refusal belongs to the current aggregate plan.
+        let Some(ap) = (unsafe { p.cast::<CAggPlan>().as_ref() }) else { return Ok(()) };
+        let inputs = ap.inputs();
+        let relid = inputs.base.map_or(0, |r| r.relid());
         let mut unheld = 0;
         super::tree::visit_nodes(wa, None, |node, kind| {
             if kind == super::leaf::NK_QUERY {
@@ -696,7 +699,7 @@ pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
             Ok(WalkCtrl::Skip)
         })?;
         if unheld > 0 {
-            dt = u64_p(run::missing_column(p, unheld as u64)?)
+            dt = u64_p(run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?)
         } else if expressions::volatile(wa)? != 0 {
             dt = u64_p(with_cstr(
                 "the condition calls a volatile function, which PostgreSQL evaluates for every row",

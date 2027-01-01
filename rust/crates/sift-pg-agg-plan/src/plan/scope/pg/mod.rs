@@ -15,7 +15,7 @@ use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, list_length, list_ptr,
 use crate::plan::host::fields::*;
 use crate::plan::host::fields::{
     FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_ROWMARKS, FD_RANGETBLENTRY_CTENAME, FD_RANGETBLENTRY_FUNCTIONS,
-    FD_RANGETBLENTRY_JOINALIASVARS, FD_RELOPTINFO_BASERESTRICTINFO, FD_RELOPTINFO_LATERAL_RELIDS,
+    FD_RANGETBLENTRY_JOINALIASVARS,
 };
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
@@ -303,31 +303,6 @@ pub fn upper_targets(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut P
         [u_ga, u_ord, (read::planner_group_keys(a)).cast::<PgNode>(), (read::planner_sort_keys(a)).cast::<PgNode>()]
     };
     Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn relation(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let word = |id| crate::plan::host::client::fd_get(p, id);
-    Ok(match c {
-        0 => [
-            read::relopt_relid(p),
-            word(FD_RELOPTINFO_BASERESTRICTINFO),
-            word(FD_RELOPTINFO_LATERAL_RELIDS),
-            read::relopt_eclass(p),
-        ],
-        100.. => [u64_p(inspect::simple_rel(p, i64::from(c - 100))), 0, 0, 0],
-        1 => nodes::fields(
-            p,
-            [
-                crate::plan::host::fields::FD_PLANNERINFO_EQ_CLASSES,
-                crate::plan::host::fields::FD_PLANNERINFO_JOIN_INFO_LIST,
-            ],
-        ),
-        2 => join_summary(p)?,
-        _ => {
-            let (a0, a1, a2, a3) = planner_limits(p)?;
-            [a0, a1, a2, a3]
-        }
-    })
 }
 pub fn equivalence(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let out;

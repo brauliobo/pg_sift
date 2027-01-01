@@ -502,24 +502,20 @@ pub unsafe fn sift_agg_topk_items(
         })
     }
 }
-pub unsafe fn sift_agg_subquery_ordered(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    rti: u32,
-) {
-    let qpks = crate::plan::host::client::fd_get(root.cast(), fields::FD_PLANNERINFO_QUERY_PATHKEYS);
-    if qpks == 0 || read::relopt_subroot(rel).is_null() {
+pub fn sift_agg_subquery_ordered(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptInfo>, rti: u32) {
+    let qpks = root.query_pathkeys();
+    if qpks.is_empty() || rel.subroot().is_none() {
         return;
     }
     unsafe {
         run_pg((), || {
             let host = PtRestHost::new(&pg_hooks_ext);
-            let pl = read::relopt_pathlist(rel).cast::<c_void>();
+            let pl = rel.pathlist();
             let mut out = [0u64; 2];
             run_plan_tail_entry(
                 37,
                 &host,
-                &[(root) as usize as u64, (rel) as usize as u64, u64::from(rti), qpks, (pl) as usize as u64],
+                &[u64_p(root.as_ptr()), u64_p(rel.as_ptr()), u64::from(rti), u64_p(qpks.as_ptr()), u64_p(pl.as_ptr())],
                 &mut out,
             )?;
             Ok(())

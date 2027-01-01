@@ -149,9 +149,14 @@ pub(crate) fn path_keys(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNod
         field(node, FD_PATH_ROWS, extra);
     }
 }
-pub(crate) fn relation_oids(node: NodeOpt<'_>, value: u64) {
-    let glob = field_pointer(node.as_ptr(), FD_PLANNERINFO_GLOB);
-    fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, crate::pg::node_ptr(value));
+pub(crate) fn add_relation(
+    root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    oid: u32,
+) -> Result<(), sift_host::SiftError> {
+    let glob = root.glob().ok_or_else(|| sift_host::SiftError::invariant("planner has no global state"))?;
+    let oids = crate::plan::host::pg::append_oid(glob.relation_oids().as_ptr().cast(), u64::from(oid))?;
+    fd_set_ptr(glob.as_ptr().cast(), FD_PLANNERGLOBAL_RELATIONOIDS, oids);
+    Ok(())
 }
 
 macro_rules! set_fields {

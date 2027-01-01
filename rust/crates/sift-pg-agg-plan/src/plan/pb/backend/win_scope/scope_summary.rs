@@ -41,16 +41,16 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
     let ix = fd_ptr(p, FD_AGGPLAN_INDEX);
     let inf = fd_get(p, FD_AGGPLAN_IN_FILTER);
     let ops = fd_ptr(p, FD_AGGPLAN_OPS);
-    let rl = fd_ptr(p, FD_AGGPLAN_REL);
-    let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
+    // SAFETY: marker selection borrows the aggregate plan until the next update.
+    let inputs = unsafe { p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }.map(|ap| ap.inputs());
     let relid = fd_get(p, FD_AGGPLAN_RELID);
-    let rta = pg::planner_rte(rt.cast(), read::relopt_relid(rl))?;
+    let base = inputs.as_ref().and_then(|i| i.base).map_or(0, |r| u64::from(r.relid()));
     let rs = !ix.is_null()
         && inf == 0
         && !ops.is_null()
         && !fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE).is_null()
         && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-        && (fd_get(rta.cast_const().cast(), FD_RANGETBLENTRY_RELKIND) as u8) == b'r';
+        && inputs.and_then(|i| i.base_entry()).is_some_and(|r| r.relkind() as u8 == b'r');
     let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
     let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
     if !rs {
@@ -79,11 +79,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
         return Ok(MarkerKeysResult::Reason(c"a scope key is NULL"));
     }
     let mut col = 0i64;
-    if !v.is_null()
-        && node_tags(v, false).1 == 6
-        && read::var_no(v) == read::relopt_relid(rl)
-        && read::var_levelsup(v) == 0
-    {
+    if !v.is_null() && node_tags(v, false).1 == 6 && read::var_no(v) == base && read::var_levelsup(v) == 0 {
         let vatt = read::var_attno(v) as i64;
         let nc = fd_get(ix, FD_INDEXOPTINFO_NCOLUMNS);
         let ik = fd_ptr(ix, FD_INDEXOPTINFO_INDEXKEYS);

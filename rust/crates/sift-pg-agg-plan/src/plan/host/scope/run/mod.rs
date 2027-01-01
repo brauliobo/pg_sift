@@ -303,13 +303,9 @@ pub(crate) fn attr_numbers(node: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> 
     Ok(fd_ptr(node.as_ptr(), FD_ATTRMAP_ATTNUMS))
 }
 
-pub(crate) fn missing_column(node: *mut PgNode, other: u64) -> Result<*mut PgNode, SiftError> {
-    let rt = fd_ptr(node, FD_AGGPLAN_ROOT);
-    let rl = fd_ptr(node, FD_AGGPLAN_REL);
-    let ra = pg::planner_rte(rt.cast(), read::relopt_relid(rl))?;
-    let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-    let an = unsafe { pg_try_call(|| (get_attname((rid) as u32, (other) as i16, false)).cast::<PgNode>()) }?;
-    let s = unsafe { sift_pg_base::guard::cstr_or_empty(an.cast()) };
+pub(crate) fn missing_column(rid: u32, attno: i16) -> Result<*mut PgNode, SiftError> {
+    let an = unsafe { pg_try_call(|| get_attname(rid, attno, false)) }?;
+    let s = unsafe { sift_pg_base::guard::cstr_or_empty(an) };
     let msg = format!("the index does not hold the column \"{s}\"\0");
     pg::duplicate(msg.as_ptr().cast())
 }

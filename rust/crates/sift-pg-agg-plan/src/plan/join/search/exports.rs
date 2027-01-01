@@ -10,7 +10,7 @@ use crate::plan::join::search::ext::pairs;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_col_api::agg_join::host::{JoinHost, RelSet};
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
@@ -303,26 +303,26 @@ pub fn note_try_fact() {
 }
 fn plan_join(
     plan: fn(&PgJoinHost<'static>, u64, u64, u64, u64, i32, u64) -> Result<(), SiftError>,
-    root: u64,
-    [joined, outer, inner]: [u64; 3],
+    root: PgRef<'_, sys::PlannerInfo>,
+    relations: [PgRef<'_, sys::RelOptInfo>; 3],
     jointype: c_int,
-    extra: u64,
+    extra: Option<PgRef<'_, sys::JoinPathExtraData>>,
 ) {
     pg_call(|| {
         let kind = crate::plan::host::pg::join_type(jointype as u64)? as i32;
-        plan(&HOST, root, joined, outer, inner, kind, extra)
+        let [joined, outer, inner] = relations.map(|rel| u64_p(rel.as_ptr()));
+        plan(&HOST, u64_p(root.as_ptr()), joined, outer, inner, kind, extra.map_or(0, |e| u64_p(e.as_ptr())))
     });
 }
 pub fn sift_agg_materialize_inner(
-    root: *mut HostPlannerInfo,
-    joinrel: *mut HostRelOptInfo,
-    outerrel: *mut HostRelOptInfo,
-    innerrel: *mut HostRelOptInfo,
+    root: PgRef<'_, sys::PlannerInfo>,
+    joinrel: PgRef<'_, sys::RelOptInfo>,
+    outerrel: PgRef<'_, sys::RelOptInfo>,
+    innerrel: PgRef<'_, sys::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
+    extra: Option<PgRef<'_, sys::JoinPathExtraData>>,
 ) {
-    let relations = [u64_pm(joinrel), u64_pm(outerrel), u64_pm(innerrel)];
-    plan_join(join_path::materialize_inner, u64_pm(root), relations, jointype, u64_pm(extra));
+    plan_join(join_path::materialize_inner, root, [joinrel, outerrel, innerrel], jointype, extra);
 }
 pub unsafe extern "C" fn sift_agg_join_path_info(
     cp: *const c_void,
@@ -350,15 +350,14 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     })
 }
 pub fn sift_agg_join_paths(
-    root: *mut HostPlannerInfo,
-    joinrel: *mut HostRelOptInfo,
-    outerrel: *mut HostRelOptInfo,
-    innerrel: *mut HostRelOptInfo,
+    root: PgRef<'_, sys::PlannerInfo>,
+    joinrel: PgRef<'_, sys::RelOptInfo>,
+    outerrel: PgRef<'_, sys::RelOptInfo>,
+    innerrel: PgRef<'_, sys::RelOptInfo>,
     jointype: c_int,
-    extra: *mut sift_pg_sys::pg::JoinPathExtraData,
+    extra: Option<PgRef<'_, sys::JoinPathExtraData>>,
 ) {
-    let relations = [u64_pm(joinrel), u64_pm(outerrel), u64_pm(innerrel)];
-    plan_join(join_path::join_paths, u64_pm(root), relations, jointype, u64_pm(extra));
+    plan_join(join_path::join_paths, root, [joinrel, outerrel, innerrel], jointype, extra);
 }
 pub(crate) fn placeholder_is_expr(r: *mut PgNode, v: *mut PgNode) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::placeholder_is_expr(&HOST, u64_pm(r), u64_pm(v))

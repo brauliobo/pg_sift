@@ -289,7 +289,6 @@ pg_call!(path_compare, sift_ap_path_compare, (item:Ptr), u64);
 pg_call!(path_literal, sift_ap_path_literal, (item:Ptr, vars:Ptr, lit:Ptr), u64);
 pg_direct!(pub(crate) base_rel(root: Ptr, relid: i64) -> Ptr => externs::find_base_rel(root.cast(), relid as c_int).cast());
 pg_direct!(pub(crate) join_rel(root: Ptr, relids: Ptr) -> Ptr => externs::find_join_rel(root.cast(), relids.cast()).cast());
-pg_call!(upper_rel, sift_ap_upper_rel, (root: Borrowed, kind:u64, relids: Borrowed), Ptr);
 #[inline]
 pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, SiftError> {
     let planner = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) };

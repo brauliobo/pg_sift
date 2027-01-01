@@ -1,19 +1,18 @@
 use super::Expr;
 use super::backend::query;
-use super::{backend, bms_membership, pg_equal, pg_expr_walk, pg_lappend, pg_palloc};
+use super::{backend, pg_equal, pg_expr_walk, pg_lappend, pg_palloc};
 use crate::hooks::sift_like_parse;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY,
-    RELKIND_RELATION_WORD as RELKIND_RELATION, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
-    RTE_RELATION_WORD as RTE_RELATION, SIFT_LIKE_OTHER,
+    AGGKIND_NORMAL, F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY, RELKIND_RELATION_WORD as RELKIND_RELATION,
+    RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, SIFT_LIKE_OTHER,
 };
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -137,46 +136,32 @@ pub fn cut_desc_rs(buf: *mut u8, a: NodeOpt<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn hybrid_par_shape_ok_rs(
-    root: *mut HostPlannerInfo,
-    rel: PlanRelOpt<'_>,
-    rte: NodeOpt<'_>,
+pub(crate) fn hybrid_par_shape_ok_rs(
+    root: PgRef<'_, sys::PlannerInfo>,
+    rel: PgRef<'_, sys::RelOptInfo>,
+    rte: PgRef<'_, sys::RangeTblEntry>,
     for_agg: bool,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
-    let enable_scan = (gf.flags & (1 << 2)) != 0;
     let fmt_ver = gf.format_version;
-    let rti = query::rte_info(rte.as_ptr().cast());
-    let ri = query::rel_info(rel.as_ptr().cast());
-    let pi = query::planner_info(root);
-    let qi = query::query_info(pi.parse.cast());
-    let secured =
-        if let (Some(r), Some(l)) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.as_ptr().cast())) } {
-            backend::run::path_properties::secured(r, l)?
-        } else {
-            false
-        };
-    let (rtekind, relkind, inh, tablesample, security_quals) =
-        (rti.kind, rti.relkind, (rti.flags & 1) != 0, rti.sample, rti.security_quals);
-    let (reloptkind, lateral_relids, indexlist) = (ri.kind, ri.lateral_relids, ri.indexes);
-    let (all_baserels, row_marks, cmd_type) = (pi.base_rels, pi.row_marks, qi.command);
-    let base_ok = enable_scan
-        && rtekind == RTE_RELATION
-        && relkind == RELKIND_RELATION
-        && !inh
-        && tablesample.is_null()
-        && security_quals.is_null()
-        && lateral_relids.is_null()
-        && !indexlist.is_null()
-        && cmd_type == CMD_SELECT
-        && row_marks.is_null()
-        && !secured;
+    let reloptkind = u64::from(rel.reloptkind().0);
+    let base_ok = gf.flags & (1 << 2) != 0
+        && rte.rtekind() == sys::RTEKind::RTE_RELATION
+        && u64::from(rte.relkind() as u8) == RELKIND_RELATION
+        && !rte.inh()
+        && rte.tablesample().is_none()
+        && rte.security_quals().is_empty()
+        && rel.lateral_relids().is_empty()
+        && !rel.indexlist().is_empty()
+        && root.parse().is_some_and(|q| q.command_type() == sys::CmdType::CMD_SELECT)
+        && root.row_marks().is_empty()
+        && !backend::run::path_properties::secured(root, rel)?;
     Ok(hybrid_par_shape_ok(
         base_ok,
         for_agg,
         reloptkind == RELOPT_BASEREL,
         reloptkind == RELOPT_OTHER_MEMBER_REL,
-        bms_membership(all_baserels) == BMS_SINGLETON,
+        root.all_baserels().iter().take(2).count() == 1,
         fmt_ver >= u64::from(SIFT_F2_FMT_2_1),
     ))
 }

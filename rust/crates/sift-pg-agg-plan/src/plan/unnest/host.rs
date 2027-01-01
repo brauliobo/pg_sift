@@ -59,7 +59,6 @@ pub(crate) mod requests {
     request!(CatalogCheck { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8] });
     request!(AllocatePlan { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode });
     request!(PlannerInfo { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, arg6: *mut sift_abi::PgNode, arg7: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(PlannerRelation { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
     request!(RelationPaths { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, arg6: *mut sift_abi::PgNode, arg7: *mut sift_abi::PgNode, f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(SetRows { arg0: *mut sift_abi::PgNode, f64s: [f64;4] });
     request!(PathRows { arg0: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], i32s: [i32;8] });
@@ -96,13 +95,6 @@ pub(crate) fn planner_info(root: NodeOpt<'_>) -> Result<requests::PlannerInfo, S
 #[inline]
 pub(crate) fn rel_paths(rel: *mut PgNode) -> Result<requests::RelationPaths, SiftError> {
     requests::RelationPaths { arg0: rel, ..Default::default() }.execute()
-}
-#[inline]
-pub(crate) fn planner_rel(root: NodeOpt<'_>, kind: i32, idx: i32) -> Result<requests::PlannerRelation, SiftError> {
-    let mut i32s = [0; 8];
-    i32s[0] = kind;
-    i32s[1] = idx;
-    requests::PlannerRelation { arg0: root.as_ptr(), i32s, ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {

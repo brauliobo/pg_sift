@@ -126,10 +126,6 @@ macro_rules! scope_access {
             scope_pg::range_table(a, c)
         }
         #[inline]
-        fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-            scope_pg::relation(a, c)
-        }
-        #[inline]
         fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
             scope_pg::equivalence(a, c)
         }
