@@ -527,15 +527,7 @@ pub(super) unsafe fn compile_grouping(
         use sift_abi::pg::INT4OID;
         let t = &*plan;
         let gf = grouping;
-        #[repr(C)]
-        struct CGroupingFunc {
-            _tag: c_int,
-            args: *mut c_void,
-            refs: *mut PgList,
-            cols: *mut c_void,
-            agglevelsup: u32,
-        }
-        let gfp = &*gf.cast::<CGroupingFunc>();
+        let gfp = &*gf.cast::<sift_pg_sys::pg::GroupingFunc>();
         let nargs = list_len(gfp.refs.cast::<PgList>().as_ref());
         let mut ok = (nargs as usize) <= SIFT_AGG_MAX_KEYS && gfp.agglevelsup == 0;
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];

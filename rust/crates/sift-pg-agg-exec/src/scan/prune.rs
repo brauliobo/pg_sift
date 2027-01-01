@@ -17,8 +17,8 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::{Expr, PartitionPruneInfo, PlanState, PlannerInfo, RelOptInfo};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::EXEC_FLAG_EXPLAIN_GENERIC;
 use sift_planner::analytical_plan::part_prune_outcome;
-const EXEC_FLAG_EXPLAIN_GENERIC: c_int = 0x0002;
 const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
 unsafe extern "C" {
     fn sift_prune_paths(
@@ -203,15 +203,10 @@ pub fn sift_agg_part_prune_plan(
             }
             let condition = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard.cast()))?;
             let tag = native_ast::tag(other.cast());
-            #[repr(C)]
-            struct CBoolExpr {
-                _tag: c_int,
-                boolop: c_int,
-                args: *mut c_void,
-            }
-            let is_and = tag == 6 && (*other.cast::<CBoolExpr>()).boolop == 0;
+            let either = other.cast::<sift_pg_sys::pg::BoolExpr>();
+            let is_and = tag == 6 && (*either).boolop == sift_pg_sys::pg::BoolExprType::AND_EXPR;
             let clauses = if is_and {
-                (*other.cast::<CBoolExpr>()).args
+                (*either).args
             } else {
                 c_try(|| list_make1_impl(pg_layout().t_list, other.cast()))?.cast()
             };

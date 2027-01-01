@@ -123,7 +123,7 @@ impl Relation {
 
 #[derive(Clone, Copy, Debug)]
 enum Key {
-    Column(usize),
+    SortColumn(usize),
     Computed(NonNull<ExprState>),
 }
 
@@ -169,7 +169,7 @@ impl SortKeyReader {
         for at in 0..attnos.len() {
             let expr = spec.keyexpr[at];
             keys.push(if expr.is_null() {
-                Key::Column(read.next().ok_or_else(|| SiftError::invariant("a Top-N key has no column"))?)
+                Key::SortColumn(read.next().ok_or_else(|| SiftError::invariant("a Top-N key has no column"))?)
             } else {
                 let place = place_column as *const ();
                 // SAFETY: the plan keeps the expression, and `columns` is not used elsewhere during the call.
@@ -208,7 +208,7 @@ impl SortKeyReader {
 
     fn key(&self, key: Key) -> Result<Option<Datum>, SiftError> {
         match key {
-            Key::Column(at) => Ok(self.slot.value(at)?),
+            Key::SortColumn(at) => Ok(self.slot.value(at)?),
             Key::Computed(expr) => {
                 // SAFETY: `expr` is a live `ExprState` compiled for `self.scope`.
                 let [value, null, ..] = unsafe { plan_eval(&mut *expr.as_ptr(), self.scope.as_ref()) }?;

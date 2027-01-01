@@ -1,10 +1,9 @@
 use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::{
-    ExplainPropertyBool, c_try, check_interrupts, equal, fast_flags, fast_scan, fast_state, invariant_check,
-    list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields,
-    node_tag, pwt_pg_entry, sift_agg_release_src_cx, sift_fast_set_state, sift_pwt_rescan, sift_win_partsort_open,
-    sift_work_budget, u64_p,
+    c_try, check_interrupts, equal, fast_flags, fast_scan, fast_state, invariant_check, list_iter_ptr, list_len,
+    list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag, pwt_pg_entry,
+    sift_agg_release_src_cx, sift_fast_set_state, sift_pwt_rescan, sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -35,6 +34,7 @@ use sift_abi::{HostMemCtx, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::explain::Explain;
 
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::executor::Slot;
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
                     c_try(|| sift_agg_explain_count(es, c"Execution Threads".as_ptr(), i64::from(th)))?;
                 }
                 if (*st.spec).regroup && !(*st.spec).partsort {
-                    c_try(|| ExplainPropertyBool(c"Window Regroup Spilled".as_ptr(), true, es))?;
+                    (&*es).boolean(c"Window Regroup Spilled", true)?;
                 }
                 if (flags & 1) != 0 && (s.dict_hits > 0 || s.dict_entries > 0) {
                     c_try(|| {

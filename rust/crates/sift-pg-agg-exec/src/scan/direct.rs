@@ -1,9 +1,9 @@
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::pg_leaves::{
-    c_try, fast_estate, fast_flags, fast_scan, fast_state, invariant_check, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_alloc0, mcxt_cur, sift_fast_set_state, u64_p,
+    c_try, fast_estate, fast_scan, fast_state, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
+    sift_fast_set_state, u64_p,
 };
-use crate::abi::pg_sys::{ExecShutdownNode, ExplainPropertyUInteger, bms_add_member};
+use crate::abi::pg_sys::{ExecShutdownNode, bms_add_member};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::state::agg_state_tail;
 use crate::abi::vec::CSiftBatchSel;
@@ -44,6 +44,7 @@ use sift_pg_base::abi::consts::{SIFT_AGG_BQ_RELID, SIFT_AGG_MAX_COLS};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
 use sift_pg_sys::pg::{RelOptInfo, get_atttypetypmodcoll};
 unsafe extern "C" {
@@ -761,8 +762,9 @@ pub(crate) fn explain_column_scan(
 ) -> Result<(), SiftError> {
     unsafe {
         c_try(|| sift_agg_explain_index(es.as_ptr(), oid, false))?;
-        if (fast_flags(&*es.as_ptr().cast()) & 2) != 0 && show_fetches {
-            c_try(|| ExplainPropertyUInteger(c"Rows Reread From Heap".as_ptr(), ptr::null(), fetches, es.as_ptr()))?;
+        let state = &*es.as_ptr().cast::<sift_abi::PgExplainState>();
+        if state.analyze() && show_fetches {
+            state.unsigned(c"Rows Reread From Heap", fetches)?;
         }
         Ok(())
     }
