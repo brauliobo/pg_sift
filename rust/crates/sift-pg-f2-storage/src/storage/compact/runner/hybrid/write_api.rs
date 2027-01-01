@@ -351,8 +351,9 @@ pub(crate) unsafe fn add_kll_section(
     unsafe {
         let sp = &*h.spec;
         let cur = sift_f2d_current_mcxt();
-        let mut kll =
-            sift_pg_base::pg::PgBox::from_raw(sift_f2_kll_begin(cur, sp.kll.cast(), part_gen)).expect("sketch builder");
+        let Some(mut kll) = sift_pg_base::pg::PgBox::from_raw(sift_f2_kll_begin(cur, sp.kll.cast(), part_gen)) else {
+            return;
+        };
         let want = pg_alloc(ptr::null_mut(), sp.ncols.max(1) as usize, true).cast::<bool>();
         let scratch = sift_mem_allocset_create(cur, c"sift hybrid quantiles".as_ptr());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);

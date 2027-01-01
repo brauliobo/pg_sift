@@ -52,6 +52,10 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
             }
             let relid = fr.oid;
             let col_cstr = fr.context.cast::<c_char>();
+            if col_cstr.is_null() {
+                return Err(sql_err(b"22004", format!("{fn_name}: col cannot be NULL"), "", ""));
+            }
+            let col = CStr::from_ptr(col_cstr);
             let where_cstr = fr.result.cast::<c_char>();
             let ps_datum = fr.value as usize;
             let ps_vec: Vec<f64> = if scalar {
@@ -79,7 +83,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
             use sift_pg_col::f2::kll_sql::QuantileResult;
             let out_vals = match sift_rs_approx_quantile(
                 relid,
-                CStr::from_ptr(col_cstr),
+                col,
                 &ps_vec,
                 (!where_cstr.is_null()).then(|| CStr::from_ptr(where_cstr)),
                 scalar,

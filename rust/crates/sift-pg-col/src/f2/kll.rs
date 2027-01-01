@@ -161,7 +161,9 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
         let Some(sk) = br.sketches.get_mut(slot as usize) else {
             return;
         };
-        let typid = br.cols.typid[slot as usize];
+        let Some(&typid) = br.cols.typid.get(slot as usize) else {
+            return;
+        };
         let n = nrows as usize;
         let nulls = opt_slice(col.isnull, n);
         let float = col.kind as u32 == SIFT_CELL_F8;
