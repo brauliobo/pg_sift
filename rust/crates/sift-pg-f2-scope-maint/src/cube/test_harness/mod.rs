@@ -336,7 +336,7 @@ fn scenario_probed(t: &mut TCheck) {
         t.outl(&line);
     }
 }
-fn scenario_cube(t: &mut TCheck, rich: bool) {
+fn scenario_cube(t: &mut TCheck, rich: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut shape =
@@ -456,10 +456,11 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
         } else {
             t.outl("cube rounds=60 exact_subtracts=60 stale_bounds=0 overflowed_dims=0");
         }
-        cube_partial_sub(t);
+        cube_partial_sub(t)?;
+        Ok(())
     }
 }
-fn cube_partial_sub(t: &mut TCheck) {
+fn cube_partial_sub(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
     unsafe {
         let shape = SiftScopeShapeC { nmeas: 2, ndims: 1, minmax: true, ..Default::default() };
         let n = 8usize;
@@ -489,28 +490,26 @@ fn cube_partial_sub(t: &mut TCheck) {
             SiftScopeCubeAccC,
             SiftScopeCubeAccC,
         ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
-        let _ = super::cube::sift_rs_f2a_scube_init(&mut full, shape);
-        let _ = super::cube::sift_rs_f2a_scube_init(&mut sub, shape);
-        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut full, &rows, ptr::null(), n as u32, ptr::null());
+        super::cube::sift_rs_f2a_scube_init(&mut full, shape)?;
+        super::cube::sift_rs_f2a_scube_init(&mut sub, shape)?;
+        super::cube::ops::sift_rs_f2a_scube_add_rows(&mut full, &rows, ptr::null(), n as u32, ptr::null())?;
         rows.n = 3;
-        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut sub, &rows, ptr::null(), 3, ptr::null());
+        super::cube::ops::sift_rs_f2a_scube_add_rows(&mut sub, &rows, ptr::null(), 3, ptr::null())?;
         let mut bytes = Vec::new();
-        let wrote = super::cubewire::sift_rs_f2a_scube_write(&mut bytes, &full).is_ok();
+        super::cubewire::sift_rs_f2a_scube_write(&mut bytes, &full)?;
         let mut need = super::delta::need_all_mask();
         need.meas_mask = SiftMeasMaskC { w: [1, 0] };
         need.map_mask = SiftMeasMaskC { w: [0, 0] };
         need.dset_mask = 0;
         need.distinct = false;
-        let read = wrote
-            && super::cubewire::scube_read_ext_inner(
-                None,
-                Section::from(bytes.as_slice()),
-                0,
-                bytes.len() as u32,
-                need,
-                &mut part,
-            )
-            .unwrap_or(false);
+        let read = super::cubewire::scube_read_ext_inner(
+            None,
+            Section::from(bytes.as_slice()),
+            0,
+            bytes.len() as u32,
+            need,
+            &mut part,
+        )?;
         let unloaded_nn = if read { (*part.leaf.add(1)).nnull } else { u64::MAX };
         let mut loss: super::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
         let mut mask = 0u32;
@@ -528,9 +527,9 @@ fn cube_partial_sub(t: &mut TCheck) {
             u64::MAX
         };
         t.chk(gnn == 0, "unloaded group measure stays unread");
-        let _ = super::cube::sift_rs_f2a_scube_init(&mut under, shape);
+        super::cube::sift_rs_f2a_scube_init(&mut under, shape)?;
         rows.n = n as u32;
-        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut under, &rows, ptr::null(), n as u32, ptr::null());
+        super::cube::ops::sift_rs_f2a_scube_add_rows(&mut under, &rows, ptr::null(), n as u32, ptr::null())?;
         (*under.leaf.add(0)).nnull = n as u64 + 1;
         let st_under =
             super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(&mut full, &under, need, &mut loss, &mut mask);
@@ -542,6 +541,7 @@ fn cube_partial_sub(t: &mut TCheck) {
         super::cube::sift_scube_free(&mut part);
         super::cube::sift_scube_free(&mut sub);
         super::cube::sift_scube_free(&mut under);
+        Ok(())
     }
 }
 fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
@@ -602,11 +602,11 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
                     true
                 }
                 "cube" => {
-                    scenario_cube(&mut t, false);
+                    scenario_cube(&mut t, false)?;
                     true
                 }
                 "cubewire" => {
-                    scenario_cube(&mut t, true);
+                    scenario_cube(&mut t, true)?;
                     true
                 }
                 "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh" | "compact_em"
