@@ -103,8 +103,8 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_cpg_table_open(oid, ACCESS_SHARE_I, output, eb)
                 })?;
-                let m = sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 2)?);
-                let k = sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 3)?);
+                let m = sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 2)?.as_ptr());
+                let k = sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 3)?.as_ptr());
                 let rsi = crate::pg_prim::init_srf(fcinfo)?;
                 let (vals, nul, n) =
                     sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut(), 0), |(vals, nul, n), eb| {

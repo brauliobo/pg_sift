@@ -18,7 +18,7 @@ use crate::{
     pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
     pg_prim::sift_cpg_tid_datum,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{
@@ -41,16 +41,18 @@ pub(super) struct CountCacheRs {
     pub(super) spec: String,
     pub(super) sh: *mut crate::shred::abi::CSiftShred,
 }
-#[repr(C)]
-pub(super) struct TestScanRs {
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) src: *mut sift_abi::HostColSource,
-    pub(super) top: *mut SiftColPredC,
-    pub(super) ntop: c_int,
-    pub(super) grp: *mut SiftColGroupPredC,
-    pub(super) ngrp: c_int,
-    pub(super) sb_shift: u64,
+use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
+use sift_pg_base::pg::borrow::PgRef;
+pub(super) struct TestScan<'a> {
+    pub(super) src: PgRef<'a, sift_abi::HostColSource>,
+    pub(super) schema: PgRef<'a, SiftColSchema>,
+    pub(super) pagg: Option<PgRef<'a, SiftCPaggSpecC>>,
+    pub(super) callbacks: PgRef<'a, QueryTestCbs>,
+    pub(super) unit: Option<&'a HostMemCtx>,
+    pub(super) ncols: i32,
+    pub(super) top: &'a [SiftColPredC],
+    pub(super) groups: &'a [SiftColGroupPredC],
+    pub(super) sb_shift: u32,
 }
 pub(super) use crate::abi::consts::SIFT_SB_PAGES;
 pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
@@ -134,10 +136,10 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
     WBUF_SCHEMA_CACHE.store(c_res as usize, Ordering::Relaxed);
     Ok(c_res)
 }
-pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<*mut c_char, SiftError> {
-    let mut p = ptr::null_mut();
-    unsafe { host_result!(sift_cpg_arg_cstr(fcinfo.as_ptr(), i, &mut p)) }?;
-    Ok(p)
+pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<&CStr, SiftError> {
+    let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), i, o, eb) })?;
+    // text_to_cstring allocates in the current call context.
+    Ok(unsafe { CStr::from_ptr(p) })
 }
 use crate::pg_prim::text_datum_bytes;
 pub(super) fn simd_text(level: c_int) -> Result<usize, SiftError> {
@@ -184,12 +186,13 @@ pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
         value
     }
 }
-pub(super) fn open_test_scan(
+pub(super) fn with_test_scan<R>(
     oid: u32,
-    preds: *const c_char,
-    flags: c_int,
+    preds: &CStr,
+    flags: i64,
     want_cx: bool,
-) -> Result<(Box<TestScanRs>, *mut c_void, *mut c_void, *mut c_void, *mut c_void, i64), SiftError> {
+    visit: impl FnOnce(&TestScan<'_>) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
     unsafe {
         let mut idx = ptr::null_mut();
         host_result!(sift_cpg_col_open_index(oid, ACCESS_SHARE, &mut idx))?;
@@ -208,10 +211,10 @@ pub(super) fn open_test_scan(
         let mcxt = sift_cpg_mcxt_current();
         let (mut top, mut ntop, mut grp, mut ngrp, mut gpreds) =
             (ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut());
-        let pred_p = if preds.is_null() { c"".as_ptr() } else { preds };
+
         sift_rs_test_parse_query(
             schema.cast(),
-            pred_p,
+            preds.as_ptr(),
             mcxt,
             qtcbs.cast(),
             &mut top,
@@ -226,7 +229,7 @@ pub(super) fn open_test_scan(
             | (if (flags & 8) != 0 { SIFT_COLO_POINTS } else { 0 })
             | (if (flags & 16) != 0 { SIFT_COLO_POINT_TIDS } else { 0 })
             | (if (flags & 32) != 0 { SIFT_COLO_POINT_LAZY } else { 0 });
-        let mut keys_buf = [0u8; 256];
+        let mut keys_buf = <SiftKeyRangeC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut keys_ptr = ptr::null();
         if (flags & 64) != 0 {
             let kc_res = host_out(Default::default(), |kc_res, eb| {
@@ -234,13 +237,13 @@ pub(super) fn open_test_scan(
                     idx.cast(),
                     top.cast(),
                     i64::from(ntop),
-                    keys_buf.as_mut_ptr().cast(),
+                    ptr::from_mut(&mut keys_buf).cast(),
                     kc_res,
                     eb,
                 )
             })?;
             if kc_res {
-                keys_ptr = keys_buf.as_ptr().cast();
+                keys_ptr = ptr::from_ref(&keys_buf);
             }
         }
         let mut src = ptr::null_mut();
@@ -253,25 +256,32 @@ pub(super) fn open_test_scan(
         if want_cx {
             host_result!(sift_cpg_mcxt_create(mcxt, c"sift test unitcx".as_ptr(), false, &mut unitcx))?;
         }
-        let ts = Box::new(TestScanRs { index: idx, heap, src, top, ntop, grp, ngrp, sb_shift });
-        Ok((ts, schema, pagg, unitcx.cast(), qtcbs, ncols))
+        let result = visit(&TestScan {
+            src: PgRef::from_raw(src).expect("open column source"),
+            schema: PgRef::from_raw(schema.cast()).expect("column schema"),
+            pagg: PgRef::from_raw(pagg.cast()),
+            callbacks: PgRef::from_raw(qtcbs.cast()).expect("query callbacks"),
+            unit: unitcx.as_ref(),
+            ncols: ncols as i32,
+            top: sift_pg_base::guard::opt_slice(top, ntop as usize),
+            groups: sift_pg_base::guard::opt_slice(grp, ngrp as usize),
+            sb_shift: sb_shift as u32,
+        });
+        let closed = host_result!(sift_rs_col_close(src));
+        sift_cpg_table_close(heap, ACCESS_SHARE);
+        sift_cpg_index_close(idx, ACCESS_SHARE);
+        let out = result?;
+        closed?;
+        Ok(out)
     }
 }
-pub(super) fn close_test_scan(ts: Box<TestScanRs>) -> Result<(), SiftError> {
-    unsafe {
-        let r = host_result!(sift_rs_col_close(ts.src));
-        sift_cpg_table_close(ts.heap, ACCESS_SHARE);
-        sift_cpg_index_close(ts.index, ACCESS_SHARE);
-        r
-    }
-}
-pub(super) fn next_unit(ts: &TestScanRs, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
+pub(super) fn next_unit(ts: &TestScan<'_>, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
     let mut more = false;
-    unsafe { host_result!(sift_rs_col_next(ts.src, unit, &mut more)) }?;
+    unsafe { host_result!(sift_rs_col_next(ts.src.as_ptr(), unit, &mut more)) }?;
     Ok(more)
 }
 pub(super) fn select_unit(
-    ts: &TestScanRs,
+    ts: &TestScan<'_>,
     unit: &SiftColUnitC,
     flags: c_int,
     sel: &mut SiftColSelC,
@@ -279,13 +289,13 @@ pub(super) fn select_unit(
     unsafe {
         host_result!(sift_rs_col_sel_all(unit, sel))?;
         let (mut ok, mut used) = (false, false);
-        (sift_rs_col_filter_points(unit, ts.top, ts.ntop, sel, &mut used, &mut ok))?;
+        (sift_rs_col_filter_points(unit, ts.top.as_ptr(), ts.top.len() as i32, sel, &mut used, &mut ok))?;
         if !ok {
             return Ok(false);
         }
-        for g in 0..ts.ngrp {
+        for group in ts.groups {
             let mut gok = false;
-            (host_result!(sift_rs_col_filter_group(unit, ts.grp.add(g as usize), sel, &mut gok)))?;
+            (host_result!(sift_rs_col_filter_group(unit, group, sel, &mut gok)))?;
             if !gok {
                 return Ok(false);
             }
@@ -333,15 +343,14 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
         if !is_counters {
             host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
         }
-        let (ts, _, _, _, _, _) = open_test_scan(oid, preds, flags, false)?;
-        let mut unit = SiftColUnitC::default();
-        let mut sel = SiftColSelC::default();
-        let mut rows = 0i64;
-        let res = (|| -> Result<usize, SiftError> {
-            while next_unit(&ts, &mut unit)? {
+        with_test_scan(oid, preds, i64::from(flags), false, |ts| {
+            let mut unit = SiftColUnitC::default();
+            let mut sel = SiftColSelC::default();
+            let mut rows = 0i64;
+            while next_unit(ts, &mut unit)? {
                 let uref = &unit;
                 let sref = &mut sel;
-                if !select_unit(&ts, uref, flags, sref)? {
+                if !select_unit(ts, uref, flags, sref)? {
                     continue;
                 }
                 if is_counters {
@@ -351,7 +360,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 let cnt = sref.count as usize;
                 let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; cnt.max(1)];
                 host_result!(sift_rs_col_tids(uref, sref, tids.as_mut_ptr()))?;
-                let ncols = sift_col_ncols(ts.src);
+                let ncols = sift_col_ncols(ts.src.as_ptr());
                 let mut vec: SiftColVecC = FromZeros::new_zeroed();
                 for col in 0..ncols {
                     if col != leaf {
@@ -372,7 +381,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 }
                 host_result!(sift_rs_col_read(uref, leaf, sref, &raw mut vec))?;
                 let vref = &vec;
-                let def = sift_col_def(ts.src, leaf);
+                let def = sift_col_def(ts.src.as_ptr(), leaf);
                 let vlanes = {
                     let d = &*def;
                     let arrlen_head =
@@ -448,7 +457,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 }
             }
             if is_counters {
-                let cnt = &*sift_col_counters(ts.src);
+                let cnt = &*sift_col_counters(ts.src.as_ptr());
                 let simd = simd_text(cnt.simd)?;
                 let vals = [
                     rows as usize,
@@ -465,11 +474,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 return res_row(fcinfo, &vals, &[false; 10]);
             }
             Ok(0)
-        })();
-        let cr = close_test_scan(ts);
-        let out = res?;
-        cr?;
-        Ok(out)
+        })
     }
 }
 unsafe extern "C" {

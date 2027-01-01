@@ -16,13 +16,13 @@ use crate::shred::host::JbContainer;
 use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
-    ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScanRs, cstr_arg,
+    ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg,
     next_unit, res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats,
     sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
     sift_test_seg_flip_mask, simd_text,
 };
 use crate::test::shred::sift_rs_test_shred_count_vals;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -120,7 +120,7 @@ pub(super) fn run_store_alloc_cache(
                     let opt_p = cstr_arg(fcinfo, 0)?;
                     let val_p = cstr_arg(fcinfo, 1)?;
                     let n = fcinfo.args().value::<i32>(2);
-                    let opt = unsafe { sift_pg_base::guard::cstr_or_empty(opt_p) };
+                    let opt = opt_p.to_str().unwrap_or("");
                     let f: unsafe extern "C" fn(*const c_char) -> *const c_char = match opt {
                         "preagg" => crate::host::get().f1.sift_cpagg_syntax,
                         "rollup_leaves" => crate::host::get().f1.sift_cpagg_rollup_syntax,
@@ -131,7 +131,7 @@ pub(super) fn run_store_alloc_cache(
                         }
                     };
                     for _ in 0..n {
-                        let _ = unsafe { f(val_p) };
+                        let _ = unsafe { f(val_p.as_ptr()) };
                     }
                 }
                 let mc_res = unsafe {
@@ -278,7 +278,7 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
             let idx = crate::test::scope::open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
             let k = fcinfo.args().value::<i32>(1);
             let how_p = cstr_arg(fcinfo, 2)?;
-            let how = unsafe { sift_pg_base::guard::cstr_or_empty(how_p) };
+            let how = how_p.to_str().unwrap_or("");
             let r = (|| -> Result<(), SiftError> {
                 let (pc_i1, pc_p2, pc_p3) = unsafe {
                     let mut pc_i1 = Default::default();
@@ -540,8 +540,9 @@ pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<us
     }?;
     Ok(result as usize)
 }
-pub(super) fn next_stored_unit(scan: *mut TestScanRs) -> Result<Option<(*mut c_void, u32)>, SiftError> {
-    let ts = unsafe { &*scan };
+pub(super) fn next_stored_unit<'a>(
+    ts: &'a TestScan<'_>,
+) -> Result<Option<(PgRef<'a, crate::host::types::SiftColSegmentC>, u32)>, SiftError> {
     loop {
         let mut unit = <SiftColUnitC as sift_pg_base::zero::FromZeros>::new_zeroed();
         if !next_unit(ts, &mut unit)? {
@@ -550,7 +551,7 @@ pub(super) fn next_stored_unit(scan: *mut TestScanRs) -> Result<Option<(*mut c_v
         let mut segment = ptr::null_mut();
         let mut number = 0;
         if unsafe { sift_col_unit_stored(&unit, &mut segment, &mut number) } {
-            return Ok(Some((segment.cast(), number)));
+            return Ok(unsafe { PgRef::from_raw(segment) }.map(|seg| (seg, number)));
         }
     }
 }
@@ -560,13 +561,13 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
             testing::sift_cm_test_json_arg(fcinfo.as_ptr().cast(), jc_res, eb)
         })?;
         let stxt_p = cstr_arg(fcinfo, 1)?;
-        let stxt = sift_pg_base::guard::cstr_or_empty(stxt_p);
+        let stxt = stxt_p.to_str().unwrap_or("");
         let extra = sift_cpg_fn_extra(fcinfo.as_ptr()).cast::<CountCacheRs>();
         let cc = if extra.is_null() || { (*extra).spec != stxt } {
             let fn_mcxt = sift_cpg_fn_mcxt(fcinfo.as_ptr());
             let sh = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt);
-                let spec = sift_shred_spec_parse(stxt_p);
+                let spec = sift_shred_spec_parse(stxt_p.as_ptr());
                 CSiftShred::create(spec.as_ref(), None, false)?.into_raw()
             };
             if extra.is_null() {

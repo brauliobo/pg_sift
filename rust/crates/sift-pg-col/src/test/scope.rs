@@ -134,7 +134,7 @@ fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usi
                 host_result!(testing::sift_cm_test_scope_members(
                     heap.cast(),
                     idx,
-                    kname.cast(),
+                    kname.as_ptr().cast_mut().cast(),
                     keys.as_mut_ptr().cast(),
                     keys.len() as i64,
                     &mut mc_p4,
@@ -564,7 +564,7 @@ pub(crate) fn sift_cm_scope_journals(
             let ns = spc_i1 as usize;
             if w == 3 {
                 let name_p = cstr_arg(fcinfo, 1)?;
-                let name = unsafe { sift_pg_base::cstr::cstr_bytes(name_p) };
+                let name = name_p.to_bytes();
                 let mut filled = false;
                 for i in 0..ns {
                     let (_, ic_p2, _) = scope_spec(idx, i as i64)?;
