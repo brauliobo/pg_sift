@@ -3,9 +3,9 @@ use crate::abi::ws::{
     PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT,
     SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC, SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC,
-    agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f8_datum,
-    get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try, rd_split_try, rd_tids_try,
-    rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fill_docs_try, src_filter_key_try,
+    agg_in_vec_fill, col_nwords, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try,
+    f8_datum, get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try, rd_split_try,
+    rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fill_docs_try, src_filter_key_try,
     src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try, src_read_types_try,
     src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
@@ -102,7 +102,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             }
             for a in 0..nelem {
                 let el = sp.elem[a].elems as *mut SiftF1ElemsC;
-                f1_elems_unit_impl(&mut *el, sp, opt_slice(bits, nw))?;
+                f1_elems_unit_impl(&mut *el, sp, opt_slice(bits, col_nwords(unit.nrow as usize)))?;
             }
             sp.pos = 0;
             return Ok(true);
