@@ -521,7 +521,10 @@ pub fn plan_statement_impl(
                 }
             }
             if !lat.is_null() {
-                if sift_cte_plan_has_repeated_lateral_work(best, (&raw const memo) as *mut sift_abi::PgNode) {
+                if let Some(stmt) = PgRef::from_raw(best.cast())
+                    && let Some(cache) = PgRef::from_raw(&raw mut memo)
+                    && sift_cte_plan_has_repeated_lateral_work(stmt, cache)
+                {
                     let mut best_u = u64_p(plain);
                     planner::call_host(|e| {
                         planner::sift_pg_plan_cte_plan_lateral_share_alternative(

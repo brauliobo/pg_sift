@@ -166,8 +166,11 @@ pub fn sift_cte_needs_materialization(
 ) -> Result<bool, SiftError> {
     run_needs_materialization(&mut PgCteHost, opt_pg(b), opt_pg(d), sm)
 }
-pub fn sift_cte_plan_has_repeated_lateral_work(s: *mut sift_abi::PgNode, m: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| plan_has_repeated_lateral_work_rs(from_ptr(s), from_ptr(m)))
+pub fn sift_cte_plan_has_repeated_lateral_work(
+    stmt: PgRef<'_, sift_pg_sys::pg::PlannedStmt>,
+    memo: PgRef<'_, crate::plan::ir::emit::CScanMemo>,
+) -> bool {
+    planner_entry(|| plan_has_repeated_lateral_work_rs(stmt, memo))
 }
 pub fn sift_cte_planner_replaces(n: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
     planner_replaces(opt_ptr(n))
