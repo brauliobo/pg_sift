@@ -36,7 +36,7 @@ impl<'a> Codes<'a> {
     pub(crate) fn datum(&self, key: usize, code: i64) -> usize {
         debug_assert!(self.has(key));
         // SAFETY: `keys` is not null when a key is coded, and lives for `'a`.
-        unsafe { sift_agg_genkeys_datum(self.keys.cast(), key as c_int, code) }
+        unsafe { sift_agg_genkeys_datum(&*self.keys.cast(), key as c_int, code) }
     }
 
     pub(crate) fn intern(&self, key: usize, datum: usize) -> Result<i64, SiftError> {
@@ -58,7 +58,7 @@ impl<'a> Codes<'a> {
             return Ok(Some(keys));
         }
         // SAFETY: `keys` of this struct lives for `'a`.
-        let bytes = || unsafe { sift_agg_genkeys_bytes(self.keys.cast()) };
+        let bytes = || unsafe { sift_agg_genkeys_bytes(&*self.keys.cast()) };
         let Some(left) = budget.checked_sub(bytes()).filter(|&left| left > 0) else {
             return Ok(None);
         };

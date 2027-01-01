@@ -41,18 +41,18 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     #[cfg(feature = "host-pg")]
     sift_genkey_bytes: |a0| unsafe { crate::agg::plan::group::generic_keys::sift_genkey_bytes(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_agg_genkeys_bytes: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast()) },
+    sift_agg_genkeys_bytes: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(&*a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_equal: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(a0.cast(), a1, a2, a3)
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(&*a0.cast(), a1, &mut *a2, &mut *a3)
     },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_get: |a0, a1, a2| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_get(a0.cast(), a1, a2)
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_get(&mut *a0.cast(), a1, &mut *a2)
     },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_hash: |a0, a1, a2| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(a0.cast(), a1, a2)
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(&*a0.cast(), a1, a2)
     },
     #[cfg(feature = "host-pg")]
     genkeys_sift_agg_genkeys_is: |a0, a1| unsafe {
@@ -60,17 +60,20 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_put: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_put(a0.cast(), a1, a2, a3)
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_put(&*a0.cast(), a1, a2, &mut *a3)
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_genkeys_reset: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(a0.cast()) },
+    sift_agg_genkeys_reset: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(&mut *a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_resolve: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_resolve(a0.cast(), a1, a2, a3)
+        use crate::agg::plan::group::genkeys::{RsAggGenKeys, sift_agg_genkeys_resolve};
+        use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+        let g = &*a0.cast::<RsAggGenKeys>();
+        sift_agg_genkeys_resolve(g, opt_slice_mut(a1, g.key_count()), opt_slice(a2, g.key_count()), a3)
     },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_vec_hash: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(a0.cast(), a1, a2, a3)
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(&*a0.cast(), a1, &*a2, a3)
     },
     #[cfg(feature = "host-pg")]
     group_grouped_slots: crate::agg::plan::group::node::group_grouped_slots,
