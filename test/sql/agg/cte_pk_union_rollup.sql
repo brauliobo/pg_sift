@@ -262,6 +262,16 @@ SELECT section, name, parity_ok(q) AS parity,
 FROM p5_cases
 ORDER BY section, name COLLATE "C";
 
+-- Entity columns read through a join alias.
+SELECT parity_ok($q$SELECT j.kind, count(*) AS n
+          FROM (facts f JOIN entities e ON f.entity_id = e.id) AS j(fid, fent, d1, dt, amt, tag, eid, kind, status)
+          GROUP BY j.kind$q$) AS alias_column,
+       parity_ok($q$SELECT j.eid, count(*) AS n
+          FROM (facts f JOIN entities e ON f.entity_id = e.id JOIN entity_groups eg ON eg.entity_id = e.id)
+               AS j(fid, fent, d1, dt, amt, tag, eid, kind, status, gent, gid)
+          WHERE j.gid = 3
+          GROUP BY j.eid$q$) AS alias_key;
+
 DROP TABLE p5_cases;
 DROP FUNCTION parity_ok(text), plan_summary(text);
 DROP TABLE facts_null, facts_unval, facts, dims, entity_groups, entities;

@@ -76,7 +76,7 @@ fn col_use_walk(
             *attno = vatt;
         } else if let Some(level) = scope.ancestor(lvl) {
             let entry = level.rtable.get(varno.wrapping_sub(1) as usize).and_then(PgRef::cast::<sys::RangeTblEntry>);
-            if let Some(entry) = entry.filter(|entry| entry.rtekind().0 == 3) {
+            if let Some(entry) = entry.filter(|entry| entry.rtekind() == sys::RTEKind::RTE_JOIN) {
                 let vars = node_list(child(crate::pg::opt_abi(Some(entry)), FD_RTE_JOINALIASVARS));
                 if vatt <= 0 || vatt as usize > vars.len() {
                     *ok = false;
@@ -453,7 +453,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
         }
         let _ = query_replace_kids(a_p, &nkids, flags)?;
         for rte in query.rtable().iter().flatten().filter_map(PgRef::cast::<sys::RangeTblEntry>) {
-            if rte.rtekind().0 != 3 {
+            if rte.rtekind() != sys::RTEKind::RTE_JOIN {
                 continue;
             }
             let vars = child(crate::pg::opt_abi(Some(rte)), FD_RTE_JOINALIASVARS);
