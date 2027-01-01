@@ -143,8 +143,7 @@ fn hll_ffi_sparse_dense_merge_and_encode() {
         assert!((11_000..=13_000).contains(&est1));
 
         for h in [a, b, m1, m2] {
-            sift_host_free(h.e.cast());
-            sift_host_free(h.r.cast());
+            h.reset();
         }
     }
 }
@@ -204,4 +203,18 @@ fn simd_ffi_kernel_tables_parity() {
         sift_simd::codec::range_u8(&bytes, 3, 4, &mut out_w);
         assert_eq!(out_w[0], u64::MAX);
     }
+}
+
+#[test]
+fn hll_dictionary_respects_codes_offsets_and_nulls() {
+    use sift_pg_core::sys::hll::{SiftColDef, sift_hll_build_buf};
+    let def = SiftColDef { store: sift_abi::col::SIFT_COLS_STR, ..SiftColDef::default() };
+    let dict = Some((&[0u32, 1, 3][..], &b"abc"[..]));
+    let expected = sift_hll_build_buf(&def, &[1], &[], dict);
+    assert!(expected.is_some());
+    assert_eq!(sift_hll_build_buf(&def, &[-1, 1], &[1], dict), expected);
+    assert!(sift_hll_build_buf(&def, &[-1], &[], dict).is_none());
+    assert!(sift_hll_build_buf(&def, &[2], &[], dict).is_none());
+    assert!(sift_hll_build_buf(&def, &[0], &[], Some((&[0, 4], b"abc"))).is_none());
+    assert!(sift_hll_build_buf(&def, &[0], &[], Some((&[2, 1], b"abc"))).is_none());
 }

@@ -16,17 +16,34 @@ const LINEAR_CUTOVER: f64 = 3.5;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftHll {
-    pub cxt: *mut HostMemCtx,
-    pub n: u32,
-    pub cap: u32,
-    pub e: *mut u32,
-    pub r: *mut u8,
+    cxt: *mut HostMemCtx,
+    n: u32,
+    cap: u32,
+    e: *mut u32,
+    r: *mut u8,
 }
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
 pub use crate::abi::sift_types::SiftColDef;
 #[inline]
 const fn pack_ent(reg: u32, rank: u32) -> u32 {
     (reg << 6) | rank
+}
+impl SiftHll {
+    /// # Safety
+    /// The sketch's host context is still live and owns its allocations.
+    pub unsafe fn reset(&mut self) {
+        unsafe {
+            crate::guard::free_opt(self.e);
+            crate::guard::free_opt(self.r);
+            sift_hll_init(self, self.cxt);
+        }
+    }
+    fn update_register(&mut self, reg: u32, rank: u32) {
+        let regs = unsafe { sift_pg_base::guard::opt_slice_mut(self.r, HLL_M) };
+        if let Some(slot) = regs.get_mut(reg as usize) {
+            *slot = (*slot).max(rank as u8);
+        }
+    }
 }
 fn compact(h: &mut SiftHll) {
     if h.n <= 1 || h.e.is_null() {
@@ -77,13 +94,7 @@ fn densify(h: &mut SiftHll) {
 fn put(h: &mut SiftHll, reg: u32, rank: u32) {
     unsafe {
         if !h.r.is_null() {
-            if (reg as usize) < HLL_M {
-                let slot = &mut *h.r.add(reg as usize);
-                let r8 = rank as u8;
-                if r8 > *slot {
-                    *slot = r8;
-                }
-            }
+            h.update_register(reg, rank);
             return;
         }
         if h.n == h.cap {
@@ -92,13 +103,7 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
             }
             if (h.n as usize) > HLL_SPARSE_LIMIT {
                 densify(h);
-                if !h.r.is_null() && (reg as usize) < HLL_M {
-                    let slot = &mut *h.r.add(reg as usize);
-                    let r8 = rank as u8;
-                    if r8 > *slot {
-                        *slot = r8;
-                    }
-                }
+                h.update_register(reg, rank);
                 return;
             }
             if h.n >= h.cap / 2 {
