@@ -100,7 +100,7 @@
 12	fn	int_dim_pred
 5	fn	leaf
 3	fn	lookup_row_mult_dim
-23	fn	map_live_budget_rejects_rs
+24	fn	map_live_budget_rejects_rs
 10	fn	map_physical_cost
 11	fn	mem_jb_payload_member
 9	fn	member_raise_expr_impl

@@ -329,6 +329,7 @@
 4	fn	put
 9	fn	roll_up
 4	fn	same_spec
+2	fn	sort_frontier_grans
 3	fn	sort_ios_type_ok
 5	fn	spine_key_hash
 7	fn	split_heap_mask

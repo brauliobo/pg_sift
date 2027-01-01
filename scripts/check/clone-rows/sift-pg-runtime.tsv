@@ -155,6 +155,7 @@
 1	text	Restart PostgreSQL after installing or upgrading pg_sift.
 1	text	Segment % has an invalid extent %+%.
 1	text	Segment % spans % pages.
+1	text	Split rows across multiple granules.
 1	text	The file of the pg_sift library was replaced while the serve
 1	text	Use \"%\"; the older name keeps working.
 1	text	Use id=value, separated by commas.
@@ -174,3 +175,4 @@
 1	text	sift: direction B takes chunks of hits
 1	text	sift: invalid stream alignment %
 1	text	sift: the header page of a segment would take % bytes, its p
+1	text	too many rows for one column chunk: %
