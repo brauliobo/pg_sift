@@ -1,5 +1,5 @@
 //! The groups of an aggregate for callers that bring finished cells: a value for each key and a state for each call.
-use core::{marker::PhantomData, ptr::NonNull};
+use core::marker::PhantomData;
 use std::borrow::Cow;
 
 use crate::shared::CSiftAggSpec;
@@ -152,32 +152,27 @@ impl CellColumn {
 /// The groups of an aggregate, borrowed for `'g`.
 #[derive(Debug)]
 pub(super) struct CellGroups<'g> {
-    group: NonNull<CSiftAggGroup>,
+    group: &'g mut CSiftAggGroup,
+    spec: &'g CSiftAggSpec,
     keys: Vec<CellColumn>,
     members: CellColumn,
     views: Vec<CSiftVec>,
-    held: PhantomData<&'g mut CSiftAggGroup>,
 }
 
-impl CellGroups<'_> {
+impl<'g> CellGroups<'g> {
     /// # Safety
     /// `group` is an open aggregate that nothing else uses for the lifetime.
     pub(super) unsafe fn new(
-        group: *mut CSiftAggGroup,
+        group: &'g mut CSiftAggGroup,
         keys: impl IntoIterator<Item = CellType>,
     ) -> Result<Self, SiftError> {
-        let group = NonNull::new(group).ok_or_else(|| SiftError::invariant("no groups for the cells"))?;
+        let spec = unsafe { group.spec.as_ref() }.ok_or_else(|| SiftError::invariant("missing group spec"))?;
         let keys: Vec<_> = keys.into_iter().map(CellColumn::new).collect();
-        let groups =
-            Self { group, keys, members: CellColumn::new(CellType::I64), views: Vec::new(), held: PhantomData };
-        if groups.spec().keys.len() != groups.keys.len() {
+        let groups = Self { group, spec, keys, members: CellColumn::new(CellType::I64), views: Vec::new() };
+        if groups.spec.keys.len() != groups.keys.len() {
             return Err(SiftError::invariant("the cells have other keys than their groups"));
         }
         Ok(groups)
-    }
-    fn spec(&self) -> &CSiftAggSpec {
-        // SAFETY: an open aggregate has a spec, which does not change.
-        unsafe { &*self.group.as_ref().spec }
     }
     fn put_keys(&mut self, keys: &[CellValue<'_>], n: usize) -> Result<Vec<*mut CSiftVec>, SiftError> {
         if keys.len() != self.keys.len() {
@@ -193,15 +188,15 @@ impl CellGroups<'_> {
     /// Adds a cell with the state of every call.
     pub(super) fn add(&mut self, keys: &[CellValue<'_>], states: &[Acc]) -> Result<(), SiftError> {
         let vecs = self.put_keys(keys, 1)?;
-        if self.spec().calls.len() != states.len() {
+        if self.spec.calls.len() != states.len() {
             return Err(SiftError::invariant("a cell has other states than its groups"));
         }
         // SAFETY: there is a column for each key and a state for each call, and the borrowed texts outlive the call.
-        unsafe { pg_try_call(|| sift_agg_group_merge_cells(self.group.as_ptr(), vecs.as_ptr(), states.as_ptr(), 1)) }
+        unsafe { pg_try_call(|| sift_agg_group_merge_cells(self.group, vecs.as_ptr(), states.as_ptr(), 1)) }
     }
     /// Adds the distinct values of call `agg` in a cell.
     pub(super) fn add_members(&mut self, keys: &[CellValue<'_>], agg: usize, members: &[i64]) -> Result<(), SiftError> {
-        let call = self.spec().calls.get(agg).filter(|call| agg_kind_distinct(call.kind) && call.nxcols == 0);
+        let call = self.spec.calls.get(agg).filter(|call| agg_kind_distinct(call.kind) && call.nxcols == 0);
         let call = call.ok_or_else(|| SiftError::invariant("a cell has members for a call without distinct values"))?;
         let n = members.len();
         if agg_class_of_oid(call.arg.typid) == SAGG_C_I32 {
@@ -216,7 +211,7 @@ impl CellGroups<'_> {
         // SAFETY: the columns hold `n` rows each, and the borrowed texts outlive the call.
         unsafe {
             pg_try_call(|| {
-                sift_agg_group_merge_dist(self.group.as_ptr(), agg as i32, vecs.as_ptr(), &raw mut arg, n as u16);
+                sift_agg_group_merge_dist(self.group, agg as i32, vecs.as_ptr(), &raw mut arg, n as u16);
             })
         }
     }

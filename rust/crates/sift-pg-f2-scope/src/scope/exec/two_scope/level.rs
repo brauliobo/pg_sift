@@ -2,6 +2,7 @@
 use super::bind::{Filters, OuterCalls, OuterKeys, ScopeJoins};
 use super::collect::{CollectStage, Collector};
 use super::emit::Emitter;
+use super::groups::CellGroups;
 use super::plan::CollectPlan;
 use super::query::{AskedKeys, Inner, Query, Refusal, needs, served};
 use crate::abi::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
@@ -50,7 +51,7 @@ fn eligible(inner: &Inner<'_>) -> Result<(), Refusal> {
 }
 
 /// Puts the groups of the scope into those of the outer aggregate; `is_delta` tells whether changes were added.
-fn level(query: &Query<'_>, cx: McxtRef<'_>, is_delta: &mut bool) -> Result<(), Refusal> {
+fn level(query: &Query<'_>, group: &mut CSiftAggGroup, cx: McxtRef<'_>, is_delta: &mut bool) -> Result<(), Refusal> {
     let route = query.inner.route;
     let summary = match route.summary_oid {
         0 => None,
@@ -109,7 +110,7 @@ fn level(query: &Query<'_>, cx: McxtRef<'_>, is_delta: &mut bool) -> Result<(), 
             member_calls: calls.members,
             join: keys.join,
             spine: query.spine(&keys.of_row, cx)?,
-            groups: query.groups(keys.cells)?,
+            groups: unsafe { CellGroups::new(group, keys.cells) }?,
         };
         Ok(emitter.emit(stage)?)
     })();
@@ -218,12 +219,15 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     unsafe {
         *delta_mode_out = false;
         pg_result_out(index, false, |ok| {
+            let Some(group) = outer_group.as_mut() else { return Ok(()) };
+            if !crate::host::sift_agg_group_takes_cells(group) {
+                return Ok(());
+            }
             let (relations, scan_keys, spine) = ((heap, index), (keys, nkeys), (spine_hash, arm_desc.cast()));
-            let query =
-                Query::new(outer_spec, outer_group, ext, inner_spec, inner_ps, relations, scan_keys, snap, star, spine);
+            let query = Query::new(outer_spec, ext, inner_spec, inner_ps, relations, scan_keys, snap, star, spine);
             let Some(query) = query else { return Ok(()) };
             let cx = child_context(McxtRef::from_raw(mcxt_current()), c"sift two scope")?;
-            let answer = cx.mcxt().switch(|| level(&query, cx.mcxt(), &mut *delta_mode_out));
+            let answer = cx.mcxt().switch(|| level(&query, group, cx.mcxt(), &mut *delta_mode_out));
             served(answer).map(|answer| *ok = answer)
         })
     }

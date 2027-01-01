@@ -1,5 +1,5 @@
 //! The inner and the outer query of a two-level aggregate, checked once and then read by safe functions.
-use super::groups::{CellGroups, CellType, CellValue, TypedDatum};
+use super::groups::{CellValue, TypedDatum};
 use super::spine::{KeyType, Spine, datum_type};
 use crate::abi::consts::SAGG_SRC_ATTR;
 use crate::f2::scope::exec::run::abi::to_f2b_span;
@@ -25,7 +25,6 @@ use sift_abi::{HostRel, HostSnap, PgList, PgNode, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::DaySpan;
 use sift_host::SiftError;
-use sift_pg_agg_exec::group::abi::CSiftAggGroup;
 use sift_pg_agg_exec::two::hash::CTwoHash;
 use sift_pg_agg_plan::plan::abi::unnest::SIFT_TWO_EXT_MAGIC;
 use sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try;
@@ -234,7 +233,6 @@ pub(super) struct Query<'p> {
     pub(super) inner: Inner<'p>,
     pub(super) outer: &'p CSiftAggSpec,
     pub(super) ext: &'p CSiftTwoExtPlan,
-    groups: NonNull<CSiftAggGroup>,
     state: *mut PlanState,
     heap: *mut HostRel,
     index: &'p HostRel,
@@ -251,7 +249,6 @@ impl<'p> Query<'p> {
     /// one is an object that this execution does not have.
     pub(super) unsafe fn new(
         outer: *const CSiftAggSpec,
-        groups: *mut CSiftAggGroup,
         ext: *const CSiftTwoExtPlan,
         inner: *const CSiftAggSpec,
         state: *mut PlanState,
@@ -264,12 +261,11 @@ impl<'p> Query<'p> {
         // SAFETY: the caller's promise.
         unsafe {
             let ext = ext.as_ref().filter(|ext| ext.magic == SIFT_TWO_EXT_MAGIC && ext.base.inner_elem_dims == 0)?;
-            let groups = NonNull::new(groups).filter(|_| crate::host::sift_agg_group_takes_cells(groups.cast()))?;
             let (inner, outer) = (Inner::new(inner.as_ref()?)?, outer.as_ref()?);
             let (scan_keys, spine) = (opt_slice(keys, nkeys.max(0) as usize), NonNull::new(spine));
             let index = index.as_ref()?;
             let snap = snap.as_ref()?;
-            Some(Self { inner, outer, ext, groups, state, heap, index, scan_keys, snap, star, spine, arm })
+            Some(Self { inner, outer, ext, state, heap, index, scan_keys, snap, star, spine, arm })
         }
     }
     pub(super) const fn has_spine(&self) -> bool {
@@ -335,11 +331,6 @@ impl<'p> Query<'p> {
         // SAFETY: the hash and the inputs are of this execution, and `emit` is the only reader of the hash.
         let input = |(i, typid): &(i32, u32)| (unsafe { list_nth(self.ext.outer_inputs, *i) }.cast::<PgNode>(), *typid);
         self.spine.map(|hash| unsafe { Spine::new(hash, self.arm, keys.iter().map(input), cx) }).transpose()
-    }
-    /// The groups of the outer aggregate, for keys stored as `cells`.
-    pub(super) fn groups(&self, cells: Vec<CellType>) -> Result<CellGroups<'p>, SiftError> {
-        // SAFETY: the group belongs to this execution, which fills it only through what is returned.
-        unsafe { CellGroups::new(self.groups.as_ptr(), cells) }
     }
     /// The text that filter `i` of the outer calls compares with; `None` when it is another condition.
     pub(super) fn filter_text(&self, i: c_int) -> Result<Option<Vec<u8>>, SiftError> {
