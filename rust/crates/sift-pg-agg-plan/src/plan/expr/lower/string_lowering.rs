@@ -52,6 +52,8 @@ pub fn str_const_raw(keep: PgRef<'_, HostMemCtx>, bytes: &[u8]) -> Result<*const
         // SAFETY: `c` has `bytes.len()` writable bytes in `keep`.
         unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), c, bytes.len()) };
         c.cast_const()
+    } else if bytes.is_empty() {
+        ptr::null()
     } else {
         bytes.as_ptr()
     };

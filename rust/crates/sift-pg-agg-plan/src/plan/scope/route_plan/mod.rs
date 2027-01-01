@@ -55,6 +55,9 @@ pub fn route_keys_eval(typid: u32, value: u64, stack: &mut [i64]) -> Result<(i32
         return Ok((-1, ptr::null_mut()));
     }
     if elem == 0 {
+        if stack.is_empty() {
+            return Err(SiftError::invariant("no space for a routing key"));
+        }
         stack[0] = tail::integer_key(u64::from(typid), value)? as i64;
         return Ok((1, stack.as_mut_ptr()));
     }

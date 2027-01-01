@@ -155,6 +155,14 @@ unsafe fn sip_emit_row_slices(
             return Ok(ptr::null_mut());
         }
         let na = attnos.len();
+        if fvals.len() != na
+            || fnull.len() != na
+            || covered.is_some_and(|(slots, cols)| slots.len() != na || cols.len() != na)
+        {
+            return Err(SiftError::invariant("incomplete attribute buffers"));
+        }
+        let vals_ptr = |fvals: &mut [usize]| if fvals.is_empty() { ptr::null_mut() } else { fvals.as_mut_ptr() };
+        let null_ptr = |fnull: &mut [bool]| if fnull.is_empty() { ptr::null_mut() } else { fnull.as_mut_ptr() };
         if let Some((sl_s, col_s)) = covered {
             McxtRef::from_raw(per_tuple_mcx).switch(|| -> Result<(), SiftError> {
                 for i in 0..na {
@@ -177,21 +185,14 @@ unsafe fn sip_emit_row_slices(
                 false
             } else {
                 let tag = *b.tag.add(r as usize);
-                ((*src).fetch)(src, tag, attnos.as_ptr(), na as c_int, fvals.as_mut_ptr(), fnull.as_mut_ptr())
+                ((*src).fetch)(src, tag, attnos.as_ptr(), na as c_int, vals_ptr(fvals), null_ptr(fnull))
             };
             if !ok {
                 return Err(SiftError::invariant("a row of the filtered scan has no columns to fetch"));
             }
             *fetches += 1;
         }
-        native::slot_ptr(
-            7,
-            slot.cast(),
-            attnos.as_ptr(),
-            fvals.as_mut_ptr().cast(),
-            fnull.as_mut_ptr().cast(),
-            na as u64,
-        )
+        native::slot_ptr(7, slot.cast(), attnos.as_ptr(), vals_ptr(fvals).cast(), null_ptr(fnull).cast(), na as u64)
     }
 }
 

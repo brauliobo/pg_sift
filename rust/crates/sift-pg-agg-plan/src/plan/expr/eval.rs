@@ -80,7 +80,11 @@ impl<'a> Evaluation<'a> {
         first: u16,
         cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     ) -> Result<(), SiftError> {
-        let (inputs, words) = (self.inputs.as_ptr(), mask.len() as c_int);
+        if self.inputs.len() as c_int != self.x.nin {
+            return Err(SiftError::invariant("expression input count does not match its vectors"));
+        }
+        let inputs = if self.inputs.is_empty() { ptr::null() } else { self.inputs.as_ptr() };
+        let words = mask.len() as c_int;
         let cx_p = cx.map_or(ptr::null_mut(), PgRef::as_ptr);
         // SAFETY: `new` requires live inputs, and the mask selects rows of one batch.
         sift_pg_base::pg::pg_try(|eb| unsafe {
