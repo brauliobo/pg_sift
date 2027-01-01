@@ -27,11 +27,11 @@ use sift_pg_base::guard;
 use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_explain_is_text(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_explain_text_format(es) != 0;
-    pub(crate) fn sift_r3_host_explain_is_verbose(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_verbose(es.cast()) != 0;
-    pub(crate) fn sift_r3_host_explain_prop_int(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: i64) => { pg_global::result(|| pg::sift_crt_pg_explain_int(es, prop, unit, v)); };
-    pub(crate) fn sift_r3_host_explain_prop_float(es: *mut PgExplainState, prop: &core::ffi::CStr, unit: &core::ffi::CStr, v: f64, nd: c_int) => { pg_global::result(|| pg::sift_crt_pg_explain_float(es, prop.as_ptr(), unit.as_ptr(), v.to_bits(), i64::from(nd))); };
-    pub(crate) fn sift_r3_host_explain_prop_text(es: *mut PgExplainState, label: *const c_char, text: *const c_char) => { pg_global::result(|| pg::sift_crt_pg_explain_text(es, label, text)); };
+    pub(crate) fn sift_r3_host_explain_is_text(es: &PgExplainState) -> bool => pg::sift_crt_pg_explain_text_format(ptr::from_ref(es).cast_mut()) != 0;
+    pub(crate) fn sift_r3_host_explain_is_verbose(es: &PgExplainState) -> bool => pg::sift_crt_pg_verbose(ptr::from_ref(es).cast_mut().cast()) != 0;
+    pub(crate) fn sift_r3_host_explain_prop_int(es: &PgExplainState, prop: &CStr, unit: Option<&CStr>, v: i64) => { let unit = unit.map_or(ptr::null(), CStr::as_ptr); pg_global::result(|| pg::sift_crt_pg_explain_int(ptr::from_ref(es).cast_mut(), prop.as_ptr(), unit, v)); };
+    pub(crate) fn sift_r3_host_explain_prop_float(es: &PgExplainState, prop: &CStr, unit: &CStr, v: f64, nd: c_int) => { pg_global::result(|| pg::sift_crt_pg_explain_float(ptr::from_ref(es).cast_mut(), prop.as_ptr(), unit.as_ptr(), v.to_bits(), i64::from(nd))); };
+    pub(crate) fn sift_r3_host_explain_prop_text(es: &PgExplainState, label: &CStr, text: &CStr) => { pg_global::result(|| pg::sift_crt_pg_explain_text(ptr::from_ref(es).cast_mut(), label.as_ptr(), text.as_ptr())); };
     pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
     pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
     pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_default_class(u64::from(type_oid));
@@ -50,21 +50,16 @@ fn children(parent: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
     let first = unsafe { cache_prog::first_child(parent) };
     core::iter::successors(first, |&cx| unsafe { cache_prog::next_child(cx) })
 }
-fn context_name(cx: &HostMemCtx) -> *const c_char {
-    // SAFETY: the context is live.
-    unsafe { pg::sift_crt_pg_context_name(cx.as_ptr()) }
+fn context_name(cx: &HostMemCtx) -> Option<&CStr> {
+    // SAFETY: the context is live, and its name is null or a string literal.
+    unsafe { opt_cstr(pg::sift_crt_pg_context_name(cx.as_ptr())) }
 }
 fn has_name(cx: &HostMemCtx, test: impl FnOnce(&[u8]) -> bool) -> bool {
-    // SAFETY: a context name is null or a string literal.
-    test(unsafe { opt_cstr(context_name(cx)) }.map_or(b"", CStr::to_bytes))
+    test(context_name(cx).map_or(b"", CStr::to_bytes))
 }
 fn allocated(cx: Option<&HostMemCtx>) -> usize {
     // SAFETY: the context is live.
     cx.map_or(0, |cx| unsafe { pg_syms::MemoryContextMemAllocated(cx.as_ptr(), true) })
-}
-/// The global context `cx`, when PostgreSQL has made it.
-unsafe fn global_context<'a, T>(cx: *mut T) -> Option<&'a HostMemCtx> {
-    unsafe { cx.cast::<HostMemCtx>().as_ref() }
 }
 /// Adds up our contexts below `parent` by name; returns their bytes.
 fn walk_sift_contexts(parent: &HostMemCtx, sums: &mut [CCtxSum], used: &mut usize) -> usize {
@@ -77,10 +72,10 @@ fn walk_sift_contexts(parent: &HostMemCtx, sums: &mut [CCtxSum], used: &mut usiz
         let bytes = allocated(Some(cx));
         let name = context_name(cx);
         // SAFETY: the names of the sums are those of contexts that were found above.
-        let same = |sum: &CCtxSum| unsafe { opt_cstr(sum.name) == opt_cstr(name) };
+        let same = |sum: &CCtxSum| unsafe { opt_cstr(sum.name) == name };
         let found = sums[..*used].iter().position(same).unwrap_or(*used);
         if found == *used && *used < sums.len() {
-            sums[found] = CCtxSum { name, n: 0, bytes: 0 };
+            sums[found] = CCtxSum { name: name.map_or(ptr::null(), CStr::as_ptr), n: 0, bytes: 0 };
             *used += 1;
         }
         if found < *used {
@@ -91,36 +86,44 @@ fn walk_sift_contexts(parent: &HostMemCtx, sums: &mut [CCtxSum], used: &mut usiz
     }
     total
 }
-pub(crate) unsafe fn sift_r3_host_census_sample(
-    out_hwm_kb: &mut i64,
-    out_top: &mut usize,
-    out_kept: &mut usize,
-    out_cache: &mut usize,
-    out_pid: &mut i32,
-    out_db: Option<&mut *const c_char>,
-) {
-    // SAFETY: the contexts are the global ones of this backend.
+/// What the backend holds now; `with_db` adds the name of its database.
+pub(crate) struct CensusSample {
+    pub(crate) hwm_kb: i64,
+    pub(crate) top: usize,
+    pub(crate) kept: usize,
+    pub(crate) cache: usize,
+    pub(crate) pid: i32,
+    pub(crate) db: Option<String>,
+}
+pub(crate) fn sift_r3_host_census_sample(with_db: bool) -> CensusSample {
+    // SAFETY: the contexts are the global ones of this backend, and the name is a C string of this one.
     unsafe {
         let mut usage = <pg_syms::CRusage as sift_pg_base::zero::FromZeros>::new_zeroed();
-        *out_hwm_kb = if pg_syms::getrusage(0, &mut usage) == 0 { usage.ru_maxrss } else { 0 };
-        let top = global_context(pg_syms::TopMemoryContext);
-        let portals = top.and_then(|top| children(top).find(|cx| has_name(cx, |n| n == b"TopPortalContext")));
-        *out_top = allocated(top);
-        let transient = allocated(global_context(pg_syms::MessageContext))
-            + allocated(global_context(pg_syms::TopTransactionContext))
+        let hwm_kb = if pg_syms::getrusage(0, &mut usage) == 0 { usage.ru_maxrss } else { 0 };
+        let top_cx = pg_syms::TopMemoryContext.cast::<HostMemCtx>().as_ref();
+        let portals = top_cx.and_then(|top| children(top).find(|cx| has_name(cx, |n| n == b"TopPortalContext")));
+        let top = allocated(top_cx);
+        let transient = allocated(pg_syms::MessageContext.cast::<HostMemCtx>().as_ref())
+            + allocated(pg_syms::TopTransactionContext.cast::<HostMemCtx>().as_ref())
             + allocated(portals);
-        *out_kept = out_top.saturating_sub(transient);
-        *out_cache = allocated(global_context(pg_syms::CacheMemoryContext));
-        *out_pid = pg_syms::MyProcPid;
-        if let Some(db) = out_db {
-            *db = pg_syms::get_database_name(pg_syms::MyDatabaseId);
+        let db = with_db
+            .then(|| opt_cstr(pg_syms::get_database_name(pg_syms::MyDatabaseId)))
+            .flatten()
+            .map(|name| name.to_string_lossy().into_owned());
+        CensusSample {
+            hwm_kb,
+            top,
+            kept: top.saturating_sub(transient),
+            cache: allocated(pg_syms::CacheMemoryContext.cast::<HostMemCtx>().as_ref()),
+            pid: pg_syms::MyProcPid,
+            db,
         }
     }
 }
 pub(crate) fn sift_r3_host_census_collect_sift_ctxs(sums: &mut [CCtxSum], out_nsums: &mut i32, out_total: &mut usize) {
     let mut used = 0;
     // SAFETY: the context is the one of this backend.
-    let top = unsafe { global_context(pg_syms::TopMemoryContext) };
+    let top = unsafe { pg_syms::TopMemoryContext.cast::<HostMemCtx>().as_ref() };
     *out_total = top.map_or(0, |top| walk_sift_contexts(top, sums, &mut used));
     *out_nsums = used as i32;
 }
@@ -161,7 +164,7 @@ pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
         }
         let mut st = CSiftIndexStats::default();
         let ok = pg_global::result_out(false, |out| {
-            *out = op::explain_index_stats((&raw mut st).cast(), u64::from(indexoid))?;
+            *out = op::explain_index_stats(&mut st, u64::from(indexoid))?;
             Ok(())
         });
         if !ok {
@@ -199,7 +202,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(es: *mut PgExplainState) ->
             return Ok(());
         }
         let notes = sift_pg_base::guard::opt_slice(notes_ptr, n);
-        let is_text = sift_r3_host_explain_is_text(es);
+        let is_text = sift_r3_host_explain_is_text(&*es);
         let res = (|| -> Result<(), SiftError> {
             if is_text {
                 for note in notes {
@@ -356,7 +359,9 @@ pub(crate) fn sift_crt_scope_refresh_as_owner(call: &SqlCall<'_>) -> Result<(), 
 pub(crate) fn sift_crt_in_follow_refresh() -> bool {
     sift_rs_r3_follow_is_refreshing()
 }
-unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
+fn build_check_raise(other: Option<&CStr>, max_len: usize) {
+    let other = other.map_or(ptr::null(), CStr::as_ptr);
+    // SAFETY: both builds are C strings or null.
     unsafe {
         pg_global::result(|| sift_rs_r3_build_guard_check(pg_syms::sift_library_build(), other, max_len));
     }
@@ -364,14 +369,14 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
 pub unsafe fn sift_parallel_check_build() {
     if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
         let sess = unsafe { pg_syms::sift_r3_session_build_val };
-        unsafe { build_check_raise(sess, 0) };
+        build_check_raise(unsafe { opt_cstr(sess) }, 0);
     }
 }
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
     unsafe { pg::sift_crt_pg_stamp_worker(bw.cast(), pg_syms::sift_library_build()) };
 }
 pub unsafe extern "C" fn sift_bgw_check_build() {
-    unsafe { build_check_raise(pg::sift_crt_pg_worker_build(), pg_syms::SIFT_DSM_CODE_ID_BYTES - 1) };
+    build_check_raise(unsafe { opt_cstr(pg::sift_crt_pg_worker_build()) }, pg_syms::SIFT_DSM_CODE_ID_BYTES - 1);
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_build_guard as sift_build_guard_init;
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {

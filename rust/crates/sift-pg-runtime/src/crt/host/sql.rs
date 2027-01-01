@@ -4,6 +4,7 @@ use crate::crt::host::{pg, sql_inspect};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::ST_NCOLS;
 use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
@@ -105,14 +106,14 @@ pub unsafe extern "C" fn sift_api_close(r: *mut CApiRel, lock: c_int) {
     q_sql::sql_api_close(unsafe { &mut *r }, lock);
 }
 pub(super) unsafe fn check_desc_inner(
-    desc: *mut u8,
+    desc: &sift_abi::PgTupleDesc,
     types: &[u32],
     nmin: c_int,
     ncols: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut actual = [0u32; ST_NCOLS + 8];
-        let natts = pg::sift_crt_pg_attr_types(desc.cast_const().cast(), actual.as_mut_ptr().cast()) as usize;
+        let natts = pg::sift_crt_pg_attr_types(ptr::from_ref(desc).cast(), actual.as_mut_ptr().cast()) as usize;
         check_columns(&actual[..natts.min(actual.len())], types, nmin, ncols)
     }
 }
@@ -138,8 +139,8 @@ pub unsafe extern "C" fn sift_api_check_desc(
     nmin: c_int,
     ncols: c_int,
 ) {
-    let desc: *mut u8 = desc.cast();
     unsafe {
+        let desc = &*desc;
         let slice = sift_pg_base::guard::opt_slice(types, ncols.max(0) as usize);
         pg_global::result(|| check_desc_inner(desc, slice, nmin, ncols));
     }
@@ -169,6 +170,6 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
     }
 }
 pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
-    unsafe { pg_result(rel, || op_sql::sql_maint_tbl_acl(rel.cast())) };
+    unsafe { pg_result(rel, || op_sql::sql_maint_tbl_acl(&*rel)) };
 }
 use crate::abi::consts::REGCLASSOID;

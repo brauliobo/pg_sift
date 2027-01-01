@@ -47,10 +47,8 @@ pub fn sift_struct_epoch_attach() -> Result<bool, SiftError> {
     Ok(epoch_table()?.is_some())
 }
 
-#[inline]
-unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
-    // SAFETY: caller passes an open relation.
-    let loc = unsafe { (&*rel).locator() };
+fn rel_locator(rel: &HostRel) -> RelFileLocator {
+    let loc = rel.locator();
     RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 
@@ -68,7 +66,7 @@ pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
             return false;
         };
         let stats = &mut *pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>();
-        let Some(touch) = table.enter(rel_locator(rel), stats) else {
+        let Some(touch) = table.enter(rel_locator(&*rel), stats) else {
             return false;
         };
         if touch {
@@ -78,10 +76,10 @@ pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
     }
 }
 
-pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator) {
-    // SAFETY: caller passes a live locator.
-    let ok = mapped_epoch_table().is_some_and(|table| table.leave(unsafe { *loc }));
+pub(crate) fn sift_crt_struct_epoch_leave_loc(loc: &RelFileLocator) {
+    let ok = mapped_epoch_table().is_some_and(|table| table.leave(*loc));
     if !ok {
+        // SAFETY: nothing above holds what the jump of an error would leak.
         unsafe { pg_global::result(|| Err(SiftError::invariant("structural read ends on a registered file"))) };
     }
 }
@@ -89,14 +87,14 @@ pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator)
 pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const RelFileLocator) {
     if mapped_epoch_table().is_some_and(|table| table.active_count() != 0) {
         // SAFETY: caller passes a live locator.
-        unsafe { sift_crt_struct_epoch_leave_loc(loc) };
+        sift_crt_struct_epoch_leave_loc(unsafe { &*loc });
     }
 }
 
 pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
     // SAFETY: caller passes an open relation.
-    let loc = unsafe { rel_locator(rel) };
-    unsafe { sift_crt_struct_epoch_leave_loc(&loc) };
+    let loc = rel_locator(unsafe { &*rel });
+    sift_crt_struct_epoch_leave_loc(&loc);
 }
 
 pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut sift_abi::HostMemCtx) -> bool {
@@ -119,7 +117,7 @@ pub unsafe fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     // SAFETY: called on the backend thread with an open `rel`.
     unsafe {
         let stats = &mut *pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>();
-        table.floor(rel_locator(rel), stats)
+        table.floor(rel_locator(&*rel), stats)
     }
 }
 

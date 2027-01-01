@@ -1,13 +1,13 @@
 use super::cb_sql::PREV_OA_HOOK;
 use super::pg_syms::{
-    BTREE_AM_OID, CSiftMaintOptions, DEPENDENCY_NORMAL, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE,
+    BTREE_AM_OID, CSiftMaintOptions, DEPENDENCY_NORMAL, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE,
     PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
-    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
-    sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping,
-    sift_db_has_extension, sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
-    sift_keystore_follow_owner, sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin,
-    sift_maint_rel_vacuum_end, sift_maint_table,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog,
+    sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
+    sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
+    sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
+    sift_maint_table,
 };
 use super::worker_par;
 use super::{io_meta, pg};
@@ -22,12 +22,12 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_host::SiftError;
 use sift_host::sift_abi_types::CSiftCatalog;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::types::LockMode;
 use sift_pg_base::pg::{guard, xact};
 use sift_pg_f2_storage::manifest::fsm::rt_sweep;
 use sift_pg_sys::pg::{CommandCounterIncrement, IndexGetRelation, LogAccessExclusiveLock};
@@ -45,10 +45,8 @@ fn list(wanted: Oids) -> Result<Vec<u32>, SiftError> {
     unsafe {
         let count = match wanted {
             Oids::Indexes(table) => {
-                let heap: *mut HostRel = super::open_relation(table, NO_LOCK)?.cast();
-                let count = pg::sift_crt_pg_index_list(heap, &mut oids)?;
-                guard(|| relation_close(heap, NO_LOCK))?;
-                count
+                let heap = super::open_relation(table, LockMode::NO_LOCK)?;
+                pg::sift_crt_pg_index_list(heap.as_ptr(), &mut oids)?
             }
             Oids::Changed => pg::sift_crt_pg_invalidations(&mut oids)?,
             Oids::Retired { heap, xid } => pg::sift_crt_pg_retired_indexes(heap, xid, &mut oids)?,
@@ -272,7 +270,8 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
         if bytes(before.options) == bytes(after.options) {
             return Ok(());
         }
-        let index: *mut HostRel = super::open_relation(relid, NO_LOCK)?.cast();
+        let open = super::open_relation(relid, LockMode::NO_LOCK)?;
+        let index = open.as_ptr();
         let (mut am, mut old, mut new) = (0u64, ptr::null_mut(), ptr::null_mut());
         let enabled = pg::sift_crt_pg_index_options(index, before.options, &mut old, &mut new, &mut am)? != 0;
         let am = am as u32;
@@ -302,7 +301,6 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
         } else if !was_enabled && sift_async_maintenance {
             guard(|| io_meta::sift_meta_restart_maintenance(sift_pg_base::pg::held(index), am == cat.col_am))?;
         }
-        guard(|| relation_close(index, NO_LOCK))?;
         Ok(())
     }
 }

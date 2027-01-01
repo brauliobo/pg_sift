@@ -1,5 +1,7 @@
+use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, RELATION_RELATION_ID, sift_catalog, table_close};
+use crate::crt::host::pg_syms::{RELATION_RELATION_ID, sift_catalog};
+use crate::crt::progress::CBoundValue;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::rel::OpenRel;
@@ -8,8 +10,8 @@ pub(crate) unsafe fn scan_pg_class(
     mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, ACCESS_SHARE_LOCK)?;
-        let scan = pg::sift_crt_pg_scan_begin(pg_class.cast())?;
+        let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, LockMode::ACCESS_SHARE)?;
+        let scan = pg::sift_crt_pg_scan_begin(pg_class.as_ptr().cast())?;
         let mut row_buf = [0u8; 144];
         let res = (|| -> Result<(), SiftError> {
             loop {
@@ -22,7 +24,7 @@ pub(crate) unsafe fn scan_pg_class(
             Ok(())
         })();
         let end_res = pg::sift_crt_pg_scan_end(scan.cast());
-        table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
+        drop(pg_class);
         res?;
         end_res
     }
@@ -39,25 +41,27 @@ pub(crate) unsafe fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
 pub(crate) unsafe fn palloc0(a_u0: u64) -> Result<*mut u8, SiftError> {
     unsafe { pg::sift_crt_pg_alloc_zero(ptr::null_mut(), a_u0) }
 }
-pub(crate) unsafe fn mcxt_create_slab(a_u0: u64) -> Result<(*mut sift_abi::HostMemCtx, u64), SiftError> {
-    let mut u1 = 0u64;
-    let ret = unsafe { pg::sift_crt_pg_create_slab(a_u0, &mut u1)? };
-    Ok((ret, u1))
+/// The words C takes for the inputs of the phase budgets.
+pub(crate) type PhaseInputs = [u64; 128];
+/// Reads the inputs of the running settings into `inputs`, and their first part into `defaults`.
+pub(crate) fn prog_phase_inputs(inputs: &mut PhaseInputs, defaults: &mut PhaseInputs) -> Result<(), SiftError> {
+    // SAFETY: C writes at most the record it is given.
+    unsafe { pg::sift_crt_pg_phase_inputs(inputs.as_mut_ptr().cast())? };
+    defaults[..656 / 8].copy_from_slice(&inputs[..656 / 8]);
+    Ok(())
 }
-pub(crate) unsafe fn prog_phase_inputs(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), SiftError> {
+pub(crate) fn prog_res_bound(
+    inputs: &sift_abi::handles::SiftPhaseInputs,
+    bound: &mut CBoundValue,
+    resource: i64,
+) -> Result<(), SiftError> {
+    let inputs = ptr::from_ref(inputs).cast_mut().cast();
+    // SAFETY: the inputs are those of a phase, and the record is writable.
+    unsafe { pg::sift_crt_pg_resource_bound(inputs, ptr::from_mut(bound).cast(), resource) }
+}
+pub(crate) unsafe fn explain_index_stats(stats: &mut CSiftIndexStats, a_u0: u64) -> Result<bool, SiftError> {
     unsafe {
-        pg::sift_crt_pg_phase_inputs(a_p0.cast())?;
-        if !a_p1.is_null() {
-            sift_pg_base::guard::copy_opt(a_p0.cast::<u8>(), a_p1.cast::<u8>(), 656);
-        }
-        Ok(())
-    }
-}
-pub(crate) unsafe fn prog_res_bound(a_p0: *mut u8, a_p1: *mut u8, a_i0: i64) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_resource_bound(a_p0.cast(), a_p1.cast(), a_i0) }
-}
-pub(crate) unsafe fn explain_index_stats(a_p0: *mut u8, a_u0: u64) -> Result<bool, SiftError> {
-    unsafe {
+        let a_p0 = ptr::from_mut(stats).cast::<u8>();
         let open = open_index_lock(a_u0 as u32, LockMode::ACCESS_SHARE)?;
         let idx = open.as_ptr().cast::<u8>();
         let am = crate::crt::host::leaf::q_sql::sql_rel_am(&open);

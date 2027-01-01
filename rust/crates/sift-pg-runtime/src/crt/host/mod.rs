@@ -33,13 +33,14 @@ pub(crate) use crate::abi::consts::{
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) use crate::pg::externs::{
     sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
-    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name, sift_r3_host_rel_oid,
-    sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
+    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::rel::OpenRel;
+use sift_pg_base::pg::types::LockMode;
 pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 macro_rules! host_fns {
     ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
@@ -73,11 +74,21 @@ pub(crate) unsafe fn write_out_res<T>(out: *mut T, err: *mut SiftErrBuf, res: Re
         Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
     }
 }
-pub(crate) unsafe fn open_relation(relid: u32, lock: c_int) -> Result<*mut u8, SiftError> {
-    Ok(unsafe { pg::sift_crt_pg_open_relation(u64::from(relid), i64::from(lock))? }.cast())
+/// Opens a relation in `lock`; it closes when dropped.
+pub(crate) fn open_relation(relid: u32, lock: LockMode) -> Result<OpenRel, SiftError> {
+    // SAFETY: it takes any object id, raises for one that is none, and gives one open with `lock`.
+    unsafe {
+        let rel = pg::sift_crt_pg_open_relation(u64::from(relid), i64::from(lock.as_raw()))?;
+        OpenRel::from_raw(rel.cast(), lock).ok_or_else(|| SiftError::invariant("an opened relation"))
+    }
 }
-pub(crate) unsafe fn open_table(relid: u32, lock: c_int) -> Result<*mut u8, SiftError> {
-    Ok(unsafe { pg::sift_crt_pg_open_table(u64::from(relid), i64::from(lock))? }.cast())
+/// As [`open_relation`], for a relation that holds rows.
+pub(crate) fn open_table(relid: u32, lock: LockMode) -> Result<OpenRel, SiftError> {
+    // SAFETY: as in `open_relation`.
+    unsafe {
+        let rel = pg::sift_crt_pg_open_table(u64::from(relid), i64::from(lock.as_raw()))?;
+        OpenRel::from_raw(rel.cast(), lock).ok_or_else(|| SiftError::invariant("an opened table"))
+    }
 }
 unsafe fn create_context(
     parent: *mut HostMemCtx,
@@ -92,11 +103,17 @@ unsafe fn create_context(
     }
 }
 pub(crate) unsafe fn crt_put_srf_row(
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_put_values(rsi.cast(), crate::ffi_ptr(vals.as_ptr()), crate::ffi_ptr(nulls.as_ptr())) }
+    unsafe {
+        pg::sift_crt_pg_put_values(
+            ptr::from_mut(rsi).cast(),
+            crate::ffi_ptr(vals.as_ptr()),
+            crate::ffi_ptr(nulls.as_ptr()),
+        )
+    }
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<103> = sift_pg_base::FnTable([

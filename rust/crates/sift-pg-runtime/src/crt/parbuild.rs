@@ -174,7 +174,8 @@ pub(crate) unsafe fn sift_rs_r3_par_launch(
     phase: *mut CParMember,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let res = sift_r3_host_par_launch_core(ldr, what, index, nworkers);
+        let what = crate::csys::sql_api::opt_cstr(what).unwrap_or_default();
+        let res = sift_r3_host_par_launch_core(&mut *ldr, what, index, nworkers);
         let attached = matches!(res, Ok(true));
         if !attached {
             if !phase.is_null() {

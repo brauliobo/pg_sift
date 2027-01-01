@@ -11,7 +11,9 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::rel::RelFields;
 use sift_pg_base::pg::sql_call::SetRows;
+use sift_pg_base::pg::types::LockMode;
 use sift_pg_sys::pg::{IndexGetRelation, ProgressCommandType};
 pub(crate) fn sql_tbl_opts_unapp(rel: &HostRel) -> Result<bool, SiftError> {
     // SAFETY: the relation is open.
@@ -54,9 +56,10 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
         if heap != 0 {
             pg::sift_crt_pg_lock_oid(u64::from(heap), i64::from(lock))?;
         }
-        let rel = crate::crt::host::open_relation(verified, lock)?;
+        let open = crate::crt::host::open_relation(verified, LockMode::from_raw(lock))?;
+        let rel = open.as_ptr();
         crate::crt::host::sql_inspect::check_inspect_inner(verified)?;
-        let am_oid = crate::crt::host::leaf::q_sql::sql_rel_am(&*rel.cast::<HostRel>());
+        let am_oid = crate::crt::host::leaf::q_sql::sql_rel_am(&open);
         let cat = &*sift_catalog();
         let api_am: u32 = if am_oid == cat.am {
             0
@@ -73,7 +76,6 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
         } else {
             let name = crate::crt::cstr_or_empty(crate::crt::host::sift_r3_host_rel_name(rel.cast()));
             let msg = std::format!("\"{name}\" is not a sift index or sift_table");
-            relation_close(rel.cast(), lock);
             return Err(pg_err(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None));
         };
         let mut o = [0u32; 5];
@@ -82,7 +84,6 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
             if let Err(e) =
                 crate::crt::host::sql_inspect::inspect_require_ready_inner(&*rel.cast::<sift_abi::HostRel>())
             {
-                relation_close(rel.cast(), lock);
                 return Err(e);
             }
         }
@@ -90,7 +91,6 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
         if peek.status == crate::abi::consts::SIFT_FMT_BAD {
             let name = crate::crt::cstr_or_empty(crate::crt::host::sift_r3_host_rel_name(rel.cast()));
             let msg = format!("\"{name}\" has no metapage: block 0 is not one of pg_sift");
-            relation_close(rel.cast(), lock);
             return Err(SiftError::corrupt_other_data(msg));
         }
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
@@ -102,7 +102,7 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
             magic: peek.magic,
             used: peek.used,
         };
-        Ok(CApiRel { rel: rel.cast(), am: api_am, peek, inspect: inspect.cast() })
+        Ok(CApiRel { rel: open.into_raw(), am: api_am, peek, inspect: inspect.cast() })
     }
 }
 pub(crate) fn sql_maint_f2_probe(a_u0: u64) -> Result<bool, SiftError> {
@@ -299,13 +299,13 @@ pub(crate) fn sql_status_emit(rows: &mut SetRows<'_>, row: &CStatusResult, with_
         rows.put(&v, &nulls)
     }
 }
-pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8) -> Result<(), SiftError> {
+pub(crate) fn sql_maint_tbl_acl(rel: &HostRel) -> Result<(), SiftError> {
+    let relid = u64::from(rel.oid());
+    // SAFETY: checks by object ids of the rights of the current user.
     unsafe {
-        let relid = crate::crt::host::sift_r3_host_rel_oid(a_p0.cast());
-        let ok = pg::sift_crt_pg_acl_check(u64::from(sift_pg_sys::pg::GetUserId()), u64::from(relid), 1 << 14)?;
-        if !ok {
-            pg::sift_crt_pg_access_denied(u64::from(relid))?;
+        if !pg::sift_crt_pg_acl_check(u64::from(sift_pg_sys::pg::GetUserId()), relid, 1 << 14)? {
+            pg::sift_crt_pg_access_denied(relid)?;
         }
-        Ok(())
     }
+    Ok(())
 }

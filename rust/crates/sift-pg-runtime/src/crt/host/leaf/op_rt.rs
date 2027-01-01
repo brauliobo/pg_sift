@@ -27,6 +27,7 @@ use sift_pg_base::pg::index_entries::{Faults, btrees_of, indexed_rows, stray_ent
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
 use sift_pg_base::pg::{SqlCall, sql_call::SetRows};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::XLogReaderState;
 #[repr(C)]
 struct CSiftXlStructReuse {
     locator: pg_types::CRelFileLocator,
@@ -48,27 +49,30 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
 unsafe extern "C" fn mc_apply_batch(ctx: *mut c_void, batch: *const *mut combiner::CCombHdr, n: u32) {
     unsafe { manifest_combiner::publish_batch(ctx.cast(), batch, n) }
 }
-pub(crate) unsafe fn fsm_reuse_log(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
+/// Writes to the WAL that the first blocks of `extents` are used again.
+pub(crate) fn fsm_reuse_log(rel: &HostRel, extents: &[wire::SiftFsmExtent]) -> Result<(), SiftError> {
+    let extents = &extents[..extents.len().min(64)];
+    if extents.is_empty() {
+        return Ok(());
+    }
+    let mut info = [0u32; 5];
+    // SAFETY: the relation is open, and the records are writable and live through the calls.
     unsafe {
-        let n = (a_u0 as usize).min(64);
-        if n == 0 {
-            return Ok(());
-        }
-        let mut rel_info = [0u32; 5];
-        pg::sift_crt_pg_locator(a_p0.cast_const().cast(), rel_info.as_mut_ptr().cast());
+        pg::sift_crt_pg_locator(rel.as_ptr().cast(), info.as_mut_ptr().cast());
         let mut rec = CSiftXlStructReuse {
-            locator: pg_types::CRelFileLocator { spc_oid: rel_info[1], db_oid: rel_info[2], rel_number: rel_info[3] },
+            locator: pg_types::CRelFileLocator { spc_oid: info[1], db_oid: info[2], rel_number: info[3] },
             blocks: [0; 64],
         };
-        let exts = sift_pg_base::guard::opt_slice(a_p1.cast::<wire::SiftFsmExtent>(), n);
-        for (dst, ext) in rec.blocks.iter_mut().zip(exts.iter()) {
-            *dst = ext.start;
+        for (block, extent) in rec.blocks.iter_mut().zip(extents) {
+            *block = extent.start;
         }
-        let wa_u0: u64 = (mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
-        pg::sift_crt_pg_record_reuse(a_p0.cast(), crate::ffi_ptr(&raw const rec), wa_u0)
+        let len = (mem::offset_of!(CSiftXlStructReuse, blocks) + extents.len() * 4) as u64;
+        pg::sift_crt_pg_record_reuse(rel.as_ptr().cast(), ptr::from_ref(&rec).cast_mut().cast(), len)
     }
 }
-pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8) -> Result<(), SiftError> {
+pub(crate) fn fsm_reuse_redo(record: &mut XLogReaderState) -> Result<(), SiftError> {
+    let a_p0 = ptr::from_mut(record);
+    // SAFETY: the reader of the record that is replayed.
     unsafe {
         let mut ra_p1 = core::ptr::null_mut();
         let mut ra_u0: u64 = 0;
@@ -166,7 +170,11 @@ pub(crate) unsafe fn check_put_prob(
             None => 0,
         };
         let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_none()];
-        crate::crt::host::crt_put_srf_row(ck.rows.cast(), &[ck.relid as usize, segment as usize, text, more], &nulls)
+        crate::crt::host::crt_put_srf_row(
+            &mut *ck.rows.cast(),
+            &[ck.relid as usize, segment as usize, text, more],
+            &nulls,
+        )
     }
 }
 /// The entries of deleted rows in a btree, and the rows that have no entry in it. Both are read again for each part of

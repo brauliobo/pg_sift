@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i
         if xid != c.last_xid {
             let idx = slot_of(&mut c.slots, xid);
             if c.slots[idx].xid != xid {
-                let st = sift_r3_host_xid_mvcc_status(xid, c.snap, c.has_own_xid);
+                let st = sift_r3_host_xid_mvcc_status(xid, &*c.snap, c.has_own_xid);
                 c.slots[idx] = CXidSlot { xid, status: st as u8 };
             }
             c.last_status = c.slots[idx].status;

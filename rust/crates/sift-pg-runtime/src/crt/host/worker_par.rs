@@ -101,10 +101,9 @@ struct ParSetup<'a> {
     nworkers: c_int,
 }
 /// Makes the parallel context and its chunks; `false` when there is no memory for them.
-unsafe fn par_setup(handle: *mut HostParallelLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
+unsafe fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
     // SAFETY: the leader is live, and each chunk is written within the size it was asked with.
     unsafe {
-        let ldr = leader(handle);
         let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
         let name = setup.worker.as_ptr().cast_mut().cast();
         let workers = i64::from(setup.nworkers);
@@ -256,13 +255,13 @@ unsafe fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead)
     // SAFETY: the relations that are opened here are closed by `worker_end`.
     unsafe {
         if common.heaprelid == 0 {
-            w.index = crate::crt::host::open_relation(common.indexrelid, ACCESS_SHARE_LOCK)?.cast();
+            w.index = crate::crt::host::open_relation(common.indexrelid, LockMode::ACCESS_SHARE)?.into_raw().cast();
             w.indexlock = ACCESS_SHARE_LOCK;
         } else if common.indexrelid == 0 {
             w.heaplock = if common.heaplock != 0 { common.heaplock } else { ROW_EXCLUSIVE_LOCK };
-            w.heap = crate::crt::host::open_table(common.heaprelid, w.heaplock)?.cast();
+            w.heap = crate::crt::host::open_table(common.heaprelid, LockMode::from_raw(w.heaplock))?.into_raw().cast();
         } else {
-            w.heap = crate::crt::host::open_table(common.heaprelid, w.heaplock)?.cast();
+            w.heap = crate::crt::host::open_table(common.heaprelid, LockMode::from_raw(w.heaplock))?.into_raw().cast();
             if common.heaprelid == common.indexrelid {
                 w.index = w.heap;
                 w.indexlock = 0;
@@ -492,7 +491,7 @@ pub unsafe extern "C" fn sift_par_setup(
             let worker = crate::csys::sql_api::opt_cstr(worker)
                 .ok_or_else(|| SiftError::invariant("a parallel run without its worker function"))?;
             let setup = ParSetup { worker, snapshot, shared_size, parts_size, nworkers };
-            *out = par_setup(ldr, &setup)?;
+            *out = par_setup(leader(ldr), &setup)?;
             Ok(())
         })
     }
@@ -695,12 +694,12 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: &CStr, subject: Option<&CStr>, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: super::pg_syms::MyDatabaseId, kind, slot, claim });
     pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
-    pub(crate) fn sift_r3_host_par_launch_core(ldr: *mut HostParallelLeader, what: *const c_char, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
+    pub(crate) fn sift_r3_host_par_launch_core(ldr: &mut HostParallelLeader, what: &CStr, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
         let ldr = leader(ldr);
         if launch_workers(ldr)? == 0 {
             return Ok(false);
         }
-        pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what, index.as_ptr().cast())?;
+        pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what.as_ptr(), index.as_ptr().cast())?;
         Ok(true)
     };
 }

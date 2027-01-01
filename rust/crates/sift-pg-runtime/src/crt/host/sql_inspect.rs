@@ -310,11 +310,12 @@ pub fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftErro
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {
-        pg_result(rel, || crate::crt::host::leaf::op_rt::fsm_reuse_log(rel.cast(), crate::ffi_ptr(ext), u64::from(n)));
+        let extents = sift_pg_base::guard::opt_slice(ext.cast(), n as usize);
+        pg_result(rel, || crate::crt::host::leaf::op_rt::fsm_reuse_log(&*rel, extents));
     }
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
-    unsafe { pg_global::result(|| crate::crt::host::leaf::op_rt::fsm_reuse_redo(r.cast())) };
+    unsafe { pg_global::result(|| crate::crt::host::leaf::op_rt::fsm_reuse_redo(&mut *r.cast())) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id: u64) {

@@ -3,8 +3,7 @@ use super::{PhaseVisit, sift_r3_host_phase_visit};
 pub(crate) use crate::crt::host::cache_prog::{
     first_child, next_child, parent as context_parent, set_parent, sift_r3_host_cache_create_retired,
     sift_r3_host_cache_create_root, sift_r3_host_cache_create_slab, sift_r3_host_cache_slab_alloc,
-    sift_r3_host_cache_step_lookup, sift_r3_host_hash_destroy, sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb,
-    sift_r3_host_pfree,
+    sift_r3_host_cache_step_lookup,
 };
 pub(crate) use crate::pg::externs::{
     sift_r3_host_cache_create_child, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
@@ -313,7 +312,7 @@ pub(crate) fn alloc_entry_slot() -> Result<EntryRef, SiftError> {
 pub(crate) fn free_entry_slot(slot: EntryRef) {
     CACHE.with(|c| c.borrow_mut().live_slots -= 1);
     // SAFETY: `slot` was allocated by `alloc_entry_slot` and is no longer referenced.
-    unsafe { sift_r3_host_pfree(slot.0.as_ptr().cast()) };
+    unsafe { crate::pg::externs::sift_par_host_pfree(slot.0.as_ptr().cast()) };
 }
 
 fn release_tracking_entry(te: EntryRef) {
@@ -341,7 +340,7 @@ pub(crate) fn free_container(c: ContainerRef) {
     if is_overflow {
         CACHE.with(|c| c.borrow_mut().live_slots -= 1);
         // SAFETY: overflow container was allocated by `alloc_tracking_slot`.
-        unsafe { sift_r3_host_pfree(c.0.as_ptr().cast()) };
+        unsafe { crate::pg::externs::sift_par_host_pfree(c.0.as_ptr().cast()) };
     }
 }
 
@@ -543,7 +542,7 @@ fn resolve_container_reset(s: &mut CacheState, c: ContainerRef) {
     let last_self = unsafe { sift_r3_host_mcxt_allocated(cx.as_ptr(), false) };
     slot.last_self = last_self;
     // SAFETY: `slot.cb` is pinned in place for the lifetime of the slot.
-    unsafe { sift_r3_host_mcxt_register_cb(cx.as_ptr(), &raw mut slot.cb) };
+    unsafe { crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx.as_ptr(), (&raw mut slot.cb).cast()) };
     s.tracked_bytes += last_self;
 }
 
@@ -616,7 +615,10 @@ pub(crate) fn resolve_resets() {
                     // SAFETY: `cx` survived reset and `entry.cb` is pinned.
                     unsafe {
                         let bytes = sift_r3_host_mcxt_allocated(cx.as_ptr(), true);
-                        sift_r3_host_mcxt_register_cb(cx.as_ptr(), &raw mut entry.cb);
+                        crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(
+                            cx.as_ptr(),
+                            (&raw mut entry.cb).cast(),
+                        );
                         bytes
                     }
                 });
@@ -675,7 +677,9 @@ pub(crate) fn register_container(cx: &HostMemCtx) -> Result<ContainerRef, SiftEr
             next: core::ptr::null_mut(),
         };
         // SAFETY: `slot.cb` is pinned for the lifetime of the slot.
-        unsafe { sift_r3_host_mcxt_register_cb(cx_ptr.as_ptr(), &raw mut slot.cb) };
+        unsafe {
+            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx_ptr.as_ptr(), (&raw mut slot.cb).cast())
+        };
         s.container_by_cx.insert(cx_ptr, slot_ref);
         s.all_containers.push(slot_ref);
         s.tracked_bytes += self_b;
@@ -729,7 +733,7 @@ pub(crate) fn track_entry(cx: &HostMemCtx, owner: ContainerRef) -> Result<usize,
                 cb
             });
             // SAFETY: `cx` is live and `cb_ptr` is pinned in the slab slot.
-            unsafe { sift_r3_host_mcxt_register_cb(cx_ptr.as_ptr(), cb_ptr) };
+            unsafe { crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx_ptr.as_ptr(), cb_ptr.cast()) };
             slot_ref
         }
     };

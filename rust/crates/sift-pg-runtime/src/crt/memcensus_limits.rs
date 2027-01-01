@@ -210,12 +210,16 @@ fn read_anon_kb() -> i64 {
 }
 fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
     unsafe {
-        let (mut hwm, mut top, mut kept, mut cache) = (0i64, 0usize, 0usize, 0usize);
-        let (mut pid, mut db_ptr) = (0i32, core::ptr::null());
-        sift_r3_host_census_sample(&mut hwm, &mut top, &mut kept, &mut cache, &mut pid, fill_db.then_some(&mut db_ptr));
-        let db = if !db_ptr.is_null() { Some(cstr_or_empty(db_ptr).to_owned()) } else { None };
-        let mark = CensusMark { anon_kb: read_anon_kb(), hwm_kb: hwm, top, kept, cache, at: sift_r3_host_now_us() };
-        (mark, pid, db)
+        let sample = sift_r3_host_census_sample(fill_db);
+        let mark = CensusMark {
+            anon_kb: read_anon_kb(),
+            hwm_kb: sample.hwm_kb,
+            top: sample.top,
+            kept: sample.kept,
+            cache: sample.cache,
+            at: sift_r3_host_now_us(),
+        };
+        (mark, sample.pid, sample.db)
     }
 }
 fn emit_census_line(kind: &str, pid: i32, dbname: &str, from: CensusMark, now: CensusMark, query: Option<&str>) {

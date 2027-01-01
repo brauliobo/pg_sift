@@ -4,7 +4,7 @@ use crate::bm25::entry::misc_api::index_analyzer_config;
 use crate::crt::host::leaf::op;
 use crate::crt::host::pg;
 use crate::crt::host::pg_err;
-use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, NO_LOCK, relation_close};
+use crate::crt::host::pg_syms::NO_LOCK;
 use crate::crt::host::{shm, sql_inspect};
 use core::ffi::CStr;
 use sift_host::SiftError;
@@ -121,10 +121,8 @@ fn tokenize_index(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
 }
 
 pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {
-    unsafe {
-        let rel = crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK)?;
-        shm::sift_struct_epoch_leave(rel.cast());
-        relation_close(rel.cast(), ACCESS_SHARE_LOCK);
-        Ok(())
-    }
+    let rel = crate::crt::host::open_relation(a_u0 as u32, LockMode::ACCESS_SHARE)?;
+    // SAFETY: the relation stays open through the call.
+    unsafe { shm::sift_struct_epoch_leave(rel.as_ptr()) };
+    Ok(())
 }

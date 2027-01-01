@@ -1,5 +1,4 @@
 use crate::common;
-use crate::crt::host::cache_prog::sift_r3_host_pfree;
 use crate::crt::host::cb_sql::sr_stream_cb;
 use crate::crt::host::io_stream;
 use crate::crt::host::pg;
@@ -320,7 +319,7 @@ impl CSiftWriteTarget {
             let list = pg::sift_crt_pg_alloc_owner(owner, mem::size_of_val(taken).max(8) as u64)?.cast();
             sift_pg_base::guard::copy_opt(taken.as_ptr(), list, n);
             if !self.taken.is_null() {
-                sift_r3_host_pfree(self.taken.cast());
+                crate::pg::externs::sift_par_host_pfree(self.taken.cast());
             }
             self.taken = list;
         }

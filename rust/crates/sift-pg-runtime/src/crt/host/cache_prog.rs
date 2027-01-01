@@ -1,6 +1,6 @@
 use super::pg;
-use super::{sift_fc_host_my_pid, sift_par_host_pfree, sift_shm_host_spin_lock, sift_shm_host_spin_unlock};
-use crate::crt::cachebudget::{CCacheKind, CMemContextCallback};
+use super::sift_fc_host_my_pid;
+use crate::crt::cachebudget::CCacheKind;
 use crate::crt::cachebudget_evict::{
     sift_rs_r3_cache_commit, sift_rs_r3_cache_discard_all, sift_rs_r3_cache_room, sift_rs_r3_cache_total_bytes,
 };
@@ -10,10 +10,9 @@ use crate::crt::cachebudget_ops::{
 };
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
-use crate::crt::host::leaf::op;
 use crate::crt::host::pg_syms::{GetSessionUserId, MyDatabaseId, MyProcPid, sift_catalog, sift_dsm_try};
 use crate::crt::host::shm_budget;
-use crate::crt::progress::{CBoundValue, CProgressRow, CProgressShm, CRelStartInfo, SlockT};
+use crate::crt::progress::{CBoundValue, CProgressRow, CProgressShm, CRelStartInfo};
 use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
 use crate::crt::vis_dsm;
 use crate::csys::dsmreg_entry::sift_dsm_find;
@@ -186,21 +185,17 @@ super::host_fns! { unsafe
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
         super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr))
     };
-    pub fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
-    pub(crate) fn sift_r3_host_mcxt_register_cb(cx: *mut HostMemCtx, cb: *mut CMemContextCallback) => { super::pg_syms::MemoryContextRegisterResetCallback(cx, cb.cast()); };
-    pub(crate) fn sift_r3_host_pfree(ptr: *mut u8) => { sift_par_host_pfree(ptr.cast()); };
-    pub(crate) fn sift_r3_host_hash_destroy(hash: *mut u8) => { super::pg_syms::hash_destroy(hash.cast()); };
-    pub(crate) fn sift_r3_host_spin_lock(lock: *mut SlockT) => { sift_shm_host_spin_lock(lock.cast()); };
-    pub(crate) fn sift_r3_host_spin_unlock(lock: *mut SlockT) => { sift_shm_host_spin_unlock(lock.cast()); };
 }
 pub(crate) fn sift_r3_host_prog_table_find(out_size: &mut usize) -> *mut CProgressShm {
     // SAFETY: the name is a string literal, and the size is writable.
     unsafe { sift_dsm_find(PROGRESS_NAME.as_ptr(), core::ptr::from_mut(out_size).cast()).cast() }
 }
-fn relation_info(rel: *mut HostRel) -> [u32; 20] {
+fn relation_info(rel: Option<&HostRel>) -> [u32; 20] {
     let mut raw = [0u32; 20];
     // SAFETY: the relation is null or open, and the record is writable.
-    unsafe { pg::sift_crt_pg_relation_info(rel.cast(), raw.as_mut_ptr().cast()) };
+    unsafe {
+        pg::sift_crt_pg_relation_info(rel.map_or(ptr::null_mut(), HostRel::as_ptr).cast(), raw.as_mut_ptr().cast())
+    };
     raw
 }
 /// The name that `relation_info` puts after its ids.
@@ -213,7 +208,7 @@ fn relation_name(info: &[u32; 20]) -> [c_char; 64] {
     name
 }
 pub(crate) fn sift_r3_host_prog_rel_start_info(rel: Option<&HostRel>, out: &mut CRelStartInfo) {
-    let info = relation_info(rel.map_or(ptr::null_mut(), HostRel::as_ptr));
+    let info = relation_info(rel);
     // SAFETY: only this backend writes its identity.
     unsafe {
         out.db = MyDatabaseId;
@@ -227,7 +222,7 @@ pub(crate) fn sift_r3_host_prog_rel_start_info(rel: Option<&HostRel>, out: &mut 
     out.name = relation_name(&info);
 }
 pub(crate) fn sift_r3_host_prog_rel_name_am(index: &HostRel, out_name: &mut [c_char; 64], out_am: &mut u32) {
-    let info = relation_info(index.as_ptr());
+    let info = relation_info(Some(index));
     *out_name = relation_name(&info);
     *out_am = info[3];
 }
@@ -238,6 +233,9 @@ pub(crate) fn sift_r3_host_prog_read_io(out_io13: &mut [u64; 13], out_xlog: &mut
 pub(crate) fn sift_r3_host_prog_emit_notice(msg: &CStr) {
     // SAFETY: `msg` is a valid NUL-terminated string.
     unsafe { pg_global::result(|| pg::sift_crt_pg_notice(crate::ffi_ptr(msg.as_ptr()))) };
+}
+super::host_fns! { unsafe
+    pub fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_cache_step_lookup() => { unsafe { pg::sift_crt_pg_track_lookup() }; };
@@ -267,8 +265,9 @@ pub(crate) fn sift_r3_host_prog_am_op(am: u32) -> &'static CStr {
     }
 }
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<(*mut HostMemCtx, usize), SiftError> {
-    let (cx, hdr) = unsafe { op::mcxt_create_slab(slot_size as u64)? };
-    Ok((cx, hdr as usize))
+    let mut header = 0u64;
+    let cx = unsafe { pg::sift_crt_pg_create_slab(slot_size as u64, &mut header)? };
+    Ok((cx, header as usize))
 }
 pub(crate) unsafe fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
@@ -296,12 +295,14 @@ pub(crate) fn sift_r3_host_prog_phase_total_for(index: Option<&HostRel>, phase: 
     out
 }
 
-pub(crate) unsafe fn sift_r3_host_prog_resource_bound(res_id: i32, inputs: *const u8) -> CBoundValue {
+pub(crate) fn sift_r3_host_prog_resource_bound(
+    res_id: i32,
+    inputs: &sift_abi::handles::SiftPhaseInputs,
+) -> CBoundValue {
     let mut out = CBoundValue::unknown();
+    // SAFETY: nothing above holds what the jump of an error would leak.
     unsafe {
-        pg_global::result(|| {
-            crate::crt::host::leaf::op::prog_res_bound(inputs.cast_mut(), (&raw mut out).cast(), i64::from(res_id))
-        });
+        pg_global::result(|| crate::crt::host::leaf::op::prog_res_bound(inputs, &mut out, i64::from(res_id)));
     }
     out
 }

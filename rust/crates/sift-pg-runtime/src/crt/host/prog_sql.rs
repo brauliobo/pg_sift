@@ -188,12 +188,12 @@ pub(crate) fn sift_crt_resource_bounds(rows: &mut SetRows<'_>) -> Result<(), Sif
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32);
         let mut inputs = [0u64; 128];
         let mut defaults = [0u64; 128];
-        op::prog_phase_inputs(inputs.as_mut_ptr().cast(), defaults.as_mut_ptr().cast())?;
+        op::prog_phase_inputs(&mut inputs, &mut defaults)?;
         let resources = resources_slice();
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
             let mut b = CBoundValue::unknown();
-            op::prog_res_bound(crate::ffi_ptr(inputs.as_ptr()), (&raw mut b).cast(), i as i64)?;
+            op::prog_res_bound(&*inputs.as_ptr().cast(), &mut b, i as i64)?;
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
             let (schema, identity, p) = resource_identity_inner(i as i32)?;

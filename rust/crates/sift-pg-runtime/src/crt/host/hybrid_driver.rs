@@ -257,12 +257,11 @@ pub unsafe extern "C" fn sift_hybrid_set_batch_check(run: *mut CSiftHybridRun, c
 /// # Safety
 /// `run` was begun.
 pub unsafe fn hybrid_a_bridge(
-    run: *mut CSiftHybridRun,
+    r: &mut CSiftHybridRun,
     want_rowloc: bool,
     plan_recheck: bool,
 ) -> Result<*const SiftTidBridge, SiftError> {
     unsafe {
-        let r = &mut *run;
         if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
             return Err(SiftError::invariant("sift: direction A builds its bridge once"));
         }
@@ -272,7 +271,7 @@ pub unsafe fn hybrid_a_bridge(
         r.br = pg_try_call(|| sift_tidbridge_create(r.mcxt, r.budget, flags))?;
         r.exact_vis = true;
         r.exact_quals = st_ref.exact_quals;
-        let mut ba = BuildArg { run, rowloc: want_rowloc };
+        let mut ba = BuildArg { run: ptr::from_mut(r), rowloc: want_rowloc };
         if let Some(scan_fn) = st_ref.scan_quals {
             pg_try_call(|| scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast()))?;
         }
@@ -291,9 +290,8 @@ pub unsafe fn hybrid_a_bridge(
 }
 /// # Safety
 /// `run` was begun.
-pub unsafe fn hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> Result<bool, SiftError> {
+pub unsafe fn hybrid_a_accept(r: &mut CSiftHybridRun, key: u64) -> Result<bool, SiftError> {
     unsafe {
-        let r = &mut *run;
         let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
         if p == SiftTidProbe::No {
             r.stats.bridge_rejects += 1;
@@ -319,11 +317,13 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
     want_rowloc: bool,
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
-    unsafe { pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(run, want_rowloc, plan_recheck)?)) }
+    unsafe {
+        pg_global::result_out(ptr::null(), |out| Ok(*out = hybrid_a_bridge(&mut *run, want_rowloc, plan_recheck)?))
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
-    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(run, key)?)) }
+    unsafe { pg_global::result_out(false, |out| Ok(*out = hybrid_a_accept(&mut *run, key)?)) }
 }
 unsafe fn finish_tidbridge_chunk(
     r: &mut CSiftHybridRun,

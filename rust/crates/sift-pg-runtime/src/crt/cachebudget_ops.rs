@@ -2,9 +2,7 @@ use super::cachebudget::{
     CACHE, ContainerRef, CtxPtr, EntryRef, alloc_entry_slot, cache_sync_container, context_parent,
     detach_tracked_entry, first_child, free_container, free_entry_slot, next_child, register_container,
     release_container_slot, resolve_resets, resync_entry, set_parent, sift_r3_host_cache_create_child,
-    sift_r3_host_cache_create_retired, sift_r3_host_cache_create_root, sift_r3_host_hash_destroy,
-    sift_r3_host_mcxt_chunk_ctx, sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb, sift_r3_host_pfree,
-    track_entry,
+    sift_r3_host_cache_create_retired, sift_r3_host_cache_create_root, sift_r3_host_mcxt_chunk_ctx, track_entry,
 };
 use super::memtrack::CMemContextCallback;
 use core::ffi::{c_char, c_void};
@@ -36,7 +34,7 @@ pub(crate) fn compact_tracking() {
     });
     if let Some(idle_slab) = idle_slab {
         // SAFETY: no tracking slots remain live in `idle_slab`.
-        unsafe { sift_r3_host_mcxt_delete(idle_slab.as_ptr()) };
+        unsafe { crate::crt::host::pg_syms::MemoryContextDelete(idle_slab.as_ptr()) };
     }
 }
 
@@ -285,7 +283,7 @@ pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
         s.charged_cb.next = core::ptr::null_mut();
         &raw mut *s.charged_cb
     });
-    unsafe { sift_r3_host_mcxt_register_cb(cx, cb_ptr) };
+    unsafe { crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx, cb_ptr.cast()) };
 }
 
 pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
@@ -329,7 +327,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
             s.deleting_cx = Some(cx_ptr);
             (was_ev, prev_del, ate)
         });
-        sift_r3_host_mcxt_delete(cx);
+        crate::crt::host::pg_syms::MemoryContextDelete(cx);
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             s.deleting_cx = prev_deleting;
@@ -353,7 +351,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut u8) -> Result<(), SiftError
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr.cast());
         let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
-        sift_r3_host_pfree(ptr.cast());
+        crate::pg::externs::sift_par_host_pfree(ptr.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(cx));
         }
@@ -370,7 +368,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(hash: *mut u8) -> Result<(), 
             (c, p)
         };
         let tracked = CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
-        sift_r3_host_hash_destroy(hash.cast());
+        crate::crt::host::pg_syms::hash_destroy(hash.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(survivor));
         }

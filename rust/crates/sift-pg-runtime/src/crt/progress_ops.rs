@@ -3,8 +3,7 @@ use super::progress::{
     PROGRESS_PAGES, PROGRESS_PARTICIPANTS, PROGRESS_RUNNING, PROGRESS_SPILLING, PROGRESS_TRUNCATED, PROGRESS_WAITING,
     PublishMode, SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_PROGRESS_UNITS, add_usage_on, get_table, pause_active,
     publish_frame, push_frame, release_frame, resume_active, same_operation, sift_r3_host_my_pid,
-    sift_r3_host_prog_phase_count, sift_r3_host_prog_resource_count, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
-    start_frame, transition_active,
+    sift_r3_host_prog_phase_count, sift_r3_host_prog_resource_count, start_frame, transition_active,
 };
 use super::{PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 pub(crate) use crate::crt::host::cache_prog::{
@@ -528,9 +527,9 @@ pub fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
     }
     let (slot, row, epoch_ok) = unsafe {
         let s = &raw mut (*shm).slots[handle.slot as usize];
-        sift_r3_host_spin_lock(&raw mut (*s).data.lock);
+        crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*s).data.lock);
         let r = (*s).data.row;
-        sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
+        crate::pg::externs::sift_shm_host_spin_unlock(&raw mut (*s).data.lock);
         (s, r, r.handle.epoch == (*shm).header.data.epoch)
     };
     if !same_operation(&row, handle) || !epoch_ok {
@@ -582,7 +581,7 @@ pub unsafe extern "C" fn sift_progress_enter(
                 break;
             }
             ids[ncells] = i;
-            bounds[ncells] = sift_r3_host_prog_resource_bound(i, inputs.cast());
+            bounds[ncells] = sift_r3_host_prog_resource_bound(i, &*inputs);
             ncells += 1;
         }
         PROG.with(|cell| {

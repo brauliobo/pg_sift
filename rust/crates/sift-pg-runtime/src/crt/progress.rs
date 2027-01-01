@@ -5,7 +5,7 @@ pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_mutant1, sift_r3_host_prog_phase_count,
     sift_r3_host_prog_read_io, sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info,
     sift_r3_host_prog_resource_count, sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find,
-    sift_r3_host_prog_table_try, sift_r3_host_prog_test_off, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
+    sift_r3_host_prog_table_try, sift_r3_host_prog_test_off,
 };
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
@@ -46,12 +46,12 @@ impl Drop for ClaimedSlot {
         // SAFETY: the table stays mapped, and no other process takes or changes the operation of a slot in use.
         unsafe {
             let data = &raw mut (*slot.as_ptr()).data;
-            sift_r3_host_spin_lock(&raw mut (*data).lock);
+            crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*data).lock);
             let version = AtomicU64::from_ptr(&raw mut (*data).version);
             write_begin(version);
             (*data).row.handle.generation = 0;
             write_end(version);
-            sift_r3_host_spin_unlock(&raw mut (*data).lock);
+            crate::pg::externs::sift_shm_host_spin_unlock(&raw mut (*data).lock);
         }
     }
 }
@@ -135,12 +135,12 @@ unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             return;
         }
         f.row.handle.epoch = (*p).header.data.epoch;
-        sift_r3_host_spin_lock(&raw mut (*p).header.data.lock);
+        crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*p).header.data.lock);
         if (*p).header.data.generation < i64::MAX as u64 {
             (*p).header.data.generation += 1;
             f.row.handle.generation = (*p).header.data.generation;
         }
-        sift_r3_host_spin_unlock(&raw mut (*p).header.data.lock);
+        crate::pg::externs::sift_shm_host_spin_unlock(&raw mut (*p).header.data.lock);
         if f.row.handle.generation == 0 {
             f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
             return;
@@ -149,7 +149,7 @@ unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
         for k in 0..n {
             let i = (pid + k) % n;
             let s_ptr = &raw mut (*p).slots[i];
-            sift_r3_host_spin_lock(&raw mut (*s_ptr).data.lock);
+            crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*s_ptr).data.lock);
             if (*s_ptr).data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
                 f.slot = s_ptr;
@@ -159,7 +159,7 @@ unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
                 (*s_ptr).data.row = f.row;
                 write_end(version);
             }
-            sift_r3_host_spin_unlock(&raw mut (*s_ptr).data.lock);
+            crate::pg::externs::sift_shm_host_spin_unlock(&raw mut (*s_ptr).data.lock);
             if !f.slot.is_null() {
                 return;
             }
@@ -228,7 +228,7 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
                 *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
             }
         }
-        sift_r3_host_spin_lock(&raw mut (*s).data.lock);
+        crate::pg::externs::sift_shm_host_spin_lock(&raw mut (*s).data.lock);
         let r = &mut (*s).data.row;
         if f.ordinal != 0 && r.phase_seq != f.row.phase_seq && same_operation(r, f.row.handle) {
             f.row.phase_seq = r.phase_seq;
@@ -263,7 +263,7 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
             }
             write_end(version);
         }
-        sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
+        crate::pg::externs::sift_shm_host_spin_unlock(&raw mut (*s).data.lock);
     }
 }
 #[inline]

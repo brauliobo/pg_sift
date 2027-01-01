@@ -3,7 +3,6 @@ use crate::abi::consts::{
     MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_MAINT_MEM,
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
 };
-pub(crate) use crate::crt::host::cache_prog::{sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb};
 pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_guc_autovac_work_mem, sift_r3_host_guc_maint_work_mem, sift_r3_host_guc_max_server_mem_kb,
     sift_r3_host_guc_sift_maint_work_mem, sift_r3_host_guc_work_mem, sift_r3_host_hash_mem_limit,
@@ -226,7 +225,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
         if g.cleanup.func.is_none() {
             g.cleanup =
                 CMemContextCallback { func: Some(release_grant_cb), arg: grant.cast(), next: core::ptr::null_mut() };
-            sift_r3_host_mcxt_register_cb(cx, &raw mut g.cleanup);
+            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx, (&raw mut g.cleanup).cast());
         }
         if bytes < g.held {
             sift_shm_mem_release(g.held - bytes);
@@ -417,7 +416,7 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
         tr.admit_denied = false;
         if tr.owns_cx && !tr.root_cx.is_null() {
             freed = sift_r3_host_mcxt_allocated(tr.root_cx, true);
-            sift_r3_host_mcxt_delete(tr.root_cx);
+            crate::crt::host::pg_syms::MemoryContextDelete(tr.root_cx);
         }
         if tr.admitted_bytes > 0 {
             sift_shm_mem_release(tr.admitted_bytes);
@@ -467,7 +466,7 @@ pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx) {
 pub unsafe extern "C" fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx) {
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);
-        sift_r3_host_mcxt_delete(cx);
+        crate::crt::host::pg_syms::MemoryContextDelete(cx);
         f
     };
     sift_mem_release_os(freed);

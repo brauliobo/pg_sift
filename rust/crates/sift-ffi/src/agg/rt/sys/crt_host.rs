@@ -18,9 +18,9 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_cache_resync_context: crate::sys::crt::host::cache_prog::sift_cache_resync_context,
     cache_prog_sift_cache_room: crate::sys::crt::host::cache_prog::sift_cache_room,
     sift_r3_host_mcxt_delete: crate::sys::crt::host::cache_prog::sift_r3_host_mcxt_delete,
-    hybrid_a_accept: |run, key| unsafe { crate::sys::crt::host::hybrid_driver::hybrid_a_accept(run.cast(), key) },
+    hybrid_a_accept: |run, key| unsafe { crate::sys::crt::host::hybrid_driver::hybrid_a_accept(&mut *run.cast(), key) },
     hybrid_a_bridge: |run, want_rowloc, plan_recheck| unsafe {
-        Ok(crate::sys::crt::host::hybrid_driver::hybrid_a_bridge(run.cast(), want_rowloc, plan_recheck)?.cast())
+        Ok(crate::sys::crt::host::hybrid_driver::hybrid_a_bridge(&mut *run.cast(), want_rowloc, plan_recheck)?.cast())
     },
     sift_hybrid_b_chunk: |a0, a1, a2, a3| unsafe {
         crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk(a0.cast(), a1, a2, a3)
