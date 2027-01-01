@@ -318,14 +318,14 @@ pub(crate) unsafe fn srcsel_fill_impl(
 }
 pub(crate) unsafe fn srcsel_ords<'a>(a: &'a SiftSrcSelC, rows: &[u32]) -> Result<PgSlice<'a, u32>, SiftError> {
     let memory = unsafe { McxtRef::from_raw(a.mcxt) };
-    let mut ords = memory.zeroed_slice::<u32>(rows.len() + SIFT_COL_IDXPAD)?;
+    let mut ords = memory.zeroed_slice::<u32>(rows.len())?;
     if a.compact {
         let idx = unsafe { opt_slice(a.idx, a.sel.count as usize) };
         for (slot, &row) in ords.iter_mut().zip(rows) {
             *slot = idx[row as usize];
         }
     } else {
-        ords[..rows.len()].copy_from_slice(rows);
+        ords.copy_from_slice(rows);
     }
     Ok(ords)
 }
