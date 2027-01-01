@@ -106,23 +106,20 @@ pub fn fill_arena_full(e: &mut CShmErr, arena: &CShmArena, n: usize) {
     let _ = write!(fmt, "sift: the scratch arena of {} bytes is full", arena.cap);
     fmt.copy_into(&mut e.msg);
 }
-#[inline]
-unsafe fn scoped_alloc_impl(scope: &mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
+fn alloc_or_raise(n: usize, align: Option<usize>, zero: bool) -> *mut u8 {
     unsafe {
-        let arena = &mut *scope.arena;
-        let p = arena.alloc(n, align, zero);
-        if p.is_null() {
-            fill_arena_full(&mut *scope.err, arena, n);
-            sift_util_scope_longjmp(scope);
+        let scope = sift_util_scope_get();
+        if let Some(sc) = scope.as_ref() {
+            let arena = &mut *sc.arena;
+            let p = arena.alloc(n, align.unwrap_or(SIFT_ARENA_ALIGN), zero);
+            if p.is_null() {
+                fill_arena_full(&mut *sc.err, arena, n);
+                sift_util_scope_longjmp(scope);
+            }
+            return p.cast();
         }
-        p.cast()
-    }
-}
-#[inline]
-fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut u8 {
-    unsafe {
         let mut eb = SiftErrBuf::default();
-        let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), n, align, zero, &mut eb);
+        let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), n, align.unwrap_or(0), zero, &mut eb);
         if p.is_null() {
             let st = SiftStatus::from_u32(eb.status);
             let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
@@ -154,30 +151,13 @@ pub unsafe extern "C" fn sift_arena_create(cx: *mut sift_abi::HostMemCtx, cap: u
     }
 }
 pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut u8 {
-    unsafe {
-        let sc = sift_util_scope_get();
-        if sc.is_null() { host_alloc_or_raise(n, align, false) } else { scoped_alloc_impl(&mut *sc, n, align, false) }
-    }
+    alloc_or_raise(n, Some(align), false)
 }
 pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut u8 {
-    unsafe {
-        let sc = sift_util_scope_get();
-        if sc.is_null() {
-            host_alloc_or_raise(n, 0, false)
-        } else {
-            scoped_alloc_impl(&mut *sc, n, SIFT_ARENA_ALIGN, false)
-        }
-    }
+    alloc_or_raise(n, None, false)
 }
 pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
-    unsafe {
-        let sc = sift_util_scope_get();
-        if sc.is_null() {
-            host_alloc_or_raise(n, 0, true)
-        } else {
-            scoped_alloc_impl(&mut *sc, n, SIFT_ARENA_ALIGN, true)
-        }
-    }
+    alloc_or_raise(n, None, true)
 }
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {
     unsafe {
