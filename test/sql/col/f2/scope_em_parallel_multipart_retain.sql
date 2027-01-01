@@ -237,6 +237,45 @@ SELECT
     entity_month_raw_bytes > 0 AS has_em_section
 FROM sift.scope_section_sizes('facts_scope');
 
+-- Every member spans ten partitions in one month (90 rows/member).
+-- Collapsing the partitions removes the part slots but keeps day masks.
+DROP INDEX facts_scope;
+CREATE TABLE dense (LIKE facts INCLUDING CONSTRAINTS) WITH (autovacuum_enabled = false);
+DROP TABLE facts;
+ALTER TABLE dense RENAME TO facts;
+SET max_parallel_maintenance_workers = 0;
+SET sift.test_limits = 'f2_granule_rows=128';
+CREATE INDEX facts_base ON facts USING sift_col (id, member_id, event_date, dim1, dim2, dim3, dim4, metrics)
+WITH (key_order = 'id', paths = 'metrics.* float8', preagg = basic, track_changes = 'ctid');
+SELECT 'split_dense', sift._test_f2_split_many('facts_base', 1, NULL, 9, 2250) = 9;
+INSERT INTO facts
+SELECT g, 1 + (g - 1) % 250, DATE '2025-01-01' + ((g - 1) / 250) % 28,
+       g % 4, g % 5, 'd3_' || (g % 3), 'd4_' || (g % 6),
+       CASE WHEN g % 3 = 0 THEN '{"m0":5,"m1":8}' ELSE '{"m0":4,"m2":6}' END::jsonb
+FROM generate_series(1, 22500) g;
+SELECT bool_and(sift._test_f2_slab_flush('facts_base', part_id, key_lo))
+FROM sift._test_f2_partitions('facts_base') WHERE has_slab \g /dev/null
+ANALYZE facts;
+CREATE INDEX facts_scope ON facts USING sift_scope (member_id, event_date) WITH (
+    base = facts_base, pairs = 'pairs(member_id, grp_id)', dims = 'dim1, dim2, dim3, dim4',
+    measures = 'dim1, dim2, metrics.*: [6.0, 8.0]'
+);
+
+SELECT pg_temp.check_summary('dense_month', $q$
+SELECT r.key, count(*) AS n_rows, count(DISTINCT f.member_id) AS n_members
+FROM facts f CROSS JOIN LATERAL jsonb_each(f.metrics) r
+WHERE f.event_date >= DATE '2025-01-01' AND f.event_date < DATE '2025-02-01'
+  AND f.member_id IN (SELECT member_id FROM pairs WHERE grp_id = 1)
+GROUP BY r.key
+$q$);
+SELECT pg_temp.check_summary('dense_days', $q$
+SELECT r.key, count(*) AS n_rows, count(DISTINCT f.member_id) AS n_members
+FROM facts f CROSS JOIN LATERAL jsonb_each(f.metrics) r
+WHERE f.event_date >= DATE '2025-01-05' AND f.event_date < DATE '2025-01-18'
+  AND f.member_id IN (SELECT member_id FROM pairs WHERE grp_id = 1)
+GROUP BY r.key
+$q$);
+
 DROP TABLE facts, pairs;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

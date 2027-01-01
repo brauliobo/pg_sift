@@ -7,3 +7,6 @@ map_each_distinct_member_whole_month: ok (0/0)
 map_each_distinct_member_day_mask: ok (0/0)
 split_10_parts_heavy|t
 em_section_heavy|t
+split_dense|t
+dense_month: ok (0/0)
+dense_days: ok (0/0)

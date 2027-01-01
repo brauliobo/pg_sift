@@ -188,12 +188,13 @@ impl<'a> EmPackCtx<'a> {
             let range = member_range(e.entity_id);
             let mut member = 0u64;
             let mut month = 0i64;
-            let mut has_part = false;
+            // Delta entries infer the next offset from cube_len alone and have no day mask or part slot.
+            let mut needs_full_entry = false;
             encoded.clear();
             loop {
                 last_e = e;
-                has_part |= e.part_slot != 0;
-                if !has_part {
+                needs_full_entry |= e.part_slot != 0 || e.day_mask_len != 0;
+                if !needs_full_entry {
                     Self::encode_em_entry(&mut encoded, e, &mut member, &mut month);
                 }
                 i += 1;
@@ -208,7 +209,7 @@ impl<'a> EmPackCtx<'a> {
             let raw_off = entries_off + u64::from(first) * (EM_ENTRY_SIZE as u64);
             let raw_len = (i - first) * (EM_ENTRY_SIZE as u32);
             let cubes_len = (last_e.cube_off + u64::from(last_e.cube_len)).wrapping_sub(cube_base);
-            if has_part {
+            if needs_full_entry {
                 if let Some(src_off) = self.find_source(self.em_start + raw_off, u64::from(raw_len))
                     && src_off >= self.old_em_start
                 {
