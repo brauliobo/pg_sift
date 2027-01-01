@@ -1,4 +1,4 @@
-use crate::host::types::{CR3DictEnc, SiftMStatsBuilder, SiftRowsHeadC};
+use crate::host::types::{CGranuleIn, CR3DictEnc, SiftMStatsBuilder, SiftRowsHeadC};
 use crate::leaves::granules;
 use crate::{host::types::CAuxBudget, host::types::CSecInput, host::types::CTidHashBuild};
 use crate::{host::types::CColIn, host::types::CGranuleDesc, host::types::CPartBuf};
@@ -30,34 +30,25 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try<'cx>(
         Ok(sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(data.cast(), len as usize)))
     }
 }
-#[derive(Debug)]
-pub struct SiftR3GpwPreaggAddTryArgs<'a0, 'a1> {
-    pub pa: *mut c_void,
-    pub g: c_int,
-    pub gcols: *const CColIn,
-    pub cnt: c_int,
-    pub dicts: *const *const c_void,
-    pub gran_len: u64,
-    pub ok_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
-#[inline]
+/// The input columns and dictionaries must match the builder's plan for this granule.
 pub unsafe fn sift_r3_gpw_preagg_add_try(
-    SiftR3GpwPreaggAddTryArgs { pa, g, gcols, cnt, dicts, gran_len, ok_out, err }: SiftR3GpwPreaggAddTryArgs<'_, '_>,
-) -> SiftStatus {
-    let mut c_res: bool = false;
-    let c_i0: i64;
-    let c_i1: i64;
-    let c_p0: *mut c_void;
-    let c_p1: *mut c_void;
-    let c_p2: *mut c_void;
-    (c_p0, c_p1, c_p2) = (pa, gcols as *mut _, dicts as *mut _);
-    (c_i0, c_i1) = (i64::from(g), i64::from(cnt));
-    let st = unsafe { granules::sift_cm_gpw_preagg_add(c_p0, c_i0, c_p1, c_i1, c_p2, gran_len, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *ok_out = c_res;
-    }
-    st
+    pa: &sift_abi::handles::SiftPreaggBuild,
+    g: c_int,
+    input: &CGranuleIn,
+    gran_len: u64,
+) -> Result<bool, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(false, |ok, err| unsafe {
+        granules::sift_cm_gpw_preagg_add(
+            pa.as_ptr().cast(),
+            i64::from(g),
+            input.cols.cast_mut().cast(),
+            i64::from(input.nrows),
+            input.dicts.cast_mut().cast(),
+            gran_len,
+            ok,
+            err,
+        )
+    })
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_daymask_add_sec_try(

@@ -289,21 +289,9 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
                 &mut w.gdata,
                 opt_slice(w.granule.data, gran_len as usize)
             ))?;
-            if !w.pa.is_null() {
+            if let Some(pa) = w.pa.cast::<sift_abi::handles::SiftPreaggBuild>().as_ref() {
                 sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
-                let mut ok = false;
-                sift_pg_base::guard::call_host(|err| {
-                    sift_r3_gpw_preagg_add_try(sift_pg_col::gran::write_stream::SiftR3GpwPreaggAddTryArgs {
-                        pa: w.pa,
-                        g,
-                        gcols,
-                        cnt,
-                        dicts: w.dicts.cast(),
-                        gran_len,
-                        ok_out: &mut ok,
-                        err,
-                    })
-                })?;
+                let ok = sift_r3_gpw_preagg_add_try(pa, g, &gi, gran_len)?;
                 desc.flags |= SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
             crate::f2::storage::common::pg_mcxt_reset(w.granule_cx);
