@@ -5,8 +5,7 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeFilterExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
-    child_next, eval_expr, scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, slot_col,
-    with_array,
+    child_next, eval_expr, scope_dict_count, scope_dict_find, scope_l2_find, scube_free, slot_col, with_array,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::exec::views::SpecView;
@@ -17,9 +16,9 @@ use crate::scope::store::twohop_rt::live_members;
 use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::sorted::sort_dedup;
-use sift_abi::{HostRel, HostSnap};
 use sift_f2_agg::scope::exec::{subset_sorted_i64, topk_month_rows_above, topk_reach_max_req};
 use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
@@ -460,24 +459,3 @@ pub unsafe fn verify_member_cover(
         Ok(ok)
     }
 }
-<<<<<<< HEAD
-=======
-
-unsafe fn fetch_live_key_members(
-    base: &HostRel,
-    owner: &HostRel,
-    sp: &CScopeSpec,
-    snap: Option<&HostSnap>,
-    km: Option<&mut CSiftKeyMap>,
-    key: i64,
-) -> Result<Option<(PfreeGuard<i64>, i32)>, SiftError> {
-    let base_p = ptr::from_ref(base).cast_mut().cast();
-    let owner_p = ptr::from_ref(owner).cast_mut().cast();
-    let snap_p = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
-    let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
-    unsafe {
-        Ok(f2s_pg_live_key_members(base_p, owner_p, sp.is_table, sp.ord, snap_p, km_p, key)?
-            .map(|(live, nlive)| (PfreeGuard(live), nlive)))
-    }
-}
->>>>>>> 2ac1e116b8c (scope: exec: borrow expression states, slots and dimension inputs during evaluation)

@@ -4,7 +4,6 @@ use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::pg::{PfreeGuard, cstring_to_text};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostScopeEntity;
 use sift_host::SiftError;
@@ -211,7 +210,7 @@ pub unsafe fn scope_excl_cube_checked(
 
 pub fn scope_dict_text(meta: &SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
     let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta, code)?;
-    text.map(cstring_to_text).transpose()
+    text.map(|s| cstring_to_text(&s)).transpose()
 }
 
 pub fn scope_dict_find(meta: &SiftScopeMetaC, s: &[u8]) -> Result<i64, SiftError> {

@@ -29,8 +29,7 @@ use crate::scope::exec::run::core::{
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
     count_index_scan, fallback_reason, list_len, list_nth, pg_mcxt_create, planned_key_map, reads_own_changes,
-    rel_close, rel_open, release_relation, scope_open_summary, scube_free, scube_none, start_memory_tracking,
-    state_tail, tz_is_utc,
+    rel_close, rel_open, scope_open_summary, scube_free, scube_none, start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::scope::store::open::{KeyCodes, OpenScope};
 use crate::scope::store::structs::ScopeHandle;
@@ -134,6 +133,7 @@ unsafe fn open_nth_source<'a>(
         os.km = st.km;
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rel = st.rel.as_ref().ok_or_else(|| SiftError::invariant("missing scope relation"))?;
+        let mut km = st.km.cast::<CSiftKeyMap>().as_mut();
         let rid = rel.oid();
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {

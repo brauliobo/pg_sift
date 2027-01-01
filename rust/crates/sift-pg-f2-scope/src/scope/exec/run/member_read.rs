@@ -1,7 +1,5 @@
 use super::abi::{SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, to_f2b_span};
-use crate::f2::cube::abi::{
-    SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC,
-};
+use crate::f2::cube::abi::{SiftScopeGranRefC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC};
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::exec::map_each::{EmCubeReader, fetch_scope_live_members, to_cube_need};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;

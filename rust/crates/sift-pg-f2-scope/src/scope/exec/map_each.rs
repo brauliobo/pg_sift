@@ -14,7 +14,6 @@ use crate::shared::{
     CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
-use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
@@ -461,12 +460,7 @@ impl<'a> EmCubeReader<'a> {
             return Ok(false);
         };
         unsafe {
-<<<<<<< HEAD
-            let em_sec = (*self.meta).entity_month.get();
-=======
-            let em_sec = &self.meta.entity_month;
-            let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
->>>>>>> a26a7d24db8 (scope: exec: type cube, root, meta, and read helpers (pass 2, batch 1))
+            let em_sec = self.meta.entity_month.get();
             let (mut at, mut positioned) = (self.last_at, false);
             if self.has_cursor && eid > self.last_eid && at < hdr.nentries {
                 for _ in 0..8 {
