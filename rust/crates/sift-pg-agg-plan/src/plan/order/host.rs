@@ -1,7 +1,6 @@
 pub use crate::hooks::{
-    mcxt_delete as sift_apc_bsort_ctx_delete, mcxt_delete as sift_apc_rank_cxt_delete,
-    mcxt_pfree as sift_apc_bsort_pfree, mcxt_pfree as sift_apc_rank_pfree, mcxt_reset as sift_apc_rank_cxt_reset,
-    ord_ctx_mem, ord_phase_visit, ord_work_mem_bytes,
+    mcxt_delete as sift_apc_bsort_ctx_delete, mcxt_pfree as sift_apc_bsort_pfree, mcxt_pfree as sift_apc_rank_pfree,
+    mcxt_reset as sift_apc_rank_cxt_reset, ord_ctx_mem, ord_phase_visit, ord_work_mem_bytes,
 };
 use core::ffi::{c_int, c_void};
 use sift_abi::handles::BsTupleCtx;
@@ -12,7 +11,6 @@ pub use sift_pg_agg_abi::externs::{
     sift_tgv_store_min_tuple as sift_apc_rank_store_tuple,
 };
 pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
-pub use sift_pg_base::pg::externs::sift_pg_minimal_slot;
 use sift_pg_sys::pg::{PlanState, SortSupportData};
 unsafe extern "C" {
     pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut BsTupleCtx);
@@ -23,7 +21,6 @@ unsafe extern "C" {
         ctx: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_apc_rank_slot_drop(slot: *mut HostSlot);
     pub fn sift_apc_rank_rstat_skip();
 }
 sift_pg_base::pg_status! {

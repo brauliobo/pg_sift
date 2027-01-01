@@ -1,7 +1,6 @@
 use super::host::{
-    ord_ctx_mem, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete, sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset,
-    sift_apc_rank_detoast, sift_apc_rank_pfree, sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr,
-    sift_apc_rank_toast_raw_size, sift_pg_minimal_slot, work_mem_bytes,
+    ord_ctx_mem, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
+    sift_apc_rank_pfree, sift_apc_rank_slot_getattr, sift_apc_rank_toast_raw_size, work_mem_bytes,
 };
 use super::rank::{RankKeyState, RankState};
 use core::ffi::c_int;
@@ -10,7 +9,8 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::build::{OwnedTupleSlot, SlotKind};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, check_interrupts};
 use sift_planner::fallible_sort::fallible_sort;
 use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64, rank_encode_u64, rank_mask_byval,
@@ -271,16 +271,12 @@ pub unsafe fn rank_tie_sort(
     unsafe {
         let (n, mut groupcxt) = (st.nrows as usize, ptr::null_mut());
         host_result!(sift_apc_rank_cxt_new(st.cxt, c"sift rank tie group".as_ptr(), &mut groupcxt))?;
-        let (mut slot_a, mut slot_b) = (ptr::null_mut(), ptr::null_mut());
-        if let Err(e) = host_result!(sift_pg_minimal_slot(st.desc.cast(), &mut slot_a)) {
-            sift_apc_rank_cxt_delete(groupcxt);
-            return Err(e);
-        }
-        if let Err(e) = host_result!(sift_pg_minimal_slot(st.desc.cast(), &mut slot_b)) {
-            sift_apc_rank_slot_drop(slot_a.cast());
-            sift_apc_rank_cxt_delete(groupcxt);
-            return Err(e);
-        }
+        let _group =
+            PgMemCtx::from_owned(groupcxt).ok_or_else(|| SiftError::invariant("missing rank group context"))?;
+        let cx = McxtRef::from_raw(ptr::null_mut());
+        let desc = &*st.desc;
+        let slot_a = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
+        let slot_b = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
         let work_bytes = work_mem_bytes();
         let used_bytes = (ord_ctx_mem(st.cxt, false) as usize + ord_ctx_mem(st.tupcxt.cast(), false) as usize)
             + st.bytes
@@ -288,182 +284,163 @@ pub unsafe fn rank_tie_sort(
         let group_budget = work_bytes.saturating_sub(used_bytes);
         let mut tr: Vec<TailRow> = Vec::new();
         let (mut cmp_count, mut lo) = (0u32, 0usize);
-        let res: Result<(), SiftError> = (|| {
-            while lo != n {
-                check_interrupts()?;
-                let mut hi = lo + 1;
-                if let Some(pk_slice) = pk {
-                    let k = pk_slice[lo].key;
-                    for h in lo + 1..n {
-                        if pk_slice[h].key != k {
-                            break;
-                        }
-                        if ((h - lo) & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        hi = h + 1;
+        while lo != n {
+            check_interrupts()?;
+            let mut hi = lo + 1;
+            if let Some(pk_slice) = pk {
+                let k = pk_slice[lo].key;
+                for h in lo + 1..n {
+                    if pk_slice[h].key != k {
+                        break;
                     }
-                } else if let Some(pk128_slice) = pk128 {
-                    let (h, l) = (pk128_slice[lo].hi, pk128_slice[lo].lo);
-                    for cur in lo + 1..n {
-                        if pk128_slice[cur].hi != h || pk128_slice[cur].lo != l {
-                            break;
-                        }
-                        if ((cur - lo) & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        hi = cur + 1;
+                    if ((h - lo) & 1023) == 0 {
+                        check_interrupts()?;
                     }
-                } else {
-                    let rlo = st.perm[lo] as usize;
-                    for h in lo + 1..n {
-                        if prefix_cmp_rows(&st.keys, p, rlo, st.perm[h] as usize) != 0 {
-                            break;
-                        }
-                        if ((h - lo) & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        hi = h + 1;
-                    }
+                    hi = h + 1;
                 }
-                let m = hi - lo;
-                if m > 1 {
-                    st.ntie_groups += 1;
-                    tr.clear();
-                    tr.reserve(m);
-                    let (mut detoast_bytes, mut kp_pre) = (0usize, true);
-                    let (kp_att, kp_byval, kp_typlen) = (st.keys[p].att, st.keys[p].byval, st.keys[p].typlen);
-                    for t in 0..m {
-                        if (t & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        let r = st.perm[lo + t];
-                        let (mut d, mut isnull) = (0usize, false);
-                        host_result!(sift_apc_rank_slot_getattr(
-                            slot_a.cast(),
-                            st.tups[r as usize],
-                            kp_att,
-                            &mut d,
-                            &mut isnull,
-                        ))?;
-                        let need_detoast =
-                            !isnull && !kp_byval && kp_typlen == -1 && varlena_is_extended(d as *const u8);
-                        if need_detoast {
-                            let mut raw_sz = 0usize;
-                            host_result!(sift_apc_rank_toast_raw_size(d, &mut raw_sz))?;
-                            if detoast_bytes >= group_budget || raw_sz > group_budget - detoast_bytes {
-                                sift_apc_rank_cxt_reset(groupcxt);
-                                kp_pre = false;
-                                break;
-                            }
-                            host_result!(sift_apc_rank_detoast(groupcxt, d, &mut d))?;
-                            let total_sz = varlena_raw_slice(d as *const u8).len();
-                            detoast_bytes += maxalign(total_sz as u64) as usize;
-                            if detoast_bytes > group_budget {
-                                sift_apc_rank_cxt_reset(groupcxt);
-                                kp_pre = false;
-                                tr.push(TailRow { row: r, val: 0, isnull: false });
-                                break;
-                            }
-                        }
-                        tr.push(TailRow { row: r, val: d, isnull });
+            } else if let Some(pk128_slice) = pk128 {
+                let (h, l) = (pk128_slice[lo].hi, pk128_slice[lo].lo);
+                for cur in lo + 1..n {
+                    if pk128_slice[cur].hi != h || pk128_slice[cur].lo != l {
+                        break;
                     }
-                    for t in tr.len()..m {
-                        if (t & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        tr.push(TailRow { row: st.perm[lo + t], val: 0, isnull: false });
+                    if ((cur - lo) & 1023) == 0 {
+                        check_interrupts()?;
                     }
-                    let (keys, tups, rowcxt) = (&st.keys, &st.tups, st.rowcxt);
-                    fallible_sort(&mut tr, &mut |ta, tb| -> Result<i32, SiftError> {
-                        cmp_count = cmp_count.wrapping_add(1);
-                        if (cmp_count & 1023) == 0 {
-                            check_interrupts()?;
-                            sift_apc_rank_cxt_reset(rowcxt.cast());
+                    hi = cur + 1;
+                }
+            } else {
+                let rlo = st.perm[lo] as usize;
+                for h in lo + 1..n {
+                    if prefix_cmp_rows(&st.keys, p, rlo, st.perm[h] as usize) != 0 {
+                        break;
+                    }
+                    if ((h - lo) & 1023) == 0 {
+                        check_interrupts()?;
+                    }
+                    hi = h + 1;
+                }
+            }
+            let m = hi - lo;
+            if m > 1 {
+                st.ntie_groups += 1;
+                tr.clear();
+                tr.reserve(m);
+                let (mut detoast_bytes, mut kp_pre) = (0usize, true);
+                let (kp_att, kp_byval, kp_typlen) = (st.keys[p].att, st.keys[p].byval, st.keys[p].typlen);
+                for t in 0..m {
+                    if (t & 1023) == 0 {
+                        check_interrupts()?;
+                    }
+                    let r = st.perm[lo + t];
+                    let (mut d, mut isnull) = (0usize, false);
+                    host_result!(sift_apc_rank_slot_getattr(
+                        slot_a.as_ptr(),
+                        st.tups[r as usize],
+                        kp_att,
+                        &mut d,
+                        &mut isnull,
+                    ))?;
+                    let need_detoast = !isnull && !kp_byval && kp_typlen == -1 && varlena_is_extended(d as *const u8);
+                    if need_detoast {
+                        let mut raw_sz = 0usize;
+                        host_result!(sift_apc_rank_toast_raw_size(d, &mut raw_sz))?;
+                        if detoast_bytes >= group_budget || raw_sz > group_budget - detoast_bytes {
+                            sift_apc_rank_cxt_reset(groupcxt);
+                            kp_pre = false;
+                            break;
                         }
-                        let (ra, rb) = (ta.row as usize, tb.row as usize);
-                        let kp = &keys[p];
-                        let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftError> {
-                            let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
-                            host_result!(sift_apc_rank_slot_getattr(
-                                slot_a.cast(),
-                                tups[ra],
-                                key.att,
-                                &mut da,
-                                &mut na
-                            ))?;
-                            host_result!(sift_apc_rank_slot_getattr(
-                                slot_b.cast(),
-                                tups[rb],
-                                key.att,
-                                &mut db,
-                                &mut nb
-                            ))?;
-                            compare_raw_key(rowcxt.cast(), key, da, na, db, nb)
+                        host_result!(sift_apc_rank_detoast(groupcxt, d, &mut d))?;
+                        let total_sz = varlena_raw_slice(d as *const u8).len();
+                        detoast_bytes += maxalign(total_sz as u64) as usize;
+                        if detoast_bytes > group_budget {
+                            sift_apc_rank_cxt_reset(groupcxt);
+                            kp_pre = false;
+                            tr.push(TailRow { row: r, val: 0, isnull: false });
+                            break;
+                        }
+                    }
+                    tr.push(TailRow { row: r, val: d, isnull });
+                }
+                for t in tr.len()..m {
+                    if (t & 1023) == 0 {
+                        check_interrupts()?;
+                    }
+                    tr.push(TailRow { row: st.perm[lo + t], val: 0, isnull: false });
+                }
+                let (keys, tups, rowcxt) = (&st.keys, &st.tups, st.rowcxt);
+                fallible_sort(&mut tr, &mut |ta, tb| -> Result<i32, SiftError> {
+                    cmp_count = cmp_count.wrapping_add(1);
+                    if (cmp_count & 1023) == 0 {
+                        check_interrupts()?;
+                        sift_apc_rank_cxt_reset(rowcxt.cast());
+                    }
+                    let (ra, rb) = (ta.row as usize, tb.row as usize);
+                    let kp = &keys[p];
+                    let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftError> {
+                        let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
+                        host_result!(sift_apc_rank_slot_getattr(slot_a.as_ptr(), tups[ra], key.att, &mut da, &mut na))?;
+                        host_result!(sift_apc_rank_slot_getattr(slot_b.as_ptr(), tups[rb], key.att, &mut db, &mut nb))?;
+                        compare_raw_key(rowcxt.cast(), key, da, na, db, nb)
+                    };
+                    if !kp_pre {
+                        let c = cmp_raw_slot(kp)?;
+                        if c != 0 {
+                            return Ok(c);
+                        }
+                    } else if ta.isnull != tb.isnull {
+                        return Ok(if ta.isnull ^ kp.nulls_first { 1 } else { -1 });
+                    } else if !ta.isnull {
+                        let need_cmp = if kp.byval {
+                            rank_mask_byval(kp.typlen, ta.val as u64) != rank_mask_byval(kp.typlen, tb.val as u64)
+                        } else if kp.typlen != -1 {
+                            datum_raw_bytes(kp.typlen, ta.val) != datum_raw_bytes(kp.typlen, tb.val)
+                        } else {
+                            !varlena_slice_eq(
+                                varlena_raw_slice(ta.val as *const u8),
+                                varlena_raw_slice(tb.val as *const u8),
+                            )
                         };
-                        if !kp_pre {
-                            let c = cmp_raw_slot(kp)?;
+                        if need_cmp {
+                            let mut c: c_int = 0;
+                            host_result!(sift_apc_rank_apply_cmp(kp.ssup.cast(), ta.val, tb.val, &mut c))?;
                             if c != 0 {
                                 return Ok(c);
                             }
-                        } else if ta.isnull != tb.isnull {
-                            return Ok(if ta.isnull ^ kp.nulls_first { 1 } else { -1 });
-                        } else if !ta.isnull {
-                            let need_cmp = if kp.byval {
-                                rank_mask_byval(kp.typlen, ta.val as u64) != rank_mask_byval(kp.typlen, tb.val as u64)
-                            } else if kp.typlen != -1 {
-                                datum_raw_bytes(kp.typlen, ta.val) != datum_raw_bytes(kp.typlen, tb.val)
-                            } else {
-                                !varlena_slice_eq(
-                                    varlena_raw_slice(ta.val as *const u8),
-                                    varlena_raw_slice(tb.val as *const u8),
-                                )
-                            };
-                            if need_cmp {
-                                let mut c: c_int = 0;
-                                host_result!(sift_apc_rank_apply_cmp(kp.ssup.cast(), ta.val, tb.val, &mut c))?;
-                                if c != 0 {
-                                    return Ok(c);
-                                }
-                            }
                         }
-                        for kj in &keys[(p + 1)..] {
-                            if kj.kind == RankKeyKind::Ranked {
-                                let (va, vb) = (kj.ids[ra], kj.ids[rb]);
-                                if va != vb {
-                                    return Ok(if va < vb { -1 } else { 1 });
-                                }
-                            } else if kj.kind != RankKeyKind::Raw {
-                                let c = rank_cmp_direct(kj, ra, rb);
-                                if c != 0 {
-                                    return Ok(c);
-                                }
-                            } else {
-                                let c = cmp_raw_slot(kj)?;
-                                if c != 0 {
-                                    return Ok(c);
-                                }
-                            }
-                        }
-                        Ok(i32::from(ra > rb) - i32::from(ra < rb))
-                    })?;
-                    for (i, item) in tr.iter().enumerate() {
-                        if (i & 1023) == 0 {
-                            check_interrupts()?;
-                        }
-                        st.perm[lo + i] = item.row;
                     }
-                    sift_apc_rank_cxt_reset(groupcxt);
-                    sift_apc_rank_cxt_reset(st.rowcxt.cast());
+                    for kj in &keys[(p + 1)..] {
+                        if kj.kind == RankKeyKind::Ranked {
+                            let (va, vb) = (kj.ids[ra], kj.ids[rb]);
+                            if va != vb {
+                                return Ok(if va < vb { -1 } else { 1 });
+                            }
+                        } else if kj.kind != RankKeyKind::Raw {
+                            let c = rank_cmp_direct(kj, ra, rb);
+                            if c != 0 {
+                                return Ok(c);
+                            }
+                        } else {
+                            let c = cmp_raw_slot(kj)?;
+                            if c != 0 {
+                                return Ok(c);
+                            }
+                        }
+                    }
+                    Ok(i32::from(ra > rb) - i32::from(ra < rb))
+                })?;
+                for (i, item) in tr.iter().enumerate() {
+                    if (i & 1023) == 0 {
+                        check_interrupts()?;
+                    }
+                    st.perm[lo + i] = item.row;
                 }
-                lo = hi;
+                sift_apc_rank_cxt_reset(groupcxt);
+                sift_apc_rank_cxt_reset(st.rowcxt.cast());
             }
-            Ok(())
-        })();
-        sift_apc_rank_slot_drop(slot_a.cast());
-        sift_apc_rank_slot_drop(slot_b.cast());
-        sift_apc_rank_cxt_delete(groupcxt);
-        res
+            lo = hi;
+        }
+        Ok(())
     }
 }
 
