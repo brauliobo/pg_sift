@@ -1,6 +1,5 @@
-use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
+use crate::am::index_options::{SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_r3_raise_err_try};
-use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
@@ -160,31 +159,13 @@ pub unsafe fn sift_r3_rel_desc_attname(desc: *mut sift_abi::PgTupleDesc, attno: 
     let aq = unsafe { attribute_info(desc, attno as i16) };
     aq.name
 }
-pub unsafe fn sift_r3_rel_present_layouts_try(index: &HostRel, layouts_out: *mut u32) {
+pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
     unsafe {
-        *layouts_out = sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_NULLABLE);
-        layouts_out.add(1).write(0);
-        layouts_out.add(2).write(sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_ALL));
-    }
-}
-pub(super) unsafe fn alloc_arr<T>(
-    cx: *mut sift_abi::HostMemCtx,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, SiftError> {
-    let bytes =
-        count.checked_mul(core::mem::size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
-    let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_palloc(cx, bytes, zero, o, eb) })?;
-    Ok(p.cast())
-}
-pub unsafe fn build_rel_with_rs(
-    index: &HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
-    present: u32,
-) -> Result<*mut CSiftColRel, SiftError> {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        build_rel_with_inner(index, mcxt, present)
+        [
+            sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_NULLABLE),
+            0,
+            sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_ALL),
+        ]
     }
 }
 sift_pg_base::pg_status! {

@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::quarantine::QuarState;
 use std::collections::HashMap;
 #[derive(Copy, Clone, Debug)]
@@ -110,16 +111,15 @@ pub unsafe fn sift_rs_col_build_rel(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut layouts = [0u32; 3];
-            sift_r3_rel_present_layouts_try(&*index, layouts.as_mut_ptr());
-            let (mut r, mut r_hash) = sift_r3_rel_build_with_try(&*index, mcxt, layouts[0])?;
-            let (stored, hash, flags) = sift_r3_rel_stored_layout_try(&*index, r.cast())?;
+            let layouts = sift_r3_rel_present_layouts_try(&*index);
+            let (mut r, mut r_hash) = sift_r3_rel_build_with_try(&*index, McxtRef::from_raw(mcxt), layouts[0])?;
+            let (stored, hash, flags) = sift_r3_rel_stored_layout_try(&*index, &r)?;
             if stored && r_hash != hash && (layouts[0] != layouts[1] || layouts[0] != layouts[2]) {
                 for i in 1..3 {
                     if layouts[i] == layouts[0] || (i == 2 && layouts[2] == layouts[1]) {
                         continue;
                     }
-                    let (o, o_hash) = sift_r3_rel_build_with_try(&*index, mcxt, layouts[i])?;
+                    let (o, o_hash) = sift_r3_rel_build_with_try(&*index, McxtRef::from_raw(mcxt), layouts[i])?;
                     if o_hash == hash {
                         r = o;
                         r_hash = o_hash;
@@ -129,8 +129,7 @@ pub unsafe fn sift_rs_col_build_rel(
             }
             let stale = stored && r_hash != hash;
             let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
-            sift_r3_rel_set_status_flags(r.cast(), stale, out_flag);
-            *out_rel = r;
+            *out_rel = sift_r3_rel_set_status_flags(r, stale, out_flag);
             Ok(())
         };
         sift_pg_base::guard::run_ffi(err, _f)
@@ -408,7 +407,7 @@ pub unsafe fn sift_rs_col_plan_rel(
             } else {
                 PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx)
             };
-            let rel = sift_r3_rel_private_try(&*index, rcx)?;
+            let rel = sift_r3_rel_private_try(&*index, McxtRef::from_raw(rcx))?;
             let QuarState { active: quar_after, generation: quar_gen_after, .. } = quarantine_state()?;
             let index_quar_after = quar_after && sift_pg_col::host::agg::sift_index_quarantined(index);
             PLAN_STATE.with(|cell| {
@@ -433,7 +432,7 @@ pub unsafe fn sift_rs_col_plan_rel(
         let (cx, plan) = plan_memo_impl()?;
         if cx.is_null() {
             let cur = sift_r3_rel_current_mcxt();
-            *out_rel = sift_r3_rel_private_try(&*index, cur)?.cast_const();
+            *out_rel = sift_r3_rel_private_try(&*index, McxtRef::from_raw(cur))?.cast_const();
             return Ok(());
         }
         let cached = PLAN_STATE.with(|cell| {
@@ -448,7 +447,7 @@ pub unsafe fn sift_rs_col_plan_rel(
             *out_rel = rel.cast();
             return Ok(());
         }
-        let rel = sift_r3_rel_private_try(&*index, cx)?;
+        let rel = sift_r3_rel_private_try(&*index, McxtRef::from_raw(cx))?;
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.plan_rels_epoch == plan {
