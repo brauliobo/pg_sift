@@ -503,9 +503,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let (run, fold) = sh.with_state_mut(|st| {
                             st.par_blk_lo = blk_lo;
                             st.par_blk_hi = blk_hi;
-                            st.par_range_done = false;
                             (st.run, st.fold)
                         })?;
+                        sh.offer_range(blk_lo, blk_hi)?;
                         sh.begin_pages(2)?;
                         let _ = exec::emit_chunk(sh_ptr, run, 3, 2, 0)?;
                         sh.end_pages()?;
@@ -517,21 +517,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _ = pg::reset_context(gcx)?;
                 }
                 1 => {
-                    let res = sh.with_state_mut(|st| {
-                        if st.par_range_done {
-                            None
-                        } else {
-                            st.par_range_done = true;
-                            let lo = st.par_blk_lo / SIFT_SB_PAGES;
-                            let hi = if st.par_blk_hi == INVALID_BLOCK_NUMBER {
-                                u32::MAX
-                            } else {
-                                (st.par_blk_hi - 1) / SIFT_SB_PAGES + 1
-                            };
-                            Some((lo, hi))
-                        }
-                    })?;
-                    if let Some((lo, hi)) = res {
+                    if let Some((blk_lo, blk_hi)) = sh.claim_range()? {
+                        let lo = blk_lo / SIFT_SB_PAGES;
+                        let hi =
+                            if blk_hi == INVALID_BLOCK_NUMBER { u32::MAX } else { (blk_hi - 1) / SIFT_SB_PAGES + 1 };
                         ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.input), lo);
                         ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.context), hi);
                         r.out[0] = 1;

@@ -183,7 +183,6 @@ pub struct RustHybState {
     pub agg_par: Option<RustHybPar>,
     pub par_bound: bool,
     pub par_empty: bool,
-    pub par_range_done: bool,
     pub par_blk_lo: u32,
     pub par_blk_hi: u32,
 }
@@ -303,7 +302,6 @@ impl Default for RustHybState {
             agg_par: None,
             par_bound: false,
             par_empty: false,
-            par_range_done: false,
             par_blk_lo: 0,
             par_blk_hi: 0,
         }
@@ -313,7 +311,11 @@ use core::ptr::NonNull;
 use sift_pg_base::pg::borrow::PgRef;
 
 // PostgreSQL can release its owner while a scan operation is running.
-struct HybridScanState(Cell<Option<Rc<RustHybState>>>);
+struct HybridScanState {
+    state: Cell<Option<Rc<RustHybState>>>,
+    // Read by the iterator's range callback while the state is being updated.
+    range: Cell<Option<(u32, u32)>>,
+}
 
 struct StateUpdate {
     slot: Rc<HybridScanState>,
@@ -322,19 +324,19 @@ struct StateUpdate {
 
 impl Drop for StateUpdate {
     fn drop(&mut self) {
-        self.slot.0.set(self.value.take());
+        self.slot.state.set(self.value.take());
     }
 }
 
 impl HybridScanState {
     fn read<R>(&self, f: impl FnOnce(&RustHybState) -> R) -> Result<R, SiftError> {
-        let state = self.0.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
-        self.0.set(Some(Rc::clone(&state)));
+        let state = self.state.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
+        self.state.set(Some(Rc::clone(&state)));
         Ok(f(&state))
     }
 
     fn update<R>(self: Rc<Self>, f: impl FnOnce(&mut RustHybState) -> R) -> Result<R, SiftError> {
-        let value = self.0.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
+        let value = self.state.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
         let mut update = StateUpdate { slot: self, value: Some(value) };
         let state = update
             .value
@@ -404,6 +406,15 @@ impl HybShell {
         })?
     }
 
+    pub(super) fn offer_range(self, lo: u32, hi: u32) -> Result<(), SiftError> {
+        self.state()?.range.set(Some((lo, hi)));
+        Ok(())
+    }
+
+    pub(super) fn claim_range(self) -> Result<Option<(u32, u32)>, SiftError> {
+        Ok(self.state()?.range.take())
+    }
+
     pub(super) fn next_hit(self, parallel: bool) -> Result<Option<(u64, bool)>, SiftError> {
         self.with_state_mut(|st| {
             let Some(pages) = &mut st.pages else { return Ok(None) };
@@ -460,7 +471,10 @@ impl HybShell {
         st.tuple_cx = crate::pg::node_ptr(p[18]);
         st.snap = crate::pg::node_ptr(p[22]);
         st.scanrelid = (p[23] & 0xffff_ffff) as u32;
-        let raw = Box::into_raw(Box::new(Rc::new(HybridScanState(Cell::new(Some(Rc::new(st)))))));
+        let raw = Box::into_raw(Box::new(Rc::new(HybridScanState {
+            state: Cell::new(Some(Rc::new(st))),
+            range: Cell::new(None),
+        })));
         let _ = crate::plan::s1::hybrid::exec::attach_state(
             self.as_ptr(),
             raw.cast(),
