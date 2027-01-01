@@ -456,6 +456,92 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
         } else {
             t.outl("cube rounds=60 exact_subtracts=60 stale_bounds=0 overflowed_dims=0");
         }
+        cube_partial_sub(t);
+    }
+}
+fn cube_partial_sub(t: &mut TCheck) {
+    unsafe {
+        let shape = SiftScopeShapeC { nmeas: 2, ndims: 1, minmax: true, ..Default::default() };
+        let n = 8usize;
+        let mut time = vec![0i64; n];
+        let mut tn = vec![0u8; n];
+        let mut d0 = vec![0i64; n];
+        let mut m0 = vec![1i64; n];
+        let mut m0n = vec![0u8; n];
+        let mut m1 = vec![2i64; n];
+        for i in 0..n {
+            time[i] = i as i64 * 86_400_000_000;
+            d0[i] = (i % 3) as i64;
+            m0[i] = i as i64 + 1;
+            m1[i] = (i as i64 + 1) * 10;
+        }
+        let mut rows: SiftScopeRowsC = FromZeros::new_zeroed();
+        rows.n = n as u32;
+        rows.time = time.as_mut_ptr();
+        rows.time_null = tn.as_mut_ptr();
+        rows.dim[0] = d0.as_mut_ptr();
+        rows.meas[0] = m0.as_mut_ptr();
+        rows.meas_null[0] = m0n.as_mut_ptr();
+        rows.meas[1] = m1.as_mut_ptr();
+        let (mut full, mut part, mut sub, mut under): (
+            SiftScopeCubeAccC,
+            SiftScopeCubeAccC,
+            SiftScopeCubeAccC,
+            SiftScopeCubeAccC,
+        ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
+        let _ = super::cube::sift_rs_f2a_scube_init(&mut full, shape);
+        let _ = super::cube::sift_rs_f2a_scube_init(&mut sub, shape);
+        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut full, &rows, ptr::null(), n as u32, ptr::null());
+        rows.n = 3;
+        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut sub, &rows, ptr::null(), 3, ptr::null());
+        let mut bytes = Vec::new();
+        let wrote = super::cubewire::sift_rs_f2a_scube_write(&mut bytes, &full).is_ok();
+        let mut need = super::delta::need_all_mask();
+        need.meas_mask = SiftMeasMaskC { w: [1, 0] };
+        need.map_mask = SiftMeasMaskC { w: [0, 0] };
+        need.dset_mask = 0;
+        need.distinct = false;
+        let read = wrote
+            && super::cubewire::scube_read_ext_inner(
+                None,
+                Section::from(bytes.as_slice()),
+                0,
+                bytes.len() as u32,
+                need,
+                &mut part,
+            )
+            .unwrap_or(false);
+        let unloaded_nn = if read { (*part.leaf.add(1)).nnull } else { u64::MAX };
+        let mut loss: super::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
+        let mut mask = 0u32;
+        let st = if read {
+            super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(&mut part, &sub, need, &mut loss, &mut mask)
+        } else {
+            Err(crate::err_of(sift_abi::SiftStatus::ErrInvariant, "partial read"))
+        };
+        t.chk(read && st.is_ok() && part.row_count == 5, "partial subtract nrows");
+        t.chk((*part.leaf.add(1)).nnull == unloaded_nn, "unloaded measure stays unread");
+        let gnn = if part.dim[0].ngroups > 0 {
+            let rec = super::extrema::dim_rec(&part.shape, &part.dim[0], 0);
+            (*super::extrema::rec_m_mut(rec, u32::from(part.dim[0].nk)).add(1)).nn
+        } else {
+            u64::MAX
+        };
+        t.chk(gnn == 0, "unloaded group measure stays unread");
+        let _ = super::cube::sift_rs_f2a_scube_init(&mut under, shape);
+        rows.n = n as u32;
+        let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(&mut under, &rows, ptr::null(), n as u32, ptr::null());
+        (*under.leaf.add(0)).nnull = n as u64 + 1;
+        let st_under =
+            super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(&mut full, &under, need, &mut loss, &mut mask);
+        t.chk(
+            st_under.as_ref().err().is_some_and(|e| e.to_string().contains("damaged summary")),
+            "loaded count underflow is a damaged summary",
+        );
+        super::cube::sift_scube_free(&mut full);
+        super::cube::sift_scube_free(&mut part);
+        super::cube::sift_scube_free(&mut sub);
+        super::cube::sift_scube_free(&mut under);
     }
 }
 fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {

@@ -3,11 +3,15 @@ use super::*;
 pub(crate) fn float_cancelled(gross: f64, net: f64) -> bool {
     net.is_nan() || net.is_infinite() || net.abs() < gross.abs() / 64.0
 }
+fn damaged_summary() -> sift_host::SiftError {
+    crate::err_of(SiftStatus::ErrInvariant, "scope cube subtract: damaged summary")
+}
 pub(crate) unsafe fn scube_group_sub_inner(
     a: &SiftScopeCubeAccC,
     drec: *mut c_char,
     srec: *const c_char,
     nk: u32,
+    meas_mask: SiftMeasMaskC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
@@ -16,7 +20,7 @@ pub(crate) unsafe fn scube_group_sub_inner(
             (ops::rec_agg_ptrs(&a.shape, drec, nk), ops::rec_agg_ptrs(&a.shape, srec.cast_mut(), nk));
         let rem_cnt = {
             let dc = rec_cnt_mut(drec, nk);
-            *dc = u64::wrapping_sub(*dc, *rec_cnt_mut(srec.cast_mut(), nk));
+            *dc = (*dc).checked_sub(*rec_cnt_mut(srec.cast_mut(), nk)).ok_or_else(damaged_summary)?;
             *dc
         };
         let nmeas = usize::from(a.shape.nmeas);
@@ -28,9 +32,12 @@ pub(crate) unsafe fn scube_group_sub_inner(
         let db = sift_pg_base::guard::opt_slice_mut(db, nbins);
         let sb = sift_pg_base::guard::opt_slice(sb, nbins);
         for m in 0..u32::from(a.shape.nmeas) {
+            if !mm_test(meas_mask, m) {
+                continue;
+            }
             let mi = m as usize;
             let (dg, sg) = (&mut dm[mi], &sm[mi]);
-            dg.nn = dg.nn.wrapping_sub(sg.nn);
+            dg.nn = dg.nn.checked_sub(sg.nn).ok_or_else(damaged_summary)?;
             if !de.is_empty() {
                 let (dex, sex) = (&mut de[mi], &se[mi]);
                 if crate::cube::extrema::dset::ext_sub2_rec(&a.shape, m, sg.nn > 0, dg.nn, dex, sex) {
@@ -54,7 +61,7 @@ pub(crate) unsafe fn scube_group_sub_inner(
                 let (dbin, sbin) = (&mut db[bi], &sb[bi]);
                 for b in 0..5 {
                     if dbin.bin_n[b] < sbin.bin_n[b] {
-                        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dim bin subtract underflow"));
+                        return Err(damaged_summary());
                     }
                     dbin.bin_n[b] -= sbin.bin_n[b];
                 }
@@ -112,7 +119,15 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             }
             let gross = l.sum_f;
             let has = sr.row_count > o.nnull;
-            l.nnull = l.nnull.wrapping_sub(o.nnull);
+            l.nnull = match l.nnull.checked_sub(o.nnull) {
+                Some(v) => v,
+                None => {
+                    if copied {
+                        sift_scube_free(&mut tmp);
+                    }
+                    return Err(damaged_summary());
+                }
+            };
             l.sum = i128_to_a8(i128_from_a8(l.sum).wrapping_sub(i128_from_a8(o.sum)));
             l.sum_f -= o.sum_f;
             l.sumsq = i128_to_a8(i128_from_a8(l.sumsq).wrapping_sub(i128_from_a8(o.sumsq)));
@@ -127,7 +142,21 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
                 mm_set(&mut lr.float_leaves, m);
                 mask |= SIFT_SUB_FLOAT;
             }
-            leaf_bin_sub(l, o);
+            if (l.zflags & crate::cube::abi::SIFT_SLA_BINS) != 0 && (o.zflags & crate::cube::abi::SIFT_SLA_BINS) != 0 {
+                for b in 0..5 {
+                    l.bin_n[b] = match l.bin_n[b].checked_sub(o.bin_n[b]) {
+                        Some(v) => v,
+                        None => {
+                            if copied {
+                                sift_scube_free(&mut tmp);
+                            }
+                            return Err(damaged_summary());
+                        }
+                    };
+                }
+            } else {
+                leaf_bin_sub(l, o);
+            }
         }
         dr.row_count = rem_rows;
         if time_sub(
@@ -161,7 +190,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             } else {
                 let mut ext_loss = SiftMeasMaskC::default();
                 let mut flt_loss = SiftMeasMaskC::default();
-                let st = sdim_sub_checked(dr, dd, sd, &mut ext_loss, &mut flt_loss);
+                let st = sdim_sub_checked(dr, dd, sd, meas_mask, &mut ext_loss, &mut flt_loss);
                 if !st.is_ok() {
                     if copied {
                         sift_scube_free(&mut tmp);
@@ -179,6 +208,9 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             }
         }
         for d in 0..u32::from(s.ndsets) {
+            if need.dset_mask & (1u8 << d) == 0 {
+                continue;
+            }
             let ds = sr.dset[d as usize];
             if !ds.is_null() {
                 let ds = &*ds;

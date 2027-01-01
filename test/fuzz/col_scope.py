@@ -685,8 +685,8 @@ def check(a, s, label, strict, stats):
     out = a.run(insert_battery(qs) + f"\nSELECT sf_run({sqlstr(label)}, {str(s.strict(strict)).lower()}, {str(s.omit is not None).lower()});\n"
                 "SELECT 'verify', sf_verify();\nSELECT 'bad', stage, qid, class, left(detail, 500) FROM sf_res WHERE NOT ok;\n"
                 "SELECT 'why', coalesce(why, CASE WHEN stored THEN 'stored' ELSE 'none' END), count(*) FROM sf_res GROUP BY 2;\nTRUNCATE sf_res;")
-    if ERR.search(out):
-        raise Fail(f'{label}: {out.strip()[:1500]}')
+    if error := ERR.search(out):
+        raise Fail(f'{label}: {out[error.start():].strip()}')
     for line in out.split('\n'):
         if line.startswith('verify|') and line != 'verify|ok':
             raise Fail(f'{label}: col_verify: {line}')

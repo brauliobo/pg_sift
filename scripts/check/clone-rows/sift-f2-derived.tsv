@@ -60,6 +60,7 @@
 1	text	Format 2.5 derived directory page
 1	text	Format 2.5 derived directory root
 1	text	Format 2.5 derived root extension
+1	text	derived directory branch size
 1	text	derived directory checksum or magi
 1	text	derived directory checksum or magi
 1	text	derived directory generation
@@ -73,5 +74,4 @@
 1	text	derived validation page
 1	text	derived validation page
 1	text	derived validation watermark
-1	text	old V4 directory root
 1	text	truncated sorted granule directory stream

@@ -25,24 +25,24 @@ plan 4
 out=$(PGHOST=$(node_sock tk) PGPORT=$(port tk) PGUSER=postgres PGDATABASE=$(node_db tk) SIFT_FUZZ_OUT=$(dir tk)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope_textkey.py" --seeds "$SEEDS" --rows "$ROWS" --steps "$STEPS" 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the scope reads of a text, varchar and uuid key and member are the plain join in every seed ($SEEDS)" test "$rc" == 0
 
 out=$(PGHOST=$(node_sock tk) PGPORT=$(port tk) PGUSER=postgres PGDATABASE=$(node_db tk) SIFT_FUZZ_OUT=$(dir tk)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope_textkey.py" --seeds "$COLLIDE" --rows "$ROWS" --steps "$STEPS" --hash-bits 3 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the same when the journal words of string values collide on 3 bits ($COLLIDE)" test "$rc" == 0
 
 out=$(PGHOST=$(node_sock tk) PGPORT=$(port tk) PGUSER=postgres PGDATABASE=$(node_db tk) SIFT_FUZZ_OUT=$(dir tk)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope_textkey.py" --seeds "$TWOPATH" --rows "$ROWS" --steps "$STEPS" --two-paths 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the reads of a scope of two paths with a text, varchar or uuid key and member are the plain join in every seed ($TWOPATH)" test "$rc" == 0
 
 out=$(PGHOST=$(node_sock tk) PGPORT=$(port tk) PGUSER=postgres PGDATABASE=$(node_db tk) SIFT_FUZZ_OUT=$(dir tk)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope_textkey.py" --seeds "$COLLIDE" --rows "$ROWS" --steps "$STEPS" --two-paths --hash-bits 3 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the same for two paths when the journal words collide on 3 bits ($COLLIDE)" test "$rc" == 0
 finish

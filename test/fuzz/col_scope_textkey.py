@@ -268,8 +268,8 @@ def run_battery(a, qs, stats, label, strict=False, first=None):
     """The rows of every statement are the plain rows; returns {name: hash of the plain rows}."""
     sql = '\n'.join(f"SELECT {i}, tk_cmp({sqlq(q)});" for i, (n, q) in enumerate(qs))
     out = a.run(sql)
-    if ERR.search(out):
-        raise Fail(f'{label}: {out.strip()[:800]}')
+    if error := ERR.search(out):
+        raise Fail(f'{label}: {out[error.start():].strip()}')
     got = {}
     empty = strict and a.run("SELECT 'rows', NOT EXISTS (SELECT 1 FROM events);").split('|')[-1].strip() == 't'   # no row, no segment to carry the stamp
     for line in out.strip().splitlines():
@@ -349,7 +349,7 @@ def run_seed(seed, rows, steps, out_dir):
         return 0, path, f"{'two paths, ' if s.two else ''}{s.ktype} key, {s.mode} member, reads={stats['reads']} summary={stats['summary']} ({routes})"
     except Fail as e:
         log.write(f'FAIL {e}\n')
-        return 1, path, f'FAIL {str(e)[:600]}'
+        return 1, path, str(e)
     finally:
         a.close()
         rd.close()

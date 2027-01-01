@@ -353,11 +353,14 @@ pub(crate) unsafe fn sdim_sub_checked(
     a: &SiftScopeCubeAccC,
     dd: *mut SiftScopeDimC,
     sd: *mut SiftScopeDimC,
+    meas_mask: SiftMeasMaskC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss))
+        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| {
+            scube_group_sub_inner(a, drec, srec, nk, meas_mask, ext_loss, flt_loss)
+        })
     }
 }
 pub(crate) mod idix_widen;

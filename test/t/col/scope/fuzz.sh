@@ -25,12 +25,12 @@ plan 2
 out=$(PGHOST=$(node_sock sf) PGPORT=$(port sf) PGUSER=postgres PGDATABASE=$(node_db sf) SIFT_FUZZ_OUT=$(dir sf)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope.py" --seeds "$SEEDS" --rows "$ROWS" --steps "$STEPS" 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the scope reads are the plain join in every seed ($SEEDS)" test "$rc" == 0
 
 out=$(PGHOST=$(node_sock sf) PGPORT=$(port sf) PGUSER=postgres PGDATABASE=$(node_db sf) SIFT_FUZZ_OUT=$(dir sf)/fuzz \
 	python3 -I "$REPO/test/fuzz/col_scope.py" --family dups --seeds "$DUP_SEEDS" --rows "$ROWS" --steps "$STEPS" 2>&1)
 rc=$?
-diag "$(grep -E 'FAIL|^seed=' <<<"$out" | cut -c1-400)"
+diag "$(grep -E 'FAIL|^seed=|ERROR:' <<<"$out")"
 check "the scope reads of pairs in several rows are the plain statements in every seed ($DUP_SEEDS)" test "$rc" == 0
 finish
