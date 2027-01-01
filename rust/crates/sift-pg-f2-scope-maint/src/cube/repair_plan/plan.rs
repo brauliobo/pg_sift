@@ -295,8 +295,8 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     ctx_v: *mut PartSubCtx<'_>,
     gone: *const SiftDsetGoneC,
-    l2: *const SiftKeySubStateC,
-    p: *mut SiftCubeKeyPlanC,
+    l2: &SiftKeySubStateC,
+    p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

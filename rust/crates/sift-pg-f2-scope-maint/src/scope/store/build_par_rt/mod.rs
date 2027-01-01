@@ -541,7 +541,7 @@ pub(super) unsafe fn participate(
         }
         #[cfg(feature = "testing")]
         super::pg_leaf::reset_directory_loads();
-        let b = unsafe { sift_scope_build_begin((&raw const spec).cast(), &mut pm) };
+        let b = unsafe { sift_scope_build_begin(&*((&raw const spec).cast()), &mut pm) };
         unsafe { (*pcb).build = b };
         unsafe {
             sift_f2s_dims_seed(&mut *b, &dim_plan)?;

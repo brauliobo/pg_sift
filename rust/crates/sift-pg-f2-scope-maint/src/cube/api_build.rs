@@ -45,7 +45,11 @@ pub(crate) unsafe fn sift_scope_cube_live(
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
-    unsafe { rs_out(false, |o| crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, r, q, e, out, st_in, o)) }
+    unsafe {
+        rs_out(false, |o| {
+            crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, &*r, &*q, e, out, st_in, &mut *o)
+        })
+    }
 }
 pub(crate) unsafe fn sift_scope_dirty_rows(
     old: &SiftScopeMetaC,

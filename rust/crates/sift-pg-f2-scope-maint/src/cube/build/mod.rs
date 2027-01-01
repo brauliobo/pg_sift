@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     unsafe {
         let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
         let sp = {
-            sift_f2a_bld_spec_snap(spec, &raw mut sp);
+            sift_f2a_bld_spec_snap(spec, &mut sp);
             sp
         };
         if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32 || (sp.ntopk_rings > 1 && sp.time_leaf < 0) {

@@ -81,15 +81,15 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
 }
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     blk: &mut PgBytes<'_>,
-    d: *mut SiftScopeL1NodeC,
+    d: &mut SiftScopeL1NodeC,
     refs: *const SiftScopeGranRefC,
     nrefs: u32,
     members: *const i64,
     nmembers: u32,
     raw_bloom: *const c_char,
     raw_bloom_len: u32,
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
+    all: &SiftScopeCubeAccC,
+    months: &SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
     excl_all: *const SiftScopeCubeAccC,
     excl_months: *const SiftScopeMonthTableC,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         }
         if !excl_all.is_null() {
             dr.excl_off = blk.len() as u32;
-            sift_rs_f2a_l1_excl_write(excl_all, excl_months, excl_days, blk)?;
+            sift_rs_f2a_l1_excl_write(excl_all, &*excl_months, &*excl_days, blk)?;
             dr.excl_len = blk.len() as u32 - dr.excl_off;
         }
         Ok(())
@@ -217,19 +217,19 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
 }
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
     blk: &mut PgBytes<'_>,
-    d: *mut SiftScopeL1NodeC,
+    d: &mut SiftScopeL1NodeC,
     refs: *const SiftScopeGranRefC,
     nrefs: u32,
     members: *const i64,
     nmembers: u32,
     raw_bloom: *const c_char,
     raw_bloom_len: u32,
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
+    all: &SiftScopeCubeAccC,
+    months: &SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
     excl_all: *const SiftScopeCubeAccC,
-    excl_months: *const SiftScopeMonthTableC,
-    excl_days: *const SiftScopeDayTableC,
+    excl_months: &SiftScopeMonthTableC,
+    excl_days: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rc = (&*all).row_count;

@@ -90,7 +90,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 *sub_granules += 1;
             }
             if !gc.all.is_null() {
-                scube_merge_inner(&mut outr.all, gc.all)?;
+                scube_merge_inner(&mut outr.all, &*gc.all)?;
             }
             if outr.has_time && !gc.days.is_null() {
                 sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, &*gc.days)?;

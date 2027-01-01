@@ -165,14 +165,14 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, &mut *ok_out,),);
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
-    em_v: *const SiftEmitC,
-    hdr_v: *const SiftScopeMetaHeaderC,
+    em_v: &SiftEmitC,
+    hdr_v: &SiftScopeMetaHeaderC,
     parts_out: *mut *const SiftScopePartMapEntryC,
     owners_out: *mut *const u64,
     phys_first_out: *mut *const u32,
-    nparts_out: *mut u32,
-    max_part_gen_out: *mut u64,
-    meta_epoch_out: *mut u64,
+    nparts_out: &mut u32,
+    max_part_gen_out: &mut u64,
+    meta_epoch_out: &mut u64,
     pcontrib_sec_out: &mut Section<'_>,
     owned_parts_out: *mut *mut SiftScopePartMapEntryC,
     owned_owners_out: *mut *mut u64,

@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             if exact {
                 sift_rs_f2a_scope_repair_l2_from_l1(
                     old,
-                    p,
+                    &*p,
                     if any_patched { patched } else { ptr::null() },
                     l2,
                     &losses.all,
@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 )?;
             }
             if exact {
-                sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact)?;
+                sift_rs_f2a_psub_finish(psub.cast(), gone, l2, &mut *p, &mut exact)?;
             }
             Ok(())
         })();

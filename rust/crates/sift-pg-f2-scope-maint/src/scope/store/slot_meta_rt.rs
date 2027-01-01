@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         all_ref.time_max = tmax;
         if sc.time_leaf >= 0 {
             sift_smonth_merge_cube(months.cast(), sc.shape, month_id, &*all);
-            sift_sday_merge_cube(days.cast(), sc.shape, day_id, all);
+            sift_sday_merge_cube(&mut *days.cast(), sc.shape, day_id, &*all);
         }
         true
     }

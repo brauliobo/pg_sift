@@ -160,7 +160,7 @@ fn month_less_rest(
                 continue;
             }
             let mut ok = false;
-            let res = sift_rs_f2a_scope_cube_take_out(out, &c, (&raw const q).cast(), &mut ok);
+            let res = sift_rs_f2a_scope_cube_take_out(out, &c, &*((&raw const q).cast()), &mut ok);
             sift_scube_free(&mut c);
             res?;
             *served = ok;

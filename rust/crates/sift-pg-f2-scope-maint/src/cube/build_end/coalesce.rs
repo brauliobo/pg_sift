@@ -155,8 +155,8 @@ unsafe fn coalesce_end_run<'a>(
                 ncmembers,
                 bloom,
                 bloom_len,
-                &raw const c_all,
-                &raw const c_months,
+                &c_all,
+                &c_months,
                 &raw const c_days,
                 excl,
                 Some(top2_min),
@@ -191,8 +191,8 @@ pub(crate) unsafe fn encode_coalesced_l1(
     mut ncmembers: u32,
     bloom: *const c_char,
     bloom_len: u32,
-    c_all: *const SiftScopeCubeAccC,
-    c_months: *const SiftScopeMonthTableC,
+    c_all: &SiftScopeCubeAccC,
+    c_months: &SiftScopeMonthTableC,
     c_days: *const SiftScopeDayTableC,
     excl: (*const SiftScopeCubeAccC, *const SiftScopeMonthTableC, *const SiftScopeDayTableC),
     top2_min: Option<u32>,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
         match top2_min {
             Some(t2) => sift_rs_f2a_l1_encode_full_ex(
                 blk,
-                d,
+                &mut *d,
                 refs.as_ptr(),
                 nrefs,
                 m_ptr,
@@ -226,7 +226,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
             ),
             None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
                 blk,
-                d,
+                &mut *d,
                 refs.as_ptr(),
                 nrefs,
                 m_ptr,
@@ -237,8 +237,8 @@ pub(crate) unsafe fn encode_coalesced_l1(
                 c_months,
                 c_days,
                 ea,
-                em,
-                ed,
+                &*em,
+                &*ed,
             ),
         }
     }
@@ -475,11 +475,11 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     }
 }
 pub(super) unsafe fn emit_node_direct(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     l1_sec: Section<'_>,
     nd: &NodeRecC,
     inline_blk: *const c_char,
-    remap: *mut SiftScopeSortC,
+    remap: &mut SiftScopeSortC,
     final_g: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

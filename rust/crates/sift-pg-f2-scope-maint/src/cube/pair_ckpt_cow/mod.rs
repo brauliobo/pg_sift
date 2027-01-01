@@ -163,9 +163,9 @@ impl CowOverlayState {
 pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     arg: *mut CowOverlayState,
     member: i64,
-    first: *mut u64,
-    end: *mut u64,
-    found_out: *mut bool,
+    first: &mut u64,
+    end: &mut u64,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {

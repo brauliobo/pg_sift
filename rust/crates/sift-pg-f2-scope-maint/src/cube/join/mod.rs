@@ -193,10 +193,10 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     m: &SiftScopeMetaC,
     ord: u32,
-    root: *const SiftScopeL2RootC,
+    root: &SiftScopeL2RootC,
     remap: Option<&RefMapper<'_>>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

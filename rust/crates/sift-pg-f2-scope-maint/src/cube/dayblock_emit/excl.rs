@@ -4,8 +4,8 @@ use crate::cube::abi::Section;
 pub(super) unsafe fn dir_push<T>(
     dir_mcxt: &HostMemCtx,
     arr: *mut *mut T,
-    n: *mut u32,
-    cap: *mut u32,
+    n: &mut u32,
+    cap: &mut u32,
     init_cap: u32,
     val: T,
 ) -> Result<(), sift_host::SiftError> {
@@ -114,7 +114,7 @@ impl ExclCopyCtx<'_> {
             let new_len =
                 unsafe { copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt.as_deref_mut()) }?;
             set_cube(&mut cell, at, new_len);
-            unsafe { dir_push(sift_pg_base::pg::context(self.dir_mcxt), cells, n, cap, init_cap, cell) }?;
+            unsafe { dir_push(sift_pg_base::pg::context(self.dir_mcxt), cells, &mut *n, &mut *cap, init_cap, cell) }?;
         }
         Ok(())
     }
@@ -135,7 +135,7 @@ pub(super) unsafe fn emit_year_table_cells(
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
             let (at, clen) = stream_cube_at(&mut *out, base, &ye.cube, opt.as_deref_mut())?;
             let cell = SiftScopeYearCellC { key_ord, year: ye.year, cube_off: at, cube_len: clen, pad: 0 };
-            dir_push(dir_mcxt, cells, nc, cap, init_cap, cell)?;
+            dir_push(dir_mcxt, cells, &mut *nc, &mut *cap, init_cap, cell)?;
         }
         Ok(())
     }

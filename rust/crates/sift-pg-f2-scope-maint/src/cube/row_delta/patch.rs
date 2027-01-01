@@ -34,10 +34,10 @@ unsafe fn with_l2_and_psub(
     }
 }
 unsafe fn finish_patch_plan(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     old: &SiftScopeMetaC,
-    p: *mut SiftCubeKeyPlanC,
-    l2: *mut SiftKeySubStateC,
+    p: &mut SiftCubeKeyPlanC,
+    l2: &mut SiftKeySubStateC,
     psub: *mut PartSubCtx<'_>,
     gone: &SiftDsetGoneC,
     dl: &mut Delta,
@@ -246,10 +246,10 @@ unsafe fn run_l1_patch_loop(
         let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC { fn_ptr: delta_gone_cb, arg: ptr::from_ref(dl).cast() });
         if let Err(e) = step_err {
             let _ = finish_patch_plan(
-                job,
+                &mut *job,
                 old,
-                p,
-                l2,
+                &mut *p,
+                &mut *l2,
                 psub,
                 &gone,
                 dl,
@@ -262,10 +262,10 @@ unsafe fn run_l1_patch_loop(
             return Err(e);
         }
         finish_patch_plan(
-            job,
+            &mut *job,
             old,
-            p,
-            l2,
+            &mut *p,
+            &mut *l2,
             psub,
             &gone,
             dl,
@@ -371,7 +371,7 @@ unsafe fn patch_mem_node(
                     break;
                 }
                 if now_owned {
-                    status = scube_add_row_inner(&raw mut slice, rb, r, dl.bin_cut);
+                    status = scube_add_row_inner(&mut slice, rb, r, dl.bin_cut);
                     if status.is_err() {
                         break;
                     }

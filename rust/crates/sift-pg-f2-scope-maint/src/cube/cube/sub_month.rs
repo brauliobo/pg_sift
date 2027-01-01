@@ -71,10 +71,10 @@ pub(crate) unsafe fn scube_group_sub_inner(
     }
 }
 pub unsafe fn sift_rs_f2a_scube_sub_tracked(
-    dst: *mut SiftScopeCubeAccC,
-    src_in: *const SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
+    src_in: &SiftScopeCubeAccC,
     need: SiftScopeNeedMaskC,
-    loss: *mut SiftScopeSubLossC,
+    loss: &mut SiftScopeSubLossC,
     mask_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                     cur_before = sift_scube_bytes(&*c);
                 }
             }
-            scube_add_row_inner(cur_c, r, row, bin_cut)?;
+            scube_add_row_inner(&mut *cur_c, &*r, row, bin_cut)?;
             Ok(())
         });
         flush(tr, cur_c, cur_flat, cur_before, cur_nl);
@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
         let mut c = ptr::null_mut();
         smonth_get_inner(&mut *t, month_id, shape, &mut c)?;
         let before = sift_scube_bytes(&*c);
-        scube_merge_inner(c, src)?;
+        scube_merge_inner(&mut *c, src)?;
         let after = sift_scube_bytes(&*c);
         let t = &mut *t;
         t.bytes = t.bytes.wrapping_add(after.wrapping_sub(before));

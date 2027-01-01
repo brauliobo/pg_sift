@@ -159,7 +159,7 @@ unsafe fn fold_member_cube(
             },
         };
         if !thin.is_null() {
-            sift_rs_f2a_scube_merge(thin, &mfr.all)?;
+            sift_rs_f2a_scube_merge(&mut *thin, &mfr.all)?;
         }
         sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl)
     }

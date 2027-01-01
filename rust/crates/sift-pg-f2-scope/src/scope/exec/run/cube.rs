@@ -99,7 +99,7 @@ pub unsafe fn scube_take_out(
     q: &CSiftScopeQueryNeeds,
 ) -> Result<bool, SiftError> {
     let mut tok = false;
-    unsafe { crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, ptr::from_ref(q).cast(), &mut tok) }?;
+    unsafe { crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, &*ptr::from_ref(q).cast(), &mut tok) }?;
     Ok(tok)
 }
 
@@ -115,7 +115,7 @@ pub unsafe fn smonth_add_row(
     unsafe {
         let mut mc_ptr = ptr::null_mut();
         crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, *&raw const sh, &mut mc_ptr)?;
-        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, cut_p)
+        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(&mut *mc_ptr, rows, idx, cut_p)
     }
 }
 

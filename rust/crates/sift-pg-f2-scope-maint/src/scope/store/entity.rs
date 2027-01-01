@@ -233,9 +233,9 @@ unsafe fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Op
         let sel = select_granule_cube_rows(n, month, excluded, opt_slice(r.time, n), opt_slice(r.time_null, n));
         let mut cube = SiftScopeCubeAccC::default();
         sift_scube_init(&mut cube, sc.shape);
-        let added = sel
-            .into_iter()
-            .try_for_each(|row| sift_rs_f2a_scube_add_row(&mut cube, (&raw const r).cast(), row, sc.bin_cut.as_ptr()));
+        let added = sel.into_iter().try_for_each(|row| {
+            sift_rs_f2a_scube_add_row(&mut cube, &*((&raw const r).cast()), row, sc.bin_cut.as_ptr())
+        });
         if added.is_err() || cube.row_count == 0 {
             sift_scube_free(&mut cube);
         }

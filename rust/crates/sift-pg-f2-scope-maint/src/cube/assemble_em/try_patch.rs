@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
             sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
+            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
             (snap, sinfo)
         };
         let Some(out) = sinfo.output.get() else {
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
             if status.is_ok() {
                 if !has_f && pl.ndrop == 0 && kp.kept_cube.is_null() {
-                    status = sift_rs_f2a_join_rec_copy_stream(pst, old, pl.old_ord, pl.old, None);
+                    status = sift_rs_f2a_join_rec_copy_stream(&mut *pst, old, pl.old_ord, &*pl.old, None);
                     if status.is_ok() && track_pcontrib {
                         status = sift_rs_f2a_pcw_copy_key_filtered(
                             &raw mut pat_pcw,

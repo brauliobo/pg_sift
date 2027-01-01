@@ -360,7 +360,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             }
             sift_rs_f2a_scope_sub_state_init(l2, shape, has_time, dual_excl, null_filt)?;
             let l2r = &mut *l2;
-            scube_merge_inner(&mut l2r.all, tables.all)?;
+            scube_merge_inner(&mut l2r.all, &*tables.all)?;
             if !tables.months.is_null() {
                 sift_rs_f2a_smonth_merge(&mut l2r.months, l2r.shape, &*tables.months)?;
             }

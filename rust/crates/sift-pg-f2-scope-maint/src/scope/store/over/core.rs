@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
             }
             cur
         };
-        sift_rs_f2a_scube_add_row(c.cast(), ptr::from_ref(r).cast(), i, sink.bin_cut)
+        sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut)
     }
 }
 pub fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {

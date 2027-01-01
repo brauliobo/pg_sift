@@ -44,7 +44,7 @@ pub(super) unsafe fn pack_day_table(
                 if kp_cost < pm_cost {
                     kp_entry.off = out.len() - base;
                     out.append(&kp_block)?;
-                    return excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry);
+                    return excl::dir_push(dir_mcxt, entries, &mut *ne, &mut *cap, 64, kp_entry);
                 }
                 let at = out.len() - base;
                 if !pm_buf.is_empty() {
@@ -52,7 +52,7 @@ pub(super) unsafe fn pack_day_table(
                 }
                 for mut pme in pm_entries {
                     pme.off += at;
-                    excl::dir_push(dir_mcxt, entries, ne, cap, 64, pme)?;
+                    excl::dir_push(dir_mcxt, entries, &mut *ne, &mut *cap, 64, pme)?;
                 }
                 return Ok(());
             }
@@ -68,7 +68,7 @@ pub(super) unsafe fn pack_day_table(
             let (mut buf, mut e) = (Vec::new(), SiftScopeDayBlockEntryC::default());
             dayblock_pack_month_vec(key_ord, mid, dtr, i, run_len, at, &mut buf, &mut e)?;
             out.append(&buf)?;
-            excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)?;
+            excl::dir_push(dir_mcxt, entries, &mut *ne, &mut *cap, 64, e)?;
             i += run_len;
         }
         Ok(())
@@ -76,7 +76,7 @@ pub(super) unsafe fn pack_day_table(
 }
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
-    r: *const SiftKeyRecC,
+    r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_dayblocks(
     unsafe {
         emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, |out, i, b, d, n, c, m| {
             let rec = recs.add(i as usize);
-            sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, sift_pg_base::pg::context(m))
+            sift_rs_f2a_emit_dayblocks_key(i, &*rec, out, b, d, n, c, sift_pg_base::pg::context(m))
         })
     }
 }

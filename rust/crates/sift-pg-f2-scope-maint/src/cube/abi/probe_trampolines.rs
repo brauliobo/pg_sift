@@ -115,7 +115,13 @@ unsafe extern "C" fn cow_pr_lookup(arg: *mut c_void, member: i64, first: *mut u6
     unsafe {
         let st = box_state(arg);
         rs_out(false, |f| {
-            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_lookup_member(st.cast(), member, first, end, f)
+            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_lookup_member(
+                st.cast(),
+                member,
+                &mut *first,
+                &mut *end,
+                &mut *f,
+            )
         })
     }
 }

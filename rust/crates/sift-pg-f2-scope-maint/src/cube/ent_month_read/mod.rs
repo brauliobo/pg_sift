@@ -281,7 +281,7 @@ unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) 
                 "corrupt scope object: the cubes of an entity and month differ in shape",
             ));
         }
-        let st = sift_rs_f2a_scube_merge(acc, c);
+        let st = sift_rs_f2a_scube_merge(&mut *acc, &*c);
         if st.is_ok() {
             em_clear_leaf_top2(acc);
         }

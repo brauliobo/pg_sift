@@ -62,7 +62,7 @@ unsafe fn v3_merge_cube_acc(
             scube_init_inner(dst, src.shape)?;
             *have = true;
         }
-        scube_merge_inner(dst, src)
+        scube_merge_inner(&mut *dst, src)
     }
 }
 unsafe fn v3_foreach_key_blob_bounds<F>(
@@ -305,13 +305,13 @@ unsafe fn v3_fold_excl_blobs(
 }
 pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    out: &mut SiftScopeCubeAccC,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = v3_days_scan_with_root(m, &*r, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;

@@ -11,7 +11,7 @@ unsafe fn merge_gran_tables(
     gcr: &SiftScopeGranCubeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f2a_scube_merge(dst_all, gcr.all)?;
+        sift_rs_f2a_scube_merge(dst_all, &*gcr.all)?;
         if ht && !gcr.days.is_null() {
             sift_rs_f2a_sday_merge(dst_days, sh, &*gcr.days)?;
         }
@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
                 &mut k_ref.l2_months as *mut SiftScopeMonthTableC,
             )
         };
-        let mut st = sift_rs_f2a_scube_merge(l2_all, gcr.all);
+        let mut st = sift_rs_f2a_scube_merge(&mut *l2_all, &*gcr.all);
         if st.is_ok() {
             st = sift_rs_f2a_scube_merge_leaves(&mut *l1_all, &*gcr.all);
         }
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             let len = u32::from(rn.len);
             let end = start + len;
             for r in start..end {
-                status = scube_add_row_inner(all, rows, r, sp.bin_cut_ptr);
+                status = scube_add_row_inner(&mut *all, &*rows, r, sp.bin_cut_ptr);
                 if !status.is_ok() {
                     break;
                 }
@@ -411,7 +411,7 @@ impl MonthAddCursor {
                     self.cur_before = sift_scube_bytes(&*c);
                 }
             }
-            scube_add_row_inner(self.cur_c, sr, 0, bin_cut)
+            scube_add_row_inner(&mut *self.cur_c, &*sr, 0, bin_cut)
         }
     }
 }

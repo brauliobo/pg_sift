@@ -353,7 +353,7 @@ unsafe extern "C" fn sift_mpost_refresh_merge(
     unsafe {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
-                &*old, &*fresh, job, out_pool, out_sec, o,
+                &*old, &*fresh, &*job, out_pool, out_sec, &mut *o,
             )
         })
     }

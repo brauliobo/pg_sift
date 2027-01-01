@@ -13,7 +13,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (mut snap, sinfo) = {
             sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
+            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
             (snap, sinfo)
         };
         let old = snap.old;

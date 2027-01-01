@@ -463,7 +463,7 @@ pub fn range_cube(
                     }
                     sift_scube_flatten_leaves(&mut gone);
                     let mut ok = false;
-                    let r_sub = sift_rs_f2a_scope_cube_take_out(out, &gone, (&raw const qq).cast(), &mut ok);
+                    let r_sub = sift_rs_f2a_scope_cube_take_out(out, &gone, &*((&raw const qq).cast()), &mut ok);
                     sift_scube_free(&mut gone);
                     r_sub?;
                     if !ok {

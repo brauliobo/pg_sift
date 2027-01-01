@@ -111,8 +111,8 @@ pub(crate) unsafe fn dim_note_row(
     }
 }
 pub unsafe fn sift_rs_f2a_scube_add_row(
-    a: *mut SiftScopeCubeAccC,
-    r: *const SiftScopeRowsC,
+    a: &mut SiftScopeCubeAccC,
+    r: &SiftScopeRowsC,
     row: u32,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_f2a_scube_add_rows(
     for i in 0..nsel {
         let row =
             if sel.is_null() { i } else { unsafe { sift_pg_base::guard::opt_slice(sel, nsel as usize)[i as usize] } };
-        unsafe { scube_add_row_inner(a, r, row, bin_cut) }?;
+        unsafe { scube_add_row_inner(&mut *a, &*r, row, bin_cut) }?;
     }
     Ok(())
 }
@@ -413,11 +413,11 @@ pub(crate) unsafe fn scube_fold_leaves_and_time(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_scube_merge(
-    dst: *mut SiftScopeCubeAccC,
-    src_in: *const SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
+    src_in: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     let mut tmp = CubeGuard::default();
-    let dr = unsafe { &mut *dst };
+    let dr = &mut *dst;
     let sr = unsafe { scube_align(dr, &*src_in, &mut tmp) }?;
     let s = dr.shape;
     if !shape_equal_ref(&s, &sr.shape) {

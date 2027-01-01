@@ -37,7 +37,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         }
         if hdr.all_len > 0 {
             let Some(c) = scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true)? else { return Ok(false) };
-            scube_merge_inner(all, &c.0)?;
+            scube_merge_inner(&mut *all, &c.0)?;
             pos += hdr.all_len as usize;
         }
         if hdr.months_len > 0 {

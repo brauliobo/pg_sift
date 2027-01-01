@@ -226,7 +226,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             let empty_days = &empty_days;
             let ed = if excl_days.is_null() { empty_days as *const SiftScopeDayTableC } else { excl_days };
             let mark = buf.len();
-            sift_rs_f2a_l1_excl_write(excl_all, excl_months, ed, &mut buf)?;
+            sift_rs_f2a_l1_excl_write(excl_all, &*excl_months, &*ed, &mut buf)?;
             hdr.excl_len = (buf.len() - mark) as u32;
         }
         out.put(&hdr)?;

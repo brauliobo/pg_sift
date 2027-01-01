@@ -32,7 +32,7 @@ unsafe fn merge_excl_into(
         crate::cube::ensure_key_excl(dstp, shape)?;
         &mut *(*dstp)
     };
-    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea) }?;
+    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
     unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em) }?;
     unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed) }
 }
@@ -83,7 +83,7 @@ pub(super) unsafe fn decode_node_block(
         let mut merge_st: Result<(), sift_host::SiftError> = Ok(());
         for dst in [all, c_all] {
             if merge_st.is_ok() && !dst.is_null() {
-                merge_st = sift_rs_f2a_scube_merge(dst, &c);
+                merge_st = sift_rs_f2a_scube_merge(&mut *dst, &c);
             }
         }
         sift_scube_free(&mut c);

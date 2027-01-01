@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
     }
 }
 pub(crate) unsafe fn sift_scope_build_begin(
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
 ) -> *mut crate::cube::abi::RustScopeBuild {
     unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*spec, pm, o)) }

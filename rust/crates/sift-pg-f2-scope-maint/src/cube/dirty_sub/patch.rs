@@ -382,8 +382,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             &g.nd_mo,
             &g.nd_day,
             ex_all,
-            ex_mo,
-            ex_day,
+            &*ex_mo,
+            &*ex_day,
         )?;
         if members.is_null() {
             d.member_count = ndr.member_count;

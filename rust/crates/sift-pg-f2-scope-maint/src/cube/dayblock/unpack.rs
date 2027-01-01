@@ -313,8 +313,8 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
 }
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
+    months: &SiftScopeMonthTableC,
+    days: &SiftScopeDayTableC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

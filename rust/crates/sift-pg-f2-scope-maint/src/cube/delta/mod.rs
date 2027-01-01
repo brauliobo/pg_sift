@@ -185,9 +185,9 @@ unsafe fn rows_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_cube_take_out(
-    acc: *mut SiftScopeCubeAccC,
-    sub: *const SiftScopeCubeAccC,
-    q: *const SiftScopeQueryNeedsC,
+    acc: &mut SiftScopeCubeAccC,
+    sub: &SiftScopeCubeAccC,
+    q: &SiftScopeQueryNeedsC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

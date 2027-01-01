@@ -161,8 +161,8 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         let (mut pcontrib_sec, mut owned_parts) = (Section::EMPTY, ptr::null_mut());
         let mut owned_owners = ptr::null_mut();
         sift_f2a_emit_v3_part_dir_inputs(
-            em.cast(),
-            hdr.cast(),
+            &*em.cast(),
+            &*hdr.cast(),
             &mut parts,
             &mut owners,
             &mut phys_first,
