@@ -205,37 +205,37 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert!(format_multi_identity_prefix(2, &sh, &[(0, 1)], &[(1, 8, 2)]).starts_with("m:2:1:1:1:"));
 
     // LateralMemoRegistry lifecycle
-    let mut lm = LateralMemoRegistry::new();
-    lm.push_dim(
-        0xA,
-        0xB,
-        DimMemoEntry {
-            dq: 1,
-            ix_oid: 2,
-            attrs: 3,
-            unread: false,
-            ranked: false,
-            ok: true,
-            plan: LatDimPlanSnap { sub: 4, subpath: 5 },
-        },
-    );
-    lm.push_keyed(
-        0xA,
-        0xB,
-        KeyedMemoEntry {
-            kq: 10,
-            attrs: 11,
-            cte_roots: vec![12],
-            ok: true,
-            plan: LatKeyedPlanSnap { planned: 13, final_path: 14, outerjoinpath: 15, run_cost: 2.5 },
-        },
-    );
-    assert_eq!(lm.dims_of(0xA).len(), 1);
-    assert_eq!(lm.keyed_of(0xA).len(), 1);
+    let lm = LateralMemoRegistry::new();
+    let (query, created) = lm.ensure_glob(0xA);
+    assert!(created);
+    query.push_dim(DimMemoEntry {
+        dq: 1,
+        ix_oid: 2,
+        attrs: 3,
+        unread: false,
+        ranked: false,
+        ok: true,
+        plan: LatDimPlanSnap { sub: 4, subpath: 5 },
+    });
+    query.push_keyed(KeyedMemoEntry {
+        kq: 10,
+        attrs: 11,
+        cte_roots: vec![12],
+        ok: true,
+        plan: LatKeyedPlanSnap { planned: 13, final_path: 14, outerjoinpath: 15, run_cost: 2.5 },
+    });
+    assert_eq!(query.dims().len(), 1);
+    assert_eq!(query.keyed().len(), 1);
     lm.note_dim_plan();
     lm.note_keyed_hit();
     assert_eq!(lm.take_stats(true), (1, 0, 0, 1));
     assert_eq!(lm.take_stats(false), (0, 0, 0, 0));
+    let stale = query.keyed().remove(0);
     lm.remove_glob(0xA);
-    assert!(lm.dims_of(0xA).is_empty());
+    let (replacement, created) = lm.ensure_glob(0xA);
+    assert!(created);
+    query.push_keyed(stale);
+    assert!(!query.is_live());
+    assert!(replacement.keyed().is_empty());
+    assert!(query.dims().is_empty());
 }

@@ -5,6 +5,9 @@
 
 use crate::ast::{PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION};
 
+use core::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
 pub const SIFT_DEFERRED_LOC_BASE: i32 = -100000;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -44,19 +47,55 @@ pub struct KeyedMemoEntry {
 #[derive(Default, Debug)]
 struct GlobMemo {
     glob: PgPtr,
-
-    dims: Vec<DimMemoEntry>,
-    keyed: Vec<KeyedMemoEntry>,
+    dims: RefCell<Vec<DimMemoEntry>>,
+    keyed: RefCell<Vec<KeyedMemoEntry>>,
 }
 
-/// Backend-local lateral planner memo registry keyed by `PlannerGlobal*`.
+/// Only the registry owns the query. A reset invalidates every outstanding handle,
+/// even when the next planner reuses the same address.
+#[derive(Debug)]
+pub struct QueryMemo(Weak<GlobMemo>);
+
+impl QueryMemo {
+    pub fn is_live(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+
+    fn clear(&self) {
+        if let Some(q) = self.0.upgrade() {
+            q.dims.borrow_mut().clear();
+            q.keyed.borrow_mut().clear();
+        }
+    }
+
+    pub fn dims(&self) -> Vec<DimMemoEntry> {
+        self.0.upgrade().map_or_else(Vec::new, |q| q.dims.borrow().clone())
+    }
+
+    pub fn keyed(&self) -> Vec<KeyedMemoEntry> {
+        self.0.upgrade().map_or_else(Vec::new, |q| q.keyed.borrow().clone())
+    }
+
+    pub fn push_dim(&self, entry: DimMemoEntry) {
+        if let Some(q) = self.0.upgrade() {
+            q.dims.borrow_mut().insert(0, entry);
+        }
+    }
+
+    pub fn push_keyed(&self, entry: KeyedMemoEntry) {
+        if let Some(q) = self.0.upgrade() {
+            q.keyed.borrow_mut().insert(0, entry);
+        }
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct LateralMemoRegistry {
-    globs: Vec<GlobMemo>,
-    pub dim_subq_plans: i64,
-    pub keyed_subq_plans: i64,
-    pub dim_memo_hits: i64,
-    pub keyed_memo_hits: i64,
+    globs: RefCell<Vec<Rc<GlobMemo>>>,
+    dim_subq_plans: Cell<i64>,
+    keyed_subq_plans: Cell<i64>,
+    dim_memo_hits: Cell<i64>,
+    keyed_memo_hits: Cell<i64>,
 }
 
 impl LateralMemoRegistry {
@@ -64,64 +103,61 @@ impl LateralMemoRegistry {
         Self::default()
     }
 
-    pub(crate) fn ensure_glob(&mut self, glob: PgPtr) -> (usize, bool) {
-        if let Some(pos) = self.globs.iter().position(|g| g.glob == glob) {
-            return (pos, false);
+    pub fn ensure_glob(&self, glob: PgPtr) -> (QueryMemo, bool) {
+        let mut globs = self.globs.borrow_mut();
+        if let Some(q) = globs.iter().find(|q| q.glob == glob) {
+            return (QueryMemo(Rc::downgrade(q)), false);
         }
-        self.globs.push(GlobMemo { glob, dims: Vec::new(), keyed: Vec::new() });
-        (self.globs.len() - 1, true)
+        let q = Rc::new(GlobMemo { glob, ..Default::default() });
+        let handle = QueryMemo(Rc::downgrade(&q));
+        globs.push(q);
+        (handle, true)
     }
 
-    pub fn remove_glob(&mut self, glob: PgPtr) {
-        if let Some(pos) = self.globs.iter().position(|g| g.glob == glob) {
-            self.globs.swap_remove(pos);
+    pub fn remove_glob(&self, glob: PgPtr) {
+        let mut globs = self.globs.borrow_mut();
+        if let Some(pos) = globs.iter().position(|g| g.glob == glob) {
+            globs.swap_remove(pos);
         }
     }
 
-    pub fn dims_of(&self, glob: PgPtr) -> &[DimMemoEntry] {
-        self.globs.iter().find(|g| g.glob == glob).map_or(&[], |g| &g.dims)
+    pub fn note_dim_plan(&self) {
+        self.dim_subq_plans.set(self.dim_subq_plans.get() + 1);
     }
-
-    pub fn keyed_of(&self, glob: PgPtr) -> &[KeyedMemoEntry] {
-        self.globs.iter().find(|g| g.glob == glob).map_or(&[], |g| &g.keyed)
+    fn note_keyed_plan(&self) {
+        self.keyed_subq_plans.set(self.keyed_subq_plans.get() + 1);
     }
-
-    pub fn push_dim(&mut self, glob: PgPtr, _cxt: PgPtr, entry: DimMemoEntry) {
-        let (idx, _) = self.ensure_glob(glob);
-        self.globs[idx].dims.insert(0, entry);
+    fn note_dim_hit(&self) {
+        self.dim_memo_hits.set(self.dim_memo_hits.get() + 1);
     }
-
-    pub fn push_keyed(&mut self, glob: PgPtr, _cxt: PgPtr, entry: KeyedMemoEntry) {
-        let (idx, _) = self.ensure_glob(glob);
-        self.globs[idx].keyed.insert(0, entry);
+    pub fn note_keyed_hit(&self) {
+        self.keyed_memo_hits.set(self.keyed_memo_hits.get() + 1);
     }
-
-    pub fn note_dim_plan(&mut self) {
-        self.dim_subq_plans += 1;
+    pub fn take_stats(&self, reset: bool) -> (i64, i64, i64, i64) {
+        let read = |n: &Cell<i64>| if reset { n.take() } else { n.get() };
+        (
+            read(&self.dim_subq_plans),
+            read(&self.keyed_subq_plans),
+            read(&self.dim_memo_hits),
+            read(&self.keyed_memo_hits),
+        )
     }
+}
 
-    pub(crate) fn note_keyed_plan(&mut self) {
-        self.keyed_subq_plans += 1;
-    }
-
-    pub(crate) fn note_dim_hit(&mut self) {
-        self.dim_memo_hits += 1;
-    }
-
-    pub fn note_keyed_hit(&mut self) {
-        self.keyed_memo_hits += 1;
-    }
-
-    pub fn take_stats(&mut self, reset: bool) -> (i64, i64, i64, i64) {
-        let out = (self.dim_subq_plans, self.keyed_subq_plans, self.dim_memo_hits, self.keyed_memo_hits);
-        if reset {
-            self.dim_subq_plans = 0;
-            self.keyed_subq_plans = 0;
-            self.dim_memo_hits = 0;
-            self.keyed_memo_hits = 0;
+fn query_memo<H: LateralMemoHost>(
+    reg: &LateralMemoRegistry,
+    root: PgPtr,
+    h: &mut H,
+) -> Result<(QueryMemo, PgPtr), H::Err> {
+    let (glob, cxt) = h.root_glob_cxt(root)?;
+    let (memo, created) = reg.ensure_glob(glob);
+    if created && let Err(err) = h.register_glob_cb(glob, cxt) {
+        if memo.is_live() {
+            reg.remove_glob(glob);
         }
-        out
+        return Err(err);
     }
+    Ok((memo, cxt))
 }
 
 /// Host callbacks for lateral memo lookup/planning.
@@ -183,7 +219,7 @@ pub(crate) fn keys_has_deferred_srf<H: LateralMemoHost>(h: &mut H, keys: PgPtr) 
 
 #[derive(Debug)]
 pub struct MemoFindDimArgs<'a> {
-    pub reg: &'a mut LateralMemoRegistry,
+    pub reg: &'a LateralMemoRegistry,
     pub root: PgPtr,
     pub dq: PgPtr,
     pub ix_oid: u32,
@@ -199,12 +235,8 @@ pub fn memo_find_dim<H: LateralMemoHost>(
     args: MemoFindDimArgs<'_>,
     h: &mut H,
 ) -> Result<Option<(bool, LatDimPlanSnap)>, H::Err> {
-    let (glob, cxt) = h.root_glob_cxt(args.root)?;
-    let (_, created) = args.reg.ensure_glob(glob);
-    if created {
-        h.register_glob_cb(glob, cxt)?;
-    }
-    let snapshot: Vec<DimMemoEntry> = args.reg.dims_of(glob).to_vec();
+    let (memo, _) = query_memo(args.reg, args.root, h)?;
+    let snapshot = memo.dims();
     for e in &snapshot {
         if e.unread == args.unread
             && e.ranked == args.ranked
@@ -225,6 +257,9 @@ pub fn memo_find_dim<H: LateralMemoHost>(
                 continue;
             }
             let sup = h.call_superset(args.build_sup, args.sup_arg, e.attrs)?;
+            if !memo.is_live() {
+                return Ok(None);
+            }
             if sup != 0 && h.equal_nodes(e.dq, sup)? {
                 args.reg.note_dim_hit();
                 return Ok(Some((true, e.plan)));
@@ -236,7 +271,7 @@ pub fn memo_find_dim<H: LateralMemoHost>(
 
 #[derive(Debug)]
 pub struct MemoPutDimArgs<'a> {
-    pub reg: &'a mut LateralMemoRegistry,
+    pub reg: &'a LateralMemoRegistry,
     pub root: PgPtr,
     pub dq: PgPtr,
     pub ix_oid: u32,
@@ -249,31 +284,26 @@ pub struct MemoPutDimArgs<'a> {
 
 /// Implements `sift_agg_lateral_memo_put_dim`.
 pub fn memo_put_dim<H: LateralMemoHost>(args: MemoPutDimArgs<'_>, h: &mut H) -> Result<(), H::Err> {
-    let (glob, cxt) = h.root_glob_cxt(args.root)?;
-    let (_, created) = args.reg.ensure_glob(glob);
-    if created {
-        h.register_glob_cb(glob, cxt)?;
+    let (memo, cxt) = query_memo(args.reg, args.root, h)?;
+    if !memo.is_live() {
+        return Ok(());
     }
     let (dq_copy, attrs_copy) = h.copy_in_cxt(cxt, args.dq, args.attrs)?;
-    args.reg.push_dim(
-        glob,
-        cxt,
-        DimMemoEntry {
-            dq: dq_copy,
-            ix_oid: args.ix_oid,
-            attrs: attrs_copy,
-            unread: args.unread,
-            ranked: args.ranked,
-            ok: args.ok,
-            plan: args.plan,
-        },
-    );
+    memo.push_dim(DimMemoEntry {
+        dq: dq_copy,
+        ix_oid: args.ix_oid,
+        attrs: attrs_copy,
+        unread: args.unread,
+        ranked: args.ranked,
+        ok: args.ok,
+        plan: args.plan,
+    });
     Ok(())
 }
 
 #[derive(Debug)]
 pub struct MemoPlanKeyedArgs<'a> {
-    pub reg: &'a mut LateralMemoRegistry,
+    pub reg: &'a LateralMemoRegistry,
     pub root: PgPtr,
     pub kq: PgPtr,
     pub keys: PgPtr,
@@ -288,13 +318,9 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
     args: MemoPlanKeyedArgs<'_>,
     h: &mut H,
 ) -> Result<(bool, LatKeyedPlanSnap), H::Err> {
-    let (glob, cxt) = h.root_glob_cxt(args.root)?;
-    let (_, created) = args.reg.ensure_glob(glob);
-    if created {
-        h.register_glob_cb(glob, cxt)?;
-    }
+    let (memo, cxt) = query_memo(args.reg, args.root, h)?;
     let cte_roots = collect_keyed_cte_roots(h, args.root, args.keys)?;
-    let snapshot: Vec<KeyedMemoEntry> = args.reg.keyed_of(glob).to_vec();
+    let snapshot = memo.keyed();
     for e in &snapshot {
         if e.cte_roots == cte_roots && h.bms_equal(e.attrs, args.attrs)? && h.equal_nodes(e.kq, args.kq)? {
             args.reg.note_keyed_hit();
@@ -310,6 +336,9 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
                 continue;
             }
             let sup = h.call_superset(args.build_sup, args.sup_arg, e.attrs)?;
+            if !memo.is_live() {
+                return Ok((false, LatKeyedPlanSnap::default()));
+            }
             if sup != 0 && h.equal_nodes(e.kq, sup)? {
                 args.reg.note_keyed_hit();
                 return Ok((true, e.plan));
@@ -319,16 +348,25 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
 
     let kq_key = h.copy_obj(args.kq)?;
     args.reg.note_keyed_plan();
-    let (mut ok, mut plan) = h.plan_keyed_once(args.root, args.kq, args.entry)?;
+    let (mut ok, mut plan) = h.plan_keyed_once(args.root, args.kq, args.entry).inspect_err(|_| memo.clear())?;
+    if !memo.is_live() {
+        return Ok((false, LatKeyedPlanSnap::default()));
+    }
     if ok && keys_has_deferred_srf(h, args.keys)? && h.path_has_func_scan(plan.outerjoinpath)? {
         let kq_fenced = h.copy_obj(kq_key)?;
         if h.fence_deferred_keys_on(kq_fenced)? {
-            let (fok, fplan) = h.plan_keyed_once(args.root, kq_fenced, args.entry)?;
+            let (fok, fplan) = h.plan_keyed_once(args.root, kq_fenced, args.entry).inspect_err(|_| memo.clear())?;
             ok = fok;
             plan = fplan;
         }
     }
+    if !memo.is_live() {
+        return Ok((false, LatKeyedPlanSnap::default()));
+    }
     let (kq_copy, attrs_copy) = h.copy_in_cxt(cxt, kq_key, args.attrs)?;
-    args.reg.push_keyed(glob, cxt, KeyedMemoEntry { kq: kq_copy, attrs: attrs_copy, cte_roots, ok, plan });
+    if !memo.is_live() {
+        return Ok((false, LatKeyedPlanSnap::default()));
+    }
+    memo.push_keyed(KeyedMemoEntry { kq: kq_copy, attrs: attrs_copy, cte_roots, ok, plan });
     Ok((ok, plan))
 }
