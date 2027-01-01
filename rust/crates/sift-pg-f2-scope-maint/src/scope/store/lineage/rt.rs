@@ -400,8 +400,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
     rel: &HostRel,
     nr: &mut CSiftManifestScopeRef,
     or: &CSiftManifestScopeRef,
-    re: &mut sift_abi::ffi::CSiftExtent,
-    nrel: i32,
+    release: &[sift_abi::ffi::CSiftExtent],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut app = false;
@@ -410,8 +409,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
             nr,
             1,
             or,
-            core::ptr::from_mut(re).cast(),
-            nrel,
+            release.as_ptr().cast(),
+            release.len() as i32,
             &mut app,
             ptr::null_mut(),
         )?;
@@ -554,7 +553,12 @@ unsafe fn lineage_prune_in_cx(
                 rs?;
                 nref.flags = SIFT_SCOPEREF_LINEAGE;
             }
-            return sift_rs_f2b_commit_lineage_cas(rel, &mut nref, oref, &mut *re.cast(), nrel);
+            return sift_rs_f2b_commit_lineage_cas(
+                rel,
+                &mut nref,
+                oref,
+                sift_pg_base::guard::opt_slice(re.cast(), nrel.max(0) as usize),
+            );
         }
         Ok(())
     }

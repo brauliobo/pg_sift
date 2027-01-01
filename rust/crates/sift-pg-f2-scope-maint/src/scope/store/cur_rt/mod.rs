@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord:
         };
         let mut sc = CScopeCfgFull::default();
         sift_f2s_cfg(rel, &*core::ptr::from_ref(store).cast(), ord, &mut sc);
-        sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, &*layout, version)
+        sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, layout, version)
     }
 }
 pub(crate) unsafe fn sift_f2s_route_deltas_clear(

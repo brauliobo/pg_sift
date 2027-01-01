@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                             for &g in &lg {
                                 live.insert(g, 0);
                             }
-                            status = sift_pg_meta_map((&raw const m), &mut nm);
+                            status = sift_pg_meta_map(&m, &mut nm);
                         }
                         if status.is_ok() {
                             status = sift_pg_gen_map_init(&mut cov, cap);

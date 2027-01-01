@@ -174,12 +174,12 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_meta_map(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    out: *mut CGenMap,
+    m: &crate::cube::abi::SiftScopeMetaC,
+    out: &mut CGenMap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::cur_rt::sift_f2s_meta_map(&*m, &mut *out);
+            crate::scope::store::cur_rt::sift_f2s_meta_map(m, out);
         })
     }
 }
