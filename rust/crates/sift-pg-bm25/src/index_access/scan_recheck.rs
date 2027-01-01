@@ -272,7 +272,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                         }
                     }
                 });
-                if !key.is_null() {
+                if !key.is_null() && nset != SIFT_SEMI_OVER {
                     sift_semi_cache_put(roid, att, key, snap.cast::<sift_abi::HostSnap>().as_ref(), set, nset);
                 }
             }

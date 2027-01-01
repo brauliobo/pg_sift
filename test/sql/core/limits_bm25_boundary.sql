@@ -96,6 +96,18 @@ END $$;
 SELECT bm25_plan AS "QUERY PLAN" FROM bm25_plan($$SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5$$);
 SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
 INSERT INTO bm25_dim VALUES (4);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+DO $$
+DECLARE matches int;
+BEGIN
+    FOR i IN 1..2 LOOP
+        SELECT count(*) INTO matches FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
+        IF matches <> 5 THEN
+            RAISE EXCEPTION 'oversized join set lost matches on scan %', i;
+        END IF;
+    END LOOP;
+END $$;
+COMMIT;
 SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
 VACUUM ANALYZE bm25_dim;
 SELECT bm25_plan AS "QUERY PLAN" FROM bm25_plan($$SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5$$);
