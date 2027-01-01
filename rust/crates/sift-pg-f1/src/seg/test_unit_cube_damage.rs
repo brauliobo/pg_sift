@@ -15,7 +15,6 @@ use crate::seg::pagg::{unit_cube, unit_ecube, unit_rollup};
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
 use core::ffi::{CStr, c_int};
-use core::ptr;
 use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX};
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f1_store::chunk::Chunk;
@@ -218,9 +217,9 @@ fn chunk_sound(c: &Chunk<'_>) -> bool {
         typed && ovf & !nulls == 0 && (nulls | ovf) & past_end == 0
     })
 }
-struct UnitDmgState {
+struct UnitDmgState<'a> {
     section: c_int,
-    sc: *const SiftColSchema,
+    sc: &'a SiftColSchema,
     cx: *mut HostMemCtx,
     needed: u32,
     flags: u32,
@@ -229,7 +228,7 @@ struct UnitDmgState {
 fn status_is_expected_refusal(st: SiftStatus) -> bool {
     matches!(st, SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported)
 }
-fn chunk_read(d: &mut UnitDmgState, c: &Chunk<'_>) -> Result<(), SiftError> {
+fn chunk_read(d: &mut UnitDmgState<'_>, c: &Chunk<'_>) -> Result<(), SiftError> {
     d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
     d.sound &= chunk_sound(c);
     if c.n > (1u32 << 20) {
@@ -237,7 +236,7 @@ fn chunk_read(d: &mut UnitDmgState, c: &Chunk<'_>) -> Result<(), SiftError> {
     }
     if c.enc == SIFT_COLENC_STRS { c.texts(&CAbiHost).map(drop) } else { c.keys(&CAbiHost).map(drop) }
 }
-fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
+fn damage_read(d: &mut UnitDmgState<'_>, p: &[u8]) -> bool {
     unsafe {
         pg_mcxt_reset(d.cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(d.cx);
@@ -259,7 +258,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     }
                     let mut vv = v;
                     d.needed = 0;
-                    let ncols = (&*d.sc).ncols();
+                    let ncols = d.sc.ncols();
                     let coff = opt_slice(vv.chunk_off, ncols);
                     let clen = opt_slice(vv.chunk_len, ncols);
                     for col in 0..ncols {
@@ -282,15 +281,8 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         return Ok(false);
                     };
                     d.needed = p.len() as u32;
-                    let (on, sn) = (orig.ncols_raw(), sr.ncols_raw());
-                    let s_cols = opt_slice(sr.cols_ptr(), sn as usize);
-                    let o_cols = opt_slice(orig.cols_ptr(), on as usize);
-                    for (i, a) in s_cols.iter().enumerate() {
-                        if (i as i32) >= on {
-                            d.sound = false;
-                            break;
-                        }
-                        let b = &o_cols[i];
+                    let (o_cols, s_cols) = (d.sc.cols(), sr.cols());
+                    for (a, b) in s_cols.iter().zip(o_cols) {
                         d.sound &= a.id == b.id
                             && a.parent == b.parent
                             && a.kind == b.kind
@@ -305,7 +297,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                                     && !b.path.is_null()
                                     && CStr::from_ptr(a.path) == CStr::from_ptr(b.path)));
                     }
-                    d.sound &= sn == on;
+                    d.sound &= s_cols.len() == o_cols.len();
                     Ok(true)
                 }
             }
@@ -320,65 +312,63 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         }
     }
 }
-fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, t: &mut [i64; 7]) {
-    unsafe {
-        let len = blob.len() as u32;
-        let stride = 1 + len / DAMAGE_POSITIONS;
-        let mut copy = vec![0u8; blob.len() + SIFT_COL_PAD];
-        t[0] += 1;
-        copy[..blob.len()].copy_from_slice(blob);
-        if damage_read(d, &copy[..blob.len()], &*(orig)) && d.sound {
-            t[1] += 1;
-        } else {
+fn damage_object(d: &mut UnitDmgState<'_>, blob: &[u8], t: &mut [i64; 7]) {
+    let len = blob.len() as u32;
+    let stride = 1 + len / DAMAGE_POSITIONS;
+    let mut copy = vec![0u8; blob.len() + SIFT_COL_PAD];
+    t[0] += 1;
+    copy[..blob.len()].copy_from_slice(blob);
+    if damage_read(d, &copy[..blob.len()]) && d.sound {
+        t[1] += 1;
+    } else {
+        t[6] += 1;
+    }
+    let (needed, mut l) = (d.needed, 0u32);
+    loop {
+        if l >= len {
+            break;
+        }
+        copy.fill(0);
+        copy[..l as usize].copy_from_slice(&blob[..l as usize]);
+        t[2] += 1;
+        if damage_read(d, &copy[..l as usize]) {
+            t[3] += 1;
+            if l < needed || !d.sound {
+                t[6] += 1;
+            }
+        } else if !d.sound {
             t[6] += 1;
         }
-        let (needed, mut l) = (d.needed, 0u32);
-        loop {
-            if l >= len {
-                break;
+        l += if l < 64 || l + 64 >= len { 1 } else { stride };
+    }
+    let mut i = 0u32;
+    loop {
+        if i >= len {
+            break;
+        }
+        let iu = i as usize;
+        for k in 0..(TEST_VALS.len() + 2) {
+            let v = if k < TEST_VALS.len() {
+                TEST_VALS[k]
+            } else {
+                blob[iu] ^ if k == TEST_VALS.len() { 0x01 } else { 0x80 }
+            };
+            if v == blob[iu] {
+                continue;
             }
-            copy.fill(0);
-            copy[..l as usize].copy_from_slice(&blob[..l as usize]);
-            t[2] += 1;
-            if damage_read(d, &copy[..l as usize], &*(orig)) {
-                t[3] += 1;
-                if l < needed || !d.sound {
+            copy[..blob.len()].copy_from_slice(blob);
+            copy[iu] = v;
+            t[4] += 1;
+            if damage_read(d, &copy[..blob.len()]) {
+                t[5] += 1;
+                if !d.sound {
                     t[6] += 1;
                 }
             } else if !d.sound {
                 t[6] += 1;
             }
-            l += if l < 64 || l + 64 >= len { 1 } else { stride };
         }
-        let mut i = 0u32;
-        loop {
-            if i >= len {
-                break;
-            }
-            let iu = i as usize;
-            for k in 0..(TEST_VALS.len() + 2) {
-                let v = if k < TEST_VALS.len() {
-                    TEST_VALS[k]
-                } else {
-                    blob[iu] ^ if k == TEST_VALS.len() { 0x01 } else { 0x80 }
-                };
-                if v == blob[iu] {
-                    continue;
-                }
-                copy[..blob.len()].copy_from_slice(blob);
-                copy[iu] = v;
-                t[4] += 1;
-                if damage_read(d, &copy[..blob.len()], &*(orig)) {
-                    t[5] += 1;
-                    if !d.sound {
-                        t[6] += 1;
-                    }
-                } else if !d.sound {
-                    t[6] += 1;
-                }
-            }
-            i += if i < 64 || i + 64 >= len { 1 } else { stride };
-        }
+        i += if i < 64 || i + 64 >= len { 1 } else { stride };
     }
 }
 pub unsafe fn sift_rs_test_col_damage_step(
@@ -394,27 +384,27 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let cx = create_context(cur, c"damage", false)?;
         let mut t = [0i64; 7];
         sift_pg_base::guard::copy_opt(tally_io, t.as_mut_ptr(), 7);
-        let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
+        let mut d = UnitDmgState { section, sc: &*sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {
             if section == 2 {
-                damage_object(&mut d, &cschema_serialize_vec(sc.as_ref()), sc, &mut t);
+                damage_object(&mut d, &cschema_serialize_vec(sc.as_ref()), &mut t);
             } else {
                 let record = cseg_unit(Segment::from_raw(seg), u)?;
                 let (rec, rlen) = record.address();
                 let rslice = crate::guard::opt_slice(rec, rlen as usize);
                 if section == 0 {
-                    damage_object(&mut d, rslice, ptr::null(), &mut t);
+                    damage_object(&mut d, rslice, &mut t);
                 } else {
                     let mut uv = SiftCUnitViewC::default();
                     if sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
                         let vv = uv;
-                        let ncols = (&*sc).ncols();
+                        let ncols = d.sc.ncols();
                         let coff = opt_slice(vv.chunk_off, ncols);
                         let clen = opt_slice(vv.chunk_len, ncols);
                         for col in 0..ncols {
                             let (off, clen_u) = (coff[col] as usize, clen[col] as usize);
                             if clen_u > 0 {
-                                damage_object(&mut d, &rslice[off..off + clen_u], ptr::null(), &mut t);
+                                damage_object(&mut d, &rslice[off..off + clen_u], &mut t);
                             }
                         }
                     }
