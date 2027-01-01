@@ -228,7 +228,10 @@ pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(pol: *const c_void, e: *const Sif
 pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)
 }
-pub(crate) unsafe fn sift_cpg_mrg_rel_info(idx: *mut HostRel, cx: *mut HostMemCtx) -> Result<MergeRelInfoC, SiftError> {
+pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
+    idx: *mut HostRel,
+    cx: *mut HostMemCtx,
+) -> Result<MergeRelInfoC<'a>, SiftError> {
     unsafe {
         let mut o = MergeRelInfoC::default();
         let q = crate::leaf::helpers::maintenance_index_info(idx);
@@ -241,7 +244,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(idx: *mut HostRel, cx: *mut HostMemCt
         let (_, sc) = pg::raw::colk_heap_sbs(idx.cast(), &mut eb);
         o.is_index = true;
         o.r = rc.1;
-        o.schema = rc.2;
+        o.schema = rc.2.as_ref();
         o.policy = rc.3.cast_const().cast();
         o.pagg = rc.4.cast();
         o.key_cut = rc.10;

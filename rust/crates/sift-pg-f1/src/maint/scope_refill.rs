@@ -37,6 +37,7 @@ use crate::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_rows, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
+use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
@@ -50,10 +51,10 @@ fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1).wrapping_add(sift_abi::hash::fmix64(at) % (2u64 * u64::from(stride) - 1))
 }
 #[allow(missing_debug_implementations)]
-pub struct ScopeRunRs {
+pub struct ScopeRunRs<'a> {
     index: NonNull<HostRel>,
     sf: *mut c_void,
-    info: MergeRelInfoC,
+    info: MergeRelInfoC<'a>,
     _cx: Option<PgMemCtx<'static>>,
     cx_raw: *mut HostMemCtx,
     _slice: Option<PgMemCtx<'static>>,
@@ -75,6 +76,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
         run_ffi(eb, || {
             let idx = NonNull::new(index).ok_or_else(|| SiftError::invalid("null index"))?;
             let info = sift_cpg_mrg_rel_info(index, parent)?;
+            let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
             let (mut cx_raw, mut slice_raw) = (ptr::null_mut(), ptr::null_mut());
             host_result!(sift_cpg_mcxt_create(parent, c"sift_col scope run".as_ptr(), false, &mut cx_raw))?;
             let cx = PgMemCtx::from_owned(cx_raw);
@@ -82,7 +84,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
             let slice = PgMemCtx::from_owned(slice_raw);
             let mut rep = [ptr::null_mut(); SIFT_SCOPE_MAX];
             for slot in rep.iter_mut().take(info.nscope.max(0) as usize) {
-                let b = sift_cbatch_create(cx_raw, info.schema);
+                let b = sift_cbatch_create(cx_raw, schema);
                 (*b).keyed = true;
                 (*b).unsorted = true;
                 *slot = b;
@@ -106,7 +108,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
         })
     }
 }
-pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut ScopeRunRs, eb: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut ScopeRunRs<'_>, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(eb, || {
             sift_pg_base::guard::drop_raw_box(run_p);
@@ -115,7 +117,7 @@ pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut ScopeRunRs, eb: &mut SiftE
     }
 }
 pub unsafe fn sift_rs_maint_scope_run_batch(
-    run_p: *mut ScopeRunRs,
+    run_p: *mut ScopeRunRs<'_>,
     b: *const SiftColBatchC,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -138,7 +140,7 @@ pub unsafe fn sift_rs_maint_scope_run_batch(
     }
 }
 pub unsafe fn sift_rs_maint_scope_run_add(
-    run_p: *mut ScopeRunRs,
+    run_p: *mut ScopeRunRs<'_>,
     b: *const SiftColBatchC,
     from: u32,
     to: u32,
@@ -187,7 +189,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_scope_run_write_wrap(
-    run_p: *mut ScopeRunRs,
+    run_p: *mut ScopeRunRs<'_>,
     wt: *mut c_void,
     fill: *mut c_void,
     idx_rows: u64,
@@ -201,11 +203,12 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
             let r = &mut *run_p;
             let ns = r.info.nscope.max(0) as usize;
             let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
+            let schema = r.info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
             *n_out = maint_scope_run_write(
                 &ScopeRunWriteSpec {
                     index: r.index.as_ref(),
                     r: r.info.r,
-                    schema: &*r.info.schema,
+                    schema,
                     policy: r.info.policy,
                     pagg_base: &*r.info.pagg,
                     scope_cols: &r.info.scope_cols[..ns],
@@ -226,7 +229,8 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
 }
 struct ScopeOutRs<'a> {
     index: &'a HostRel,
-    info: MergeRelInfoC,
+    info: MergeRelInfoC<'a>,
+    schema: &'a SiftColSchema,
     scope: c_int,
     format: c_int,
     ncut: c_int,
@@ -279,7 +283,7 @@ impl ScopeOutRs<'_> {
                 let nw = begin_colw_with_fill(
                     self.index.as_ptr(),
                     wt,
-                    self.info.schema,
+                    self.schema,
                     self.info.policy,
                     self.format,
                     pcx,
@@ -319,6 +323,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
             let _old_mcxt = PgMcxtGuard::switch(cx_raw);
             (|| -> Result<bool, SiftError> {
                 let info = sift_cpg_mrg_rel_info(index_p, cx_raw)?;
+                let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope refill schema"))?;
                 let ucx_raw = create_context(cx_raw, c"sift_col scope refill unit", false)?;
                 let (_snap, segs, nsegs, _ver, _meta) = host_out(
                     (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
@@ -349,7 +354,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 for s in 0..ns {
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
                     let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
-                    sift_rs_colsort_begin(info.schema, cut.as_ptr(), ncut, skb / (ns as c_int), &mut sorters[s])?;
+                    sift_rs_colsort_begin(schema, cut.as_ptr(), ncut, skb / (ns as c_int), &mut sorters[s])?;
                     fk_l[s] = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*sf.cast()), s as c_int);
                 }
                 let run_pass = |is_sample: bool, counts: &mut [u64]| -> Result<u64, SiftError> {
@@ -359,7 +364,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                             cx: cx_ref,
                             ucx: &*ucx_raw,
                             slice_cx: &*slice_raw,
-                            schema: &*info.schema,
+                            schema,
                             ents: &ents,
                             sf,
                             fk_leaves: &fk_l[..ns],
@@ -407,7 +412,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     }
                     let mut pagg = *info.pagg;
                     pagg.lean = true;
-                    sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(info.schema), info.scope_cols[s]);
+                    sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(schema), info.scope_cols[s]);
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
                     let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
                     sift_rs_colsort_done(sorters[s].cast())?;
@@ -415,6 +420,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     let mut o = ScopeOutRs {
                         index,
                         info,
+                        schema,
                         scope: s as c_int,
                         format: fmt,
                         ncut,
@@ -440,7 +446,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         0,
                         ptr::null(),
                         ptr::null_mut(),
-                        info.schema,
+                        schema,
                         o.cut.as_ptr(),
                         o.ncut,
                         urows,

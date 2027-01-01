@@ -68,13 +68,12 @@ pub struct MergeSliceC {
     pub nparticipants: c_int,
     pub nmax: c_int,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct MergeRelInfoC {
+pub struct MergeRelInfoC<'a> {
     pub is_index: bool,
     pub key_cut: bool,
     pub r: *const c_void,
-    pub schema: *const SiftColSchema,
+    pub schema: Option<&'a SiftColSchema>,
     pub policy: *const c_void,
     pub pagg: *const SiftCPaggSpecC,
     pub ncut: c_int,
@@ -86,13 +85,13 @@ pub struct MergeRelInfoC {
     pub aim_rows: u32,
     pub heap_sbs: u64,
 }
-impl Default for MergeRelInfoC {
+impl Default for MergeRelInfoC<'_> {
     fn default() -> Self {
         Self {
             is_index: false,
             key_cut: false,
             r: ptr::null(),
-            schema: ptr::null(),
+            schema: None,
             policy: ptr::null(),
             pagg: ptr::null(),
             ncut: 0,
@@ -150,7 +149,7 @@ pub(crate) fn seg_set_xstamp(e: &mut SiftSegEntry, s: SiftXStampC) {
         e.sum_dl = s.open;
     }
 }
-fn maint_floor_rows_rs(info: &MergeRelInfoC) -> u32 {
+fn maint_floor_rows_rs(info: &MergeRelInfoC<'_>) -> u32 {
     let floor = SIFT_COL_UNIT_FLOOR.load(Ordering::Relaxed);
     if floor == 0
         || !info.is_index
@@ -201,9 +200,11 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             let _mcxt = PgMcxtGuard::switch(cx_raw);
             let info = sift_cpg_mrg_rel_info(index_p, cx_raw)?;
             let (schema, policy, pagg_init) = if info.is_index && opts.schema_in.is_none() {
-                (&*info.schema, info.policy, info.pagg.as_ref())
+                let schema = info.schema.ok_or_else(|| SiftError::invalid("missing index merge schema"))?;
+                (schema, info.policy, info.pagg.as_ref())
             } else {
-                (opts.schema_in.unwrap_or(&*info.schema), opts.policy_in, opts.pagg_in)
+                let schema = opts.schema_in.or(info.schema).ok_or_else(|| SiftError::invalid("no merge schema"))?;
+                (schema, opts.policy_in, opts.pagg_in)
             };
             let slice_r = opts.slice;
             let np = slice_r.map_or(1, |s| if s.nparticipants > 0 { s.nparticipants } else { 1 });
