@@ -124,11 +124,11 @@ rust/crates/sift-pg-agg-plan/src/plan/qual/index_quals.rs	17
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/eval.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/flat.rs	12
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/offset_sums.rs	25
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition.rs	42
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition_sig.rs	9
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/offset_sums.rs	12
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition.rs	36
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition_sig.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/path_build.rs	16
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan.rs	5
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_compile.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_paths.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/union_collapse.rs	9
@@ -196,7 +196,7 @@ rust/crates/sift-pg-agg-plan/src/plan/tail/placeholder.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/tail/rows_out.rs	14
 rust/crates/sift-pg-agg-plan/src/plan/tail/topk_hooks.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/tail/topn_cost.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/tail/topn_rows.rs	6
+rust/crates/sift-pg-agg-plan/src/plan/tail/topn_rows.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/unnest/late.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/unnest/path.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/unnest/path_filter.rs	2

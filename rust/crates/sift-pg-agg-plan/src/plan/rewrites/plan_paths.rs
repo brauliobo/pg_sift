@@ -582,7 +582,7 @@ pub fn upper_paths_impl(
     if stage == ur.ordered as u32 {
         if snapshot::planner_settings().flags & 1 != 0 {
             topk_paths_impl(root, input_rel, output_rel)?;
-            add_rows_paths_impl(root, input_rel, output_rel)?;
+            add_rows_paths_impl(root_r, input_rel_r, output_rel_r)?;
         }
         for callback in scope_callbacks(FD_SIFTSCOPEOPS_TOPK_PATHS) {
             invoke::void_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel)?;

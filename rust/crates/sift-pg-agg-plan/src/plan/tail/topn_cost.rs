@@ -28,6 +28,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::pg_ast::PgPtr;
 pub(crate) fn rows_sorted(root: PgPtr, out_rel: PgPtr, path: PgPtr, tie_rows: f64) -> Result<PgPtr, SiftError> {
     let spks = read::planner_sort_keys(root.node()).cast::<c_void>();
@@ -294,22 +295,16 @@ pub fn rows_add_impl(
     }
     Ok(())
 }
-fn rows_target_add(rel: PgPtr, ix: PgPtr, col: CSiftAggCol, target_exprs: &mut PgPtr) -> Result<(), SiftError> {
-    let heap_att = if col.src == SAGG_SRC_ATTR && col.attno > 0 {
-        if !ix.is_null() {
-            let i0 = nodes::index(ix.node().cast_const().cast());
-            if col.attno <= (i0[1] & 0xFFFF) as i32 {
-                let ik = crate::pg::node_ptr(nodes::index_columns(ix.node().cast_const().cast())[0]);
-                unsafe { *ik.cast::<c_int>().add((col.attno - 1) as usize) }
-            } else {
-                0
-            }
-        } else {
-            col.attno
-        }
-    } else {
-        0
-    };
+fn rows_target_add(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    ix: Option<PgRef<'_, sys::IndexOptInfo>>,
+    col: CSiftAggCol,
+    target_exprs: &mut *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    if col.src != SAGG_SRC_ATTR || col.attno <= 0 {
+        return Ok(());
+    }
+    let heap_att = ix.map_or(col.attno, |ix| ix.key_columns().get((col.attno - 1) as usize).unwrap_or_default());
     if heap_att <= 0 {
         return Ok(());
     }
@@ -318,15 +313,19 @@ fn rows_target_add(rel: PgPtr, ix: PgPtr, col: CSiftAggCol, target_exprs: &mut P
             return Ok(());
         }
     }
-    let relid = (read::relopt_relid(rel.node()) & 0xFFFF) as u32;
-    *target_exprs = PgPtr::new(lappend(target_exprs.node(), make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?)?);
+    let relid = rel.relid() & 0xffff;
+    *target_exprs = lappend(*target_exprs, make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?)?;
     Ok(())
 }
-pub(crate) fn rows_scan_target(rel: PgPtr, ix: PgPtr, sp: &CSiftAggSpec) -> Result<u64, SiftError> {
+pub fn rows_scan_target(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    ix: Option<PgRef<'_, sys::IndexOptInfo>>,
+    sp: &CSiftAggSpec,
+) -> Result<u64, SiftError> {
     if !agg_spec_rows_fetch(sp) {
-        return Ok(nodes::relation_target(rel.node())[0]);
+        return Ok(nodes::relation_target(rel.as_ptr().cast())[0]);
     }
-    let mut exprs = PgPtr::default();
+    let mut exprs = ptr::null_mut();
     for i in 0..sp.keys.len() {
         rows_target_add(rel, ix, sp.keys[i], &mut exprs)?;
     }
@@ -371,6 +370,6 @@ pub(crate) fn rows_scan_target(rel: PgPtr, ix: PgPtr, sp: &CSiftAggSpec) -> Resu
         }
     }
     let pt = crate::plan::host::pg::make_or_copy(31, ptr::null_mut())?;
-    set::target_exprs(pt, exprs.node() as usize as u64);
+    set::target_exprs(pt, exprs as usize as u64);
     Ok((pt) as usize as u64)
 }

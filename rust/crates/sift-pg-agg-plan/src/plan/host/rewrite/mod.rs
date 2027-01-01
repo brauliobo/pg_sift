@@ -468,19 +468,6 @@ pub(crate) fn index(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
     ]
 }
 
-pub(crate) fn index_columns(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4] {
-    let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_INDEXOPTINFO_INDEXKEYS,
-            FD_INDEXOPTINFO_OPFAMILY,
-            FD_INDEXOPTINFO_OPCINTYPE,
-            FD_INDEXOPTINFO_INDEXCOLLATIONS,
-        ],
-    )
-}
-
 pub(crate) fn plan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
     let p = node.cast();
     fd_batch(p, [FD_PLAN_LEFTTREE, FD_PLAN_RIGHTTREE, FD_PLAN_QUAL, FD_PLAN_EXTPARAM])
