@@ -63,7 +63,7 @@ pub(crate) unsafe fn ordm_buf_get_impl() -> Result<*mut c_void, SiftError> {
         } else {
             let mut cx = GBUF_CX.load(Ordering::Relaxed);
             if cx.is_null() {
-                cx = cache_create_context_try(c"sift cache cursors".as_ptr())?;
+                cx = cache_create_context_try(c"sift cache cursors")?;
                 GBUF_CX.store(cx, Ordering::Relaxed);
             }
             pg_alloc_aligned(cx, GBUF_SIZE, 8, false)?.cast()

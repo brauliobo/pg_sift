@@ -359,3 +359,13 @@ pub(crate) unsafe fn cstr_ptr_datum(s: *const core::ffi::c_char) -> Result<usize
         crate::col::pg_prim::sift_cpg_cstr_to_text(s, bytes.len() as core::ffi::c_int, output, err)
     })
 }
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn init_zero<T: sift_pg_base::zero::FromZeros>(slot: &mut core::mem::MaybeUninit<T>) -> &mut T {
+    let dst = slot.as_mut_ptr();
+    // SAFETY: the slot is exclusive and FromZeros guarantees a valid in-place value.
+    unsafe {
+        sift_pg_base::zero::zero_slice(dst, 1);
+        &mut *dst
+    }
+}

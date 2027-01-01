@@ -73,7 +73,7 @@ pub(crate) fn ensure_wbuf_cache_cxt(
     register: unsafe fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
-        let cxt = cache_create_context_try(name.as_ptr())?;
+        let cxt = cache_create_context_try(name)?;
         register();
         Ok(cxt)
     }
@@ -94,7 +94,7 @@ fn set_new(
         c.serial
     });
     unsafe {
-        let cx = allocset_cache_try(ptr::null_mut(), c"sift cache write buffer batch set".as_ptr())?;
+        let cx = allocset_cache_try(ptr::null_mut(), c"sift cache write buffer batch set")?;
         let s_ptr = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let loc = index.locator();
         let sr = &mut *s_ptr;
@@ -163,7 +163,7 @@ fn set_settle(s: &mut BatchSetC, index: &HostRel) -> Result<bool, SiftError> {
             let (hs, cx) = (sl.hs, sl.cx.as_ref());
             let stamps = crate::guard::opt_slice_mut(sl.p, sl.n.max(0) as usize);
             for st in stamps {
-                let lsn = read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr())?;
+                let lsn = read_wbuf_page_try(index, st.blk, s.seg_gen, &mut page)?;
                 let ok =
                     if stamp_same(index, hs, &page, st)? { true } else { stamp_new_dead(&page, st, hs, cx, &mut dk)? };
                 st.lsn = lsn;

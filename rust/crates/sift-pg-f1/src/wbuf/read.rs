@@ -258,7 +258,7 @@ pub(crate) fn wbuf_get_value_impl<'a>(
     v.isnull = (flag & (COLV_NULL | COLV_OVERFLOW)) != 0;
     v.overflow = (flag & COLV_OVERFLOW) != 0;
     v.tag = flag >> COLV_TAG_SHIFT;
-    if v.tag > SIFT_COLTAG_MAX || !unsafe { col_tag_valid(v) } {
+    if v.tag > SIFT_COLTAG_MAX || !col_tag_valid(v) {
         return Err(r.damage(format!("A record of write buffer {} has the flag byte 0x{flag:02x}.", r.entry.r#gen)));
     }
     if u16::from(r.entry.format) < SIFT_COL_FORMAT_KINDS

@@ -1,5 +1,5 @@
 use crate::c::sift_host_mem_budget_bytes;
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
+use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
@@ -7,10 +7,9 @@ use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::read::{wbuf_decode_row_impl, wbuf_load_heads_impl, wbuf_open_impl, wbuf_read_lane_impl};
 use crate::wbuf::{
-    INVALID_XID, RawRec, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC, SiftSegEntryC, WbufLaneC, XST_ABORTED,
-    XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try, cbatch_reset_try, key_block, key_from_tid,
-    tuplesort_begin_try, tuplesort_end_try, tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try,
-    tuplesort_sort_try, wbuf_xst_of,
+    INVALID_XID, OwnedSortRec, OwnedTuplesort, RawRec, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC,
+    SiftSegEntryC, WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try,
+    cbatch_reset_try, key_block, key_from_tid, wbuf_xst_of,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -24,46 +23,9 @@ const REC_SEQ: usize = size_of::<u64>();
 const REC_TID: usize = REC_SEQ + size_of::<u32>();
 const REC_XMIN: usize = REC_TID + size_of::<CItemPointerData>();
 const REC_HEAD: usize = REC_XMIN + size_of::<u32>();
-/// Owned PG tuplesort state that ends on drop (or explicitly via `finish`).
-#[derive(Debug)]
-struct OwnedTuplesort(*mut sift_pg_base::sys::pg::Tuplesortstate);
-impl OwnedTuplesort {
-    fn as_ptr(&self) -> *mut sift_pg_base::sys::pg::Tuplesortstate {
-        self.0
-    }
-    fn end(mut self) -> Result<(), SiftError> {
-        let p = core::mem::replace(&mut self.0, ptr::null_mut());
-        if p.is_null() { Ok(()) } else { unsafe { tuplesort_end_try(p) } }
-    }
-}
-impl Drop for OwnedTuplesort {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            let _ = unsafe { tuplesort_end_try(self.0) };
-        }
-    }
-}
-/// Owned PG-allocated record buffer freed on drop.
-#[derive(Debug)]
-struct OwnedSortRec {
-    ptr: *mut u8,
-    len: usize,
-}
-impl OwnedSortRec {
-    fn bytes(&self) -> &[u8] {
-        unsafe { crate::guard::opt_slice(self.ptr, self.len) }
-    }
-}
-impl Drop for OwnedSortRec {
-    fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe { pg_free(self.ptr) };
-        }
-    }
-}
 #[derive(Debug)]
 pub struct SiftCWbufStreamC {
-    ts: Option<OwnedTuplesort>,
+    ts: OwnedTuplesort,
     ahead: Option<OwnedSortRec>,
     r: Box<SiftCWbufReaderC>,
     _cx: Option<PgMemCtx<'static>>,
@@ -100,12 +62,10 @@ fn note_inserter(xwait: &mut SiftXWaitC, xbad: &mut bool, xmin: u32, st: u8) {
     }
 }
 fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<OwnedSortRec>, SiftError> {
-    let ts = s.ts.as_ref().map_or(ptr::null_mut(), OwnedTuplesort::as_ptr);
     loop {
-        let Some((p, len)) = (unsafe { tuplesort_get_try(ts)? }) else {
+        let Some(rec) = s.ts.next()? else {
             return Ok(None);
         };
-        let rec = OwnedSortRec { ptr: p, len };
         let key = rec_key(rec.bytes());
         if s.have_prev && key == s.prev {
             continue;
@@ -118,8 +78,7 @@ fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<OwnedSortRec>, SiftError
 fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
     s.ahead = None;
     s.have_prev = false;
-    let ts = s.ts.as_ref().map_or(ptr::null_mut(), OwnedTuplesort::as_ptr);
-    unsafe { tuplesort_rescan_try(ts) }
+    s.ts.rewind()
 }
 fn stream_next_impl(s: &mut SiftCWbufStreamC, b: &mut SiftColBatchC) -> Result<bool, SiftError> {
     let mut cur = match s.ahead.take() {
@@ -189,11 +148,11 @@ fn stream_open_ref(
         let budget = sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
         let r = wbuf_open_impl(index, entry, schema, cx_raw.as_ref())?;
         let work_kb = (budget / 2048).max(64) as i32;
-        let ts = OwnedTuplesort(tuplesort_begin_try(work_kb)?);
+        let ts = OwnedTuplesort::begin(work_kb)?;
         let mut xwait: SiftXWaitC = sift_pg_base::zero::FromZeros::new_zeroed();
         xwait.top = INVALID_XID;
         let mut s = Box::new(SiftCWbufStreamC {
-            ts: Some(ts),
+            ts,
             ahead: None,
             r,
             _cx: cx,
@@ -210,7 +169,6 @@ fn stream_open_ref(
         crate::core::misc_state::wbuf_xst_forget();
         wbuf_load_heads_impl(&mut s.r)?;
         let mut rec_buf = Vec::<u8>::with_capacity(256);
-        let ts_ptr = s.ts.as_ref().map_or(ptr::null_mut(), OwnedTuplesort::as_ptr);
         for (l, lane_st) in lanes.iter_mut().enumerate() {
             let head = s.r.it.heads()[l];
             if head == INVALID_BLOCK_NUMBER {
@@ -234,10 +192,10 @@ fn stream_open_ref(
                 rec_buf.extend_from_slice(tid_bytes);
                 rec_buf.extend_from_slice(&rec.xmin.to_ne_bytes());
                 rec_buf.extend_from_slice(rec.payload);
-                tuplesort_put_try(ts_ptr, rec_buf.as_ptr(), rec_buf.len())
+                s.ts.put(&rec_buf)
             })?;
         }
-        tuplesort_sort_try(ts_ptr)?;
+        s.ts.sort()?;
         let mut sb = 0u32;
         while let Some(rec) = sort_next(&mut s)? {
             let rsb = rec_sb(rec.bytes());
@@ -298,10 +256,8 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     }
 }
 pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
-    let Some(mut boxed) = (unsafe { sift_pg_base::guard::take_raw_box(s) }) else {
+    let Some(boxed) = (unsafe { sift_pg_base::guard::take_raw_box(s) }) else {
         return Ok(());
     };
-    let res = boxed.ts.take().map_or(Ok(()), OwnedTuplesort::end);
-    drop(boxed);
-    res
+    boxed.ts.end()
 }

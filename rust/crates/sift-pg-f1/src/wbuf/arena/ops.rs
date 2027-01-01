@@ -233,7 +233,7 @@ pub extern "C" fn arena_rebuild_release_cb() {
             }
         }
     }
-    unsafe { arena_cv_broadcast(a.as_ptr().cast()) };
+    unsafe { arena_cv_broadcast(a.0) };
 }
 pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Result<(c_int, c_int), SiftError> {
     let Some(a) = arena_get()? else {
@@ -255,7 +255,7 @@ pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Re
             arena_register_exit();
         }
         let mut waited = false;
-        arena_cv_prepare(a.as_ptr().cast());
+        arena_cv_prepare(a.0);
         let _cv = CvSleepGuard;
         loop {
             let Some((mut guard, si)) = slot_enter(a, indexoid, loc, seg_gen, true)? else {
@@ -271,7 +271,7 @@ pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Re
             }
             drop(guard);
             waited = true;
-            arena_cv_sleep_try(a.as_ptr().cast())?;
+            arena_cv_sleep_try(a.0)?;
         }
     }
 }
@@ -290,7 +290,7 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
         }
         guard.rows_rebuilt += nrows;
     }
-    unsafe { arena_cv_broadcast(a.as_ptr().cast()) };
+    unsafe { arena_cv_broadcast(a.0) };
 }
 pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     let (a, gc_stmt) = ALOCAL.with(|c| {

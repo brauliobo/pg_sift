@@ -3,7 +3,6 @@ use crate::col::pg_prim::sift_cpg_mcxt_create;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::{SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::leaf::pg;
-use crate::scan::view_mem::sift_col_view_export;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_char, c_int, c_void};
@@ -159,8 +158,7 @@ pub(crate) fn def_is_image(def: &SiftColDef) -> bool {
         || (d.store == B3_COLS_STR && (d.col_type == B3_COLT_UUID || d.col_type == B3_COLT_BYTEA))
 }
 #[inline]
-pub(crate) unsafe fn def_arrlen_head(def: *const SiftColDef) -> bool {
-    let d = unsafe { &*def };
+pub(crate) fn def_arrlen_head(d: &SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lanes == 3 && (d.flags & B3_COLD_SHAPE) == 0
 }
 #[inline]
@@ -169,11 +167,8 @@ pub(crate) fn def_arrlen_lane(def: &SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lane > 0 && (d.flags & B3_COLD_SHAPE) == 0
 }
 #[inline]
-pub(crate) unsafe fn def_value_lanes(def: &SiftColDef) -> c_int {
-    unsafe {
-        let d = def;
-        if def_arrlen_head(def) || def.shape() != 0 || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
-    }
+pub(crate) fn def_value_lanes(d: &SiftColDef) -> c_int {
+    if def_arrlen_head(d) || d.shape() != 0 || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
 }
 #[inline]
 pub(crate) fn def_lane_tested(def: &SiftColDef) -> bool {
@@ -181,40 +176,33 @@ pub(crate) fn def_lane_tested(def: &SiftColDef) -> bool {
     d.lane == 0 && (d.lanes > 0 || d.col_type == B3_COLT_MONEY || (def_is_image(def) && d.col_type != B3_COLT_TIMETZ))
 }
 #[inline]
-pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
-    unsafe {
-        let rr = &*r;
-        if rr.heads == 0 {
-            return false;
-        }
-        sift_crun_head_counts(rr.heads, rr.n, nlo, nhi);
-        true
+pub(crate) fn crun_head_info(rr: &SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
+    if rr.heads == 0 {
+        return false;
     }
+    sift_crun_head_counts(rr.heads, rr.n, nlo, nhi);
+    true
 }
 #[inline]
-pub(crate) unsafe fn tupdesc_attname(desc: *const PgTupleDesc, attno: c_int) -> *const c_char {
-    unsafe { pg::reader_attname(desc, i64::from(attno)) as *const c_char }
+pub(crate) unsafe fn tupdesc_attname(desc: &PgTupleDesc, attno: c_int) -> &[u8] {
+    unsafe { sift_pg_base::cstr::cstr_bytes(pg::reader_attname(desc, i64::from(attno))) }
 }
 pub(crate) unsafe fn def_typid_try(
-    desc: *const sift_abi::PgTupleDesc,
-    def: *const SiftColDef,
+    desc: &sift_abi::PgTupleDesc,
+    def: &SiftColDef,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::col_def_typid(desc, def.cast()) };
+    let c = unsafe { pg::col_def_typid(desc, ptr::from_ref(def).cast()) };
     Ok(c as u32)
 }
-pub(crate) unsafe fn list_append_str_try(
-    list: *mut PgList,
-    s: *const c_char,
-    len: usize,
-) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, true, s, len as u64) }?;
+pub(crate) unsafe fn list_append_str_try(list: *mut PgList, s: &[u8]) -> Result<*mut PgList, sift_host::SiftError> {
+    let c = unsafe { pg::lappend(list, true, s.as_ptr().cast(), s.len() as u64) }?;
     Ok(c.cast())
 }
 pub(crate) unsafe fn list_append_ptr_try(
     list: *mut PgList,
-    p: *mut c_void,
+    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
 ) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, false, p.cast(), 0) }?;
+    let c = unsafe { pg::lappend(list, false, p.map_or(ptr::null(), |expr| expr.as_ptr().cast()), 0) }?;
     Ok(c.cast())
 }
 pub(crate) unsafe fn index_meta_copy_try(
@@ -223,9 +211,11 @@ pub(crate) unsafe fn index_meta_copy_try(
     let c = pg::run(|err| unsafe { pg::raw::col_index_defs(index.as_ptr().cast(), err) })?;
     Ok((c.0 as u32, c.1 as c_int, c.2 as c_int, c.3.cast(), c.4.cast()))
 }
-pub(crate) unsafe fn col_att_expr_try(index: &HostRel, attno: c_int) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::col_att_expr(index.as_ptr().cast(), i64::from(attno)) }?;
-    Ok(c.cast())
+pub(crate) unsafe fn col_att_expr_try(
+    index: &HostRel,
+    attno: c_int,
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>, sift_host::SiftError> {
+    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(pg::col_att_expr(index.as_ptr(), i64::from(attno))?) })
 }
 #[inline]
 pub(crate) fn inval_counter() -> u64 {
@@ -249,9 +239,6 @@ pub(crate) unsafe fn col_scan_note_try(
         pg::run(|err| unsafe { pg::raw::scans_note(index.as_ptr().cast(), cs, err) })?;
     }
     Ok(())
-}
-pub(crate) unsafe fn col_view_export_try(cs: &crate::abi::src::SiftColSourceC, buf: *mut u8) {
-    unsafe { sift_col_view_export(cs, buf.cast()) };
 }
 pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_maint_tick(u64::from(indexoid), dirty_rows) }

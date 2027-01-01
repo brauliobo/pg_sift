@@ -68,6 +68,7 @@ pub(crate) struct ArenaC {
     pub pages: [[u32; ARENA_SLOT_PAGES]; ARENA_SLOTS],
     pub freenext: [u32; ARENA_PAGES],
 }
+sift_pg_base::from_zeros!(ArenaC);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ArenaRowC {
@@ -87,7 +88,7 @@ impl ArenaHandle {
     }
     #[inline]
     fn lock(self) -> ArenaLock {
-        unsafe { arena_spin_acquire(self.0.as_ptr().cast()) };
+        unsafe { arena_spin_acquire(self.0) };
         ArenaLock(self.0)
     }
 }
@@ -104,7 +105,7 @@ impl DerefMut for ArenaLock {
 }
 impl Drop for ArenaLock {
     fn drop(&mut self) {
-        unsafe { arena_spin_release(self.0.as_ptr().cast()) };
+        unsafe { arena_spin_release(self.0) };
     }
 }
 struct ArenaLocal {
@@ -140,7 +141,7 @@ fn arena_get() -> Result<Option<ArenaHandle>, SiftError> {
     if let Some(a) = ALOCAL.with(|c| c.borrow().arena) {
         return Ok(Some(a));
     }
-    let handle = NonNull::new(arena_get_try()?.cast::<ArenaC>()).map(ArenaHandle);
+    let handle = arena_get_try()?.map(ArenaHandle);
     if let Some(a) = handle {
         ALOCAL.with(|c| c.borrow_mut().arena = Some(a));
     }
@@ -151,7 +152,7 @@ fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
     if !cur.is_null() {
         return Ok(cur);
     }
-    let ptr_out = arena_seg_map_try(idx)?;
+    let ptr_out = arena_seg_map_try(idx)?.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<u8>());
     if !ptr_out.is_null() {
         ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr_out);
     }

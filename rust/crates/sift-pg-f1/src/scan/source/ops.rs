@@ -162,9 +162,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             for i in 0..npreds as usize {
                 let col = (*preds.add(i)).col;
                 if col < 0 || col >= ncols {
-                    return Err(host_fail(|eb| {
-                        invariant_fail_try(c"sift_col: predicate column out of range".as_ptr(), eb)
-                    }));
+                    return Err(host_fail(|eb| invariant_fail_try(c"sift_col: predicate column out of range", eb)));
                 }
             }
             let mut cached = false;

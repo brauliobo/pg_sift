@@ -11,8 +11,8 @@ use crate::guard::call_host;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
 use crate::keycols::key_attr_impl;
 use crate::pg::mcxt::mcxt_current;
-use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
-use crate::reader::unit::{sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows};
+use crate::reader::meta::{sift_src_leaf_stats, src_def_leaf_impl};
+use crate::reader::unit::{f1_unit_head_impl, f1_unit_hist_impl, f1_unit_rollup_impl, f1_unit_rows_impl};
 use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::SiftColUnitIndexC;
 use crate::scan::read::ops::{
@@ -53,7 +53,6 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::result_out;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::host::types::SiftColSegmentC;
 
@@ -257,32 +256,20 @@ stor_fns! {
     pub(super) f1_unit_head(
         col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
     ) -> bool => {
-        result_out(false, |out| {
-            sift_rs_f1_unit_head(unit, col as c_int, desc, ent.len() as u32, ent.as_mut_ptr(), out)
-        })
+        f1_unit_head_impl(unit, col as c_int, desc, crate::guard::opt_slice_mut(ent.as_mut_ptr().cast(), ent.len()))
     };
     pub(super) unit_hist(
-        part: &mut TblPartRs<'_>, dim: c_int, def: &SiftColDef => ptr::from_ref(def), cx: &HostMemCtx => cx.as_ptr(),
-        need: &SiftSrcRollupNeedC, dict: &mut SiftSrcDictC, hist: &mut crate::abi::ws::SiftSrcHistC,
+        part: &mut TblPartRs<'_>, dim: c_int, def: &SiftColDef, cx: &HostMemCtx,
+        need: &SiftSrcRollupNeedC, dict: &mut SiftSrcDictC, hist: &mut core::mem::MaybeUninit<crate::abi::ws::SiftSrcHistC>,
     ) -> bool => {
-        result_out(false, |result| {
-            sift_rs_f1_unit_hist(
-                &*(&raw const part.unit).cast(), dim, def.cast(), cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need,
-                dict, hist, result,
-            )
-        })
+        f1_unit_hist_impl(&part.unit, dim, def, cx, Some(&part.col), Some(&part.leaf_of_col), need, dict, hist)
     };
     pub(super) unit_rollup(
-        part: &mut TblPartRs<'_>, col: c_int, cx: &HostMemCtx => cx.as_ptr(), need: &SiftSrcRollupNeedC,
-        dict: &mut [SiftSrcDictC; super::leaf::SIFT_SRC_MAX_RDIMS] => dict.as_mut_ptr(),
-        rollup: &mut crate::abi::ws::SiftSrcRollupC,
+        part: &mut TblPartRs<'_>, col: c_int, cx: &HostMemCtx, need: &SiftSrcRollupNeedC,
+        dict: &mut [SiftSrcDictC; super::leaf::SIFT_SRC_MAX_RDIMS],
+        rollup: &mut core::mem::MaybeUninit<crate::abi::ws::SiftSrcRollupC>,
     ) -> bool => {
-        result_out(false, |result| {
-            sift_rs_f1_unit_rollup(
-                &*(&raw const part.unit).cast(), col, cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need, dict,
-                rollup, result,
-            )
-        })
+        f1_unit_rollup_impl(&part.unit, col, cx, Some(&part.col), Some(&part.leaf_of_col), Some(need), dict, rollup)
     };
     pub(super) cseg_bulkdelete(
         seg: Segment<'_>, batch: &mut sift_table_f1::vac_engine::F1VacBatch,
@@ -305,20 +292,7 @@ stor_fns! {
         if i >= cols.len() {
             return Err(SiftError::invariant("invalid source leaf"));
         }
-        sift_rs_src_def_leaf(cols.as_ptr(), i as c_int, ptr::from_ref(desc).cast_mut(), l)
-    };
-    pub(super) leaf_stats(
-        columns: &[SiftColDef], stats: &[SiftColLeafStatsC], overflow: &[bool], nulls: &[bool],
-        result: &mut crate::core::store_card::SiftSrcStatsC,
-    ) -> () => {
-        let count = columns.len();
-        if count > stats.len().min(overflow.len()).min(nulls.len()) {
-            return Err(SiftError::invariant("short leaf stats buffers"));
-        }
-        sift_src_leaf_stats(
-            columns.as_ptr(), count as c_int, stats.as_ptr(), overflow.as_ptr(), nulls.as_ptr(), result,
-        );
-        Ok(())
+        src_def_leaf_impl(cols, i, desc, l)
     };
     pub(super) init_selection(
         selection: &mut SiftSrcSelC, context: &HostMemCtx => context.as_ptr(), relid: u64,
@@ -347,7 +321,7 @@ stor_fns! {
         Ok(())
     };
     pub(super) f1_unit_rows(unit: &mut SiftColUnitC) -> u64 => {
-        result_out(-1i32, |out| sift_rs_f1_unit_rows(unit, out))
+        f1_unit_rows_impl(unit)
             .map(|out| i64::from(out) as u64)
     };
 }
@@ -370,4 +344,19 @@ pub(super) fn zone_point(c: i64, segs: &[Segment<'_>], units: u64) -> Result<Opt
 
 pub fn selection_unit(a: &mut SiftSrcSelC, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {
     unsafe { srcsel_unit_impl(a, cu) }
+}
+
+pub(super) fn leaf_stats(
+    columns: &[SiftColDef],
+    stats: &[SiftColLeafStatsC],
+    overflow: &[bool],
+    nulls: &[bool],
+    result: &mut crate::core::store_card::SiftSrcStatsC,
+) -> Result<(), SiftError> {
+    let count = columns.len();
+    if count > stats.len().min(overflow.len()).min(nulls.len()) {
+        return Err(SiftError::invariant("short leaf stats buffers"));
+    }
+    sift_src_leaf_stats(columns, stats, overflow, nulls, result);
+    Ok(())
 }

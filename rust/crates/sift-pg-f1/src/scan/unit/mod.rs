@@ -11,18 +11,16 @@ use crate::pagg::types::SiftCHistDimC;
 use crate::scan::prune_point::scan_point_count_impl;
 use crate::scan::view_mem::{col_hf_block_any_impl, col_hf_block_gone_impl};
 use crate::scan::{
-    COLO_TABLE, ColCursorC, ColInlineC, ColUnitC, DIR_OFF_NSEGS, DIR_OFF_SEGS, DIR_OFF_VERSION, INL_ID_FLAG,
-    SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColRangeC, bit_test,
-    cseg_dict_count_try, cseg_dict_counted, cseg_dict_try, cseg_dirty_any_try, cseg_gorder_count_try,
-    cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try, cseg_gorder_strkeys_try, cseg_keyed,
-    cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at, cseg_super_fan, cseg_super_of,
-    cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try,
+    COLO_TABLE, ColCursorC, ColInlineC, ColUnitC, INL_ID_FLAG, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN,
+    SIFT_SUPER_MIN_FAN, SiftColRangeC, bit_test, cseg_dict_count_try, cseg_dict_counted, cseg_dict_try,
+    cseg_dirty_any_try, cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try,
+    cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at,
+    cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, hf_deleted_pg_try, hf_on_pg_try,
     hf_stamped_pg, jitter, result_to_status, sb_pages, status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::net::{live_dead, net_has};
 use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_create};
-use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -361,19 +359,12 @@ pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<b
         let checked: u32 = src.dir_checked;
         if v != checked {
             let index = src.storage();
-            let mut now = ptr::null_mut();
-            host_result!(dir_read_segs_try(index, &mut now))?;
-            let dir = src.dir.cast::<u8>();
-            let nsegs = ptr::read(dir.add(DIR_OFF_NSEGS) as *const c_int);
-            let segs = dir.add(DIR_OFF_SEGS) as *const SiftSegEntryC;
-            let now_b = now as *const u8;
-            let now_nsegs = ptr::read(now_b.add(DIR_OFF_NSEGS) as *const c_int);
-            let now_segs = now_b.add(DIR_OFF_SEGS) as *const SiftSegEntryC;
-            let seg_s = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
-            let now_s = crate::guard::opt_slice(now_segs, now_nsegs.max(0) as usize);
-            let cur = seg_s.iter().all(|s| s.kind != SIFT_SEG_IMMUTABLE || now_s.iter().any(|n| n.r#gen == s.r#gen));
-            crate::execution_kernels::sift_dir_free(now.cast());
-            src.dir_current = cur;
+            let now = crate::store::ops::Directory::read_segments(index)?;
+            let dir = &*src.dir;
+            let entries = crate::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize);
+            src.dir_current = entries
+                .iter()
+                .all(|s| s.kind != SIFT_SEG_IMMUTABLE || now.segments().iter().any(|n| n.generation == s.r#gen));
             src.dir_checked = v;
         }
         Ok(src.dir_current)
@@ -381,9 +372,7 @@ pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<b
 }
 pub(crate) unsafe fn segments_pin_impl(src: &mut SiftColSourceC, flags: u32) -> Result<(), SiftError> {
     unsafe {
-        let dir = src.dir.cast::<u8>();
-        let ver = ptr::read_unaligned(dir.add(DIR_OFF_VERSION).cast::<u32>());
-        src.dir_checked = ver;
+        src.dir_checked = (*src.dir).version;
         src.dir_current = true;
         let dirbuf =
             if (flags & COLO_TABLE) != 0 { 0 } else { crate::store::directory_exports::dir_pin_rs(src.storage())? };

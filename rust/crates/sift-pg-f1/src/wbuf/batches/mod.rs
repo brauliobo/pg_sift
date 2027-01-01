@@ -175,7 +175,7 @@ pub(crate) fn wbuf_note_written_impl(index: &HostRel, seg_gen: u64) {
     });
 }
 fn stamp_same(index: &HostRel, hs: usize, page: &PageBytes, st: &PageStampC) -> Result<bool, SiftError> {
-    if unsafe { page_lsn(page.as_ptr().cast_mut()) == st.lsn && rel_needs_wal(index) } {
+    if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index) } {
         return Ok(true);
     }
     Ok(wbuf_page_dead_list_impl(hs, page, 0, st.used, None)? == st.dead)
@@ -208,7 +208,7 @@ fn stamp_dead(
 }
 fn stamp_on_page(index: &HostRel, sl: &mut StampListC, blk: u32, page: &PageBytes, used: usize) {
     unsafe {
-        let lsn = page_lsn(page.as_ptr().cast_mut());
+        let lsn = page_lsn(page);
         if sl.n > 0 {
             let last = &mut *sl.p.add((sl.n - 1) as usize);
             if last.blk == blk {
@@ -247,7 +247,7 @@ fn fresh_read(
 ) -> Result<Fresh, SiftError> {
     crate::core::misc_state::wbuf_xst_forget();
     unsafe {
-        let arena_raw = gen_context_create_try(c"sift col write buffer records".as_ptr())?;
+        let arena_raw = gen_context_create_try()?;
         let arena = PgMemCtx::from_owned(arena_raw);
         let mut f = Fresh { _arena: arena, bytes: 0, held: Vec::with_capacity(256) };
         if !lane.iter().all(|l| l.blk != INVALID_BLOCK_NUMBER) {

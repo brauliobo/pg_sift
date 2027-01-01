@@ -48,10 +48,6 @@ seg_try! {
         *out = crate::seg::dict_exports::dict_view_lazy(seg, col, d)?;
         Ok(())
     };
-    cseg_dict_get_try(seg, col: c_int, code: u32, len: &mut u32, buf: *mut c_char, out: &mut *const c_char) => {
-        *out = crate::seg::dict_exports::dict_get(seg, col, code, len, buf)?;
-        Ok(())
-    };
     cseg_gorder_group_at_try(seg, slot: c_int, gi: u32, group: *mut i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) => {
         let (g, v0, v1, n0, n1) = crate::seg::gorder::core::gorder_group_at(seg, slot, gi)?;
         *group = g;

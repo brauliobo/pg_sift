@@ -109,7 +109,7 @@ pub(crate) unsafe fn open_unit_view(seg: Segment<'_>, u: u32) -> Result<SiftCUni
         let mut view = <SiftCUnitViewC as FromZeros>::new_zeroed();
         let ok_view = cseg_unit_view_try(seg, u, &mut view)?;
         if !ok_view {
-            return Err(host_fail(|eb| damage_data_try(c"invalid column unit: unit does not parse".as_ptr(), eb)));
+            return Err(host_fail(|eb| damage_data_try(c"invalid column unit: unit does not parse", eb)));
         }
         Ok(view)
     }

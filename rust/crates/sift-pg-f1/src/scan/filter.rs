@@ -107,7 +107,7 @@ impl ScanUnit<'_> {
                 let chunk = if inl { self.chunk_raw(p.col)? } else { self.chunk(p.col)? };
                 if let Some(c) = chunk {
                     if c.n != sel.n {
-                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb)));
+                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
                     }
                     let undecided = bits.iter().zip(c.ovf.words()).map(|(bits, ovf)| bits & ovf).collect::<Vec<_>>();
                     let mut m = t;
@@ -156,9 +156,7 @@ impl ScanUnit<'_> {
     ) -> Result<(u32, bool), SiftError> {
         unsafe {
             if (*(*self.src().schema).cols_ptr().add(col as usize)).parent >= 0 {
-                return Err(host_fail(|eb| {
-                    invariant_fail_try(c"sift_col: element column types not read per row".as_ptr(), eb)
-                }));
+                return Err(host_fail(|eb| invariant_fail_try(c"sift_col: element column types not read per row", eb)));
             }
         }
         let mut known = true;
@@ -166,7 +164,7 @@ impl ScanUnit<'_> {
         let mut keep = vec![0; bits.len()];
         if let Some(c) = self.chunk(col)? {
             if c.n != n {
-                return Err(host_fail(|eb| unsafe { damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb) }));
+                return Err(host_fail(|eb| unsafe { damage_corrupt_try(c"chunk value count mismatch", eb) }));
             }
             rows_of_types(&c, tagmask, deftag, &mut keep[..rows]);
             known = self.types_known(&c, tagmask, mixed, bits);
@@ -184,7 +182,7 @@ impl ScanUnit<'_> {
             return Ok(false);
         };
         if c.n != nrows {
-            return Err(host_fail(|eb| unsafe { damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb) }));
+            return Err(host_fail(|eb| unsafe { damage_corrupt_try(c"chunk value count mismatch", eb) }));
         }
         bits.iter_mut().zip(c.ovf.words()).for_each(|(bits, ovf)| *bits = ovf);
         Ok(true)
@@ -206,9 +204,7 @@ unsafe fn filter_impl(
             }
             let def = &(*schema).cols()[pi.col as usize];
             if def.parent >= 0 {
-                return Err(host_fail(|eb| {
-                    invariant_fail_try(c"sift_col: element column requires group filters".as_ptr(), eb)
-                }));
+                return Err(host_fail(|eb| invariant_fail_try(c"sift_col: element column requires group filters", eb)));
             }
             if sift_colw_is_wide_pred(def, pi) {
                 if !colw_filter_impl(unit, pi, sel)? {
@@ -349,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                     let pi = (*gp).preds.add(i as usize);
                     if i32::from((*(*schema).cols_ptr().add((*pi).col as usize)).parent) != (*gp).group {
                         return Err(host_fail(|eb| {
-                            invariant_fail_try(c"sift_col: leaf is not an element of group".as_ptr(), eb)
+                            invariant_fail_try(c"sift_col: leaf is not an element of group", eb)
                         }));
                     }
                     let mut merged = false;

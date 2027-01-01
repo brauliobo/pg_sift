@@ -11,13 +11,13 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::guard::call_host;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
-use crate::scan::{COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try};
+use crate::scan::{COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dvec_open_try};
 use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::wbuf::pending::cwbuf_flush_impl;
 use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SiftCWbufKeysC, SiftCWbufTokenC, block_sb};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
@@ -75,7 +75,7 @@ pub(crate) unsafe fn scan_view_load_impl(
     unsafe {
         if !view.is_null() {
             let hdr = *view;
-            let dir_copy = dir_copy_try(view.add(1).cast())?;
+            let dir_copy = crate::leaf::pg::dir_copy(view.add(1).cast())?;
             src.dir = dir_copy.cast::<SiftDirSnapshotC>();
             src.heap_sbs = hdr.heap_sbs;
             return Ok(hdr.ends);
@@ -84,7 +84,16 @@ pub(crate) unsafe fn scan_view_load_impl(
         let _ = cwbuf_flush_impl(index)?;
         let nblocks = heap.blocks()?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
-        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| dir_read_try(index, scope, keys, output, err))?;
+        let dir = host_out(ptr::null_mut(), |output, err| {
+            crate::seg::core_exports::sift_rs_col_dir_read(
+                index.as_ptr(),
+                if keys.is_null() { 0 } else { 2 },
+                scope,
+                keys.cast(),
+                output,
+                err,
+            )
+        })?;
         src.dir = dir.cast::<SiftDirSnapshotC>();
         src.heap_sbs = if nblocks == 0 { 0 } else { block_sb(nblocks - 1) + 1 };
         if !keys.is_null() {
@@ -94,15 +103,12 @@ pub(crate) unsafe fn scan_view_load_impl(
     }
 }
 pub unsafe fn sift_col_view_size(src: &SiftColSourceC) -> usize {
-    unsafe {
-        let dir = src.dir.cast::<u8>();
-        COLVIEW_DIR_OFF + dir_bytes(dir.cast())
-    }
+    unsafe { COLVIEW_DIR_OFF + dir_bytes(&*src.dir) }
 }
 pub(crate) unsafe fn sift_col_view_export(src: &SiftColSourceC, buf: *mut ColViewHdrC) {
     unsafe {
         let dir = src.dir.cast::<u8>();
-        let bytes = dir_bytes(dir.cast());
+        let bytes = dir_bytes(&*src.dir);
         let hdr = buf as *mut ColViewHdrC;
         *hdr = ColViewHdrC { heap_sbs: src.heap_sbs, ends: true };
         sift_pg_base::guard::copy_opt(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);

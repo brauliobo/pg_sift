@@ -3,7 +3,6 @@ pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::src::SiftColSourceC;
 use crate::bm25::SiftSegEntry;
 use crate::core::ctest::SiftColPredC;
-use crate::core::misc_state::SiftKeyRangeC;
 
 use crate::core::SiftColBatchC;
 use crate::dml::tomb_dv::CSiftDvRec;
@@ -13,7 +12,6 @@ pub(crate) use crate::scan::{
     COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC};
-use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::gorder::scan::{gorder_count, gorder_each, gorder_strkeys, gorder_tids};
 use crate::seg::segment::Segment;
 use crate::store::ops::CSiftDirSnapshot;
@@ -23,11 +21,11 @@ pub(crate) use crate::track::SIFT_TOMB_DELETE;
 use crate::track::sift_col_track_on;
 use crate::track::track::{sift_rs_col_track_ask, sift_rs_col_track_ok};
 pub(crate) use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
@@ -112,9 +110,8 @@ pub(crate) fn vis_has_heap(src: &SiftColSourceC) -> bool {
     !src.vis.heap.is_null()
 }
 #[inline]
-pub(crate) unsafe fn pred_is_bound(p: *const SiftColPredC) -> bool {
-    let op = unsafe { (*p).op };
-    op == 3 || op == 4 || op == 5 || op == 6
+pub(crate) fn pred_is_bound(p: &SiftColPredC) -> bool {
+    matches!(p.op, 3..=6)
 }
 #[inline]
 pub(crate) unsafe fn cbatch_dead(br: &SiftColBatchC, r: u32) -> bool {
@@ -137,8 +134,7 @@ pub(crate) unsafe fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { pg::reader_parent(cx.cast()) as *mut HostMemCtx }
 }
 #[inline]
-pub(crate) unsafe fn dir_bytes(dir: *const CSiftDirSnapshot) -> usize {
-    let d = unsafe { &*dir };
+pub(crate) fn dir_bytes(d: &crate::abi::src::SiftDirSnapshotC) -> usize {
     size_of::<CSiftDirSnapshot>() + (d.nsegs.max(0) as usize) * size_of::<SiftSegEntry>()
 }
 pub(crate) use crate::seg::pagg_super::seg_keyed as cseg_keyed;
@@ -158,42 +154,14 @@ pub(crate) unsafe fn sr_ahead_attach(seg: Segment<'_>, c: &mut ColCursorC) {
 pub(crate) fn gkept_register() {
     unsafe { pg::register_kept() };
 }
-pub(crate) unsafe fn damage_corrupt_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::corrupt(msg, err) }.0
+pub(crate) unsafe fn damage_corrupt_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { pg::raw::corrupt(msg.as_ptr(), err) }.0
 }
-pub(crate) unsafe fn damage_data_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::damage_data(msg, core::ptr::null_mut(), err) }.0
+pub(crate) unsafe fn damage_data_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { pg::raw::damage_data(msg.as_ptr(), core::ptr::null_mut(), err) }.0
 }
-pub(crate) unsafe fn invariant_fail_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::invariant(msg, err) }.0
-}
-pub(crate) unsafe fn dir_copy_try(dir: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::dir_copy(dir.cast()) }?;
-    Ok(c.cast())
-}
-pub(crate) unsafe fn dir_read_try(
-    index: &HostRel,
-    scope: bool,
-    keys: *const SiftKeyRangeC,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if keys.is_null() {
-            sift_rs_col_dir_read(index.as_ptr(), 0, scope, ptr::null(), out, err)
-        } else {
-            sift_rs_col_dir_read(index.as_ptr(), 2, scope, keys.cast(), out, err)
-        }
-    }
-}
-pub(crate) unsafe fn dir_read_segs_try(index: &HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = crate::store::abi::dir_read_segs_rs(index)?.into_raw().cast();
-            Ok(())
-        })
-    };
-    st
+pub(crate) unsafe fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { pg::raw::invariant(msg.as_ptr(), err) }.0
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_tids_try(

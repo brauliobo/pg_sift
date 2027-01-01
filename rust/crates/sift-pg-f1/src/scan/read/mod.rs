@@ -6,13 +6,13 @@ use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64,
 };
 use crate::core::SiftCUnitViewC;
-use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_append_try};
+use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::reader::unit::col_f8_from_key;
 use crate::scan::unit::{ScanUnit, col_nwords};
 use crate::scan::{
-    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, cdict_match_try, cseg_dict_get_try,
-    cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail,
-    read_fail_hook_try, result_to_status, set_ones, status_out,
+    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
+    cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, read_fail_hook_try, result_to_status,
+    set_ones, status_out,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
@@ -25,7 +25,7 @@ use sift_f1_store::chunk::{Bitmap, Chunk, codes_below};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 static EMPTY_CSTR: [u8; 1] = [0];
 /// The bits of `rows`, all of them for `None`, or null when none is set.
 fn gather_bits(cx: McxtRef<'_>, bits: Bitmap<'_>, rows: Option<&[u32]>) -> Result<*const u64, SiftError> {
@@ -87,6 +87,21 @@ fn read_strs(
         Ok(())
     }
 }
+fn append_dict_entry(
+    bytes: &mut PgVec<'_, u8>,
+    seg: Segment<'_>,
+    col: c_int,
+    code: u32,
+    buf: &mut [u8; SIFT_COL_DICT_MAX_ENTRY as usize],
+) -> Result<(), SiftError> {
+    let mut len = 0;
+    // SAFETY: the entry is either in the open dictionary or copied into the caller's scratch space.
+    unsafe {
+        let entry = crate::seg::dict_exports::dict_get(seg, col, code, &mut len, buf.as_mut_ptr().cast());
+        let data = crate::seg::hooks::seg_direct_result(seg.as_ptr(), entry)?;
+        bytes.extend_from_slice(opt_slice(data.cast(), len as usize))
+    }
+}
 impl<'unit> ScanUnit<'unit> {
     #[allow(clippy::too_many_arguments)]
     fn read_positions(
@@ -110,7 +125,7 @@ impl<'unit> ScanUnit<'unit> {
             host_result!(read_fail_hook_try(col))?;
             if let Some(c) = chunk {
                 if c.n != total {
-                    return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb)));
+                    return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
                 }
                 let keys = opt_slice_mut(keys, m as usize);
                 match rows {
@@ -163,9 +178,7 @@ impl<'unit> ScanUnit<'unit> {
                 }
                 SIFT_COLS_VAR => read_strs(arena, chunk, rows, m, vec)?,
                 _ => {
-                    return Err(host_fail(|eb| {
-                        invariant_fail_try(c"sift_col: storage class cannot be read yet".as_ptr(), eb)
-                    }));
+                    return Err(host_fail(|eb| invariant_fail_try(c"sift_col: storage class cannot be read yet", eb)));
                 }
             }
             Ok(())
@@ -309,51 +322,37 @@ impl<'unit> ScanUnit<'unit> {
         cx: McxtRef<'_>,
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
-        let cx_ptr = cx.as_ptr();
         unsafe {
-            let order = palloc_typed::<u64>((m as usize).max(1))?;
-            let body = (|| -> Result<(), SiftError> {
-                self.read_idx(col, rows, m, cx, true, vec)?;
-                let (codes, mut n) = (vec.codes as *mut u32, 0usize);
-                for k in 0..m {
-                    if !(!vec.nulls.is_null() && bit_test(vec.nulls, k)) {
-                        *order.add(n) = ((*codes.add(k as usize) as u64) << 32) | (k as u64);
-                        n += 1;
-                    }
+            self.read_idx(col, rows, m, cx, true, vec)?;
+            let codes = opt_slice_mut(vec.codes.cast_mut(), vec.n as usize);
+            let mut order = PgVec::with_capacity_in(cx, codes.len())?;
+            for (k, &code) in codes.iter().enumerate() {
+                if vec.nulls.is_null() || !bit_test(vec.nulls, k as u32) {
+                    order.push((u64::from(code) << 32) | k as u64)?;
                 }
-                crate::guard::opt_slice_mut(order, n).sort_unstable();
-                let off = alloc_in_typed::<u32>(cx_ptr, n + 1)?;
-                let (mut sb_buf, mut sb_len, mut sb_cap, mut d) = (ptr::null_mut(), 0usize, 0usize, 0u32);
-                let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
-                let seg = self.cu().seg;
-                for i in 0..n {
-                    let cur = *order.add(i);
-                    if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {
-                        let (mut slen, mut s) = (0u32, ptr::null());
-                        cseg_dict_get_try(
-                            Segment::from_raw(seg),
-                            col,
-                            (cur >> 32) as u32,
-                            &mut slen,
-                            buf.as_mut_ptr() as *mut c_char,
-                            &mut s,
-                        )?;
-                        *off.add(d as usize) = sb_len as u32;
-                        d += 1;
-                        host_result!(sb_append_try(cx_ptr, &mut sb_buf, &mut sb_len, &mut sb_cap, s, slen))?;
-                    }
-                    *codes.add(cur as u32 as usize) = d - 1;
+            }
+            order.sort_unstable();
+            let mut bytes = PgVec::new_in(cx);
+            let mut offsets = PgVec::with_capacity_in(cx, order.len() + 1)?;
+            let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
+            let mut previous = None;
+            for &cur in order.iter() {
+                let code = (cur >> 32) as u32;
+                if previous != Some(code) {
+                    offsets.push(bytes.len() as u32)?;
+                    append_dict_entry(&mut bytes, Segment::from_raw(self.cu().seg), col, code, &mut buf)?;
+                    previous = Some(code);
                 }
-                *off.add(d as usize) = sb_len as u32;
-                let dict = alloc_zero_in_typed::<SiftColDictC>(cx_ptr, 1)?;
-                (*dict).n = d;
-                (*dict).off = off;
-                (*dict).bytes = if sb_buf.is_null() { EMPTY_CSTR.as_ptr() as *const c_char } else { sb_buf };
-                vec.dict = dict;
-                Ok(())
-            })();
-            pg_free(order);
-            body
+                codes[cur as u32 as usize] = offsets.len() as u32 - 1;
+            }
+            let dict = alloc_zero_in_typed::<SiftColDictC>(cx.as_ptr(), 1)?;
+            (*dict).n = offsets.len() as u32;
+            offsets.push(bytes.len() as u32)?;
+            bytes.push(0)?;
+            (*dict).off = offsets.into_slice()?.leak().as_ptr();
+            (*dict).bytes = bytes.into_slice()?.leak().as_ptr().cast();
+            vec.dict = dict;
+            Ok(())
         }
     }
 }

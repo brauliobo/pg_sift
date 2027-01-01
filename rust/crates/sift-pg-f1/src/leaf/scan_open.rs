@@ -23,7 +23,7 @@ use crate::table::col::dict::{SiftCDictC, SiftColValueC};
 use crate::tomb::iter::TombKeyWalk;
 use crate::tomb::verdict::tomb_verdict;
 use crate::track::transaction_hooks::sift_r3_trk_xid_is_current;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -39,51 +39,6 @@ pub(crate) unsafe fn cdict_match_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::cdict_match(d.cast(), i64::from(op), c_val.cast(), lut.cast(), err) }.0
-}
-pub(crate) unsafe fn sb_append_try(
-    cx: *mut HostMemCtx,
-    buf: &mut *mut c_char,
-    len: &mut usize,
-    cap: &mut usize,
-    s: *const c_char,
-    slen: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cur_len = *len;
-    let cur_cap = *cap;
-    let sl = slen as usize;
-    let need = cur_len + sl + 1;
-    if need > cur_cap {
-        let base = if cur_cap != 0 { cur_cap * 2 } else { 256 };
-        let ncap = if base >= need { base } else { base << need.div_ceil(base).next_power_of_two().trailing_zeros() };
-        let cur_buf = *buf;
-        let new_p = if cur_buf.is_null() {
-            let mut raw = ptr::null_mut();
-            let st = unsafe { sift_cpg_palloc(cx, ncap, false, &mut raw, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            raw
-        } else {
-            let p = unsafe { crate::c::sift_host_realloc(cur_buf.cast(), ptr::null_mut(), ncap, err) };
-            if p.is_null() {
-                return if err.status != 0 { SiftStatus::from_u32(err.status) } else { SiftStatus::ErrOom };
-            }
-            p.cast()
-        };
-
-        *buf = new_p.cast();
-        *cap = ncap;
-    }
-    let dst = *buf;
-    if sl > 0 {
-        unsafe { sift_pg_base::guard::copy_opt(s.cast::<u8>(), dst.cast::<u8>().add(cur_len), sl) };
-    }
-    unsafe {
-        *len = cur_len + sl;
-        opt_slice_mut(dst, cur_len + sl + 1)[cur_len + sl] = 0;
-    }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     seg: Segment<'_>,
@@ -295,7 +250,7 @@ pub(crate) unsafe fn open_table_pg_try(
                     if (&*(&*seg_p).schema).hash != shash {
                         return sift_pg_base::guard::call_host(|eb| {
                             invariant_fail_try(
-                                c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
+                                c"sift_table: a segment holds another layout than its directory entry names",
                                 eb,
                             )
                         });

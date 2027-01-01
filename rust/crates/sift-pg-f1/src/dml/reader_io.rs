@@ -525,7 +525,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
             let Some((p, col)) = unit_part_col(u, leaf) else {
                 return Ok(false);
             };
-            crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx.as_ptr(), pr.cast())
+            crate::reader::unit::f1_unit_presence_impl(&p.unit, col, hcx, &mut *pr.cast())
         })
     }
 }
@@ -553,7 +553,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
             let Some((p, col)) = unit_part_col(&*unit.cast::<SiftSrcUnitC>(), dim) else {
                 return Ok(false);
             };
-            crate::reader::unit::f1_seg_hist_impl(&p.unit, col, p.leaf_of_col.as_ptr(), &mut *h.cast())
+            crate::reader::unit::f1_seg_hist_impl(&p.unit, col, Some(&p.leaf_of_col), &mut *h.cast())
         })
     }
 }

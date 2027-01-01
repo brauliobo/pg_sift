@@ -1,6 +1,5 @@
 use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::col_ovf_bit;
-use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -12,10 +11,9 @@ use crate::wbuf::{
     SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK,
     SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC,
     WbufKeyC, flag_overflow_try, flag_ref_try, get_varint_slice, invalidate_plans_try, lane_lock_tail_try,
-    lane_refresh_try, recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
+    lane_refresh_try, recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, wbuf_write_row_impl,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
@@ -303,33 +301,6 @@ pub(crate) struct RowWriteSpec<'a> {
     pub(crate) payload: &'a [u8],
     pub(crate) key: Option<&'a WbufKeyC>,
 }
-pub(crate) fn wbuf_write_row_impl(
-    index: &HostRel,
-    h: &SiftCWbufHintC,
-    spec: &RowWriteSpec<'_>,
-) -> Result<(bool, u32), SiftError> {
-    let limit = wbuf_limit_pages(index);
-    let mut tail = 0u32;
-    let key_ptr = spec.key.map_or(ptr::null(), ptr::from_ref);
-    let crossed = host_out(false, |output, err| unsafe {
-        write_row_try(
-            index,
-            h,
-            spec.lane,
-            spec.cur_buf,
-            &spec.tid,
-            spec.flags,
-            spec.payload.as_ptr(),
-            spec.payload.len(),
-            key_ptr,
-            limit,
-            &mut tail,
-            output,
-            err,
-        )
-    })?;
-    Ok((crossed, tail))
-}
 pub(super) fn lock_lane_tail_ref(
     index: &HostRel,
     href: &mut SiftCWbufHintC,
@@ -338,7 +309,7 @@ pub(super) fn lock_lane_tail_ref(
     if has_ref {
         wbuf_flag_ref_impl(index, href)?;
     }
-    let (l, b) = unsafe { lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr())? };
+    let (l, b) = unsafe { lane_lock_tail_try(index, href.seg_gen, &href.tail)? };
     if b != 0 {
         return Ok(Some((l, b)));
     }

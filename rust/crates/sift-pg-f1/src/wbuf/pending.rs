@@ -4,13 +4,13 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
     RowWriteSpec, encode_row_vec, lock_lane_tail_ref, wbuf_flag_overflow_impl, wbuf_key_leaf_ref, wbuf_limit_pages,
-    wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl, wbuf_write_row_impl,
+    wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
 };
 use crate::wbuf::{
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC, WbufKeyC,
-    lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try, pend_page_room,
-    pend_write_batch_try, recsize, rel_schema_and_hint, rel_set_hint, rel_tablespace, relid_by_filenumber_try,
-    reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
+    PendingBatch, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC,
+    WbufKeyC, lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try,
+    pend_page_room, recsize, rel_schema_and_hint, rel_set_hint, rel_tablespace, relid_by_filenumber_try,
+    reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room, wbuf_write_row_impl,
 };
 use core::cell::RefCell;
 use core::ptr;
@@ -165,7 +165,7 @@ fn parse_pend_rec(
 fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     unsafe {
         let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
-        let schema = &*rel_schema_and_hint(index, &mut h)?;
+        let schema = rel_schema_and_hint(index, &mut h)?;
         let keyleaf = wbuf_key_leaf_ref(index);
         let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -174,12 +174,11 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
             slot_clear(&mut st, slot_idx);
             res
         });
-        pend_check_slots_try(index, rows.as_ptr(), rows.len())?;
+        pend_check_slots_try(index, &rows)?;
         wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
         let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
         let mut next_rec: Option<(u64, PendRec)> = None;
-        let (mut batch_tids, mut batch_flags, mut batch_pays, mut batch_lens, mut batch_keys) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut batch = PendingBatch::default();
         loop {
             if cur >= total {
                 break;
@@ -216,22 +215,13 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                 h.tail[lane as usize] = tail;
                 cur += PEND_HEAD + first.stored;
             } else {
-                batch_tids.clear();
-                batch_flags.clear();
-                batch_pays.clear();
-                batch_lens.clear();
-                batch_keys.clear();
                 let mut push_rec = |rec: &PendRec| {
-                    batch_tids.push(rec.tid);
-                    batch_flags.push(rec.flags);
-                    batch_pays.push(rows[rec.off..].as_ptr());
-                    batch_lens.push(rec.len);
                     let key = if has_keys {
                         wbuf_payload_key(schema, keyleaf, rec.flags, &rows[rec.off..rec.off + rec.stored])
                     } else {
                         WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 }
                     };
-                    batch_keys.push(key);
+                    batch.push(rec.tid, rec.flags, &rows[rec.off..rec.off + rec.len], key);
                 };
                 push_rec(&first);
                 room -= recsize(first.len);
@@ -249,18 +239,7 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                     room -= recsize(r.len);
                     end += PEND_HEAD + r.stored;
                 }
-                let tail = pend_write_batch_try(
-                    index,
-                    tailbuf,
-                    wbuf_hs(h.format),
-                    batch_tids.as_ptr(),
-                    batch_flags.as_ptr(),
-                    batch_pays.as_ptr(),
-                    batch_lens.as_ptr(),
-                    batch_keys.as_ptr(),
-                    has_keys,
-                    batch_tids.len() as i32,
-                )?;
+                let tail = batch.write(index, tailbuf, wbuf_hs(h.format), has_keys)?;
                 h.tail[lane as usize] = tail;
                 cur = end;
             }
@@ -458,5 +437,5 @@ pub unsafe fn sift_rs_cwbuf_flag_sealed(
     entry: *const SiftSegEntryC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(&*index, entry)) }
+    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(&*index, &*entry)) }
 }

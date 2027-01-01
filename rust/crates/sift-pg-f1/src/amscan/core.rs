@@ -187,7 +187,7 @@ pub(crate) unsafe fn unordered_batch_impl(
         }
         let want_nfast = if !vals2.is_null() { 2 } else { 1 };
         if !so.funit || so.nfast != want_nfast {
-            return Err(host_fail(|eb| invariant_fail_try(c"ordered scan expects fixed-size fast batch".as_ptr(), eb)));
+            return Err(host_fail(|eb| invariant_fail_try(c"ordered scan expects fixed-size fast batch", eb)));
         }
         *n = so.n;
         *tids = so.tids;
@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_col_ammarkpos(scan: &HostIndexScan, err: &mut SiftErrBuf) 
     unsafe {
         let so = &*scan_fields(scan).0;
         if !so.ordered {
-            return invariant_fail_try(c"only ordered scan marks position".as_ptr(), err);
+            return invariant_fail_try(c"only ordered scan marks position", err);
         }
         sift_col_ordered_mark(so);
         SiftStatus::Ok
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_col_amrestrpos(scan: &HostIndexScan, err: &mut SiftErrBuf)
     unsafe {
         let so = &*scan_fields(scan).0;
         if !so.ordered {
-            return invariant_fail_try(c"only ordered scan restores position".as_ptr(), err);
+            return invariant_fail_try(c"only ordered scan restores position", err);
         }
         sift_col_ordered_restore(so);
         SiftStatus::Ok

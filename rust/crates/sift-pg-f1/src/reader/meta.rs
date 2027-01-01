@@ -12,7 +12,8 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SCOPE,
@@ -21,6 +22,8 @@ use sift_abi::col::{
 };
 use sift_abi::pg::NAMEDATALEN;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 use std::collections::HashMap;
 #[derive(Default)]
 struct LayoutMemoCache {
@@ -60,48 +63,33 @@ fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
 fn leaf_hidden(def: &SiftColDef) -> bool {
     (def.lane > 0 && !def_arrlen_lane(def)) || (def.flags & SIFT_COLD_FOUND) != 0
 }
-unsafe fn path_below(path_ptr: *const c_char, att_ptr: *const c_char) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let (path, att) = (sift_pg_base::cstr::cstr_bytes(path_ptr), sift_pg_base::cstr::cstr_bytes(att_ptr));
-        if path.is_empty() {
-            return Ok(ptr::null_mut());
-        }
-        if !path.starts_with(att) {
-            return Err(invariant_err(format!(
-                "sift: leaf path \"{}\" does not start with its attribute \"{}\"",
-                String::from_utf8_lossy(path),
-                String::from_utf8_lossy(att)
-            )));
-        }
-        let mut keys: *mut sift_abi::PgList = ptr::null_mut();
-        let mut cur = Vec::<u8>::new();
-        let mut p = att.len();
-        loop {
-            if p >= path.len() {
-                break;
-            }
-            let ch = path[p];
-            if ch == b'.' || (ch == b'-' && p + 1 < path.len() && path[p + 1] == b'>') || ch == b'[' || ch == b'#' {
-                if !cur.is_empty() {
-                    keys = list_append_str_try(keys, cur.as_ptr().cast(), cur.len())?;
-                    cur.clear();
-                }
-                if ch == b'[' || ch == b'#' {
-                    break;
-                }
-                p += if ch == b'.' { 1 } else { 2 };
-            } else if ch == b'*' {
-                break;
-            } else {
-                cur.push(ch);
-                p += 1;
-            }
-        }
-        if !cur.is_empty() {
-            keys = list_append_str_try(keys, cur.as_ptr().cast(), cur.len())?;
-        }
-        Ok(keys.cast())
+unsafe fn path_below(path: &[u8], att: &[u8], leaf: &mut SiftSrcLeafC) -> Result<(), SiftError> {
+    if path.is_empty() {
+        leaf.path = ptr::null_mut();
+        return Ok(());
     }
+    let Some(mut rest) = path.strip_prefix(att) else {
+        return Err(invariant_err(format!(
+            "sift: leaf path \"{}\" does not start with its attribute \"{}\"",
+            String::from_utf8_lossy(path),
+            String::from_utf8_lossy(att)
+        )));
+    };
+    let mut keys = ptr::null_mut();
+    while !rest.is_empty() {
+        let n = rest
+            .iter()
+            .enumerate()
+            .position(|(at, &ch)| matches!(ch, b'.' | b'[' | b'#' | b'*') || rest[at..].starts_with(b"->"))
+            .unwrap_or(rest.len());
+        if n > 0 {
+            keys = unsafe { list_append_str_try(keys, &rest[..n])? };
+        }
+        let Some(next) = rest[n..].strip_prefix(b".").or_else(|| rest[n..].strip_prefix(b"->")) else { break };
+        rest = next;
+    }
+    leaf.path = keys.cast();
+    Ok(())
 }
 fn copy_cstr_buf(src: &[u8], dst: &mut [c_char; NAMEDATALEN]) {
     dst.fill(0);
@@ -122,25 +110,18 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
-fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
-    unsafe {
-        let dst = (pg_alloc(ptr::null_mut(), bytes.len() + 1, 1, false)?) as *mut u8;
-        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-        Ok(dst.cast())
-    }
-}
 pub(crate) unsafe fn src_def_leaf_impl(
-    cols: *const SiftColDef,
-    i: c_int,
-    desc: *const sift_abi::PgTupleDesc,
+    cols: &[SiftColDef],
+    i: usize,
+    desc: &sift_abi::PgTupleDesc,
     l: &mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let def = &*cols.add(i as usize);
-        let att_ptr = tupdesc_attname(desc.cast(), c_int::from(def.attno));
+        let def = &cols[i];
+        let att = tupdesc_attname(desc, c_int::from(def.attno));
         let path_bytes = sift_pg_base::cstr::cstr_bytes(def.path);
         let is_map = if def.parent >= 0 {
-            let ppath = sift_pg_base::cstr::cstr_bytes((*cols.add(def.parent as usize)).path);
+            let ppath = sift_pg_base::cstr::cstr_bytes(cols[def.parent as usize].path);
             contains_bytes(ppath, b".*")
         } else {
             false
@@ -162,18 +143,16 @@ pub(crate) unsafe fn src_def_leaf_impl(
         if def.kind == SIFT_COLK_GROUP {
             l.kind = if contains_bytes(path_bytes, b".*") { SCL_OBJECT } else { SCL_ARRAY };
             l.vtype = SCV_I32;
-            l.path = path_below(def.path, att_ptr)?.cast();
+            path_below(path_bytes, att, l)?;
         } else {
             l.kind = SCL_SCALAR;
-            let shape_lane = def.lane > 0
-                && i >= c_int::from(def.lane)
-                && (*cols.add((i - c_int::from(def.lane)) as usize)).shape() != 0;
+            let shape_lane = def.lane > 0 && i >= def.lane as usize && cols[i - def.lane as usize].shape() != 0;
             l.vtype = if def.store == SIFT_COLS_VAR || shape_lane { SCV_I64 } else { leaf_vtype(def)? };
             l.lossy |= def.store == SIFT_COLS_VAR;
             if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {
-                l.path = path_below(def.path, att_ptr)?.cast();
+                path_below(path_bytes, att, l)?;
             } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
-                let list = list_append_str_try(ptr::null_mut(), path_bytes.as_ptr().cast(), path_bytes.len())?;
+                let list = list_append_str_try(ptr::null_mut(), path_bytes)?;
                 l.path = list.cast();
             }
             if is_map {
@@ -188,44 +167,37 @@ pub(crate) unsafe fn src_def_leaf_impl(
             }
         }
         l.colpath = if l.kind != SCL_SCALAR || !l.path.is_null() || l.parent >= 0 {
-            pg_strdup_bytes(path_bytes)?
+            sift_pg_base::pg::pstrdup_bytes_in_checked(ptr::null_mut(), path_bytes)?
         } else {
             ptr::null()
         };
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_src_def_leaf(
-    cols: *const SiftColDef,
-    i: c_int,
-    desc: *const sift_abi::PgTupleDesc,
-    l: *mut SiftSrcLeafC,
-) -> Result<(), SiftError> {
-    unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
-}
-unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
+unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let (heapoid, natts, ncols, cols, tupdesc) = index_meta_copy_try(index)?;
         let lay = pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
-        let mut attexprs: *mut c_void = ptr::null_mut();
+        let mut attexprs = ptr::null_mut();
         for a in 1..=natts {
             let expr = col_att_expr_try(index, a)?;
-            attexprs = list_append_ptr_try(attexprs.cast(), expr)?.cast();
+            attexprs = list_append_ptr_try(attexprs, expr)?;
         }
-        (*lay).attexprs = attexprs.cast();
+        (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
         let leaf_arr = pg_alloc(ptr::null_mut(), (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)?
             as *mut SiftSrcLeafC;
         (*lay).leaf = leaf_arr;
-        for i in 0..ncols {
-            src_def_leaf_impl(cols, i, tupdesc.cast(), &mut *leaf_arr.add(i as usize))?;
+        let cols = opt_slice(cols, ncols as usize);
+        for i in 0..cols.len() {
+            src_def_leaf_impl(cols, i, &*tupdesc, &mut *leaf_arr.add(i))?;
         }
-        Ok(lay)
+        PgRef::from_raw(lay).ok_or_else(|| invariant_err("missing source layout"))
     }
 }
-pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
+pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
@@ -241,7 +213,7 @@ pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<*mu
                 cache.plan = plan;
                 return None;
             }
-            cache.entries.get(&oid).and_then(|&(v, p)| if v == inval { Some(p) } else { None })
+            cache.entries.get(&oid).and_then(|&(v, p)| if v == inval { PgRef::from_raw(p) } else { None })
         }) {
             return Ok(hit);
         }
@@ -255,7 +227,7 @@ pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<*mu
                 cache.entries.clear();
                 cache.plan = plan;
             }
-            cache.entries.insert(oid, (inval, lay));
+            cache.entries.insert(oid, (inval, lay.as_ptr()));
         });
         Ok(lay)
     }
@@ -265,86 +237,80 @@ fn max_layout_leaves() -> usize {
     let lim = f1_limit(c"layout_leaves", SIFT_COLSRC_MAX_LEAVES as i64);
     (lim.max(0) as usize).min(SIFT_COLSRC_MAX_LEAVES)
 }
-pub unsafe fn sift_src_leaf_stats(
-    cols: *const SiftColDef,
-    ncols: c_int,
-    ls_base: *const SiftColLeafStatsC,
-    wovf: *const bool,
-    wjnull: *const bool,
-    st: *mut SiftSrcStatsC,
+pub(crate) fn sift_src_leaf_stats(
+    cols: &[SiftColDef],
+    ls_arr: &[SiftColLeafStatsC],
+    wovf: &[bool],
+    wjnull: &[bool],
+    st: &mut SiftSrcStatsC,
 ) {
-    unsafe {
-        let max_leaves = max_layout_leaves();
-        let n = (ncols.max(0) as usize).min(max_leaves);
-        let st = &mut *st;
-        let ls_arr = ls_base as *const SiftColLeafStatsC;
-        for i in 0..n {
-            let def = &*cols.add(i);
-            let ls = &*ls_arr.add(i);
-            let nonnull = ls.nvals - ls.nnull;
-            st.ovf[i] = (ls.has_ovf || *wovf.add(i)) && def.col_type != SIFT_COLT_NUMERIC;
-            st.nokinds[i] = ls.nokinds;
-            st.null_frac[i] = if ls.nvals > 0.0 { (ls.nnull / ls.nvals).min(1.0) } else { 0.0 };
-            st.rootless[i] = if ls.nvals > 0.0 { ls.rootless * ls.nnull / ls.nvals } else { ls.rootless };
-            st.jnull[i] = ls.has_jnull || ls.nokinds || *wjnull.add(i);
-            if def.kind == SIFT_COLK_GROUP {
-                st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 { ls.sum / ls.nvals } else { 0.0 };
-                if ls.has_range && ls.max >= ls.min {
-                    st.min[i] = ls.min as f64;
-                    st.max[i] = ls.max as f64;
-                } else {
-                    st.min[i] = 0.0;
-                    st.max[i] = 0.0;
-                }
-                continue;
-            }
-            if ls.set_units > 0.0 {
-                st.set_cover[i] = ls.set_units / ls.set_sampled;
-                st.set_keys[i] = ls.set_keys / ls.set_units;
-            }
-            st.head_cover[i] = if ls.nunits > 0.0 { (ls.head_units / ls.nunits).min(1.0) } else { 0.0 };
-            st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 { ls.gord_free_rows } else { 0.0 };
-            st.gord_cover[i] = if ls.nvals > 0.0 {
-                ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i]) / ls.nvals).min(1.0)
-            } else {
-                0.0
-            };
-            st.gord_coll[i] = ls.gord_coll;
-            st.gord_group[i] =
-                if ls.nvals > 0.0 && ls.gord_grp_rows > 0.0 && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals {
-                    ls.gord_gcol
-                } else {
-                    -1
-                };
-            if def.store == SIFT_COLS_STR && !ls.inl {
-                st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
-            } else if def.store == SIFT_COLS_INT && ls.has_range && nonnull > 0.0 && !leaf_wide(def) {
-                let span = (ls.max as f64) - (ls.min as f64) + 1.0;
-                st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
+    let n = cols.len().min(max_layout_leaves());
+    for i in 0..n {
+        let def = &cols[i];
+        let ls = &ls_arr[i];
+        let nonnull = ls.nvals - ls.nnull;
+        st.ovf[i] = (ls.has_ovf || wovf[i]) && def.col_type != SIFT_COLT_NUMERIC;
+        st.nokinds[i] = ls.nokinds;
+        st.null_frac[i] = if ls.nvals > 0.0 { (ls.nnull / ls.nvals).min(1.0) } else { 0.0 };
+        st.rootless[i] = if ls.nvals > 0.0 { ls.rootless * ls.nnull / ls.nvals } else { ls.rootless };
+        st.jnull[i] = ls.has_jnull || ls.nokinds || wjnull[i];
+        if def.kind == SIFT_COLK_GROUP {
+            st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 { ls.sum / ls.nvals } else { 0.0 };
+            if ls.has_range && ls.max >= ls.min {
                 st.min[i] = ls.min as f64;
                 st.max[i] = ls.max as f64;
+            } else {
+                st.min[i] = 0.0;
+                st.max[i] = 0.0;
             }
+            continue;
         }
-        for i in 0..n {
-            let ls = &*ls_arr.add(i);
-            if st.ovf[i] && ls.novf > 0.0 {
-                let parent = (*cols.add(i)).parent;
-                let elems = if parent >= 0 { st.elems_per_row[parent as usize].max(1.0) } else { 1.0 };
-                let share = if ls.ovf_vals > 0.0 { (ls.ovf_slots / ls.ovf_vals * elems).min(1.0) } else { 1.0 };
-                st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
-            }
+        if ls.set_units > 0.0 {
+            st.set_cover[i] = ls.set_units / ls.set_sampled;
+            st.set_keys[i] = ls.set_keys / ls.set_units;
         }
-        for j in 0..n {
-            let ls_j = &*ls_arr.add(j);
-            let gi = ls_j.gord_gcol;
-            if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
-                let giu = gi as usize;
-                let ls_g = &*ls_arr.add(giu);
-                if ls_g.nnull == 0.0 && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals {
-                    st.gord_bygroup[giu] = true;
-                    if ls_j.gord_free_rows > st.gord_free[giu] {
-                        st.gord_free[giu] = ls_j.gord_free_rows;
-                    }
+        st.head_cover[i] = if ls.nunits > 0.0 { (ls.head_units / ls.nunits).min(1.0) } else { 0.0 };
+        st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 { ls.gord_free_rows } else { 0.0 };
+        st.gord_cover[i] = if ls.nvals > 0.0 {
+            ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i]) / ls.nvals).min(1.0)
+        } else {
+            0.0
+        };
+        st.gord_coll[i] = ls.gord_coll;
+        st.gord_group[i] =
+            if ls.nvals > 0.0 && ls.gord_grp_rows > 0.0 && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals {
+                ls.gord_gcol
+            } else {
+                -1
+            };
+        if def.store == SIFT_COLS_STR && !ls.inl {
+            st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
+        } else if def.store == SIFT_COLS_INT && ls.has_range && nonnull > 0.0 && !leaf_wide(def) {
+            let span = (ls.max as f64) - (ls.min as f64) + 1.0;
+            st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
+            st.min[i] = ls.min as f64;
+            st.max[i] = ls.max as f64;
+        }
+    }
+    for i in 0..n {
+        let ls = &ls_arr[i];
+        if st.ovf[i] && ls.novf > 0.0 {
+            let parent = cols[i].parent;
+            let elems = if parent >= 0 { st.elems_per_row[parent as usize].max(1.0) } else { 1.0 };
+            let share = if ls.ovf_vals > 0.0 { (ls.ovf_slots / ls.ovf_vals * elems).min(1.0) } else { 1.0 };
+            st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
+        }
+    }
+    for j in 0..n {
+        let ls_j = &ls_arr[j];
+        let gi = ls_j.gord_gcol;
+        if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
+            let giu = gi as usize;
+            let ls_g = &ls_arr[giu];
+            if ls_g.nnull == 0.0 && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals {
+                st.gord_bygroup[giu] = true;
+                if ls_j.gord_free_rows > st.gord_free[giu] {
+                    st.gord_free[giu] = ls_j.gord_free_rows;
                 }
             }
         }
@@ -352,17 +318,19 @@ pub unsafe fn sift_src_leaf_stats(
 }
 unsafe fn fetch_col_index_meta(
     index: &sift_abi::HostRel,
-) -> Result<(SiftColLeafMemoC, c_int, *const SiftColDef, SiftColIndexStatsC), SiftError> {
+) -> Result<(SiftColLeafMemoC, &[SiftColDef], SiftColIndexStatsC), SiftError> {
     let mut memo = SiftColLeafMemoC { leaves: ptr::null(), scope_leaves: ptr::null() };
     let mut stats = SiftColIndexStatsC::default();
     let (ncols, cols) = unsafe { col_index_meta_try(index, &mut memo, (&raw mut stats).cast::<[u8; 80]>())? };
-    Ok((memo, ncols, cols, stats))
+    Ok((memo, unsafe { opt_slice(cols, ncols.max(0) as usize) }, stats))
 }
-pub(crate) unsafe fn f1_idx_stats_impl(index: &sift_abi::HostRel, st: *mut SiftSrcStatsC) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_idx_stats_impl(
+    index: &sift_abi::HostRel,
+    st: &mut MaybeUninit<SiftSrcStatsC>,
+) -> Result<(), SiftError> {
     unsafe {
-        let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
-        sift_pg_base::zero::zero_slice(st, 1);
-        let st_ref = &mut *st;
+        let (memo, cols, stats) = fetch_col_index_meta(index)?;
+        let st_ref = crate::common::init_zero(st);
         st_ref.nrows = stats.nrows as f64;
         st_ref.nunits = f64::from(stats.nunits);
         st_ref.bytes = stats.bytes as f64;
@@ -371,7 +339,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(index: &sift_abi::HostRel, st: *mut SiftS
         st_ref.exact_frac =
             (1.0 - stats.keyed_frac) * stats.clean_frac + if stats.clean_frac >= 1.0 { stats.keyed_frac } else { 0.0 };
         let max_leaves = max_layout_leaves();
-        let n = (ncols.max(0) as usize).min(max_leaves);
+        let n = cols.len().min(max_leaves);
         let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
         let mut wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
         for i in 0..n {
@@ -379,7 +347,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(index: &sift_abi::HostRel, st: *mut SiftS
             wovf[i] = (stats.wbuf_ovf & bit) != 0;
             wjnull[i] = (stats.wbuf_jnull & bit) != 0;
         }
-        sift_src_leaf_stats(cols, ncols, memo.leaves.cast(), wovf.as_ptr(), wjnull.as_ptr(), st);
+        sift_src_leaf_stats(cols, opt_slice(memo.leaves.cast(), n), &wovf, &wjnull, st_ref);
         for (i, wv) in wovf.iter().enumerate().take(n) {
             if *wv && st_ref.ovf[i] {
                 st_ref.unheld_rows[i] += stats.wbuf_ovf_rows as f64;
@@ -391,24 +359,29 @@ pub(crate) unsafe fn f1_idx_stats_impl(index: &sift_abi::HostRel, st: *mut SiftS
 pub(crate) use self::f1_idx_stats_impl as sift_rs_f1_idx_stats;
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
     index: &sift_abi::HostRel,
-    st: *mut SiftSrcStatsC,
-    out: *mut bool,
+    st: &mut MaybeUninit<SiftSrcStatsC>,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
+        let (memo, cols, stats) = fetch_col_index_meta(index)?;
         if memo.scope_leaves.is_null() {
             *out = false;
             return Ok(());
         }
-        sift_pg_base::zero::zero_slice(st, 1);
         let clean_frac = stats.clean_frac;
-        let st_ref = &mut *st;
+        let st_ref = crate::common::init_zero(st);
         st_ref.scope = true;
-        let has_time = sift_scope_time_leaf(cols, ncols) >= 0;
+        let has_time = sift_scope_time_leaf(cols.as_ptr(), cols.len() as c_int) >= 0;
         st_ref.exact_frac = if has_time || clean_frac >= 1.0 { clean_frac } else { 0.0 };
         let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
         let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
-        sift_src_leaf_stats(cols, ncols, memo.scope_leaves.cast(), wovf.as_ptr(), wjnull.as_ptr(), st);
+        sift_src_leaf_stats(
+            cols,
+            opt_slice(memo.scope_leaves.cast(), cols.len().min(max_layout_leaves())),
+            &wovf,
+            &wjnull,
+            st_ref,
+        );
         *out = true;
         Ok(())
     }

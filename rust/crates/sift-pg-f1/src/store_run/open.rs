@@ -26,8 +26,15 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         let mut keys: SiftKeyRangeC = sift_pg_base::zero::FromZeros::new_zeroed();
         let index = &*rels.rel;
         let has_keys = nbound > 0 && open_reader_key_range_try(index, bounds.as_ptr(), nbound, sp, &mut keys)?;
-        let keys_ptr = if has_keys { ptr::from_ref(&keys) } else { ptr::null() };
-        sp.src = f1_idx_open_keys_impl(&*rels.heap, index, snap, cx, view, keys_ptr)?.cast();
+        sp.src = ptr::from_mut(f1_idx_open_keys_impl(
+            &*rels.heap,
+            index,
+            snap.as_ref(),
+            McxtRef::from_raw(cx),
+            sift_pg_base::pg::borrow::PgRef::from_raw(view.cast()),
+            has_keys.then_some(&keys),
+        )?)
+        .cast();
         Ok(())
     }
 }

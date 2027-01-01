@@ -135,39 +135,31 @@ pub unsafe fn sift_rs_col_read_text(
                 let sel_arg =
                     (!sel.is_null()).then(|| (opt_slice((*sel).bits, (*sel).nwords as usize), (*sel).n, (*sel).count));
                 r.read_sel(col, sel_arg, arena, lazy, &mut c)?;
-                let (mut sb_buf, mut sb_len, mut sb_cap) = (ptr::null_mut(), 0usize, 0usize);
+                let mut bytes = PgVec::new_in(arena);
                 let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
                 let seg = r.cu().seg;
                 for k in 0..m {
-                    let (mut s, mut slen) = (EMPTY_CSTR.as_ptr() as *const c_char, 0u32);
                     if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                         let code = *c.codes.add(k as usize);
                         if lazy {
-                            cseg_dict_get_try(
-                                Segment::from_raw(seg),
-                                col,
-                                code,
-                                &mut slen,
-                                buf.as_mut_ptr() as *mut c_char,
-                                &mut s,
-                            )?;
+                            append_dict_entry(&mut bytes, Segment::from_raw(seg), col, code, &mut buf)?;
                         } else {
                             let d = &*c.dict;
                             let o0 = *d.off.add(code as usize);
                             let o1 = *d.off.add(code as usize + 1);
-                            s = d.bytes.add(o0 as usize);
-                            slen = o1 - o0;
+                            let data = d.bytes.cast::<u8>().add(o0 as usize);
+                            bytes.extend_from_slice(opt_slice(data, (o1 - o0) as usize))?;
                         }
                     }
-                    host_result!(sb_append_try(arena_ptr, &mut sb_buf, &mut sb_len, &mut sb_cap, s, slen))?;
-                    *vo.add(k as usize + 1) = sb_len as u64;
+                    *vo.add(k as usize + 1) = bytes.len() as u64;
                 }
+                bytes.push(0)?;
                 *vec = c;
                 (*vec).store = i32::from(SIFT_COLS_VAR);
                 (*vec).codes = ptr::null();
                 (*vec).dict = ptr::null();
                 (*vec).voff = vo;
-                (*vec).vbytes = if sb_buf.is_null() { EMPTY_CSTR.as_ptr() as *const c_char } else { sb_buf };
+                (*vec).vbytes = bytes.into_slice()?.leak().as_ptr().cast();
                 Ok(())
             })(),
         )
@@ -274,9 +266,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     }
                 };
                 if !fits {
-                    return Err(host_fail(|eb| {
-                        invariant_fail_try(c"sift_col: leaf cannot be read as lane".as_ptr(), eb)
-                    }));
+                    return Err(host_fail(|eb| invariant_fail_try(c"sift_col: leaf cannot be read as lane", eb)));
                 }
                 if lane == SIFT_COLL_CODE {
                     let mut lazy_ok = false;
@@ -298,7 +288,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     (*info).ovf = !(*g).ovf.is_null();
                 } else if let Some(c) = r.chunk(col)? {
                     if c.n != n {
-                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch".as_ptr(), eb)));
+                        return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
                     }
                     let n = n as usize;
                     match lane {

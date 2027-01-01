@@ -295,7 +295,7 @@ unsafe fn gkept_context() -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
         if cxt.is_null() {
-            cxt = cache_create_context_try(c"sift cache write buffer orders".as_ptr())?;
+            cxt = cache_create_context_try(c"sift cache write buffer orders")?;
             GKEPT_CXT.store(cxt, Ordering::Relaxed);
             gkept_register();
         }

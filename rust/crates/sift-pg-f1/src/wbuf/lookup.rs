@@ -206,7 +206,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
             return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-        let cx = allocset_cache_try(parent, c"sift cache write buffer leaf".as_ptr())?;
+        let cx = allocset_cache_try(parent, c"sift cache write buffer leaf")?;
         let ptr_lf = pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
         let lfr = &mut *ptr_lf;
         lfr.cx = cx;
@@ -410,7 +410,10 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         crate::guard::run_ffi(err, || {
             wbuf_flush_for_read_impl(&*index)?;
             let hs = wbuf_hs(u16::from((*entry).format));
-            sift_pg_base::guard::write_opt(out, lane_bulkdelete_try(&*index, entry, hs, cb, cbstate, stats)?);
+            sift_pg_base::guard::write_opt(
+                out,
+                lane_bulkdelete_try(&*index, &*entry, hs, crate::bm25::bm25::DeadRows(cb, cbstate), stats)?,
+            );
             Ok(())
         })
     }
@@ -423,7 +426,10 @@ pub unsafe fn sift_rs_cwbuf_pages(
 ) -> Result<(), SiftError> {
     unsafe {
         wbuf_flush_for_read_impl(&*index)?;
-        lane_extents_try(&*index, entry, n, out)
+        let (count, extents) = lane_extents_try(&*index, &*entry)?;
+        *n = count;
+        *out = extents.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_cwbuf_summary(
@@ -436,7 +442,7 @@ pub unsafe fn sift_rs_cwbuf_summary(
         let (idx, eref) = (&*index, &*entry);
         wbuf_flush_for_read_impl(idx)?;
         let nr = wbuf_count_rows_impl(idx, eref, false)?;
-        let np = lane_npages_try(&*index, entry)?;
+        let np = lane_npages_try(idx, eref)?;
         sift_pg_base::guard::write_opt(nrows, nr);
         sift_pg_base::guard::write_opt(npages, 1 + np);
         Ok(())
@@ -502,7 +508,7 @@ pub unsafe fn sift_rs_cwbuf_verify(
     unsafe {
         let (idx, eref, sref) = (&*index, &*entry, &*schema);
         wbuf_flush_for_read_impl(idx)?;
-        lane_verify_try(&*index, entry, wbuf_hs(u16::from(eref.format)), schema)?;
+        lane_verify_try(idx, eref, wbuf_hs(u16::from(eref.format)), sref)?;
         let mut r = wbuf_open_impl(idx, eref, sref, None)?;
         let (mut live, mut row, mut deleted) = (0u64, SiftColRowC::default(), false);
         while cwbuf_next_impl(&mut r, &mut row, &mut deleted)? {

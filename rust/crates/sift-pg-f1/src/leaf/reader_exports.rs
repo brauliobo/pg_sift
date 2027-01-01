@@ -36,7 +36,7 @@ pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColS
     };
 }
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(&*index, st, o)) }
+    unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(&*index, &mut *st.cast(), o)) }
 }
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut sift_abi::HostRel,
