@@ -300,15 +300,11 @@ unsafe fn make_unkept_cx(
     unsafe { sift_pg_base::host_result!(sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut())) }?;
     Ok(cx)
 }
-unsafe fn pin_key_base(rel: &HostRel, pin: *mut u8, uc: &mut bool, rh: *mut u32) -> (RelFileLocator, u64, u32) {
-    unsafe {
-        let mut cloc = CRelFileLocator::default();
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
-        let p = &*pin.cast::<CSiftF2PartPin>();
-        *uc = p.uncached.get();
-        let loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-        (loc, p.part_gen, p.desc.header_blk)
-    }
+fn cache_relation(rel: &HostRel) -> (RelFileLocator, u32) {
+    let mut loc = CRelFileLocator::default();
+    let mut hash = 0;
+    unsafe { sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), &mut hash, ptr::null_mut()) };
+    (RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }, hash)
 }
 pub unsafe fn cc_init_host() {
     let cx = init_cache_kind(c"sift cache f2 table chains", &CC_KIND.0, false);

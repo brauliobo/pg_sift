@@ -1,8 +1,6 @@
 use crate::leaf::mvcc::{RowDeletes, predicate_scan_try, row_vis_res};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::handles::SiftPendDelIndex;
-use sift_pg_base::pg::frame::pg_result_out;
 /* ---- MVCC visibility ---- */
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     v: *mut sift_abi::handles::SiftTblVis,
@@ -73,8 +71,8 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
     g: u32,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(rel, ptr::null_mut(), |out| {
-            crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin.cast(), g, out)
+        sift_pg_base::pg::entry::run(rel, || {
+            Ok(crate::f2::gcache::sift_rs_f2_gcache_get(&*rel, &*store, pin.cast(), g)?.cast())
         })
     }
 }
