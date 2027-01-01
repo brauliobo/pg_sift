@@ -76,21 +76,11 @@ impl UnionSemiProbe {
         if self.members.is_none() && sets_answer(snapshot)? {
             if !self.recalled {
                 self.recalled = true;
-                self.members = KeyMembers::recall(
-                    &self.probe.0,
-                    self.scope_ix,
-                    snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
-                    memory,
-                )?;
+                self.members = KeyMembers::recall(&self.probe.0, self.scope_ix, snapshot, memory)?;
             }
             if self.members.is_none() {
                 if self.probed == self.load_after {
-                    self.members = Some(KeyMembers::load(
-                        &self.probe.0,
-                        self.scope_ix,
-                        snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
-                        memory,
-                    )?);
+                    self.members = Some(KeyMembers::load(&self.probe.0, self.scope_ix, snapshot, memory)?);
                 }
                 self.probed += 1;
             }

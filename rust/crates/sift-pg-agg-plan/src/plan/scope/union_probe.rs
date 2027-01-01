@@ -119,14 +119,9 @@ pub fn covers_sorted(
         let index = union_open_scope_ix(p.scope_ix)?;
         if !index.is_null() {
             let memory = unsafe { McxtRef::from_raw(ptr::null_mut::<HostMemCtx>()) };
-            let members = match KeyMembers::recall(
-                p,
-                index,
-                snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
-                memory,
-            )? {
+            let members = match KeyMembers::recall(p, index, snapshot, memory)? {
                 Some(members) => members,
-                None => KeyMembers::load(p, index, snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(), memory)?,
+                None => KeyMembers::load(p, index, snapshot, memory)?,
             };
             index_close(index.cast(), PG_LOCK_ACCESS_SHARE)?;
             return members.cover(live, probe);

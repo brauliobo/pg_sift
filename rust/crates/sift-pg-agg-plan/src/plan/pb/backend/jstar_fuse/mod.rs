@@ -91,25 +91,6 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
     let ti = pg::type_len(type_id)?;
     Ok(datum::type_native(type_id)? || ti > 0)
 }
-pub(crate) fn star_keys<'a>(
-    root: Option<PgRef<'a, PgNode>>,
-    index: Option<PgRef<'a, PgNode>>,
-    keys: Option<PgRef<'a, sys::ScanKeyData>>,
-    node: Option<PgRef<'a, i32>>,
-    mode: u64,
-    count: i64,
-) -> Result<Option<PgRef<'a, sys::ScanKeyData>>, SiftError> {
-    let out = bridge::tail::star_keys(
-        root.map_or(ptr::null_mut(), PgRef::as_ptr),
-        index.map_or(ptr::null_mut(), PgRef::as_ptr),
-        keys.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-        node.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-        mode,
-        count,
-    )?;
-    // SAFETY: `star_keys` returns null or a live `ScanKeyData` array.
-    Ok(unsafe { PgRef::from_raw(out.cast()) })
-}
 pub(crate) fn series_plan(
     p: Option<PgRef<'_, PgNode>>,
     sr: Option<PgRef<'_, PgNode>>,

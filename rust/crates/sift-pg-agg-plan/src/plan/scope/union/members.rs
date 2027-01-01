@@ -7,7 +7,7 @@ use crate::plan::scope::pg::{cat, exec};
 use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use core::ptr::NonNull;
 use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::{HostMemCtx, HostSnap, PgNode};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -70,9 +70,10 @@ impl KeyMembers {
     pub(crate) fn recall(
         probe: &CSiftScopeUnionProbe,
         scope_ix: *mut PgNode,
-        snapshot: *mut PgNode,
+        snapshot: Option<&HostSnap>,
         memory: McxtRef<'_>,
     ) -> Result<Option<Self>, SiftError> {
+        let snapshot = snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr);
         let Some(memo) = find_memo(probe)? else {
             return Ok(None);
         };
@@ -112,9 +113,10 @@ impl KeyMembers {
     pub(crate) fn load(
         probe: &CSiftScopeUnionProbe,
         scope_ix: *mut PgNode,
-        snapshot: *mut PgNode,
+        snapshot: Option<&HostSnap>,
         memory: McxtRef<'_>,
     ) -> Result<Self, SiftError> {
+        let snapshot = snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr);
         let scratch = PgMemCtx::growing(memory, c"sift scope union member read")?;
         scratch.mcxt().switch(|| {
             let heap = cat::table_open(summary::scope_fact_oid(scope_ix)?)?;

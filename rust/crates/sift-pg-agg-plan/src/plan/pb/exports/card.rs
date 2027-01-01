@@ -1,4 +1,5 @@
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
+use crate::plan::host::exec::bridge;
 use crate::plan::pb::backend::jstar_fuse;
 use crate::plan::pb::exports::*;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
@@ -147,17 +148,9 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     im: u32,
     n: *mut i32,
 ) -> *mut sys::ScanKeyData {
-    planner_entry(|| unsafe {
-        let out = jstar_fuse::star_keys(
-            PgRef::from_raw(r.cast()),
-            PgRef::from_raw(ix.cast()),
-            PgRef::from_raw(ks),
-            PgRef::from_raw(n),
-            im.into(),
-            nk.into(),
-        )?;
-        Ok(out.map_or(core::ptr::null_mut(), PgRef::as_ptr))
-    })
+    planner_entry(
+        || Ok(bridge::tail::star_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im.into(), nk.into())?.cast()),
+    )
 }
 pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     jstar_fuse::join_inputs::element_column(sh)
