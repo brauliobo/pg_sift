@@ -1,6 +1,6 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset};
-use crate::common::{alloc_in_typed, alloc_zero_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
+use crate::common::{alloc_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
 use crate::consts::SIFT_COLZ_OVERFLOW;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -8,7 +8,6 @@ use crate::core::src_zone::SiftColPruneC;
 use crate::core::{SiftCZoneC, SiftColBatchC};
 use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
 use crate::scan::filter::make_test_impl;
-use crate::scan::point_scope::scan_ptid_merge_runs;
 use crate::scan::prune::{scan_keep_cached_impl, scan_prune_segment_impl};
 use crate::scan::unit::{ScanUnit, col_nwords, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
@@ -399,14 +398,11 @@ unsafe fn cursor_next_kept(back: bool, c: &ColCursorC, u: u32) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn sel_alloc_impl(src: &SiftColSourceC, n: u32, sel: *mut SiftColSelC) -> Result<(), SiftError> {
-    unsafe {
-        (*sel).n = n;
-        (*sel).nwords = col_nwords(n) as u32;
-        (*sel).bits = alloc_zero_in_typed::<u64>(src.arena, (*sel).nwords as usize + 1)?;
-        (*sel).count = 0;
-        Ok(())
-    }
+pub(crate) unsafe fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
+    let nwords = col_nwords(n);
+    let bits = unsafe { McxtRef::from_raw(src.arena) }.alloc_zeroed_slice::<u64>(nwords + 1)?;
+    Ok(SiftColSelC { n, nwords: nwords as u32, bits: bits.as_mut_ptr(), count: 0 })
 }
 pub mod ops;
 pub use ops::*;

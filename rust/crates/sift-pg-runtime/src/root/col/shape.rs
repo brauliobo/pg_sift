@@ -57,7 +57,7 @@ impl<'a> Unit<'a> {
     }
     fn copy(self, rows: &SiftColSel) -> &'a mut SiftColSel {
         let unit = ptr::from_ref(self.0).cast();
-        unsafe { &mut *b3_exports::sift_colw_sel_copy(&*unit, &*ptr::from_ref(rows).cast()).cast() }
+        unsafe { &mut *ptr::from_mut(b3_exports::sift_colw_sel_copy(&*unit, &*ptr::from_ref(rows).cast())).cast() }
     }
     fn empty_copy(self, rows: &SiftColSel) -> &'a mut SiftColSel {
         let copy = self.copy(rows);
@@ -66,7 +66,7 @@ impl<'a> Unit<'a> {
     }
     fn overflow_rows(self, col: c_int, rows: &SiftColSel, out: &mut SiftColSel) {
         let (unit, rows) = (ptr::from_ref(self.0).cast(), ptr::from_ref(rows).cast());
-        unsafe { b3_exports::sift_colw_ovf_rows(&*unit, col, &*rows, out.bits) };
+        unsafe { b3_exports::sift_colw_ovf_rows(&*unit, col, &*rows, words_mut(out)) };
     }
     fn integers(self, col: c_int, rows: &SiftColSel) -> &'a [i64] {
         let mut vec = SiftColVecC::default();

@@ -555,7 +555,11 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
                     let off = if let Some(ref a) = all {
                         a[ord as usize] + 1
                     } else {
-                        keyed_get(vr.koff_bits, vr.koff_left, u64::from(ord) * u64::from(bits), bits) + 1
+                        keyed_get(
+                            opt_slice(vr.koff_bits, vr.koff_left as usize),
+                            u64::from(ord) * u64::from(bits),
+                            bits,
+                        ) + 1
                     };
                     if off > MAX_HEAP_TUPLES_PER_PAGE || off <= prev {
                         return Err(keyed_corrupt_err());

@@ -28,8 +28,8 @@ pub use crate::core::order_bound::{BoundKeyC, OrderCtxC};
 pub struct SiftColWindowC {
     pub has_lo: bool,
     pub has_hi: bool,
-    pub lo: [u8; 40],
-    pub hi: [u8; 40],
+    pub lo: sift_abi::range::SiftBound,
+    pub hi: sift_abi::range::SiftBound,
     pub _pad: [u8; 6],
     pub bounded: *const bool,
     pub _tail: u64,

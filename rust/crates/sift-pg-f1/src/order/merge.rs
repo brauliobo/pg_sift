@@ -264,7 +264,7 @@ impl MergeSrc<'_> {
         }
     }
     fn wait_before_of(inputs: &[MergeIn], a: usize, b: usize) -> bool {
-        let ord = unsafe { sift_r3_ord_bound_order(&inputs[a].head, &inputs[b].head) };
+        let ord = sift_colk_bound_order(&inputs[a].head, &inputs[b].head);
         if ord != 0 { ord < 0 } else { a < b }
     }
     unsafe fn wait_add(&mut self, idx: usize) -> Result<(), SiftError> {
@@ -289,7 +289,7 @@ impl MergeSrc<'_> {
             self.inputs_vec[idx].head = head;
             if let Some(ref hi) = self.hi
                 && self.inputs_vec[idx].bounded
-                && sift_r3_ord_bound_order(&head, hi) >= 0
+                && sift_colk_bound_order(&head, hi) >= 0
             {
                 self.inputs_vec[idx].done = true;
                 return Ok(());
@@ -450,14 +450,10 @@ pub(crate) unsafe fn colk_merge_rs(
         if !win.is_null() {
             let wr = &*win;
             if wr.has_lo {
-                let mut bk = BoundKeyC::default();
-                sift_r3_ord_bound_unpack(&ctx, wr.lo.as_ptr(), &mut bk);
-                lo = Some(bk);
+                lo = Some(sift_colk_bound_unpack(&ctx, &wr.lo));
             }
             if wr.has_hi {
-                let mut bk = BoundKeyC::default();
-                sift_r3_ord_bound_unpack(&ctx, wr.hi.as_ptr(), &mut bk);
-                hi = Some(bk);
+                hi = Some(sift_colk_bound_unpack(&ctx, &wr.hi));
             }
         }
         if nslices > 1 {
@@ -486,11 +482,11 @@ pub(crate) unsafe fn colk_merge_rs(
             }
         }
         let budget = memory_kb.saturating_mul(1024);
-        let row_bytes = sift_r3_ord_row_bytes(schema);
+        let row_bytes = sift_colk_row_bytes(&*schema);
         let presorted = sorted.is_some();
         let sorter = if !presorted && loose.saturating_mul(row_bytes) > budget {
             let (key, work_kb) = (opt_slice(leaf, nleaf.max(0) as usize), (memory_kb / 2).min(i32::MAX as u64) as i32);
-            Some(MergeSorter::new(cx, Columns::of(schema), key, work_kb)?)
+            Some(MergeSorter::new(cx, Columns::of(&*schema), key, work_kb)?)
         } else {
             sorted
         };
@@ -529,13 +525,6 @@ pub(crate) unsafe fn colk_merge_rs(
         cut_rows(w, super::CutInput::Merge(&mut m), schema, &ctx, unit_rows, cx, writers, unit_base)
     }
 }
-#[inline]
-unsafe fn sift_r3_ord_bound_unpack(ctx: &OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
-    unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx, b.cast(), bk) }
-}
-use crate::core::order_bound::sift_colk_bound_cmp as sift_r3_ord_bound_cmp;
-#[inline]
-unsafe fn sift_r3_ord_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
-    unsafe { crate::core::order_bound::sift_colk_bound_order(a.cast(), b.cast()) }
-}
-use crate::core::order_bound::sift_colk_row_bytes as sift_r3_ord_row_bytes;
+use crate::core::order_bound::{
+    sift_colk_bound_cmp as sift_r3_ord_bound_cmp, sift_colk_bound_order, sift_colk_bound_unpack, sift_colk_row_bytes,
+};

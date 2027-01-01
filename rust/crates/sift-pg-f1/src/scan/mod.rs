@@ -36,16 +36,11 @@ pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
 pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX};
 pub use sift_f1_store::wire::SIFT_BLK_PAGES;
 #[inline]
-pub unsafe fn set_ones(bits: *mut u64, n: u32) {
+pub(crate) fn set_ones(bits: &mut [u64], n: u32) {
     let full = (n / 64) as usize;
-    unsafe {
-        if full > 0 {
-            sift_pg_base::zero::fill_bytes(bits, 0xFF, full);
-        }
-        let rem = n % 64;
-        if rem != 0 {
-            bits.add(full).write((1u64 << rem) - 1);
-        }
+    bits[..full].fill(u64::MAX);
+    if n % 64 != 0 {
+        bits[full] = (1u64 << (n % 64)) - 1;
     }
 }
 /// C-ABI mirror of `SiftCGOrdCuts` (12 bytes).

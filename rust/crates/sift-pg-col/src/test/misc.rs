@@ -355,7 +355,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 let cnt = sref.count as usize;
                 let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; cnt.max(1)];
                 host_result!(sift_rs_col_tids(uref, sref, tids.as_mut_ptr()))?;
-                let ncols = sift_col_ncols(ts.src.as_ptr());
+                let ncols = sift_col_ncols(&*ts.src.as_ptr());
                 let mut vec: SiftColVecC = FromZeros::new_zeroed();
                 for col in 0..ncols {
                     if col != leaf {
@@ -454,7 +454,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 }
             }
             if is_counters {
-                let cnt = &*sift_col_counters(ts.src.as_ptr());
+                let cnt = sift_col_counters(&*ts.src.as_ptr());
                 let simd = simd_text(cnt.simd)?;
                 let vals = [
                     rows as usize,

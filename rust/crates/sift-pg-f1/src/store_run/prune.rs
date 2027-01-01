@@ -77,7 +77,7 @@ unsafe fn bind_bound(s: &SiftF1SrcC, scan: &SiftF1ScanC) {
                 && l.scale == 0
                 && (l.vtype == SCV_I32 || l.vtype == SCV_I64)
             {
-                sift_col_set_bound(&mut *sift_f1_idx_colsource(s.src.cast()), l.id, scan.bound.cast());
+                sift_col_set_bound(&mut *sift_f1_idx_colsource(s.src.cast()), l.id, &*scan.bound.cast());
                 return;
             }
         }

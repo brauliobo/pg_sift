@@ -14,8 +14,8 @@ use crate::engine::pg::gorder::SiftStoreQualsC;
 use crate::engine::{SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use crate::host::{sift_agg_class, sift_scope_key_code, sift_scope_key_datum};
 use crate::leaf::pg;
+use crate::leaf::scope_pairs;
 use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
-use crate::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::store_run::{att_typid_impl, sift_f1_att_leaf};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -408,21 +408,9 @@ pub(crate) unsafe fn scope_key_pairs<'a>(
     unsafe {
         let specs = &*pg::scan_scope_specs(rel.as_ptr())?.cast::<SiftScopeSpecsHeadC>();
         let key = (*specs.s[ord as usize]).key_name;
-        let (mut pairs, mut n): (*const SiftScopePairC, u32) = (ptr::null(), 0);
-        let (first, count) = (codes.as_ptr(), codes.len() as c_int);
-        let out = (&raw mut pairs).cast();
-        sift_rs_scope_key_pairs(
-            heap,
-            rel,
-            key,
-            ptr::null_mut(),
-            (snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr)).cast::<sift_abi::HostSnap>().as_ref(),
-            first,
-            count,
-            &mut n,
-            out,
-        )?;
-        Ok(opt_slice(pairs, n as usize))
+        let pairs =
+            scope_pairs::scope_key_pairs(heap, rel, Some(core::ffi::CStr::from_ptr(key)), None, snap, Some(codes))?;
+        Ok(sift_pg_base::pg::McxtOps::alloc_slice(sift_pg_base::pg::context(ptr::null_mut()), &pairs)?)
     }
 }
 pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {

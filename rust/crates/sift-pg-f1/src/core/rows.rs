@@ -34,9 +34,8 @@ pub(crate) struct Columns<'a>(&'a SiftColSchema);
 impl<'a> Columns<'a> {
     /// # Safety
     /// `schema` lives unchanged for `'a`, with its leaves.
-    pub(crate) unsafe fn of(schema: *const SiftColSchema) -> Self {
-        // SAFETY: as promised.
-        Self(unsafe { &*schema })
+    pub(crate) unsafe fn of(schema: &'a SiftColSchema) -> Self {
+        Self(schema)
     }
 
     pub(crate) fn leaves(self) -> &'a [SiftColDef] {
@@ -202,7 +201,7 @@ impl RowBatch {
 
     pub(crate) fn columns(&self) -> Columns<'_> {
         // SAFETY: a batch lives no longer than its schema.
-        unsafe { Columns::of(self.0.schema) }
+        unsafe { Columns::of(&*self.0.schema) }
     }
 
     /// The addresses of the rows in the table, as numbers.

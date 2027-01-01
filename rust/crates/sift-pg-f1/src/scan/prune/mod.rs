@@ -206,7 +206,7 @@ unsafe fn prune_set_meets(
                 if !is_key_test(&u) {
                     continue;
                 }
-                vals.retain(|&v| crate::core::ctest::sift_ctest_key((&raw const u), v));
+                vals.retain(|&v| crate::core::ctest::key_matches(&u, v));
             }
             if vals.len() < t.nset as usize {
                 t.kind = if vals.is_empty() { COL_TEST_NONE } else { COL_TEST_SET };

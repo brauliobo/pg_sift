@@ -141,7 +141,7 @@ b3_idx_tramp! { val
         let r = &*impl_p.cast::<SiftF1IdxC>();
         sift_rs_f1_idx_filter_types(r, &*unit, leaf, types, opt_slice_mut(bits, selection_len(&r.sel, &r.unit)), &mut *known.cast())
     };
-    sift_b3_idx_dict_match(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => crate::common::host_out(false, |output, err| sift_rs_col_unit_dict_match(&(*impl_p.cast::<SiftF1IdxC>()).unit, leaf, op, c, lut, output, err));
+    sift_b3_idx_dict_match(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => sift_rs_col_unit_dict_match(&(*impl_p.cast::<SiftF1IdxC>()).unit, leaf, op, &*c, |n| opt_slice_mut(lut,n));
     sift_b3_idx_filter_text(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, negate: bool, bits: *mut u64, left: *mut bool) -> (bool, false) => {
         let r = &*impl_p.cast::<SiftF1IdxC>();
         if r.sel.compact { Ok(false) } else { sift_rs_f1_idx_filter_text(r, &*unit, leaf, op, &*c, negate, opt_slice_mut(bits, selection_len(&r.sel, &r.unit)), &mut *left.cast()) }

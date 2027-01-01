@@ -83,6 +83,7 @@ unsafe fn verify_unit(
         }
         let mut group_elems = [0u64; SIFT_COL_MAX_COLS];
         let mut pcol: Vec<SiftCPaggColC> = vec![FromZeros::new_zeroed(); ncols];
+        let mut masks = Vec::with_capacity(ncols);
         let mut kept_vals: Vec<Vec<i64>> = vec![Vec::new(); ncols];
         let mut kept_nulls: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let fmt = s.entry.format;
@@ -148,10 +149,11 @@ unsafe fn verify_unit(
                 group_elems[c] = computed.sum_i as u64;
             }
             let ready = def.store != SIFT_COLS_VAR && ch.enc != SIFT_COLENC_ISTR;
+            let bits = (stored_bits(ch.nulls), stored_bits(ch.ovf));
             let pc = SiftCPaggColC {
                 key: vals.as_ptr(),
-                nulls: stored_bits(ch.nulls),
-                ovf: stored_bits(ch.ovf),
+                nulls: bits.0.as_deref().map_or(ptr::null(), <[u64]>::as_ptr),
+                ovf: bits.1.as_deref().map_or(ptr::null(), <[u64]>::as_ptr),
                 n: ch.n,
                 ready,
                 ranged: false,
@@ -202,29 +204,12 @@ unsafe fn verify_unit(
                     r.id
                 )));
             }
+            masks.push(bits);
+            pcol[c] = pc;
             if need[c] || def.kind == SIFT_COLK_GROUP || kt.is_some() {
                 kept_vals[c] = vals;
-                pcol[c] = SiftCPaggColC {
-                    key: kept_vals[c].as_ptr(),
-                    nulls: stored_bits(ch.nulls),
-                    ovf: stored_bits(ch.ovf),
-                    n: ch.n,
-                    ready,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                };
             } else {
-                pcol[c] = SiftCPaggColC {
-                    key: ptr::null(),
-                    nulls: stored_bits(ch.nulls),
-                    ovf: stored_bits(ch.ovf),
-                    n: ch.n,
-                    ready,
-                    ranged: false,
-                    lo: 0,
-                    hi: 0,
-                };
+                pcol[c].key = ptr::null();
             }
         }
         if let Some(kt) = kt {

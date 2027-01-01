@@ -12,9 +12,7 @@ use crate::leaf::scan_visibility::invariant_fail_try;
 use crate::scan::filter::{sift_rs_col_filter_points, sift_rs_col_vet};
 use crate::scan::point_scope::sift_rs_col_point_next;
 use crate::scan::read::{sift_rs_col_row_tids, sift_rs_col_tids};
-use crate::scan::source::{
-    sift_col_counters, sift_col_sel_count, sift_rs_col_close, sift_rs_col_next, sift_rs_col_sel_all,
-};
+use crate::scan::source::{sift_col_sel_count, sift_rs_col_close, sift_rs_col_next, sift_rs_col_sel_all};
 use crate::scan::{bit_clear, bit_test, host_fail, result_to_status, status_out};
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -213,8 +211,7 @@ unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> R
                 if !so.ltids.is_null() {
                     let mut ktids = [0u64; COL_LAZY_MAX as usize];
                     let want = COL_LAZY_MAX.min(COL_LAZY_FIRST.max(so.nlazy.saturating_mul(2)));
-                    let mut got = 0u32;
-                    sift_rs_col_point_next(&mut *so.src, ktids.as_mut_ptr(), want, &mut got)?;
+                    let got = sift_rs_col_point_next(&mut *so.src, &mut ktids[..want as usize])?;
                     so.n = got;
                     so.pos = 0;
                     if got > 0 {
@@ -330,8 +327,7 @@ pub unsafe fn sift_rs_col_amendscan(scan: &HostIndexScan, err: &mut SiftErrBuf) 
             err,
             (|| -> Result<(), SiftError> {
                 ordered_end_impl(so)?;
-                let dirty = so.dirty_rows
-                    + if !so.src.is_null() { (*sift_col_counters(so.src.cast())).dirty_rows as i64 } else { 0 };
+                let dirty = so.dirty_rows + if !so.src.is_null() { (*so.src).cnt.dirty_rows as i64 } else { 0 };
                 fetch_end_pg(so);
                 if !so.src.is_null() {
                     host_result!(sift_rs_col_close(so.src.cast()))?;

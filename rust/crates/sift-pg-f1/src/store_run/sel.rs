@@ -135,7 +135,7 @@ pub(crate) unsafe fn srcsel_read_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if a.compact {
-            sift_pg_base::host_result!(sift_rs_col_read_idx(cu, col, a.idx, a.sel.count, vec))
+            sift_rs_col_read_idx(cu, col, opt_slice(a.idx, a.sel.count as usize), vec)
         } else {
             sift_pg_base::host_result!(sift_rs_col_read(cu, col, ptr::null(), vec))
         }
@@ -198,9 +198,8 @@ unsafe fn srcsel_stored(
     op: impl FnOnce(&mut SiftColSelC) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut vs = SiftColSelC::default();
         let n = stored_rows(a, cu);
-        sift_pg_base::host_result!(sift_rs_col_sel_alloc(&*cu.src.cast(), n, &mut vs))?;
+        let mut vs = sift_rs_col_sel_alloc(&*cu.src.cast(), n)?;
         let nw = vs.nwords as usize;
         let stored = opt_slice_mut(vs.bits, nw);
         let idx = a.compact.then(|| opt_slice(a.idx, a.sel.count as usize));
@@ -354,14 +353,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
                 gctx: ptr::null(),
             },
         };
-        sift_pg_base::host_result!(sift_rs_col_read_lane(
-            cu,
-            col,
-            VTYPE_LANE[l.vtype as usize],
-            buf.data,
-            buf.isnull,
-            &mut info
-        ))?;
+        sift_rs_col_read_lane(cu, col, VTYPE_LANE[l.vtype as usize], buf, &mut info)?;
         vec.ovf = ptr::null();
         if info.ovf && !buf.ovf.is_null() {
             let v: SiftColVecC =
@@ -382,8 +374,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         vec.eoff = if a.compact {
             ptr::null()
         } else {
-            let eoff = host_out(ptr::null(), |output, err| sift_rs_col_group_offsets(cu, col, output, err))?;
-            eoff
+            sift_rs_col_group_offsets(cu, col)?.map_or(ptr::null(), <[u32]>::as_ptr)
         };
         nan_values(l, buf, vec);
         if l.vtype == SCV_CODE {

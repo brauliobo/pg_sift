@@ -184,7 +184,7 @@ impl EditParts {
         if let Some(chain) = old {
             // SAFETY: the host copies the partition keys from the full chain during this call.
             unsafe {
-                sift_dirpart_open(&mut parts.0, ptr::from_ref(&chain_view(chain)).cast(), chain.segs.as_ptr().cast())
+                sift_dirpart_open(&mut parts.0, &chain.leaves, opt_slice(chain.segs.as_ptr().cast(), chain.segs.len()))
             };
         }
         parts
@@ -198,35 +198,27 @@ impl EditParts {
             return Ok(None);
         }
         let cap = sift_dirchain_leaf_cap();
-        let mut parts = ptr::null_mut();
-        // SAFETY: both segment records have the same layout. The host returns one owned allocation.
-        let ng = unsafe {
-            sift_rs_dirpart_arrange(
-                &self.0,
-                opt_slice_mut(segs.as_mut_ptr().cast(), segs.len()),
-                segs.len() as i32,
-                cap,
-                &mut parts,
-            )
+        let parts =
+            unsafe { sift_rs_dirpart_arrange(&self.0, opt_slice_mut(segs.as_mut_ptr().cast(), segs.len()), cap) };
+        let parts = match parts {
+            Ok(parts) => parts,
+            Err(ng) => {
+                let rname = rel_name_string(index);
+                let msg = format!(
+                    "sift index \"{rname}\" has a partition of {} entries, a leaf of its directory holds {cap}",
+                    ng
+                );
+                try_raise_ereport(
+                    PG_ELEVEL_ERROR,
+                    PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                    &msg,
+                    None,
+                    Some("Merge the segments of the partition first (sift.merge())."),
+                )?;
+                return Ok(None);
+            }
         };
-        if ng < 0 {
-            let rname = rel_name_string(index);
-            let msg = format!(
-                "sift index \"{rname}\" has a partition of {} entries, a leaf of its directory holds {cap}",
-                -ng
-            );
-            try_raise_ereport(
-                PG_ELEVEL_ERROR,
-                PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                &msg,
-                None,
-                Some("Merge the segments of the partition first (sift.merge())."),
-            )?;
-            return Ok(None);
-        }
-        // SAFETY: the arranged parts live in the current context through this edit.
-        let owned = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(parts, ng as usize)) };
-        owned.map(Some).ok_or_else(|| SiftError::oom("directory partitions", "Reduce the number of partitions."))
+        unsafe { McxtRef::from_raw(ptr::null_mut()).copy_slice(&parts).map(Some) }
     }
 }
 impl Drop for EditParts {
@@ -405,7 +397,7 @@ pub(crate) unsafe fn sift_colk_slice_bounds<'s>(
         }
         if bk_sl.len() > 1 {
             sift_host::sort::sort_by(bk_sl, &mut |a, b| {
-                sift_colk_bound_order(ptr::from_ref(a).cast(), ptr::from_ref(b).cast()).cmp(&0)
+                sift_colk_bound_order(a, b).cmp(&0)
             });
         }
         Ok(())

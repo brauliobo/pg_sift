@@ -321,7 +321,7 @@ pub(crate) fn find_tid_rs(g: &mut GscanState<'_>, tid: CItemPointerData) -> Resu
     cache_sb_rs(g, sb)?;
     for (k, u) in g.cu.iter().enumerate() {
         if let Some(ix) = u.ix {
-            let pos = crate::dml::stor_direct::col_unit_index_find(ix, u64::from(sb), tid_key(tid))? as u32;
+            let pos = crate::scan::read::sift_rs_col_unit_index_find(ix, sb, tid_key(tid));
             if pos != u32::MAX && bit_is_set(&u.live, pos) {
                 return Ok(Some((k, pos)));
             }

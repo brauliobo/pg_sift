@@ -266,16 +266,15 @@ fn sample_zone(
     }
     CSiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
 }
-pub unsafe fn sift_rs_f1_card_view(
-    lay: *const SiftSrcLayoutC,
-    st: *const SiftSrcStatsC,
-    z: *const SiftColZonesC,
-) -> *const SiftCardStatsViewC {
+/// # Safety
+/// The layout and zone arrays cover all declared leaves and samples. Keep the context live while reading the view.
+pub unsafe fn sift_rs_f1_card_view<'a>(
+    cx: &'a sift_abi::HostMemCtx,
+    lr: &SiftSrcLayoutC,
+    sr: &SiftSrcStatsC,
+    zr: &SiftColZonesC,
+) -> Option<&'a mut SiftCardStatsViewC> {
     unsafe {
-        if lay.is_null() || st.is_null() || z.is_null() {
-            return ptr::null();
-        }
-        let (lr, sr, zr) = (&*lay, &*st, &*z);
         let nleaves = lr.nleaves.max(0) as usize;
         let leaves = opt_slice(lr.leaf, nleaves);
         let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
@@ -285,9 +284,9 @@ pub unsafe fn sift_rs_f1_card_view(
         let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
         let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
         let sz_zones = align8(nleaves * (nsample as usize) * size_of::<CSiftCardZone>());
-        let base = host_alloc(ptr::null_mut(), sz_view + sz_cols + sz_samp + sz_zones, 8, true);
+        let base = host_alloc(cx.as_ptr(), sz_view + sz_cols + sz_samp + sz_zones, 8, true);
         if base.is_null() {
-            return ptr::null();
+            return None;
         }
         let v_ptr = base.cast::<SiftCardStatsViewC>();
         let cols_ptr = base.add(sz_view).cast::<SiftColCardStatsC>();
@@ -345,6 +344,6 @@ pub unsafe fn sift_rs_f1_card_view(
                 *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz;
             }
         }
-        v_ptr
+        v_ptr.as_mut()
     }
 }

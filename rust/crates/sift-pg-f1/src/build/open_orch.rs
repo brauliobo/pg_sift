@@ -573,7 +573,7 @@ pub(crate) unsafe fn open_take_inner(
             o.pk[i] = PackedRowFile::in_context(&*cxi, &*env.schema, Sink::Memory, o.block)?.cast();
         }
         let file = &mut *o.pk[i].cast::<PackedRowFile<'_>>();
-        let row = LeafRow::of(*row, Columns::of(env.schema));
+        let row = LeafRow::of(*row, Columns::of(&*env.schema));
         file.put(&row, [0, 0], &mut o.scratch)?;
         o.nrows[i] += 1;
         let now = sift_cpg_mcxt_mem_alloc(o.cx[i]);

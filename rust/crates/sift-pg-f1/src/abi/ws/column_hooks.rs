@@ -10,10 +10,9 @@ pub(crate) use crate::scan::point_scope::sift_rs_col_point_narrow;
 pub(crate) use crate::scan::read::ops::{
     sift_col_unit_lazy_dict, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane,
 };
-pub(crate) use crate::scan::source::ops::{
-    sift_col_heap_sbs, sift_col_set_bound, sift_col_super, sift_rs_col_sel_all, sift_rs_col_sel_alloc,
-};
+pub(crate) use crate::scan::source::ops::{sift_col_heap_sbs, sift_col_set_bound, sift_col_super, sift_rs_col_sel_all};
 pub(crate) use crate::scan::source::ops::{sift_col_sel_count, sift_col_sel_idx};
+pub(crate) use crate::scan::source::sift_rs_col_sel_alloc;
 pub(crate) use crate::scan::unit::seg::{sift_col_unit_stored, sift_rs_col_unit_allvisible};
 pub(crate) use crate::scan::view_mem::sift_col_view_size;
 use crate::seg::hooks::seg_checked;

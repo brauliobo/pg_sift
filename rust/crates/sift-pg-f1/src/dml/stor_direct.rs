@@ -17,7 +17,7 @@ use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::SiftColUnitIndexC;
 use crate::scan::read::ops::{
     sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows, sift_rs_col_row_tids,
-    sift_rs_col_tids, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
+    sift_rs_col_tids, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index,
 };
 use crate::scan::source::ops::{
     SiftRsColBeginZonesArgs, add_batch, sift_col_drop_batches, sift_rs_col_begin_zones, sift_rs_col_close,
@@ -187,25 +187,20 @@ stor_fns! {
         call_host(|eb| sift_rs_col_tids(unit, sel, tids.as_mut_ptr(), eb))
     };
     pub(super) col_unit_index<'a>(unit: &SiftColUnitC, context: &'a HostMemCtx) -> Option<&'a SiftColUnitIndexC> => {
-        let _guard = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
-        Ok(sift_rs_col_unit_index(unit)?.as_ref())
+        sift_rs_col_unit_index(unit,context)
     };
-    pub(super) col_unit_index_find(ix: &SiftColUnitIndexC, sb: u64, key: u64) -> u64 =>
-        Ok(u64::from(sift_rs_col_unit_index_find(ix, sb as u32, key)));
     pub(super) col_leaf_windowed(col: i64, unit: &SiftColUnitC) -> bool =>
-        host_out(false, |output, err| sift_rs_col_leaf_windowed(unit, col as c_int, output, err));
+        sift_rs_col_leaf_windowed(unit,col as c_int);
     pub(super) col_read(col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC) -> () =>
         sift_pg_base::host_result!(sift_rs_col_read(unit, col as c_int, ptr::null(), vec));
     pub(super) col_read_rows(
-        col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC, cx: &HostMemCtx => cx.as_ptr(), lo: u64, m: u64,
-    ) -> () => call_host(|eb| sift_rs_col_read_rows(unit, col as c_int, lo as u32, m as u32, vec, cx, eb));
+        col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC, cx: &HostMemCtx, lo: u64, m: u64,
+    ) -> () => sift_rs_col_read_rows(unit,col as c_int,lo as u32,m as u32,vec,cx);
     pub(super) col_unit_filter_inline_text(
         col: i64, unit: &SiftColUnitC, c: &SiftColValueC,
-        bits: &mut [u64] => checked_words(bits, unit.nrows)?.as_mut_ptr(), op: u64, negate: u64,
+        bits: &mut [u64] => checked_words(bits, unit.nrows)?, op: u64, negate: u64,
     ) -> bool => {
-        host_out(false, |output, err| {
-            sift_rs_col_unit_filter_inline_text(unit, col as c_int, op as c_int, c, negate != 0, bits, output, err)
-        })
+        sift_rs_col_unit_filter_inline_text(unit,col as c_int,op as c_int,c,negate!=0,bits)
     };
     pub(super) begin_filtered_zones(
         src: &F1Source<'_> => src.as_ptr(), preds: &[crate::core::ctest::SiftColPredC],
@@ -306,7 +301,7 @@ stor_fns! {
         dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
     ) -> () => srcsel_fill_impl(a, l, v, buf, dict, vec);
     pub(super) col_lane_n(col: i64, unit: &SiftColUnitC) -> u64 =>
-        host_out(0u32, |output, err| sift_rs_col_lane_n(unit, col as c_int, output, err)).map(u64::from);
+        sift_rs_col_lane_n(unit,col as c_int).map(u64::from);
     pub(super) srcsel_vet_needed(cu: &SiftColUnitC) -> bool =>
         srcsel_vet_needed_impl(cu);
     pub(super) cbatch_reset(b: &mut SiftColBatchC, sb: u64) -> () => {

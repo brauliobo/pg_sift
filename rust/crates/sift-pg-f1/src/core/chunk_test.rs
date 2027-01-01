@@ -83,7 +83,7 @@ pub(crate) fn sift_test_chunk_intern(
 ) -> Result<(), SiftError> {
     let (interned, of_rows) = intern_texts(&parse(raw)?, arena, None)?;
     dict.fill(interned);
-    codes.fill(of_rows);
+    codes.fill(of_rows.as_mut_ptr());
     Ok(())
 }
 

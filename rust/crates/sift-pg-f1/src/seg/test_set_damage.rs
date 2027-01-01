@@ -34,16 +34,26 @@ fn decode_unit_chunk_keys(view: &SiftCUnitViewC, c: usize) -> Result<(Chunk<'_>,
     chunk.keys_into(&CAbiHost, &mut keys)?;
     Ok((chunk, keys))
 }
-fn chunk_column(chunk: &Chunk<'_>, keys: &[i64]) -> SiftCPaggColC {
-    SiftCPaggColC {
-        key: keys.as_ptr(),
-        nulls: stored_bits(chunk.nulls),
-        ovf: stored_bits(chunk.ovf),
-        n: chunk.n,
-        ready: true,
-        ranged: false,
-        lo: 0,
-        hi: 0,
+struct ChunkColumn<'a> {
+    nulls: Option<std::borrow::Cow<'a, [u64]>>,
+    ovf: Option<std::borrow::Cow<'a, [u64]>>,
+    n: u32,
+}
+impl<'a> ChunkColumn<'a> {
+    fn new(chunk: &Chunk<'a>) -> Self {
+        Self { nulls: stored_bits(chunk.nulls), ovf: stored_bits(chunk.ovf), n: chunk.n }
+    }
+    fn column(&self, keys: &[i64]) -> SiftCPaggColC {
+        SiftCPaggColC {
+            key: keys.as_ptr(),
+            nulls: self.nulls.as_deref().map_or(core::ptr::null(), <[u64]>::as_ptr),
+            ovf: self.ovf.as_deref().map_or(core::ptr::null(), <[u64]>::as_ptr),
+            n: self.n,
+            ready: true,
+            ranged: false,
+            lo: 0,
+            hi: 0,
+        }
     }
 }
 pub unsafe fn sift_rs_test_unit_set_damage(
@@ -67,7 +77,8 @@ pub unsafe fn sift_rs_test_unit_set_damage(
             let (len_u, len) = (orig.len(), orig.len() as u32);
             let mut copy = orig.clone();
             let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
-            let pcol = chunk_column(&ch, &raw_keys);
+            let column = ChunkColumn::new(&ch);
+            let pcol = column.column(&raw_keys);
             let mut keys = Vec::new();
             sift_cset_keys(&pcol, &mut keys);
             let mut s = SiftCSetC::default();
@@ -195,16 +206,8 @@ pub unsafe fn sift_rs_test_unit_run_damage(
             let mut ords = vec![0u32; r.n as usize + 1];
             let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
 
-            let pcol = SiftCPaggColC {
-                key: keys.as_ptr(),
-                nulls: stored_bits(ch.nulls),
-                ovf: stored_bits(ch.ovf),
-                n: ch.n,
-                ready: true,
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            };
+            let column = ChunkColumn::new(&ch);
+            let pcol = column.column(&keys);
             let def = &seg.columns()[c];
             if r.kind == SIFT_CRUN_ORD {
                 d.kinds[0] += 1;

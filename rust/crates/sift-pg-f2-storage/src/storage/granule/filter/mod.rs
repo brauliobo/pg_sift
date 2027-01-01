@@ -424,7 +424,7 @@ unsafe fn float_dense(
             }
             for (i, &fv) in f.iter().enumerate().take(n as usize) {
                 let key = col_f8_key(fv);
-                if sift_ctest_key(core::ptr::from_ref(test).cast(), key) {
+                if sift_ctest_key(test, key) {
                     let idx = base as usize + i;
                     bits[idx >> 6] |= 1u64 << (idx & 63);
                 }

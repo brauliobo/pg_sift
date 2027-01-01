@@ -2,7 +2,7 @@ use crate::abi::ws::{SiftColSelC, SiftColUnitC, ctest_make_try};
 use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
-use crate::scan::source::{seg_test_impl, sel_alloc_impl};
+use crate::scan::source::{seg_test_impl, sift_rs_col_sel_alloc};
 use crate::scan::unit::ScanUnit;
 #[cfg(feature = "testing")]
 use crate::scan::unit::col_nwords;
@@ -335,9 +335,8 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                     r.ensure_group_loaded((*gp).group)?;
                 }
                 let g = r.cu().grp.add((*gp).group as usize);
-                let mut el = <SiftColSelC as FromZeros>::new_zeroed();
-                sel_alloc_impl(r.src_mut(), (*g).nelems, &mut el)?;
-                set_ones(el.bits, (*g).nelems);
+                let mut el = sift_rs_col_sel_alloc(r.src_mut(), (*g).nelems)?;
+                set_ones(crate::guard::opt_slice_mut(el.bits, el.nwords as usize), el.n);
                 let mut unknown = vec![0u64; el.nwords as usize];
                 let schema: *const SiftColSchema = r.src().schema;
                 for i in 0..(*gp).npreds {

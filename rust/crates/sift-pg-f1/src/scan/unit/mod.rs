@@ -134,8 +134,9 @@ impl<'a> ScanUnit<'a> {
             let inl = &mut *self.cu.istr.add(col as usize);
             let has = |row: &u32| bit_test(inl.have, *row);
             if inl.dict.is_null() || !inl.have.is_null() && !rows.is_some_and(|rows| rows.iter().all(has)) {
-                inl.dict = ptr::null_mut();
-                (inl.dict, inl.codes) = intern_texts(&chunk, arena, rows)?;
+                let (dict, codes) = intern_texts(&chunk, arena, rows)?;
+                inl.dict = dict;
+                inl.codes = codes.as_mut_ptr();
                 self.src.inl_seq += 1;
                 inl.id = INL_ID_FLAG | (self.src.inl_seq << 8) | (col as u64);
                 inl.have = ptr::null_mut();
@@ -324,18 +325,19 @@ impl<'a> ScanUnit<'a> {
     }
 }
 /// The dictionary of the texts at `rows`, all of them for `None`, and the code of each row in it.
-pub(crate) fn intern_texts(
+pub(crate) fn intern_texts<'a>(
     chunk: &Chunk<'_>,
-    arena: McxtRef<'_>,
+    arena: McxtRef<'a>,
     rows: Option<&[u32]>,
-) -> Result<(*mut SiftCDictC, *mut u32), SiftError> {
+) -> Result<(&'a mut SiftCDictC, &'a mut [u32]), SiftError> {
     let (ends, bytes) = chunk.texts(&CAbiHost)?;
-    let arena = arena.as_ptr();
     // SAFETY: the arena is alive, and the codes have one entry for each row of the chunk.
     unsafe {
-        let dict = sift_cdict_create(arena);
-        let codes_ptr = alloc_zero_in_typed::<u32>(arena, chunk.n as usize + SIFT_COL_PAD / size_of::<u32>())?;
-        let codes = opt_slice_mut(codes_ptr, chunk.n as usize);
+        let dict = sift_cdict_create(arena.as_ptr())
+            .as_mut()
+            .ok_or_else(|| SiftError::oom("cannot allocate inline dictionary", "Reduce the batch size."))?;
+        let padded = arena.alloc_zeroed_slice::<u32>(chunk.n as usize + SIFT_COL_PAD / size_of::<u32>())?;
+        let codes = &mut padded[..chunk.n as usize];
         let mut intern = |row: u32| -> Result<(), SiftError> {
             if !chunk.nulls.get(row) {
                 let at = row as usize;
@@ -348,7 +350,7 @@ pub(crate) fn intern_texts(
             Some(rows) => rows.iter().try_for_each(|&row| intern(row))?,
             None => (0..chunk.n).try_for_each(intern)?,
         }
-        Ok((dict, codes_ptr))
+        Ok((dict, codes))
     }
 }
 pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<bool, SiftError> {

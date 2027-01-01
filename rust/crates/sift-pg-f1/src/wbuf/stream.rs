@@ -51,7 +51,7 @@ fn note_inserter(xwait: &mut SiftXWaitC, xbad: &mut bool, xmin: u32, st: u8) {
         return;
     }
     let bad = (st != XST_COMMITTED && st != XST_OPEN)
-        || (st == XST_OPEN && !unsafe { crate::core::xstamp::sift_xwait_note(xwait, xmin) });
+        || (st == XST_OPEN && !crate::core::xstamp::sift_xwait_note(xwait, xmin));
     if bad {
         *xbad = true;
         xwait.top = INVALID_XID;

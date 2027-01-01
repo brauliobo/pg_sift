@@ -81,7 +81,7 @@ fn unit_emit(
                     0
                 } else {
                     let ddict = opt_slice(dst.dict, ncols)[col];
-                    i64::from(intern_text(ddict, bytes)?)
+                    i64::from(intern_text(&mut *ddict, bytes)?)
                 };
                 vals_put_inner(mcxt, &mut opt_slice_mut(dst.col, ncols)[col], code_key, isnull, ovf, tag);
                 if !isnull {
@@ -150,7 +150,7 @@ fn unit_emit(
                     vals_put_inner(mcxt, &mut opt_slice_mut(dst.col, ncols)[col], 0, true, true, SIFT_COLTAG_UNKNOWN);
                     return Ok(());
                 }
-                let code = intern_text(ddict, s_bytes)?;
+                let code = intern_text(&mut *ddict, s_bytes)?;
                 lf.remap[key as usize] = code;
                 key = i64::from(code);
             }

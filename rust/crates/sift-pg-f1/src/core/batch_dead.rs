@@ -5,6 +5,7 @@ use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
+#[cfg(feature = "host-pg")]
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_col_api::schema::SIFT_COLD_FOUND;
@@ -62,12 +63,9 @@ pub struct SiftColFoundViewC {
     pub vcol: *mut SiftCValsC,
     pub vdict: *mut *mut SiftCDictC,
 }
-pub unsafe fn sift_cfound_create(mcxt: *mut HostMemCtx, schema: *const SiftColSchema) -> *mut SiftColFoundViewC {
+pub unsafe fn sift_cfound_create<'a>(context: &'a HostMemCtx, sr: &SiftColSchema) -> Option<&'a mut SiftColFoundViewC> {
     unsafe {
-        if schema.is_null() {
-            return ptr::null_mut();
-        }
-        let sr = &*schema;
+        let mcxt = context.as_ptr();
         let ncols = sr.ncols();
         let cols = sr.cols();
         let mut first = ncols as i32;
@@ -79,19 +77,19 @@ pub unsafe fn sift_cfound_create(mcxt: *mut HostMemCtx, schema: *const SiftColSc
             }
         }
         if end == 0 {
-            return ptr::null_mut();
+            return None;
         }
         let c = host_alloc(mcxt, size_of::<SiftColFoundViewC>(), 8, true).cast::<SiftColFoundViewC>();
         if c.is_null() {
-            return ptr::null_mut();
+            return None;
         }
         let cr = &mut *c;
         cr.first = first;
         cr.end = end;
-        cr.own = sift_cbatch_create(mcxt, schema);
+        cr.own = sift_cbatch_create(mcxt, sr);
         cr.vcol = host_alloc(mcxt, ncols * size_of::<SiftCValsC>(), 8, false).cast::<SiftCValsC>();
         cr.vdict = host_alloc(mcxt, ncols * size_of::<*mut SiftCDictC>(), 8, false).cast::<*mut SiftCDictC>();
-        c
+        Some(cr)
     }
 }
 #[cfg(feature = "host-pg")]

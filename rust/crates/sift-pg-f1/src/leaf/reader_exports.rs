@@ -1,39 +1,36 @@
 use crate::abi::ws::src_fetch_row_try;
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftF1RangeC, SiftParPlanC};
 use crate::core::ctest::SiftColPredC;
-use crate::core::src_zone::SiftColPruneC;
 use crate::core::store_card::SiftSrcStatsC;
+use crate::leaf::scope_pairs;
 use crate::reader::meta::sift_rs_f1_idx_scope_stats;
 use crate::scan::filter::sift_rs_col_filter;
-use crate::scan::point_scope::{sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members};
 use crate::scan::read::ops::sift_rs_col_read;
 use crate::scan::source::ops::{SiftRsColBeginZonesArgs, sift_rs_col_begin_zones, sift_rs_col_rescan};
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
 use crate::store_run::prune::f1_source_range_impl;
 use crate::store_run::widescan::{colw_ovf_rows_impl, sift_rs_colw_sel_copy};
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub unsafe fn sift_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> *mut SiftColSelC {
+pub unsafe fn sift_colw_sel_copy<'a>(unit: &'a SiftColUnitC, base: &SiftColSelC) -> &'a mut SiftColSelC {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| {
+        &mut *pg_global::result_out(ptr::null_mut(), |out| {
             let sel = sift_rs_colw_sel_copy(unit, base)?;
-            *o = sift_pg_base::pg::mem::alloc_typed::<SiftColSelC>(1, false)?;
-            (*o).write(sel);
+            *out = McxtRef::from_raw(ptr::null_mut()).alloc(sel)?;
             Ok(())
         })
     }
 }
-pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColSelC, out: *mut u64) {
-    unsafe {
-        let nw = (*sel).nwords as usize;
-        sift_pg_base::zero::zero_slice(out, nw);
-        pg_global::result(|| colw_ovf_rows_impl(unit, col, sel, sift_pg_base::guard::opt_slice_mut(out, nw)))
-    };
+pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColSelC, out: &mut [u64]) {
+    out.fill(0);
+    unsafe { pg_global::result(|| colw_ovf_rows_impl(unit, col, sel, out)) }
 }
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(&*index, &mut *st.cast(), o)) }
@@ -44,7 +41,26 @@ pub unsafe extern "C" fn sift_scope_columns(
     k: *mut c_int,
     a: *mut c_int,
 ) {
-    unsafe { pg_global::result(|| sift_rs_scope_columns(&*i.cast::<sift_abi::HostRel>(), kn, k, a)) };
+    unsafe {
+        pg_global::result(|| {
+            (*k, *a) = scope_pairs::scope_columns(&*i, (!kn.is_null()).then(|| CStr::from_ptr(kn)))?;
+            Ok(())
+        })
+    };
+}
+fn scope_values<'a>(
+    cx: McxtRef<'a>,
+    pairs: &[crate::scope::SiftScopePairC],
+) -> Result<&'a mut [i64], sift_host::SiftError> {
+    let values = cx.alloc_zeroed_slice::<i64>(pairs.len().max(1))?;
+    let mut n = 0;
+    for pair in pairs {
+        if n == 0 || values[n - 1] != pair.member {
+            values[n] = pair.member;
+            n += 1;
+        }
+    }
+    Ok(&mut values[..n])
 }
 pub unsafe extern "C" fn sift_scope_groups(
     h: *mut sift_abi::HostRel,
@@ -58,7 +74,12 @@ pub unsafe extern "C" fn sift_scope_groups(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_groups(&*h.cast(), &*i.cast(), ord, km, &*sn, k, nk, n, o)
+            let keys = (!k.is_null()).then(|| crate::guard::opt_slice(k, nk as usize));
+            let pairs = scope_pairs::scope_groups(&*h, &*i, ord, PgRef::from_raw(km), &*sn, keys)?;
+            let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
+            *n = values.len() as u32;
+            *o = values.as_mut_ptr();
+            Ok(())
         })
     }
 }
@@ -74,7 +95,13 @@ pub unsafe extern "C" fn sift_scope_members(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_members(&*h.cast(), &*i.cast(), kn, km, &*sn, k, nk, n, o)
+            let keys = (nk == 0 || !k.is_null()).then(|| crate::guard::opt_slice(k, nk.max(0) as usize));
+            let name = (!kn.is_null()).then(|| CStr::from_ptr(kn));
+            let pairs = scope_pairs::scope_key_pairs(&*h, &*i, name, PgRef::from_raw(km), Some(&*sn), keys)?;
+            let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
+            *n = values.len() as u32;
+            *o = values.as_mut_ptr();
+            Ok(())
         })
     }
 }
@@ -85,40 +112,28 @@ pub unsafe fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut Sift
     unsafe { pg_global::result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep)) }
 }
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
-    unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_rescan(&mut *s, o, eb)) }
-}
-pub unsafe fn sift_col_begin_zones(
-    s: &mut crate::abi::src::SiftColSourceC,
-    p: *const SiftColPredC,
-    np: c_int,
-    z: *const SiftColPruneC,
-    nz: c_int,
-    lo: u32,
-    hi: u32,
-) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(false, |o| {
+            *o = sift_rs_col_rescan(&mut *s)?;
+            Ok(())
+        })
+    }
+}
+pub(crate) unsafe fn sift_col_begin(src: &mut crate::abi::src::SiftColSourceC, preds: &[SiftColPredC]) {
+    unsafe {
+        pg_global::call(|err| {
             sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
-                src: s,
-                preds: p,
-                npreds: np,
-                zones: z,
-                nzones: nz,
-                sb_lo: lo,
-                sb_hi: hi,
-                err: eb,
+                src,
+                preds: preds.as_ptr(),
+                npreds: preds.len() as c_int,
+                zones: ptr::null(),
+                nzones: 0,
+                sb_lo: 0,
+                sb_hi: u32::MAX,
+                err,
             })
         })
-    };
-}
-pub unsafe fn sift_col_begin(
-    s: &mut crate::abi::src::SiftColSourceC,
-    p: *const SiftColPredC,
-    np: c_int,
-    lo: u32,
-    hi: u32,
-) {
-    unsafe { sift_col_begin_zones(s, p, np, ptr::null(), 0, lo, hi) };
+    }
 }
 pub unsafe extern "C" fn sift_f1_source_range(
     base: *mut sift_abi::handles::SiftAggSource,

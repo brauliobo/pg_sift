@@ -132,7 +132,7 @@ impl<'c> PackedRowFile<'c> {
     /// The schema lives through the reset of the context that owns the file.
     pub(crate) unsafe fn in_context(
         cx: &'c sift_abi::HostMemCtx,
-        schema: &crate::table::col::api::SiftColSchema,
+        schema: &'c crate::table::col::api::SiftColSchema,
         sink: Sink,
         block: usize,
     ) -> Result<*mut Self, SiftError> {

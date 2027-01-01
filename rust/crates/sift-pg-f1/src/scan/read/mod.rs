@@ -1,7 +1,7 @@
 use crate::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::c::CAbiHost;
 use crate::common::key_to_tid;
-use crate::common::{alloc_in_typed, alloc_zero_in_typed, palloc_typed, pg_alloc_aligned, pg_free};
+use crate::common::{alloc_in_typed, alloc_zero_in_typed, pg_alloc_aligned};
 use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64,
 };
@@ -12,7 +12,6 @@ use crate::scan::unit::{ScanUnit, col_nwords};
 use crate::scan::{
     ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
     cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, result_to_status, set_ones,
-    status_out,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
@@ -20,31 +19,22 @@ use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::{Bitmap, Chunk, codes_below};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 static EMPTY_CSTR: [u8; 1] = [0];
-/// The bits of `rows`, all of them for `None`, or null when none is set.
-fn gather_bits(cx: McxtRef<'_>, bits: Bitmap<'_>, rows: Option<&[u32]>) -> Result<*const u64, SiftError> {
-    let Some(rows) = rows else {
-        return Ok(crate::core::enc::stored_bits(bits));
-    };
+fn gather_bits<'a>(cx: McxtRef<'a>, bits: Bitmap<'_>, rows: &[u32]) -> Result<Option<&'a [u64]>, SiftError> {
     if bits.is_empty() || !rows.iter().any(|&row| bits.get(row)) {
-        return Ok(ptr::null());
+        return Ok(None);
     }
-    let words = col_nwords(rows.len() as u32);
-    // SAFETY: the context is alive, and the new array has `words` words.
-    let (out, gathered) = unsafe {
-        let out = alloc_zero_in_typed::<u64>(cx.as_ptr(), words)?;
-        (out, opt_slice_mut(out, words))
-    };
+    let gathered = cx.alloc_zeroed_slice::<u64>(col_nwords(rows.len() as u32))?;
     for (word, rows) in gathered.iter_mut().zip(rows.chunks(64)) {
         *word = rows.iter().rev().fold(0, |word, &row| word << 1 | u64::from(bits.get(row)));
     }
-    Ok(out)
+    Ok(Some(gathered))
 }
 fn read_strs(
     arena: McxtRef<'_>,
@@ -128,12 +118,16 @@ impl<'unit> ScanUnit<'unit> {
                     None => c.keys_into(&CAbiHost, keys)?,
                 }
                 self.src_mut().cnt.bytes_decoded += c.payload.len() as u64;
-                vec.nulls = gather_bits(arena, c.nulls, rows)?;
-                vec.ovf = gather_bits(arena, c.ovf, rows)?;
+                let mask = |bits| match rows {
+                    Some(rows) => gather_bits(arena, bits, rows),
+                    None => crate::core::enc::stored_in(arena, bits),
+                };
+                vec.nulls = mask(c.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
+                vec.ovf = mask(c.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
             } else {
-                let nulls_p = alloc_zero_in_typed::<u64>(arena_ptr, col_nwords(m))?;
-                set_ones(nulls_p, m);
-                vec.nulls = nulls_p;
+                let nulls = arena.alloc_zeroed_slice::<u64>(col_nwords(m))?;
+                set_ones(nulls, m);
+                vec.nulls = nulls.as_ptr();
             }
             match def.store {
                 SIFT_COLS_INT => vec.i = keys,
@@ -200,35 +194,37 @@ impl<'unit> ScanUnit<'unit> {
             Ok(rows)
         }
     }
-    fn group_expand(&self, group: c_int, rows: &[u32]) -> Result<(*mut u32, *mut u32, u32), SiftError> {
-        unsafe {
-            let arena = self.src().arena;
-            let g = &*self.cu().grp.add(group as usize);
-            let mut ne = 0u32;
-            for &r in rows {
-                ne += *g.counts.add(r as usize);
-            }
-            let off_arr = alloc_in_typed::<u32>(arena, rows.len() + 1)?;
-            let pos_arr = alloc_in_typed::<u32>(arena, ne as usize + 1)?;
-            ne = 0;
-            for (k, &r) in rows.iter().enumerate() {
-                *off_arr.add(k) = ne;
-                let r = r as usize;
-                for e in *g.eoff.add(r)..*g.eoff.add(r + 1) {
-                    *pos_arr.add(ne as usize) = e;
-                    ne += 1;
-                }
-            }
-            *off_arr.add(rows.len()) = ne;
-            Ok((off_arr, pos_arr, ne))
+    fn group_expand(
+        arena: McxtRef<'unit>,
+        offsets: &[u32],
+        rows: &[u32],
+    ) -> Result<(&'unit mut [u32], &'unit mut [u32]), SiftError> {
+        let mut total = 0u32;
+        let off = arena.alloc_zeroed_slice::<u32>(rows.len() + 1)?;
+        for (&row, next) in rows.iter().zip(&mut off[1..]) {
+            let i = row as usize;
+            let len = offsets[i + 1]
+                .checked_sub(offsets[i])
+                .ok_or_else(|| SiftError::corrupt_index("Decreasing group offsets"))?;
+            total =
+                total.checked_add(len).ok_or_else(|| SiftError::corrupt_index("Too many selected group elements"))?;
+            *next = total;
         }
+        let pos = arena.alloc_zeroed_slice::<u32>(total as usize + 1)?;
+        for (&row, range) in rows.iter().zip(off.windows(2)) {
+            let first = offsets[row as usize];
+            for (j, dst) in pos[range[0] as usize..range[1] as usize].iter_mut().enumerate() {
+                *dst = first + j as u32;
+            }
+        }
+        Ok((off, &mut pos[..total as usize]))
     }
-    fn ensure_group(&mut self, group: c_int) -> Result<*mut ColGroupC, SiftError> {
+    fn ensure_group(&mut self, group: c_int) -> Result<&mut ColGroupC, SiftError> {
         unsafe {
             if !(*self.cu().grp.add(group as usize)).ready {
                 self.ensure_group_loaded(group)?;
             }
-            Ok(self.cu().grp.add(group as usize))
+            Ok(&mut *self.cu().grp.add(group as usize))
         }
     }
     fn read_idx(
@@ -247,16 +243,17 @@ impl<'unit> ScanUnit<'unit> {
                 let total = self.cu().v.nrows;
                 return self.read_positions(col, rows, m, total, arena, codes_only, vec);
             }
+            let n = self.cu().v.nrows as usize;
+            let cx = McxtRef::from_raw(self.src().arena);
             let g = self.ensure_group(parent)?;
-            let total = (*g).nelems;
-            let (pos, ne, offsets) = match rows {
-                None => (ptr::null(), total, (*g).eoff as *const u32),
+            let total = g.nelems;
+            let (pos_slice, ne, offsets) = match rows {
+                None => (None, total, g.eoff.cast_const()),
                 Some(rows) => {
-                    let (offsets, pos, ne) = self.group_expand(parent, rows)?;
-                    (pos as *const u32, ne, offsets as *const u32)
+                    let (off, pos) = Self::group_expand(cx, opt_slice(g.eoff, n + 1), rows)?;
+                    (Some(&*pos), pos.len() as u32, off.as_ptr())
                 }
             };
-            let pos_slice = (!pos.is_null()).then(|| opt_slice(pos, ne as usize));
             self.read_positions(col, pos_slice, ne, total, arena, codes_only, vec)?;
             vec.offsets = offsets;
             vec.nrows = m;
@@ -278,16 +275,19 @@ impl<'unit> ScanUnit<'unit> {
             if let Some(rows) = rows
                 && parent >= 0
             {
+                let n = self.cu().v.nrows as usize;
+                let generation = self.cu().selc.gen_id;
+                let cx = McxtRef::from_raw(self.src().arena);
                 let g = self.ensure_group(parent)?;
                 sift_pg_base::zero::zero_slice(vec, 1);
-                if (*g).selgen != self.cu().selc.gen_id {
-                    let (seloff, selpos, selne) = self.group_expand(parent, rows)?;
-                    (*g).seloff = seloff;
-                    (*g).selpos = selpos;
-                    (*g).selne = selne;
-                    (*g).selgen = self.cu().selc.gen_id;
+                if g.selgen != generation {
+                    let (off, pos) = Self::group_expand(cx, opt_slice(g.eoff, n + 1), rows)?;
+                    g.seloff = off.as_mut_ptr();
+                    g.selpos = pos.as_mut_ptr();
+                    g.selne = pos.len() as u32;
+                    g.selgen = generation;
                 }
-                let (selpos, selne, nelems, seloff) = ((*g).selpos, (*g).selne, (*g).nelems, (*g).seloff);
+                let (selpos, selne, nelems, seloff) = (g.selpos, g.selne, g.nelems, g.seloff);
                 let pos_slice = (!selpos.is_null()).then(|| opt_slice(selpos, selne as usize));
                 self.read_positions(col, pos_slice, selne, nelems, arena, codes_only, vec)?;
                 vec.offsets = seloff;

@@ -481,7 +481,7 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
                 continue;
             }
             let def = &*k.defs.add(col as usize);
-            if !sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const preds[i]).cast()) {
+            if !sift_col_wbuf_lookup_ok(def, preds[i].op, preds[i].nvals) {
                 continue;
             }
             for j in 0..n {
@@ -489,8 +489,7 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
                     continue;
                 }
                 let other = preds[j];
-                if sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const other).cast())
-                    && !common_constants(def, &mut preds[i], &other)?
+                if sift_col_wbuf_lookup_ok(def, other.op, other.nvals) && !common_constants(def, &mut preds[i], &other)?
                 {
                     return Ok(false);
                 }

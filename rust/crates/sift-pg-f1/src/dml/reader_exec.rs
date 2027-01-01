@@ -652,8 +652,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_dict_match(
             let Some((p, col)) = unit_part_col(unit, leaf) else {
                 return Ok(false);
             };
-            crate::common::host_out(false, |out, err| {
-                crate::scan::read::ops::sift_rs_col_unit_dict_match(&p.unit, col, op, c, lut.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), out, err)
+            crate::scan::read::ops::sift_rs_col_unit_dict_match(&p.unit, col, op, c, |n| {
+                sift_pg_base::guard::opt_slice_mut(lut.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), n)
             })
         })
     }

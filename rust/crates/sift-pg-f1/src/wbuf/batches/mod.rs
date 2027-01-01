@@ -424,7 +424,7 @@ fn fresh_stamp(f: &Fresh) -> SiftXWaitC {
     w.top = INVALID_XID;
     for h in &f.held {
         let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
-            || (h.xst == XST_OPEN && !unsafe { crate::core::xstamp::sift_xwait_note(&mut w, h.xmin) });
+            || (h.xst == XST_OPEN && !crate::core::xstamp::sift_xwait_note(&mut w, h.xmin));
         if bad {
             w.top = INVALID_XID;
             return w;

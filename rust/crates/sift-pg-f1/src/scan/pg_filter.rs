@@ -3,7 +3,7 @@ use crate::col::pg_prim::{sift_cpg_palloc, sift_cpg_shared_blks_read, sift_cpg_s
 use crate::common::host_out;
 use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
 use crate::core::ctest::SiftCTestC;
-use crate::core::enc::{sift_rs_cunit_encode, stored_bits};
+use crate::core::enc::{sift_rs_cunit_encode, stored_in};
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCZoneC, SiftColImageC};
 use crate::host::{sift_cseg_lens_find, sift_cseg_lens_keep};
@@ -218,8 +218,10 @@ impl ScanUnit<'_> {
             let lead = lead_raw.cast::<u32>();
             g.counts = lead.add(1);
             g.eoff = eoff_raw.cast::<u32>();
-            g.nulls = chunk.map_or(ptr::null(), |chunk| stored_bits(chunk.nulls));
-            g.ovf = chunk.map_or(ptr::null(), |chunk| stored_bits(chunk.ovf));
+            let cx = sift_pg_base::pg::context(arena);
+            let masks = chunk.unwrap_or_default();
+            g.nulls = stored_in(cx, masks.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
+            g.ovf = stored_in(cx, masks.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
             if !kept.is_null() && chunk.is_some_and(|chunk| chunk.n == n) {
                 let (kr, mut acc) = (&*kept, 0u32);
                 let nu = n as usize;

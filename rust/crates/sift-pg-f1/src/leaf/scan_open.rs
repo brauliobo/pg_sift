@@ -32,15 +32,16 @@ use sift_pg_base::pg::frame::global as pg_global;
 
 use std::ffi::CString;
 pub(crate) unsafe fn cdict_match_try(
-    d: *mut SiftCDictC,
+    d: sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>,
     op: c_int,
-    c_val: *const SiftColValueC,
-    lut: *mut u64,
+    c_val: &SiftColValueC,
+    lut: &mut [u64],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::pg::pg_try_eb(err, || {
-            sift_pg_table::col::dict_order::sift_cdict_match(d.cast(), op, c_val.cast(), 1, lut.cast());
+            let value = ptr::from_ref(c_val).cast();
+            sift_pg_table::col::dict_order::sift_cdict_match(d.as_ptr().cast(), op, value, 1, lut.as_mut_ptr());
         })
     }
 }

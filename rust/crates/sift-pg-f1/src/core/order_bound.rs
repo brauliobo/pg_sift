@@ -28,19 +28,7 @@ pub use sift_pg_col::host::types::SiftBoundC;
 fn lowest_bound() -> BoundKeyC {
     BoundKeyC { k: [i64::MIN; SIFT_BOUND_COMPS], nul: [false; SIFT_BOUND_COMPS], has_tid: false, tid: 0, rows: 0 }
 }
-#[inline]
-fn bound_to_c(b: SiftBound) -> SiftBoundC {
-    SiftBoundC { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
-}
-#[inline]
-fn bound_from_c(b: &SiftBoundC) -> SiftBound {
-    SiftBound { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
-}
-pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut SiftBoundC) {
-    if out.is_null() {
-        return;
-    }
-    let (cr, br) = (&*ctx, &*bk);
+pub fn sift_colk_bound_pack(cr: &OrderCtxC, br: &BoundKeyC) -> SiftBound {
     let mut b = SiftBound::empty();
     let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
     for t in 0..nb {
@@ -53,38 +41,31 @@ pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut Si
     if br.has_tid {
         let _ = b.push_tid(br.tid);
     }
-    unsafe { *out = bound_to_c(b) };
+    b
 }
-pub unsafe fn sift_colk_bound_unpack(ctx: &OrderCtxC, b: *const SiftBoundC, bk: *mut BoundKeyC) {
-    unsafe {
-        if b.is_null() || bk.is_null() {
-            return;
-        }
-        let (cr, br) = (ctx, &*b);
-        let sb = bound_from_c(br);
-        let mut out = lowest_bound();
-        let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-        for t in 0..nb {
-            match sb.comp(t as u32) {
-                (sift_f1_store::dir_substrate::wire::SiftComp::Value, v) => {
-                    out.k[t] = v;
-                    out.nul[t] = false;
-                }
-                (sift_f1_store::dir_substrate::wire::SiftComp::Null, _) => {
-                    out.k[t] = 0;
-                    out.nul[t] = true;
-                }
-                (sift_f1_store::dir_substrate::wire::SiftComp::None, _) => {
-                    out.nul[t] = false;
-                }
+pub fn sift_colk_bound_unpack(cr: &OrderCtxC, sb: &SiftBound) -> BoundKeyC {
+    let mut out = lowest_bound();
+    let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
+    for t in 0..nb {
+        match sb.comp(t as u32) {
+            (sift_f1_store::dir_substrate::wire::SiftComp::Value, v) => {
+                out.k[t] = v;
+                out.nul[t] = false;
+            }
+            (sift_f1_store::dir_substrate::wire::SiftComp::Null, _) => {
+                out.k[t] = 0;
+                out.nul[t] = true;
+            }
+            (sift_f1_store::dir_substrate::wire::SiftComp::None, _) => {
+                out.nul[t] = false;
             }
         }
-        if let Some(tid) = sb.tid() {
-            out.has_tid = true;
-            out.tid = tid;
-        }
-        *bk = out;
     }
+    if let Some(tid) = sb.tid() {
+        out.has_tid = true;
+        out.tid = tid;
+    }
+    out
 }
 fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) -> Ordering {
     unsafe {
@@ -163,7 +144,7 @@ pub unsafe fn sift_colk_batch_bound(
         if (cr.nleaf as usize) <= SIFT_BOUND_COMPS {
             let _ = sb.push_tid(bv.tids()[best as usize]);
         }
-        *out = bound_to_c(sb);
+        *out = sb.into();
         true
     }
 }
@@ -201,11 +182,7 @@ pub unsafe fn sift_colk_bound_cmp(cr: &OrderCtxC, br: &SiftColBatchC, r: u32, bk
         }
     }
 }
-pub unsafe fn sift_colk_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
-    if a.is_null() || b.is_null() {
-        return 0;
-    }
-    let (x, y) = unsafe { (&*a, &*b) };
+pub fn sift_colk_bound_order(x: &BoundKeyC, y: &BoundKeyC) -> c_int {
     for t in 0..SIFT_BOUND_COMPS {
         if x.nul[t] != y.nul[t] {
             return if x.nul[t] { 1 } else { -1 };
@@ -263,8 +240,8 @@ pub fn sift_colk_slice_bound(
 pub fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
-pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
-    let ncols = unsafe { schema.as_ref().map_or(0, |s| s.ncols_raw()) }.max(0) as u64;
+pub fn sift_colk_row_bytes(schema: &SiftColSchema) -> u64 {
+    let ncols = schema.ncols() as u64;
     32 + ncols * 16
 }
 pub fn sift_colk_unit_rows(aim: u32) -> u32 {

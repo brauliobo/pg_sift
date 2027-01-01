@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         let (mut seen, mut taken) = (0u64, 0u64);
         let mut f = PackedRowFile::new(
             &*crate::col::pg_prim::sift_cpg_mcxt_current(),
-            Columns::of(sc),
+            Columns::of(&*sc),
             Sink::Count,
             block,
             false,

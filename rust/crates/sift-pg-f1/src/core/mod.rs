@@ -1,4 +1,4 @@
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 #[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
@@ -12,11 +12,10 @@ pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     }
 }
 #[inline]
-pub(crate) unsafe fn f1_log_string_overflow(id: c_int, attno: c_int, path: *const c_char, budget: i64) {
+pub(crate) fn f1_log_string_overflow(id: c_int, attno: c_int, path: &CStr, budget: i64) {
     #[cfg(feature = "host-pg")]
     {
-        let path = (!path.is_null()).then(|| unsafe { CStr::from_ptr(path) });
-        crate::root::pg_callbacks::f1_log_string_overflow_rs(id, attno, path, budget);
+        crate::root::pg_callbacks::f1_log_string_overflow_rs(id, attno, Some(path), budget);
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -146,7 +145,7 @@ pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bo
 /// # Safety
 /// The dictionary is alive and nothing else refers to it.
 pub(crate) unsafe fn intern_text(
-    dict: *mut crate::table::col::dict::SiftCDictC,
+    dict: &mut crate::table::col::dict::SiftCDictC,
     text: &[u8],
 ) -> Result<u32, sift_host::SiftError> {
     let mut error = sift_abi::SiftErrBuf::default();

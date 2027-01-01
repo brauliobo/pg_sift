@@ -1,7 +1,6 @@
 pub use crate::core::order_bound::SiftBoundC;
-use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_f1_store::wire::SiftBound;
 pub use sift_pg_col::host::types::{SiftKeyRangeC, SiftRangeC};
@@ -103,55 +102,37 @@ pub fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime_us: i64) -
         true
     })
 }
-pub type SiftColLeafKeysFn = unsafe extern "C" fn(c_int, *const c_void, *mut i64, *mut i64, *mut bool) -> bool;
-pub unsafe fn sift_rs_f1_key_range_build(
-    cut: *const c_int,
-    ncut: c_int,
-    leaf_keys: Option<SiftColLeafKeysFn>,
-    arg: *const c_void,
-    out: *mut SiftKeyRangeC,
-) -> bool {
-    unsafe {
-        let Some(cb) = leaf_keys else {
-            return false;
-        };
-        if out.is_null() {
-            return false;
+pub fn sift_rs_f1_key_range_build(
+    cuts: &[c_int],
+    mut leaf_keys: impl FnMut(c_int) -> Option<(i64, i64, bool)>,
+) -> (SiftKeyRangeC, bool) {
+    let ncut_u = cuts.len();
+    let lim = ncut_u.min(SIFT_BOUND_COMPS);
+    let mut eq = SiftBound::empty();
+    let mut bounded = false;
+    let shared = ncut_u > SIFT_BOUND_COMPS;
+    for &leaf in &cuts[..lim] {
+        let Some((lo, hi, is_null)) = leaf_keys(leaf) else { break };
+        if !is_null && lo > hi {
+            break;
         }
-        let ncut_u = ncut.max(0) as usize;
-        let cuts = opt_slice(cut, ncut_u);
-        let lim = ncut_u.min(SIFT_BOUND_COMPS);
-        let mut eq = SiftBound::empty();
-        let mut bounded = false;
-        let shared = ncut_u > SIFT_BOUND_COMPS;
-        for &leaf in &cuts[..lim] {
-            let mut lo = i64::MIN;
-            let mut hi = i64::MAX;
-            let mut is_null = false;
-            let ok = cb(leaf, arg, &mut lo, &mut hi, &mut is_null);
-            if !ok || (!is_null && lo > hi) {
-                break;
+        bounded = true;
+        if is_null {
+            let _ = eq.push_null();
+        } else if lo == hi {
+            let _ = eq.push_i64(lo);
+        } else {
+            let (mut from, mut upto) = (eq, eq);
+            if lo != i64::MIN {
+                let _ = from.push_i64(lo);
             }
-            bounded = true;
-            if is_null {
-                let _ = eq.push_null();
-            } else if lo == hi {
-                let _ = eq.push_i64(lo);
-            } else {
-                let (mut from, mut upto) = (eq, eq);
-                if lo != i64::MIN {
-                    let _ = from.push_i64(lo);
-                }
-                if hi != i64::MAX {
-                    let _ = upto.push_i64(hi);
-                }
-                let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
-                *out = SiftKeyRangeC { keys: SiftRangeC { lo: from.into(), hi: hi_bound.into() }, shared };
-                return true;
+            if hi != i64::MAX {
+                let _ = upto.push_i64(hi);
             }
+            let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
+            return (SiftKeyRangeC { keys: SiftRangeC { lo: from.into(), hi: hi_bound.into() }, shared }, true);
         }
-        let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
-        *out = SiftKeyRangeC { keys: SiftRangeC { lo: eq.into(), hi: hi_bound.into() }, shared };
-        bounded
     }
+    let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
+    (SiftKeyRangeC { keys: SiftRangeC { lo: eq.into(), hi: hi_bound.into() }, shared }, bounded)
 }

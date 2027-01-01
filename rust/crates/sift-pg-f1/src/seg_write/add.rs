@@ -124,8 +124,8 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
                 a.spool = a.ord && !a.want && gv.is_none();
                 if a.spool && a.vals.cxt.is_null() {
                     let is_text = sift_cgord_leaf_text(&scols[c]);
-                    sift_eset_init(&mut a.vals, scxt, !is_text, set_rows);
-                    sift_eset_init(&mut a.nulls, scxt, true, set_rows);
+                    sift_eset_init(&mut a.vals, sift_pg_base::pg::context(scxt), !is_text, set_rows);
+                    sift_eset_init(&mut a.nulls, sift_pg_base::pg::context(scxt), true, set_rows);
                 }
                 if a.ord && inl[c] {
                     a.bad = true;

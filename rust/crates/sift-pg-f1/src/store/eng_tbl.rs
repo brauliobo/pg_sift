@@ -157,9 +157,19 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
         return ptr::null();
     }
     with_open_card_idx(relid, ptr::null(), |idx| {
-        let mut st_buf = vec![0u8; 13888];
-        let sa = unsafe { pg_leaf!(StoreCatalog; n0: 18, p0: idx.as_ptr(), p2: st_buf.as_mut_ptr()).try_run()? };
-        Ok(unsafe { sift_rs_f1_card_view(sa.p1.cast(), st_buf.as_ptr().cast(), sa.p3.cast()).cast() })
+        use crate::core::store_card::{SiftColZonesC, SiftSrcLayoutC, SiftSrcStatsC};
+        use sift_pg_base::zero::FromZeros;
+        let mut stats = Box::new(SiftSrcStatsC::new_zeroed());
+        unsafe {
+            let sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx.as_ptr(), p2: ptr::from_mut(&mut *stats)).try_run()?;
+            let (Some(layout), Some(zones)) =
+                (sa.p1.cast::<SiftSrcLayoutC>().as_ref(), sa.p3.cast::<SiftColZonesC>().as_ref())
+            else {
+                return Ok(ptr::null());
+            };
+            Ok(sift_rs_f1_card_view(sift_pg_base::pg::context(ptr::null_mut()), layout, &stats, zones)
+                .map_or(ptr::null(), |view| ptr::from_mut(view).cast()))
+        }
     })
 }
 pub unsafe fn wbuf_xst_of(x: u32) -> u8 {
@@ -267,7 +277,17 @@ pub unsafe extern "C" fn sift_col_key_range_by(
     out: *mut c_void,
 ) -> bool {
     let keys = crate::store::host::col_rel_key_info(unsafe { &*index });
-    unsafe { sift_rs_f1_key_range_build(keys.as_ptr(), keys.len() as c_int, Some(leaf_keys), arg, out.cast()) }
+    unsafe {
+        if out.is_null() {
+            return false;
+        }
+        let (range, bounded) = sift_rs_f1_key_range_build(keys, |leaf| {
+            let (mut lo, mut hi, mut null) = (i64::MIN, i64::MAX, false);
+            leaf_keys(leaf, arg, &mut lo, &mut hi, &mut null).then_some((lo, hi, null))
+        });
+        out.cast::<crate::core::misc_state::SiftKeyRangeC>().write(range);
+        bounded
+    }
 }
 pub unsafe extern "C" fn sift_col_key_range(
     index: *mut sift_abi::HostRel,

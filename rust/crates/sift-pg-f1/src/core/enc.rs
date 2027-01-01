@@ -46,34 +46,43 @@ fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
     }
 }
 
-fn zone_keys_inner(key: &[i64], nulls: Option<&[u64]>, ovf: Option<&[u64]>, n: u32, store: u8) -> SiftCZoneC {
-    zone_to_c(zone_keys_slice(key, nulls, ovf, n, store))
-}
-pub unsafe fn sift_cchunk_zone_keys(
+pub(crate) fn zone_keys_inner(
     key: &[i64],
-    nulls: *const u64,
-    ovf: *const u64,
+    nulls: Option<&[u64]>,
+    ovf: Option<&[u64]>,
     n: u32,
-    store: u32,
-    z: *mut SiftCZoneC,
-) {
-    unsafe {
-        if z.is_null() {
-            return;
-        }
-        let nw = words_of(n);
-        let nulls_s = (!nulls.is_null()).then(|| crate::guard::opt_slice(nulls, nw));
-        let ovf_s = (!ovf.is_null()).then(|| crate::guard::opt_slice(ovf, nw));
-        *z = zone_keys_inner(key, nulls_s, ovf_s, n, store as u8);
-    }
+    store: u8,
+) -> SiftCZoneC {
+    zone_to_c(zone_keys_slice(key, nulls, ovf, n, store))
 }
 fn istr_zone(nulls: Option<&[u64]>, ovf: Option<&[u64]>, n: u32, off: &[u32], bytes: &[u8]) -> SiftCZoneC {
     zone_to_c(istr_zone_slice(nulls, ovf, n, off, bytes, str_prefix))
 }
-/// The address of the words of a bitmap for readers that take one, null for a chunk without it.
 #[cfg(feature = "host-pg")]
-pub(crate) const fn stored_bits(rows: Bitmap<'_>) -> *const u64 {
-    if rows.is_empty() { ptr::null() } else { rows.stored().as_ptr().cast() }
+pub(crate) fn stored_bits(bits: Bitmap<'_>) -> Option<std::borrow::Cow<'_, [u64]>> {
+    if bits.is_empty() {
+        return None;
+    }
+    // SAFETY: all bit patterns are valid words. A chunk can begin at any byte offset.
+    let (prefix, words, suffix) = unsafe { bits.stored().align_to::<u64>() };
+    Some(if cfg!(target_endian = "little") && prefix.is_empty() && suffix.is_empty() {
+        std::borrow::Cow::Borrowed(words)
+    } else {
+        std::borrow::Cow::Owned(bits.words().collect())
+    })
+}
+#[cfg(feature = "host-pg")]
+pub(crate) fn stored_in<'a>(
+    cx: sift_pg_base::pg::McxtRef<'a>,
+    bits: Bitmap<'a>,
+) -> Result<Option<&'a [u64]>, SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    use std::borrow::Cow;
+    Ok(match stored_bits(bits) {
+        Some(Cow::Owned(words)) => Some(cx.alloc_slice(&words)?),
+        Some(Cow::Borrowed(words)) => Some(words),
+        None => None,
+    })
 }
 /// The zone of a chunk whose column is stored as `store`, computed from its values.
 #[cfg(feature = "host-pg")]

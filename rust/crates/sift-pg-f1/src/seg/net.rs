@@ -2,10 +2,10 @@
 use crate::abi::F1SchemaView;
 
 use crate::c::CAbiHost;
-use crate::core::enc::sift_cchunk_zone_keys;
+use crate::core::enc::zone_keys_inner;
 use crate::core::unit_read::unit_chunk;
 use crate::core::wide::SiftW128C;
-use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCUnitViewC, SiftCZoneC};
+use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCUnitViewC};
 use crate::pagg::build::sift_cpagg_leaf_in;
 use crate::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
@@ -23,7 +23,6 @@ use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_f1_store::seg_net_records::{NET_MAGIC, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, PgVec};
 use sift_pg_col::host::types::NetSidecar;
 pub(crate) const NET_NONE: u32 = u32::MAX;
@@ -263,14 +262,12 @@ pub(crate) unsafe fn net_unit(
             if !ready {
                 agg[c] = SiftCAggC { nvals: u32::MAX, ..Default::default() };
             } else {
-                let mut z = SiftCZoneC::default();
-                sift_cchunk_zone_keys(
-                    opt_slice(vals.as_ptr(), nl as usize),
-                    nulls_ptr,
-                    ptr::null(),
+                let z = zone_keys_inner(
+                    &vals[..nl as usize],
+                    (!nulls_ptr.is_null()).then_some(nulls_vec.as_slice()),
+                    None,
                     nl,
-                    u32::from(def.store),
-                    &mut z,
+                    def.store,
                 );
                 pc.ranged = z.nvals > z.nnull;
                 pc.lo = z.min;

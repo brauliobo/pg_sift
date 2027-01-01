@@ -77,8 +77,15 @@ impl<'a> PruneView<'a> {
 fn leaf_of(col: Option<&[c_int]>, leaf: c_int) -> c_int {
     col.and_then(|c| c.get(leaf as usize)).copied().unwrap_or(leaf)
 }
-fn make_pred(col: c_int, op: u32, nvals: c_int, vals: *const SiftColValueC) -> SiftColPredC {
-    SiftColPredC { col, op: op as i32, nvals, vals, collid: 0, exc_pass: false }
+fn make_pred(col: c_int, op: u32, vals: &[SiftColValueC]) -> SiftColPredC {
+    SiftColPredC {
+        col,
+        op: op as i32,
+        nvals: vals.len() as c_int,
+        vals: if vals.is_empty() { ptr::null() } else { vals.as_ptr() },
+        collid: 0,
+        exc_pass: false,
+    }
 }
 fn zone_preds(
     cxt: Option<&HostMemCtx>,
@@ -88,29 +95,30 @@ fn zone_preds(
     out: &mut [SiftColPredC],
 ) -> usize {
     if let Some(strs) = z.strs {
-        out[0] = make_pred(leaf, SIFT_COL_CMP_IN, strs.len() as c_int, strs.as_ptr());
+        out[0] = make_pred(leaf, SIFT_COL_CMP_IN, strs);
         return 1;
     }
     if z.nulltest != 0 {
         let op = if z.nulltest == SSN_ISNULL { SIFT_COL_CMP_ISNULL } else { SIFT_COL_CMP_NOTNULL };
-        out[0] = make_pred(leaf, op, 0, ptr::null());
+        out[0] = make_pred(leaf, op, &[]);
         return 1;
     }
     vals[0].v = z.lo as usize;
     vals[1].v = z.hi as usize;
-    out[0] = make_pred(leaf, SIFT_COL_CMP_GE, 1, &raw const vals[0]);
-    out[1] = make_pred(leaf, SIFT_COL_CMP_LE, 1, &raw const vals[1]);
+    out[0] = make_pred(leaf, SIFT_COL_CMP_GE, &vals[..1]);
+    out[1] = make_pred(leaf, SIFT_COL_CMP_LE, &vals[1..]);
     if !z.vals.is_empty() {
         let nv = z.vals.len();
         let cxt_p = cxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
         let set = unsafe {
             let set = host_alloc(cxt_p, nv * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
-            for (slot, &val) in crate::guard::opt_slice_mut(set, nv).iter_mut().zip(z.vals) {
+            let set = crate::guard::opt_slice_mut(set, nv);
+            for (slot, &val) in set.iter_mut().zip(z.vals) {
                 slot.v = val as usize;
             }
             set
         };
-        out[1] = make_pred(leaf, SIFT_COL_CMP_IN, nv as c_int, set);
+        out[1] = make_pred(leaf, SIFT_COL_CMP_IN, set);
     }
     2
 }

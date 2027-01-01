@@ -69,7 +69,8 @@ pub unsafe fn sift_rs_colw_begin(
                 pmask,
                 sbdir,
             ) = {
-                let found = sift_cfound_create(mcxt, schema);
+                let found =
+                    sift_cfound_create(sift_pg_base::pg::context(mcxt), s).map_or(ptr::null_mut(), ptr::from_mut);
                 let dict: *mut *mut SiftCDictC =
                     host_alloc(mcxt, ncols.max(1) * size_of::<*mut SiftCDictC>(), 8, true).cast();
                 let dictmap: *mut *mut u32 = host_alloc(mcxt, ncols.max(1) * size_of::<*mut u32>(), 8, true).cast();

@@ -69,12 +69,6 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
         *b = FromZeros::new_zeroed();
     }
 }
-pub(crate) unsafe fn eset_seal(s: &mut SiftEntSetC, map: *const i64) -> Result<(), SiftError> {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt);
-        sift_rs_eset_seal(s, map)
-    }
-}
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
     unsafe { segw_sw_pad8(w.sw) }?;
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
@@ -168,8 +162,8 @@ fn sets_from_arrays(
 ) -> Result<(), SiftError> {
     unsafe {
         let maxrows = segw_set_rows(w);
-        sift_eset_init(vals, w.scxt, !text, maxrows);
-        sift_eset_init(nulls, w.scxt, true, maxrows);
+        sift_eset_init(vals, sift_pg_base::pg::context(w.scxt), !text, maxrows);
+        sift_eset_init(nulls, sift_pg_base::pg::context(w.scxt), true, maxrows);
         for i in 0..(a.n as usize) {
             eset_add(vals, *a.key.add(i), tid_code(*a.tid.add(i)))?;
         }
@@ -238,7 +232,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
             let mut tv: SiftEntSetC = FromZeros::new_zeroed();
             let mut tn: SiftEntSetC = FromZeros::new_zeroed();
             let mut src: SiftEntSrcC = FromZeros::new_zeroed();
-            let (vals_ptr, nulls_ptr): (*mut SiftEntSetC, *mut SiftEntSetC) = if a.spool {
+            let (vals, nulls) = if a.spool {
                 (&mut a.vals, &mut a.nulls)
             } else {
                 sets_from_arrays(w, a, text, &mut tv, &mut tn)?;
@@ -257,10 +251,10 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 #[cfg(not(feature = "testing"))]
                 let tperm = tperm_base;
                 a.tperm = tperm;
-                eset_seal(&mut *vals_ptr, rank)?;
-                eset_seal(&mut *nulls_ptr, ptr::null())?;
+                sift_rs_eset_seal(vals, Some(opt_slice(rank, (*dict).n as usize)))?;
+                sift_rs_eset_seal(nulls, None)?;
                 host_free(rank);
-                sift_esrc_open(&mut src, vals_ptr, nulls_ptr)?;
+                sift_esrc_open(&mut src, vals, nulls)?;
                 sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
                     src: (&raw mut src).cast(),
                     read_fn: sift_esrc_read_trampoline,
@@ -287,7 +281,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     };
                     let mut codes: SiftBlobC = FromZeros::new_zeroed();
                     blob_init(&mut codes, sift_pg_base::pg::context(scxt), bmem)?;
-                    sift_esrc_open(&mut src, vals_ptr, nulls_ptr)?;
+                    sift_esrc_open(&mut src, vals, nulls)?;
                     sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
                         src: (&raw mut src).cast(),
                         read_fn: sift_esrc_read_trampoline,
@@ -317,9 +311,9 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 } else {
                     sift_cgord_layout_pick(w.pagg.glayout[c], a.n)
                 };
-                eset_seal(&mut *vals_ptr, ptr::null())?;
-                eset_seal(&mut *nulls_ptr, ptr::null())?;
-                sift_esrc_open(&mut src, vals_ptr, nulls_ptr)?;
+                sift_rs_eset_seal(vals, None)?;
+                sift_rs_eset_seal(nulls, None)?;
+                sift_esrc_open(&mut src, vals, nulls)?;
                 sift_rs_cgord_build(SiftRsCgordBuildArgs {
                     src: (&raw mut src).cast(),
                     read_fn: sift_esrc_read_trampoline,
@@ -340,8 +334,8 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     w.anycompact |= h.quant != 0;
                 }
             }
-            sift_eset_free(vals_ptr);
-            sift_eset_free(nulls_ptr);
+            sift_eset_free(vals);
+            sift_eset_free(nulls);
         }
         let mut h = SiftCGOrdHdrC::default();
         let has_seek = sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h)
@@ -359,7 +353,7 @@ unsafe fn sift_esrc_read_trampoline(
     out: *mut crate::table::col::gorder::SiftEntC,
     m: u32,
 ) -> Result<u32, SiftError> {
-    unsafe { sift_esrc_read(src.cast(), opt_slice_mut(out, m as usize), m) }
+    unsafe { sift_esrc_read(&mut *src.cast(), opt_slice_mut(out, m as usize)) }
 }
 pub(crate) fn segw_drop_spool(a: &mut PointAcc) {
     unsafe {

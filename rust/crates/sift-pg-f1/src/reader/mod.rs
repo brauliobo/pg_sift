@@ -135,7 +135,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl<'cx>(
 }
 pub unsafe fn sift_rs_f1_idx_close(r: &mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {
-        let dirty_rows = (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows;
+        let dirty_rows = crate::scan::source::ops::sift_col_counters(&*r.cs.cast()).dirty_rows;
         let indexoid = (*r.index).oid();
         host_result!(sift_rs_col_close(r.cs.cast()))?;
         col_maint_tick_try(indexoid, dirty_rows as i64)

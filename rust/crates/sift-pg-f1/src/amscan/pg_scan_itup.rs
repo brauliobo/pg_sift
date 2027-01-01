@@ -62,7 +62,7 @@ unsafe fn am_scan_source(
             let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_current(&mut *so.src, &mut cur, &mut eb);
             crate::common::check_host_st(st, &eb)?;
-            if so.sflags != flags || so.ssnap != snap.as_ptr() || !cur || !sift_col_covers(&*so.src, keys) {
+            if so.sflags != flags || so.ssnap != snap.as_ptr() || !cur || !sift_col_covers(&*so.src, keys.as_ref()) {
                 let st2 = sift_rs_col_close(so.src.cast(), &mut eb);
                 crate::common::check_host_st(st2, &eb)?;
                 so.src = ptr::null_mut();
@@ -135,7 +135,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     for i in 0..so.npreds {
                         let pr = &*so.preds.add(i as usize);
                         let def = &*so.defs.add(pr.col as usize);
-                        if sift_col_wbuf_lookup_ok(ptr::from_ref(def), ptr::from_ref(pr))
+                        if sift_col_wbuf_lookup_ok(def, pr.op as u32, pr.nvals)
                             && (wl < 0 || pr.nvals < (*so.preds.add(wl as usize)).nvals)
                         {
                             wl = i;
@@ -160,47 +160,24 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     && sift_col_key_range(idx.as_ptr(), so.preds.cast(), so.npreds, ptr::addr_of_mut!(so.keys).cast());
                 am_scan_source(so, idx, &*snap, flags, has_kr)?;
                 if sat {
-                    let mut wt = ptr::null_mut();
-                    let mut nw: u32 = 0;
-                    if wl >= 0 {
-                        sift_rs_col_wbuf_lookup(
-                            &mut *so.src,
-                            so.preds.add(wl as usize),
-                            sift_pg_base::pg::context(so.cxt),
-                            &mut nw,
-                            &mut wt,
-                        )?;
-                    }
-                    sift_pg_base::pg::pg_try_call(|| {
-                        crate::leaf::reader_exports::sift_col_begin(
-                            &mut *so.src,
-                            so.preds.cast(),
-                            so.npreds,
-                            0,
-                            u32::MAX,
-                        )
+                    let pending = if wl >= 0 {
+                        sift_rs_col_wbuf_lookup(&mut *so.src, &*so.preds.add(wl as usize))?
+                    } else {
+                        Vec::new()
+                    };
+                    let preds = crate::guard::opt_slice(so.preds, so.npreds as usize);
+                    sift_pg_base::pg::pg_try_call(|| crate::leaf::reader_exports::sift_col_begin(&mut *so.src, preds))?;
+                    let tids = sift_col_point_tids(&*so.src);
+                    so.ndtids = u32::try_from(tids.len() + pending.len()).map_err(|_| {
+                        SiftError::oom("column scan point TID buffer overflow", "Narrow scan predicates.")
                     })?;
-                    let tids = sift_col_point_tids(&*so.src, ptr::addr_of_mut!(so.ndtids));
-                    if !tids.is_null() {
-                        let nt = so.ndtids as usize;
-                        let dst = palloc_cur(nt * size_of::<CItemPointerData>(), false)?.cast::<CItemPointerData>();
-                        for i in 0..nt {
-                            *dst.add(i) = key_to_tid_d(*tids.add(i));
+                    if so.ndtids != 0 {
+                        let bytes = sift_pg_base::pg::mem::checked_array_bytes::<CItemPointerData>(so.ndtids as usize)?;
+                        let dst = palloc_cur(bytes, false)?.cast::<CItemPointerData>();
+                        for (i, tid) in tids.iter().copied().map(key_to_tid_d).chain(pending).enumerate() {
+                            dst.add(i).write(tid);
                         }
                         so.dtids = dst;
-                        recheck = true;
-                    }
-                    if !wt.is_null() {
-                        let new_n = so.ndtids.checked_add(nw).ok_or_else(|| {
-                            SiftError::oom("column scan point TID buffer overflow", "Narrow scan predicates.")
-                        })?;
-                        let tot = sift_pg_base::pg::mem::checked_array_bytes::<CItemPointerData>(new_n as usize)?;
-                        let dst =
-                            if so.dtids.is_null() { palloc_cur(tot, false)? } else { crate::pg::repalloc_checked(so.dtids.cast(), tot)? }
-                                .cast::<CItemPointerData>();
-                        sift_pg_base::guard::copy_opt(wt, dst.add(so.ndtids as usize), nw as usize);
-                        so.dtids = dst;
-                        so.ndtids = new_n;
                         recheck = true;
                     }
                     if sift_col_point_lazy(&*so.src) {
@@ -515,12 +492,12 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                     let def = &*so.defs.add(col as usize);
                     let isstr = def.store == SIFT_COLS_STR;
                     let mut vec = SiftColVecC::default();
-                    let st = if isstr {
-                        sift_rs_col_read_text(unit, col, sel, &mut vec, &mut eb)
+                    if isstr {
+                        sift_rs_col_read_text(unit, col, sel, &mut vec)?;
                     } else {
-                        sift_rs_col_read(unit, col, sel, &mut vec, &mut eb)
-                    };
-                    crate::common::check_host_st(st, &eb)?;
+                        let st = sift_rs_col_read(unit, col, sel, &mut vec, &mut eb);
+                        crate::common::check_host_st(st, &eb)?;
+                    }
                     for k in 0..so.n as usize {
                         let isnull = !vec.nulls.is_null() && ((*vec.nulls.add(k >> 6) >> (k & 63)) & 1) != 0;
                         let ovf = !vec.ovf.is_null() && ((*vec.ovf.add(k >> 6) >> (k & 63)) & 1) != 0;

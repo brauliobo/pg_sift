@@ -341,7 +341,7 @@ pg_try_res_fns! {
         if s.part_n > 0 {
             sift_pg_f1::core::dirpart::sift_dir_part_replace(s.old, s.nold, (*dir).segs.as_ptr().add((at + s.part_first) as usize).cast(), s.part_n, s.part_lo.cast());
         } else {
-            sift_pg_f1::core::dirpart::sift_dir_part_inherit(s.old, s.nold, (*dir).segs.as_ptr().add(at as usize).cast(), k);
+            sift_pg_f1::core::dirpart::sift_dir_part_inherit(sift_pg_base::guard::opt_slice(s.old,s.nold.max(0) as usize), sift_pg_base::guard::opt_slice((*dir).segs.as_ptr().add(at as usize).cast(),k.max(0) as usize));
         }
     };
     pub(super) dir_publish(index: &HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {

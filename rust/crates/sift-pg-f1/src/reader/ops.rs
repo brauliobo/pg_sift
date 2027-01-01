@@ -1,5 +1,4 @@
 use super::*;
-use crate::common::host_out;
 use core::mem::MaybeUninit;
 pub(crate) unsafe fn sift_rs_f1_idx_read(
     r: &mut SiftF1IdxC,
@@ -7,7 +6,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
     vec: &mut MaybeUninit<SiftSrcVecC>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let lane_n: u32 = host_out(0, |output, err| sift_rs_col_lane_n(&r.unit, leaf, output, err))?;
+        let lane_n: u32 = sift_rs_col_lane_n(&r.unit, leaf)?;
         let idx = leaf as usize;
         let b = &mut *r.buf.add(idx);
         srcsel_leaf_buf_impl(McxtRef::from_raw(r.cxt), b, lane_n as usize)?;
@@ -66,9 +65,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     left: &mut core::mem::MaybeUninit<bool>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let handled = host_out(false, |output, err| {
-            sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits.as_mut_ptr(), output, err)
-        })?;
+        let handled = sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits)?;
         if !handled {
             return Ok(false);
         }

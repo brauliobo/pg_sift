@@ -52,9 +52,8 @@ fn union(dst: &mut SiftColSelC, src: &SiftColSelC) {
     }
 }
 pub(crate) fn sift_rs_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<SiftColSelC, SiftError> {
-    let mut sel = SiftColSelC::default();
+    let mut sel = unsafe { sift_rs_col_sel_alloc(&*unit.src.cast(), base.n)? };
     unsafe {
-        host_result!(sift_rs_col_sel_alloc(&*unit.src.cast(), base.n, &mut sel))?;
         sift_pg_base::guard::copy_opt(base.bits, sel.bits, base.nwords as usize);
     }
     sel.count = base.count;

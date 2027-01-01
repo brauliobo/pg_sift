@@ -5,14 +5,13 @@ use core::ptr;
 use sift_f1_col::wide_codec::{NumImgDigits, numimg_digits};
 use sift_f1_store::chunk::codes_below;
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::zero::FromZeros;
 
 use sift_f1_store::mirror::{Mirror, MirrorRange};
 use sift_f1_store::seg_blocks::seg_mirror_sum;
 use sift_pg_col::host::types::SiftColSchema;
 use sift_pg_f1::core::misc_state::{
-    SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due, sift_rs_f1_track_made_before,
-    sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached, sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
+    sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due, sift_rs_f1_track_made_before, sift_rs_f1_track_made_push,
+    sift_rs_f1_wbuf_xst_cached, sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
 };
 use sift_pg_f1::core::order_bound::{
     BoundKeyC, sift_colk_bound_order, sift_colk_cut_near, sift_colk_slice_bound, sift_colk_unit_rows,
@@ -121,12 +120,9 @@ fn calendar_super_leaf_and_codes_below_work() {
 #[test]
 fn xstamp_order_bound_tbl_cost_and_contains1() {
     let mut wait = SiftXWaitC { top: 100, n: 0, xid: [0; 64] };
-    // SAFETY: `wait` is a valid mutable `SiftXWaitC`.
-    assert!(unsafe { sift_xwait_note(&mut wait, 98) });
-    // SAFETY: `wait` is a valid mutable `SiftXWaitC`.
-    assert!(unsafe { sift_xwait_note(&mut wait, 100) });
-    // SAFETY: `wait` is a valid mutable `SiftXWaitC`.
-    assert!(unsafe { sift_xwait_note(&mut wait, 98) });
+    assert!(sift_xwait_note(&mut wait, 98));
+    assert!(sift_xwait_note(&mut wait, 100));
+    assert!(sift_xwait_note(&mut wait, 98));
     assert_eq!(wait.n, 2);
 
     // SAFETY: `wait.xid` contains `wait.n` valid entries.
@@ -144,13 +140,12 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
         BoundKeyC { k: [10, i64::MIN, i64::MIN], nul: [false; 3], has_tid: false, tid: 0, rows: 100 },
         BoundKeyC { k: [20, i64::MIN, i64::MIN], nul: [false; 3], has_tid: false, tid: 0, rows: 100 },
     ];
-    let cmp_ord =
-        // SAFETY: pointers refer to valid `BoundKeyC` elements.
-        unsafe { sift_colk_bound_order((&raw const bk[0]).cast(), (&raw const bk[1]).cast()) };
-    assert!(cmp_ord < 0);
-    assert_eq!(sift_colk_slice_bound(&bk, 1, 2, 12).map(|(key, depth)| (key.k[0], depth)), Some((20, 1)));
+    assert!(sift_colk_bound_order(&bk[0], &bk[1]) < 0);
     assert!(sift_colk_slice_bound(&[], 1, 2, 12).is_none());
     assert!(sift_colk_slice_bound(&bk, 1, 0, 12).is_none());
+    let (pick, depth) = sift_colk_slice_bound(&bk, 1, 2, 12).unwrap();
+    assert_eq!(pick.k[0], 20);
+    assert_eq!(depth, 1);
     assert!(sift_colk_cut_near(120, 100, 12, true));
     assert!(!sift_colk_cut_near(105, 100, 12, true));
     assert_eq!(sift_colk_unit_rows(0), 1024);
@@ -200,26 +195,8 @@ fn mirror_and_misc_state_work() {
     assert!(!sift_rs_f1_maint_tick_due(777, 1_050_000, 100_000));
     assert!(sift_rs_f1_maint_tick_due(777, 1_100_000, 100_000));
 
-    unsafe extern "C" fn stub_leaf_keys(
-        _leaf: core::ffi::c_int,
-        _arg: *const core::ffi::c_void,
-        lo: *mut i64,
-        hi: *mut i64,
-        is_null: *mut bool,
-    ) -> bool {
-        // SAFETY: caller provides valid output pointers.
-        unsafe {
-            *lo = 10;
-            *hi = 20;
-            *is_null = false;
-        }
-        true
-    }
-    let cut = [0i32];
-    // SAFETY: all-zero `SiftKeyRangeC` is valid.
-    let mut kr: SiftKeyRangeC = FromZeros::new_zeroed();
-    // SAFETY: `cut` has 1 entry and `kr` is writable.
-    assert!(unsafe { sift_rs_f1_key_range_build(cut.as_ptr(), 1, Some(stub_leaf_keys), ptr::null(), &mut kr) });
+    let (kr, bounded) = sift_rs_f1_key_range_build(&[0], |_| Some((10, 20, false)));
+    assert!(bounded);
     assert_eq!(kr.keys.lo.ncomp, 1);
     assert!(!kr.shared);
 }

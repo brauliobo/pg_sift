@@ -13,9 +13,6 @@ pub(crate) use crate::leaf::scan_visibility::{
     hf_on_pg_try, hf_stamped_pg, jitter, open_pg_try, open_table_pg_try, pred_is_bound, sr_ahead_attach, test_no_roots,
     tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
-pub(crate) use crate::leaf::scope_pairs::{
-    scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
-};
 #[inline]
 pub unsafe fn tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
     !unsafe { sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }.is_null()

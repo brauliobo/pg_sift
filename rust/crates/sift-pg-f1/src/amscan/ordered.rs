@@ -17,7 +17,7 @@ use crate::c::{
 };
 use crate::common::{alloc_zero_in_typed, allocset_create, pg_free, regrow_huge_in};
 use crate::scan::ggroups_gfree::{SiftColGroupsC, sift_rs_col_gorder_groups_next, sift_rs_col_gorder_groups_open};
-use crate::scan::source::{sift_col_counters, sift_rs_col_close, sift_rs_col_open};
+use crate::scan::source::{sift_rs_col_close, sift_rs_col_open};
 use crate::scan::{GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, bit_test};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -621,7 +621,7 @@ pub(crate) unsafe fn ordered_end_impl(so: &mut ColScanOpaqueC) -> Result<(), Sif
             sift_host_buffile_close((*o).mfile.cast());
         }
         if !(*o).src.is_null() {
-            so.dirty_rows += (*sift_col_counters((*o).src.cast())).dirty_rows as i64;
+            so.dirty_rows += (*(*o).src).cnt.dirty_rows as i64;
             host_result!(sift_rs_col_close((*o).src.cast()))?;
         }
         sift_r3_mcxt_delete((*o).cxt);

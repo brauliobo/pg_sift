@@ -296,11 +296,11 @@ host_group! { f1: F1Host {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_col_counters(src: *const sift_abi::HostColSource) -> *const crate::host::types::SiftColCountersFullC;
+    raw sift_col_counters(src: &sift_abi::HostColSource) -> crate::host::types::SiftColCountersFullC;
     #[cfg(feature = "host-pg")]
     raw_c sift_col_def(src: *const sift_abi::HostColSource, col: i32) -> *const sift_pg_core::abi::SiftColDef;
     #[cfg(feature = "host-pg")]
-    raw sift_col_ncols(src: *const sift_abi::HostColSource) -> i32;
+    raw sift_col_ncols(src: &sift_abi::HostColSource) -> i32;
     #[cfg(feature = "host-pg")]
     raw_c sift_col_sel_count(sel: *mut crate::host::types::SiftColSelC) -> u32;
     #[cfg(feature = "host-pg")]

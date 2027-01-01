@@ -25,8 +25,9 @@ rs_unsafe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host:
 rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError>;
 rs_safe fn quarantine_state() -> Result<QuarState, sift_host::SiftError>;
 rs_unsafe fn sift_col_wbuf_lookup_ok(
-    def: *const sift_types::SiftColDef,
-    p: *const c_void,
+    def: &sift_types::SiftColDef,
+    op: u32,
+    nvals: i32,
 ) -> bool;
 rs_unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut c_void;
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);

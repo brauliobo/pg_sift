@@ -153,7 +153,7 @@ pub(super) unsafe fn repartition(
                 ordinal_bound(*ord.add(i), &mut b);
             } else {
                 let bk = part_key(generation);
-                sift_colk_bound_pack(&TWO_LEAVES, &bk, ptr::from_mut(&mut b).cast());
+                b = sift_colk_bound_pack(&TWO_LEAVES, &bk);
             }
             sift_bound_pack(&b, lo[i].as_mut_ptr());
         }
@@ -214,7 +214,7 @@ pub(super) unsafe extern "C" fn edit_entries_cb(
                 ptr::copy(segs.add(pos + 1), segs.add(pos + n), nsegs - pos - 1);
                 fill_runs(pos, n);
                 ptr::write_unaligned(nsegs_p, (nsegs + n - 1) as u16);
-                sift_dir_part_inherit(&home, 1, segs.add(pos).cast(), n as i32);
+                sift_dir_part_inherit(&[home], sift_pg_base::guard::opt_slice(segs.add(pos).cast(), n as usize));
             }
             7 => repartition(mp, dp, pos, n, 1, false, ptr::null()),
             8 => {
@@ -426,18 +426,10 @@ pub(super) fn run_dir_part_bounds(fc: &HostCallInfo) -> CtResult<()> {
             let want = part_key(dp.seg_gen(p.first));
             let mut b: SiftBound = FromZeros::new_zeroed();
             let stored = sift_bound_unpack(p.lo.as_ptr(), &mut b);
-            let mut got = BoundKeyC { k: [0; 3], nul: [false; 3], has_tid: false, tid: 0, rows: 0 };
-            let mut packed: SiftBound = FromZeros::new_zeroed();
-            let mut first_leaf: SiftBound = FromZeros::new_zeroed();
-            let mut lowest = got;
-            let mut bytes = [0u8; SIFT_BOUND_BYTES];
-            if stored {
-                sift_colk_bound_unpack(&TWO_LEAVES, ptr::from_ref(&b).cast(), &mut got);
-            }
-            sift_colk_bound_pack(&TWO_LEAVES, &want, ptr::from_mut(&mut packed).cast());
-            sift_bound_pack(&packed, bytes.as_mut_ptr());
-            sift_colk_bound_pack(&ONE_LEAF, &want, ptr::from_mut(&mut first_leaf).cast());
-            sift_colk_bound_unpack(&TWO_LEAVES, ptr::from_ref(&first_leaf).cast(), &mut lowest);
+            let got = sift_colk_bound_unpack(&TWO_LEAVES, &b);
+            let bytes = sift_colk_bound_pack(&TWO_LEAVES, &want).pack_bytes();
+            let first_leaf = sift_colk_bound_pack(&ONE_LEAF, &want);
+            let lowest = sift_colk_bound_unpack(&TWO_LEAVES, &first_leaf);
             let ok_exact = stored && got.k == want.k && got.nul == want.nul && bytes == p.lo;
             let ok_low = lowest.k[0] == want.k[0] && lowest.k[1] == i64::MIN && !lowest.nul[0] && !lowest.nul[1];
             srf_put(fc, &[u64::from(p.first), u64::from(ok_exact), u64::from(ok_low), u64::from(stored)], &[false; 4])?;

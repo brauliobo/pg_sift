@@ -3,7 +3,6 @@ use crate::core::{
     SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC, SiftCUnitViewC,
 };
 use crate::table::col::api::SiftColDef;
-use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
@@ -11,7 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::mem::checked_array_bytes;
+use sift_pg_base::zero::FromZeros;
 pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
 #[inline]
@@ -50,13 +49,6 @@ pub(crate) fn page_offsets_plain(v: &SiftCUnitViewC, p: u32, bitmap: Option<&[u8
             n += 1;
         }
     }
-}
-#[inline]
-fn alloc_typed<T>(n: usize, zero: bool) -> *mut T {
-    let Ok(bytes) = checked_array_bytes::<T>(n) else {
-        return ptr::null_mut();
-    };
-    unsafe { host_alloc(ptr::null_mut(), bytes, core::mem::align_of::<T>(), zero) }.cast::<T>()
 }
 pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     let nb = mo.div_ceil(8) as usize;
@@ -168,6 +160,16 @@ pub unsafe extern "C" fn sift_cunit_head_need(rec: *const u8, avail: u32, len: u
     };
     if need > u64::from(avail) && need <= u64::from(len) { need as u32 } else { 0 }
 }
+/// # Safety
+/// The current host context must remain live for the decoded directory's lifetime.
+unsafe fn directory_array<'a, T: FromZeros>(count: usize) -> Option<&'a mut [T]> {
+    let count = count.max(1);
+    let raw = unsafe {
+        crate::table::host_helpers::host_alloc(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true)
+    };
+    (!raw.is_null()).then(|| unsafe { opt_slice_mut(raw.cast(), count) })
+}
+
 pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
     unsafe {
         let (nrows, np) = (v.nrows, v.npages);
@@ -199,15 +201,8 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         p = &p[cbytes..];
         v.koff_bits = p.as_ptr();
         v.koff_left = p.len() as u64;
-        let blocks_ptr = alloc_typed::<u32>((np as usize).max(1), false);
-        let rowstart_ptr = alloc_typed::<u32>((np as usize) + 1, false);
-        if blocks_ptr.is_null() || rowstart_ptr.is_null() {
-            return false;
-        }
-        let (blocks, rowstart) = (
-            crate::guard::opt_slice_mut(blocks_ptr, (np as usize).max(1)),
-            crate::guard::opt_slice_mut(rowstart_ptr, (np as usize) + 1),
-        );
+        let Some(blocks) = directory_array::<u32>(np as usize) else { return false };
+        let Some(rowstart) = directory_array::<u32>(np as usize + 1) else { return false };
         let (mut blk, mut rows) = (u64::from(v.kblk0), 0u64);
         rowstart[0] = 0;
         for q in 0..(np as usize) {
@@ -222,15 +217,12 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         if np > 0 && blocks[(np - 1) as usize] != v.kblk1 {
             return false;
         }
-        let koff_ptr = alloc_typed::<u16>((nrows as usize).max(1), false);
-        let kdone_ptr = alloc_typed::<bool>((np as usize).max(1), true);
-        if koff_ptr.is_null() || kdone_ptr.is_null() {
-            return false;
-        }
-        v.rowstart = rowstart_ptr;
-        v.blocks = blocks_ptr;
-        v.koff = koff_ptr;
-        v.kdone = kdone_ptr;
+        let Some(koff) = directory_array::<u16>(nrows as usize) else { return false };
+        let Some(kdone) = directory_array::<bool>(np as usize) else { return false };
+        v.rowstart = rowstart.as_mut_ptr();
+        v.blocks = blocks.as_mut_ptr();
+        v.koff = koff.as_mut_ptr();
+        v.kdone = kdone.as_mut_ptr();
         true
     }
 }
@@ -418,25 +410,15 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
     }
 }
 #[inline]
-pub(crate) unsafe fn keyed_get(p: *const u8, avail: u64, bitpos: u64, bits: u32) -> u32 {
-    unsafe {
-        if bits == 0 {
-            return 0;
-        }
-        let at = bitpos >> 3;
-        let w = if at + 8 <= avail {
-            let b = opt_slice(p.add(at as usize), 8);
-            u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
-        } else {
-            let mut acc = 0u64;
-            for (k, &byte) in opt_slice(p.add(at as usize), (avail - at) as usize).iter().enumerate() {
-                acc |= u64::from(byte) << (8 * k);
-            }
-            acc
-        };
-        let mask = if bits == 32 { u64::from(u32::MAX) } else { (1u64 << bits) - 1 };
-        ((w >> (bitpos & 7)) & mask) as u32
+pub(crate) fn keyed_get(p: &[u8], bitpos: u64, bits: u32) -> u32 {
+    if bits == 0 {
+        return 0;
     }
+    let tail = &p[(bitpos >> 3) as usize..];
+    let mut word = [0u8; 8];
+    let take = tail.len().min(word.len());
+    word[..take].copy_from_slice(&tail[..take]);
+    ((u64::from_le_bytes(word) >> (bitpos & 7)) & ((1u64 << bits) - 1)) as u32
 }
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     w: *mut SiftCKeyedWalkC,
@@ -460,11 +442,11 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
             let mut r = u64::from(wr.row);
             for i in 0..n {
                 if wr.q + i > 0 {
-                    let x = keyed_get(wr.dp, wr.dleft, dbit, wr.bwd);
+                    let x = keyed_get(opt_slice(wr.dp, wr.dleft as usize), dbit, wr.bwd);
                     dbit += u64::from(wr.bwd);
                     b += u64::from(x) + 1;
                 }
-                let c = u64::from(keyed_get(wr.cp, wr.cleft, cbit, wr.bwc)) + 1;
+                let c = u64::from(keyed_get(opt_slice(wr.cp, wr.cleft as usize), cbit, wr.bwc)) + 1;
                 cbit += u64::from(wr.bwc);
                 if c > u64::from(MAX_HEAP_TUPLES_PER_PAGE) {
                     return Err(keyed_corrupt_err());

@@ -1,7 +1,7 @@
 pub(crate) use crate::consts::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_RANGE,
 };
-use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64};
+use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, str_prefix, swar_popcount64};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
 use crate::table::col::dict_order::sift_cdict_match;
@@ -167,22 +167,22 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: &[u64], ncodes: u32) {
         t.kind = COL_TEST_NON_NULL;
     }
 }
-fn cstrset_make(vals: &[SiftColValueC]) -> *mut SiftCStrSetC {
+unsafe fn cstrset_make(vals: &[SiftColValueC]) -> Option<&SiftCStrSetC> {
     unsafe {
         let n_u = vals.len();
         let s = host_alloc(ptr::null_mut(), size_of::<SiftCStrSetC>(), 8, false).cast::<SiftCStrSetC>();
         if s.is_null() {
-            return ptr::null_mut();
+            return None;
         }
         let v = host_alloc(ptr::null_mut(), n_u.max(1) * size_of::<*const SiftColValueC>(), 8, false)
             .cast::<*const SiftColValueC>();
         if v.is_null() {
-            return ptr::null_mut();
+            return None;
+        }
+        for (i, val) in vals.iter().enumerate() {
+            v.add(i).write(ptr::from_ref(val));
         }
         let vp = crate::guard::opt_slice_mut(v, n_u);
-        for (slot, val) in vp.iter_mut().zip(vals) {
-            *slot = ptr::from_ref(val);
-        }
         if n_u > SIFT_CSTRSET_MIN {
             sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
                 let (xa, xb) = (&*a, &*b);
@@ -193,9 +193,8 @@ fn cstrset_make(vals: &[SiftColValueC]) -> *mut SiftCStrSetC {
                 sa.cmp(sb)
             });
         }
-        (*s).n = n_u as c_int;
-        (*s).v = v;
-        s
+        s.write(SiftCStrSetC { n: n_u as c_int, v });
+        s.as_ref()
     }
 }
 #[cfg(feature = "host-pg")]
@@ -241,7 +240,8 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         }
         tr.pred = p;
         if tr.kind == COL_TEST_STRS && ((pr.op as u32) == SIFT_COL_CMP_IN || (pr.op as u32) == SIFT_COL_CMP_NOTIN) {
-            tr.strset = cstrset_make(crate::guard::opt_slice(pr.vals, pr.nvals.max(0) as usize));
+            tr.strset = cstrset_make(crate::guard::opt_slice(pr.vals, pr.nvals.max(0) as usize))
+                .map_or(ptr::null(), ptr::from_ref);
         }
     }
 }
@@ -457,6 +457,7 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
         }
     }
 }
+#[cfg(feature = "host-pg")]
 pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
     match t.kind {
         COL_TEST_NONE => false,
@@ -467,15 +468,19 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
             if k < 0 || (k as u64) >= u64::from(t.lutbits) {
                 return false;
             }
-            unsafe { bit_test(t.lut, k as u32) }
+            unsafe { crate::core::bit_test(t.lut, k as u32) }
         }
         COL_TEST_SET => set_has(t, k),
         _ => !set_has(t, k),
     }
 }
-pub unsafe fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
-    if t.is_null() {
-        return false;
-    }
-    key_matches(unsafe { &*t }, key)
+
+#[cfg(feature = "host-pg")]
+/// # Safety
+/// The test's set and lookup table must cover their declared lengths.
+pub unsafe fn sift_ctest_key(test: &sift_pg_col::host::types::CCTest, key: i64) -> bool {
+    use sift_pg_col::host::types::CCTest;
+    const { assert!(size_of::<CCTest>() == size_of::<SiftCTestC>() && align_of::<CCTest>() == align_of::<SiftCTestC>()) };
+    // Both repr(C) mirrors have the same field offsets. CCTest spells out the padding.
+    key_matches(unsafe { &*core::ptr::from_ref(test).cast() }, key)
 }
