@@ -205,8 +205,8 @@ pub trait PlanTailHost {
             return Ok(repl);
         }
         let kids: Vec<u64> = self.walk_children(node, 1, 0)?.collect();
-        let out: Vec<_> = (kids).into_iter().map(|k| self.mutate_expr(k, f)).collect::<Result<_, _>>()?;
-        self.mutate_children(node, &out)
+        let mut out: Vec<_> = (kids).into_iter().map(|k| self.mutate_expr(k, f)).collect::<Result<_, _>>()?;
+        self.mutate_children(node, &mut out)
     }
     fn visit_children(
         &self,
@@ -403,7 +403,7 @@ pub trait PlanTailHost {
     ) -> Result<[u64; 4], Self::Error>;
 
     /// Mutates direct children of `node` via `expression_tree_mutator` using `new_children`.
-    fn mutate_children(&self, node: u64, new_children: &[u64]) -> Result<u64, Self::Error>;
+    fn mutate_children(&self, node: u64, new_children: &mut [u64]) -> Result<u64, Self::Error>;
 }
 
 /// Decoded `Var` fields.

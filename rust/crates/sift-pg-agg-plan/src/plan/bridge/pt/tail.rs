@@ -420,7 +420,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn ext(&self, op: u32, a: u64, b: u64, c: u64, d: i32, u: &[u64], i: &[i32]) -> Result<[u64; 4], SiftError> {
         (self.ext_fn)(op, a, b, c, d, u, i)
     }
-    fn mutate_children(&self, node: u64, kids: &[u64]) -> Result<u64, SiftError> {
+    fn mutate_children(&self, node: u64, kids: &mut [u64]) -> Result<u64, SiftError> {
         expr_replace_kids(crate::pg::node_ptr(node), kids)
     }
     fn read_query(&self, a: u64) -> Result<[u64; 4], Self::Error> {

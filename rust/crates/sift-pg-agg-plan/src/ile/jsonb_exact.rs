@@ -356,7 +356,7 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
     })
 }
 fn open_exact_host(p: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
     let is_table = (pw[6] & 1) != 0;
     let ix = u64_ptr::<c_void>(pw[4]);
     let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
@@ -376,7 +376,7 @@ fn stream_recordset_exact(p: *const PgNode, host: *mut PgNode, el: &CSiftAggXEle
     if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 {
         return Ok(false);
     }
-    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
     let mut ch: *mut PgNode = ptr::null_mut();
     for c in 0..(el.ncols.clamp(0, el.col_leaf.len() as i32) as usize) {
         if !el.col_kind[c] && el.col_leaf[c] >= 0 && el.col_type[c] != TEXTOID && el.col_type[c] != JSONBOID {
@@ -394,8 +394,8 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> Result<bool,
     if p.is_null() {
         return Ok(false);
     }
-    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
-    let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
     let xp = u64_ptr::<CSiftAggExt>(p1[2]);
     if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
         return Ok(false);
@@ -434,8 +434,8 @@ pub unsafe fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> Result<bool
     if p.is_null() {
         return Ok(false);
     }
-    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
-    let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
     let xp = u64_ptr::<CSiftAggExt>(p1[2]);
     if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
         return Ok(false);

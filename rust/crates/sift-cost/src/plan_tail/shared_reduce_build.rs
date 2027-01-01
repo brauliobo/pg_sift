@@ -194,8 +194,8 @@ fn rewrite_outer_expr<H: PlanTailHost>(h: &H, sr: &SharedReducePlan, n: u64) -> 
         _ => {}
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids).into_iter().map(|k| Ok(rewrite_outer_expr(h, sr, k)?)).collect::<Result<_, _>>()?;
-    h.mutate_children(n, &out)
+    let mut out: Vec<_> = (kids).into_iter().map(|k| Ok(rewrite_outer_expr(h, sr, k)?)).collect::<Result<_, _>>()?;
+    h.mutate_children(n, &mut out)
 }
 
 /// Applies the shared reduction rewrite to `sr`.

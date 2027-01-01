@@ -111,7 +111,7 @@ fn var_to_top<'a>(
     for k in kids {
         nkids.push(var_to_top(tree, k, leaf, top, ok)?);
     }
-    expr_replace_kids(n, &nkids)
+    expr_replace_kids(n, &mut nkids)
 }
 
 impl<'a> PartTree for QueryPartitions<'a> {

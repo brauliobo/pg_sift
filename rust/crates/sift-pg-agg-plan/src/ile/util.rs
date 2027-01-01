@@ -157,7 +157,7 @@ pub(crate) fn rel_open_impl(
         u64::from(inp.indexoid),
         u64::from(inp.is_table),
         estate.as_ptr(),
-        ptr::from_ref(inp).cast_mut().cast::<PgNode>(),
+        ptr::from_ref(inp),
         quals.map_or(ptr::null_mut(), PgRef::as_ptr),
         u64::from(sorted),
     )?
@@ -190,15 +190,7 @@ pub fn rel_par_plan_impl(
     if ops.is_null() || !native::store_stats_bool(6, ops, 0, 0, 0, 0, 0)? {
         return Err(SiftError::invariant(format!("relation {} has no parallel source planner", inp.indexoid)));
     }
-    native::store_stats(
-        7,
-        ops,
-        estate.as_ptr(),
-        ptr::from_ref(inp).cast_mut().cast::<PgNode>(),
-        ptr::from_mut(out),
-        0,
-        0,
-    )?;
+    native::store_stats(7, ops, estate.as_ptr(), ptr::from_ref(inp), ptr::from_mut(out), 0, 0)?;
     Ok(())
 }
 /* ---- node_hash & list_hash ---- */

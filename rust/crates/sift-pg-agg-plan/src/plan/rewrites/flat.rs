@@ -304,7 +304,7 @@ fn lookup_col_mut(
     for k in kids {
         nkids.push(lookup_col_mut(k, vars, rti, nulled)?);
     }
-    expr_replace_kids(n, &nkids)
+    expr_replace_kids(n, &mut nkids)
 }
 
 struct DecorState<'a> {
@@ -424,7 +424,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
         nkids.push(decor_mutator(k, d)?);
     }
     d.here = saved;
-    expr_replace_kids((n).cast(), &nkids)
+    expr_replace_kids((n).cast(), &mut nkids)
 }
 
 fn wrap_lateral_mut(
@@ -475,11 +475,11 @@ fn wrap_lateral_mut(
     }
     let nested = i32::from(t == TAG_QUERY);
     *depth += nested;
-    let nkids = super::children(node, true, Some(0))?
+    let mut nkids = super::children(node, true, Some(0))?
         .map(|kid| wrap_lateral_mut(kid, lrti, defs, tlist, pres_key, depth))
         .collect::<Result<Vec<_>, _>>()?;
     *depth -= nested;
-    if t == TAG_QUERY { query_replace_kids(n, &nkids, 0) } else { expr_replace_kids(n, &nkids) }
+    if t == TAG_QUERY { query_replace_kids(n, &mut nkids, 0) } else { expr_replace_kids(n, &mut nkids) }
 }
 
 impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
@@ -734,7 +734,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
                 let child = unsafe { PgRef::from_raw(k.cast()) };
                 nkids.push(wrap_lateral_mut(child, lrti, defaults, targets, key, &mut depth)?);
             }
-            let _ = query_replace_kids(qu.cast(), &nkids, flags)?;
+            let _ = query_replace_kids(qu.cast(), &mut nkids, flags)?;
         }
         Ok(())
     }

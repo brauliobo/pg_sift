@@ -209,8 +209,8 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
     }
     if h.tag(n)? != PT_TAG_PHV {
         let kids = h.walk_children(n, 1, 0)?;
-        let out: Vec<_> = (kids).into_iter().map(|k| Ok(contents_mutator(h, k, c)?)).collect::<Result<_, _>>()?;
-        return h.mutate_children(n, &out);
+        let mut out: Vec<_> = (kids).into_iter().map(|k| Ok(contents_mutator(h, k, c)?)).collect::<Result<_, _>>()?;
+        return h.mutate_children(n, &mut out);
     }
     let phexpr = h.read_phv(n)?[0];
     let e = contents_mutator(h, phexpr, c)?;

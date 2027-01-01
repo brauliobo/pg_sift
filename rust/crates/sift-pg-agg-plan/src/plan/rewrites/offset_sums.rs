@@ -142,7 +142,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         for kid in kids {
             mapped.push(f(returned(kid.cast()))?.node() as u64);
         }
-        Ok(returned(crate::pg::node_ptr(expr_replace_kids(node.node(), &mapped)?)))
+        Ok(returned(crate::pg::node_ptr(expr_replace_kids(node.node(), &mut mapped)?)))
     }
     fn offset_sum(&self, agg: NodeOpt<'pg>, x: NodeOpt<'pg>, delta: i64) -> Result<NodeOpt<'pg>, SiftError> {
         let (agg, x) = (agg.node(), x.node());

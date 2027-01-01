@@ -147,7 +147,7 @@ fn chosen_alts_mut(n: NodeOpt<'_>, rows: f64) -> Result<u64, SiftError> {
         for k in kids {
             nkids.push(chosen_alts_mut(unsafe { PgRef::from_raw(k) }, rows)?);
         }
-        return expr_replace_kids(n.as_ptr(), &nkids);
+        return expr_replace_kids(n.as_ptr(), &mut nkids);
     }
     let mut best = ptr::null_mut::<PgNode>();
     let mut best_cost = f64::INFINITY;

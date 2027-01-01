@@ -451,7 +451,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
         for k in kids {
             nkids.push(replace(k, &mut depth)?);
         }
-        let _ = query_replace_kids(a_p, &nkids, flags)?;
+        let _ = query_replace_kids(a_p, &mut nkids, flags)?;
         for rte in query.rtable().iter().flatten().filter_map(PgRef::cast::<sys::RangeTblEntry>) {
             if rte.rtekind() != sys::RTEKind::RTE_JOIN {
                 continue;

@@ -156,8 +156,8 @@ pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64
         return Ok(h.ext1(RT_EXT_OP, n, RowsTopnOp::WindowAggref as i32)?);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids).into_iter().map(|k| Ok(run_rows_window_aggs(h, k)?)).collect::<Result<_, _>>()?;
-    h.mutate_children(n, &out)
+    let mut out: Vec<_> = (kids).into_iter().map(|k| Ok(run_rows_window_aggs(h, k)?)).collect::<Result<_, _>>()?;
+    h.mutate_children(n, &mut out)
 }
 
 /// Entrypoint for `sift_agg_rows_outputs`.

@@ -253,11 +253,11 @@ pub fn json_check_safe_impl(p: *const PgNode, col: &CSiftAggCol) -> Result<bool,
         if p.is_null() {
             return Ok(false);
         }
-        let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
+        let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
         if (pw[6] & 2) == 0 {
             return Ok(false);
         }
-        let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+        let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
         let spec = &*u64_ptr::<CSiftAggSpec>(p1[0]);
         if guarded_numeric_path(spec, col)? {
             return Ok(true);
@@ -332,12 +332,12 @@ fn json_check_vatt_safe_impl(p: *const PgNode, attno: i32) -> Result<bool, SiftE
         return Ok(false);
     }
     let mut c = CSiftAggCol::default();
-    let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
         leaf::member_column(crate::pg::node_ptr(p1[0]), i64::from(attno) as u64, (&raw mut c).cast())?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-        let schema = crate::pg::node_ptr(native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7]);
+        let schema = crate::pg::node_ptr(native::json_raw(0, p, 0, 0, 0, 0, 0)?[7]);
         if schema.is_null() || leaf < 0 {
             return Ok(false);
         }
@@ -375,7 +375,7 @@ const fn vatt_raises(attno: i32) -> bool {
 pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(p: *mut c_void, node: *mut c_void) -> *mut c_void {
     ile_pg_entry!(node, { strip_safe_json_casts(p.cast(), node.cast()).map(|n| n.cast()) })
 }
-pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn strip_safe_json_casts(p: *const PgNode, node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     // SAFETY: a non-null `p` is the live plan being built.
     unsafe {
         if p.is_null() || node.is_null() {
@@ -387,9 +387,7 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
             match node_tag(n) {
                 TAG_VAR => {
                     let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
-                    if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
-                        && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
-                    {
+                    if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt)) && json_check_vatt_safe_impl(p, vatt)? {
                         return Ok(MutAction::replace(quiet_param_impl(n)?));
                     }
                 }
@@ -405,7 +403,7 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
                     let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
                     if node_tag(jv) == TAG_VAR {
                         let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
-                        if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
+                        if json_check_vatt_safe_impl(p, vatt)? {
                             return Ok(MutAction::replace(quiet_param_impl(n)?));
                         }
                     }

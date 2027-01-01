@@ -113,8 +113,8 @@ pub fn flatten_join_vars<H: PlanTailHost>(h: &H, n: u64, rtable: u64) -> Result<
         return Ok(n);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids).into_iter().map(|k| Ok(flatten_join_vars(h, k, rtable)?)).collect::<Result<_, _>>()?;
-    h.mutate_children(n, &out)
+    let mut out: Vec<_> = (kids).into_iter().map(|k| Ok(flatten_join_vars(h, k, rtable)?)).collect::<Result<_, _>>()?;
+    h.mutate_children(n, &mut out)
 }
 
 fn node_refs_rti<H: PlanTailHost>(h: &H, n: u64, rti: u32) -> Result<bool, H::Error> {

@@ -126,8 +126,8 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
         return Ok(n);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids).into_iter().map(|ch| Ok(key_ref(h, ch, k)?)).collect::<Result<_, _>>()?;
-    h.mutate_children(n, &out)
+    let mut out: Vec<_> = (kids).into_iter().map(|ch| Ok(key_ref(h, ch, k)?)).collect::<Result<_, _>>()?;
+    h.mutate_children(n, &mut out)
 }
 
 fn wants_of<H: PlanTailHost>(h: &H, pathkeys: u64) -> Result<Vec<Want>, H::Error> {
@@ -217,9 +217,9 @@ fn sub_var<H: PlanTailHost>(h: &H, relid: u32, sub_tlist: u64, n: u64, ok: &mut 
         }
         _ => {
             let kids = h.walk_children(n, 1, 0)?;
-            let out: Vec<_> =
+            let mut out: Vec<_> =
                 (kids).into_iter().map(|k| Ok(sub_var(h, relid, sub_tlist, k, ok)?)).collect::<Result<_, _>>()?;
-            h.mutate_children(n, &out)
+            h.mutate_children(n, &mut out)
         }
     }
 }

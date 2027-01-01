@@ -184,11 +184,11 @@ fn rewrite_outer_agg_expr<H: PlanTailHost>(
         return Ok(v);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids)
+    let mut out: Vec<_> = (kids)
         .into_iter()
         .map(|k| Ok(rewrite_outer_agg_expr(h, k, inner_aggs, nulled_bms)?))
         .collect::<Result<_, _>>()?;
-    h.mutate_children(n, &out)
+    h.mutate_children(n, &mut out)
 }
 
 fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Error> {

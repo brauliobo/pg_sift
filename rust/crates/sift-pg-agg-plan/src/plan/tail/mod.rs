@@ -47,7 +47,7 @@ fn replace_kids<'pg>(
         let child = f(unsafe { borrow_node(k) })?;
         buffer.push(crate::plan::join::pg::u64_p(child.node()));
     }
-    let result = crate::plan::bridge::pg::expr_replace_kids(n.node(), &buffer)?;
+    let result = crate::plan::bridge::pg::expr_replace_kids(n.node(), &mut buffer)?;
     Ok(unsafe { borrow_node(crate::pg::node_ptr(result)) })
 }
 

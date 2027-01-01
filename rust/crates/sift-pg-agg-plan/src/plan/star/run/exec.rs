@@ -182,7 +182,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         let added = if dedup {
             star_dim_add_key(&mut r.dim[d], &row)
         } else {
-            star_leaves::add_dimension_row((&raw mut r.dim[d]).cast(), (&raw const row) as *mut sift_abi::PgNode)?
+            star_leaves::add_dimension_row(&mut r.dim[d], &row)?
         };
         if !added {
             let mut nparts = 1u32;

@@ -101,20 +101,13 @@ pub fn add_star_row(
     row: &CSiftStarRow,
 ) -> Result<u32, SiftError> {
     dim_cx.switch(|| {
-        let dp = ptr::from_mut(d).cast();
-        let row_ptr = ptr::from_ref(row).cast_mut().cast();
-        match star_leaves::star_dim_add(dp, row_ptr) {
-            Ok(r) if r != 0 => Ok(d.nrows),
-            Ok(_) => {
-                d.shape.budget = (d.shape.budget * 2).max(d.bytes + 65536);
-                match star_leaves::star_dim_add(dp, row_ptr) {
-                    Ok(r) if r != 0 => Ok(d.nrows),
-                    Ok(_) => Err(SiftError::oom("sift lazy lookup row exceeds memory limit", "")),
-                    Err(e) => Err(e),
-                }
+        if !star_leaves::add_dimension_row(d, row)? {
+            d.shape.budget = (d.shape.budget * 2).max(d.bytes + 65536);
+            if !star_leaves::add_dimension_row(d, row)? {
+                return Err(SiftError::oom("sift lazy lookup row exceeds memory limit", ""));
             }
-            Err(e) => Err(e),
         }
+        Ok(d.nrows)
     })
 }
 pub fn slot_better(

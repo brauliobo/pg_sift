@@ -357,12 +357,12 @@ pub fn star_dim_finish(a0: *mut PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_finish as *mut PgNode, a0)?;
     Ok(())
 }
-pub fn star_dim_add(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut PgNode, a0, a1)?)
-}
-
-pub fn add_dimension_row(dim: *mut PgNode, row: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut PgNode, dim, row)? != 0)
+pub fn add_dimension_row(
+    dim: &mut sift_pg_agg_abi::plan_star::CSiftStarDim,
+    row: &crate::plan::abi::star::CSiftStarRow,
+) -> Result<bool, SiftError> {
+    // SAFETY: the dimension owns its storage and the row is read only during insertion.
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_star_dim_add(dim, row)) }
 }
 pub fn star_dim_free(a0: *mut PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_free as *mut PgNode, a0)?;

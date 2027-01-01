@@ -24,8 +24,7 @@ use sift_abi::{HostPlannerInfo, PgNode};
 
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::{field_pointer, read};
-use crate::plan::host::fields::FD_SIFTORDEROPS_WALK_ROWS;
+use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
@@ -179,8 +178,7 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     out[0] = u64::from(ok && !is_max);
                 }
                 10 => {
-                    out[0] = strip_safe_json_casts(ptr::from_ref(ap_ro).cast_mut().cast(), crate::pg::node_ptr(a))?
-                        as usize as u64
+                    out[0] = strip_safe_json_casts(ptr::from_ref(ap_ro).cast(), crate::pg::node_ptr(a))? as usize as u64
                 }
                 11 => {
                     let f = if b == 1 {
@@ -261,15 +259,17 @@ pub fn rows_index_price_impl(
 ) -> Result<f64, SiftError> {
     let ix_oid = index.indexoid();
     let (root, rel, ix) = (planner.as_ptr(), base.as_ptr().cast(), index.as_ptr());
-    let ord = store_order_ops(ix_oid, false)?.cast_mut().cast::<PgNode>();
-    let walk_fn: *mut PgNode =
-        if !ord.is_null() { field_pointer(ord, FD_SIFTORDEROPS_WALK_ROWS) } else { ptr::null_mut() };
-    let can_walk = !walk_fn.is_null();
+    // SAFETY: the store owns its order callbacks throughout planning.
+    let order =
+        unsafe { store_order_ops(ix_oid, false)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftOrderOps>().as_ref() };
+    let walk = order.and_then(|ops| ops.walk_rows);
+    let can_walk = walk.is_some();
     let r3 = nodes::relation_cost(Some(base));
     let (rows, tuples) = (f64::from_bits(r3[0]), f64::from_bits(r3[1]));
-    let walked = if can_walk {
+    let walked = if let Some(walk) = walk {
         let sel = (rows / tuples.max(1.0)).max(1e-9);
-        f64::from_bits(invoke::f64_ptr_f64(walk_fn, ptr::from_ref(spec).cast_mut().cast(), sel.to_bits())?)
+        // SAFETY: the callback reads the live scan specification.
+        unsafe { pg_try_call(|| walk(spec, sel))? }
     } else {
         -1.0
     };

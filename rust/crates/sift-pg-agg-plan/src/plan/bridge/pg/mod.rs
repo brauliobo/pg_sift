@@ -352,11 +352,11 @@ pub fn query_kids(q: *mut PgNode, mutator: bool, flags: i32) -> Result<TreeChild
 pub fn rte_kids(rte: NodeOpt<'_>, flags: i32) -> Result<Vec<u64>, SiftError> {
     crate::hooks::pg_children((rte.as_ptr()) as usize as u64, 2, flags, false)
 }
-pub fn expr_replace_kids(n: *mut PgNode, vals: &[u64]) -> Result<u64, SiftError> {
-    crate::plan::host::pg::mutate_expr_buffer(n, vals.as_ptr().cast_mut().cast(), vals.len(), true)
+pub fn expr_replace_kids(n: *mut PgNode, vals: &mut [u64]) -> Result<u64, SiftError> {
+    crate::plan::host::pg::mutate_expr_buffer(n, vals.as_mut_ptr().cast(), vals.len(), true)
 }
-pub fn query_replace_kids(q: *mut PgNode, vals: &[u64], flags: i32) -> Result<u64, SiftError> {
-    crate::plan::host::pg::mutate_query_buffer(q, vals.as_ptr().cast_mut().cast(), vals.len(), true, flags as i32)
+pub fn query_replace_kids(q: *mut PgNode, vals: &mut [u64], flags: i32) -> Result<u64, SiftError> {
+    crate::plan::host::pg::mutate_query_buffer(q, vals.as_mut_ptr().cast(), vals.len(), true, flags)
 }
 #[inline]
 pub(crate) fn copy_node(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
