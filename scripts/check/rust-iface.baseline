@@ -75,10 +75,10 @@ sift-pg-base extern_c 20
 sift-pg-base many_args 3
 sift-pg-base out_param 17
 sift-pg-base raw_ptr 542
-sift-pg-bm25 extern_c 263
+sift-pg-bm25 extern_c 274
 sift-pg-bm25 many_args 79
-sift-pg-bm25 out_param 214
-sift-pg-bm25 raw_ptr 1214
+sift-pg-bm25 out_param 216
+sift-pg-bm25 raw_ptr 1226
 sift-pg-col extern_c 265
 sift-pg-col many_args 36
 sift-pg-col out_param 265
