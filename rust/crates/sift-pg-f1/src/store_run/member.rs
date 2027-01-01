@@ -54,10 +54,9 @@ pub fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
         d as i64
     }
 }
-pub fn sift_f1_num_match(f: f64, wanted: i64, match_out: &mut i64) -> bool {
+pub fn sift_f1_num_match(f: f64, wanted: i64) -> (i64, bool) {
     let eq = f == (wanted as f64);
-    *match_out = i64::from(eq);
-    !eq || f8_exact_int(f)
+    (i64::from(eq), !eq || f8_exact_int(f))
 }
 pub unsafe fn sift_f1_put_f8_int(s: &mut SiftF1SrcC, i: usize, n: usize, f: f64, member: Option<&mut SiftF1MemberC>) {
     unsafe {
@@ -68,7 +67,7 @@ pub unsafe fn sift_f1_put_f8_int(s: &mut SiftF1SrcC, i: usize, n: usize, f: f64,
         let bit = 1u64 << (n & 63);
         match kind {
             JSON_EXTRACT_VALUE => {
-                *s.data[i].cast::<i64>().add(n) = sift_f1_datum_int(typid, d);
+                ptr::write_unaligned(s.data[i].cast::<i64>().add(n), sift_f1_datum_int(typid, d));
                 *s.valid[i].add(w) |= bit;
             }
             JSON_EXTRACT_INEXACT => {
@@ -239,13 +238,13 @@ pub(crate) unsafe fn f1_member_put_impl(
         let MemberValue::Value(el) = element else {
             if !m.numeric_match.is_null() {
                 if matches!(element, MemberValue::Null) {
-                    *data.cast::<i64>().add(n) = 0;
+                    ptr::write_unaligned(data.cast::<i64>().add(n), 0);
                     *valid.add(nw) |= bit;
                 }
             } else if m.text {
                 *data.add(n) = SiftStrViewC { len: 0, prefix: [0; 4], u: [0; 8] };
             } else {
-                *data.cast::<i64>().add(n) = 0;
+                ptr::write_unaligned(data.cast::<i64>().add(n), 0);
             }
             return Ok(());
         };
@@ -256,15 +255,17 @@ pub(crate) unsafe fn f1_member_put_impl(
             let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el));
             if !m.numeric_match.is_null() {
                 let wanted = const_val(m.numeric_match) as i64;
-                if !sift_f1_num_match(fv, wanted, &mut *data.cast::<i64>().add(n)) {
+                let (matched, exact) = sift_f1_num_match(fv, wanted);
+                ptr::write_unaligned(data.cast::<i64>().add(n), matched);
+                if !exact {
                     m.poison[nw] |= bit;
                 }
             } else if m.typid != FLOAT8OID {
-                *data.cast::<i64>().add(n) = 0;
+                ptr::write_unaligned(data.cast::<i64>().add(n), 0);
                 sift_f1_put_f8_int(sp, i, n, fv, Some(m));
                 return Ok(());
             } else {
-                *data.cast::<f64>().add(n) = if fv != 0.0 { fv } else { 0.0 };
+                ptr::write_unaligned(data.cast::<f64>().add(n), if fv != 0.0 { fv } else { 0.0 });
             }
         }
         *valid.add(nw) |= bit;

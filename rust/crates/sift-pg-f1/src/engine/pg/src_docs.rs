@@ -365,9 +365,9 @@ pub unsafe fn sift_f1_src_put_num_match(s: Option<&mut SiftF1SrcC>, i: c_int, r:
         }
         let ci = pg::inspect_node(s.r#in.col[idx].numeric_match.cast()).unwrap_or_default();
         let wanted = ci.6 as i64;
-        let mut out_v = 0i64;
         let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));
-        if ovf || !sift_f1_num_match(f, wanted, &mut out_v) {
+        let (out_v, exact) = sift_f1_num_match(f, wanted);
+        if ovf || !exact {
             opt_slice_mut(s.unheld[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
             return;
