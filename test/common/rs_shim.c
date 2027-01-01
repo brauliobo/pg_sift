@@ -175,6 +175,14 @@ sift_ffi_frame_pop(SiftFfiFrame *f)
 	sift_ffi_top = f->prev;
 }
 
+void
+sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg)
+{
+	sift_ffi_frame_push(f, rel);
+	SIFT_FFI_FRAMED(f, body(arg));
+	sift_ffi_frame_pop(f);
+}
+
 SiftStatus
 sift_pg_capture_error(SiftErrBuf *err)
 {
