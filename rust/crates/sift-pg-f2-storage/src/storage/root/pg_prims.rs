@@ -45,38 +45,11 @@ pub fn mf_read_parts(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<Vec<CSift
         Ok(parts)
     }
 }
-/// The partition entries of a key range, freed with this value.
-#[derive(Debug)]
-pub struct ManifestRange(CSiftManifestRead);
-impl ManifestRange {
-    pub const fn version(&self) -> u64 {
-        self.0.version
-    }
-
-    /// The manifest pages that the read went through.
-    pub const fn pages(&self) -> c_int {
-        self.0.pages
-    }
-}
-impl core::ops::Deref for ManifestRange {
-    type Target = [CSiftPartitionEntry];
-
-    fn deref(&self) -> &[CSiftPartitionEntry] {
-        // SAFETY: the read gave `n` entries, which only `drop` frees.
-        unsafe { sift_pg_base::guard::opt_slice(self.0.entries, self.0.n.max(0) as usize) }
-    }
-}
-impl Drop for ManifestRange {
-    fn drop(&mut self) {
-        // SAFETY: this is the only owner of the entries.
-        unsafe { sift_pg_base::guard::free_opt(self.0.entries) };
-    }
-}
 pub fn mf_read_range(
     rel: &HostRel,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,
-) -> Result<ManifestRange, SiftError> {
+) -> Result<CSiftManifestRead, SiftError> {
     sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |out, eb| unsafe {
         sift_f2_pg_mf_read_range_try(
             rel.as_ptr(),
@@ -86,7 +59,6 @@ pub fn mf_read_range(
             eb,
         )
     })
-    .map(ManifestRange)
 }
 pub fn mf_find_entry(
     rel: &HostRel,

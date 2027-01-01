@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index};
+use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
@@ -125,8 +126,10 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
         let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 4);
         let mem_lim = budget / (2 * size_of::<KeyCheckUnit>());
         let limit = (lim_units as usize).min(mem_lim).max(1);
-        let mut planned = mr.len() as u64;
-        for ent in mr.iter() {
+        let nmr = usize::try_from(mr.n).unwrap_or(0);
+        let entries = opt_slice(mr.entries, nmr);
+        let mut planned = nmr as u64;
+        for ent in entries {
             planned += u64::from(ent.nparts);
         }
         let cap = (planned as usize).min(limit).max(1);
@@ -134,7 +137,7 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
         let mut units: Vec<KeyCheckUnit> = Vec::with_capacity(cap);
         let mut counts = KeyCheckCounts::default();
         let run_res = (|| -> Result<(), SiftError> {
-            for ent in mr.iter() {
+            for ent in entries {
                 let parts = mf_read_parts(rel, ent)?;
                 for p in 0..=parts.len() {
                     let (desc, l0) = parts.get(p).map_or_else(|| (FromZeros::new_zeroed(), true), |d| (*d, false));
@@ -150,6 +153,9 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
         })();
         drop(batch_cx);
         drop(units);
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
         run_res?;
         sift_rs_f2_check_objects(rel)?;
         if !sift_f2_pg_rel_is_index(rel) && !sift_f2_pg_rel_is_derived(rel) {

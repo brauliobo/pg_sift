@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
-use crate::guard::run_ffi;
+use crate::guard::{opt_slice, run_ffi};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
@@ -20,6 +20,7 @@ struct ClustPart {
     part_id: u32,
     ngranules: u32,
 }
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::part::pin_scan::{sift_rs_f2_pin_exc, sift_rs_f2_pin_zones};
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 #[inline]
@@ -73,7 +74,8 @@ unsafe fn col_clustering_inner(
                         }
                         Some(zones) => {
                             let ng = item.ngranules as usize;
-                            let gdir = (*pin).granules();
+                            let zones = opt_slice(zones.as_ptr().cast::<CSiftZone>(), ng);
+                            let gdir = opt_slice((*pin).gdir, ng);
                             for g in 0..ng {
                                 if exc_has(exc, g as u32, c) {
                                     nbad += 1;
@@ -82,8 +84,8 @@ unsafe fn col_clustering_inner(
                                 {
                                     za.push(CClusterZone {
                                         tid_min: gdir[g].tid_min,
-                                        lo: zones[g].min as f64,
-                                        hi: zones[g].max as f64,
+                                        lo: (zones[g].lo_bits as i64) as f64,
+                                        hi: (zones[g].hi_bits as i64) as f64,
                                     });
                                 }
                             }

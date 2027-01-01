@@ -1,4 +1,5 @@
 pub use crate::abi::sift_types::CSiftCell;
+use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
@@ -137,19 +138,26 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 let n = usize::try_from(ctx.ncols).unwrap_or(0);
                 let f = alloc_in(cx, size_of::<CSiftF2Rel>(), true)?.cast::<CSiftF2Rel>();
                 let fr = &mut *f;
-                use sift_pg_base::pg::{McxtOps, McxtRef};
-                let columns = CSiftF2Rel::allocate_columns(<McxtRef<'_> as McxtOps>::from_raw(ctx.indexcxt), n)?;
+                fr.ncols = ctx.ncols;
+                fr.kinds = alloc_in(cx, n.max(1) * size_of::<i32>(), false)?.cast();
+                fr.hints = alloc_in(cx, n.max(1), false)?.cast();
+                fr.scales = alloc_in(cx, n.max(1), false)?.cast();
+                fr.parent = alloc_in(cx, n.max(1) * size_of::<i16>(), false)?.cast();
+                fr.key_leaf = alloc_in(cx, n.max(1), true)?.cast();
+                fr.key = alloc_in(cx, n.max(1) * size_of::<*const c_char>(), true)?.cast();
+                fr.key_len = alloc_in(cx, n.max(1) * size_of::<u16>(), true)?.cast();
+                fr.key_attno = alloc_in(cx, n.max(1) * size_of::<i16>(), true)?.cast();
                 let mut map_key: *mut bool = ptr::null_mut();
                 for (i, d) in defs.iter().enumerate().take(n) {
-                    columns.parent[i] = d.parent;
+                    *fr.parent.add(i) = d.parent;
                     fr.has_groups |= d.kind == SIFT_COLK_GROUP;
                     if is_json[i]
                         && let Some((off, klen)) = def_top_key_info(d)
                     {
-                        columns.key_leaf[i] = true;
-                        columns.key[i] = d.path.add(off);
-                        columns.key_len[i] = klen as u16;
-                        columns.key_attno[i] = d.attno;
+                        *fr.key_leaf.add(i) = true;
+                        *fr.key.add(i) = d.path.add(off);
+                        *fr.key_len.add(i) = klen as u16;
+                        *fr.key_attno.add(i) = d.attno;
                         fr.has_keys = true;
                     }
                     if def_map_key_info(d) {
@@ -158,12 +166,12 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                         }
                         *map_key.add(i) = true;
                     }
-                    columns.kinds[i] = def_kind(d.store);
-                    columns.hints[i] = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
-                    columns.scales[i] = d.scale;
+                    *fr.kinds.add(i) = def_kind(d.store);
+                    *fr.hints.add(i) = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
+                    *fr.scales.add(i) = d.scale;
                 }
                 let nk = usize::try_from(ctx.ko_n).unwrap_or(0).min(SIFT_KEY_ORDER_MAX);
-                let mut key_cols = [0u16; SIFT_KEY_ORDER_MAX];
+                fr.nkey = nk as c_int;
                 for k in 0..nk {
                     let nm_p = ctx.ko_names[k];
                     let nm = sift_pg_base::cstr::cstr_bytes(nm_p);
@@ -198,7 +206,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                             "invalid key_order option \"{nm_s}\": column \"{nm_s}\" is not a column of the index"
                         )));
                     }
-                    key_cols[k] = found as u16;
+                    fr.key_cols[k] = found as u16;
                 }
                 let mut skip_decl: *mut u8 = ptr::null_mut();
                 if !ctx.skip_opt.is_null() {
@@ -243,22 +251,42 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                         }
                     })
                     .collect();
-                let (tc, tu) = select_time_leaves(&key_cols[..nk], &metas);
+                let (tc, tu) = select_time_leaves(&fr.key_cols[..nk], &metas);
                 fr.time_unit = tu;
                 fr.epoch_kind = ctx.epoch_kind;
                 fr.epoch_mult = ctx.epoch_mult;
+                fr.kll = ctx.kll_ptr;
                 fr.spec = CSiftPartSpec {
+                    ncols: ctx.ncols,
+                    _pad0: 0,
+                    kinds: fr.kinds,
+                    nsort: fr.nkey,
+                    _pad1: 0,
+                    sort_cols: fr.key_cols.as_ptr(),
                     sort_flags: ctx.ko_flags,
+                    sort_without_tid: false,
                     preagg: ctx.preagg,
+                    _pad2: [0; 6],
                     preagg_decl: ctx.preagg_decl,
+                    hints: fr.hints,
+                    scales: fr.scales,
+                    key_leaf: if fr.has_keys { fr.key_leaf } else { ptr::null() },
                     map_key,
                     time_col: if ctx.nscope > 0 && ctx.scope_time_leaf >= 0 { ctx.scope_time_leaf + 1 } else { 0 },
                     time_cols: [c_int::from(tc[0]), c_int::from(tc[1])],
-                    kll: ctx.kll_ptr,
+                    compress_alg: 0,
+                    parent: if fr.has_groups { fr.parent } else { ptr::null() },
+                    kll: fr.kll,
                     skip_decl,
-                    ..sift_pg_base::zero::FromZeros::new_zeroed()
+                    col_ids: ptr::null(),
+                    ncol_ids: 0,
+                    _pad3: 0,
+                    defaults: ptr::null(),
+                    defaults_len: 0,
+                    defaults_stamp: 0,
+                    _pad4: 0,
+                    r#gen: 0,
                 };
-                fr.set_arrays(columns, &key_cols[..nk]);
                 sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast()))?;
                 *out = f;
                 Ok(())
@@ -304,13 +332,14 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
 pub unsafe extern "C" fn sift_f2_key_leaf(f: *const CSiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
     unsafe {
         let fr = &*f;
+        let nc = usize::try_from(fr.ncols).unwrap_or(0);
         let klen = usize::try_from(len).unwrap_or(0);
         let want = opt_slice(key.cast::<u8>(), klen);
-        for c in 0..fr.ncols() {
-            if let Some((k_attno, bytes)) = fr.key_leaf_entry(c)
-                && i32::from(k_attno) == attno
-                && bytes.len() == klen
-                && bytes == want
+        for c in 0..nc {
+            if *fr.key_leaf.add(c)
+                && i32::from(*fr.key_attno.add(c)) == attno
+                && usize::from(*fr.key_len.add(c)) == klen
+                && opt_slice((*fr.key.add(c)).cast::<u8>(), klen) == want
             {
                 return c as c_int;
             }
@@ -335,7 +364,7 @@ pub unsafe extern "C" fn sift_f2_key_of(
     unsafe {
         pg_global::call(|eb| {
             run_ffi(eb, || {
-                let nc = (*f).ncols();
+                let nc = (*f).ncols as usize;
                 for k in 0..nc {
                     cells.add(k).write(CSiftCell::default());
                 }
@@ -396,7 +425,7 @@ macro_rules! row_entry {
         unsafe {
             pg_rs_call($index, |eb| {
                 run_ffi(eb, || {
-                    let nc = (*$f).ncols();
+                    let nc = (*$f).ncols as usize;
                     let n = (*$index).column_count();
                     let row = IndexValues { values: opt_slice($values.cast(), n), isnull: opt_slice($isnull, n) };
                     for k in 0..nc {
@@ -504,7 +533,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                 if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
                     return rel_stage_add(index, &sr, None, by, None);
                 }
-                let nc = (*f).ncols().max(1);
+                let nc = usize::try_from((*f).ncols).unwrap_or(0).max(1);
                 let mut key = [0u8; SIFT_BOUND_BYTES];
                 let n = index.column_count();
                 let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
@@ -570,13 +599,15 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
                     if rel_holds_check(rel, None)? {
                         return Ok(true);
                     }
-                    for ent in mr.iter() {
+                    let nmr = usize::try_from(mr.n).unwrap_or(0);
+                    for ent in opt_slice(mr.entries, nmr) {
                         if ent.nparts > 0 || rel_holds_check(rel, Some(&*ptr::from_ref(ent).cast()))? {
                             return Ok(true);
                         }
                     }
                     Ok(false)
                 })();
+                pg_free(mr.entries);
                 *out = res?;
                 let _ = INVALID_BLOCK_NUMBER;
                 Ok(())

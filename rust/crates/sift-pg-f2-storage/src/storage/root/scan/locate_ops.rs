@@ -19,7 +19,7 @@ use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{
-    GranSlotC, build_gran_interval_from_gdir, pack_order_key, point_granule, query_gran_interval,
+    GranSlotC, GranuleDescC, build_gran_interval_from_gdir, pack_order_key, point_granule, query_gran_interval,
     validate_dedup_hash_hits_gdir,
 };
 use sift_host::SiftError;
@@ -46,14 +46,14 @@ unsafe fn try_tid_dir_grans(
         Ok(Some(v))
     }
 }
-
 unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
     unsafe {
         let cur = pin.gidx;
         if !cur.is_null() {
             return Ok(&*cur.cast());
         }
-        let ng = pin.granules().len() as u32;
+        let pm = sift_f2s3_loc_pin_meta(pin);
+        let (ng, gdir) = (pm.ng, pm.gdir);
         let cx = pin.cx.cast::<u8>();
         let leaves = ng.max(1).next_power_of_two();
         let (mut ix_p, mut sl_p, mut mx_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -64,7 +64,10 @@ unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranInterva
         ] {
             *dst = sift_f2s3_tail_mcxt_alloc_in_try(cx.cast::<sift_abi::HostMemCtx>().as_ref(), sz, zero)?;
         }
-        let gd = pin.granules();
+        let gd = {
+            let ptr: *const GranuleDescC = gdir.cast();
+            opt_slice(ptr, ng as usize)
+        };
         let slots = {
             let ptr: *mut GranSlotC = sl_p.cast();
             sift_pg_base::guard::opt_slice_mut(ptr, ng as usize)
@@ -141,8 +144,9 @@ unsafe fn visit_desc(
         let mut eb = SiftErrBuf::default();
         let mut guard = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
         let pin = guard.as_mut();
-        let ng = pin.granules().len() as u32;
-        let (tmin, tmax, eflags, part_p) = (pin.tid_min, pin.tid_max, pin.desc.ext_flags, pin.part_ptr());
+        let pm = sift_f2s3_loc_pin_meta(pin);
+        let (ng, gdir, tmin, tmax, _nrows, eflags, part_p) =
+            (pm.ng, pm.gdir, pm.tid_min, pm.tid_max, pm.nrows, pm.ext_flags, pm.part);
         let in_part = tmax >= lo && tmin <= hi;
         let point = lo == hi;
         let hashed = point && !sift_part_section(part_p, SEC_TID_HASH).is_null();
@@ -179,7 +183,10 @@ unsafe fn visit_desc(
             let gids = if hashed {
                 let mut hits = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
                 let nh = hits.len();
-                let gd = pin.granules();
+                let gd = {
+                    let ptr: *const GranuleDescC = gdir.cast();
+                    opt_slice(ptr, ng as usize)
+                };
                 let mut out = vec![0u32; nh];
                 let ok_n = validate_dedup_hash_hits_gdir(&hits, gd, &mut out);
                 let mut packed_taken = false;
@@ -302,7 +309,7 @@ unsafe fn visit_scan(
                         return true;
                     }
                 };
-                let (entry, tail) = (&view.partitions()[pi], sift_f2s3_loc_tail_at(view, slot.partition));
+                let (entry, tail) = (&*view.partitions.add(pi), sift_f2s3_loc_tail_at(view, slot.partition));
                 match visit_desc(
                     sc.rel,
                     sc.store,
@@ -380,7 +387,7 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
                     let mut err_res = Ok(());
                     let _ = ix.visit(tid, tid, |slot| {
                         let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                        let entry = &view.partitions()[pi];
+                        let entry = &*view.partitions.add(pi);
                         let desc = match view.part_at(rel, pi, pj) {
                             Ok(Some(d)) => d,
                             Ok(None) => return false,
@@ -397,8 +404,9 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
                             }
                         };
                         let pin = guard.as_mut();
-                        let in_part = pin.tid_max >= tid && pin.tid_min <= tid;
-                        let indexed = pin.granules().len() > GRAN_INDEX_MIN_GRANULES as usize;
+                        let pm = sift_f2s3_loc_pin_meta(pin);
+                        let in_part = pm.tid_max >= tid && pm.tid_min <= tid;
+                        let indexed = pm.ng > GRAN_INDEX_MIN_GRANULES;
                         if in_part && indexed {
                             match part_granules(rel, pin, tid, tid, None) {
                                 Ok(gids) => {
@@ -459,7 +467,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     && (desc.tid_max == 0 || (desc.tid_min <= tid && desc.tid_max >= tid))
                 {
                     hint = Some((hpi, hpj));
-                    let entry = &view.partitions()[pi];
+                    let entry = &*view.partitions.add(pi);
                     let tail = sift_f2s3_loc_tail_at(view, hpi);
                     found = visit_desc(
                         rel,
@@ -483,7 +491,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                         return false;
                     }
                     let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                    let entry = &view.partitions()[pi];
+                    let entry = &*view.partitions.add(pi);
                     let desc = match view.part_at(rel, pi, pj) {
                         Ok(Some(d)) => d,
                         Ok(None) => return false,
@@ -527,7 +535,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
             let np = view.npartitions();
             'cand: for i in 0..np {
                 sift_pg_base::pg::check_interrupts()?;
-                let entry = &view.partitions()[i];
+                let entry = &*view.partitions.add(i);
                 let hit = view.try_visit_parts(rel, i, |d| {
                     if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
                         if visit_desc(
@@ -556,7 +564,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
             }
         }
         if !found && try_slabs {
-            let np = view.npartitions();
+            let np = usize::try_from(view.npartitions).unwrap_or(0);
             let mut any = false;
             let use_cache = !stable;
             if use_cache && ix.slabs.len() != np {
@@ -568,7 +576,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 }
                 for i in 0..np {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    let entry = &view.partitions()[i];
+                    let entry = &*view.partitions.add(i);
                     let has_head = if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                         partentry_disk_tail_blk(entry) != INVALID_BLOCK_NUMBER
                     } else {

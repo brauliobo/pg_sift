@@ -213,9 +213,17 @@ pub fn find_parts_rs(
         let part_id = arg_i64(fcinfo, idarg)?;
         let lo = arg_bound_rs(fcinfo, loarg)?;
         let mr = { mf_read_range(&*rel, Some(&lo), None) }?;
-        let Some(&entry) = mr.first().filter(|e| e.part_id == part_id as u64) else {
+        if mr.n == 0 || mr.entries.is_null() {
+            if !mr.entries.is_null() {
+                pg_free(mr.entries);
+            }
             return Err(err_msg(format!("partition {part_id} is not in the manifest")));
-        };
+        }
+        let entry = *mr.entries;
+        pg_free(mr.entries);
+        if entry.part_id != part_id as u64 {
+            return Err(err_msg(format!("partition {part_id} is not in the manifest")));
+        }
         let parts = mf_read_parts(&*rel, &entry)?;
         Ok((entry, parts))
     }
@@ -223,7 +231,15 @@ pub fn find_parts_rs(
 pub fn read_all_partitions(rel: *mut HostRel) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
     unsafe {
         let mr = { mf_read_range(&*rel, None, None) }?;
-        Ok((mr.version(), mr.to_vec()))
+        let entries = if mr.n > 0 && !mr.entries.is_null() {
+            { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) }.to_vec()
+        } else {
+            Vec::new()
+        };
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
+        Ok((mr.version, entries))
     }
 }
 pub fn find_gen_rs(parts: &[CSiftPartDesc], pgen: u64) -> Result<CSiftPartDesc, SiftError> {

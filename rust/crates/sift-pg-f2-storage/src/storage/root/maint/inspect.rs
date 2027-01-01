@@ -267,7 +267,8 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
             return Ok((0, 0));
         }
         let (guarded, fm) = insp_begin_census(rel, info.is_derived)?;
-        let mut held = None;
+        let mut all_ents = ptr::null_mut();
+        let mut nents: c_int = 0;
         let res = (|| -> Result<u64, SiftError> {
             let live_pages = if info.is_derived {
                 let mut dctx = DerivedCensusCtx { c, pages: 0, err: None };
@@ -278,16 +279,22 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
                 dctx.pages
             } else {
                 let mr = crate::f2::storage::root::pg_prims::mf_read_range(rel, None, None)?;
-                let entries = held.insert(mr);
+                all_ents = mr.entries;
+                nents = mr.n;
                 let mut lp = 0u64;
-                super::walk_entry_parts(rel, entries, c"sift size census part", |e, d| {
-                    sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-                        let part = sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32)?;
-                        lp += stream_bytes(rel, part, c)?;
-                    }
-                    Ok(())
-                })?;
+                super::walk_entry_parts(
+                    rel,
+                    sift_pg_base::guard::opt_slice(all_ents, nents.max(0) as usize),
+                    c"sift size census part",
+                    |e, d| {
+                        sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
+                        if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
+                            let part = sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32)?;
+                            lp += stream_bytes(rel, part, c)?;
+                        }
+                        Ok(())
+                    },
+                )?;
                 let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift size census scope".as_ptr(), out, eb)
                 })?;
@@ -311,7 +318,8 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
                 c.bytes[Category::FsmFree as usize] += data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {
                 let mut delta_pages = 0u64;
-                for e in held.iter().flat_map(|mr: &crate::f2::storage::root::pg_prims::ManifestRange| mr.iter()) {
+                let nu = usize::try_from(nents).unwrap_or(0);
+                for e in sift_pg_base::guard::opt_slice(all_ents, nu) {
                     if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         delta_pages += insp_cd_npages(rel, e)?;
                     }
@@ -325,6 +333,7 @@ fn size_census(rel: &HostRel, info: &CInspRelInfo, c: &mut Census) -> Result<(u6
             Ok(u64::from(fm.nblocks) * (BLCKSZ as u64))
         })();
         insp_end_census(rel, guarded);
+        sift_pg_base::guard::free_opt(all_ents);
         let total = res?;
         c.bytes[Category::ManifestMeta as usize] =
             c.bytes[Category::ManifestMeta as usize].saturating_sub(c.inline_bytes);
