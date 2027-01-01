@@ -2,9 +2,7 @@ use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::pg::NodeOpt;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::{
-    pg_str_eq_ci, sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node, text_const_datum,
-};
+use crate::plan::bridge::support::{pg_str_eq_ci, sift_f4_datum_wide, strip_relabel_node, text_const_datum};
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
     sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
@@ -45,21 +43,10 @@ pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: NodeOpt<'_>) -> Option<
     if let Some(c) = n.cast::<pg_sys::Const>() {
         return (!c.constisnull()).then(|| (c.consttype(), c.constvalue()));
     }
-    if let Some(p) = n.cast::<pg_sys::Param>() {
-        let (mut val, mut isnull) = (0usize, false);
-        if unsafe {
-            sift_agg_param_value(
-                PgRef::from_raw(params.map_or(core::ptr::null(), |p| p.as_ptr().cast_const())),
-                PgRef::from_raw(p.as_ptr().cast()),
-                &mut val,
-                &mut isnull,
-            )
-        } && !isnull
-        {
-            return Some((p.paramtype(), val));
-        }
-    }
-    None
+    let p = n.cast::<pg_sys::Param>()?;
+    let params = params.and_then(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) });
+    let (val, isnull) = crate::plan::node::rs_out(|| super::granule_bounds::param_value_res(params, p))?;
+    (!isnull).then(|| (p.paramtype(), val))
 }
 pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
     let (ts, _, ok) = planner::date_to_ts(i64::from(d), 3)?;

@@ -38,7 +38,7 @@ pub use crate::ile::unique_key::sift_agg_rel_unique_on;
 pub use crate::ile::util::{
     sift_agg_rel_open, sift_agg_rel_ordered, sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_session_dependent,
 };
-pub use crate::plan::bridge::shells::{CSiftGraceJoin, sift_asof_close};
+pub use crate::plan::bridge::shells::CSiftGraceJoin;
 pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter};
 pub use crate::plan::cte::exports::{
     func_series_nonempty, sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts,

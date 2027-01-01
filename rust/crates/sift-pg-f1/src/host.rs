@@ -138,7 +138,7 @@ c_unsafe fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_c
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_keymap_hold(m: *mut CSiftKeyMap);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64;
+rs_unsafe fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_keymap_release(m: *mut CSiftKeyMap);
 #[cfg(feature = "host-pg")]

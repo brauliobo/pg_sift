@@ -371,9 +371,9 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
 pub unsafe extern "C" fn sift_keymap_bytes(m: *mut CSiftKeyMap, code: i64, len: *mut u32) -> *const c_char {
     unsafe { sift_cdict_str((*m).extra.cast(), (-1 - code) as u32, len) }
 }
-pub unsafe fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
+pub unsafe fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64 {
     unsafe {
-        crate::plan::scope::pg_leaf::scope_pg_call(0, || with_code_bytes(&*m, code, |bytes| Ok(hash_member(bytes))))
+        crate::plan::scope::pg_leaf::scope_pg_call(0, || with_code_bytes(m, code, |bytes| Ok(hash_member(bytes))))
     }
 }
 fn find_bytes(map: &CSiftKeyMap, bytes: &[u8]) -> Option<i64> {

@@ -9,23 +9,6 @@ pub fn root_pg_call(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftErr
         Ok([0u64; 8])
     }
 }
-pub unsafe fn sift_agg_root_pg_cb(
-    op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    out: *mut u64,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        let _f = || {
-            let v = root_pg_call(op, a, b, c)?;
-            sift_pg_base::guard::copy_opt(v.as_ptr(), out, 8);
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
 macro_rules! forward_pg_ast_methods {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {$(
         fn $name(&mut self, $($arg: $ty),*) -> Result<$ret, Self::Err> { self.0.$name($($arg),*) }

@@ -12,7 +12,7 @@ use crate::plan::bridge::support::{
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
 use crate::plan::star::radix::decode_row;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgNode;
@@ -145,50 +145,43 @@ pub unsafe fn sift_agg_elems_rte(rtf: *const c_void, v: *const c_void, out: &mut
     }
     ok
 }
-pub unsafe fn sift_agg_elems_seed(
-    leaves: &CSiftAggLeaves,
+pub unsafe fn sift_agg_elems_seed<'a>(
+    leaves: &'a CSiftAggLeaves,
     elem: &mut CSiftAggXElem,
-    key: *const c_char,
+    key: Option<&CStr>,
     att: c_int,
-    names: *mut *mut c_void,
-) -> bool {
+) -> Result<Option<PgListRef<'a, pg_sys::Node>>, SiftError> {
     unsafe {
-        let mut ok = false;
-        crate::plan::bridge::support::pg_call(|| {
-            let index = att as usize;
-            if !crate::guard::opt_slice(leaves.json, index + 1)[index] {
-                return Ok(());
-            }
-            let gl = sift_agg_unnest_group_of(leaves, att, key);
-            elem.group_leaf = gl;
-            if gl < 0 {
-                return Ok(());
-            }
-            let cl = sift_agg_elems_leaf(leaves, att, gl);
-            elem.col_leaf[0] = cl;
-            if cl < 0 {
-                return Ok(());
-            }
-            let schema = &*leaves.schema;
-            let col_ptr = core::ptr::from_ref(&schema.cols()[cl as usize]);
-            let typ = sift_rs_un_select_elems_type(
-                elem.r#fn,
-                sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
-                sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
-                sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
-                sift_agg_leaf_holds(INT8OID, -1, col_ptr.cast()),
-            );
-            elem.col_type[0] = typ;
-            if typ == 0 {
-                return Ok(());
-            }
-            let a = planner::lappend_str(PgListRef::NIL, c"value")?;
-            elem.ncols = 1;
-            *names = a.cast();
-            ok = true;
-            Ok(())
-        });
-        ok
+        let index = att as usize;
+        if !crate::guard::opt_slice(leaves.json, index + 1)[index] {
+            return Ok(None);
+        }
+        let gl = sift_agg_unnest_group_of(leaves, att, key.map_or(ptr::null(), CStr::as_ptr));
+        elem.group_leaf = gl;
+        if gl < 0 {
+            return Ok(None);
+        }
+        let cl = sift_agg_elems_leaf(leaves, att, gl);
+        elem.col_leaf[0] = cl;
+        if cl < 0 {
+            return Ok(None);
+        }
+        let schema = &*leaves.schema;
+        let col_ptr = core::ptr::from_ref(&schema.cols()[cl as usize]);
+        let typ = sift_rs_un_select_elems_type(
+            elem.r#fn,
+            sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
+            sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
+            sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
+            sift_agg_leaf_holds(INT8OID, -1, col_ptr.cast()),
+        );
+        elem.col_type[0] = typ;
+        if typ == 0 {
+            return Ok(None);
+        }
+        let a = planner::lappend_str(PgListRef::NIL, c"value")?;
+        elem.ncols = 1;
+        Ok(Some(PgListRef::from_raw(a.cast())))
     }
 }
 fn length_lane(funcid: u32, args: PgListRef<'_, pg_sys::Node>) -> c_int {

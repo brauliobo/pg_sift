@@ -13,6 +13,7 @@ use crate::plan::cost::scope::{
 };
 use crate::plan::cte::trial::sift_rs_rank_sort_eligible;
 use crate::plan::ir::emit::*;
+use crate::plan::pb::core::{CardStatsExt, CardStatsView};
 use crate::plan::scope::scan_shell::{sift_star_cls_of_type, star_shape};
 use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
@@ -213,8 +214,8 @@ fn plan_read_share(plan: &CAggPlan, join_rows: f64) -> f64 {
         let key_share = f64::from_bits(pi[9]);
         if key_runs > 0 {
             let v = sift_agg_rel_card_view(pi[6] as u32, pi[5] != 0);
-            let granules = if !v.is_null() {
-                (&*v).total_granules.max(1) as f64
+            let granules = if let Some(view) = CardStatsView::from_raw(v.cast()) {
+                view.get().total_granules.max(1) as f64
             } else {
                 let gr = sift_f2d_granule_rows() as f64;
                 (f64::from_bits(pi[12]).max(1.0) / gr).ceil().max(1.0)

@@ -579,12 +579,3 @@ pub fn sift_agg_query_has_or(q: PgRef<'_, PgNode>) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || tree_any(q.as_ptr().cast(), 0, &|n, t| t == TAG_BOOL_EXPR && nodes::boolean(n)[0] == 1)) }
 }
-
-pub unsafe fn sift_agg_col_only_elem_slot0(
-    spec: *const CSiftAggSpec,
-    c: *const CSiftAggCol,
-    reject_empty: bool,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`; caller passes valid `spec` and `c`.
-    unsafe { run_pg(false, || col_only_elem_slot0_impl(&*spec, &*c, reject_empty)) }
-}

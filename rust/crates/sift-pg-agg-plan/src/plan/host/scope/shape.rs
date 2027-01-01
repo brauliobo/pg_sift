@@ -317,12 +317,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         unsafe { pg_try_call(|| u64::from(sift_agg_elems_rte(p0.cast(), p1.cast(), &mut *p2.cast()))) }?
                 }
                 50 => {
-                    let k = a.kind as i32;
-                    a.action = unsafe {
-                        pg_try_call(|| {
-                            u64::from(sift_agg_elems_seed(&*p0.cast(), &mut *p1.cast(), p2.cast(), k, p3.cast()))
-                        })
-                    }?;
+                    let key = if p2.is_null() { None } else { Some(unsafe { core::ffi::CStr::from_ptr(p2.cast()) }) };
+                    let names = unsafe {
+                        pg_try_call(|| sift_agg_elems_seed(&*p0.cast(), &mut *p1.cast(), key, a.kind as i32))
+                    }??;
+                    if let Some(list) = names {
+                        unsafe { p3.cast::<*mut sift_abi::PgList>().write(list.as_ptr().cast()) };
+                    }
+                    a.action = u64::from(names.is_some());
                 }
                 51 => a.action = u64::from(unsafe { table_elems_seed(p0.cast(), p1.cast(), p2.cast(), p3.cast()) }?),
                 52 => a.root = (sift_agg_distinct_tests(p0.cast())?.cast::<PgNode>()).cast(),

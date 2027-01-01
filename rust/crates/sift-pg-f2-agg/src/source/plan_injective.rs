@@ -29,16 +29,6 @@ use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_cdview
 use sift_pg_f2_storage::storage::store::scan::sift_f2_store_morsel_set_cdview;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-unsafe fn sift_agg_col_only_elem_slot0(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    col: *const c_void,
-    allow_dim: bool,
-) -> bool {
-    unsafe {
-        sift_pg_agg_plan::plan::bridge::ast_helpers::sift_agg_col_only_elem_slot0(spec.cast(), col.cast(), allow_dim)
-    }
-}
-#[inline]
 unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
     unsafe {
         let mut raw = [0u8; 16];
@@ -249,7 +239,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot == 0 {
                     return Ok(true);
                 }
-                if sift_agg_col_only_elem_slot0(spec, ptr::from_ref(k).cast(), false) {
+                if sift_pg_agg_plan::plan::bridge::ast_helpers::col_only_elem_slot0_impl(agg_spec, k, false)? {
                     kidx[nk] = i;
                     nk += 1;
                     mark_slot0_derives(spec, ptr::from_ref(k).cast(), &mut need_drv)?;

@@ -25,7 +25,7 @@ use sift_pg_sys::pg::{
 const SIFT_AGG_MAX_BOUNDS: usize = 8;
 const SIFT_AGG_MAX_RANGES: usize = 64;
 
-fn param_value_res(
+pub(super) fn param_value_res(
     params: Option<PgRef<'_, ParamListInfoData>>,
     p: PgRef<'_, Param>,
 ) -> Result<Option<(usize, bool)>, SiftError> {

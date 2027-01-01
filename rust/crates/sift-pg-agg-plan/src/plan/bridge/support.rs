@@ -1,5 +1,5 @@
 use crate::c::{sift_host_free, sift_host_realloc};
-use crate::ile::util;
+pub use crate::ile::util::sift_agg_rel_card_view;
 use crate::pg::NodeOpt;
 use crate::plan::abi::ir;
 use crate::plan::bridge::pg::planner_reads;
@@ -8,7 +8,6 @@ pub use crate::plan::cte::exports::{
 };
 pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
-use crate::plan::qual::granule_bounds;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -78,13 +77,6 @@ pub use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 pub use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
 pub use crate::plan::node::datum::sift_agg_type_native;
 pub use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
-/// Minimal prefix of `SiftCardStatsView` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCardStatsView {
-    pub live_rows: f64,
-    pub total_granules: u64,
-}
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
@@ -230,16 +222,10 @@ pub fn err_internal(msg: &str) -> SiftError {
 pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
     SiftError::host_sqlstate(pg_sqlstate(code), msg).with_detail(detail).with_hint(hint)
 }
-pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
-    unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()
-}
 pub unsafe fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast()) }
 }
 pub use super::host_alloc_in;
 pub unsafe fn host_realloc_ptr(p: *mut sift_abi::PgNode, new_bytes: usize) -> *mut sift_abi::PgNode {
     unsafe { sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast() }
-}
-pub unsafe fn sift_agg_param_value(params: NodeOpt<'_>, p: NodeOpt<'_>, val: *mut usize, isnull: *mut bool) -> bool {
-    unsafe { granule_bounds::sift_agg_param_value(params.as_ptr() as *mut _, p.as_ptr().cast(), val, isnull) }
 }

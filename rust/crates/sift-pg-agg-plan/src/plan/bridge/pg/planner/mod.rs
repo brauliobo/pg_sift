@@ -196,6 +196,9 @@ pub(crate) fn date_to_ts(n0: i64, mut mode: u64) -> Result<(i64, i64, u64), Sift
 pub(crate) fn with_text_datum<T>(mut datum: u64, read: impl FnOnce(&CStr) -> T) -> Result<T, SiftError> {
     call_host(|e| unsafe { sift_pg_plan_text_datum_get_cstring(&mut datum, e) })?;
     let text = crate::pg::u64_ptr::<c_char>(datum);
+    if text.is_null() {
+        return Err(SiftError::invariant("TextDatumGetCString returned null"));
+    }
     let value = read(unsafe { CStr::from_ptr(text) });
     unsafe { crate::c::sift_host_free(text) };
     Ok(value)

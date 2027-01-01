@@ -62,6 +62,9 @@ pub unsafe extern "C" fn sift_agg_route_keys(
 ) -> c_int {
     unsafe {
         scope_pg_call(-1, || {
+            if is_int_type(typid) && (capacity <= 0 || stack.is_null()) {
+                return Err(SiftError::invariant("no space for a routing key"));
+            }
             let Some(keys) = route_keys_eval(typid, value)? else {
                 sift_pg_base::guard::write_opt(out, ptr::null_mut());
                 return Ok(-1);

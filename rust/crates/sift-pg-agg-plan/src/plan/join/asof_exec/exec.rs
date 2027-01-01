@@ -268,7 +268,7 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
         }
         let sp = sift_asof_stats(&*st.stream.cast());
         st.drv.add_stats(*sp);
-        join_host::ext::sift_asof_close(st.stream.cast());
+        crate::c::sift_host_free(st.stream);
         st.stream = ptr::null_mut();
         if let Some(feed) = st.feed.take() {
             join_host::ext::tail::close_source(&*feed.src.cast())?;

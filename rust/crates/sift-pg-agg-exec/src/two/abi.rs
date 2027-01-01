@@ -155,9 +155,7 @@ pub unsafe fn state_tail<'a>(st: *mut sift_abi::PgCustomScanState) -> &'a mut CT
 }
 #[inline]
 unsafe fn root_call(op: u32, a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
-    let mut out = [0u64; 8];
-    crate::guard::call_host(|eb| unsafe { crate::host::sift_agg_root_pg_cb(op, a, b, c, out.as_mut_ptr(), eb) })?;
-    Ok(out[0])
+    Ok(crate::host::root_pg_call(op, a, b, c)?[0])
 }
 pub unsafe fn pg_lappend(l: *mut PgList, datum: *mut u8) -> Result<*mut PgList, SiftError> {
     Ok(crate::abi::pg_leaves::u64_p(unsafe {

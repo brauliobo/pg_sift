@@ -195,17 +195,7 @@ pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
 
 #[inline]
 pub(crate) fn rec_flush_ht(rec: Ptr, ht: Ptr, acc: Ptr, emit: Ptr, ctx: Ptr) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_rec_flush_ht(
-                rec.cast(),
-                ht.cast(),
-                PgRef::from_raw(acc),
-                fn_ptr(emit.cast_const().cast()),
-                PgRef::from_raw(ctx),
-            )
-        })
-    }
+    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), ht.cast(), acc.cast(), emit.cast(), ctx.cast())) }
 }
 
 #[inline]

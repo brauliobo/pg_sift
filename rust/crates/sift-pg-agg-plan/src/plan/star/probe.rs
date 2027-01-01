@@ -1,4 +1,4 @@
-use crate::plan::bridge::shells;
+use crate::plan::bridge::pg::planner;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
@@ -6,7 +6,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::pg::NUMERICOID;
 use sift_pg_agg_exec::abi::vec::make_strview;
-use sift_pg_base::pg::borrow::PgRef;
 
 use crate::hooks::sift_distinct_f64_bits;
 use sift_abi::agg::{
@@ -26,6 +25,25 @@ use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 
 pub const DICT_CACHE_MAX: usize = 8192;
 pub const DICT_HASH_SLOTS: usize = 2;
+
+unsafe fn probe_numeric_wire(v: &CSiftVec, r: u32, is_nan: bool, c: &mut ProbeCell) {
+    let (mut wire, mut data, mut len) = (ptr::null_mut(), ptr::null_mut(), 0);
+    let ok = crate::guard::call_host(|eb| unsafe {
+        planner::sift_pg_plan_agg_numeric_nan(
+            ptr::from_ref(v).cast_mut().cast(),
+            &mut wire,
+            &mut data,
+            u64::from(r),
+            u64::from(is_nan),
+            &mut len,
+            eb,
+        )
+    })
+    .is_ok();
+    c.wire = if ok { wire } else { ptr::null_mut() };
+    c.p = if ok { data.cast() } else { ptr::null() };
+    c.len = if ok { len as u32 } else { 0 };
+}
 
 static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);
 
@@ -212,14 +230,7 @@ pub unsafe fn probe_cell(v: &CSiftVec, r: u32, date_to_ts: bool, c: &mut ProbeCe
         if nan {
             c.isnull = false;
 
-            shells::probe_numeric_wire(
-                PgRef::from_raw(ptr::from_ref(v).cast()),
-                r,
-                true,
-                &mut c.p,
-                &mut c.len,
-                &mut c.wire,
-            );
+            probe_numeric_wire(v, r, true, c);
 
             return;
         }
@@ -250,25 +261,11 @@ pub unsafe fn probe_cell(v: &CSiftVec, r: u32, date_to_ts: bool, c: &mut ProbeCe
                 c.len = 16;
             }
             SVEC_NUM64 | SVEC_NUM128 => {
-                shells::probe_numeric_wire(
-                    PgRef::from_raw(ptr::from_ref(v).cast()),
-                    r,
-                    false,
-                    &mut c.p,
-                    &mut c.len,
-                    &mut c.wire,
-                );
+                probe_numeric_wire(v, r, false, c);
             }
             SVEC_DATUM => {
                 if v.typid == NUMERICOID {
-                    shells::probe_numeric_wire(
-                        PgRef::from_raw(ptr::from_ref(v).cast()),
-                        r,
-                        false,
-                        &mut c.p,
-                        &mut c.len,
-                        &mut c.wire,
-                    );
+                    probe_numeric_wire(v, r, false, c);
                 } else {
                     c.p = *v.data_mut_ptr().cast::<*const c_char>().add(idx);
                     c.len = v.typlen as u32;

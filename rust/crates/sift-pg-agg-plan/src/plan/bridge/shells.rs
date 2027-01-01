@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::guard::{call_host, opt_slice};
 use crate::hooks::pg_alloc_in;
 use crate::pg::NodeOpt;
@@ -16,7 +15,7 @@ use crate::plan::star::intersect::{
     sift_rs_star_intersect_pushes,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgNode;
@@ -25,7 +24,7 @@ use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 pub const F_ARRAY_LENGTH: u32 = 2176;
@@ -67,34 +66,6 @@ pub unsafe fn gj_bits_close(b: *mut PgNode) {
             crate::ile::util::sift_gj_bits_close(b);
         })
     };
-}
-pub unsafe fn probe_numeric_wire(
-    v: NodeOpt<'_>,
-    r: u32,
-    is_nan: bool,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
-    wire_out: *mut *mut PgNode,
-) -> bool {
-    let (mut a1, mut a2, mut v2) = (ptr::null_mut(), ptr::null_mut(), 0);
-    unsafe {
-        let ok = call_host(|eb| {
-            planner::sift_pg_plan_agg_numeric_nan(
-                v.as_ptr(),
-                &mut a1,
-                &mut a2,
-                u64::from(r),
-                u64::from(is_nan),
-                &mut v2,
-                eb,
-            )
-        })
-        .is_ok();
-        *wire_out = if ok { a1 } else { ptr::null_mut() };
-        *p_out = if ok { a2.cast() } else { ptr::null() };
-        *len_out = if ok { v2 as u32 } else { 0 };
-        ok
-    }
 }
 /* ---- Hybrid B-Agg drivers ---- */
 pub fn hybrid_b_loop(
@@ -201,9 +172,6 @@ pub unsafe extern "C" fn sift_asof_probe(
         });
         hit
     }
-}
-pub unsafe fn sift_asof_close(s: *mut CSiftAsofStream) {
-    unsafe { sift_host_free(s) };
 }
 /* ---- Star join engine shells ---- */
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {

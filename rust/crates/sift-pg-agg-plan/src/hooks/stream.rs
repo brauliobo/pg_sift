@@ -1,4 +1,3 @@
-use crate::pg::NodeOpt;
 use sift_abi::handles::SiftVexprCtx;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::col_scan::sift_agg_col_scan_rel_paths;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::pg_exec::sift_agg_wide_overflow;
@@ -14,10 +13,9 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::prune_exec::{
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::scan_exec::sift_agg_exec_detach_bypassed;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::{
     sift_agg_col_order_ok, sift_ht_init_ex, sift_ht_reserve_batch, sift_ht_upsert_wide_lazy, sift_rec_distinct_count,
-    sift_rec_merge, sift_rec_merge_state, sift_text_bytes_equal, sift_tlht_upsert_batch,
+    sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state, sift_text_bytes_equal, sift_tlht_upsert_batch,
 };
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_ext::{agg_osa_takes, sift_agg_osa_eligible};
-use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_vexpr_ctx_new(a0: *mut sift_abi::HostMemCtx) -> *mut SiftVexprCtx {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::sift_vexpr_ctx_new(a0).cast() }
 }
@@ -26,20 +24,3 @@ pub unsafe extern "C" fn sift_ht_presize(a0: *mut sift_pg_agg_abi::vector::CSift
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0, a1) }
 }
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_upsert_batch;
-pub unsafe fn sift_rec_flush_ht(
-    a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT,
-    a1: *const sift_pg_agg_abi::group::CSiftRadixShape,
-    a2: NodeOpt<'_>,
-    a3: unsafe extern "C" fn(*mut core::ffi::c_void, u64, *const u8, u32),
-    a4: NodeOpt<'_>,
-) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_rec_flush_ht(
-            a0,
-            a1,
-            a2.as_ptr().cast(),
-            (a3 as *const u8).cast(),
-            a4.as_ptr().cast(),
-        )
-    }
-}

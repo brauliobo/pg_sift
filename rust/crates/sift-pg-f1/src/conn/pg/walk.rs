@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_r3_conn_keymap_hashes(km: *mut c_void, keys: *const i6
     unsafe {
         sift_keymap_hold(km.cast());
         for i in 0..nkeys as usize {
-            *words_out.add(i) = sift_keymap_member_hash(km.cast(), *keys.add(i)) as i64;
+            *words_out.add(i) = sift_keymap_member_hash(&*km.cast(), *keys.add(i)) as i64;
         }
         sift_keymap_release(km.cast());
     }
