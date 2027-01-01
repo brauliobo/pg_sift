@@ -470,12 +470,11 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
                 call.kind = kind;
             }
         }
-        *out_spec =
-            ptr::from_mut(cx.alloc(CSiftAggSpec {
-                calls: sift_pg_base::abi::counted::CountedArray::from_slice(calls)?,
-                ..*spec
-            })?)
-            .cast();
+        *out_spec = ptr::from_mut(cx.alloc(CSiftAggSpec {
+            calls: sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?,
+            ..*spec
+        })?)
+        .cast();
         Ok(())
     }
 }

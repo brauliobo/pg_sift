@@ -727,7 +727,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                     a.arg = elem_val_col(a.arg.typid);
                 }
             }
-            let Ok(new_calls) = sift_pg_base::abi::counted::CountedArray::from_slice(new_calls) else {
+            let Ok(new_calls) = sift_pg_base::abi::counted::CountedArray::from_raw(new_calls.as_ptr(), new_calls.len())
+            else {
                 return Ok(ptr::null());
             };
             ns.calls = new_calls;
@@ -739,7 +740,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                     *k = elem_val_col(k.typid);
                 }
             }
-            let Ok(new_keys) = sift_pg_base::abi::counted::CountedArray::from_slice(new_keys) else {
+            let Ok(new_keys) = sift_pg_base::abi::counted::CountedArray::from_raw(new_keys.as_ptr(), new_keys.len())
+            else {
                 return Ok(ptr::null());
             };
             ns.keys = new_keys;

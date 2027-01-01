@@ -315,7 +315,7 @@ pub unsafe fn sift_agg_winx_spec(
                 }
             }
             s.func = shape_vec.as_ptr();
-            out.spec.funcs = CountedArray::from_slice(McxtRef::from_raw(ptr::null_mut()).alloc_slice(&wfuncs)?)?;
+            out.spec.funcs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &wfuncs)?;
             out.spec.max_pending = sift_winx_max_pending(&out.spec, (work_mem as u64) * 1024 / 4);
             Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32) && sift_winx_lead_fits(&out.spec))
         })

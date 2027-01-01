@@ -366,7 +366,7 @@ pub(crate) fn spec_unpack_impl(
                 sift_pg_base::guard::copy_opt(bytes.as_ptr(), pa.as_mut_ptr().cast::<u8>(), ab);
                 Ok(pa)
             })??;
-            s.part_atts = CountedArray::from_slice(atts)?;
+            s.part_atts = CountedArray::from_raw(atts.as_ptr(), atts.len())?;
         }
         s.par_strategy = tail[1];
         s.par_workers = tail[2];
@@ -404,11 +404,11 @@ pub(crate) fn spec_unpack_impl(
                 call.arg.derive = *derive;
             }
         }
-        s.keys = CountedArray::from_slice(keys)?;
-        s.calls = CountedArray::from_slice(calls)?;
-        s.sets = CountedArray::from_slice(sets)?;
-        s.funcs = CountedArray::from_slice(funcs)?;
-        s.parts = CountedArray::from_slice(parts)?;
+        s.keys = CountedArray::from_raw(keys.as_ptr(), keys.len())?;
+        s.calls = CountedArray::from_raw(calls.as_ptr(), calls.len())?;
+        s.sets = CountedArray::from_raw(sets.as_ptr(), sets.len())?;
+        s.funcs = CountedArray::from_raw(funcs.as_ptr(), funcs.len())?;
+        s.parts = CountedArray::from_raw(parts.as_ptr(), parts.len())?;
         if fast_tail {
             let mut p = at + 1 + nk + na;
             s.nderive = 0;
@@ -577,8 +577,8 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(spec: *const CSiftAggSpec, sour
                     }
                     true
                 });
-                own.keys = CountedArray::from_slice(keys)?;
-                own.calls = CountedArray::from_slice(calls)?;
+                own.keys = CountedArray::from_raw(keys.as_ptr(), keys.len())?;
+                own.calls = CountedArray::from_raw(calls.as_ptr(), calls.len())?;
                 own.indexqual = mutate_src_vars(own.indexqual.cast(), sp, source, table, index_var)?.cast();
                 own.filter = mutate_src_vars(own.filter.cast(), sp, source, table, index_var)?.cast();
                 let mut pgx: *mut PgList = ptr::null_mut();

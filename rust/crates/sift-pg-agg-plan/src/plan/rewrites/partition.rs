@@ -376,8 +376,8 @@ fn pt_ext_dispatch(
                     f.spec.is_table = false;
                     let atts: Vec<i16> = in_i32.iter().map(|&v| v as i16).collect();
                     let planner = McxtRef::from_raw(ptr::null_mut());
-                    f.spec.parts = CountedArray::from_slice(planner.alloc_slice(&parts)?)?;
-                    f.spec.part_atts = CountedArray::from_slice(planner.alloc_slice(&atts)?)?;
+                    f.spec.parts = CountedArray::copy_in(planner, &parts)?;
+                    f.spec.part_atts = CountedArray::copy_in(planner, &atts)?;
                 }
             }
             710 => {

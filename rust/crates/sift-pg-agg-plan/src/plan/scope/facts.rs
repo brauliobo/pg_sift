@@ -69,9 +69,9 @@ pub fn compile_facts(
         if part.is_some() {
             let part = [CSiftAggPart { relid: plan.spec.relid, is_table: true }];
             let mut mapped = *spec;
-            mapped.parts = CountedArray::from_slice(&part)?;
+            mapped.parts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&part)?.into_raw();
             let atts = columns.unwrap_or_default();
-            mapped.part_atts = CountedArray::from_slice(atts)?;
+            mapped.part_atts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(atts)?.into_raw();
             plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(&raw const mapped, 0))?.cast();
             plan.scan_spec.parts = CountedArray::default();
             plan.scan_spec.part_atts = CountedArray::default();

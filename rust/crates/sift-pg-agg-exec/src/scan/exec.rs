@@ -60,7 +60,7 @@ unsafe fn rewrite_count_rows_spec(
         let calls = sift_pg_base::pg::McxtRef::from_raw(cx).alloc_slice(&src.calls)?;
         sift_rs_exec_rewrite_count_rows(calls);
         *copy = *src;
-        (*copy).calls = sift_pg_base::abi::counted::CountedArray::from_slice(calls)?;
+        (*copy).calls = sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?;
         Ok(copy)
     }
 }
@@ -161,7 +161,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(st: *mut c_void, snap: *mut sift_abi::Host
                 continue;
             }
             let (mut probe, calls) = sift_rs_exec_path_avg_probe(&*src_spec);
-            probe.calls = sift_pg_base::abi::counted::CountedArray::from_slice(&calls)?;
+            probe.calls = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&calls)?.into_raw();
             let n = probe.calls.count();
             let nu = calls.len();
             let mut nulls = vec![false; nu.max(1)];

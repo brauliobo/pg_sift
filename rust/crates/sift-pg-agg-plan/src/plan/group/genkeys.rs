@@ -285,7 +285,7 @@ pub fn genkeys_new_res(
         };
         let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(cx, *gk)?;
         let state = &mut *raw;
-        state.spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&state.key_cols[..state.nkeys])?;
+        state.spec.keys = sift_pg_base::abi::counted::CountedArray::from_raw(state.key_cols.as_ptr(), state.nkeys)?;
         state.owned = owned;
         Ok(raw)
     }

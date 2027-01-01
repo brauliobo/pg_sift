@@ -599,8 +599,9 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             a.arg.typid = INT8OID;
             a.restype = INT8OID;
         }
-        spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&key_col[..usize::from(keyed)])?;
-        spec.calls = sift_pg_base::abi::counted::CountedArray::from_slice(&aggs[..naggs])?;
+        spec.keys =
+            sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&key_col[..usize::from(keyed)])?.into_raw();
+        spec.calls = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&aggs[..naggs])?.into_raw();
         let g = check_group((&raw mut spec).cast())?.cast::<c_void>();
         let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;

@@ -120,7 +120,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             }
             masks.push(mask);
         }
-        ap.spec.sets = sift_pg_base::abi::counted::CountedArray::from_slice(planner.alloc_slice(&masks)?)?;
+        ap.spec.sets = sift_pg_base::abi::counted::CountedArray::copy_in(planner, &masks)?;
         Ok(true)
     }
 }

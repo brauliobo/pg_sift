@@ -261,7 +261,8 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.relid = spec.indexoid;
             agg_spec.is_table = true;
             agg_spec.rows = true;
-            agg_spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&keys[..spec.nkeys as usize])?;
+            agg_spec.keys =
+                sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&keys[..spec.nkeys as usize])?.into_raw();
             agg_spec.ntopk = spec.nkeys;
             agg_spec.topk = spec.rows as u32;
             agg_spec.topk_ties = spec.with_ties;

@@ -85,7 +85,8 @@ fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftE
         let mut walk: CSiftAggSpec = FromZeros::new_zeroed();
         walk.relid = p.spec.indexoid;
         walk.rows = true;
-        walk.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&p.spec.key[..p.spec.nkeys as usize])?;
+        walk.keys = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&p.spec.key[..p.spec.nkeys as usize])?
+            .into_raw();
         walk.topk = k as u32;
         walk.ntopk = p.spec.nkeys;
         walk.topk_item[0] = CSiftAggTopKItem {

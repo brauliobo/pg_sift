@@ -332,8 +332,9 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             }
             masks.push(mask);
         }
-        (*t.spec).sets = sift_pg_base::abi::counted::CountedArray::from_slice(
-            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&masks)?,
+        (*t.spec).sets = sift_pg_base::abi::counted::CountedArray::copy_in(
+            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()),
+            &masks,
         )?;
         Ok(true)
     }

@@ -381,8 +381,8 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
         let query = McxtRef::from_raw(ptr::null_mut());
         sp.parts_none = parts_none;
         sp.parts_removed = removed;
-        sp.part_atts = CountedArray::from_slice(query.alloc_slice(&atts)?)?;
-        sp.parts = CountedArray::from_slice(query.alloc_slice(&parts)?)?;
+        sp.part_atts = CountedArray::copy_in(query, &atts)?;
+        sp.parts = CountedArray::copy_in(query, &parts)?;
         Ok(())
     });
 }

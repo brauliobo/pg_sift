@@ -1,7 +1,7 @@
 use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_BOOL, SIFT_COLT_VARLENA};
 use sift_pg_base::abi::agg_types::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_base::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
-use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::abi::counted::BorrowedCountedArray;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::zero::FromZeros;
 
@@ -12,7 +12,7 @@ fn argument_vectors_follow_two_per_aggregate_then_extras_then_filters() {
     let mut spec: Box<CSiftAggSpec> = Box::new(FromZeros::new_zeroed());
     assert_eq!((spec.filter_vec(), spec.vectors()), (0, 0));
     // SAFETY: `calls` outlives `spec` and does not change.
-    spec.calls = unsafe { CountedArray::from_slice(&calls) }.unwrap();
+    spec.calls = unsafe { BorrowedCountedArray::from_slice(&calls).unwrap().into_raw() };
     spec.nfcols = 4;
     assert_eq!([0, 1, 2].map(|j| spec.extra_vec(j)), [6, 8, 8]);
     assert_eq!((spec.filter_vec(), spec.vectors()), (9, 13));

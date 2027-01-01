@@ -94,12 +94,12 @@ pub fn derive_unpack_rs(sp: &mut CSiftAggSpec, slice: &[i32]) -> Result<(), Sift
         for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
             k.derive = v;
         }
-        sp.keys = sift_pg_base::abi::counted::CountedArray::from_slice(keys)?;
+        sp.keys = sift_pg_base::abi::counted::CountedArray::from_raw(keys.as_ptr(), keys.len())?;
         let calls = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&sp.calls)?;
         for (a, &v) in calls.iter_mut().zip(dps.agg_derives.iter()) {
             a.arg.derive = v;
         }
-        sp.calls = sift_pg_base::abi::counted::CountedArray::from_slice(calls)?;
+        sp.calls = sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?;
         for (f, &v) in sp.fcol[..nfcols].iter_mut().zip(dps.fcol_derives.iter()) {
             f.derive = v;
         }

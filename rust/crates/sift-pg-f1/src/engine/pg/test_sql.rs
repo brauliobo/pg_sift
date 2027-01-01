@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             key_col.typid = typid;
             spec.relid = relid;
             spec.is_table = is_table;
-            spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(core::slice::from_ref(key_col))?;
+            spec.keys = sift_pg_base::abi::counted::CountedArray::from_raw(key_col, 1)?;
             spec.rows = true;
             spec.topk = k as u32;
             spec.ntopk = 1;
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             spec.ext = x_ptr;
             agg_call.kind = SAGG_COUNT_STAR;
             agg_call.restype = INT8OID;
-            spec.calls = sift_pg_base::abi::counted::CountedArray::from_slice(core::slice::from_ref(agg_call))?;
+            spec.calls = sift_pg_base::abi::counted::CountedArray::from_raw(agg_call, 1)?;
             let mut at = 0usize;
             if group_att > 0 {
                 key_cols[at].attno = group_att;
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 key_cols[at].typid = x.elem.col_type[c];
                 at += 1;
             }
-            spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(key_cols)?;
+            spec.keys = sift_pg_base::abi::counted::CountedArray::from_raw(key_cols.as_ptr(), key_cols.len())?;
             let mut tps = [0u32; 4];
             for (dst, kc) in tps.iter_mut().zip(key_cols.iter()) {
                 *dst = kc.typid;
