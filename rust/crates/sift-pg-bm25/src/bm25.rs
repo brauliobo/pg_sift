@@ -395,7 +395,7 @@ c_unsafe fn sift_damage_caught(e: *const sift_abi::PgErrorData) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_quarantine_net(index: *mut sift_abi::HostRel, meta_flags: u32);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_quarantine_require(index: *mut sift_abi::HostRel, what: *const c_char);
+rs_safe fn sift_quarantine_require(index: &sift_abi::HostRel, what: &core::ffi::CStr);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot);
 #[cfg(feature = "host-pg")]

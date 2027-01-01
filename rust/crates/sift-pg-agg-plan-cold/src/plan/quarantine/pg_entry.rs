@@ -12,13 +12,11 @@ use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::sys::crt_entry::{
-    RelLocatorInfo, entry_pg_database, entry_pg_locator, entry_pg_meta_format, entry_pg_relation_info,
-    entry_pg_tablespace,
-};
 use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
 use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, QuarKey, QuarShm, QuarState};
@@ -117,6 +115,137 @@ pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T 
     }
     out
 }
+sift_pg_base::pg_status! {
+    fn sift_entry_pg_locator(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, u32s_2: *mut u32, u32s_3: *mut u32, u32s_4: *mut u32, u32s_5: *mut u32, i32s_0: *mut i32, b0: *mut bool, b1: *mut bool, b2: *mut bool, p1: *mut *mut c_char, p2: *mut *mut sift_abi::HostMemCtx);
+    fn sift_entry_pg_relation_info(u32s_0: u32, b0: *mut bool, u32s_1: *mut u32, u32s_2: *mut u32);
+    fn sift_entry_pg_database(b0: *mut bool, u32s_0: u32);
+    fn sift_entry_pg_tablespace(u32s_1: u32, b0: *mut bool, u32s_2: u32);
+    fn sift_entry_pg_meta_format(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, b0: *mut bool, b1: bool, u32s_2: *mut u32);
+    fn sift_entry_pg_quarantine_info(b0: *mut bool, p0: *mut sift_abi::HostRel, i32s_0: *mut i32, p1: *mut c_char, u64s_0: u64);
+    fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *mut c_char);
+    fn sift_entry_pg_quarantine_worker(i32s_0: i32, u32s_0: *mut u32, p0: *mut *mut sift_abi::PgNode, p1: *mut *mut sift_abi::PgNode, b0: *mut bool, i32s_1: *mut i32, u64s_0: u64);
+}
+
+#[derive(Debug, Default, Copy, Clone)]
+pub(crate) struct RelLocatorInfo {
+    pub db: u32,
+    pub spc: u32,
+    pub rel: u32,
+    pub oid: u32,
+    pub am: u32,
+    pub heap_oid: u32,
+    pub kind: i32,
+    pub is_temp: bool,
+    pub is_ready: bool,
+    pub is_unique: bool,
+    pub name: *mut c_char,
+    pub index_cxt: *mut sift_abi::HostMemCtx,
+}
+
+#[derive(Debug, Default, Copy, Clone)]
+pub(crate) struct QuarantineWorkerRes {
+    pub u32_val: u32,
+    pub p0: *mut sift_abi::PgNode,
+    pub p1: *mut sift_abi::PgNode,
+    pub b0: bool,
+    pub i32_val: i32,
+}
+
+pub const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
+pub const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;
+pub(crate) fn rel_fields(index: &HostRel) -> RelLocatorInfo {
+    let (mut info, mut eb) = (RelLocatorInfo::default(), SiftErrBuf::default());
+    // SAFETY: `index` is an open relation and each slot is a field of `info`; a failed call leaves the defaults.
+    let _ = unsafe {
+        sift_entry_pg_locator(
+            index.as_ptr(),
+            &mut info.db,
+            &mut info.spc,
+            &mut info.rel,
+            &mut info.oid,
+            &mut info.am,
+            &mut info.heap_oid,
+            &mut info.kind,
+            &mut info.is_temp,
+            &mut info.is_ready,
+            &mut info.is_unique,
+            &mut info.name,
+            &mut info.index_cxt,
+            &mut eb,
+        )
+    };
+    info
+}
+fn entry_pg_relation_info(index_oid: u32) -> Result<(bool, u32, u32), SiftError> {
+    let (mut found, mut rel, mut spc) = (false, 0u32, 0u32);
+    // SAFETY: the three slots are live, and the call catches server errors.
+    unsafe { host_result!(sift_entry_pg_relation_info(index_oid, &mut found, &mut rel, &mut spc)) }?;
+    Ok((found, rel, spc))
+}
+fn entry_pg_database(db: u32) -> Result<bool, SiftError> {
+    let mut exists = false;
+    // SAFETY: the slot is live, and the call catches server errors.
+    unsafe { host_result!(sift_entry_pg_database(&mut exists, db)) }?;
+    Ok(exists)
+}
+fn entry_pg_tablespace(spc: u32, rel: u32) -> Result<bool, SiftError> {
+    let mut live = false;
+    // SAFETY: the slot is live, and the call catches server errors.
+    unsafe { host_result!(sift_entry_pg_tablespace(spc, &mut live, rel)) }?;
+    Ok(live)
+}
+/// The status, the flags, whether a write quarantines, and with `live` the flags as the access method reads them.
+pub(crate) fn entry_pg_meta_format(index: &HostRel, live: bool) -> Result<(u32, u32, bool, u32), SiftError> {
+    let (mut status, mut flags, mut on_write, mut live_flags) = (0u32, 0u32, false, 0u32);
+    // SAFETY: `index` is an open relation and the four slots are live; the call catches server errors.
+    unsafe {
+        host_result!(sift_entry_pg_meta_format(
+            index.as_ptr(),
+            &mut status,
+            &mut flags,
+            &mut on_write,
+            live,
+            &mut live_flags
+        ))
+    }?;
+    Ok((status, flags, on_write, live_flags))
+}
+/// Reads the cause that the mark in the index keeps into `reason`, and returns whether there is one and its SQLSTATE.
+pub(crate) fn entry_pg_quarantine_info(index: &HostRel, reason: &mut [u8]) -> Result<(bool, i32), SiftError> {
+    let (mut found, mut code) = (false, 0i32);
+    let (at, cap) = (reason.as_mut_ptr().cast(), reason.len() as u64);
+    // SAFETY: `index` is an open relation, and the server writes at most `cap` bytes at `at`.
+    unsafe { host_result!(sift_entry_pg_quarantine_info(&mut found, index.as_ptr(), &mut code, at, cap)) }?;
+    Ok((found, code))
+}
+pub(crate) fn entry_pg_quarantine_mark(index: &HostRel, code: i32, reason: &CStr) -> Result<(), SiftError> {
+    // SAFETY: `index` is an open relation; the server only reads `reason`.
+    unsafe { host_result!(sift_entry_pg_quarantine_mark(index.as_ptr(), code, reason.as_ptr().cast_mut())) }
+}
+/// # Safety
+/// The arguments fit the operation `op` of the C entry.
+pub(crate) unsafe fn entry_pg_quarantine_worker(
+    op: i32,
+    u32_val: u32,
+    p0: *mut sift_abi::PgNode,
+    p1: *mut sift_abi::PgNode,
+    u64_val: u64,
+) -> Result<QuarantineWorkerRes, SiftError> {
+    let mut res = QuarantineWorkerRes { u32_val, p0, p1, b0: false, i32_val: 0 };
+    // SAFETY: as the caller's contract.
+    unsafe {
+        host_result!(sift_entry_pg_quarantine_worker(
+            op,
+            &mut res.u32_val,
+            &mut res.p0,
+            &mut res.p1,
+            &mut res.b0,
+            &mut res.i32_val,
+            u64_val
+        ))
+    }?;
+    Ok(res)
+}
 /* ---- Quarantine host helpers & public APIs (replaces core_quarantine_pg.c) ---- */
 /// The shared table of damaged indexes, or `None` when the server has no room for it.
 pub fn quar_table() -> Result<Option<&'static QuarShm>, SiftError> {
@@ -138,53 +267,29 @@ pub fn quarantine_state() -> Result<QuarState, SiftError> {
     Ok(QuarState::of(quar_table()?))
 }
 pub use self::sift_worker_subject as quar_host_worker_subject;
-pub unsafe fn rel_fields(index: *mut HostRel) -> RelLocatorInfo {
-    unsafe { entry_pg_locator(index) }
+pub(crate) fn in_recovery() -> bool {
+    // SAFETY: a read of the server's state on the backend thread.
+    unsafe { RecoveryInProgress() }
 }
-pub unsafe fn quar_host_rel_info(
-    index: *mut HostRel,
-    key_out: *mut QuarKey,
-    oid_out: &mut u32,
-    is_temp_out: &mut bool,
-    is_ready_out: &mut bool,
-    is_unique_out: &mut bool,
-) {
-    let r = unsafe { rel_fields(index) };
-    unsafe {
-        *key_out = QuarKey { db: r.db, spc: r.spc, rel: r.rel };
-        *oid_out = r.oid;
-        *is_temp_out = r.is_temp;
-        *is_ready_out = r.is_ready;
-        *is_unique_out = r.is_unique;
-    }
+pub(crate) fn under_postmaster() -> bool {
+    // SAFETY: a plain `bool` global of the backend.
+    unsafe { IsUnderPostmaster }
 }
-pub unsafe fn quar_host_env(
-    in_recovery_out: &mut bool,
-    under_pm_out: &mut bool,
-    is_par_out: &mut bool,
-    now_us_out: &mut i64,
-) {
-    unsafe {
-        *in_recovery_out = RecoveryInProgress();
-        *under_pm_out = IsUnderPostmaster;
-        *is_par_out = is_parallel_worker();
-        *now_us_out = GetCurrentTimestamp();
-    }
+pub(crate) fn current_timestamp() -> i64 {
+    GetCurrentTimestamp()
 }
-pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        let r = rel_fields(rel);
-        if r.kind != i32::from(b'i') {
-            return false;
-        }
-        let cat = &*sift_catalog();
-        let am = r.am;
-        am == cat.am || am == cat.col_am || am == cat.preagg_am || am == cat.proj_am || am == cat.scope_am
+pub fn sift_quar_is_sift_index(rel: &HostRel) -> bool {
+    let r = rel_fields(rel);
+    if r.kind != i32::from(b'i') {
+        return false;
     }
+    // SAFETY: the access method OIDs of the extension, which live as long as the backend.
+    let cat = unsafe { &*sift_catalog() };
+    let am = r.am;
+    am == cat.am || am == cat.col_am || am == cat.preagg_am || am == cat.proj_am || am == cat.scope_am
 }
 pub fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, SiftError> {
-    // SAFETY: `entry_pg_relation_info` takes an OID and catches PG errors; `MyDatabaseTableSpace` is a backend global.
-    let (found, rel, spc) = unsafe { entry_pg_relation_info(e.indexoid) }?;
+    let (found, rel, spc) = entry_pg_relation_info(e.indexoid)?;
     Ok(if found {
         // SAFETY: `MyDatabaseTableSpace` is a plain `Oid` backend global.
         let my_ts = unsafe { MyDatabaseTableSpace };
@@ -194,19 +299,17 @@ pub fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, SiftError> {
     })
 }
 pub fn quar_host_db_exists(db: u32) -> Result<bool, SiftError> {
-    // SAFETY: `entry_pg_database` takes an OID and catches PG errors.
-    unsafe { entry_pg_database(db) }
+    entry_pg_database(db)
 }
 pub fn quar_host_spill_live(k: &QuarKey) -> Result<bool, SiftError> {
     if k.db != my_database_id() {
         return quar_host_db_exists(k.db);
     }
-    // SAFETY: `entry_pg_tablespace` takes OIDs and catches PG errors.
-    unsafe { entry_pg_tablespace(k.spc, k.rel) }
+    entry_pg_tablespace(k.spc, k.rel)
 }
-pub unsafe fn quar_host_peek(index: *mut HostRel) -> Result<(u32, u32, bool), SiftError> {
-    let (u0, u1, b0, _) = unsafe { entry_pg_meta_format(index, false) }?;
-    Ok((u0, u1, b0))
+pub(crate) fn quar_host_peek(index: &HostRel) -> Result<(u32, u32, bool), SiftError> {
+    let (status, flags, on_write, _) = entry_pg_meta_format(index, false)?;
+    Ok((status, flags, on_write))
 }
 pub(crate) fn flags_lru_ptr() -> *mut SiftCacheLru {
     FLAGS_LRU.with(|lru| {

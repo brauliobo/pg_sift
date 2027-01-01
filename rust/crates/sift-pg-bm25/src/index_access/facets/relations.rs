@@ -68,7 +68,7 @@ impl Relations {
         let (index, values) = (FacetIndex::open(index)?, FacetIndex::open(values)?);
         for index in [&index, &values] {
             // SAFETY: the index is open.
-            guard(|| unsafe { sift_quarantine_require(index.relation.as_ptr(), c"sift.facets".as_ptr()) })?;
+            guard(|| unsafe { sift_quarantine_require(&*index.relation.as_ptr().cast(), c"sift.facets") })?;
         }
         let table = OpenRel::<TableRel>::open(index.info.heap_relid, LockMode::ACCESS_SHARE)?;
         values.require_values_of(&index)?;

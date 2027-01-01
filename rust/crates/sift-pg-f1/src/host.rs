@@ -113,9 +113,9 @@ c_unsafe fn sift_index_quarantined(index: *mut HostRel) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_inputs(index: *mut HostRel, segs: *const CSiftSegEntry, n: i32) -> CSiftMaintInputs;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_mops_of(index: *mut HostRel) -> *const c_void;
+rs_safe fn sift_mops_of(index: &HostRel) -> Option<&'static sift_abi::HostMaintOps>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_mops_rewrite_ex(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, promoted: *mut i32) -> i32;
+rs_safe fn sift_mops_rewrite_ex(ops: &sift_abi::HostMaintOps, index: &HostRel, promoted: &mut i32) -> i32;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32;
 #[cfg(feature = "host-pg")]

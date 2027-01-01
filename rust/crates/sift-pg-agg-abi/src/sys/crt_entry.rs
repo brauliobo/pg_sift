@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::sys::pg::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 sift_pg_base::pg_leaf!(EntryReloptions, sift_entry_pg_reloptions, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in u64s_0: u64, in b0: bool, out p1: *mut sift_abi::PgList, out i32s_0: i32);
@@ -25,131 +25,6 @@ sift_pg_base::pg_leaf!(EntryCreateHeap, sift_entry_pg_create_heap, call(err: *mu
 sift_pg_base::pg_leaf!(EntryOwner, sift_entry_pg_owner, call(err: *mut SiftErrBuf) -> SiftStatus, in u32s_0: u32, in u32s_1: u32);
 sift_pg_base::pg_leaf!(EntryVacuumError, sift_entry_pg_vacuum_error, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut core::ffi::c_char);
 sift_pg_base::pg_leaf!(EntryVisibilityGate, sift_entry_pg_visibility_gate, call(err: *mut SiftErrBuf) -> SiftStatus,);
-sift_pg_base::pg_status! {
-    fn sift_entry_pg_locator(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, u32s_2: *mut u32, u32s_3: *mut u32, u32s_4: *mut u32, u32s_5: *mut u32, i32s_0: *mut i32, b0: *mut bool, b1: *mut bool, b2: *mut bool, p1: *mut *mut c_char, p2: *mut *mut sift_abi::HostMemCtx);
-    fn sift_entry_pg_relation_info(u32s_0: u32, b0: *mut bool, u32s_1: *mut u32, u32s_2: *mut u32);
-    fn sift_entry_pg_database(b0: *mut bool, u32s_0: u32);
-    fn sift_entry_pg_tablespace(u32s_1: u32, b0: *mut bool, u32s_2: u32);
-    fn sift_entry_pg_meta_format(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, b0: *mut bool, b1: bool, u32s_2: *mut u32);
-    fn sift_entry_pg_quarantine_info(b0: *mut bool, p0: *mut sift_abi::HostRel, i32s_0: *mut i32, p1: *mut c_char, u64s_0: u64);
-    fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *mut c_char);
-    fn sift_entry_pg_quarantine_worker(i32s_0: i32, u32s_0: *mut u32, p0: *mut *mut sift_abi::PgNode, p1: *mut *mut sift_abi::PgNode, b0: *mut bool, i32s_1: *mut i32, u64s_0: u64);
-}
-
-#[derive(Debug, Default, Copy, Clone)]
-pub struct RelLocatorInfo {
-    pub db: u32,
-    pub spc: u32,
-    pub rel: u32,
-    pub oid: u32,
-    pub am: u32,
-    pub heap_oid: u32,
-    pub kind: i32,
-    pub is_temp: bool,
-    pub is_ready: bool,
-    pub is_unique: bool,
-    pub name: *mut c_char,
-    pub index_cxt: *mut sift_abi::HostMemCtx,
-}
-
-#[derive(Debug, Default, Copy, Clone)]
-pub struct QuarantineWorkerRes {
-    pub u32_val: u32,
-    pub p0: *mut sift_abi::PgNode,
-    pub p1: *mut sift_abi::PgNode,
-    pub b0: bool,
-    pub i32_val: i32,
-}
-
-pub unsafe fn entry_pg_locator(rel: *mut sift_abi::HostRel) -> RelLocatorInfo {
-    let (mut info, mut eb) = (RelLocatorInfo::default(), SiftErrBuf::default());
-    let _ = unsafe {
-        sift_entry_pg_locator(
-            rel,
-            &mut info.db,
-            &mut info.spc,
-            &mut info.rel,
-            &mut info.oid,
-            &mut info.am,
-            &mut info.heap_oid,
-            &mut info.kind,
-            &mut info.is_temp,
-            &mut info.is_ready,
-            &mut info.is_unique,
-            &mut info.name,
-            &mut info.index_cxt,
-            &mut eb,
-        )
-    };
-    info
-}
-
-pub unsafe fn entry_pg_relation_info(index_oid: u32) -> Result<(bool, u32, u32), sift_host::SiftError> {
-    let (mut found, mut rel, mut spc) = (false, 0u32, 0u32);
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_relation_info(index_oid, &mut found, &mut rel, &mut spc)) }?;
-    Ok((found, rel, spc))
-}
-
-pub unsafe fn entry_pg_database(db: u32) -> Result<bool, sift_host::SiftError> {
-    let mut exists = false;
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_database(&mut exists, db)) }?;
-    Ok(exists)
-}
-
-pub unsafe fn entry_pg_tablespace(spc: u32, rel: u32) -> Result<bool, sift_host::SiftError> {
-    let mut live = false;
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_tablespace(spc, &mut live, rel)) }?;
-    Ok(live)
-}
-
-pub unsafe fn entry_pg_meta_format(
-    rel: *mut sift_abi::HostRel,
-    live: bool,
-) -> Result<(u32, u32, bool, u32), sift_host::SiftError> {
-    let (mut u0, mut u1, mut b0, mut u2) = (0u32, 0u32, false, 0u32);
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_meta_format(rel, &mut u0, &mut u1, &mut b0, live, &mut u2)) }?;
-    Ok((u0, u1, b0, u2))
-}
-
-pub unsafe fn entry_pg_quarantine_info(
-    rel: *mut sift_abi::HostRel,
-    reason_out: *mut c_char,
-    cap: u64,
-) -> Result<(bool, i32), sift_host::SiftError> {
-    let (mut found, mut code) = (false, 0i32);
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_quarantine_info(&mut found, rel, &mut code, reason_out, cap)) }?;
-    Ok((found, code))
-}
-
-pub unsafe fn entry_pg_quarantine_mark(
-    rel: *mut sift_abi::HostRel,
-    code: i32,
-    reason: *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_entry_pg_quarantine_mark(rel, code, reason)) }
-}
-
-pub unsafe fn entry_pg_quarantine_worker(
-    op: i32,
-    u32_val: u32,
-    p0: *mut sift_abi::PgNode,
-    p1: *mut sift_abi::PgNode,
-    u64_val: u64,
-) -> Result<QuarantineWorkerRes, sift_host::SiftError> {
-    let mut res = QuarantineWorkerRes { u32_val, p0, p1, b0: false, i32_val: 0 };
-    unsafe {
-        sift_pg_base::host_result!(sift_entry_pg_quarantine_worker(
-            op,
-            &mut res.u32_val,
-            &mut res.p0,
-            &mut res.p1,
-            &mut res.b0,
-            &mut res.i32_val,
-            u64_val
-        ))
-    }?;
-    Ok(res)
-}
 sift_pg_base::pg_leaf!(EntrySharedStruct, sift_entry_pg_shared_struct, call(err: *mut SiftErrBuf) -> SiftStatus, out p2: *mut c_void, in p0: *mut core::ffi::c_char, in u64s_0: u64, out b2: bool);
 sift_pg_base::pg_leaf!(EntryNamedSegment, sift_entry_pg_named_segment, call(err: *mut SiftErrBuf) -> SiftStatus, out p2: *mut u8, in p0: *mut core::ffi::c_char, in u64s_0: u64, in init: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>, out b0: bool);
 sift_pg_base::pg_leaf!(EntryOwnerState, sift_entry_pg_owner_state, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out p2: *mut ResourceOwnerData, out p3: *mut ResourceOwnerData, in b0: bool);
@@ -160,5 +35,3 @@ sift_pg_base::pg_leaf!(EntryAreaUnpin, sift_entry_pg_area_unpin, call(err: *mut 
 sift_pg_base::pg_leaf!(EntrySubtransaction, sift_entry_pg_subtransaction, call(err: *mut SiftErrBuf) -> SiftStatus, in p6: *mut c_void, in p7: *mut c_void, out b2: bool, in p3: *mut core::ffi::c_char, in u64s_1: u64, in p4: *mut core::ffi::c_char, in u64s_2: u64);
 sift_pg_base::pg_leaf!(EntryInitLock, sift_entry_pg_init_lock, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in b0: bool, out i32s_1: i32, in p0: *mut core::ffi::c_char, in p1: *mut core::ffi::c_char);
 pub const ERRCODE_OUT_OF_MEM: i32 = 8389;
-pub const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
-pub const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;

@@ -77,8 +77,8 @@ pub(crate) fn insp_maint_dir_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let (rel, am) = (r.rel, r.am);
-        let ops = sift_mops_of(rel);
-        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops.cast_mut(), n2: rel_info(&*rel).oid).try_run()?.p2;
+        let ops_at = sift_mops_of(&*rel).map_or(ptr::null_mut::<core::ffi::c_void>(), |ops| ops.as_ptr().cast());
+        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops_at, n2: rel_info(&*rel).oid).try_run()?.p2;
         let run = (|| -> Result<(), SiftError> {
             let start = GetCurrentTimestamp();
             let mut job = SIFT_JOB_PROMOTE;
@@ -93,16 +93,16 @@ pub(crate) fn insp_maint_dir_rs(
                 let step = (|| -> Result<(), SiftError> {
                     pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before), b1: am == SIFT_API_BM25)
                         .try_call()?;
-                    let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops.cast_mut(), p1: index).try_run()?.b0;
+                    let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops_at, p1: index).try_run()?.b0;
                     if rewrite {
                         sift_maint_unlock(index.cast());
                         unlocked = true;
-                        let rewritten = sift_mops_rewrite_ex(ops.cast(), index.cast(), &mut res.promoted);
+                        let rewritten = sift_mops_rewrite_ex(&*ops_at.cast(), &*index.cast(), &mut res.promoted);
                         res.merged = rewritten.max(0);
                         job = STORE_JOB_REWRITE as i32;
                     } else {
-                        res.promoted = sift_rs_mops_promote_locked(&*ops.cast(), &*index.cast(), true, true)?;
-                        while pg_leaf!(StoreColumn; n0: 6, p0: ops.cast_mut(), p1: index).try_run()?.b0 {
+                        res.promoted = sift_rs_mops_promote_locked(&*ops_at.cast(), &*index.cast(), true, true)?;
+                        while pg_leaf!(StoreColumn; n0: 6, p0: ops_at, p1: index).try_run()?.b0 {
                             res.merged += 1;
                             try_check_interrupts()?;
                         }
@@ -121,7 +121,7 @@ pub(crate) fn insp_maint_dir_rs(
                     return Err(e);
                 }
                 pg_leaf!(StoreColumn; n0: 4, p1: index, b0: true).try_call()?;
-                let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops.cast_mut(), p1: index).try_call();
+                let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops_at, p1: index).try_call();
                 sift_maint_unlock(index.cast());
                 rca?;
                 pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25)

@@ -52,9 +52,9 @@ impl Step<'_> {
                     return Ok(());
                 };
                 **result = (written, fresh.header_blk);
-                let ops = unsafe { sift_mops_of(rel.as_ptr()) };
+                let ops = sift_mops_of(rel).map_or(ptr::null_mut::<core::ffi::c_void>(), |ops| ops.as_ptr().cast());
                 if !ops.is_null() {
-                    let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel.as_ptr());
+                    let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops, p1: rel.as_ptr());
                     ra.u0 = entry.generation;
                     ra.u1 = fresh.generation;
                     ra.u2 = *recut;
@@ -62,7 +62,7 @@ impl Step<'_> {
                 }
                 publish(wt, entry, &fresh, release, 0, 0, 0)?;
                 if !ops.is_null() {
-                    unsafe { pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel.as_ptr()).try_run()? };
+                    unsafe { pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops, p1: rel.as_ptr()).try_run()? };
                 }
                 log_space_step(rel, c"relocated", GetCurrentTimestamp(), entry, &fresh);
             }

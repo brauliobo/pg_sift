@@ -117,8 +117,7 @@ pub(crate) fn maint_opts(rel: &HostRel) -> &CMaintOptions {
 }
 /// The maintenance operations of an index, `None` for a relation of another access method.
 pub(crate) fn mops_of(rel: &HostRel) -> Option<&'static HostMaintOps> {
-    // SAFETY: the relation is open, and the operation tables are statics.
-    unsafe { sift_mops_of(rel.as_ptr()).cast::<HostMaintOps>().as_ref() }
+    sift_mops_of(rel)
 }
 pub(crate) fn err_wrong_index(rel: &HostRel, suffix: &str) -> SiftError {
     let rns = rel.name();

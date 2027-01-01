@@ -11,7 +11,7 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
         if rel.is_null() {
             return Ok(());
         }
-        if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
+        if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(&*rel.cast()) {
             use sift_host::pg_consts::{SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
             use sift_maint::sched::request::CMaintReq;
             crate::maint::runtime::enqueue(&CMaintReq {

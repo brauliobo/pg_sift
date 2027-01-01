@@ -146,10 +146,10 @@ pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, c
         if c.kind == SIFT_MK_QUARANTINE_MARK {
             let mut reason: [c_char; 128] = [0; 128];
             if sift_maint_crash_quarantine_reason(c.db, c.rel, reason.as_mut_ptr(), reason.len()) {
-                sift_quarantine_for_crash(rel.as_ptr(), reason.as_ptr());
+                sift_quarantine_for_crash(rel, CStr::from_ptr(reason.as_ptr()));
                 sift_maint_crash_clear_count(c.db, c.rel);
             } else {
-                sift_quarantine_mark(rel.as_ptr());
+                sift_quarantine_mark(rel);
             }
             return SIFT_MSTEP_DONE;
         }
