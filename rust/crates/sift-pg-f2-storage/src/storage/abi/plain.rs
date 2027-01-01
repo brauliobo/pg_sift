@@ -13,7 +13,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /// # Safety
 /// `#[repr(C)]`, only integers, floats and arrays of them, and no padding: every byte pattern is a value and every byte
 /// is initialized.
-pub(crate) unsafe trait Plain: Copy + Default {
+pub unsafe trait Plain: Copy + Default {
     fn as_bytes(&self) -> &[u8] {
         // SAFETY: a plain record is its bytes.
         unsafe { opt_slice(core::ptr::from_ref(self).cast::<u8>(), size_of::<Self>()) }
@@ -45,6 +45,10 @@ macro_rules! plain {
     )* };
 }
 plain!(
+    sift_table_f2::row::pack::SiftRowPackHdr: 32,
+    sift_table_f2::row::pack::SiftRowPackBlockEntryV2: 20,
+    sift_f2_wire::tags::part_hdr::SiftSecBlockHdr: 32,
+    sift_f2_wire::tags::part_hdr::SiftSecBlockDesc: 24,
     u32: 4,
     u64: 8,
     sift_f2_compact::compact_xform_draft_abi_types::CSiftLineagePartRef: 32,

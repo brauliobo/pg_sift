@@ -125,8 +125,11 @@ pub(super) unsafe fn open_column_index(fcinfo: *mut sift_abi::HostCallInfo, lock
         _ => sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK,
     };
     unsafe {
-        sql_try(None, || {
-            sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(fcinfo, mode).cast()
+        crate::pg_result_val(None, || {
+            Ok(sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(&*fcinfo, mode)?
+                .into_host()
+                .as_ptr()
+                .cast())
         })
     }
 }

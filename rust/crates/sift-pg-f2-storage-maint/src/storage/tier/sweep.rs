@@ -3,7 +3,6 @@ use crate::f2::storage::compact::plan::sift_part_has_time;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::{ListCursor, Listing};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::f2::storage::tier::page::sift_tier_refs_find;
 use crate::f2::storage::tier::store::Store;
 use core::ffi::c_int;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
@@ -29,10 +28,7 @@ fn mark_due(g: &CTierSweepGate, seconds: i64, lsn: u64) -> bool {
     };
     sift_f2_tier::maint::mark_is_due(&gate, seconds, lsn)
 }
-pub(crate) unsafe fn sift_tier_part_eligible(d: *const SiftPartDesc, slot: c_int, cutoff: i64) -> bool {
-    let Some(p) = (unsafe { d.as_ref() }) else {
-        return false;
-    };
+pub(crate) fn sift_tier_part_eligible(p: &SiftPartDesc, slot: c_int, cutoff: i64) -> bool {
     let su = slot as usize;
     if su >= p.time_max.len() {
         return false;
@@ -54,17 +50,11 @@ pub(crate) unsafe fn sift_tier_part_eligible(d: *const SiftPartDesc, slot: c_int
     };
     part_eligible_for_tier(&meta, cutoff)
 }
-pub(crate) unsafe fn sift_tier_named(scope: u64, ks: &str, refs: *const SiftTierPartRefC, n: c_int) -> bool {
-    unsafe {
-        let Some((rel_number, part_id, part_gen, is_v2)) = key_part_parse(scope, ks) else {
-            return false;
-        };
-        let found = sift_tier_refs_find(refs.cast(), n, part_gen).cast::<SiftTierPartRefC>();
-        let Some(r) = found.as_ref() else {
-            return false;
-        };
-        r.rel_number == rel_number && r.part_id == part_id && ((r.flags & SIFT_TIER_OBJ_V2) != 0) == is_v2
-    }
+pub(crate) fn sift_tier_named(scope: u64, ks: &str, refs: &[SiftTierPartRefC]) -> bool {
+    let Some((rel_number, part_id, part_gen, is_v2)) = key_part_parse(scope, ks) else { return false };
+    let Ok(index) = refs.binary_search_by_key(&part_gen, |r| r.part_gen) else { return false };
+    let r = &refs[index];
+    r.rel_number == rel_number && r.part_id == part_id && ((r.flags & SIFT_TIER_OBJ_V2) != 0) == is_v2
 }
 /// Leaves in `probe` a marker of the object, or nothing when it has none.
 pub(crate) fn sift_rs_tier_mark_exists(
@@ -90,19 +80,18 @@ pub(crate) fn sift_rs_tier_mark_exists(
     Ok(rc)
 }
 
-pub(crate) unsafe fn sift_rs_tier_sweep_key(
+pub(crate) fn sift_rs_tier_sweep_key(
     be: &mut Store<'_>,
     scope: u64,
     ks: &str,
-    refs: *const SiftTierPartRefC,
-    n: c_int,
+    refs: &[SiftTierPartRefC],
     g: &CTierSweepGate,
     t: &mut CTierSweepTally,
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
+    {
         if key_part_parse(scope, ks).is_some() {
-            if sift_tier_named(scope, ks, refs, n) {
+            if sift_tier_named(scope, ks, refs) {
                 return Ok(SIFT_TIER_OK);
             }
             let (mut st_tier, _) = be.head(ks, tier_err)?;
@@ -131,7 +120,7 @@ pub(crate) unsafe fn sift_rs_tier_sweep_key(
         if marker.obj_key.len() >= 160 {
             return Ok(SIFT_TIER_OK);
         }
-        let is_named = sift_tier_named(scope, &marker.obj_key, refs, n);
+        let is_named = sift_tier_named(scope, &marker.obj_key, refs);
         if key_part_parse(scope, &marker.obj_key).is_none() || is_named {
             let rc = be.del(ks, tier_err)?;
             return Ok(rc);

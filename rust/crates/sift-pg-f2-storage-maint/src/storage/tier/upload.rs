@@ -50,6 +50,9 @@ pub struct CTierRemote {
 }
 const _: () = assert!(size_of::<CTierRemote>() == 504);
 impl CTierRemote {
+    pub(crate) fn ranges(&self) -> &[RemoteRange] {
+        unsafe { sift_pg_base::guard::opt_slice(self.ranges, self.hdr.nranges as usize) }
+    }
     pub(crate) fn name(&self) -> &str {
         // SAFETY: the name is written once, when the part is opened, and ends with a zero byte.
         unsafe { cstr_or_empty(self.key.as_ptr()) }
@@ -279,14 +282,14 @@ fn verify_object(
     Ok(SIFT_TIER_OK)
 }
 
-pub unsafe fn sift_rs_tier_upload_opts(
+pub(super) unsafe fn sift_rs_tier_upload_opts(
     be: &mut Store<'_>,
     key: &str,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &super::step::CTierPartSrc,
     policy_id: u32,
     now: i64,
     v2: bool,
-    rref: *mut SiftTierPartRefC,
+    rref: &mut SiftTierPartRefC,
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -295,9 +298,9 @@ pub unsafe fn sift_rs_tier_upload_opts(
         }
         let mut obj = CTierObj::default();
         let build_rc = if v2 {
-            sift_tier_obj_build_v2((&raw mut obj).cast(), part.cast(), tier_err)
+            sift_tier_obj_build_v2((&raw mut obj).cast(), core::ptr::from_ref(part).cast(), tier_err)
         } else {
-            sift_tier_obj_build((&raw mut obj).cast(), part.cast(), tier_err)
+            sift_tier_obj_build((&raw mut obj).cast(), core::ptr::from_ref(part).cast(), tier_err)
         };
         if build_rc != SIFT_TIER_OK {
             return Ok(build_rc);
@@ -313,7 +316,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
         if obj.src_len > sift_r3_tier_single_put_max() && !be.is_local() {
             up = be.put_parts(key, &obj.source(), tier_err)?;
         } else {
-            sift_r3_tier_obj_digest_try(&mut obj, &mut up.crc, up.sha.as_mut_ptr())?;
+            sift_r3_tier_obj_digest_try(&mut obj, &mut up.crc, &mut up.sha)?;
             (up.rc, up.info) = be.put(key, &obj.source(), &hex_encode(&up.sha), tier_err)?;
         }
         let Uploaded { mut rc, info, crc, sha } = up;
@@ -321,14 +324,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
             rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
         }
         if rc == SIFT_TIER_OK {
-            let (part_gen, part_id, image_len) = {
-                let p = part.cast::<u8>();
-                (
-                    p.cast::<u64>().read(),
-                    p.add(8).cast::<u32>().read_unaligned(),
-                    p.add(24).cast::<u32>().read_unaligned(),
-                )
-            };
+            let (part_gen, part_id, image_len) = (part.part_gen, part.part_id, part.image_len);
             let mut tail = [0u8; 24];
             if v2 {
                 tail[0..8].copy_from_slice(&obj.root_off.to_le_bytes());
@@ -340,7 +336,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 let n = es.len().min(24);
                 tail[..n].copy_from_slice(&es[..n]);
             }
-            rref.write(SiftTierPartRefC {
+            *rref = SiftTierPartRefC {
                 part_gen,
                 part_id,
                 flags: SIFT_TIER_REMOTE_ONLY | if v2 { SIFT_TIER_OBJ_V2 } else { 0 },
@@ -353,7 +349,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 tiered_at: now,
                 expires_at: 0,
                 tail,
-            });
+            };
         }
         Ok(rc)
     }
@@ -422,7 +418,7 @@ pub unsafe fn sift_rs_tier_check_object(
             let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
             rc = be.read(ks, 0, &mut first, tier_err)?;
             if rc == SIFT_TIER_OK {
-                rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err);
+                rc = sift_tier_obj_parse_header(first.as_ptr(), &mut hdr, tier_err);
             }
             if rc == SIFT_TIER_OK {
                 rc = header_names_ref(&hdr, r, ks, tier_err);

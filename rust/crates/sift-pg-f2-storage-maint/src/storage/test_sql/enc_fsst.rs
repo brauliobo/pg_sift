@@ -1,7 +1,7 @@
 use crate::codec::{
     SiftFsst, sift_fsst_decode, sift_fsst_decode_strs, sift_fsst_encode, sift_fsst_read_table, sift_fsst_train,
 };
-use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_INT, SIFT_CHINT_AUTO, pg_free};
+use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_INT, SIFT_CHINT_AUTO};
 use crate::f2::storage::abi::consts::{F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1};
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, SIFT_CHUNK_ALL_VALID, SIFT_DICT_KIND_ZSTD, SIFT_ENC_MASK, SIFT_FSST_SLACK,
@@ -12,11 +12,11 @@ use crate::f2::storage::granule::dec::chunk_open_impl as sift_r3_chunk_open;
 use crate::f2::storage::granule::dec::{chunk_validity_len_impl, granule_nonnull_rows_impl};
 use crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_key_present;
 use crate::f2::storage::test_sql::common::{
-    CPlanSnap, enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs, plan_cache_get_rs,
+    enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs, plan_cache_get_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, d_i32, d_i64, datum_text,
-    err_param, srf_begin, srf_put,
+    RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, d_i32, d_i64, datum_text, err_param, srf_begin,
+    srf_put,
 };
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 use core::ffi::{c_char, c_int};
@@ -59,7 +59,7 @@ fn validity_label(r: &CChunkRef) -> &'static str {
         "BITMAP"
     }
 }
-pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_sparse(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let n = arg_i32(fcinfo, 0)?;
         let nvalid = arg_i32(fcinfo, 1)?;
@@ -130,7 +130,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         ))
     }
 }
-fn key_label(r: &CChunkRef, keyp: *const CKeyModeHdr) -> &'static str {
+fn key_label(r: &CChunkRef, keyp: Option<&CKeyModeHdr>) -> &'static str {
     if (r.enc & F2T_ENC_KEY_ALL_ABSENT) != 0 {
         return "ALL_ABSENT";
     }
@@ -140,17 +140,17 @@ fn key_label(r: &CChunkRef, keyp: *const CKeyModeHdr) -> &'static str {
     if (r.enc & F2T_ENC_KEY_EQ_VALID) != 0 {
         return "EQ_VALID";
     }
-    if (r.enc & F2T_ENC_KEY_HAS_MASK) == 0 || keyp.is_null() {
+    let Some(keyp) = keyp.filter(|_| (r.enc & F2T_ENC_KEY_HAS_MASK) != 0) else {
         return "NONE";
-    }
-    let mode = unsafe { (*keyp.cast::<CKeyModeHdr>()).mode };
+    };
+    let mode = keyp.mode;
     match mode {
         F2T_KP_ARRAY16 => "MASK_ARRAY16",
         F2T_KP_NEG_ARRAY16 => "MASK_NEG_ARRAY16",
         _ => "MASK_BITMAP",
     }
 }
-pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_key(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let n = arg_i32(fcinfo, 0)?;
         let nvalid = arg_i32(fcinfo, 1)?;
@@ -210,7 +210,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         sift_r3_chunk_open(&v, 1, &mut ck)?;
         let cref = *ck.ref_;
         let keyp = ck._f56.cast_const();
-        let label = key_label(&cref, keyp.cast());
+        let label = key_label(&cref, keyp.cast::<CKeyModeHdr>().as_ref());
         let npresent = present.iter().filter(|&&b| b).count();
         let mut decode_ok = true;
         let mut states = [0i32; 3];
@@ -246,7 +246,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         ))
     }
 }
-pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_fsst(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let pat = arg_string(fcinfo, 0)?;
         let n = arg_i32(fcinfo, 1)?;
@@ -363,7 +363,7 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         ))
     }
 }
-pub fn sql_f2_fsst_len_decoded(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_fsst_len_decoded(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     use core::sync::atomic::Ordering;
     let val = if reset {
@@ -373,17 +373,17 @@ pub fn sql_f2_fsst_len_decoded(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
     } as i64;
     Ok(SqlRet::i64(val))
 }
-pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_zstd_dict_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
+        let rel = RelGuard::read_raw(fcinfo)?;
+        let plan = plan_cache_get_rs(rel.host())?;
         let mut cnt = 0i32;
         for i in 0..plan.npartitions() {
             let part_id = plan.partitions()[i].part_id;
-            for d in plan.parts_vec(&*rel.raw(), i)? {
+            for d in plan.parts_vec(rel.host(), i)? {
                 let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, part_id as u32)?;
-                let dicts = part_dicts_rs(rel.raw(), part)?;
-                if !dicts.is_null() {
+                let dicts = part_dicts_rs(rel.host(), &part)?;
+                if let Some(dicts) = dicts {
                     let ds = sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n.max(0) as usize);
                     for dd in ds {
                         if c_int::from(dd.kind) == SIFT_DICT_KIND_ZSTD as i32 {
@@ -396,48 +396,46 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         Ok(SqlRet::i32(cnt))
     }
 }
-pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-        let rsi = srf_begin(fcinfo)?;
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
-        let mut chunks = [[0i32; 32]; 64];
-        let mut bytes = [[0i64; 32]; 64];
-        let mut nrows = [[0i64; 32]; 64];
-        let mut nchunks = 0usize;
-        for i in 0..plan.npartitions() {
-            let part_id = plan.partitions()[i].part_id;
-            for d in plan.parts_vec(&*rel.raw(), i)? {
-                let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, part_id as u32)?;
-                let ng = (*part).hdr().ngranules;
-                for g in 0..ng {
-                    let (rec, gd, v) = open_part_granule_rs(rel.host(), part, g)?;
-                    let crefs = granule_chunk_refs(&v, 64);
-                    nchunks = nchunks.max(crefs.len());
-                    for (c, cr) in crefs.iter().enumerate() {
-                        let e = (cr.enc & SIFT_ENC_MASK & 31) as usize;
-                        chunks[c][e] += 1;
-                        bytes[c][e] += i64::from(cr.len);
-                        nrows[c][e] += i64::from(gd.nrows);
-                    }
-                    pg_free(rec);
+pub fn sql_f2_col_codec_stats(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::read_raw(fcinfo)?;
+    let rsi = srf_begin(fcinfo)?;
+    let plan = plan_cache_get_rs(rel.host())?;
+    let mut chunks = [[0i32; 32]; 64];
+    let mut bytes = [[0i64; 32]; 64];
+    let mut nrows = [[0i64; 32]; 64];
+    let mut nchunks = 0usize;
+    for i in 0..plan.npartitions() {
+        let part_id = plan.partitions()[i].part_id;
+        for d in plan.parts_vec(rel.host(), i)? {
+            let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, part_id as u32)?;
+            let ng = (*part).hdr().ngranules;
+            for g in 0..ng {
+                let (rec, gd, v) = open_part_granule_rs(rel.host(), &part, g)?;
+                let crefs = granule_chunk_refs(&v, 64);
+                nchunks = nchunks.max(crefs.len());
+                for (c, cr) in crefs.iter().enumerate() {
+                    let e = (cr.enc & SIFT_ENC_MASK & 31) as usize;
+                    chunks[c][e] += 1;
+                    bytes[c][e] += i64::from(cr.len);
+                    nrows[c][e] += i64::from(gd.nrows);
                 }
+                drop(rec);
             }
         }
-        for c in 0..nchunks {
-            for e in 0..32 {
-                if chunks[c][e] > 0 {
-                    let vals = [
-                        d_i32(c as i32 - 1),
-                        datum_text(enc_label(e as u16))?,
-                        d_i32(chunks[c][e]),
-                        d_i64(bytes[c][e]),
-                        d_i64(nrows[c][e]),
-                    ];
-                    srf_put(rsi.cast(), &vals, &[false; 5])?;
-                }
-            }
-        }
-        Ok(SqlRet::Void)
     }
+    for c in 0..nchunks {
+        for e in 0..32 {
+            if chunks[c][e] > 0 {
+                let vals = [
+                    d_i32(c as i32 - 1),
+                    datum_text(enc_label(e as u16))?,
+                    d_i32(chunks[c][e]),
+                    d_i64(bytes[c][e]),
+                    d_i64(nrows[c][e]),
+                ];
+                srf_put(rsi, &vals, &[false; 5])?;
+            }
+        }
+    }
+    Ok(SqlRet::Void)
 }

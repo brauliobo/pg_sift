@@ -180,12 +180,12 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintClaim) -> bool {
+pub unsafe fn sift_f2v_has_sub_l2_parts(rel: &HostRel, claim: &mut CMaintClaim) -> bool {
     unsafe {
-        run_pg_call_out(&*rel, false, || {
-            let _vac = VacReadGuard::begin(&*rel)?;
+        run_pg_call_out(rel, false, || {
+            let _vac = VacReadGuard::begin(rel)?;
             pg_try(move || {
-                let mr = sift_f2v_plan_cache_dir(&*rel);
+                let mr = sift_f2v_plan_cache_dir(rel);
                 let mut found = false;
                 for i in 0..mr.n.max(0) as usize {
                     if found {
@@ -194,7 +194,7 @@ pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintCla
                     let e = &*mr.entries.add(i);
                     if (*claim).part_id == 0 || e.part_id == (*claim).part_id {
                         (*claim).part_key.raw = e.key_lo;
-                        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), &*e);
+                        let parts = sift_manifest_read_parts(rel, &*e);
                         found |= parts
                             .as_deref()
                             .unwrap_or_default()

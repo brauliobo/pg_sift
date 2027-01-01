@@ -5,7 +5,6 @@ use crate::f2::storage::tier::cache::{TierCache, Via, settle};
 pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-use crate::f2::storage::tier::io::sift_tier_key_ok;
 pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
 pub(crate) use crate::f2::storage::tier::obj_parse::sift_tier_obj_parse_v2_idx_block;
 use crate::f2::storage::tier::prefetch::{CTierVia, RemoteRange, sift_rs_tier_pf_read, sift_tier_pf_close};
@@ -22,7 +21,7 @@ use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::obj::ranges_cover;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
-use sift_pg_base::guard::{cstr_or_empty, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /// Reads bytes of the object and hands them to `verify`; only verified bytes stay in the cache.
 fn read_verified(
     via: &mut Via<'_>,
@@ -109,7 +108,7 @@ fn remote_load(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTierEr
     let mut hdr = SiftRemotePartHeaderC::default();
     let rc = read_verified(via, r, 0, &mut first, tier_err, |first, tier_err| {
         // SAFETY: `first` is as long as a header.
-        let rc = unsafe { sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err) };
+        let rc = unsafe { sift_tier_obj_parse_header(first.as_ptr(), &mut hdr, tier_err) };
         if rc == SIFT_TIER_OK { header_names_ref(&hdr, &r.ref_data, r.name(), tier_err) } else { rc }
     })?;
     r.hdr = hdr;
@@ -144,8 +143,7 @@ fn remote_load(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTierEr
 }
 pub(crate) fn range_verified_resident(cache: &TierCache, r: &CTierRemote, i: usize) -> bool {
     // SAFETY: both arrays have one element for each range of the header, or are null.
-    let (gens, ranges) =
-        unsafe { (opt_slice(r.verified_gen, r.hdr.nranges as usize), opt_slice(r.ranges, r.hdr.nranges as usize)) };
+    let (gens, ranges) = unsafe { (opt_slice(r.verified_gen, r.hdr.nranges as usize), r.ranges()) };
     let (Some(&seen), Some(g)) = (gens.get(i), ranges.get(i)) else { return false };
     seen != 0 && cache.slot_gen(r.ref_data.object(), stream_base(r) + g.off, u64::from(g.len)) == seen
 }
@@ -153,7 +151,7 @@ pub(crate) fn range_verified_resident(cache: &TierCache, r: &CTierRemote, i: usi
 /// Reads `dst` at `from` out of the ranges `run`, which hold all of it, and checks each of them.
 fn verify_run_ranges(
     via: &mut Via<'_>,
-    r: &mut CTierRemote,
+    r: &CTierRemote,
     ranges: &[RemoteRange],
     run: RangeInclusive<usize>,
     track_gen: bool,
@@ -200,7 +198,7 @@ fn v2_find_leaf(
     r: &mut CTierRemote,
     off: u64,
     tier_err: &mut SiftTierErrC,
-) -> Result<(c_int, *const RemoteRange, u32), SiftError> {
+) -> Result<Result<usize, c_int>, SiftError> {
     unsafe {
         let (mut ents, mut nents) = (r.root_entries as *const RemoteIdxEntry, r.root_nentries);
         let mut owned: *mut RemoteIdxEntry = ptr::null_mut();
@@ -215,16 +213,16 @@ fn v2_find_leaf(
                     SIFT_TIER_E_CORRUPT,
                     &format!("bytes at {off} of v2 object {ks} are in no index leaf"),
                 );
-                return Ok((rc, ptr::null(), 0));
+                return Ok(Err(rc));
             }
             let target = es[idx];
             if lvl == 1 {
-                for slot in &mut r.leaf_cache {
+                for (index, slot) in r.leaf_cache.iter_mut().enumerate() {
                     if !slot.ranges.is_null() && slot.blk_off == target.blk_off {
                         r.leaf_clock += 1;
                         slot.used = r.leaf_clock;
                         sift_pg_base::guard::free_opt(owned);
-                        return Ok((SIFT_TIER_OK, slot.ranges, slot.nranges));
+                        return Ok(Ok(index));
                     }
                 }
             }
@@ -243,7 +241,7 @@ fn v2_find_leaf(
             })?;
             sift_pg_base::guard::free_opt(owned);
             if rc != SIFT_TIER_OK {
-                return Ok((rc, ptr::null(), 0));
+                return Ok(Err(rc));
             }
             if lvl == 1 {
                 let mut best_slot = 0usize;
@@ -263,14 +261,14 @@ fn v2_find_leaf(
                     ranges: items.cast::<RemoteRange>(),
                     used: r.leaf_clock,
                 };
-                return Ok((SIFT_TIER_OK, r.leaf_cache[best_slot].ranges, nitems));
+                return Ok(Ok(best_slot));
             }
             owned = items.cast::<RemoteIdxEntry>();
             ents = owned;
             nents = nitems;
         }
         let rc = write_tier_err(tier_err, SIFT_TIER_E_CORRUPT, "v2 index traversal failed");
-        Ok((rc, ptr::null(), 0))
+        Ok(Err(rc))
     }
 }
 fn uncovered(r: &CTierRemote, at: u64, end: u64, tier_err: &mut SiftTierErrC) -> c_int {
@@ -303,12 +301,12 @@ fn read_indexed(
 ) -> Result<c_int, SiftError> {
     let (mut at, stop) = (off, off + dst.len() as u64);
     while at != stop {
-        let (rc, leaf, nleaf) = v2_find_leaf(via, r, at, tier_err)?;
-        if rc != SIFT_TIER_OK {
-            return Ok(rc);
-        }
-        // SAFETY: the leaf stays in its slot of the leaf cache until the next leaf is looked up.
-        let leaf = unsafe { opt_slice(leaf, nleaf as usize) };
+        let index = match v2_find_leaf(via, r, at, tier_err)? {
+            Ok(index) => index,
+            Err(rc) => return Ok(rc),
+        };
+        let slot = &r.leaf_cache[index];
+        let leaf = unsafe { opt_slice(slot.ranges, slot.nranges as usize) };
         let (mut i, n) = ranges_cover(leaf, at, stop - at);
         let (leaf, from) = (&leaf[..i + n], at);
         while let Some((last, to)) = next_run(leaf, i, (at, stop), |_| true) {
@@ -328,7 +326,7 @@ fn read_indexed(
 /// Reads ranges that were verified while they were in the cache; false when one had to be fetched again.
 fn read_resident(
     via: &mut Via<'_>,
-    r: &mut CTierRemote,
+    r: &CTierRemote,
     ranges: RangeInclusive<usize>,
     at: u64,
     out: &mut [u8],
@@ -355,7 +353,7 @@ fn read_ranges(
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     // SAFETY: the array has one element for each range of the header, and lives as long as `r`.
-    let ranges = unsafe { opt_slice(r.ranges, r.hdr.nranges as usize) };
+    let ranges = r.ranges();
     let (mut at, stop) = (off, off + dst.len() as u64);
     let (mut i, n) = ranges_cover(ranges, off, stop - off);
     let covered = &ranges[..i + n];
@@ -394,7 +392,7 @@ pub(crate) unsafe fn remote_read_impl(
     }
     // SAFETY: the prefetcher of `r` is open or null, and done with the store and the cache before `Via` borrows them.
     unsafe {
-        if let Some(rc) = sift_rs_tier_pf_read(r.pf, off, dst, tier_err)? {
+        if let Some(rc) = sift_rs_tier_pf_read(r.pf.as_mut(), off, dst, tier_err)? {
             return Ok(rc);
         }
         let mut via = Via::open(via)?;
@@ -405,56 +403,46 @@ pub(crate) unsafe fn remote_read_impl(
         }
     }
 }
-pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
-    unsafe {
-        let rem = &mut *r;
-        if !rem.pf.is_null() {
-            sift_tier_pf_close(rem.pf);
-        }
-        for ptr_free in [rem.image.cast::<u8>(), rem.ranges.cast(), rem.verified_gen.cast(), rem.root_entries.cast()] {
-            sift_pg_base::guard::free_opt(ptr_free);
-        }
-        for slot in &rem.leaf_cache {
-            if !slot.ranges.is_null() {
-                sift_host_free(slot.ranges);
+impl Drop for CTierRemote {
+    fn drop(&mut self) {
+        unsafe {
+            let rem = self;
+            if !rem.pf.is_null() {
+                sift_tier_pf_close(rem.pf);
+            }
+            for ptr_free in
+                [rem.image.cast::<u8>(), rem.ranges.cast(), rem.verified_gen.cast(), rem.root_entries.cast()]
+            {
+                sift_pg_base::guard::free_opt(ptr_free);
+            }
+            for slot in &rem.leaf_cache {
+                if !slot.ranges.is_null() {
+                    sift_host_free(slot.ranges);
+                }
             }
         }
-        sift_host_free(r);
     }
 }
-pub unsafe fn sift_rs_tier_remote_open(
-    via: *const CTierVia,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
-    out_r: *mut *mut CTierRemote,
+pub unsafe fn sift_rs_tier_remote_open<'a>(
+    via: &CTierVia,
+    key: &str,
+    rref: &SiftTierPartRefC,
     tier_err: &mut SiftTierErrC,
-) -> Result<c_int, SiftError> {
+) -> Result<Result<sift_pg_base::pg::PgBox<'a, CTierRemote>, c_int>, SiftError> {
     unsafe {
-        out_r.write(ptr::null_mut());
-        if !sift_tier_key_ok(key) {
-            let ks = cstr_or_empty(key);
-            return Ok(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
+        if !sift_f2_tier::wire::key_ok(key) {
+            return Ok(Err(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{key} is not an object name"))));
         }
         let raw = pg_alloc_cur(size_of::<CTierRemote>(), true)?.cast::<CTierRemote>();
-        let (rem, v, rf) = (&mut *raw, &*via, *rref);
-        let kb = cstr_or_empty(key).as_bytes();
+        let mut rem =
+            sift_pg_base::pg::PgBox::from_raw(raw).ok_or_else(|| SiftError::invariant("missing remote allocation"))?;
+        let kb = key.as_bytes();
         let kn = kb.len().min(rem.key.len() - 1);
         for (dst, &b) in rem.key[..kn].iter_mut().zip(&kb[..kn]) {
             *dst = b as c_char;
         }
-        rem.ref_data = rf;
-        let rc = match Via::open(v).and_then(|mut via| remote_load(&mut via, rem, tier_err)) {
-            Ok(rc) => rc,
-            Err(e) => {
-                sift_tier_remote_close(raw);
-                return Err(e);
-            }
-        };
-        if rc != SIFT_TIER_OK {
-            sift_tier_remote_close(raw);
-        } else {
-            out_r.write(raw);
-        }
-        Ok(rc)
+        rem.ref_data = *rref;
+        let rc = remote_load(&mut Via::open(via)?, &mut rem, tier_err)?;
+        if rc == SIFT_TIER_OK { Ok(Ok(rem)) } else { Ok(Err(rc)) }
     }
 }

@@ -231,7 +231,7 @@ pub(super) fn decode_vec_slice(
     unsafe { sift_r3_granule_decode_vec(v, 0, from as u16, cnt as u16, dst, &mut exc) }?;
     Ok(!exc.is_null())
 }
-pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_enc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let kind = arg_string(fcinfo, 0)?;
         let pat = arg_string(fcinfo, 1)?;

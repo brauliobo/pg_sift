@@ -97,7 +97,7 @@ rs_unsafe fn sift_f2_store_zones_exclude(
 ) -> bool;
 rs_unsafe fn sift_f2_tier_maintain(
     rel: &HostRel,
-    store: *mut CSiftF2Store,
+    store: &CSiftF2Store,
     horizon: u64,
     keep_dead: bool,
 );

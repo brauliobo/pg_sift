@@ -76,9 +76,9 @@ pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
     .run()?;
     Ok(c.datum)
 }
-pub fn datum_record(fcinfo: *mut HostCallInfo, vals: &[u64], nulls: &[bool]) -> Result<u64, SiftError> {
+pub fn datum_record(fcinfo: &HostCallInfo, vals: &[u64], nulls: &[bool]) -> Result<u64, SiftError> {
     let c = requests::RecordDatum {
-        fcinfo: (fcinfo).cast(),
+        fcinfo: fcinfo.as_ptr().cast(),
         values: (vals.as_ptr().cast_mut()).cast(),
         nulls: (nulls.as_ptr().cast_mut()).cast(),
         ..Default::default()
@@ -86,18 +86,25 @@ pub fn datum_record(fcinfo: *mut HostCallInfo, vals: &[u64], nulls: &[bool]) -> 
     .run()?;
     Ok(c.datum)
 }
-pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
+pub fn datum_record_i64s(fcinfo: &HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
     let nulls = vec![false; vals.len()];
     datum_record(fcinfo, &ds, &nulls)
 }
-pub fn srf_begin(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
-    let c = requests::BeginSet { fcinfo: (fcinfo).cast(), ..Default::default() }.run()?;
-    Ok(c.result.cast())
+pub fn srf_begin(
+    fcinfo: &HostCallInfo,
+) -> Result<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ReturnSetInfo>, SiftError> {
+    let c = requests::BeginSet { fcinfo: fcinfo.as_ptr().cast(), ..Default::default() }.run()?;
+    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c.result.cast()) }
+        .ok_or_else(|| SiftError::invariant("missing SQL row set"))
 }
-pub fn srf_put(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
+pub fn srf_put(
+    rsi: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ReturnSetInfo>,
+    vals: &[u64],
+    nulls: &[bool],
+) -> Result<(), SiftError> {
     let mut c = requests::AppendRow {
-        result: (rsi).cast(),
+        result: rsi.as_ptr().cast(),
         values: (vals.as_ptr().cast_mut()).cast(),
         nulls: (nulls.as_ptr().cast_mut()).cast(),
     };
@@ -117,9 +124,9 @@ pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<
     .run()?;
     Ok(c.length_or_datum)
 }
-pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<u64, SiftError> {
+pub fn run_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool) -> Result<u64, SiftError> {
     let c = requests::Subtransaction {
-        relation: (rel).cast(),
+        relation: rel.map(HostRel::as_ptr).unwrap_or_default().cast(),
         kind: i64::from(kind),
         mode: i64::from(mode),
         check,
@@ -128,47 +135,48 @@ pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Resu
     .run()?;
     Ok(c.result)
 }
-pub fn arg_raw(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(u64, bool, i32), SiftError> {
-    let c = requests::Argument { fcinfo: (fcinfo).cast(), index: i64::from(idx), ..Default::default() }.run()?;
+pub fn arg_raw(fcinfo: &HostCallInfo, idx: i32) -> Result<(u64, bool, i32), SiftError> {
+    let c = requests::Argument { fcinfo: fcinfo.as_ptr().cast(), index: i64::from(idx), ..Default::default() }.run()?;
     Ok((c.datum, c.is_null, c.nargs as i32))
 }
-pub fn arg_oid(fcinfo: *mut HostCallInfo, idx: i32) -> Result<u32, SiftError> {
+pub fn arg_oid(fcinfo: &HostCallInfo, idx: i32) -> Result<u32, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as u32)
 }
-pub fn arg_i32(fcinfo: *mut HostCallInfo, idx: i32) -> Result<i32, SiftError> {
+pub fn arg_i32(fcinfo: &HostCallInfo, idx: i32) -> Result<i32, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as i32)
 }
-pub fn arg_i64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<i64, SiftError> {
+pub fn arg_i64(fcinfo: &HostCallInfo, idx: i32) -> Result<i64, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 as i64)
 }
-pub fn arg_f64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<f64, SiftError> {
+pub fn arg_f64(fcinfo: &HostCallInfo, idx: i32) -> Result<f64, SiftError> {
     Ok(f64::from_bits(arg_raw(fcinfo, idx)?.0))
 }
-pub fn arg_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<bool, SiftError> {
+pub fn arg_bool(fcinfo: &HostCallInfo, idx: i32) -> Result<bool, SiftError> {
     Ok(arg_raw(fcinfo, idx)?.0 != 0)
 }
-pub fn arg_opt_i64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<i64>, SiftError> {
+pub fn arg_opt_i64(fcinfo: &HostCallInfo, idx: i32) -> Result<Option<i64>, SiftError> {
     let (v, isnull, _) = arg_raw(fcinfo, idx)?;
     Ok((!isnull).then_some(v as i64))
 }
-pub fn arg_opt_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<bool>, SiftError> {
+pub fn arg_opt_bool(fcinfo: &HostCallInfo, idx: i32) -> Result<Option<bool>, SiftError> {
     let (v, isnull, _) = arg_raw(fcinfo, idx)?;
     Ok((!isnull).then_some(v != 0))
 }
-pub fn arg_bytes(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
-    let c = requests::TextArgument { fcinfo: (fcinfo).cast(), index: i64::from(idx), ..Default::default() }.run()?;
+pub fn arg_bytes(fcinfo: &HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
+    let c =
+        requests::TextArgument { fcinfo: fcinfo.as_ptr().cast(), index: i64::from(idx), ..Default::default() }.run()?;
     let n = c.length as usize;
     if n == 0 || c.data.is_null() {
         return Ok(Vec::new());
     }
     Ok(unsafe { sift_pg_base::guard::opt_slice(c.data.cast::<u8>(), n) }.to_vec())
 }
-pub fn arg_string(fcinfo: *mut HostCallInfo, idx: i32) -> Result<String, SiftError> {
+pub fn arg_string(fcinfo: &HostCallInfo, idx: i32) -> Result<String, SiftError> {
     let bytes = arg_bytes(fcinfo, idx)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 fn array_argument(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     idx: i32,
     text_array: bool,
 ) -> Result<requests::ArrayArgument, SiftError> {
@@ -177,7 +185,7 @@ fn array_argument(
         return Ok(Default::default());
     }
     let c = requests::ArrayArgument {
-        fcinfo: (fcinfo).cast(),
+        fcinfo: fcinfo.as_ptr().cast(),
         index: i64::from(idx),
         text_array: i64::from(text_array),
         ..Default::default()
@@ -185,7 +193,7 @@ fn array_argument(
     .run()?;
     Ok(c)
 }
-pub fn arg_array_copy<T: Copy>(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(Vec<T>, bool), SiftError> {
+pub fn arg_array_copy<T: Copy>(fcinfo: &HostCallInfo, idx: i32) -> Result<(Vec<T>, bool), SiftError> {
     let c = array_argument(fcinfo, idx, false)?;
     let n = c.count as usize;
     if n == 0 || c.elements.is_null() {
@@ -199,7 +207,7 @@ pub fn arg_array_copy<T: Copy>(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(V
     };
     Ok((s.to_vec(), c.has_nulls))
 }
-pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
+pub fn arg_text_array(fcinfo: &HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
     let c = array_argument(fcinfo, idx, true)?;
     let n = c.count as usize;
     if n == 0 || c.elements.is_null() {
@@ -272,8 +280,8 @@ pub struct TestRelationInfo {
     pub is_col_index: bool,
     pub resolved_major: i64,
 }
-pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
-    let mut c = requests::RelationInfo { relation: (rel).cast(), ..Default::default() };
+pub fn rel_info(rel: &HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
+    let mut c = requests::RelationInfo { relation: rel.as_ptr().cast(), ..Default::default() };
     c.resolve_major = resolve_major;
     c.call()?;
     let name = if c.name.is_null() {
@@ -302,12 +310,24 @@ pub struct RelGuard {
     close_lock: i64,
 }
 impl RelGuard {
+    pub fn write_index(call: &HostCallInfo) -> Result<Self, SiftError> {
+        Self::open_index(call, LOCK_ROW_EXCL, LOCK_NO)
+    }
+    pub fn read_index(call: &HostCallInfo) -> Result<Self, SiftError> {
+        Self::open_index(call, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)
+    }
+    pub fn read_raw(call: &HostCallInfo) -> Result<Self, SiftError> {
+        Self::open_raw(call, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)
+    }
+    pub fn write_raw(call: &HostCallInfo) -> Result<Self, SiftError> {
+        Self::open_raw(call, LOCK_ROW_EXCL, LOCK_NO)
+    }
     pub fn open(oid: u32, lock: i64, open_kind: i64, close_kind: i64, close_lock: i64) -> Result<Self, SiftError> {
         let mut c = requests::OpenRelation { oid: u64::from(oid), lock, kind: open_kind, ..Default::default() };
         c.call()?;
         let g = Self { rel: c.relation.cast(), close_kind, close_lock };
         if open_kind == REL_OPEN_COL_INDEX {
-            let info = rel_info(g.rel, true)?;
+            let info = rel_info(g.host(), true)?;
             if info.resolved_major != F2T_FORMAT2_MAJOR {
                 let name = info.name;
                 let mut cc = requests::CloseRelation { relation: (g.rel).cast(), lock, kind: REL_CLOSE_REL };
@@ -318,32 +338,23 @@ impl RelGuard {
         }
         Ok(g)
     }
-    pub fn open_index(fcinfo: *mut HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
+    pub fn open_index(fcinfo: &HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
         Self::open(arg_oid(fcinfo, 0)?, lock, REL_OPEN_INDEX, REL_CLOSE_INDEX, close_lock)
     }
-    pub fn open_col_index(fcinfo: *mut HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
+    pub fn open_col_index(fcinfo: &HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
         Self::open(arg_oid(fcinfo, 0)?, lock, REL_OPEN_COL_INDEX, REL_CLOSE_INDEX, close_lock)
     }
-    pub fn open_raw(fcinfo: *mut HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
+    pub fn open_raw(fcinfo: &HostCallInfo, lock: i64, close_lock: i64) -> Result<Self, SiftError> {
         Self::open(arg_oid(fcinfo, 0)?, lock, REL_OPEN_RAW, REL_CLOSE_REL, close_lock)
     }
     pub fn host(&self) -> &HostRel {
         // SAFETY: the relation is open until the guard is dropped.
         unsafe { &*self.rel }
     }
-    #[inline]
-    pub fn raw(&self) -> *mut HostRel {
-        self.rel
-    }
-    pub fn rel(&self) -> &HostRel {
-        // SAFETY: the relation is open until this is dropped.
-        unsafe { &*self.rel }
-    }
-    #[inline]
-    pub fn into_raw(self) -> *mut HostRel {
+    pub unsafe fn into_host<'a>(self) -> &'a HostRel {
         let r = self.rel;
         core::mem::forget(self);
-        r
+        unsafe { &*r }
     }
 }
 impl Drop for RelGuard {
@@ -364,9 +375,9 @@ pub struct BufPin {
     pub used: u64,
 }
 impl BufPin {
-    pub fn read(rel: *mut HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
+    pub fn read(rel: &HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
         let mut c =
-            requests::Buffer { relation: (rel).cast(), mode, lock, block: u64::from(blk), ..Default::default() };
+            requests::Buffer { relation: rel.as_ptr().cast(), mode, lock, block: u64::from(blk), ..Default::default() };
         c.call()?;
         Ok(Self { buf: c.buffer, page: c.page.cast(), data: c.data.cast::<u8>(), used: c.used })
     }

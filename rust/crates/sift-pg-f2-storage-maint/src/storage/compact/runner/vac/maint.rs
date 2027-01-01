@@ -158,12 +158,12 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan);
                 let (mut cd_w, mut prog) = (0u64, false);
                 let step = sift_f2_vac_fold_high_cd(
-                    rel.as_ptr(),
+                    rel,
                     &store.spec,
                     &raw,
                     horizon,
                     cut,
-                    cx,
+                    &*cx,
                     &mut cd_w,
                     keep_dead,
                     &mut prog,
@@ -208,15 +208,15 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
                 }
                 let mut prog = false;
                 let step = sift_f2_vac_compact_partition(
-                    rel.as_ptr(),
+                    rel,
                     &store.spec,
                     &raw,
                     horizon,
                     cut,
-                    cx,
+                    &*cx,
                     (crate::host::bindings().maint.sift_f2_step_budget)(),
                     &mut w,
-                    claim,
+                    Some(claim),
                     false,
                     backpressure,
                     keep_dead,
@@ -382,7 +382,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
         let (rel, horizon, hot_cut) = (self.ctx.rel, self.ctx.horizon, self.ctx.cut.at);
         let (cc_out, standby, lock_skipped, more) = unsafe {
             pg_try(move || {
-                let sh = sift_f2_vac_shrink_tail(rel.as_ptr(), horizon, hot_cut, &mut cc);
+                let sh = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &mut cc);
                 let more = if sh.standby_skipped {
                     false
                 } else {

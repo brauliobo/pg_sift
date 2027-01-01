@@ -432,7 +432,7 @@ impl<'a> VacuumRun<'a> {
         let (store, limits) = (self.table.store, self.limits);
         let keep_dead = self.dead.rule_for_all().keeps();
         // SAFETY: the table is open.
-        guard(|| unsafe { sift_f2_tier_maintain(self.table.rel.handle(), store, limits.horizon, keep_dead) })?;
+        guard(|| unsafe { sift_f2_tier_maintain(self.table.rel.handle(), &*store, limits.horizon, keep_dead) })?;
         let options = VmVacuumOpts {
             oldest: limits.raw,
             freeze: self.freeze,

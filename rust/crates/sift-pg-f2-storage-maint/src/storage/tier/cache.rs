@@ -101,7 +101,7 @@ impl Via<'_> {
         // SAFETY: the caller's promise about both is passed on.
         unsafe {
             let cache = via.cache.as_mut().ok_or_else(|| SiftError::invalid("the tier policy has no open cache"))?;
-            Ok(Self { store: Store::open(via.be)?, cache })
+            Ok(Self { store: Store::open(sift_pg_base::pg::borrow::PgRef::from_raw(via.be))?, cache })
         }
     }
 }

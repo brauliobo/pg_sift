@@ -6,7 +6,7 @@ pub mod granule;
 #[cfg(feature = "host-pg")]
 pub mod granule_gp;
 #[cfg(feature = "host-pg")]
-pub(crate) mod plain;
+pub mod plain;
 #[cfg(feature = "host-pg")]
 pub mod structs;
 #[cfg(feature = "host-pg")]

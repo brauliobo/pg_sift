@@ -1,3 +1,4 @@
+use super::curl_policy::{CallbackError, Easy, Headers};
 use crate::f2::storage::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_long, c_void};
@@ -37,17 +38,17 @@ pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
     unsafe { sift_curl_c_ctl(0, ptr::null_mut()) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_free_err(held: *mut sift_abi::PgErrorData) {
-    if !held.is_null() {
+pub(crate) unsafe fn sift_curl_c_free_err(held: CallbackError) {
+    {
         unsafe {
-            let _ = sift_curl_c_ctl(2, held);
+            let _ = sift_curl_c_ctl(2, held.0.as_ptr());
         }
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_rethrow(held: *mut sift_abi::PgErrorData) -> ! {
+pub(crate) unsafe fn sift_curl_c_rethrow(held: CallbackError) -> ! {
     unsafe {
-        let _ = sift_curl_c_ctl(3, held);
+        let _ = sift_curl_c_ctl(3, held.0.as_ptr());
     }
     sift_pg_base::guard::diverge_abort("sift_curl_c_rethrow")
 }
@@ -113,7 +114,7 @@ unsafe extern "C" fn curl_header_cb(ptr: *mut c_char, size: usize, nmemb: usize,
         let total = size.saturating_mul(nmemb);
         if total < 256 {
             let x = &mut *ud.cast::<CCurlXferData>();
-            tier_curl_parse_hdr_raw(ptr, total, &mut x.hdr_status, &mut x.retry_after_s, &mut *x.r);
+            tier_curl_parse_hdr(opt_slice(ptr.cast(), total), &mut x.hdr_status, &mut x.retry_after_s, &mut *x.r);
         }
         total
     }
@@ -152,14 +153,14 @@ unsafe extern "C" fn curl_progress_cb(ud: *mut c_void, _a: i64, _b: i64, _c: i64
     }
 }
 pub(crate) unsafe fn curl_set_options(
-    c: *mut CSiftCurl,
-    easy: *mut c_void,
-    r: *mut CSiftCurlReq,
-    x: *mut CCurlXferData,
-    hdrs: *mut c_void,
+    c: &CSiftCurl,
+    easy: Easy,
+    req: &CSiftCurlReq,
+    x: &mut CCurlXferData,
+    hdrs: &Headers,
 ) -> c_int {
     unsafe {
-        let req = &*r;
+        let (c, easy, x, hdrs) = (ptr::from_ref(c).cast_mut(), easy.0.as_ptr(), ptr::from_mut(x), hdrs.0);
         let body_bytes = if !req.upload.is_null() { (&*req.upload.cast::<CSiftTierSrc>()).len } else { req.dst_cap };
         let secs = curl_timeout_secs(req.cleanup, body_bytes);
         let lopts: [(c_int, i64); 8] = [
@@ -222,7 +223,8 @@ pub(crate) unsafe fn curl_set_options(
         rc
     }
 }
-pub(crate) unsafe fn curl_response_code(c: *mut CSiftCurl, easy: *mut c_void) -> c_long {
+pub(crate) unsafe fn curl_response_code(c: &CSiftCurl, easy: Easy) -> c_long {
+    let (c, easy) = (ptr::from_ref(c).cast_mut(), easy.0.as_ptr());
     let mut status: c_long = 0;
     unsafe {
         let _ = sift_curl_c_setopt(c, easy, 3, SC_INFO_RESPONSE_CODE, 0, (&raw mut status).cast());
@@ -230,14 +232,12 @@ pub(crate) unsafe fn curl_response_code(c: *mut CSiftCurl, easy: *mut c_void) ->
     status
 }
 
-pub(crate) unsafe fn tier_curl_parse_hdr_raw(
-    line: *const c_char,
-    len: usize,
+pub(crate) fn tier_curl_parse_hdr(
+    bytes: &[u8],
     hdr_status: &mut c_long,
     retry_after_s: &mut c_long,
     r: &mut CSiftCurlReq,
 ) {
-    let bytes = unsafe { opt_slice(line.cast::<u8>(), len) };
     let text = core::str::from_utf8(bytes).unwrap_or("");
     match curl_parse_header_line(text, r.has_content_range, r.etag.len()) {
         CurlHeaderAction::None => {}

@@ -1,7 +1,7 @@
 use crate::abi::consts::SEC_GRANULES;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_POINT, SEC_TID_OFFSETS};
-use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_SKIP_INDEX, SEC_ZONES, pg_free};
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_SKIP_INDEX, SEC_ZONES};
 use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
 use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CZone, SIFT_CENC_STR_BLOCK, SIFT_DICT_KIND_STR, SIFT_ENC_MASK,
@@ -13,9 +13,7 @@ use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::test_sql::common::{
     col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_section_data_rs, part_sections_rs,
 };
-use crate::f2::storage::test_sql::host::{
-    LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, err_msg, rel_info,
-};
+use crate::f2::storage::test_sql::host::{RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, err_msg, rel_info};
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
@@ -41,7 +39,7 @@ struct CKeyMarksHdr {
 }
 use super::check::*;
 use super::check_preagg::*;
-fn rewrite_dicts_unsorted(rel: &HostRel, part: *const CSiftPart, sec: &mut Vec<u8>) -> Result<String, SiftError> {
+fn rewrite_dicts_unsorted(rel: &HostRel, part: &CSiftPart, sec: &mut Vec<u8>) -> Result<String, SiftError> {
     unsafe {
         let nents = u32::from_ne_bytes(sec[0..4].try_into().unwrap_or([0; 4])) as usize;
         let mut ents = Vec::with_capacity(nents);
@@ -55,10 +53,8 @@ fn rewrite_dicts_unsorted(rel: &HostRel, part: *const CSiftPart, sec: &mut Vec<u
             ents.push(e);
         }
         let col = target_col.ok_or_else(|| err_msg("the part has no dictionary of strings"))?;
-        let d = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR)?;
-        let Some(d_ref) = d.as_ref() else {
-            return Err(err_msg(format!("column {col} has no dictionary of two strings")));
-        };
+        let d_ref = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR)?
+            .ok_or_else(|| err_msg(format!("column {col} has no dictionary of two strings")))?;
         let dn = d_ref.n as usize;
         if dn < 2 {
             return Err(err_msg(format!("column {col} has no dictionary of two strings")));
@@ -210,8 +206,8 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                         None
                     })?,
                     7 => {
-                        let (rec, gd) = part_read_granule_rs(rel.host(), part, 0)?;
-                        pg_free(rec);
+                        let (rec, gd) = part_read_granule_rs(rel.host(), &part, 0)?;
+                        drop(rec);
                         let coff = gd.data_off as usize
                             + size_of::<CGranuleHeader>()
                             + ((col + 1) as usize) * size_of::<CChunkRef>();
@@ -234,16 +230,16 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                     _ => return Err(err_msg("no such rewrite")),
                 });
             } else if tag2 == Some(sd.tag) {
-                let (rec, _gd) = part_read_granule_rs(rel.host(), part, 0)?;
+                let (mut rec, _gd) = part_read_granule_rs(rel.host(), &part, 0)?;
                 let new_crc = {
-                    let nc = (&*rec.cast::<CGranuleHeader>()).nchunks as usize;
+                    let nc = (&*rec.as_ptr().cast::<CGranuleHeader>()).nchunks as usize;
                     let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
-                    let mut cref = ptr::read_unaligned(rec.byte_add(coff).cast::<CChunkRef>());
+                    let mut cref = ptr::read_unaligned(rec.as_mut_ptr().add(coff).cast::<CChunkRef>());
                     cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
-                    ptr::write_unaligned(rec.byte_add(coff).cast::<CChunkRef>(), cref);
+                    ptr::write_unaligned(rec.as_mut_ptr().add(coff).cast::<CChunkRef>(), cref);
                     let hlen = size_of::<CGranuleHeader>() + nc * size_of::<CChunkRef>();
-                    let c = crc32c(sift_pg_base::guard::opt_slice(rec.cast::<u8>(), hlen));
-                    pg_free(rec);
+                    let c = crc32c(&rec[..hlen]);
+                    drop(rec);
                     c
                 };
                 let crc_off = offset_of!(CGranuleDesc, crc32c);
@@ -252,7 +248,7 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
             sec_bufs.push(data);
         }
         let what = what.ok_or_else(|| err_msg(format!("the part has no section 0x{tag1:04x}")))?;
-        let old_ext = part_blocks_rs(part)?;
+        let old_ext = part_blocks_rs(&part)?;
         let nd = write_rewritten_part(
             rel,
             entry.part_id as u32,
@@ -269,39 +265,35 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
         d.nbytes = nd.nbytes;
         d.flags = nd.flags;
         d.ext_flags = nd.ext_flags;
-        let info = rel_info(rel.raw(), false)?;
+        let info = rel_info(rel.host(), false)?;
         let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
             0
         } else {
-            let sc = requests::Storage { relation: rel.raw().cast(), kind: 2, ..Default::default() }.run()?;
+            let sc = requests::Storage { relation: rel.host().as_ptr().cast(), kind: 2, ..Default::default() }.run()?;
             sift_f2_spec_key_sig((&raw const (&*sc.store.cast::<CSiftF2Store>()).spec).cast())
         };
         let drop_gen = fdesc.part_gen;
         let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-            rel.raw(),
+            rel.host(),
             entry.part_id,
-            entry.key_lo.as_ptr(),
-            &drop_gen,
-            1,
-            &d,
-            1,
+            &entry.key_lo,
+            &[drop_gen],
+            &[d],
             key_sig,
-            old_ext.as_ptr(),
-            old_ext.len() as i32,
-            ptr::null(),
-            0,
+            &old_ext,
+            &[],
         )?;
         Ok(what)
     }
 }
-pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_check_rewrite(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_raw(fcinfo)?;
     let mode = arg_i32(fcinfo, 1)?;
     let col = arg_i32(fcinfo, 2)?;
     if !(0..=10).contains(&mode) {
         return Err(err_msg("no such rewrite"));
     }
-    let what = if mode == 8 && (col != 0 || col_meta_read(rel.raw())?.common.am_kind == F2T_AM_PREAGG) {
+    let what = if mode == 8 && (col != 0 || col_meta_read(rel.host())?.common.am_kind == F2T_AM_PREAGG) {
         match preagg_wire_op(&rel, col != 0)? {
             Some(s) => s,
             None => rewrite_part(&rel, mode, col)?,

@@ -126,18 +126,18 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_rs_granule_frame_str: crate::f2::storage::granule::codes::sift_rs_granule_frame_str,
     sift_tier_pf_close: |pf| unsafe { crate::f2::storage::tier::prefetch::sift_tier_pf_close(pf.cast()) },
     sift_tier_pf_table_step: |rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg| unsafe {
+        let Some(pin) = pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>().as_ref() else { return };
         crate::f2::storage::tier::remote_api::sift_tier_pf_table_step(
             crate::f2::storage::tier::remote_api::SiftTierPfTableStepArgs {
-                rel: rel.as_ptr(),
+                rel,
                 pin,
                 g,
-                owner_cx,
+                owner_cx: &*owner_cx,
                 pf_slot: pf_slot.cast(),
-                next_g,
-                cb_armed,
-                wanted,
-                wanted_arg,
+                next_g: &mut *next_g,
+                cb_armed: &mut *cb_armed,
             },
+            |k| wanted.is_none_or(|f| f(wanted_arg, k)),
         )
     },
     sift_ttl_policy_of: crate::f2::storage::tier::policy::sift_ttl_policy_of,

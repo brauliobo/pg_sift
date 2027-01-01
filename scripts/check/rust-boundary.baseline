@@ -12,7 +12,7 @@ sift-pg-f2-agg	0	89
 sift-pg-f2-scope	10	28
 sift-pg-f2-scope-maint	19	105
 sift-pg-f2-storage	30	171
-sift-pg-f2-storage-maint	76	12
+sift-pg-f2-storage-maint	0	12
 sift-pg-runtime	8	87
 sift-pg-table	1	151
 sift-sqlite	0	3

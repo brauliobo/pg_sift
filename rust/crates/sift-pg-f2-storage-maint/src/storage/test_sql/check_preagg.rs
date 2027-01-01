@@ -440,10 +440,10 @@ fn preagg_version(rel: &RelGuard, part: &mut CSiftPart) -> Result<Option<String>
 }
 pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Option<String>, SiftError> {
     unsafe {
-        let meta = col_meta_read(rel.raw())?;
+        let meta = col_meta_read(rel.host())?;
         if meta.common.am_kind == F2T_AM_PREAGG {
-            let ledger = derived_ledger_read_rs(rel.raw())?;
-            let pid = derived_part_id(rel.raw())?;
+            let ledger = derived_ledger_read_rs(rel.host())?;
+            let pid = derived_part_id(rel.host())?;
             if inspect_only {
                 for i in 0..ledger.n {
                     let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -525,7 +525,7 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
             }
             next.records = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&next_recs)?.into_raw();
             requests::WriteLedger {
-                relation: rel.raw().cast(),
+                relation: rel.host().as_ptr().cast(),
                 before: ((&raw const next).cast_mut()).cast(),
                 after: ((&raw const ledger).cast_mut()).cast(),
                 guard: (&raw mut guard).cast(),

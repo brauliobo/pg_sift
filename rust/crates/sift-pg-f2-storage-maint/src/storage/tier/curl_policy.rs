@@ -1,38 +1,25 @@
+pub use super::s3::CCurlReq as CSiftCurlReq;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_tier::curl_state::{CurlMultiState, SC_ABORTED_BY_CALLBACK, SC_OK, curl_is_transient_error};
 use sift_f2_tier::fc_shm::curl_is_transient_status;
-/// C-ABI mirror of `SiftCurlReq` (`src/col/f2/tier/ffi.h`, 200 bytes).
-#[repr(C)]
+#[repr(transparent)]
 #[derive(Debug)]
-pub struct CSiftCurlReq {
-    pub method: *const c_char,
-    pub url: *const c_char,
-    pub headers: *const *const c_char,
-    pub nheaders: c_int,
-    pub _pad0: u32,
-    pub upload: *const c_void,
-    pub cleanup: bool,
-    pub _pad1: [u8; 7],
-    pub dst: *mut c_char,
-    pub dst_cap: u64,
-    pub grow: *mut *mut c_char,
-    pub grow_len: u64,
-    pub status: c_long,
-    pub received: u64,
-    pub content_length: u64,
-    pub has_content_range: bool,
-    pub bad_content_range: bool,
-    pub _pad2: [u8; 6],
-    pub cr_start: u64,
-    pub cr_end: u64,
-    pub cr_total: u64,
-    pub etag: [c_char; 64],
+pub(crate) struct CurlSession(ptr::NonNull<CSiftCurl>);
+impl core::ops::Deref for CurlSession {
+    type Target = CSiftCurl;
+    fn deref(&self) -> &CSiftCurl {
+        unsafe { self.0.as_ref() }
+    }
 }
-const _: () = assert!(size_of::<CSiftCurlReq>() == 200);
+#[derive(Copy, Clone)]
+pub(crate) struct Easy(pub ptr::NonNull<c_void>);
+pub(crate) struct Headers(pub *mut c_void);
+#[derive(Debug)]
+pub(crate) struct CallbackError(pub ptr::NonNull<sift_abi::PgErrorData>);
 /// C-ABI mirror of `Xfer` (`src/col/f2/tier/curl.c`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,12 +83,12 @@ use crate::abi::externs::{dlclose, dlopen};
 pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
     unsafe { (crate::host::bindings().crt.sift_wait)(0, ms) }
 }
-pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErrC) -> Result<*mut CSiftCurl, c_int> {
+pub(crate) unsafe fn sift_curl_open(soname: Option<&CStr>, err: &mut SiftTierErrC) -> Result<CurlSession, c_int> {
     unsafe {
         use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
         const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") { c"libcurl.4.dylib" } else { c"libcurl.so.4" };
         const DL_FLAGS: c_int = if cfg!(target_os = "macos") { 0x2 | 0x4 } else { 0x2 };
-        let name_p = if soname.is_null() { DEFAULT_LIB.as_ptr() } else { soname };
+        let name_p = soname.unwrap_or(DEFAULT_LIB).as_ptr();
         let name_s = sift_pg_base::cstr::cstr_lossy(name_p);
         let cx = sift_pg_base::pg::externs::CurrentMemoryContext;
         let Ok(raw_c) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true) else {
@@ -119,8 +106,7 @@ pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErr
                 ),
             ));
         }
-        let cr = &mut *c;
-        cr.lib = lib;
+        (*c).lib = lib;
         const SYMS: [&CStr; 17] = [
             c"curl_global_init",
             c"curl_easy_init",
@@ -154,8 +140,9 @@ pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErr
             }
             ptrs[i] = p;
         }
-        let dst = (&raw mut cr.global_init).cast::<*mut c_void>();
+        let dst = (&raw mut (*c).global_init).cast::<*mut c_void>();
         sift_pg_base::guard::copy_opt(ptrs.as_ptr(), dst, 17);
+        let cr = &mut *c;
         cr.cx = cx;
         let ok = (cr.global_init)(3) == SC_OK;
         let easy = if ok { (cr.easy_init)() } else { ptr::null_mut() };
@@ -171,28 +158,28 @@ pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErr
         cr.easy = easy;
         cr.multi = multi;
         cr.rs = Box::into_raw(Box::new(CurlState::new())).cast();
-        Ok(c)
+        Ok(CurlSession(ptr::NonNull::from(cr)))
     }
 }
-pub(crate) unsafe fn sift_curl_close(c: *mut CSiftCurl) {
-    if c.is_null() {
-        return;
-    }
-    unsafe {
-        {
-            let cp = &mut *c;
-            curl_state_close_inner(cp);
-            if !cp.multi.is_null() {
-                (cp.multi_cleanup)(cp.multi);
+impl Drop for CurlSession {
+    fn drop(&mut self) {
+        let c = self.0.as_ptr();
+        unsafe {
+            {
+                let cp = &mut *c;
+                curl_state_close_inner(cp);
+                if !cp.multi.is_null() {
+                    (cp.multi_cleanup)(cp.multi);
+                }
+                if !cp.easy.is_null() {
+                    (cp.easy_cleanup)(cp.easy);
+                }
+                if !cp.lib.is_null() {
+                    dlclose(cp.lib);
+                }
             }
-            if !cp.easy.is_null() {
-                (cp.easy_cleanup)(cp.easy);
-            }
-            if !cp.lib.is_null() {
-                dlclose(cp.lib);
-            }
+            crate::c::sift_host_free(c);
         }
-        crate::c::sift_host_free(c);
     }
 }
 fn req_reset_reply(r: &mut CSiftCurlReq) {
@@ -215,42 +202,40 @@ fn req_reset_reply(r: &mut CSiftCurlReq) {
         r.etag[0] = 0;
     }
 }
-fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<*mut c_void, *mut c_void> {
+fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<Headers, Headers> {
     unsafe {
         let mut list: *mut c_void = ptr::null_mut();
         let hdrs = opt_slice(r.headers, r.nheaders.max(0) as usize);
         for &h in hdrs {
             let next = (c.slist_append)(list, h);
             if next.is_null() {
-                return Err(list);
+                return Err(Headers(list));
             }
             list = next;
         }
         if !r.upload.is_null() {
             let next = (c.slist_append)(list, c"Expect:".as_ptr());
             if next.is_null() {
-                return Err(list);
+                return Err(Headers(list));
             }
             list = next;
         }
-        Ok(list)
+        Ok(Headers(list))
     }
 }
-fn easy_acquire(c: &CSiftCurl, st: &mut CurlState) -> *mut c_void {
+fn easy_acquire(c: &CSiftCurl, st: &mut CurlState) -> Option<Easy> {
     unsafe {
         if let Some(h) = st.pop_pooled_easy() {
             let p = h as *mut u8;
             (c.easy_reset)(p.cast());
-            return p.cast();
+            return ptr::NonNull::new(p.cast()).map(Easy);
         }
-        (c.easy_init)()
+        ptr::NonNull::new((c.easy_init)()).map(Easy)
     }
 }
-unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, h: *mut c_void, reuse: bool) {
+unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, easy: Easy, reuse: bool) {
     unsafe {
-        if h.is_null() {
-            return;
-        }
+        let h = easy.0.as_ptr();
         if st.release_easy(h as usize, reuse) {
             (c.easy_reset)(h);
         } else {
@@ -258,7 +243,7 @@ unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlState, h: *mut c_void, reuse:
         }
     }
 }
-unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlState) {
+unsafe fn drain_multi_info(c: &CSiftCurl, st: &mut CurlState) {
     unsafe {
         let cr = &*c;
         let mut left: c_int = 0;
@@ -272,14 +257,15 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlState) {
                 continue;
             }
             if let Some((req_p, added, headers_p)) = st.complete_by_easy(msg.easy as usize, msg.result) {
+                let easy = Easy(ptr::NonNull::new_unchecked(msg.easy));
                 if msg.result == SC_OK {
                     let req = &mut *(req_p as *mut CSiftCurlReq);
-                    req.status = curl_response_code(c, msg.easy);
+                    req.status = curl_response_code(c, easy);
                 }
                 if added {
                     (cr.multi_remove)(cr.multi, msg.easy);
                 }
-                easy_release(cr, st, msg.easy, msg.result == SC_OK);
+                easy_release(cr, st, easy, msg.result == SC_OK);
                 if headers_p != 0 {
                     (cr.slist_free_all)((headers_p as *mut u8).cast());
                 }
@@ -288,7 +274,7 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlState) {
     }
 }
 type CurlState = CurlMultiState<Box<CCurlXferData>>;
-unsafe fn curl_st<'a>(c: &CSiftCurl) -> &'a mut CurlState {
+unsafe fn curl_st(c: &CSiftCurl) -> &mut CurlState {
     unsafe { &mut *c.rs.cast::<CurlState>() }
 }
 unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
@@ -308,8 +294,8 @@ unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
             if xf.headers != 0 {
                 (cr.slist_free_all)((xf.headers as *mut u8).cast());
             }
-            if !xf.xfer_box.held.is_null() {
-                sift_curl_c_free_err(xf.xfer_box.held.cast());
+            if let Some(error) = ptr::NonNull::new(xf.xfer_box.held.cast()) {
+                sift_curl_c_free_err(CallbackError(error));
             }
         }
         for easy in st.drain_pool() {
@@ -318,29 +304,28 @@ unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
     }
 }
 pub(crate) unsafe fn sift_rs_curl_multi_submit(
-    c: *mut CSiftCurl,
-    owner: *mut c_void,
-    r: *mut CSiftCurlReq,
-    ud: *mut c_void,
+    c: &CSiftCurl,
+    owner: usize,
+    r: &mut CSiftCurlReq,
+    ud: usize,
     tier_err: &mut SiftTierErrC,
-) -> Result<(c_int, *mut c_void), sift_host::SiftError> {
+) -> Result<Result<u64, c_int>, sift_host::SiftError> {
     unsafe {
         req_reset_reply(&mut *r);
         let (cr, st, req) = (&*c, curl_st(&*c), &mut *r);
-        let easy = easy_acquire(cr, st);
-        if easy.is_null() {
+        let Some(easy) = easy_acquire(cr, st) else {
             let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "no memory for the async transfer");
-            return Ok((SIFT_TIER_E_IO, ptr::null_mut()));
-        }
+            return Ok(Err(SIFT_TIER_E_IO));
+        };
         let hdrs = match push_headers(cr, req) {
             Ok(h) => h,
             Err(partial) => {
                 easy_release(cr, st, easy, false);
-                if !partial.is_null() {
-                    (cr.slist_free_all)(partial);
+                if !partial.0.is_null() {
+                    (cr.slist_free_all)(partial.0);
                 }
                 let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "no memory for the async transfer");
-                return Ok((SIFT_TIER_E_IO, ptr::null_mut()));
+                return Ok(Err(SIFT_TIER_E_IO));
             }
         };
         let mut xfer_box = Box::new(CCurlXferData {
@@ -353,33 +338,33 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
             overflow: false,
             _pad: [0; 7],
         });
-        let mut crc = curl_set_options(c, easy, r, &raw mut *xfer_box, hdrs);
+        let mut crc = curl_set_options(c, easy, r, &mut xfer_box, &hdrs);
         if crc == SC_OK {
-            crc = (cr.multi_add)(cr.multi, easy);
+            crc = (cr.multi_add)(cr.multi, easy.0.as_ptr());
         }
         if crc != SC_OK {
             easy_release(cr, st, easy, false);
-            if !hdrs.is_null() {
-                (cr.slist_free_all)(hdrs);
+            if !hdrs.0.is_null() {
+                (cr.slist_free_all)(hdrs.0);
             }
             let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "cannot add transfer to persistent multi handle");
-            return Ok((SIFT_TIER_E_IO, ptr::null_mut()));
+            return Ok(Err(SIFT_TIER_E_IO));
         }
-        let id = st.add_xfer(owner as usize, ud as usize, r as usize, xfer_box, easy as usize, hdrs as usize);
-        Ok((SIFT_TIER_OK, core::ptr::with_exposed_provenance_mut(id as usize)))
+        let id = st.add_xfer(owner, ud, ptr::from_mut(r) as usize, xfer_box, easy.0.as_ptr() as usize, hdrs.0 as usize);
+        Ok(Ok(id))
     }
 }
 pub(crate) unsafe fn sift_rs_curl_multi_step(
-    c: *mut CSiftCurl,
-    owner: *mut c_void,
+    c: &CSiftCurl,
+    owner: usize,
     wait_ms: c_int,
-    owner_inflight: *mut c_int,
+    owner_inflight: &mut c_int,
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let (cr, st) = (&*c, curl_st(&*c));
         drain_multi_info(c, st);
-        let (owner_done, any_active) = st.step_scan(owner as usize);
+        let (owner_done, any_active) = st.step_scan(owner);
         let mut crc: c_int = 0;
         let mut running: c_int = 0;
         if wait_ms > 0 && !owner_done && any_active && !sift_curl_c_interrupt_pending() {
@@ -389,10 +374,8 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
             crc = (cr.multi_perform)(cr.multi, &mut running);
         }
         drain_multi_info(c, st);
-        let inflight = st.count_owner_inflight(owner as usize) as i32;
-        if !owner_inflight.is_null() {
-            owner_inflight.write(inflight);
-        }
+        let inflight = st.count_owner_inflight(owner) as i32;
+        *owner_inflight = inflight;
         if crc != 0 {
             let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "persistent multi transfer step failed");
             Ok(SIFT_TIER_E_IO)
@@ -403,30 +386,28 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
 }
 
 pub(crate) struct CurlPop {
-    pub req: *mut CSiftCurlReq,
-    pub ud: *mut c_void,
+    pub ud: usize,
     pub status: c_int,
-    pub held: *mut sift_abi::PgErrorData,
+    pub held: Option<CallbackError>,
 }
 
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
-    c: *mut CSiftCurl,
-    owner: *mut c_void,
+    c: &CSiftCurl,
+    owner: usize,
     tier_err: &mut SiftTierErrC,
 ) -> Result<Option<CurlPop>, sift_host::SiftError> {
     unsafe {
         let (cr, st) = (&*c, curl_st(&*c));
         drain_multi_info(c, st);
-        let Some(xf) = st.pop_done(owner as usize) else {
+        let Some(xf) = st.pop_done(owner) else {
             return Ok(None);
         };
         let bx = xf.xfer_box;
         if !bx.held.is_null() {
             return Ok(Some(CurlPop {
-                req: ptr::null_mut(),
-                ud: ptr::null_mut(),
+                ud: xf.ud,
                 status: SIFT_TIER_OK,
-                held: bx.held.cast(),
+                held: ptr::NonNull::new(bx.held.cast()).map(CallbackError),
             }));
         }
         let tst = if xf.result == SC_OK {
@@ -442,127 +423,101 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
             };
             write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("the transfer failed: {reason}"))
         };
-        Ok(Some(CurlPop { req: bx.r, ud: (xf.ud as *mut u8).cast(), status: tst, held: ptr::null_mut() }))
+        Ok(Some(CurlPop { ud: xf.ud, status: tst, held: None }))
     }
 }
-pub(crate) unsafe fn sift_rs_curl_multi_cancel(
-    c: *mut CSiftCurl,
-    target: *mut sift_abi::PgNode,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if c.is_null() || target.is_null() {
-            return Ok(());
-        }
         let (cr, st) = (&*c, curl_st(&*c));
-        let Some(xf) = st.remove_by_id(target as usize as u64) else {
+        let Some(xf) = st.remove_by_id(target) else {
             return Ok(());
         };
         if xf.added && xf.easy != 0 {
             (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
         }
-        easy_release(cr, st, (xf.easy as *mut u8).cast(), false);
+        if let Some(h) = ptr::NonNull::new(xf.easy as *mut c_void) {
+            easy_release(cr, st, Easy(h), false);
+        }
         if xf.headers != 0 {
             (cr.slist_free_all)((xf.headers as *mut u8).cast());
         }
-        if !xf.xfer_box.held.is_null() {
-            sift_curl_c_free_err(xf.xfer_box.held.cast());
+        if let Some(error) = ptr::NonNull::new(xf.xfer_box.held.cast()) {
+            sift_curl_c_free_err(CallbackError(error));
         }
         Ok(())
     }
 }
 unsafe fn drain_completed_xfers(
-    c: *mut CSiftCurl,
-    owner: *mut c_void,
-    xfers: &mut [*mut c_void],
-    held: &mut *mut sift_abi::PgErrorData,
-) {
-    while let Ok(Some(pop)) = unsafe { sift_rs_curl_multi_pop(c, owner, &mut SiftTierErrC::default()) } {
-        if !pop.held.is_null() {
-            *held = pop.held;
-            break;
-        }
-        let idx = pop.ud as usize;
-        if idx < xfers.len() {
-            xfers[idx] = ptr::null_mut();
+    c: &CSiftCurl,
+    owner: usize,
+    xfers: &mut [Option<u64>],
+) -> Result<Option<CallbackError>, sift_host::SiftError> {
+    while let Some(pop) = unsafe { sift_rs_curl_multi_pop(c, owner, &mut SiftTierErrC::default())? } {
+        xfers[pop.ud] = None;
+        if pop.held.is_some() {
+            return Ok(pop.held);
         }
     }
+    Ok(None)
 }
 pub(crate) unsafe fn sift_rs_curl_perform_batch(
-    c: *mut CSiftCurl,
-    requests: *mut CSiftCurlReq,
-    n: c_int,
+    c: &CSiftCurl,
+    requests: &mut [CSiftCurlReq],
     tier_err: &mut SiftTierErrC,
-) -> Result<(c_int, *mut sift_abi::PgErrorData), sift_host::SiftError> {
+) -> Result<(c_int, Option<CallbackError>), sift_host::SiftError> {
     unsafe {
-        let count = n.max(0) as usize;
-        let owner = requests.cast();
-        let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
-        let mut st = SIFT_TIER_OK;
-        let mut inflight: c_int = 0;
-        let reqs = opt_slice_mut(requests, count);
-        for (i, (slot, req)) in xfers.iter_mut().zip(reqs.iter_mut()).enumerate() {
-            let Ok((rc, id)) = sift_rs_curl_multi_submit(c, owner, req, (i as *mut u8).cast(), tier_err) else {
-                break;
-            };
-            *slot = id;
-            st = rc;
-            if st != SIFT_TIER_OK {
-                break;
-            }
-        }
-        if st == SIFT_TIER_OK {
-            if let Ok(rc) = sift_rs_curl_multi_step(c, owner, 0, &mut inflight, tier_err) {
-                st = rc;
-            }
-        }
-        let mut held = ptr::null_mut();
-        while st == SIFT_TIER_OK && inflight > 0 && !sift_curl_c_interrupt_pending() {
-            drain_completed_xfers(c, owner, &mut xfers, &mut held);
-            if !held.is_null() {
-                break;
-            }
-            if inflight > 0 {
-                if let Ok(rc) = sift_rs_curl_multi_step(c, owner, 100, &mut inflight, tier_err) {
-                    st = rc;
+        let owner = requests.as_ptr() as usize;
+        let mut xfers = vec![None; requests.len()];
+        let result = (|| {
+            for (i, req) in requests.iter_mut().enumerate() {
+                match sift_rs_curl_multi_submit(c, owner, req, i, tier_err)? {
+                    Ok(id) => xfers[i] = Some(id),
+                    Err(rc) => return Ok((rc, None)),
                 }
             }
-        }
-        if st == SIFT_TIER_OK && held.is_null() && !sift_curl_c_interrupt_pending() {
-            drain_completed_xfers(c, owner, &mut xfers, &mut held);
-        }
-        for xf in xfers {
-            if !xf.is_null() {
-                let _ = sift_rs_curl_multi_cancel(c, xf.cast());
+            let mut inflight = 0;
+            let mut wait = 0;
+            loop {
+                let rc = sift_rs_curl_multi_step(c, owner, wait, &mut inflight, tier_err)?;
+                if rc != SIFT_TIER_OK || sift_curl_c_interrupt_pending() {
+                    return Ok((rc, None));
+                }
+                let error = drain_completed_xfers(c, owner, &mut xfers)?;
+                if error.is_some() || inflight == 0 {
+                    return Ok((rc, error));
+                }
+                wait = 100;
             }
+        })();
+        for id in xfers.into_iter().flatten() {
+            sift_rs_curl_multi_cancel(c, id)?;
         }
-        Ok((st, held))
+        result
     }
 }
-
 pub(crate) struct CurlOnce {
     pub again: bool,
     pub retry_after_s: c_long,
     pub aborted: bool,
-    pub held: *mut sift_abi::PgErrorData,
+    pub held: Option<CallbackError>,
     pub rc: c_int,
 }
 
 pub(crate) unsafe fn sift_rs_curl_perform_once(
-    c: *mut CSiftCurl,
-    r: *mut CSiftCurlReq,
+    c: &CSiftCurl,
+    req: &mut CSiftCurlReq,
     tier_err: &mut SiftTierErrC,
 ) -> Result<CurlOnce, sift_host::SiftError> {
     unsafe {
-        let (cr, req) = (&*c, &mut *r);
+        let cr = c;
         req_reset_reply(req);
         (cr.easy_reset)(cr.easy);
-        let mut out =
-            CurlOnce { again: false, retry_after_s: 0, aborted: false, held: ptr::null_mut(), rc: SIFT_TIER_OK };
+        let mut out = CurlOnce { again: false, retry_after_s: 0, aborted: false, held: None, rc: SIFT_TIER_OK };
         let hdrs = match push_headers(cr, req) {
             Ok(h) => h,
             Err(partial) => {
-                if !partial.is_null() {
-                    (cr.slist_free_all)(partial);
+                if !partial.0.is_null() {
+                    (cr.slist_free_all)(partial.0);
                 }
                 let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, "no memory for the headers of the request");
                 out.rc = SIFT_TIER_E_IO;
@@ -570,7 +525,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
             }
         };
         let mut x = CCurlXferData {
-            r,
+            r: req,
             sent: 0,
             held: ptr::null_mut(),
             hdr_status: 0,
@@ -581,15 +536,15 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
         };
         let mut status: c_long = 0;
         let crc = {
-            let mut code = curl_set_options(c, cr.easy, r, &mut x, hdrs);
+            let mut code = curl_set_options(c, Easy(ptr::NonNull::new_unchecked(cr.easy)), req, &mut x, &hdrs);
             if code == SC_OK {
                 code = (cr.easy_perform)(cr.easy);
             }
             if code == SC_OK {
-                status = curl_response_code(c, cr.easy);
+                status = curl_response_code(c, Easy(ptr::NonNull::new_unchecked(cr.easy)));
             }
-            if !hdrs.is_null() {
-                (cr.slist_free_all)(hdrs);
+            if !hdrs.0.is_null() {
+                (cr.slist_free_all)(hdrs.0);
             }
             code
         };
@@ -597,7 +552,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
         out.again = (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
         out.retry_after_s = x.retry_after_s;
         if !x.held.is_null() {
-            out.held = x.held.cast();
+            out.held = ptr::NonNull::new(x.held.cast()).map(CallbackError);
             out.rc = SIFT_TIER_E_IO;
             return Ok(out);
         }

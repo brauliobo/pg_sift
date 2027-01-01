@@ -103,7 +103,6 @@ pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_result_row(p0: *mut sift_abi:
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_tuple_result(p0: *mut sift_abi::HostCallInfo, p1: *const u64, p2: *const bool) -> (out_u0: u64));
 pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_open_index(p0: *mut sift_abi::HostCallInfo, u0: u64) -> *mut HostRel => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_index(p0, u0 as c_int));
-pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_open_col_index(p0: *mut sift_abi::HostCallInfo, u0: u64) -> *mut HostRel => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(p0, u0 as c_int));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_f2t_srf_begin(p0: *mut sift_abi::HostCallInfo) -> (out_u0: u64));
 #[cfg(feature = "testing")]

@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
             claim.part_id = part_id;
             let cp = &raw mut claim;
             let step = pg_try(move || {
-                let sub = crate::storage::compact::runner::vac::maint_api::sift_f2v_has_sub_l2_parts(rel, cp);
+                let sub = crate::storage::compact::runner::vac::maint_api::sift_f2v_has_sub_l2_parts(&*rel, &mut *cp);
                 (*cp).kind =
                     (if sub && tier < SIFT_TIER_P2 { SIFT_MK_COMPACT_PART } else { SIFT_MK_COMPACT_L2 }) as u32;
                 crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp.cast_const())

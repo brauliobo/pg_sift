@@ -8,16 +8,16 @@ use crate::f2::storage::tier::core::{
 use crate::f2::storage::tier::prefetch::{CTierVia, sift_rs_tier_pf_read};
 use crate::f2::storage::tier::remote::{range_verified_resident, remote_read_impl};
 use crate::f2::storage::tier::upload::{CByteRange, CTierRemote, stream_base};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_f2_tier::chunk_cache::{ReadReq, ReadStage};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::obj::ranges_cover;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 fn verify_batch(
     via: &mut Via<'_>,
-    r: &mut CTierRemote,
+    r: &CTierRemote,
     reqs: &[CByteRange],
     dst: &mut [u8],
     spans: &[(u32, u32)],
@@ -25,8 +25,7 @@ fn verify_batch(
 ) -> Result<c_int, SiftError> {
     let (base, obj) = (stream_base(r), r.ref_data.object());
     // SAFETY: both arrays have one element for each range of the header, or are null, and live as long as `r`.
-    let (ranges, gens) =
-        unsafe { (opt_slice(r.ranges, r.hdr.nranges as usize), opt_slice_mut(r.verified_gen, r.hdr.nranges as usize)) };
+    let (ranges, gens) = unsafe { (r.ranges(), opt_slice_mut(r.verified_gen, r.hdr.nranges as usize)) };
     let span_of = |&(first, last): &(u32, u32)| {
         let (f, l) = (ranges[first as usize], ranges[last as usize]);
         (f.off, (l.off + u64::from(l.len) - f.off) as usize)
@@ -79,24 +78,20 @@ fn verify_batch(
     Ok(rc)
 }
 /// Where the bytes of a request go.
-fn slot_of(q: &CByteRange) -> core::ops::Range<usize> {
+pub(super) fn slot_of(q: &CByteRange) -> core::ops::Range<usize> {
     q.dst_off as usize..q.dst_off as usize + q.len as usize
 }
 pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
-    via: *const CTierVia,
-    r: *mut CTierRemote,
-    reqs: *const CByteRange,
-    nreqs: c_int,
-    dst: *mut c_char,
+    v: &CTierVia,
+    rem: &mut CTierRemote,
+    all_reqs: &[CByteRange],
+    dst: &mut [u8],
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        if nreqs <= 0 {
+        if all_reqs.is_empty() {
             return Ok(SIFT_TIER_OK);
         }
-        let (v, rem, all_reqs) = (&*via, &mut *r, opt_slice(reqs, nreqs.max(0) as usize));
-        let slots = all_reqs.iter().map(slot_of);
-        let dst = opt_slice_mut(dst.cast::<u8>(), slots.map(|s| s.end).max().unwrap_or(0));
         if let [q] = all_reqs {
             return remote_read_impl(v, rem, q.off, &mut dst[slot_of(q)], tier_err);
         }
@@ -113,7 +108,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 if outside(q) {
                     return Ok(refuse_range(tier_err));
                 }
-                match sift_rs_tier_pf_read(rem.pf, q.off, &mut dst[slot_of(q)], tier_err)? {
+                match sift_rs_tier_pf_read(rem.pf.as_mut(), q.off, &mut dst[slot_of(q)], tier_err)? {
                     Some(SIFT_TIER_OK) => {}
                     Some(rc) => return Ok(rc),
                     None => {
@@ -136,7 +131,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             return Ok(SIFT_TIER_OK);
         }
         let mut via = Via::open(v)?;
-        let rem_ranges = opt_slice(rem.ranges, rem.hdr.nranges as usize);
+        let rem_ranges = rem.ranges();
         for chunk in all_reqs.chunks(64) {
             let mut covers: Vec<(u32, u32)> = Vec::with_capacity(chunk.len());
             for q in chunk {

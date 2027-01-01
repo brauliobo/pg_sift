@@ -2,7 +2,7 @@ use crate::types::{
     CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy, CSiftCompactResult, CSiftMaintWindow,
     CSiftPartitionEntry,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use sift_abi::{HostMemCtx, HostRel};
 host_table! {
 compact CompactHost;
@@ -60,8 +60,8 @@ rs_unsafe fn sift_f2_vac_settle_or_seal_parts(
     rel:&HostRel,cand:&CSiftPartitionEntry,only:Option<&[u64]>,horizon:u64,seal:&mut crate::types::CXidHorizonCache,
 )->Result<(),sift_host::SiftError>;
 rs_unsafe fn sift_f2_vac_stage_chunk(
-    batch: *mut CSiftCompactBatch,
-    source: *mut c_void,
+    batch: &mut CSiftCompactBatch,
+    source: &sift_abi::handles::SiftSpool,
     n: c_int,
 ) -> Result<u64, sift_host::SiftError>;
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool;

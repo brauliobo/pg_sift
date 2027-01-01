@@ -8,7 +8,7 @@ use crate::f2::storage::tier::io::Listing;
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTtlPolicy, CTierPgOp, PG_LOG, PG_WARNING, pg_ereport, policy_row_by_relid, sift_tier_backend,
-    sift_tier_cutoff, sift_tier_time_slot, tier_backend_try_impl, tier_cache_try_impl, tier_op, tier_raise_err,
+    sift_tier_cutoff, sift_tier_time_slot, tier_backend_try_impl, tier_cache_try_impl, tier_error, tier_op,
     tier_refs_impl,
 };
 use crate::f2::storage::tier::step::{
@@ -27,8 +27,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
-fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let mut op = CTierPgOp { rel, ..Default::default() };
+fn tier_readers_active(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    let mut op = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
     tier_op(10, &mut op)?;
     if op.b0 {
         unlock_op(rel, 0);
@@ -36,20 +36,20 @@ fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-fn delete_due(s: &Step) -> Result<(), SiftError> {
+fn delete_due(s: &Step<'_>) -> Result<(), SiftError> {
     unsafe {
         let mut n = 0i32;
-        let refs = tier_refs_impl(&*s.rel, &mut n)?;
+        let refs = tier_refs_impl(s.rel, &mut n)?;
         if n <= 0 {
             return Ok(());
         }
         let due = sift_ttl_due_deletes(opt_slice(refs, n as usize), s.now);
         if !due.is_empty() && !tier_readers_active(s.rel)? {
-            let all = mf_read_range(&*s.rel, None, None)?;
+            let all = mf_read_range(s.rel, None, None)?;
             if let Some(&e0) = all.first() {
-                let _lock = PartLock::Change.of(&*s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
+                let _lock = PartLock::Change.of(s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
                 let mut cop = CTierPgOp {
-                    rel: s.rel,
+                    rel: s.rel.as_ptr(),
                     u0: e0.part_id,
                     p0: e0.key_lo.as_ptr() as *mut _,
                     b1: true,
@@ -64,17 +64,26 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
     }
 }
 struct SweepRunner<'a> {
-    s: Step,
+    s: Step<'a>,
     t: &'a TierRun,
     tally: &'a mut CTierSweepTally,
     err: &'a mut SiftTierErrC,
     st: c_int,
     page: Listing,
     probe: Listing,
-    refs: *const SiftTierPartRefC,
-    nrefs: c_int,
+    refs: &'a [SiftTierPartRefC],
     prefix: String,
     store: Store<'a>,
+}
+impl SweepRunner<'_> {
+    fn refresh_refs(&mut self) -> Result<(), SiftError> {
+        let mut n = 0;
+        unsafe {
+            let refs = tier_refs_impl(self.s.rel, &mut n)?;
+            self.refs = opt_slice(refs, n as usize);
+        }
+        Ok(())
+    }
 }
 impl SweepListing for SweepRunner<'_> {
     fn page(&mut self) -> Result<Option<usize>, SiftError> {
@@ -85,12 +94,12 @@ impl SweepListing for SweepRunner<'_> {
         if rc != SIFT_TIER_OK {
             return Ok(None);
         }
-        self.refs = unsafe { tier_refs_impl(&*self.s.rel, &mut self.nrefs)? };
+        self.refresh_refs()?;
         Ok(Some(self.page.keys.len()))
     }
     fn named(&mut self, key: usize) -> Result<bool, SiftError> {
         check_interrupts()?;
-        Ok(unsafe { sift_tier_named(self.t.pol.scope_id, &self.page.keys[key], self.refs, self.nrefs) })
+        Ok(sift_tier_named(self.t.pol.scope_id, &self.page.keys[key], self.refs))
     }
     fn marked(&mut self, key: usize) -> Result<Option<bool>, SiftError> {
         // SAFETY: both only count.
@@ -103,12 +112,12 @@ impl SweepListing for SweepRunner<'_> {
         Ok((self.st == SIFT_TIER_OK).then_some(!self.probe.keys.is_empty()))
     }
     fn try_lock(&mut self) -> Result<bool, SiftError> {
-        let mut op = CTierPgOp { rel: self.s.rel, n0: 2, ..Default::default() };
+        let mut op = CTierPgOp { rel: self.s.rel.as_ptr(), n0: 2, ..Default::default() };
         tier_op(11, &mut op)?;
         Ok(op.b0)
     }
     fn sweep(&mut self, key: usize) -> Result<bool, SiftError> {
-        self.refs = unsafe { tier_refs_impl(&*self.s.rel, &mut self.nrefs)? };
+        self.refresh_refs()?;
         let mut gi = CTierPgOp::default();
         unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(3, &mut gi) };
         let gate = CTierSweepGate {
@@ -121,17 +130,8 @@ impl SweepListing for SweepRunner<'_> {
             _pad: [0; 7],
         };
         let key = &self.page.keys[key];
-        self.st = unsafe {
-            sift_rs_tier_sweep_key(
-                &mut self.store,
-                self.t.pol.scope_id,
-                key,
-                self.refs,
-                self.nrefs,
-                &gate,
-                self.tally,
-                self.err,
-            )?
+        self.st = {
+            sift_rs_tier_sweep_key(&mut self.store, self.t.pol.scope_id, key, self.refs, &gate, self.tally, self.err)?
         };
         Ok(self.st == SIFT_TIER_OK)
     }
@@ -143,7 +143,12 @@ impl SweepListing for SweepRunner<'_> {
         Ok(self.page.has_more())
     }
 }
-fn sweep_store(s: &Step, t: &TierRun, tally: &mut CTierSweepTally, err: &mut SiftTierErrC) -> Result<c_int, SiftError> {
+fn sweep_store(
+    s: &Step<'_>,
+    t: &TierRun,
+    tally: &mut CTierSweepTally,
+    err: &mut SiftTierErrC,
+) -> Result<c_int, SiftError> {
     unsafe {
         crate::f2::storage::tier::policy::sift_tier_phase_visit(8);
         *tally = CTierSweepTally { deleted: 0, marked: 0, waiting: 0, busy: false, _pad: [0; 3] };
@@ -155,17 +160,16 @@ fn sweep_store(s: &Step, t: &TierRun, tally: &mut CTierSweepTally, err: &mut Sif
             st: SIFT_TIER_OK,
             page: Listing::default(),
             probe: Listing::default(),
-            refs: ptr::null(),
-            nrefs: 0,
+            refs: &[],
             prefix: format!("r{:016x}/", t.pol.scope_id),
-            store: Store::open(t.be)?,
+            store: Store::open(sift_pg_base::pg::borrow::PgRef::from_raw(t.be))?,
         };
         let end = sweep_listing(&mut runner)?;
         runner.tally.busy = end == SweepEnd::Busy;
         Ok(runner.st)
     }
 }
-pub(crate) unsafe fn tier_reclaim_impl(rel: *mut sift_abi::HostRel, pol: &CSiftTierPolicy) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn tier_reclaim_impl(rel: &sift_abi::HostRel, pol: &CSiftTierPolicy) -> Result<c_int, SiftError> {
     unsafe {
         let pr = *pol;
         if pr.db_oid != my_db_oid() {
@@ -181,12 +185,12 @@ pub(crate) unsafe fn tier_reclaim_impl(rel: *mut sift_abi::HostRel, pol: &CSiftT
             return Ok(-1);
         }
         if st != SIFT_TIER_OK {
-            tier_raise_err(st, &err, "cannot sweep the object store")?;
+            return Err(tier_error(st, &err, "cannot sweep the object store"));
         }
         Ok((tally.marked + tally.waiting) as i32)
     }
 }
-fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
+fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
     unsafe {
         if t.pol.db_oid != my_db_oid() {
             let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
@@ -200,25 +204,28 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut err = SiftTierErrC::default();
-        t.be = tier_backend_try_impl(&t.pol, &mut err)?;
-        let cache = if t.be.is_null() { ptr::null_mut() } else { tier_cache_try_impl(&t.pol, &mut err)? };
-        if t.be.is_null() || cache.is_null() {
+        let be = tier_backend_try_impl(&t.pol, &mut err)?;
+        if let Some(backend) = be
+            && tier_cache_try_impl(&t.pol, &mut err)?.is_some()
+        {
+            t.be = backend.as_ptr();
+        } else {
             warn_store("the object store of the tier policy cannot be opened", &err);
             return Ok(false);
         }
-        let mut sop = CTierPgOp { rel: s.rel, ..Default::default() };
+        let mut sop = CTierPgOp { rel: s.rel.as_ptr(), ..Default::default() };
         tier_op(21, &mut sop)?;
         let store = sop.p0.cast::<CSiftF2Store>();
         t.cutoff = sift_tier_cutoff(store, t.slot, s.now, t.pol.move_after_us);
         delete_due(s)?;
         let walk = TierManifestWalk::begin(s.rel)?;
-        let mut mo = CTierPgOp { rel: s.rel, n0: 0, ..Default::default() };
+        let mut mo = CTierPgOp { rel: s.rel.as_ptr(), n0: 0, ..Default::default() };
         tier_op(9, &mut mo)?;
         let has_time = if t.slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
         let entries = &walk.all[..];
         let mut parts_est = Vec::with_capacity(entries.len());
         for e in entries {
-            let mut cdop = CTierPgOp { rel: s.rel, e, ..Default::default() };
+            let mut cdop = CTierPgOp { rel: s.rel.as_ptr(), e, ..Default::default() };
             tier_op(19, &mut cdop)?;
             parts_est.push((
                 cdop.b0,
@@ -242,10 +249,10 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
         tier_out(&mut runner, budget)
     }
 }
-pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: *mut CSiftF2Store, horizon: u64, keep_dead: bool) {
+pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, horizon: u64, keep_dead: bool) {
     unsafe {
         run_pg(Some(rel), || {
-            let s = Step { rel: rel.as_ptr(), store, horizon, now: current_ts(), keep_dead };
+            let s = Step { rel, store: core::ptr::from_ref(store).cast_mut(), horizon, now: current_ts(), keep_dead };
             let mut ri = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
             crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
             let mut tier = CSiftTierPolicy::default();
@@ -255,7 +262,7 @@ pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: *mut CSiftF2
             tier_op(2, &mut qop)?;
             let has_ttl = qop.b1;
             let ttl_slot = if has_ttl { sift_tier_time_slot(Some(rel), store, ttl.col) } else { -1 };
-            let rname = crate::f2::storage::tier::policy::sql::rel_name(rel.as_ptr());
+            let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
             if has_ttl && ttl_slot < 0 {
                 let cs = sift_pg_base::cstr::cstr_lossy(ttl.col);
                 let _ = pg_ereport(
@@ -279,8 +286,7 @@ pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: *mut CSiftF2
                     );
                 } else {
                     let cut = sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us);
-                    let mut runner =
-                        TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel.as_ptr())? };
+                    let mut runner = TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel)? };
                     ttl_step(&mut runner)?;
                 }
             }
@@ -291,13 +297,13 @@ pub unsafe fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: *mut CSiftF2
                 if lop.b0 {
                     let mut t = TierRun { pol: tier, be: ptr::null_mut(), slot, cutoff: 0 };
                     let complete = {
-                        struct MaintLockGuard(*mut sift_abi::HostRel);
-                        impl Drop for MaintLockGuard {
+                        struct MaintLockGuard<'a>(&'a sift_abi::HostRel);
+                        impl Drop for MaintLockGuard<'_> {
                             fn drop(&mut self) {
                                 unlock_op(self.0, 3);
                             }
                         }
-                        let _mlg = MaintLockGuard(rel.as_ptr());
+                        let _mlg = MaintLockGuard(rel);
                         tier_step(&s, &mut t)?
                     };
                     if complete {

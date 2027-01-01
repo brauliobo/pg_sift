@@ -92,7 +92,7 @@ impl RewriteBatch {
     /// Writes the next `count` parts of the group as new ones and returns the bytes written.
     fn rewrite(&mut self, group: &mut Spool<SiftPartDesc>, count: i32) -> Result<u64, PgError> {
         // SAFETY: the batch is open, and the group holds that many parts.
-        Ok(guard(|| unsafe { sift_f2_vac_stage_chunk(&raw mut *self.raw, group.reader().as_ptr().cast(), count) })??)
+        Ok(guard(|| unsafe { sift_f2_vac_stage_chunk(&mut *self.raw, &*group.reader().as_ptr().cast(), count) })??)
     }
 
     fn publish(&mut self) -> Result<bool, PgError> {

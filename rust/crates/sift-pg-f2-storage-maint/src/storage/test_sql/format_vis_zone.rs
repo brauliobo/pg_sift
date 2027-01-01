@@ -1,6 +1,6 @@
 use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
 use crate::f2::storage::abi::base::{
-    CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT, pg_free,
+    CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT,
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream};
@@ -11,9 +11,9 @@ use crate::f2::storage::test_sql::common::{
     part_granule_dir_rs, part_open_desc_rs, part_open_rs, part_read_sec_rs, part_read_tids_rs, part_section_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_TABLE, REL_OPEN_PG_TABLE, RelGuard,
-    SqlRet, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, d_bool, d_i32, d_i64, datum_record,
-    err_msg, err_param, pg_xact_ctx, srf_begin, srf_put,
+    BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, REL_CLOSE_TABLE, REL_OPEN_PG_TABLE, RelGuard, SqlRet,
+    TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, d_bool, d_i32, d_i64, datum_record, err_msg,
+    err_param, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
@@ -65,12 +65,12 @@ struct CF2tMetaCommonHead {
     ro_compat_flags: u64,
 }
 /* ---- format ---- */
-pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_source_pages(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let sr = requests::BeginRead { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
+    let sr = requests::BeginRead { relation: rel.host().as_ptr().cast(), ..Default::default() }.run()?;
     let sr_ptr = sr.reader;
     let res = (|| -> Result<(i32, i32, i32), SiftError> {
-        let (entry, expected) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let (entry, expected) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
         let sc = requests::OpenSource { entry: ((&raw const entry).cast_mut()).cast(), ..Default::default() }.run()?;
         let cur = sc.cursor;
         let mut count = 0usize;
@@ -79,7 +79,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let mut page: CF2tSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
         loop {
             let nc = requests::NextSource {
-                relation: (rel.raw()).cast(),
+                relation: rel.host().as_ptr().cast(),
                 entry: ((&raw const entry).cast_mut()).cast(),
                 cursor: (cur).cast(),
                 page: (&raw mut page).cast(),
@@ -112,20 +112,21 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let n = [false; 3];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
-pub fn sql_upgrade_format(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_upgrade_format(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
     let target_minor = arg_i32(fcinfo, 1)?;
     let add_flags = arg_i64(fcinfo, 2)? as u64;
     if !(0..=i32::from(u16::MAX)).contains(&target_minor) {
         return Err(err_param(format!("sift: invalid target_minor {target_minor}")));
     }
-    requests::UpgradeMeta { relation: (rel.raw()).cast(), minor: i64::from(target_minor), flags: add_flags }.run()?;
-    let m = col_meta_read(rel.raw())?;
+    requests::UpgradeMeta { relation: rel.host().as_ptr().cast(), minor: i64::from(target_minor), flags: add_flags }
+        .run()?;
+    let m = col_meta_read(rel.host())?;
     SqlRet::text(&format!("{}.{}", m.common.format_major, m.common.format_minor))
 }
-pub fn sql_meta_caps(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let m = col_meta_read(rel.raw())?;
+pub fn sql_meta_caps(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::read_index(fcinfo)?;
+    let m = col_meta_read(rel.host())?;
     drop(rel);
     let v = [
         d_i32(i32::from(m.common.format_major)),
@@ -136,14 +137,14 @@ pub fn sql_meta_caps(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let n = [false; 4];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
-pub fn sql_unallocated_compat_bit(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_unallocated_compat_bit(_fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let free_bits = !SIFT_KNOWN_COMPAT_MASK;
     Ok(SqlRet::i64((free_bits & free_bits.wrapping_neg()) as i64))
 }
-pub fn sql_part_versions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+pub fn sql_part_versions(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::read_index(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
-    for_each_part_rs(rel.raw(), |e, d| {
+    for_each_part_rs(rel.host(), |e, d| {
         let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
         let (ver, f21) = (p.hdr().version, p.hdr().fmt21_flags);
         let v = [
@@ -152,31 +153,31 @@ pub fn sql_part_versions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             d_i32(f21 as i32),
             d_bool((d.section_flags & F2T_PART_DESC_F21_FORMAT21) != 0),
         ];
-        srf_put(rsi.cast(), &v, &[false; 4])
+        srf_put(rsi, &v, &[false; 4])
     })?;
     Ok(SqlRet::Void)
 }
-pub fn sql_f23_section_known(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f23_section_known(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let tag = arg_i32(fcinfo, 0)?;
     if !(0..=i32::from(u16::MAX)).contains(&tag) {
         return Ok(SqlRet::bool(false));
     }
     Ok(SqlRet::bool(SiftSectionTag::from_u16(tag as u16).is_some()))
 }
-pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f23_part_meta(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let rel = RelGuard::read_index(fcinfo)?;
         let rsi = srf_begin(fcinfo)?;
-        for_each_part_rs(rel.raw(), |e, d| {
+        for_each_part_rs(rel.host(), |e, d| {
             let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
             let ver = (*p).hdr().version;
             let (mut nex, mut nvalid) = (0i32, 0i32);
-            if let Some((ptr, len)) = part_read_sec_rs(rel.host(), p, SEC_VARIANT_EXC)? {
-                let cnt = (len as usize) / size_of::<CVariantExcSummary>();
+            if let Some(data) = part_read_sec_rs(rel.host(), &p, SEC_VARIANT_EXC)? {
+                let cnt = data.len() / size_of::<CVariantExcSummary>();
                 nex = cnt as i32;
                 if cnt > 0 {
                     let exs = {
-                        let ptr: *const CVariantExcSummary = ptr.cast();
+                        let ptr: *const CVariantExcSummary = data.as_ptr().cast();
                         sift_pg_base::guard::opt_slice(ptr, cnt)
                     };
                     for ex in exs {
@@ -185,7 +186,6 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
                         }
                     }
                 }
-                pg_free(ptr);
             }
             let v = [
                 d_i64(d.part_gen as i64),
@@ -198,20 +198,21 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
                 d_i32(nvalid),
                 d_i32(nex),
             ];
-            srf_put(rsi.cast(), &v, &[false; 9])
+            srf_put(rsi, &v, &[false; 9])
         })?;
         Ok(SqlRet::Void)
     }
 }
 fn meta_flags_edit(
-    rel: *mut HostRel,
+    rel: &HostRel,
     compat_or: u64,
     compat_clear: u64,
     ro_or: u64,
     ro_clear: u64,
 ) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = requests::PageUpdate { relation: (rel).cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
+    let mut xc =
+        requests::PageUpdate { relation: rel.as_ptr().cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
     xc.call()?;
     let struct_size = unsafe {
         let hdr = &mut *xc.data.cast::<CF2tMetaCommonHead>();
@@ -223,25 +224,29 @@ fn meta_flags_edit(
     xc.meta = true;
     xc.size = struct_size;
     xc.call()?;
-    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.as_ptr()) };
     Ok(())
 }
-pub fn sql_set_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_set_meta_flags(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
-    meta_flags_edit(rel.raw(), arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64, 0)?;
+    meta_flags_edit(rel.host(), arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64, 0)?;
     Ok(SqlRet::Void)
 }
-pub fn sql_clear_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_clear_meta_flags(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
-    meta_flags_edit(rel.raw(), 0, arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64)?;
+    meta_flags_edit(rel.host(), 0, arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64)?;
     Ok(SqlRet::Void)
 }
-pub fn sql_corrupt_cost_synopsis(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_corrupt_cost_synopsis(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
     let off = arg_i32(fcinfo, 1)?;
-    let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc =
-        requests::PageUpdate { relation: (rel.raw()).cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
+    let pin = BufPin::read(rel.host(), 2, 0, BUF_LOCK_EXCL)?;
+    let mut xc = requests::PageUpdate {
+        relation: rel.host().as_ptr().cast(),
+        mode: 0,
+        buffer: pin.into_buf(),
+        ..Default::default()
+    };
     xc.call()?;
     let base_end = xc.size as usize;
     let (done, seal_sz) = unsafe {
@@ -259,15 +264,15 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
     xc.meta = seal_sz.is_some();
     xc.size = seal_sz.unwrap_or(0);
     xc.call()?;
-    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.raw()) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.host().as_ptr()) };
     Ok(SqlRet::bool(done))
 }
 /* ---- vis ---- */
-pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+pub fn sql_f2_seal(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
+    let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
     let mut d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    let mut sc = requests::TrySeal { relation: (rel.raw()).cast(), ..Default::default() };
+    let mut sc = requests::TrySeal { relation: rel.host().as_ptr().cast(), ..Default::default() };
     sc.flags = entry.part_id;
     sc.part = (&raw mut d).cast();
     sc.call()?;
@@ -275,7 +280,7 @@ pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     if sealed {
         crate::guard::call_host(|eb| unsafe {
             sift_f2_pg_mf_commit_update_try(
-                rel.raw(),
+                rel.host().as_ptr(),
                 entry.part_id,
                 entry.key_lo.as_ptr(),
                 (&raw const d).cast::<CPartDesc>(),
@@ -290,63 +295,60 @@ pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let v = [d_bool(sealed), d_i32(i32::from(d.flags))];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
-pub fn sql_f2_part_xids(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_part_xids(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let (_, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+    let (_, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
     let v = [d_i64(d.min_xid as i64), d_i64(d.max_xid as i64)];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
-pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = open_idx_share_nolock(fcinfo)?;
-        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-        let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-        let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-        let dir = part_granule_dir_rs(rel.host(), part)?;
-        let vs = part_section_rs(part, SiftSectionTag::SecVers as u16);
-        let (ng, mut single) = ((*part).hdr().ngranules as usize, 0i32);
-        if ng > 0 && !dir.is_null() {
-            let ds = sift_pg_base::guard::opt_slice(dir, ng);
-            for g in ds {
-                if (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
-                    single += 1;
-                }
-            }
+pub fn sql_f2_vers(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = open_idx_share_nolock(fcinfo)?;
+    let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
+    let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
+    let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+    let dir = part_granule_dir_rs(rel.host(), &part)?;
+    let vs = part_section_rs(&part, SiftSectionTag::SecVers as u16);
+    let (ng, mut single) = ((*part).hdr().ngranules as usize, 0i32);
+    for g in dir.iter() {
+        if (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
+            single += 1;
         }
-        let v = [d_i32(ng as i32), d_i32(single), d_i64(vs.map_or(0, |s| s.len as i64))];
-        Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
     }
+    let v = [d_i32(ng as i32), d_i32(single), d_i64(vs.map_or(0, |s| s.len as i64))];
+    Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
 }
-pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let heap = RelGuard::open(arg_oid(fcinfo, 1)?, LOCK_ACCESS_SHARE, REL_OPEN_PG_TABLE, REL_CLOSE_TABLE, LOCK_NO)?;
     let stale = arg_bool(fcinfo, 2)?;
     let snap = pg_xact_ctx(8)?.snap;
-    let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.raw())?;
-    let mut vc = requests::Visibility { relation: (rel.raw()).cast(), ..Default::default() };
+    let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.host())?;
+    let mut vc = requests::Visibility { relation: rel.host().as_ptr().cast(), ..Default::default() };
     vc.generation = if stale { mr_ver.wrapping_sub(1) } else { mr_ver };
     vc.call()?;
     let guard_ptr = vc.guard;
     let vis_ptr = vc.visibility;
     let heap_pages_off = vc.heap_pages_offset as usize;
-    unsafe { (crate::host::bindings().csys.vis_begin)(vis_ptr.cast(), heap.raw(), snap, ptr::null_mut(), 0) }?;
+    unsafe {
+        (crate::host::bindings().csys.vis_begin)(vis_ptr.cast(), heap.host().as_ptr(), snap, ptr::null_mut(), 0)
+    }?;
     let res = (|| -> Result<u64, SiftError> {
         unsafe {
             let mut visible = 0u64;
             for e in &entries {
-                let parts = mf_read_parts(&*rel.raw(), e)?;
+                let parts = mf_read_parts(rel.host(), e)?;
                 for d in &parts {
                     let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, e.part_id as u32)?;
-                    let dir = part_granule_dir_rs(rel.host(), part)?;
+                    let dir = part_granule_dir_rs(rel.host(), &part)?;
                     let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
-                        let rows = dir_rows_vec(rel.host(), part)?;
-                        sift_r3_dv_read_stream(&*rel.raw(), &*(&raw const *d).cast::<CPartDesc>(), &rows, &mut 0)?
+                        let rows = dir_rows_vec(rel.host(), &part)?;
+                        sift_r3_dv_read_stream(rel.host(), &*(&raw const *d).cast::<CPartDesc>(), &rows, &mut 0)?
                     } else {
                         ptr::null_mut()
                     };
-                    let tix_ptr = part_read_sec_rs(rel.host(), part, SEC_TID_INDEX)?
-                        .map_or(ptr::null(), |(p, _)| p.cast::<CF2tTidIndexEntry>());
+                    let tix = part_read_sec_rs(rel.host(), &part, SEC_TID_INDEX)?
+                        .ok_or_else(|| err_msg("missing TID index"))?;
                     let mut seen = *d;
                     if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
                         seen.dv_gen = d.dv_gen.wrapping_sub(1);
@@ -354,8 +356,8 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     sift_rs_vis_f2_part(&mut *guard_ptr.cast(), &*(&raw const *e).cast(), &*(&raw const seen).cast())?;
                     let ng = (*part).hdr().ngranules;
                     for g in 0..ng {
-                        let tids = part_read_tids_rs(rel.host(), part, dir, g)?;
-                        let nrows = (*dir.add(g as usize)).nrows;
+                        let tids = part_read_tids_rs(rel.host(), &part, &dir, g)?;
+                        let nrows = dir[g as usize].nrows;
                         let dg = if !dv.is_null() && !stale { sift_dv_granule(&*dv, g) } else { ptr::null() };
                         let mut sel = [0u64; F2T_DV_MASK_WORDS];
                         for r in 0..nrows as usize {
@@ -371,7 +373,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             }
                         }
                         let (tid_min, tid_max) = {
-                            let ti = &*tix_ptr.add(g as usize);
+                            let ti = &*tix.as_ptr().cast::<CF2tTidIndexEntry>().add(g as usize);
                             (ti.tid_min, ti.tid_max)
                         };
                         let mut out_vis = 0u16;
@@ -380,7 +382,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             &mut *guard_ptr.cast(),
                             tid_min,
                             tid_max,
-                            sift_pg_base::guard::opt_slice(tids, usize::from(nrows)),
+                            &tids,
                             &mut sel[..usize::from(nrows).div_ceil(64)],
                             &mut out_vis,
                         )?;

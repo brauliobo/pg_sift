@@ -15,13 +15,13 @@ use crate::f2::storage::l0::ops::stage_exports::{
 use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
-    CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_row_key, find_gen_rs, find_parts_rs, gen_row,
+    col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_row_key, find_gen_rs, find_parts_rs, gen_row,
     make_test_spec, make_tid, open_idx_share_nolock, part_dict_load_rs, part_dicts_rs, part_l0_head_rs,
     part_open_desc_rs, part_open_rs, part_pd_head_rs, pend_del_read_chain_rs, plan_cache_get_rs, xmin_of_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_i32, arg_i64, d_bool,
-    d_i32, d_i64, datum_record, datum_text, err_msg, pg_xact_ctx, rel_info, srf_begin, srf_put,
+    LOCK_NO, RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_i32, arg_i64, d_bool, d_i32, d_i64, datum_record,
+    datum_text, err_msg, pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView};
@@ -37,11 +37,11 @@ const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
 use super::alloc::*;
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
-pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_stage(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let rel = RelGuard::write_index(fcinfo)?;
         let spec = make_test_spec(false);
-        let stage_ptr = sift_r3_stage_get(&*rel.raw(), &spec)?.as_ptr();
+        let stage_ptr = sift_r3_stage_get(rel.host(), &spec)?.as_ptr();
         (*stage_ptr).row_source = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
@@ -62,57 +62,57 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(k, tid);
             let by = CStageBy { xid: xmin, sub: sub_xid, ..CStageBy::default() };
-            sift_r3_stage_add(&*rel.raw(), &mut *stage_ptr, &key, tid, by, &cells, &[])?;
+            sift_r3_stage_add(rel.host(), &mut *stage_ptr, &key, tid, by, &cells, &[])?;
             i -= 1;
         }
         Ok(SqlRet::Void)
     }
 }
-pub fn sql_f2_stage_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    unsafe { sift_r3_stage_flush(&*rel.raw()) }?;
+pub fn sql_f2_stage_flush(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
+    unsafe { sift_r3_stage_flush(rel.host()) }?;
     Ok(SqlRet::Void)
 }
-pub fn sql_f2_stage_rows(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_stage_rows(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    Ok(SqlRet::i64(unsafe { sift_stage_rows(rel.raw()) as i64 }))
+    Ok(SqlRet::i64(unsafe { sift_stage_rows(rel.host().as_ptr()) as i64 }))
 }
-pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_slab(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
+        let mr = { mf_read_range(rel.host(), Some(&lo), None) }?;
         let entry = mr.first().copied();
         let Some(e) = entry.filter(|e| e.part_id == part_id) else {
             return SqlRet::text("none");
         };
-        let l0_head = part_l0_head_rs(rel.raw(), &e)?;
+        let l0_head = part_l0_head_rs(rel.host(), &e)?;
         if l0_head == INVALID_BLOCK_NUMBER {
             return SqlRet::text("none");
         }
-        let spec = slab_spec(rel.raw())?;
+        let spec = slab_spec(rel.host())?;
         let mut rows = new_rows(&spec)?;
         let snap = pg_xact_ctx(8)?.snap;
-        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap.as_ref(), &Pick::default(), Some(&mut rows))?;
+        let read = read_slab(rel.host(), e.part_id, l0_head, &spec, snap.as_ref(), &Pick::default(), Some(&mut rows))?;
         let (np, nrows) = (read.pages.len(), rows.len());
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }
-pub fn sql_f2_slab_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_f2_slab_flush(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-    let spec = slab_spec(rel.raw())?;
-    let mut c = requests::FlushSlab { relation: (rel.raw()).cast(), ..Default::default() };
+    let spec = slab_spec(rel.host())?;
+    let mut c = requests::FlushSlab { relation: rel.host().as_ptr().cast(), ..Default::default() };
     c.generation = part_id;
     c.key = lo.as_ptr() as *mut _;
     c.spec = (&raw const spec) as *mut _;
     c.call()?;
     Ok(SqlRet::bool(c.flushed))
 }
-pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_f2_delete(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     let tid_base = arg_i64(fcinfo, 3)?;
@@ -127,40 +127,38 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     route_deletes(rel.host(), part_id, &lo, &recs, Some(&spec))?;
     Ok(SqlRet::Void)
 }
-pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = open_idx_share_nolock(fcinfo)?;
-        let part_id = arg_i64(fcinfo, 1)? as u64;
-        let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
-        let entry = mr.first().copied();
-        let mut nrecs: c_int = 0;
-        let mut npages: c_int = 0;
-        if let Some(e) = entry.filter(|e| e.part_id == part_id) {
-            let pd_head = part_pd_head_rs(rel.raw(), &e)?;
-            if pd_head != INVALID_BLOCK_NUMBER {
-                let (rows, np) = pend_del_read_chain_rs(rel.raw(), e.part_id, pd_head)?;
-                nrecs = rows.len() as i32;
-                npages = np;
-            }
+pub fn sql_f2_pending(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = open_idx_share_nolock(fcinfo)?;
+    let part_id = arg_i64(fcinfo, 1)? as u64;
+    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+    let mr = { mf_read_range(rel.host(), Some(&lo), None) }?;
+    let entry = mr.first().copied();
+    let mut nrecs: c_int = 0;
+    let mut npages: c_int = 0;
+    if let Some(e) = entry.filter(|e| e.part_id == part_id) {
+        let pd_head = part_pd_head_rs(rel.host(), &e)?;
+        if pd_head != INVALID_BLOCK_NUMBER {
+            let (rows, np) = pend_del_read_chain_rs(rel.host(), e.part_id, pd_head)?;
+            nrecs = rows.len() as i32;
+            npages = np;
         }
-        SqlRet::text(&format!("recs={nrecs} pages={npages}"))
     }
+    SqlRet::text(&format!("recs={nrecs} pages={npages}"))
 }
-pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_dv_append(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
-        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
         let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
         let granule = arg_i32(fcinfo, 4)? as u32;
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
-        let rows = dir_rows_vec(rel.host(), part)?;
+        let rows = dir_rows_vec(rel.host(), &part)?;
         let ng = (&*part).hdr().ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
             return Err(err_msg("a deletion vector and valid row ordinal are required"));
         }
-        let append = with_dv_image(&*rel.raw(), &d, &rows, |image, unaborted| {
+        let append = with_dv_image(rel.host(), &d, &rows, |image, unaborted| {
             let image = image.ok_or_else(|| err_msg("a deletion vector is required"))?;
             if unaborted {
                 return Ok(ptr::null_mut());
@@ -170,21 +168,21 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             sift_r3_dv_prepare_delta(&d, image, &[mark], &*cx)
         })?;
         if !append.is_null() {
-            sift_r3_dv_write_delta(&*rel.raw(), &d, &*append)?;
+            sift_r3_dv_write_delta(rel.host(), &d, &*append)?;
         }
         Ok(SqlRet::bool(!append.is_null()))
     }
 }
-pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_dv(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let rsi = srf_begin(fcinfo)?;
-        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
         let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             let p = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-            let rows = dir_rows_vec(rel.host(), p)?;
-            let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
+            let rows = dir_rows_vec(rel.host(), &p)?;
+            let dv = dv_read_stream_rs(rel.host(), &d, &rows)?;
             let dv_ref = &*dv;
             let grans = sift_pg_base::guard::opt_slice(dv_ref.gran, dv_ref.ndirty.max(0) as usize);
             for g in grans {
@@ -202,23 +200,23 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
                     "array16"
                 };
                 let v = [d_i32(g.granule_id as i32), datum_text(kind)?, d_i32(g.ndead), d_bool(unsettled)];
-                srf_put(rsi.cast(), &v, &[false; 4])?;
+                srf_put(rsi, &v, &[false; 4])?;
             }
         }
         Ok(SqlRet::Void)
     }
 }
-pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_visible(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+    let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
-    let (pend, _) = pend_del_read_chain_rs(rel.raw(), entry.part_id, pd_head)?;
+    let pd_head = part_pd_head_rs(rel.host(), &entry)?;
+    let (pend, _) = pend_del_read_chain_rs(rel.host(), entry.part_id, pd_head)?;
     let snap = pg_xact_ctx(8)?.snap;
     let mut st_vis = CVisStats::default();
     let count = unsafe {
         sift_rs_part_count_visible(
-            &*rel.raw(),
+            rel.host(),
             &*(&raw const d).cast::<CPartDesc>(),
             entry.part_id as u32,
             &pend,
@@ -237,15 +235,15 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let v = [d_i64(count as i64), datum_text(&summary)?];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
-pub fn sql_f2_pack_tails(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let c = requests::PackTails { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
+pub fn sql_f2_pack_tails(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
+    let c = requests::PackTails { relation: rel.host().as_ptr().cast(), ..Default::default() }.run()?;
     Ok(SqlRet::i32(c.count as i32))
 }
-pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pack_info(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+    let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
     for pd in &parts {
         let p = part_open_desc_rs(&rel, pd, entry.part_id as u32)?;
         let (is_packed, pack_slot, flags) = (p.is_packed, p.pack_slot, p.hdr().flags);
@@ -256,40 +254,40 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             d_i32(if is_packed { i32::from(pack_slot) } else { -1 }),
             d_bool((flags & SIFT_PART_FLAG_INLINE_STREAM) != 0),
         ];
-        srf_put(rsi.cast(), &v, &[false; 5])?;
+        srf_put(rsi, &v, &[false; 5])?;
     }
     Ok(SqlRet::Void)
 }
-pub fn sql_f2_state_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_state_flags(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let m = col_meta_read(rel.raw())?;
+    let m = col_meta_read(rel.host())?;
     Ok(SqlRet::i32(m.state_flags as i32))
 }
-fn pin_part(
-    rel: &RelGuard,
-    store: *mut CSiftF2Store,
-    pd: *mut crate::abi::sift_types::CSiftPartDesc,
+fn pin_part<'a>(
+    rel: &'a RelGuard,
+    store: sift_pg_base::pg::borrow::PgRef<'a, CSiftF2Store>,
+    pd: &crate::abi::sift_types::CSiftPartDesc,
     pid: u64,
-) -> Result<*mut CSiftF2PartPin, SiftError> {
+) -> Result<sift_pg_base::pg::borrow::PgRef<'a, CSiftF2PartPin>, SiftError> {
     let call = requests::HoldPin {
-        relation: (rel.raw()).cast(),
-        store: (store).cast(),
-        part: (pd).cast(),
+        relation: rel.host().as_ptr().cast(),
+        store: store.as_ptr().cast(),
+        part: ptr::from_ref(pd).cast_mut().cast(),
         generation: pid,
         ..Default::default()
     }
     .run()?;
-    Ok(call.pin.cast())
+    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(call.pin.cast()) }.ok_or_else(|| err_msg("missing pin"))
 }
-pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pin_scale(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let rel = RelGuard::read_index(fcinfo)?;
         let last_val = arg_i64(fcinfo, 1)?;
-        let info = rel_info(rel.raw(), false)?;
+        let info = rel_info(rel.host(), false)?;
         let xctx = pg_xact_ctx(8)?;
-        let sc = requests::Storage { relation: (rel.raw()).cast(), kind: 2, ..Default::default() }.run()?;
+        let sc = requests::Storage { relation: rel.host().as_ptr().cast(), kind: 2, ..Default::default() }.run()?;
         let store = sc.store.cast::<CSiftF2Store>();
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
+        let plan = plan_cache_get_rs(rel.host())?;
         let cc = requests::CardView { oid: u64::from(info.relid), exact: false, ..Default::default() }.run()?;
         let card = cc.view.cast::<SiftCardStatsView>();
         let (card_ref, col0_flags) = {
@@ -332,8 +330,11 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             p.vals = if k == 32 { &last } else { &low };
         }
         let store_schema = (&*store).schema.cast::<u8>();
-        let mut wc =
-            requests::PinWindow { relation: (rel.raw()).cast(), snapshot: (xctx.snap).cast(), ..Default::default() };
+        let mut wc = requests::PinWindow {
+            relation: rel.host().as_ptr().cast(),
+            snapshot: (xctx.snap).cast(),
+            ..Default::default()
+        };
         wc.schema = store_schema.cast();
         wc.predicates = preds.as_ptr() as *mut _;
         wc.count = preds.len() as i64;
@@ -348,22 +349,27 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             let plan_parts = plan.partitions();
             for (pi, part_ent) in plan_parts.iter().enumerate() {
                 let pid = part_ent.part_id;
-                let mut pdescs = plan.parts_vec(&*rel.raw(), pi)?;
+                let mut pdescs = plan.parts_vec(rel.host(), pi)?;
                 for pd in &mut pdescs {
-                    let pin = pin_part(&rel, store, pd, pid)?;
-                    let pin_ref = &*pin;
+                    let pin = pin_part(
+                        &rel,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(store).ok_or_else(|| err_msg("missing store"))?,
+                        &*pd,
+                        pid,
+                    )?;
+                    let pin_ref = &*pin.as_ptr();
                     let is_lazy = pin_ref.tidx.get().is_null()
                         && pin_ref.dv_cx.get().is_null()
                         && (&*pin_ref.part_ptr()).dicts.is_null();
                     lazy &= is_lazy;
                     let mut tc = requests::TakeTable {
                         window: (win).cast(),
-                        relation: (rel.raw()).cast(),
+                        relation: rel.host().as_ptr().cast(),
                         schema: (store_schema).cast(),
-                        pin: (pin).cast(),
+                        pin: pin.as_ptr().cast(),
                     };
                     let tres = tc.call();
-                    let mut uc = requests::Unhold { handle: (pin).cast(), ..Default::default() };
+                    let mut uc = requests::Unhold { handle: pin.as_ptr().cast(), ..Default::default() };
                     let _ = uc.call();
                     tres?;
                     nparts += 1;
@@ -400,13 +406,13 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         Ok(SqlRet::i32(res? as i32))
     }
 }
-pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pin_codec(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let rel = RelGuard::read_index(fcinfo)?;
         let kind = arg_i32(fcinfo, 1)?;
-        let sc = requests::Storage { relation: (rel.raw()).cast(), kind: 2, ..Default::default() }.run()?;
+        let sc = requests::Storage { relation: rel.host().as_ptr().cast(), kind: 2, ..Default::default() }.run()?;
         let store = sc.store.cast::<CSiftF2Store>();
-        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
+        let plan = plan_cache_get_rs(rel.host())?;
         let mut tested = false;
         let plan_parts = plan.partitions();
         for (pi, part_ent) in plan_parts.iter().enumerate() {
@@ -414,17 +420,22 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 break;
             }
             let pid = part_ent.part_id;
-            let mut pdescs = plan.parts_vec(&*rel.raw(), pi)?;
+            let mut pdescs = plan.parts_vec(rel.host(), pi)?;
             for pd in &mut pdescs {
                 if tested {
                     break;
                 }
-                let pin = pin_part(&rel, store, pd, pid)?;
+                let pin = pin_part(
+                    &rel,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(store).ok_or_else(|| err_msg("missing store"))?,
+                    &*pd,
+                    pid,
+                )?;
                 let inner = (|| -> Result<bool, SiftError> {
                     let gc = requests::HoldBuffer {
-                        relation: (rel.raw()).cast(),
+                        relation: rel.host().as_ptr().cast(),
                         store: (store).cast(),
-                        pin: (pin).cast(),
+                        pin: pin.as_ptr().cast(),
                         index: 0,
                         ..Default::default()
                     }
@@ -436,23 +447,24 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
                         { sift_rs_granule_ints(&*view, 0, &mut vals, &mut nulls) }?;
-                        let pin_ref = &*pin;
+                        let pin_ref = &*pin.as_ptr();
                         let part_ptr = pin_ref.part_ptr();
                         let has_loaded = !(&*part_ptr).dicts.is_null() || !pin_ref.tidx.get().is_null();
                         if has_loaded {
                             return Err(err_msg("a numeric granule read loaded dictionary or TID metadata"));
                         }
-                        let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
-                        if !dicts.is_null() {
+                        let dicts = part_dicts_rs(rel.host(), &*part_ptr)?;
+                        if let Some(dicts) = dicts {
                             let dicts_ref = &*dicts;
                             let ds = sift_pg_base::guard::opt_slice(dicts_ref.d, dicts_ref.n.max(0) as usize);
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
-                                    let d = part_dict_load_rs(rel.host(), part_ptr, i32::from(dc.col), kind as u16)?;
-                                    let tidx = { sift_f2_pin_tidx(rel.raw(), pin.cast()) }.cast::<CTidIndexEntry>();
+                                    let d = part_dict_load_rs(rel.host(), &*part_ptr, i32::from(dc.col), kind as u16)?;
+                                    let tidx = { sift_f2_pin_tidx(rel.host().as_ptr(), pin.as_ptr().cast()) }
+                                        .cast::<CTidIndexEntry>();
                                     let tidx_ref = &*tidx;
                                     let loaded = ds.iter().filter(|x| x.n != 0).count();
-                                    let ok = (&*d).n > 0
+                                    let ok = d.is_some_and(|d| d.n > 0)
                                         && loaded == 1
                                         && tidx_ref.tid_min == gdesc.tid_min
                                         && tidx_ref.tid_max == gdesc.tid_max;
@@ -466,7 +478,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let _ = ugc.call();
                     gb_res
                 })();
-                let mut upc = requests::Unhold { handle: (pin).cast(), ..Default::default() };
+                let mut upc = requests::Unhold { handle: pin.as_ptr().cast(), ..Default::default() };
                 let _ = upc.call();
                 tested = inner?;
             }
@@ -474,9 +486,9 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         Ok(SqlRet::bool(tested))
     }
 }
-pub fn sql_f2_lease_evict(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let info = rel_info(rel.raw(), false)?;
+pub fn sql_f2_lease_evict(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::read_raw(fcinfo)?;
+    let info = rel_info(rel.host(), false)?;
     let evicted = unsafe { (crate::host::bindings().shm.sift_lease_test_evict)(&*info.locator_ptr.cast())? };
     Ok(SqlRet::i32(evicted))
 }

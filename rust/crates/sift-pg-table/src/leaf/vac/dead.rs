@@ -3,7 +3,7 @@
 use super::pace_pay;
 use crate::am::vac::sift_tbl_vacuum_tid_limit;
 use crate::host::{sift_f2_step_budget, sift_maint_step_can_write_est};
-use crate::types::CSiftMaintWindow;
+
 use core::ffi::c_int;
 use sift_abi::pg::BLCKSZ;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
@@ -36,8 +36,8 @@ impl DeadRowRule {
     }
 
     /// The rule that the leader of a parallel VACUUM wrote into the window.
-    pub const fn of_window(window: &CSiftMaintWindow) -> Self {
-        if window.keep_dead { Self::Keep } else { Self::Drop(EntriesGone(())) }
+    pub const fn of_window(keep_dead: bool) -> Self {
+        if keep_dead { Self::Keep } else { Self::Drop(EntriesGone(())) }
     }
 }
 

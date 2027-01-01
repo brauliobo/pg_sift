@@ -7,6 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_pg_base::pg::{check_interrupts, guard};
 use sift_pg_f2_storage::storage::compact::vacuum_vm::CVmDirtySet;
@@ -92,24 +93,26 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
         if !heap.is_null() {
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(true);
             (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(heap);
-            sift_maint_par_drain(heap, queue_p.cast(), window_p.cast());
+            sift_maint_par_drain(&*heap, PgRef::from_raw(queue_p.cast()), PgRef::from_raw(window_p.cast()));
             (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(heap);
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(false);
         } else {
-            sift_maint_par_drain(index, queue_p.cast(), window_p.cast());
+            sift_maint_par_drain(&*index, PgRef::from_raw(queue_p.cast()), PgRef::from_raw(window_p.cast()));
         }
     }
 }
 pub(crate) unsafe fn sift_maint_par_drain(
-    rel: *mut HostRel,
-    queue_p: *mut CMaintQueue,
-    window_p: *mut CSiftMaintWindow,
+    relation: &HostRel,
+    queue_p: Option<PgRef<'_, CMaintQueue>>,
+    window_p: Option<PgRef<'_, CSiftMaintWindow>>,
 ) {
     unsafe {
-        crate::storage::compact::runner::pg_try::run_pg_call(rel.as_ref(), || {
+        let rel = relation.as_ptr();
+        crate::storage::compact::runner::pg_try::run_pg_call(Some(relation), || {
             sift_f2v_visit(0);
-            let queue = queue_p;
-            let window = window_p;
+            let queue = queue_p.ok_or_else(|| sift_host::SiftError::invariant("missing maintenance queue"))?.as_ptr();
+            let window =
+                window_p.ok_or_else(|| sift_host::SiftError::invariant("missing maintenance window"))?.as_ptr();
             let store = sift_f2_store_open(rel);
             let mut max_m = 0;
             let mut max_p = 0;
@@ -123,15 +126,14 @@ pub(crate) unsafe fn sift_maint_par_drain(
                 c"sift partition compaction",
             )
             .as_ptr();
-            let queue_ref = &*queue;
-            let window_ref = &*window;
+
             let mode = (crate::host::bindings().maint.sift_maint_step_lock)(
                 SIFT_MK_COMPACT_PART as u32,
-                window_ref.entries[0].part_id,
+                (*window).entries[0].part_id,
             );
             let mut prev_lock = ptr::null_mut();
             sift_pg_base::host_result!(sift_f2v_par_drain_begin(rel, mode, queue.cast(), &mut prev_lock))?;
-            let saved = (crate::host::bindings().crt.sift_maint_set_slice_kb)(queue_ref.slice_kb);
+            let saved = (crate::host::bindings().crt.sift_maint_set_slice_kb)((*queue).slice_kb);
             struct DrainGuard {
                 rel: *mut HostRel,
                 mode: c_int,
@@ -149,42 +151,45 @@ pub(crate) unsafe fn sift_maint_par_drain(
                 }
             }
             let _g = DrainGuard { rel, mode, prev_lock: prev_lock.cast(), saved, cx };
-            let n_win = window_ref.n.max(0) as u32;
+            let n_win = (*window).n.max(0) as u32;
             loop {
-                let i = queue_ref.next.fetch_add(1, Ordering::AcqRel);
+                let i = (*queue).next.fetch_add(1, Ordering::AcqRel);
                 if i >= n_win {
                     break;
                 }
                 let iu = i as usize;
                 check_interrupts()?;
                 if table {
-                    let w = &mut *window;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let table = VacuumTable::open(VacuumRel::new(rel))?;
-                    let limits =
-                        SettleLimits { horizon: w.horizon, raw: w.raw, target: w.target, aggressive: w.aggressive };
-                    let entry = &*(&raw const w.entries[iu]).cast();
-                    let deferred = settle(table, entry, limits, DeadRowRule::of_window(w), &mut { u64::MAX })?;
-                    w.steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
+                    let limits = SettleLimits {
+                        horizon: (*window).horizon,
+                        raw: (*window).raw,
+                        target: (*window).target,
+                        aggressive: (*window).aggressive,
+                    };
+                    let entry = &*(&raw const (*window).entries[iu]).cast();
+                    let deferred =
+                        settle(table, entry, limits, DeadRowRule::of_window((*window).keep_dead), &mut { u64::MAX })?;
+                    (*window).steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
                     drop(_mcxt);
                     guard(|| sift_f2d_mcxt_reset(cx))?;
                     continue;
                 }
                 pg_try_void(move || {
-                    let w = &mut *window;
                     let store_ref = &*store;
-                    w.steps[iu] = sift_compact_foreground(
-                        rel,
+                    (*window).steps[iu] = sift_compact_foreground(
+                        relation,
                         &store_ref.spec,
-                        &w.entries[iu],
-                        w.horizon,
-                        w.cut,
-                        cx,
+                        &(*window).entries[iu],
+                        (*window).horizon,
+                        (*window).cut,
+                        &*cx,
                         u64::MAX,
-                        &mut w.written[iu],
-                        w.merge_all,
-                        w.backpressure,
-                        ptr::null_mut(),
+                        &mut (*window).written[iu],
+                        (*window).merge_all,
+                        (*window).backpressure,
+                        None,
                     );
                     sift_f2d_mcxt_reset(cx);
                 })?;
@@ -247,7 +252,7 @@ pub unsafe fn sift_maint_window(rel: &HostRel, window: &mut CSiftMaintWindow) ->
                 }
                 let _g = ParEndGuard(leader);
                 pg_try_void(move || {
-                    sift_maint_par_drain(rel.as_ptr(), sh_raw.cast(), parts_raw.cast());
+                    sift_maint_par_drain(rel, PgRef::from_raw(sh_raw.cast()), PgRef::from_raw(parts_raw.cast()));
                     (crate::host::bindings().crt.sift_par_wait)(leader);
                     sift_pg_base::guard::copy_opt(
                         parts_raw.cast::<u8>(),

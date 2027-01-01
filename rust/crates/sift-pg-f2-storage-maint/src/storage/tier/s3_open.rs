@@ -9,7 +9,7 @@ use crate::f2::storage::tier::s3::{
     CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into, parse_endpoint,
     reload_credentials, s3_prepare, s3_request, validate_range_response,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
@@ -20,13 +20,13 @@ use sift_pg_base::guard::cstr_or_empty;
 pub(crate) struct S3AsyncReq {
     curl_req: CCurlReq,
     _prep: PreparedReq,
-    xfer: *mut c_void,
-    user_ud: *mut c_void,
+    xfer: u64,
+    slot: usize,
     key: String,
     off: u64,
-    dst: *mut [u8],
+    dst: Vec<u8>,
 }
-use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
+use super::curl_policy::sift_curl_open;
 use crate::f2::storage::tier::remote_api::{
     sift_curl_multi_cancel, sift_curl_multi_pop, sift_curl_multi_step, sift_curl_multi_submit,
 };
@@ -76,80 +76,63 @@ impl CS3Be {
     }
 }
 pub(crate) unsafe fn sift_r3_s3_async_submit(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
+    b: &mut CS3Be,
+    owner: usize,
     ks: &str,
     off: u64,
-    dst: *mut [u8],
-    ud: *mut c_void,
-    out: *mut *mut c_void,
+    mut dst: Vec<u8>,
+    slot: usize,
     err: &mut SiftTierErrC,
-) -> c_int {
+) -> Result<usize, c_int> {
     unsafe {
-        out.write(ptr::null_mut());
-        let (b, len) = (&mut *be.cast::<CS3Be>(), dst.len() as u64);
+        let len = dst.len() as u64;
         if !key_ok(ks) {
-            return write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name"));
+            return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
         }
         if len == 0 {
-            return write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}"));
+            return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}")));
         }
         let prep = match s3_prepare(b, "GET", Some(ks), "", off, len, EMPTY_SHA256_HEX, err) {
             Ok(p) => p,
-            Err(rc) => return rc,
+            Err(rc) => return Err(rc),
         };
         let mut boxed = Box::new(S3AsyncReq {
-            curl_req: CCurlReq { dst: dst.cast::<c_char>(), dst_cap: len, ..CCurlReq::default() },
+            curl_req: CCurlReq { dst: dst.as_mut_ptr().cast(), dst_cap: len, ..CCurlReq::default() },
             _prep: prep,
-            xfer: ptr::null_mut(),
-            user_ud: ud,
+            xfer: 0,
+            slot,
             key: ks.to_owned(),
             off,
             dst,
         });
         boxed._prep.apply_to(&mut boxed.curl_req);
         let key = (&raw mut *boxed) as usize;
-        let (rc, xfer) = sift_curl_multi_submit(
-            b.curl,
-            owner,
-            (&raw mut boxed.curl_req).cast(),
-            core::ptr::with_exposed_provenance_mut(key),
-            err,
-        );
-        if rc != SIFT_TIER_OK {
-            return rc;
-        }
-        boxed.xfer = xfer;
+        boxed.xfer = sift_curl_multi_submit(&b.curl, owner, &mut boxed.curl_req, key, err)?;
         b.inflight.insert(key, boxed);
-        let mut inflight: c_int = 0;
-        let _ = sift_curl_multi_step(b.curl, owner, 0, &mut inflight, err);
-        out.write(core::ptr::with_exposed_provenance_mut(key));
-        SIFT_TIER_OK
+        let mut inflight = 0;
+        sift_curl_multi_step(&b.curl, owner, 0, &mut inflight, err);
+        Ok(key)
     }
 }
 pub(crate) unsafe fn sift_r3_s3_async_step(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
+    b: &mut CS3Be,
+    owner: usize,
     wait_ms: c_int,
-    inflight: *mut c_int,
+    inflight: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> c_int {
-    unsafe {
-        let b = &*be.cast::<CS3Be>();
-        sift_curl_multi_step(b.curl, owner, wait_ms, inflight, err)
-    }
+    unsafe { sift_curl_multi_step(&b.curl, owner, wait_ms, inflight, err) }
 }
 pub(crate) unsafe fn sift_rs_s3_async_pop(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
+    b: &mut CS3Be,
+    owner: usize,
 ) -> Result<Option<CTierAsyncDone>, sift_host::SiftError> {
     unsafe {
-        let b = &mut *be.cast::<CS3Be>();
         let mut terr = SiftTierErrC::default();
-        let Some((_creq, ud, mut st_tier)) = sift_curl_multi_pop(b.curl, owner, &mut terr) else {
+        let Some((ud, mut st_tier)) = sift_curl_multi_pop(&b.curl, owner, &mut terr) else {
             return Ok(None);
         };
-        let Some(req) = b.inflight.remove(&(ud as usize)) else {
+        let Some(mut req) = b.inflight.remove(&ud) else {
             return Ok(None);
         };
         if st_tier == SIFT_TIER_OK {
@@ -160,49 +143,43 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
                     || ((req.curl_req.status == 400 || req.curl_req.status == 403) && reload_credentials(b)))
             {
                 terr = SiftTierErrC::default();
-                st_tier = b.get(&req.key, req.off, &mut *req.dst, &mut terr)?;
+                st_tier = b.get(&req.key, req.off, &mut req.dst, &mut terr)?;
             }
         } else if !sift_host_interrupt_pending() {
             terr = SiftTierErrC::default();
-            st_tier = b.get(&req.key, req.off, &mut *req.dst, &mut terr)?;
+            st_tier = b.get(&req.key, req.off, &mut req.dst, &mut terr)?;
         }
-        Ok(Some(CTierAsyncDone { ud: req.user_ud, status: st_tier, err: terr }))
+        Ok(Some(CTierAsyncDone { slot: req.slot, data: req.dst, status: st_tier, err: terr }))
     }
 }
-pub(crate) unsafe fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_void) {
+pub(crate) unsafe fn sift_r3_s3_async_cancel(b: &mut CS3Be, req: usize) {
     sift_pg_base::ffi_catch_or!((), unsafe {
-        if req.is_null() {
-            return;
-        }
-        let b = &mut *be.cast::<CS3Be>();
-        let Some(r) = b.inflight.remove(&(req as usize)) else {
+        let Some(r) = b.inflight.remove(&req) else {
             return;
         };
-        sift_curl_multi_cancel(b.curl, r.xfer.cast());
+        sift_curl_multi_cancel(&b.curl, r.xfer);
     });
 }
-pub(crate) unsafe fn sift_r3_s3_close(be: *mut CTierBackend) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
-        let Some(mut b) = sift_pg_base::guard::take_raw_box(be.cast::<CS3Be>()) else {
-            return;
-        };
-        sift_curl_close(b.curl);
-        b.secret.as_bytes_mut().fill(0);
-        b.token.as_bytes_mut().fill(0);
-    });
+impl Drop for CS3Be {
+    fn drop(&mut self) {
+        unsafe {
+            self.secret.as_bytes_mut().fill(0);
+            self.token.as_bytes_mut().fill(0);
+        }
+    }
 }
 pub(crate) unsafe fn sift_tier_s3_open(
     open: &CTierOpen,
     r2: bool,
-    bucket: *const c_char,
-    prefix: *const c_char,
+    bucket_s: &str,
+    prefix_s: &str,
     err: &mut SiftTierErrC,
-) -> *mut CTierBackend {
+) -> Option<Box<CS3Be>> {
     unsafe {
-        let bucket_s = cstr_or_empty(bucket).to_owned();
-        let prefix_s = cstr_or_empty(prefix).to_owned();
-        let Ok(curl) = sift_curl_open(open.curl_soname, err) else {
-            return ptr::null_mut();
+        let Ok(curl) =
+            sift_curl_open((!open.curl_soname.is_null()).then(|| core::ffi::CStr::from_ptr(open.curl_soname)), err)
+        else {
+            return None;
         };
         let getenv_fn: Option<GetenvFn> = open.getenv_fn;
         let region_env = env_value(getenv_fn, "AWS_REGION").or_else(|| env_value(getenv_fn, "AWS_DEFAULT_REGION"));
@@ -210,45 +187,41 @@ pub(crate) unsafe fn sift_tier_s3_open(
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
                 {
-                    sift_curl_close(curl);
                     let _ = write_tier_err(
                         err,
                         SIFT_TIER_E_URI,
                         "the endpoint must be http://host[:port] or https://host[:port], with no user, path or query",
                     );
                 }
-                return ptr::null_mut();
+                return None;
             };
             (sc, ho, true)
         } else if r2 {
             {
-                sift_curl_close(curl);
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
                     "an r2:// location needs the endpoint of the account (https://<account>.r2.cloudflarestorage.com)",
                 );
             }
-            return ptr::null_mut();
+            return None;
         } else if let Some(ref reg) = region_env {
             let ps = bucket_s.contains('.');
             let ho = if ps { format!("s3.{reg}.amazonaws.com") } else { format!("{bucket_s}.s3.{reg}.amazonaws.com") };
             ("https".to_owned(), ho, ps)
         } else {
             {
-                sift_curl_close(curl);
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
                     "an s3:// location needs AWS_REGION in the environment of the server, or an endpoint",
                 );
             }
-            return ptr::null_mut();
+            return None;
         };
         let region = if r2 { "auto".to_owned() } else { region_env.unwrap_or_else(|| "us-east-1".to_owned()) };
         let Some((access, secret, token)) = load_credentials_into(getenv_fn, err) else {
-            sift_curl_close(curl);
-            return ptr::null_mut();
+            return None;
         };
         let boxed = Box::new(CS3Be {
             base: CTierBackend { is_local: false },
@@ -257,14 +230,14 @@ pub(crate) unsafe fn sift_tier_s3_open(
             path_style,
             scheme,
             host,
-            bucket: bucket_s,
-            prefix: prefix_s,
+            bucket: bucket_s.to_owned(),
+            prefix: prefix_s.to_owned(),
             region,
             access,
             secret,
             token,
             inflight: std::collections::HashMap::new(),
         });
-        Box::into_raw(boxed).cast::<CTierBackend>()
+        Some(boxed)
     }
 }

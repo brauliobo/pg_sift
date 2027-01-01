@@ -23,6 +23,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::abi::plain::Plain;
 const F2T_POINT_MIN_ROWS: i32 = 16384;
 use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
 const F2T_POINT_MAX_COMP: usize = 4;
@@ -78,8 +79,8 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
         ZoneVerdict::ZMaybe => "maybe",
     }
 }
-fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
-    let c = requests::Storage { relation: (rel).cast(), kind: 0, ..Default::default() }.run()?;
+fn col_rel_schema(rel: &HostRel) -> Result<&'static CF2tColSchema, SiftError> {
+    let c = requests::Storage { relation: rel.as_ptr().cast(), kind: 0, ..Default::default() }.run()?;
     let schema = c.schema.cast::<CF2tColSchema>();
     if schema.is_null() {
         return Err(err_msg("missing SiftColSchema"));
@@ -102,27 +103,27 @@ fn each_zone<F>(rel: &RelGuard, label: &str, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&CColDef, &CZone, u32),
 {
-    let schema = col_rel_schema(rel.raw())?;
+    let schema = col_rel_schema(rel.host())?;
     let leaf = leaf_of(schema, label)?;
     let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
     let col_def = &cols[leaf];
-    for_each_part_rs(rel.raw(), |e, pd| {
+    for_each_part_rs(rel.host(), |e, pd| {
         let part = part_open_desc_rs(rel, pd, e.part_id as u32)?;
-        let Some(zs) = part_section_rs(part, SEC_ZONES) else {
+        let Some(zs) = part_section_rs(&part, SEC_ZONES) else {
             return Ok(());
         };
         let ng = part.hdr().ngranules;
         for g in 0..ng {
-            let mut zbuf = [0u8; size_of::<CZone>()];
+            let mut z = CZone::default();
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
-            part_read_sec_bytes_rs(rel.host(), part, &zs, off, &mut zbuf)?;
-            let z = unsafe { ptr::read_unaligned(zbuf.as_ptr().cast::<CZone>()) };
+            part_read_sec_bytes_rs(rel.host(), &part, &zs, off, z.as_bytes_mut())?;
+
             f(col_def, &z, g);
         }
         Ok(())
     })
 }
-fn eval_zone_verdict(fcinfo: *mut sift_abi::HostCallInfo, is_float: bool) -> Result<SqlRet, SiftError> {
+fn eval_zone_verdict(fcinfo: &sift_abi::HostCallInfo, is_float: bool) -> Result<SqlRet, SiftError> {
     unsafe {
         let mut vals: [CColValue; 16] = FromZeros::new_zeroed();
         let nvals = if is_float {
@@ -172,10 +173,10 @@ fn eval_zone_verdict(fcinfo: *mut sift_abi::HostCallInfo, is_float: bool) -> Res
         SqlRet::text(verdict_name(v))
     }
 }
-pub fn sql_zone_verdict_f8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_verdict_f8(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, true)
 }
-pub fn sql_zone_verdict_i8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_verdict_i8(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, false)
 }
 fn fmt_g(v: f64) -> String {
@@ -195,7 +196,7 @@ fn fmt_g(v: f64) -> String {
     }
     format!("{v}")
 }
-pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_dump(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let label = arg_string(fcinfo, 1)?;
     let mut out = String::new();
@@ -218,7 +219,7 @@ pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     })?;
     SqlRet::text(&out)
 }
-pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_zone_census(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let label = arg_string(fcinfo, 1)?;
@@ -254,20 +255,20 @@ pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     }
 }
 /* ---- tid_offsets ---- */
-pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_tid_offsets(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let mut nparts = 0u64;
         let mut granules = 0u64;
         let mut exact = 0u64;
-        for_each_part_rs(rel.raw(), |e, pd| {
+        for_each_part_rs(rel.host(), |e, pd| {
             let part = part_open_view_rs(&rel, pd, e.part_id as u32)?;
             let (ng, ncols) = (part.ngranules(), usize::from(part.ncols()));
             let Some(gs) = part.section(SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };
-            let dir = part_granule_dir_rs(rel.host(), part.as_ptr())?;
-            let dir_s = sift_pg_base::guard::opt_slice(dir, ng as usize);
+            let dir = part_granule_dir_rs(rel.host(), &*part.as_ptr())?;
+            let dir_s = &dir;
             let ends_s = part_tid_ends(rel.host(), part)?;
             let hdrlen = size_of::<CGranuleHeader>() + (ncols + 1) * size_of::<CChunkRef>();
             let mut hdr = vec![0u8; hdrlen];
@@ -285,7 +286,7 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         SqlRet::text(&format!("parts={nparts} granules={granules} exact={exact}"))
     }
 }
-pub fn sql_tid_hash_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_tid_hash_stats(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut lookups = 0u64;
     let mut granules = 0u64;
@@ -377,7 +378,7 @@ fn call_point_dir_build(
     out.len = 0;
     unsafe { sift_rs_point_dir_build(&*(&raw const *rows).cast(), gstart, part_bytes, &mut *(&raw mut *out).cast()) }
 }
-pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_s55_point_dir(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let n = arg_i32(fcinfo, 0)?;
         if n < F2T_POINT_MIN_ROWS {
@@ -513,15 +514,15 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         Ok(SqlRet::i32(failures))
     }
 }
-pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_point_keys(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let schema = col_rel_schema(rel.raw())?;
+    let schema = col_rel_schema(rel.host())?;
     let cx = pg_xact_ctx(0)?.cur_cx;
     let mut out = String::new();
-    for_each_part_rs(rel.raw(), |e, pd| unsafe {
+    for_each_part_rs(rel.host(), |e, pd| unsafe {
         let part = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let dir = sift_rs_point_dir_open(
-            sift_pg_col::host::types::PartReader::borrow(&*rel.raw(), part)?,
+            sift_pg_col::host::types::PartReader::borrow(rel.host(), &*part)?,
             cx.cast::<sift_abi::HostMemCtx>().as_ref(),
         )?;
         if !out.is_empty() {

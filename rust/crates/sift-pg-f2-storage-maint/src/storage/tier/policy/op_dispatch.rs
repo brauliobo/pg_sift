@@ -10,7 +10,6 @@ use crate::f2::storage::tier::obj::SiftTierObjC;
 use crate::f2::storage::tier::upload::CTierObj;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::xact;
@@ -35,7 +34,7 @@ impl CTierSrc {
         unsafe { pg_try(move || read(arg, off, len, dst.cast())) }
     }
 }
-unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
     unsafe {
         let slot = arg.cast::<*mut crate::f2::storage::tier::prefetch::RustTierPrefetch>();
         if !(*slot).is_null() {
@@ -47,30 +46,18 @@ unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
 unsafe extern "C" {
     fn pg_strong_random(buf: *mut u8, len: usize) -> bool;
 }
-pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
-    owner_cx: *mut sift_abi::HostMemCtx,
-    pf_slot: *mut *mut c_void,
-) -> Result<(), SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::col_delta::sift_host_mcxt_register_cb(owner_cx, pf_slot_cb_cleanup, pf_slot.cast(), err)
-    })
-}
-pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
-    rel: *mut HostRel,
-    remote: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        pg_try(move || crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(&*rel, remote.cast()).cast())
-    }
-}
 pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
-    obj: *mut CTierObj,
-    crc: *mut u32,
-    sha: *mut u8,
+    obj: &mut CTierObj,
+    crc: &mut u32,
+    sha: &mut [u8; 32],
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::tier::obj::sift_tier_obj_digest(obj.cast::<SiftTierObjC>(), crc, sha);
+            crate::f2::storage::tier::obj::sift_tier_obj_digest(
+                ptr::from_mut(obj).cast::<SiftTierObjC>(),
+                crc,
+                sha.as_mut_ptr(),
+            );
         })
     }
 }

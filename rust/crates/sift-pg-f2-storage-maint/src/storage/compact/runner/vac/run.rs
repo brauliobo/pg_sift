@@ -173,12 +173,12 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(vr.rel.as_ptr());
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel.as_ptr());
-                let ok = clean_maint_fast_path(vr.rel.as_ptr(), vr.vmode, changed, vr.cut, &mut meta);
+                let ok = clean_maint_fast_path(vr.rel, vr.vmode, changed, vr.cut, &mut meta);
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
                 if ok {
                     sift_f2_vac_clear_asked_rel(vr.rel.oid());
-                    end_run(v, &meta, false);
+                    end_run(vr, &meta, false);
                 }
                 ok
             })
@@ -194,11 +194,11 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel.as_ptr());
                 let trimmed = sift_f2_journal_trim(vr.rel);
-                sift_f2_trace_phase(vr.tr.cast(), c"settle".as_ptr());
+                sift_f2_trace_phase(vr.tr, c"settle".as_ptr());
                 if full {
                     let _ = sift_f2_settled_manifest(vr.rel, &*vr.spec);
                 } else {
-                    settle_due(vr.rel.as_ptr(), vr.spec, vr.horizon, settle_bp);
+                    settle_due(vr.rel, vr.spec, vr.horizon, settle_bp);
                 }
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
@@ -214,20 +214,19 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 let vr = &mut *v;
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(vr.rel.as_ptr());
                 *vr.vac_read = true;
-                sift_f2_trace_phase(vr.tr.cast(), c"seal".as_ptr());
+                sift_f2_trace_phase(vr.tr, c"seal".as_ptr());
                 let sver = sift_f2_vac_seal_parts(vr.rel, vr.horizon, None);
                 if sift_f2v_rel_indisvalid(vr.rel) && (crate::host::bindings().f1.sift_col_track_on)(vr.rel.as_ptr()) {
                     let _ = sift_f2_track_seal_step(vr.rel, false, !sift_f2v_is_autovac(), 0);
                 }
                 sift_f2_tier_maintain(
                     vr.rel,
-                    sift_f2_store_open(vr.rel.as_ptr()),
+                    &*sift_f2_store_open(vr.rel.as_ptr()),
                     vr.horizon,
                     sift_f2v_keeps_dead(vr.rel),
                 );
                 vr.mr = sift_manifest_read_range(vr.rel);
-                let run_sweep =
-                    full || !hand_off_entries(vr.rel.as_ptr(), vr.spec, &vr.mr, vr.horizon, vr.cut, backpressure);
+                let run_sweep = full || !hand_off_entries(vr.rel, vr.spec, &vr.mr, vr.horizon, vr.cut, backpressure);
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
                 (sver, vr.mr.n, run_sweep)
@@ -315,7 +314,7 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
 
     fn trace_compactions(&mut self, planned: u64) -> Result<(), SiftError> {
         let tr = self.0.tr;
-        unsafe { pg_try_void(move || sift_f2_trace_phase_total(tr, c"compact", planned)) }
+        unsafe { pg_try_void(move || sift_f2_trace_phase_total(&*tr, c"compact", planned)) }
     }
 
     fn open_window(&mut self, first: usize, backpressure: bool) -> Result<(bool, usize), SiftError> {
@@ -362,15 +361,15 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
         let (step, w_out, cd_out) = unsafe {
             pg_try(move || {
                 let vr = &*v;
-                let cd_ptr = if fold_high_cd { &raw mut cd_w } else { ptr::null_mut() };
+                let cd_ptr = fold_high_cd.then_some(&mut cd_w);
                 let entries = mr_entries(&vr.mr);
                 let step = sift_compact_foreground(
-                    vr.rel.as_ptr(),
+                    vr.rel,
                     vr.spec,
                     &entries[entry],
                     vr.horizon,
                     vr.cut,
-                    vr.cx,
+                    &*vr.cx,
                     vr.budget,
                     &mut w,
                     vr.vmode == SIFT_F2_VACUUM_MERGE_ALL,
@@ -391,7 +390,7 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
             pg_try(move || {
                 let vr = &*v;
                 let entries = mr_entries(&vr.mr);
-                delta_work_remains(vr.rel.as_ptr(), vr.spec, &entries[entry])
+                delta_work_remains(vr.rel, vr.spec, &entries[entry])
             })
         }
     }
@@ -479,7 +478,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
         let (rel, tr) = (self.0.rel, self.0.tr);
         unsafe {
             pg_try(move || {
-                sift_f2_trace_phase(tr.cast(), c"scope".as_ptr());
+                sift_f2_trace_phase(tr, c"scope".as_ptr());
                 if merged {
                     (crate::host::bindings().scope.sift_f2_scope_refresh_merged)(rel.as_ptr())
                 } else {
@@ -491,7 +490,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn defer_scopes(&mut self, scoped: bool) -> Result<(), SiftError> {
         let rel = self.0.rel;
-        unsafe { pg_try_void(move || defer_scopes(rel.as_ptr(), scoped)) }
+        unsafe { pg_try_void(move || defer_scopes(rel, scoped)) }
     }
 
     fn pack_tails(&mut self) -> Result<i32, SiftError> {
@@ -561,7 +560,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn shrink_tail(&mut self) -> Result<(bool, bool), SiftError> {
         let (rel, tr) = (self.0.rel, self.0.tr);
-        unsafe { pg_try_void(move || sift_f2_trace_phase(tr.cast(), c"shrink".as_ptr()))? };
+        unsafe { pg_try_void(move || sift_f2_trace_phase(tr, c"shrink".as_ptr()))? };
         let shrink = sift_pg_f2_storage::manifest::fsm::shrink::tail_shrink(&*rel, false)?;
         Ok((shrink.lock_skipped, shrink.standby_skipped))
     }
@@ -581,10 +580,10 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
         unsafe {
             pg_try_void(move || {
                 let vr = &mut *v;
-                let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
+                vr.meta_after = sift_f2v_meta_read(vr.rel);
                 if sift_f2v_rel_indisvalid(vr.rel) && (changed || vr.meta_after != vr.meta_before) {
                     sift_col_meta_note_ok(vr.rel, SIFT_JOB_VACUUM, vr.start, false);
-                    let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
+                    vr.meta_after = sift_f2v_meta_read(vr.rel);
                 }
             })
         }
@@ -610,7 +609,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
         unsafe {
             pg_try_void(move || {
                 let vr = &*v;
-                clean_maint_record(vr.rel.as_ptr(), &vr.meta_after, &vr.mr, settled_version, vr.cut);
+                clean_maint_record(vr.rel, &vr.meta_after, &vr.mr, settled_version, vr.cut);
             })
         }
     }
@@ -621,7 +620,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
             pg_try_void(move || {
                 let vr = &*v;
                 pg_free(vr.mr.entries);
-                end_run(v, &vr.meta_after, lock_skipped);
+                end_run(vr, &vr.meta_after, lock_skipped);
             })
         }
     }
@@ -630,15 +629,14 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 pub(crate) unsafe fn run_compact_part_host(
     ctx: &mut RunHostCtx<'_>,
     pctx: &VacCompactPartCtx,
-    parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
-    np: c_int,
+    parts: &[crate::f2::storage::abi::structs::CSiftPartDesc],
     ngroups: usize,
     dead_scale: f64,
     written: &mut u64,
     progress: &mut bool,
 ) -> Result<c_int, SiftError> {
     let (groups, mode, l0_count, keep_dead) = (ctx.groups, pctx.mode, pctx.l0_count as c_int, pctx.keep_dead);
-    let (parts, groups) = unsafe { (opt_slice(parts.cast(), np.max(0) as usize), opt_slice(groups, ngroups)) };
+    let (parts, groups) = unsafe { (opt_slice(parts.as_ptr().cast(), parts.len()), opt_slice(groups, ngroups)) };
     let gs: Vec<VacGroupSummary> = groups
         .iter()
         .enumerate()

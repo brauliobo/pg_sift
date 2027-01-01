@@ -445,7 +445,11 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
             Ok(rr)
         }
         30 => {
-            let rel = sift_pdl_pg_f2t_open_col_index(fcinfo.as_ptr().cast(), PDL_ROW_EXCL_LOCK)?.cast();
+            let index = sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(
+                fcinfo,
+                PDL_ROW_EXCL_LOCK as i32,
+            )?;
+            let rel = index.host().as_ptr().cast();
             let mut lo = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.as_ptr().cast(), rel)?;
             let gens = cg.1;
@@ -498,9 +502,7 @@ pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u
                 *wrk_p = saved_workers;
             }
             let _ = sift_pdl_pg_f2t_check_compact_locks(rel, args[1]);
-            let co = run_r?;
-            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
-            Ok(co)
+            run_r
         }
         31 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;

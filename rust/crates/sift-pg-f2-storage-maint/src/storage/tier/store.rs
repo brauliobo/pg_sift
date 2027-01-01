@@ -23,21 +23,24 @@ pub enum Store<'a> {
     S3(&'a mut CS3Be),
 }
 
-impl Store<'_> {
+impl<'a> Store<'a> {
     /// # Safety
     /// `be` is null or a store that `sift_rs_tier_open` returned, stays open for the lifetime of the result, and nothing else uses it meanwhile.
-    pub(crate) unsafe fn from_raw(be: *mut CTierBackend) -> Option<Self> {
+    pub(crate) unsafe fn borrow(be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>) -> Option<Self> {
         // SAFETY: the caller promises an open store; `is_local` says which of the two types it was made as.
-        unsafe { Some(if be.as_ref()?.is_local { Self::File(&*be.cast()) } else { Self::S3(&mut *be.cast()) }) }
+        let be = be?.as_ptr();
+        unsafe { Some(if (*be).is_local { Self::File(&*be.cast()) } else { Self::S3(&mut *be.cast()) }) }
     }
 
     /// The store of a policy that must have one.
     ///
     /// # Safety
-    /// As for [`Self::from_raw`].
-    pub(crate) unsafe fn open(be: *mut CTierBackend) -> Result<Self, SiftError> {
+    /// As for [`Self::borrow`].
+    pub(crate) unsafe fn open(
+        be: Option<sift_pg_base::pg::borrow::PgRef<'a, CTierBackend>>,
+    ) -> Result<Self, SiftError> {
         // SAFETY: the caller's promise about `be` is passed on.
-        unsafe { Self::from_raw(be) }.ok_or_else(|| SiftError::invalid("the tier policy has no open store"))
+        unsafe { Self::borrow(be) }.ok_or_else(|| SiftError::invalid("the tier policy has no open store"))
     }
 
     pub(crate) fn is_local(&self) -> bool {

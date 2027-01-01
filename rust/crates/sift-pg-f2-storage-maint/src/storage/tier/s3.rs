@@ -3,7 +3,7 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK,
     SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::f2::storage::tier::curl_policy::CSiftCurl;
+use crate::f2::storage::tier::curl_policy::CurlSession;
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
 use crate::f2::storage::tier::policy::op_dispatch::CTierSrc;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
@@ -79,7 +79,7 @@ pub type GetenvFn = unsafe extern "C" fn(name: *const c_char) -> *const c_char;
 #[derive(Debug)]
 pub struct CS3Be {
     pub base: CTierBackend,
-    pub curl: *mut CSiftCurl,
+    pub(crate) curl: CurlSession,
     pub getenv_fn: Option<GetenvFn>,
     pub path_style: bool,
     pub scheme: String,
@@ -315,7 +315,7 @@ fn s3_send(
         Err(rc) => return Ok(rc),
     };
     prep.apply_to(r);
-    let res = unsafe { curl_perform(b.curl, core::ptr::from_mut(r).cast(), tier_err) };
+    let res = unsafe { curl_perform(&b.curl, r, tier_err) };
     r.headers = ptr::null();
     r.nheaders = 0;
     r.url = ptr::null();
@@ -462,7 +462,7 @@ impl CS3Be {
             p.apply_to(r);
         }
         // SAFETY: the first `n` requests point into `preps` and into the exclusively borrowed targets, which outlive the call.
-        let rc = unsafe { curl_perform_batch(self.curl, reqs.as_mut_ptr().cast(), n as c_int, err) }?;
+        let rc = unsafe { curl_perform_batch(&self.curl, &mut reqs[..n], err) }?;
         drop(preps);
         if rc != SIFT_TIER_OK {
             return Ok(rc);

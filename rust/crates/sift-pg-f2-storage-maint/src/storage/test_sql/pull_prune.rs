@@ -77,13 +77,8 @@ fn holds(op: i32, v: i64, c: i64) -> bool {
     }
 }
 #[inline]
-fn bit_at(m: *const u64, i: u32) -> bool {
-    if m.is_null() {
-        return true;
-    }
-    let idx = (i >> 6) as usize;
-    let words = unsafe { sift_pg_base::guard::opt_slice(m, idx + 1) };
-    ((words[idx] >> (i & 63)) & 1) != 0
+fn bit_at(words: &[u64], i: u32) -> bool {
+    words.is_empty() || (words[(i >> 6) as usize] >> (i & 63)) & 1 != 0
 }
 fn count_bits(words: &[u64], n: u32) -> i64 {
     let full = (n / 64) as usize;
@@ -152,8 +147,8 @@ impl PullTest {
     fn setup(
         &mut self,
         schema: &CF2tColSchema,
-        first: *const c_int,
-        nleaves: *const c_int,
+        first_s: &[c_int],
+        nleaves_s: &[c_int],
         preds: &[String],
         group_att: i32,
         children: &[i32],
@@ -162,9 +157,6 @@ impl PullTest {
     ) -> Result<(), SiftError> {
         let ncols = schema.ncols.max(0) as usize;
         let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols) };
-        let natts = (group_att.max(0) as usize + 1).max(ncols + 1);
-        let first_s = unsafe { sift_pg_base::guard::opt_slice(first, natts) };
-        let nleaves_s = unsafe { sift_pg_base::guard::opt_slice(nleaves, natts) };
         let mut nv = 0usize;
         for txt in preds {
             let (att, op, val) = parse_pred(txt)?;
@@ -260,7 +252,7 @@ impl PullTest {
     fn parent_mask(&self, b: &CSiftF2ExtBatch, bcols: &[CSiftVec]) -> [u64; VEC_WORDS] {
         let mut mask = [0u64; VEC_WORDS];
         for i in 0..u32::from(b.n) {
-            let mut ok = bit_at(b.live, i);
+            let mut ok = bit_at(unsafe { sift_pg_base::guard::opt_slice(b.live, (b.n as usize).div_ceil(64)) }, i);
             let mut k = 0;
             while ok && k < self.nrt {
                 let v = &bcols[self.rt[k].slot];
@@ -330,7 +322,7 @@ impl PullTest {
             return Ok(());
         }
         for e in lo..hi {
-            if bit_at(self.emask.as_ptr(), e) {
+            if bit_at(&self.emask, e) {
                 let k0 = view_str(es, c0, e);
                 let k1 = c1.and_then(|c| view_str(es, c, e));
                 self.add_group(k0, k1, 1)?;
@@ -434,7 +426,7 @@ impl PullTest {
             && let Some(fic) = self.first_int_child
         {
             for e in lo..hi {
-                if bit_at(self.emask.as_ptr(), e) {
+                if bit_at(&self.emask, e) {
                     let (valid, v) = child_int(es, fic, e);
                     if valid {
                         self.out[1] += v;
@@ -451,12 +443,13 @@ impl PullTest {
             return self.run_group_batch(mode, b, bcols, &mask);
         }
         for i in 0..u32::from(b.n) {
-            let pass = bit_at(mask.as_ptr(), i);
+            let pass = bit_at(&mask, i);
             self.out[0] += i64::from(pass);
             if pass {
                 self.out[1] += self.first_col(bcols, i);
             }
-            self.out[2] += i64::from(bit_at(b.live, i));
+            self.out[2] +=
+                i64::from(bit_at(unsafe { sift_pg_base::guard::opt_slice(b.live, (b.n as usize).div_ceil(64)) }, i));
         }
         Ok(())
     }
@@ -485,7 +478,7 @@ impl PullTest {
 #[inline]
 fn child_int(es: &CSiftF2ElemStream, c: usize, e: u32) -> (bool, i64) {
     let v = unsafe { es.child_data[c].cast::<u8>().byte_add((e as usize) * 8).cast::<i64>().read_unaligned() };
-    (bit_at(es.child_valid[c], e), v)
+    (bit_at(unsafe { sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)) }, e), v)
 }
 fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     unsafe {
@@ -497,7 +490,7 @@ fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     }
 }
 fn view_str(es: &CSiftF2ElemStream, c: usize, e: u32) -> Option<String> {
-    if !bit_at(es.child_valid[c], e) {
+    if !bit_at(unsafe { sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)) }, e) {
         return None;
     }
     let bytes = unsafe {
@@ -552,7 +545,7 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     }
     Ok(())
 }
-pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_pull(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let index = RelGuard::open(
             arg_oid(fcinfo, 0)?,
@@ -567,10 +560,11 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let group_att = arg_i32(fcinfo, 4)?;
         let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
         let epreds = arg_text_array(fcinfo, 6)?;
-        let rc = requests::Storage { relation: (index.raw()).cast(), kind: 0, ..Default::default() }.run()?;
+        let rc = requests::Storage { relation: index.host().as_ptr().cast(), kind: 0, ..Default::default() }.run()?;
         let schema = &*rc.schema.cast::<CF2tColSchema>();
-        let first = rc.first.cast::<c_int>();
-        let nleaves = rc.leaves.cast::<c_int>();
+        let natts = (group_att.max(0) as usize + 1).max(schema.ncols.max(0) as usize + 1);
+        let first = sift_pg_base::guard::opt_slice(rc.first.cast(), natts);
+        let nleaves = sift_pg_base::guard::opt_slice(rc.leaves.cast(), natts);
         let mut t = Box::new(PullTest::new());
         t.setup(schema, first, nleaves, &preds, group_att, &children, &epreds, hint)?;
         if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
@@ -584,7 +578,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         }
         let snap = pg_xact_ctx(8)?.snap;
         let bc = requests::BeginPull {
-            relation: (index.raw()).cast(),
+            relation: index.host().as_ptr().cast(),
             snapshot: (snap).cast(),
             spec: ((&raw const t.spec).cast_mut()).cast(),
             ..Default::default()

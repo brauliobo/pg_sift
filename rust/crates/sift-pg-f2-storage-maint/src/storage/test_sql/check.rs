@@ -1,7 +1,7 @@
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::{SEC_DELVEC, SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 use crate::f2::storage::abi::base::{
-    CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED, pg_free,
+    CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
@@ -15,9 +15,7 @@ use crate::f2::storage::test_sql::common::{
     part_read_granule_rs, part_section_rs, part_write_rs, read_all_partitions,
 };
 use crate::f2::storage::test_sql::core::read_scope_refs;
-use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32, err_msg,
-};
+use crate::f2::storage::test_sql::host::{BUF_LOCK_EXCL, BufPin, RelGuard, SqlRet, arg_bool, arg_i32, err_msg};
 use crate::f2::storage::test_sql::requests;
 use crate::host::SiftDerivedLedger;
 use core::ffi::{c_char, c_int, c_void};
@@ -35,14 +33,14 @@ use sift_host::SiftError;
 pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }
-pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let c = requests::DerivedPart { relation: (rel).cast(), ..Default::default() }.run()?;
+pub(super) fn derived_part_id(rel: &HostRel) -> Result<u32, SiftError> {
+    let c = requests::DerivedPart { relation: rel.as_ptr().cast(), ..Default::default() }.run()?;
     Ok(c.part_id as u32)
 }
 pub(super) fn first_part(rel: &RelGuard) -> Result<(CSiftPartitionEntry, CSiftPartDesc, &mut CSiftPart), SiftError> {
-    let (_, entries) = read_all_partitions(rel.raw())?;
+    let (_, entries) = read_all_partitions(rel.host())?;
     for e in entries {
-        let parts = mf_read_parts(rel.rel(), &e)?;
+        let parts = mf_read_parts(rel.host(), &e)?;
         if let Some(&pd) = parts.first() {
             let p = part_open_desc_rs(rel, &pd, e.part_id as u32)?;
             return Ok((e, pd, p));
@@ -57,7 +55,7 @@ fn corrupt_pin_byte(pin: BufPin, off: usize) -> Result<(), SiftError> {
     }
     pin.finish(true, false, None, false)
 }
-fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> Result<(), SiftError> {
+fn corrupt_stream_byte(rel: &HostRel, part: &CSiftPart, off: u64) -> Result<(), SiftError> {
     unsafe {
         let part_ref = &*part;
         if part_ref.is_packed || (part_ref.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
@@ -65,30 +63,31 @@ fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> R
         }
         let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
         let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-        let blk = sift_part_page_block(part, page_no);
+        let blk = sift_part_page_block(&*part, page_no);
         let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
         corrupt_pin_byte(pin, page_off)
     }
 }
-fn corrupt_chunk_byte(rel: &HostRel, part: *const CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
+fn corrupt_chunk_byte(rel: &HostRel, part: &CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
     unsafe {
-        let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
+        let (rec, gd) = part_read_granule_rs(rel, &part, 0)?;
         let cref = ptr::read_unaligned(
-            rec.byte_add(size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>())
+            rec.as_ptr()
+                .add(size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>())
                 .cast::<CChunkRef>(),
         );
-        pg_free(rec);
+        drop(rec);
         if off >= cref.len {
             return Err(err_msg(format!("the chunk holds {} bytes", cref.len)));
         }
-        let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
+        let Some(gs) = part_section_rs(&part, SEC_GRANULES) else {
             return Err(err_msg("missing SEC_GRANULES"));
         };
-        corrupt_stream_byte(rel.as_ptr(), part, gs.off + gd.data_off + u64::from(cref.off) + u64::from(off))?;
+        corrupt_stream_byte(rel, part, gs.off + gd.data_off + u64::from(cref.off) + u64::from(off))?;
         Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
     }
 }
-fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
+fn slab_heapref(rel: &HostRel) -> Result<(), SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     for e in &entries {
         let h = part_l0_head_rs(rel, e)?;
@@ -105,37 +104,37 @@ fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
     }
     Err(err_msg("the relation has no micro-slab"))
 }
-pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLedger, SiftError> {
+pub(super) fn derived_ledger_read_rs(rel: &HostRel) -> Result<SiftDerivedLedger, SiftError> {
     let meta = col_meta_read(rel)?;
     if !am_is_derived(meta.common.am_kind) {
         return Err(err_msg("the relation is not a derived index"));
     }
     let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
     requests::ReadLedger {
-        relation: (rel).cast(),
+        relation: rel.as_ptr().cast(),
         meta: ((&raw const meta).cast_mut()).cast(),
         ledger: (&raw mut ledger).cast(),
     }
     .run()?;
     Ok(ledger)
 }
-fn first_derived_part(rel: &HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
-    let ledger = derived_ledger_read_rs(rel.as_ptr())?;
-    let pid = derived_part_id(rel.as_ptr())?;
+fn first_derived_part(rel: &HostRel, want_delvec: bool) -> Result<sift_pg_base::pg::PgBox<'_, CSiftPart>, SiftError> {
+    let ledger = derived_ledger_read_rs(rel)?;
+    let pid = derived_part_id(rel)?;
     for rec in &ledger.records[..] {
         if rec.part.part_gen == 0 {
             continue;
         }
         let part = part_open_rs(rel, rec.part.header_blk, rec.part.part_gen, pid)?;
-        if !want_delvec || part_section_rs(part, SEC_DELVEC).is_some() {
+        if !want_delvec || part_section_rs(&part, SEC_DELVEC).is_some() {
             return Ok(part);
         }
     }
     Err(err_msg(if want_delvec { "the relation has no deletion vector" } else { "the relation has no derived part" }))
 }
-fn first_scope_part(rel: &HostRel) -> Result<*mut CSiftPart, SiftError> {
-    let meta = col_meta_read(rel.as_ptr())?;
-    for r in read_scope_refs(rel.as_ptr(), &meta)? {
+fn first_scope_part(rel: &HostRel) -> Result<sift_pg_base::pg::PgBox<'_, CSiftPart>, SiftError> {
+    let meta = col_meta_read(rel)?;
+    for r in read_scope_refs(rel, &meta)? {
         if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
             return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
         }
@@ -162,9 +161,9 @@ unsafe extern "C" fn first_wide_block_cb(
     }
     false
 }
-fn first_wide_block(part: *const CSiftPart, rel: &HostRel) -> Result<u32, SiftError> {
+fn first_wide_block(part: &CSiftPart, rel: &HostRel) -> Result<u32, SiftError> {
     unsafe {
-        let (rec, gd, v) = open_part_granule_rs(rel, part, 0)?;
+        let (rec, gd, v) = open_part_granule_rs(rel, &part, 0)?;
         let nchunks = i32::from((&*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
         sift_rs_granule_visit_wide(SiftRsGranuleVisitWideArgs {
@@ -178,50 +177,50 @@ fn first_wide_block(part: *const CSiftPart, rel: &HostRel) -> Result<u32, SiftEr
             arg: (&raw mut blk).cast(),
             stopped_out: &mut stopped,
         })?;
-        pg_free(rec);
+        drop(rec);
         if stopped { Ok(blk) } else { Err(err_msg("the first granule holds no wide value in an extent")) }
     }
 }
-pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_check_flip(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_raw(fcinfo)?;
     let target = arg_i32(fcinfo, 1)?;
     let col = arg_i32(fcinfo, 2)?;
     let off = arg_i32(fcinfo, 3)?;
     let what = match target {
         0 => {
             let (_, _, p) = first_part(&rel)?;
-            corrupt_chunk_byte(rel.host(), p, col, off as u32)?
+            corrupt_chunk_byte(rel.host(), &p, col, off as u32)?
         }
         1 => {
             let p = first_derived_part(rel.host(), false)?;
-            corrupt_chunk_byte(rel.host(), p, col, off as u32)?
+            corrupt_chunk_byte(rel.host(), &p, col, off as u32)?
         }
         2 => {
             let p = first_scope_part(rel.host())?;
-            let sec = part_section_rs(p, SEC_SCOPE_HDR)
-                .or_else(|| part_section_rs(p, SEC_SCOPE_ROOT))
+            let sec = part_section_rs(&p, SEC_SCOPE_HDR)
+                .or_else(|| part_section_rs(&p, SEC_SCOPE_ROOT))
                 .ok_or_else(|| err_msg("missing scope section"))?;
-            corrupt_stream_byte(rel.raw(), p, sec.off + off as u64)?;
+            corrupt_stream_byte(rel.host(), &p, sec.off + off as u64)?;
             "ok".to_owned()
         }
         3 => {
             let (_, _, p) = first_part(&rel)?;
             let blk = first_wide_block(p, rel.host())?;
-            let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
+            let pin = BufPin::read(rel.host(), 0, blk, BUF_LOCK_EXCL)?;
             corrupt_pin_byte(pin, off as usize)?;
             "ok".to_owned()
         }
         4 => {
-            slab_heapref(rel.raw())?;
+            slab_heapref(rel.host())?;
             "ok".to_owned()
         }
         _ => return Err(err_msg("no such target")),
     };
     SqlRet::text(&what)
 }
-pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_check_legacy_delvec(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let rel = RelGuard::write_raw(fcinfo)?;
         let first_row = arg_i32(fcinfo, 1)?;
         let keep = arg_bool(fcinfo, 2)?;
         let part = first_derived_part(rel.host(), true)?;
@@ -234,7 +233,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
             return Err(err_msg("the test requires an uncompressed deletion vector"));
         }
-        let hpin = BufPin::read(rel.raw(), 0, header_blk, BUF_LOCK_EXCL)?;
+        let hpin = BufPin::read(rel.host(), 0, header_blk, BUF_LOCK_EXCL)?;
         let image = {
             let mut d = hpin.data;
             if is_packed {
@@ -252,8 +251,8 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             if poff + (entry.len as usize) > SIFT_PAGE_PAYLOAD {
                 return Err(err_msg("the deletion vector spans a page"));
             }
-            let blk = sift_part_page_block(part, entry.off / (SIFT_PAGE_PAYLOAD as u64));
-            let dp = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
+            let blk = sift_part_page_block(&*part, entry.off / (SIFT_PAGE_PAYLOAD as u64));
+            let dp = BufPin::read(rel.host(), 0, blk, BUF_LOCK_EXCL)?;
             let b = dp.data.byte_add(poff);
             (Some(dp), b)
         };
@@ -318,7 +317,7 @@ pub(super) fn write_rewritten_part(
         .collect();
     let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = part_id;
-    pin.part_gen = manifest_new_gen(rel.raw(), 1)?;
+    pin.part_gen = manifest_new_gen(rel.host(), 1)?;
     pin.level = u16::from(level);
     pin.ncols = hdr.ncols;
     pin.flags = hdr.flags & !SIFT_PART_FLAG_INLINE_STREAM;
@@ -329,6 +328,6 @@ pub(super) fn write_rewritten_part(
     pin.max_xid = max_xid;
     pin.sections = secs.as_ptr();
     pin.nsections = secs.len() as c_int;
-    part_write_rs(rel.raw(), &pin)
+    part_write_rs(rel.host(), &pin)
 }
 pub use super::check_rewrite::sql_check_rewrite;

@@ -1,6 +1,5 @@
-use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::{LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC,
     map_tier_status, write_tier_err,
@@ -9,7 +8,6 @@ use crate::f2::storage::tier::policy::op_dispatch::CTierSrc;
 use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_tier::chunk_cache::RangeGet;
 use sift_f2_tier::store::{TierScheme, parse_uri};
@@ -105,12 +103,9 @@ fn obj_info(meta: &fs::Metadata) -> CTierObjInfo {
 fn map_io_err_code(e: &std::io::Error) -> i32 {
     if e.kind() == std::io::ErrorKind::NotFound { SIFT_TIER_E_NOT_FOUND } else { SIFT_TIER_E_IO }
 }
-pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
-    unsafe { opt_cstr(key) }.is_some_and(key_ok)
-}
-pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierErrC) -> c_int {
-    unsafe {
-        let Some(s) = opt_cstr(uri) else {
+pub(crate) fn sift_tier_uri_check(uri: Option<&str>, err: &mut SiftTierErrC) -> c_int {
+    {
+        let Some(s) = uri else {
             return write_tier_err(err, SIFT_TIER_E_ARG, "the location is missing or too long");
         };
         match parse_uri(s) {
@@ -292,22 +287,30 @@ unsafe fn copy_source(mut f: File, src: &CTierSrc, name: &str) -> Result<Result<
     }
     Ok(f.sync_all().and_then(|()| f.metadata()).map_err(|e| format!("{name} cannot be synced: {e}")))
 }
-pub(crate) unsafe fn sift_r3_file_close(be: *mut CTierBackend) {
-    unsafe { sift_host_free(be) };
+#[derive(Debug)]
+pub(crate) enum Backend {
+    File(Box<CFileBe>),
+    S3(Box<super::s3::CS3Be>),
+}
+impl Backend {
+    pub(crate) fn base(&mut self) -> &mut CTierBackend {
+        match self {
+            Self::File(f) => &mut f.base,
+            Self::S3(s) => &mut s.base,
+        }
+    }
 }
 pub(crate) unsafe fn sift_rs_tier_open(
     o: &CTierOpen,
     tier_err: &mut SiftTierErrC,
-    out_be: *mut *mut CTierBackend,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<Backend>, sift_host::SiftError> {
     unsafe {
-        out_be.write(ptr::null_mut());
         let open_ref = &*o;
         let Some(uri_s) = opt_cstr(open_ref.uri) else {
             {
                 let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, "the location is missing or too long");
             }
-            return Ok(());
+            return Ok(None);
         };
         let parsed = match parse_uri(uri_s) {
             Ok(u) => u,
@@ -315,7 +318,7 @@ pub(crate) unsafe fn sift_rs_tier_open(
                 {
                     let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
                 }
-                return Ok(());
+                return Ok(None);
             }
         };
         if parsed.scheme == TierScheme::File {
@@ -327,31 +330,15 @@ pub(crate) unsafe fn sift_rs_tier_open(
                         &format!("the directory {} cannot be made: {e}", parsed.path),
                     );
                 }
-                return Ok(());
+                return Ok(None);
             }
-            let raw = pg_alloc_cur(size_of::<CFileBe>(), true)?.cast::<CFileBe>();
-            let fb = &mut *raw;
-            let pb = parsed.path.as_bytes();
-            let n = pb.len().min(fb.dir.len() - 1);
-            fb.dir[..n].copy_from_slice(&pb[..n]);
-            fb.base.is_local = true;
-            out_be.write(raw.cast());
-            return Ok(());
+            let mut file = Box::new(CFileBe { base: CTierBackend { is_local: true }, dir: [0; 480] });
+            let path = parsed.path.as_bytes();
+            let n = path.len().min(file.dir.len() - 1);
+            file.dir[..n].copy_from_slice(&path[..n]);
+            return Ok(Some(Backend::File(file)));
         }
-        let mut b_buf = [0u8; 64];
-        let mut p_buf = [0u8; 480];
-        let bb = parsed.bucket.as_bytes();
-        b_buf[..bb.len().min(63)].copy_from_slice(&bb[..bb.len().min(63)]);
-        let pb = parsed.path.as_bytes();
-        p_buf[..pb.len().min(479)].copy_from_slice(&pb[..pb.len().min(479)]);
-        let s3 = sift_tier_s3_open(
-            o,
-            parsed.scheme == TierScheme::R2,
-            b_buf.as_ptr().cast(),
-            p_buf.as_ptr().cast(),
-            tier_err,
-        );
-        out_be.write(s3);
-        Ok(())
+        Ok(sift_tier_s3_open(o, parsed.scheme == TierScheme::R2, &parsed.bucket, &parsed.path, tier_err)
+            .map(Backend::S3))
     }
 }

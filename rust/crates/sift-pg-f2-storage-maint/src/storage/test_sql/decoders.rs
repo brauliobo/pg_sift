@@ -22,8 +22,7 @@ use crate::f2::storage::test_sql::common::{
     read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64, err_msg, pg_xact_ctx,
-    run_subxact,
+    BUF_LOCK_EXCL, BufPin, RelGuard, SqlRet, arg_i32, arg_i64, err_msg, pg_xact_ctx, run_subxact,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{
@@ -64,14 +63,14 @@ fn make_sec(tag: u16, data: &[u8]) -> CSecInput {
         fill_arg: ptr::null_mut(),
     }
 }
-fn write_part_desc(
-    rel: &HostRel,
+fn write_part_desc<'a>(
+    rel: &'a HostRel,
     ncols: u16,
     ngranules: u32,
     nrows: u64,
     secs: &[CSecInput],
-) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
-    let pgen = manifest_new_gen(rel.as_ptr(), 1)?;
+) -> Result<(CSiftPartDesc, sift_pg_base::pg::PgBox<'a, CSiftPart>), SiftError> {
+    let pgen = manifest_new_gen(rel, 1)?;
     let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = 1;
     pin.part_gen = pgen;
@@ -81,30 +80,26 @@ fn write_part_desc(
     pin.ngranules = ngranules;
     pin.sections = secs.as_ptr();
     pin.nsections = secs.len() as c_int;
-    let d = part_write_rs(rel.as_ptr(), &pin)?;
+    let d = part_write_rs(rel, &pin)?;
     let part = part_open_rs(rel, d.header_blk, pgen, 1)?;
     Ok((d, part))
 }
-fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
+fn commit_add_part(rel: &HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel,
         1,
-        lo.as_ptr(),
-        ptr::null(),
+        &lo,
+        &[],
+        core::slice::from_ref(d),
         0,
-        d,
-        1,
-        0,
-        ptr::null(),
-        0,
-        ptr::null(),
-        0,
+        &[],
+        &[],
     )?;
     Ok(())
 }
-fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut c = requests::CheckKeys { relation: (rel).cast(), ..Default::default() };
+fn check_keys_call(rel: &HostRel) -> Result<(), SiftError> {
+    let mut c = requests::CheckKeys { relation: rel.as_ptr().cast(), ..Default::default() };
     c.call()
 }
 /* ---- Subtransaction test cases ---- */
@@ -173,20 +168,20 @@ fn row_pack_case(rel: &HostRel, mode: i32, check: bool) -> Result<(), SiftError>
             let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
             let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
-            commit_add_part(rel.as_ptr(), &d)?;
-            return check_keys_call(rel.as_ptr());
+            commit_add_part(rel, &d)?;
+            return check_keys_call(rel);
         }
         let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_ROW_PACK, &s)];
         let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
         use sift_pg_base::pg::{McxtOps, McxtRef};
         let cx = McxtRef::from_raw(ptr::null_mut());
-        let blk = sift_pg_table::row::orch::row_pack_read_block_rs(cx, rel, &*part.cast(), 0)?;
+        let blk = sift_pg_table::row::orch::row_pack_read_block_rs(cx, rel, &*ptr::from_ref(&*part).cast(), 0)?;
         let row = sift_rs_row_pack_row(cx, sift_pg_table::row::pack_read::RowPackBlock::read(&blk)?, 0)?;
         let _ = sift_row_pack_cell(&row, 0, &mut Default::default());
         Ok(())
     }
 }
-fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
+fn blob_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     let stored_len: u32 = 16;
     let raw_len: u32 = match mode {
         1 => 65536,
@@ -195,7 +190,7 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         _ => 16,
     };
     let mut ext = [CExtent::default(); 4];
-    let mut ac = requests::AllocateStream { relation: (rel).cast(), ..Default::default() };
+    let mut ac = requests::AllocateStream { relation: rel.as_ptr().cast(), ..Default::default() };
     ac.blocks = 1;
     ac.extents = ext.as_mut_ptr().cast();
     ac.capacity = 4;
@@ -218,8 +213,11 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     for ex in &ext[..next] {
         push_pod(&mut ref_bytes, ex);
     }
-    let mut bc =
-        requests::BulkWrite { relation: (rel).cast(), extents: (ext.as_ptr().cast_mut()).cast(), ..Default::default() };
+    let mut bc = requests::BulkWrite {
+        relation: rel.as_ptr().cast(),
+        extents: (ext.as_ptr().cast_mut()).cast(),
+        ..Default::default()
+    };
     bc.count = next as i64;
     bc.generation = hdr.generation;
     bc.data = page_bytes.as_ptr() as *mut _;
@@ -230,7 +228,7 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     unaligned.extend_from_slice(&ref_bytes);
     let cx = pg_xact_ctx(0)?.cur_cx;
     // SAFETY: `rel` is open and `cx` is the current memory context.
-    unsafe { sift_rs_tbl_blob_read(&*rel, Some(&unaligned[1..]), &*cx.cast()) }.map(|_| ())
+    unsafe { sift_rs_tbl_blob_read(rel, Some(&unaligned[1..]), &*cx.cast()) }.map(|_| ())
 }
 fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranuleView) {
     let h = CGranuleHeader { magic: 0, nrows, nchunks: 2, _pad: [0; 2] };
@@ -340,8 +338,8 @@ fn schema_nsort_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     schema[2..4].copy_from_slice(&hdr[1].to_ne_bytes());
     let secs = [make_sec(SEC_SCHEMA, &schema)];
     let (d, _) = write_part_desc(rel, 2, 0, 0, &secs)?;
-    commit_add_part(rel.as_ptr(), &d)?;
-    check_keys_call(rel.as_ptr())
+    commit_add_part(rel, &d)?;
+    check_keys_call(rel)
 }
 #[inline]
 fn tid_hash_mix(tid: u64) -> u64 {
@@ -372,8 +370,8 @@ fn tid_hash_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_TID_HASH, &s)];
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
     unsafe {
-        let part = sift_pg_col::host::types::OpenPart::borrow(part)?;
-        sift_rs_tid_hash_find(&*rel, part.into(), 1, tid, None).map(drop)
+        let part = sift_pg_col::host::types::OpenPart::borrow(&*part)?;
+        sift_rs_tid_hash_find(rel, part.into(), 1, tid, None).map(drop)
     }
 }
 #[repr(C)]
@@ -398,13 +396,13 @@ fn preagg_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     push_pod(&mut raw, &bytes);
     let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_PREAGG, &raw)];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc = requests::OpenPreagg { relation: rel.as_ptr(), part: (part).cast() };
+    let mut pc = requests::OpenPreagg { relation: rel.as_ptr(), part: ptr::from_ref(&*part).cast_mut().cast() };
     pc.call()
 }
 pub fn dispatch_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool) -> Result<(), SiftError> {
     match (kind, rel) {
         (0, Some(rel)) => row_pack_case(rel, mode, check),
-        (1, Some(rel)) => blob_case(rel.as_ptr(), mode),
+        (1, Some(rel)) => blob_case(rel, mode),
         (2, _) => chunk_case(mode),
         (3, Some(rel)) => schema_nsort_case(rel, mode),
         (4, Some(rel)) => tid_hash_case(rel, mode),
@@ -412,38 +410,38 @@ pub fn dispatch_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool
         _ => Err(err_msg("no such decoder subxact case")),
     }
 }
-fn run_rel_subxact(fcinfo: *mut sift_abi::HostCallInfo, kind: i32, check: bool) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+fn run_rel_subxact(fcinfo: &sift_abi::HostCallInfo, kind: i32, check: bool) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
     let mode = arg_i32(fcinfo, 1)?;
-    Ok(SqlRet::Datum(run_subxact(kind, rel.raw(), mode, check)?))
+    Ok(SqlRet::Datum(run_subxact(kind, Some(rel.host()), mode, check)?))
 }
 /* ---- SQL handlers ---- */
-pub fn sql_dec_row_pack(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_row_pack(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, false)
 }
-pub fn sql_dec_row_pack_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_row_pack_check(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, true)
 }
-pub fn sql_dec_blob(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_blob(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 1, false)
 }
-pub fn sql_dec_chunk(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_chunk(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let mode = arg_i32(fcinfo, 0)?;
-    Ok(SqlRet::Datum(run_subxact(2, ptr::null_mut(), mode, false)?))
+    Ok(SqlRet::Datum(run_subxact(2, None, mode, false)?))
 }
-pub fn sql_dec_schema_nsort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_schema_nsort(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 3, false)
 }
-pub fn sql_dec_tid_hash(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_tid_hash(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 4, false)
 }
-pub fn sql_dec_preagg(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_preagg(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 5, false)
 }
-pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_dec_meta_totals(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_index(fcinfo)?;
     let delta = arg_i64(fcinfo, 1)?;
-    let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
+    let pin = BufPin::read(rel.host(), 2, 0, BUF_LOCK_EXCL)?;
     unsafe {
         let meta = &mut *pin.data.cast::<SiftColMetaPageData>();
         meta.total_rows = meta.total_rows.wrapping_add(delta as u64);
@@ -453,7 +451,7 @@ pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     Ok(SqlRet::Void)
 }
 fn find_first_part(rel: &RelGuard, only_dv: bool) -> Result<(CSiftPartitionEntry, CSiftPartDesc), SiftError> {
-    let (_, entries) = read_all_partitions(rel.raw())?;
+    let (_, entries) = read_all_partitions(rel.host())?;
     for e in entries {
         let parts = mf_read_parts(rel.host(), &e)?;
         for p in parts {
@@ -464,8 +462,8 @@ fn find_first_part(rel: &RelGuard, only_dv: bool) -> Result<(CSiftPartitionEntry
     }
     Err(err_msg("no such part"))
 }
-pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+pub fn sql_dec_own(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::write_raw(fcinfo)?;
     if arg_i32(fcinfo, 1)? == 0 {
         let (entry, pd) = find_first_part(&rel, false)?;
         let part = part_open_desc_rs(&rel, &pd, entry.part_id as u32)?;
@@ -473,11 +471,11 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let ext = if is_packed {
             CExtent { start: header_blk, nblocks: 1 }
         } else {
-            let blks = part_blocks_rs(part)?;
+            let blks = part_blocks_rs(&part)?;
             blks[0]
         };
         requests::Release {
-            relation: (rel.raw()).cast(),
+            relation: rel.host().as_ptr().cast(),
             extents: ((&raw const ext).cast_mut()).cast(),
             count: 1,
             xid: 0,
@@ -485,46 +483,46 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         .run()?;
     } else {
         let mut ext = CExtent::default();
-        let mut ac = requests::Allocate { relation: (rel.raw()).cast(), ..Default::default() };
+        let mut ac = requests::Allocate { relation: rel.host().as_ptr().cast(), ..Default::default() };
         ac.blocks = 1;
         ac.extent = (&raw mut ext).cast();
         ac.call()?;
     }
     Ok(SqlRet::Void)
 }
-pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_damage(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let rel = RelGuard::write_raw(fcinfo)?;
         let mode = arg_i32(fcinfo, 1)?;
         if mode == 0 {
-            let (_, entries) = read_all_partitions(rel.raw())?;
+            let (_, entries) = read_all_partitions(rel.host())?;
             let mut anchor: SiftColDeltaAnchor = sift_pg_base::zero::FromZeros::new_zeroed();
             requests::ReadDelta {
-                relation: (rel.raw()).cast(),
+                relation: rel.host().as_ptr().cast(),
                 entry: ((&raw const entries[0]).cast_mut()).cast(),
                 anchor: (&raw mut anchor).cast(),
             }
             .run()?;
-            let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
+            let pin = BufPin::read(rel.host(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
             *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
         } else if mode == 1 {
             let (_, pd) = find_first_part(&rel, true)?;
-            let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
+            let pin = BufPin::read(rel.host(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
             *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
         } else {
-            let (_, entries) = read_all_partitions(rel.raw())?;
+            let (_, entries) = read_all_partitions(rel.host())?;
             let mut slab_blk = None;
             for e in &entries {
-                let h = part_l0_head_rs(rel.raw(), e)?;
+                let h = part_l0_head_rs(rel.host(), e)?;
                 if h != INVALID_BLOCK_NUMBER {
                     slab_blk = Some(h);
                     break;
                 }
             }
             let blk = slab_blk.ok_or_else(|| err_msg("no micro-slab"))?;
-            let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
+            let pin = BufPin::read(rel.host(), 0, blk, BUF_LOCK_EXCL)?;
             {
                 let b = &mut *pin.data.add(size_of::<CL0SlabPageHead>()).cast::<CL0BatchHdrHead>();
                 if mode == 2 {
@@ -538,9 +536,9 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         Ok(SqlRet::Void)
     }
 }
-pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_dec_section(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
-        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let rel = RelGuard::write_raw(fcinfo)?;
         let mode = arg_i32(fcinfo, 1)?;
         let mut schema = [0u16; 8];
         schema[0] = 2;
@@ -574,7 +572,7 @@ pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         };
         let secs = [make_sec(SEC_SCHEMA, sb), sec1];
         let (d, _) = write_part_desc(rel.host(), 2, 0, 1, &secs)?;
-        commit_add_part(rel.raw(), &d)?;
+        commit_add_part(rel.host(), &d)?;
         Ok(SqlRet::Void)
     }
 }
