@@ -79,7 +79,7 @@ rust/crates/sift-pg-agg-plan/src/plan/order/latest.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/jstar_fuse/fuse.rs	4
-rust/crates/sift-pg-agg-plan/src/plan/pb/backend/jstar_fuse/join_inputs.rs	3
+rust/crates/sift-pg-agg-plan/src/plan/pb/backend/jstar_fuse/join_inputs.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/jstar_fuse/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/run/mod.rs	4
